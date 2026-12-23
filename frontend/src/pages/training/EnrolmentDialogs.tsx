@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { computeDaysBetween, computeEndDate, todayIso } from '@/lib/leaveDateMath'
 import { toast } from '@/lib/toast'
-import { trainingApi, trainingErrorMessage, useTrainingMutation, type TrainingCourse, type TrainingEnrolment } from '@/lib/training'
+import { courseName, trainingApi, trainingErrorMessage, useTrainingMutation, type TrainingCourse, type TrainingEnrolment } from '@/lib/training'
 import { cn } from '@/lib/utils'
 
 import { CourseEmployees } from './CourseEmployees'
@@ -168,7 +168,7 @@ export function AddEmployeesDialog({ course, onClose }: Omit<RowDialogProps, 'ro
   return (
     <SmallForm
       title={t('training.addEmployees')}
-      description={course.name}
+      description={courseName(t, course.name)}
       ready={ids.length > 0}
       action={() => trainingApi.addEmployees(course.id, ids)}
       onClose={onClose}

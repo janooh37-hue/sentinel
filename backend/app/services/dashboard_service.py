@@ -143,13 +143,19 @@ def get_summary(
     if today is None:
         today = organization_today()
     can_view_leaves = user is None or perm_service.has_capability(db, user, "leaves.view")
+    # Without it a course day shows its type, but neither its name nor a link.
+    can_view_training = user is None or perm_service.has_capability(db, user, "training.view")
     if user is not None:
         owner_user_id = user.id
 
     return DashboardSummary(
         totals=_compute_totals(db, today=today, user=user),
-        on_leave_today=_on_leave_today(db, today=today) if can_view_leaves else [],
-        upcoming_leave_ends=_upcoming_leave_ends(db, today=today) if can_view_leaves else [],
+        on_leave_today=_on_leave_today(db, today=today, name_courses=can_view_training)
+        if can_view_leaves
+        else [],
+        upcoming_leave_ends=_upcoming_leave_ends(db, today=today, name_courses=can_view_training)
+        if can_view_leaves
+        else [],
         my_records=_my_records(db, user=user, today=today)
         if user is not None and perm_service.has_capability(db, user, "books.view")
         else None,
@@ -259,7 +265,7 @@ def _compute_totals(
 # ---------------------------------------------------------------------------
 
 
-def _on_leave_today(db: Session, *, today: date) -> list[DashboardLeaveItem]:
+def _on_leave_today(db: Session, *, today: date, name_courses: bool) -> list[DashboardLeaveItem]:
     stmt = (
         select(
             Leave.id,
@@ -289,8 +295,8 @@ def _on_leave_today(db: Session, *, today: date) -> list[DashboardLeaveItem]:
             employee_name_en=r.employee_name_en,
             employee_name_ar=r.employee_name_ar,
             leave_id=r.id,
-            training_course_id=r.training_course_id,
-            training_course_name=r.training_course_name,
+            training_course_id=r.training_course_id if name_courses else None,
+            training_course_name=r.training_course_name if name_courses else None,
             leave_type=r.leave_type,
             start_date=r.start_date,
             end_date=r.end_date,
@@ -299,7 +305,9 @@ def _on_leave_today(db: Session, *, today: date) -> list[DashboardLeaveItem]:
     ]
 
 
-def _upcoming_leave_ends(db: Session, *, today: date) -> list[DashboardUpcomingLeaveItem]:
+def _upcoming_leave_ends(
+    db: Session, *, today: date, name_courses: bool
+) -> list[DashboardUpcomingLeaveItem]:
     horizon = date.fromordinal(today.toordinal() + UPCOMING_WINDOW_DAYS)
     stmt = (
         select(
@@ -330,8 +338,8 @@ def _upcoming_leave_ends(db: Session, *, today: date) -> list[DashboardUpcomingL
             employee_name_en=r.employee_name_en,
             employee_name_ar=r.employee_name_ar,
             leave_id=r.id,
-            training_course_id=r.training_course_id,
-            training_course_name=r.training_course_name,
+            training_course_id=r.training_course_id if name_courses else None,
+            training_course_name=r.training_course_name if name_courses else None,
             leave_type=r.leave_type,
             start_date=r.start_date,
             end_date=r.end_date,

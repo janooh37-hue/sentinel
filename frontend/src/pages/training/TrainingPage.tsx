@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { ServiceArtwork } from '@/components/ui/service-artwork'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { pickEmployeeName } from '@/lib/employeeName'
-import { TRAINING_MANAGE_CAP, trainingHref, trainingListQuery, type TrainingListItem } from '@/lib/training'
+import { courseName, TRAINING_MANAGE_CAP, trainingHref, trainingListQuery, type TrainingListItem } from '@/lib/training'
 import { useSearchParam, useUrlOverlay } from '@/lib/urlState'
 import { useCapabilities } from '@/lib/useCapabilities'
 
@@ -21,6 +21,7 @@ function CourseRow({ item }: { item: TrainingListItem }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const format = useCourseDates()
   const kind = t(`training.kind.${item.kind}`)
+  const title = item.name ? courseName(t, item.name) : kind
   const state = courseState(item)
   const person = item.employee_id
     ? pickEmployeeName({ name_en: item.employee_name_en ?? item.employee_id, name_ar: item.employee_name_ar ?? null }, i18n.language)
@@ -31,9 +32,9 @@ function CourseRow({ item }: { item: TrainingListItem }): React.JSX.Element {
       className="flex min-h-16 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none"
     >
       <span className="min-w-0 flex-1 basis-56">
-        <span className="block truncate text-sm font-semibold"><bdi>{item.name ?? kind}</bdi></span>
+        <span className="block truncate text-sm font-semibold"><bdi>{title}</bdi></span>
         <span className="mt-0.5 block text-xs text-muted-foreground">
-          {item.name && item.name !== kind && <>{kind} · </>}<bdi>{person}</bdi>
+          {title !== kind && <>{kind} · </>}<bdi>{person}</bdi>
         </span>
       </span>
       <span className="text-sm text-muted-foreground md:w-56">{format.range(item.start_date, item.end_date)}</span>

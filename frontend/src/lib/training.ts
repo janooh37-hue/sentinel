@@ -1,5 +1,8 @@
 import { queryOptions, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
+import type { TFunction } from 'i18next'
+
+import { ACTIVITY_STATEMENT_QUERY } from '@/pages/employees/statement/statementModel'
 import { apiErrorMessage, multipart, request } from './api'
 import type { components } from './api.types'
 import type { DocViewerItem } from '@/components/ui/document-viewer-dialog'
@@ -78,7 +81,7 @@ export const employeeTrainingQuery = (employeeId: string) => queryOptions({
 })
 
 /** Everything a course can change: its own views, attendance, absences and expiry. */
-const AFFECTED = new Set(['training', 'leaves-list', 'expiry', 'absence-register', 'employee-detail', 'employee-absences', 'employee-absence-episodes'])
+const AFFECTED = new Set(['training', 'leaves-list', 'expiry', 'absence-register', 'employee-detail', ACTIVITY_STATEMENT_QUERY, 'employee-leaves', 'dashboard', 'employee-absences', 'employee-absence-episodes'])
 
 function invalidateTraining(qc: QueryClient): void {
   void qc.invalidateQueries({ predicate: (query) => {
@@ -109,7 +112,17 @@ export function trainingErrorMessage(error: unknown): string {
 /** The attendance labels of course cover (backend `TRAINING_LEAVE_TYPES`), which name the course type themselves. */
 const COVER_LABELS = new Set(['weapons course', 'new guard course', 'training course'])
 /** Names the form suggests, in either language: they only repeat the type. */
-const TYPE_NAMES = new Set([...COVER_LABELS, 'دورة أسلحة', 'دورة الحراس الجدد', 'دورة تدريبية'])
+const TYPE_NAMES = new Map<string, TrainingKind>([
+  ['weapons course', 'weapons'], ['دورة أسلحة', 'weapons'],
+  ['new guard course', 'new_guard'], ['دورة الحراس الجدد', 'new_guard'],
+  ['training course', 'general'], ['general course', 'general'], ['دورة تدريبية', 'general'],
+])
+
+/** A suggested name is stored in its creator's language; show it in the reader's. */
+export function courseName(t: TFunction, name: string): string {
+  const kind = TYPE_NAMES.get(name.trim().toLowerCase())
+  return kind ? t(`training.kind.${kind}`) : name
+}
 
 /** `Training Course: First aid` → its type and course name; null for any other leave. */
 export function trainingLabel(label: string): { type: string; name: string | null } | null {

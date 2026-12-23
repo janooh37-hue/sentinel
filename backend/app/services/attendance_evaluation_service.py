@@ -1080,6 +1080,11 @@ def _sync_case_window(
     changed_ids = {case.id for case in changed}
     for case_id in sorted(affected - changed_ids):
         evaluate_case(db, case_id, evaluated_at=now)
+    if suppressed := [case.id for case in changed if case.cover_suppressed]:
+        # These are never evaluated, but an absence they caused must not outlive them.
+        db.flush()
+        for case_id in suppressed:
+            training_absence.settle_case(db, case_id)
     return [case for case in changed if not case.cover_suppressed]
 
 

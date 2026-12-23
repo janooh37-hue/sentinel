@@ -29,7 +29,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
-import { TRAINING_VIEW_CAP, trainingHref } from '@/lib/training'
+import { courseName, TRAINING_VIEW_CAP, trainingHref } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { BulkRenewal } from './BulkRenewal'
 
@@ -91,7 +91,7 @@ function ExpiryRow({ item, language, onClick }: ExpiryRowProps): React.JSX.Eleme
         <bdi dir="ltr" className="block w-fit font-mono text-xs text-muted-foreground">{item.employee_id}</bdi>
       </span>
       <span className="col-start-2 row-start-2 text-xs text-muted-foreground md:col-auto md:row-auto md:text-sm">
-        {item.course_name ? <bdi>{item.course_name}</bdi> : t(`expiry.docType.${item.doc_type}`)}
+        {t(`expiry.docType.${item.doc_type}`)}{item.course_name && <> · <bdi>{courseName(t, item.course_name)}</bdi></>}
       </span>
       <time
         dateTime={item.expiry_date}

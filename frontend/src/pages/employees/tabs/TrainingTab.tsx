@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { DocumentViewerDialog } from '@/components/ui/document-viewer-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
-import { certificateItem, employeeTrainingQuery, TRAINING_MANAGE_CAP, TRAINING_PATH, trainingHref, type TrainingEnrolment } from '@/lib/training'
+import { certificateItem, courseName, employeeTrainingQuery, TRAINING_MANAGE_CAP, TRAINING_PATH, trainingHref, type TrainingEnrolment } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useCourseDates } from '@/pages/training/trainingFormat'
 
@@ -37,12 +37,13 @@ export function TrainingTab({ employeeId }: { employeeId: string }): React.JSX.E
           <ul className="divide-y divide-hairline">
             {query.data.map((item) => {
               const kind = t(`training.kind.${item.kind}`)
+              const title = item.name ? courseName(t, item.name) : kind
               const row = item.enrolment
               return (
                 <li key={item.course_id ?? `leave-${item.leave_id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
                   <span className="min-w-0 flex-1 basis-48">
-                    <Link to={trainingHref(item)} className="block truncate text-sm font-semibold hover:underline"><bdi>{item.name ?? kind}</bdi></Link>
-                    <span className="text-xs text-muted-foreground">{item.name && item.name !== kind && `${kind} · `}{format.range(item.start_date, item.end_date)}</span>
+                    <Link to={trainingHref(item)} className="block truncate text-sm font-semibold hover:underline"><bdi>{title}</bdi></Link>
+                    <span className="text-xs text-muted-foreground">{title !== kind && `${kind} · `}{format.range(item.start_date, item.end_date)}</span>
                   </span>
                   {row?.missed_all ? <span className="text-sm font-medium text-destructive-text">{t('training.attendance.missedAll')}</span>
                     : row && row.missed_days.length > 0 && <span className="text-sm font-medium text-destructive-text">{t('training.attendance.missedCount', { count: row.missed_days.length })}</span>}

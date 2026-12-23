@@ -709,6 +709,8 @@ def _leave_change_issues(
     deleted_rows = db.execute(
         select(Leave).where(
             Leave.deleted_at.is_not(None),
+            # Training cover is rewritten on every change; no leave was deleted.
+            Leave.training_enrolment_id.is_(None),
             Leave.employee_id.in_(member_ids),
             Leave.start_date <= month_end,
             Leave.end_date >= month_start,

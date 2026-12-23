@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import secrets
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -140,25 +140,59 @@ def _set_missed(db: Session, row: TrainingEnrolment, days: Iterable[date]) -> No
     row.missed_days.extend(TrainingMissedDay(day=day) for day in sorted(wanted))
 
 
+def _attended_days(row: TrainingEnrolment) -> set[date]:
+    return {
+        start + _DAY * offset
+        for start, end in attended_stretches(row)
+        for offset in range((end - start).days + 1)
+    }
+
+
+def _explain_absences(db: Session, row: TrainingEnrolment, before: set[date]) -> list[date]:
+    """Drop absences on days the course newly covers, as a leave would.
+
+    Returns the dates for the audit: they may have been recorded by a person.
+    """
+    covered = _attended_days(row) - before
+    return [
+        day
+        for absence in absence_service.list_for_employee(db, row.employee_id)
+        if absence.date in covered
+        for day in absence_service.delete_absences_covered_by(
+            db, row.employee_id, absence.date, absence.date, commit=False
+        )
+    ]
+
+
 def _reject_overlap(
-    db: Session, employee_ids: Sequence[str], start: date, end: date, *, course_id: int | None
+    db: Session, ranges: Mapping[str, tuple[date, date]], *, course_id: int
 ) -> None:
-    """Two courses cannot hold one person on the same day."""
+    """Two courses cannot hold one person on the same day.
+
+    Each person is compared over the days they are really on the course, so
+    someone who returned early is free for another one.
+    """
+    if not ranges:
+        return
     query = (
         select(TrainingEnrolment)
         .join(TrainingCourse)
-        .options(joinedload(TrainingEnrolment.course), joinedload(TrainingEnrolment.employee))
+        .options(joinedload(TrainingEnrolment.course))
         .where(
-            TrainingEnrolment.employee_id.in_(employee_ids),
+            TrainingEnrolment.employee_id.in_(ranges),
             TrainingEnrolment.removed_at.is_(None),
             TrainingCourse.deleted_at.is_(None),
-            TrainingCourse.start_date <= end,
-            TrainingCourse.end_date >= start,
+            TrainingCourse.id != course_id,
         )
     )
-    if course_id is not None:
-        query = query.where(TrainingCourse.id != course_id)
-    clash = sorted(row.employee_id for row in db.scalars(query) if _last_day(row) >= start)
+    clash = sorted(
+        {
+            row.employee_id
+            for row in db.scalars(query)
+            if row.course.start_date <= ranges[row.employee_id][1]
+            and _last_day(row) >= ranges[row.employee_id][0]
+        }
+    )
     if clash:
         raise ConflictError(
             "TRAINING_OVERLAP",
@@ -167,7 +201,10 @@ def _reject_overlap(
         )
 
 
-def _enrol(db: Session, course: TrainingCourse, employee_ids: Sequence[str]) -> None:
+def _enrol(
+    db: Session, course: TrainingCourse, employee_ids: Sequence[str]
+) -> dict[str, list[date]]:
+    """Returns the absences the course replaced, by employee."""
     ids = list(dict.fromkeys(employee_ids))
     found = set(db.scalars(select(Employee.id).where(Employee.id.in_(ids))))
     if unknown := [employee_id for employee_id in ids if employee_id not in found]:
@@ -176,15 +213,17 @@ def _enrol(db: Session, course: TrainingCourse, employee_ids: Sequence[str]) -> 
         )
     on_course = {row.employee_id for row in _live(course)}
     new = [employee_id for employee_id in ids if employee_id not in on_course]
-    _reject_overlap(db, new, course.start_date, course.end_date, course_id=course.id)
+    _reject_overlap(
+        db, dict.fromkeys(new, (course.start_date, course.end_date)), course_id=course.id
+    )
+    replaced: dict[str, list[date]] = {}
     for employee_id in new:
         row = TrainingEnrolment(employee_id=employee_id, missed_days=[])
         course.enrolments.append(row)
-        # The course explains any absence already recorded on its days.
-        absence_service.delete_absences_covered_by(
-            db, employee_id, course.start_date, course.end_date, commit=False
-        )
+        if days := _explain_absences(db, row, set()):
+            replaced[employee_id] = days
         _sync_cover(db, row)
+    return replaced
 
 
 def create(db: Session, user: User, payload: TrainingCourseCreate) -> TrainingCreated:
@@ -218,8 +257,14 @@ def create(db: Session, user: User, payload: TrainingCourseCreate) -> TrainingCr
     )
     db.add(course)
     db.flush()
-    _enrol(db, course, payload.employee_ids)
-    _audit(db, user, "training.created", course.id, {"employees": payload.employee_ids})
+    replaced = _enrol(db, course, payload.employee_ids)
+    _audit(
+        db,
+        user,
+        "training.created",
+        course.id,
+        {"employees": payload.employee_ids, "absences_replaced": replaced},
+    )
     db.commit()
     return TrainingCreated(course_id=course.id)
 
@@ -230,28 +275,37 @@ def update(
     course = _course(db, course_id)
     _check_dates(payload.start_date, payload.end_date)
     rows = _live(course)
-    _reject_overlap(
-        db,
-        [row.employee_id for row in rows],
-        payload.start_date,
-        payload.end_date,
-        course_id=course.id,
-    )
     course.name = payload.name
     course.certificate_expected = payload.certificate_expected
+    replaced: dict[str, list[date]] = {}
     if (course.kind, course.start_date, course.end_date) != (
         payload.kind,
         payload.start_date,
         payload.end_date,
     ):
+        before = {row.id: _attended_days(row) for row in rows}
         course.kind = payload.kind
         course.start_date, course.end_date = payload.start_date, payload.end_date
         for row in rows:
             if row.returned_on and not course.start_date < row.returned_on <= course.end_date:
                 row.returned_on = None
+        _reject_overlap(
+            db,
+            {row.employee_id: (course.start_date, _last_day(row)) for row in rows},
+            course_id=course.id,
+        )
+        for row in rows:
             _keep_missed_in_range(db, row)
+            if days := _explain_absences(db, row, before[row.id]):
+                replaced[row.employee_id] = days
             _sync_cover(db, row)
-    _audit(db, user, "training.updated", course.id, payload.model_dump())
+    _audit(
+        db,
+        user,
+        "training.updated",
+        course.id,
+        {**payload.model_dump(), "absences_replaced": replaced},
+    )
     db.commit()
     return read(db, course.id)
 
@@ -278,8 +332,14 @@ def add_employees(
     db: Session, user: User, course_id: int, employee_ids: Sequence[str]
 ) -> TrainingCourseRead:
     course = _course(db, course_id)
-    _enrol(db, course, employee_ids)
-    _audit(db, user, "training.employees_added", course.id, {"employees": list(employee_ids)})
+    replaced = _enrol(db, course, employee_ids)
+    _audit(
+        db,
+        user,
+        "training.employees_added",
+        course.id,
+        {"employees": list(employee_ids), "absences_replaced": replaced},
+    )
     db.commit()
     return read(db, course.id)
 
@@ -328,6 +388,7 @@ def update_enrolment(
 ) -> TrainingCourseRead:
     row = _enrolment(db, enrolment_id)
     sent = payload.model_fields_set
+    replaced: list[date] = []
     if "passed" in sent and bool(payload.passed) != (row.passed_at is not None):
         if payload.passed and row.course.start_date > organization_today():
             raise ValidationFailedError(
@@ -348,15 +409,26 @@ def update_enrolment(
                 "TRAINING_RETURN_INVALID",
                 "The return date must be after the first day and no later than the last day.",
             )
+        before = _attended_days(row)
         row.returned_on = returned
+        _reject_overlap(
+            db,
+            {row.employee_id: (row.course.start_date, _last_day(row))},
+            course_id=row.course_id,
+        )
         _keep_missed_in_range(db, row)
+        replaced = _explain_absences(db, row, before)
         _sync_cover(db, row)
     _audit(
         db,
         user,
         "training.enrolment_updated",
         row.course_id,
-        {"employee_id": row.employee_id, **payload.model_dump(exclude_unset=True)},
+        {
+            "employee_id": row.employee_id,
+            **payload.model_dump(exclude_unset=True),
+            "absences_replaced": replaced,
+        },
     )
     db.commit()
     return read(db, row.course_id)

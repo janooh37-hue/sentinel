@@ -7,7 +7,7 @@ import { computeEndDate } from '@/lib/leaveDateMath'
 import { bidi } from '@/lib/bidi'
 import { formatDmy } from '@/lib/formatDmy'
 import type { WidgetProps } from './types'
-import { LeaveWidgetRow, MorePeople, PEOPLE_BIG, PEOPLE_LINK, PeopleFeedback } from './peopleWidgetParts'
+import { LeaveItemLink, LeaveWidgetRow, MorePeople, PEOPLE_BIG, PEOPLE_LINK, PeopleFeedback } from './peopleWidgetParts'
 import { approvedLeaveOn, summaryEmployeeName, usePeopleSummary } from './peopleWidgetData'
 
 export function OnLeaveTodayWidget({ tier, rows }: WidgetProps): React.JSX.Element {
@@ -36,9 +36,9 @@ export function OnLeaveTodayWidget({ tier, rows }: WidgetProps): React.JSX.Eleme
           <Link to={to} className={`${PEOPLE_LINK} flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5`}><span className={PEOPLE_BIG}>{all.length}</span><span className="min-w-0 text-[0.75em] text-muted-foreground">{t('dashboard.widgets.on_leave_today.records', { count: all.length })}</span></Link>
           <div className="flex min-w-0 flex-wrap items-center gap-1 pt-2 text-[0.75em] text-muted-foreground">
             {tier === 'summary' && all.slice(0, 2).map((item) => (
-              <Link key={item.leave_id} to={`/leaves?open=${item.leave_id}`} className={`${PEOPLE_LINK} me-2`}>
+              <LeaveItemLink key={item.leave_id} item={item} className={`${PEOPLE_LINK} me-2`}>
                 <bdi>{summaryEmployeeName(item, i18n.language)}</bdi>
-              </Link>
+              </LeaveItemLink>
             ))}
             {tier === 'summary' && all.length > 2 && <Link to={to} className={PEOPLE_LINK}>+{all.length - 2}</Link>}
             <span>{t('dashboard.widgets.on_leave_today.tomorrow', { count: endingTomorrow })}</span>

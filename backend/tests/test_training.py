@@ -17,7 +17,7 @@ from app.api.errors import ConflictError, ValidationFailedError
 from app.config import get_settings
 from app.core.clock import organization_today
 from app.db.models import Employee, Leave, UserPermission
-from app.db.workforce_models import AttendanceEvaluation, AttendanceSyncState
+from app.db.workforce_models import AttendanceEvaluation, AttendanceSyncState, DutyCover
 from app.main import create_app
 from app.schemas.training import (
     TrainingCourseCreate,
@@ -34,7 +34,7 @@ from app.services import (
     training_service,
     workforce_read_service,
 )
-from app.services.attendance_evaluation_service import evaluate_case
+from app.services.attendance_evaluation_service import evaluate_case, materialize_scheduled_cases
 from app.services.workforce_access_service import organization_scope
 from tests.conftest import make_user
 from tests.factories.attendance import add_punch, build_attendance_day
@@ -308,6 +308,97 @@ def test_one_person_cannot_be_on_two_courses_at_once(db_session, staff):
         db_session, staff, first.enrolments[0].id, TrainingEnrolmentUpdate(returned_on=LAST)
     )
     _course(db_session, staff, ["G100"], start_date=LAST, end_date=LAST)
+
+
+def test_undoing_an_early_return_cannot_double_book(db_session, staff):
+    first = _course(db_session, staff, ["G100"])
+    row = first.enrolments[0].id
+    training_service.update_enrolment(
+        db_session, staff, row, TrainingEnrolmentUpdate(returned_on=LAST)
+    )
+    _course(db_session, staff, ["G100"], start_date=LAST, end_date=LAST)
+    # The first course stays editable: its person really left before the second.
+    training_service.update(
+        db_session,
+        staff,
+        first.id,
+        TrainingCourseUpdate(
+            kind="general",
+            name="Renamed",
+            start_date=FIRST,
+            end_date=LAST,
+            certificate_expected=False,
+        ),
+    )
+    with pytest.raises(ConflictError):
+        training_service.update_enrolment(
+            db_session, staff, row, TrainingEnrolmentUpdate(returned_on=None)
+        )
+    db_session.rollback()
+    assert _cover(db_session, "G100") == [(FIRST, MIDDLE), (LAST, LAST)]
+
+
+def test_extending_a_course_explains_only_the_absences_it_newly_covers(db_session, staff):
+    course = _course(db_session, staff, ["G100"], end_date=MIDDLE)
+    for day in (MIDDLE, LAST):
+        absence_service.add_range(db_session, "G100", start=day, end=day)
+    training_service.update(
+        db_session,
+        staff,
+        course.id,
+        TrainingCourseUpdate(
+            kind="weapons",
+            name="Weapons workshop",
+            start_date=FIRST,
+            end_date=LAST,
+            certificate_expected=True,
+        ),
+    )
+    assert _absent_days(db_session, "G100") == [MIDDLE]
+
+
+def test_a_missed_day_is_not_reported_as_a_deleted_leave(db_session, staff):
+    enrolment = _course(db_session, staff, ["G100"]).enrolments[0]
+    training_service.set_missed_days(db_session, staff, enrolment.id, [MIDDLE])
+    person = db_session.get(Employee, "G100")
+    issues = timesheet_service._leave_change_issues(
+        db_session,
+        [(person, None)],
+        leaves_by_employee=timesheet_service._leaves_by_employee(
+            db_session, date(2026, 8, 1), date(2026, 8, 31)
+        ),
+        month_start=date(2026, 8, 1),
+        month_end=date(2026, 8, 31),
+    )
+    assert issues == []
+
+
+def test_absence_goes_when_its_shift_is_replaced(db_session, day):
+    _sync_catches_up(db_session)
+    away = day.employees[0]
+    enrolment = _course(db_session, day.admin, [away.id]).enrolments[0]
+    training_service.set_missed_days(db_session, day.admin, enrolment.id, [MIDDLE])
+    _drain(db_session)
+    assert _absent_days(db_session, away.id) == [MIDDLE]
+    db_session.add(
+        DutyCover(
+            employee_id=away.id,
+            mode="replacement",
+            whole_days=True,
+            starts_at=datetime(2026, 8, 17, 20),
+            requested_end_at=datetime(2026, 8, 20, 20),
+            ends_at=datetime(2026, 8, 20, 20),
+            to_unit="Other",
+        )
+    )
+    db_session.flush()
+    materialize_scheduled_cases(
+        db_session,
+        employee_id=away.id,
+        horizon=datetime(2026, 8, 21, tzinfo=UTC),
+        evaluation_start_at=datetime(2026, 8, 18, tzinfo=UTC),
+    )
+    assert _absent_days(db_session, away.id) == []
 
 
 def test_deleting_and_removing_withdraw_the_cover(db_session, staff):

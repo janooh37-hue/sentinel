@@ -16,7 +16,7 @@ import { ARMORY_EDIT_CAP } from '@/lib/armory'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { todayIso } from '@/lib/leaveDateMath'
 import { toast } from '@/lib/toast'
-import { certificateItem, TRAINING_MANAGE_CAP, TRAINING_PATH, trainingApi, trainingCourseQuery, trainingErrorMessage, useTrainingMutation, type TrainingCourse, type TrainingEnrolment } from '@/lib/training'
+import { certificateItem, courseName, TRAINING_MANAGE_CAP, TRAINING_PATH, trainingApi, trainingCourseQuery, trainingErrorMessage, useTrainingMutation, type TrainingCourse, type TrainingEnrolment } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 
@@ -58,6 +58,7 @@ function Course({ course }: { course: TrainingCourse }): React.JSX.Element {
   })
   const row = task && 'rowId' in task ? course.enrolments.find((item) => item.id === task.rowId) : undefined
   const kind = t(`training.kind.${course.kind}`)
+  const title = courseName(t, course.name)
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
@@ -68,9 +69,9 @@ function Course({ course }: { course: TrainingCourse }): React.JSX.Element {
         </Link>
         <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-[1.4em] font-bold leading-snug wrap-anywhere"><bdi>{course.name}</bdi></h1>
+            <h1 className="text-[1.4em] font-bold leading-snug wrap-anywhere"><bdi>{title}</bdi></h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              {[course.name === kind ? null : kind, format.range(course.start_date, course.end_date), t('training.people', { count: course.enrolments.length }), t(`training.state.${courseState(course)}`)].filter(Boolean).join(' · ')}
+              {[title === kind ? null : kind, format.range(course.start_date, course.end_date), t('training.people', { count: course.enrolments.length }), t(`training.state.${courseState(course)}`)].filter(Boolean).join(' · ')}
             </p>
           </div>
           {canManage && (

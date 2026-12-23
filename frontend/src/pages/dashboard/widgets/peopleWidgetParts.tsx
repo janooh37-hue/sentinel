@@ -4,7 +4,7 @@ import { WIDGET_SUPPORT } from '@/components/dashboard/WidgetFrame'
 import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import type { DashboardOnLeaveItem } from '@/lib/api'
 import { englishPart, splitBilingual } from '@/lib/bilingualValue'
-import { trainingHref } from '@/lib/training'
+import { isTrainingLabel, trainingHref } from '@/lib/training'
 import { leaveSubtypeLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 import { summaryEmployeeName } from './peopleWidgetData'
 
@@ -38,12 +38,20 @@ export function PeopleAvatar({ name }: { name: string }): React.JSX.Element {
   return <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-[0.75em] font-semibold text-primary">{[initials[0], initials.length > 1 ? initials.at(-1) : parts[0]?.[1]].join('').toUpperCase()}</span>
 }
 
+/** The record behind a row, or plain text for a course this user may not open. */
+export function LeaveItemLink({ item, className, children }: { item: DashboardOnLeaveItem; className: string; children: React.ReactNode }): React.JSX.Element {
+  if (item.training_course_id == null && isTrainingLabel(englishPart(item.leave_type))) {
+    return <span className={className}>{children}</span>
+  }
+  return <Link to={trainingHref({ course_id: item.training_course_id, leave_id: item.leave_id })} className={className}>{children}</Link>
+}
+
 export function LeaveWidgetRow({ item, language, when }: { item: DashboardOnLeaveItem; language: string; when: string }): React.JSX.Element {
   const { t } = useTranslation()
   const name = summaryEmployeeName(item, language)
   return (
     <li className="min-h-0">
-      <Link to={trainingHref({ course_id: item.training_course_id, leave_id: item.leave_id })} className={PEOPLE_ROW}>
+      <LeaveItemLink item={item} className={PEOPLE_ROW}>
         <span className="min-w-0 flex-1">
           <bdi className={PEOPLE_NAME}>{name}</bdi>
           <span className={`${PEOPLE_META} block`}><bdi dir="ltr" className="font-mono">{item.employee_id}</bdi> · {item.training_course_name
@@ -51,7 +59,7 @@ export function LeaveWidgetRow({ item, language, when }: { item: DashboardOnLeav
             : t(`leaves.type.${item.leave_type}`, { defaultValue: splitBilingual(item.leave_type, language) })}</span>
         </span>
         <span className={`${WIDGET_SUPPORT} max-w-[45%] text-end text-warning`}>{when}</span>
-      </Link>
+      </LeaveItemLink>
     </li>
   )
 }

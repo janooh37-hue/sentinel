@@ -7,7 +7,7 @@ import { bidi } from '@/lib/bidi'
 import { formatDmy } from '@/lib/formatDmy'
 import { computeEndDate } from '@/lib/leaveDateMath'
 import type { WidgetProps } from './types'
-import { LeaveWidgetRow, MorePeople, PEOPLE_BIG, PEOPLE_LINK, PeopleFeedback } from './peopleWidgetParts'
+import { LeaveItemLink, LeaveWidgetRow, MorePeople, PEOPLE_BIG, PEOPLE_LINK, PeopleFeedback } from './peopleWidgetParts'
 import { approvedLeaveEnding, summaryEmployeeName, usePeopleSummary } from './peopleWidgetData'
 
 export function ReturningWidget({ tier, rows }: WidgetProps): React.JSX.Element {
@@ -39,9 +39,9 @@ export function ReturningWidget({ tier, rows }: WidgetProps): React.JSX.Element 
           <Link to={to} className={`${PEOPLE_LINK} ${PEOPLE_BIG}`}>{all.length}</Link>
           <p className="pt-1 text-[0.8125em] text-muted-foreground">{t('dashboard.widgets.upcoming_leave.tomorrowCount', { count: tomorrow.length })}</p>
           {tier === 'summary' && tomorrow.slice(0, 2).map((item) => (
-            <Link key={item.leave_id} to={`/leaves?open=${item.leave_id}`} className={`${PEOPLE_LINK} py-1 text-sm`}>
+            <LeaveItemLink key={item.leave_id} item={item} className={`${PEOPLE_LINK} py-1 text-sm`}>
               <bdi>{summaryEmployeeName(item, i18n.language)}</bdi>
-            </Link>
+            </LeaveItemLink>
           ))}
         </>
       )}

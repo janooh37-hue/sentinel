@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
+import { courseName } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { getRecentEmployees } from '@/lib/employeeRecents'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -257,10 +258,10 @@ export function LookupHeroCards({ onSelectRecent, onOpenProfile, extraCard }: Pr
                   { name_en: item.name_en, name_ar: item.name_ar },
                   lang,
                 )
-                const docLabel = t(`expiry.docType.${item.doc_type}`)
+                const docLabel = item.course_name ? courseName(t, item.course_name) : t(`expiry.docType.${item.doc_type}`)
                 return (
                   <Chip
-                    key={`${item.employee_id}-${item.doc_type}`}
+                    key={`${item.employee_id}-${item.doc_type}-${item.course_id ?? ''}`}
                     onClick={() => onOpenProfile(item.employee_id)}
                     avatar={twoChars(name)}
                     label={`${name} — ${docLabel}`}
