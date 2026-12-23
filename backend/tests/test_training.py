@@ -274,6 +274,90 @@ def test_an_edited_absence_still_goes_when_the_person_turns_out_present(db_sessi
     assert _absent_days(db_session, away.id) == []
 
 
+def _missed_and_absent(db, fixture, person):
+    """The person missed the middle day of a course, and attendance agrees."""
+    _sync_catches_up(db)
+    course = _course(db, fixture.admin, [person.id])
+    training_service.set_missed_days(db, fixture.admin, course.enrolments[0].id, [MIDDLE])
+    _drain(db)
+    assert _absent_days(db, person.id) == [MIDDLE]
+    return course
+
+
+def _judge_again(db, fixture, person) -> None:
+    case = next(c for c in fixture.cases if c.employee_id == person.id)
+    evaluate_case(db, case.id, evaluated_at=datetime.now(UTC))
+    db.commit()
+
+
+@pytest.mark.parametrize("through", ["register", "time sheet", "shorter episode"])
+def test_an_absence_a_person_removes_stays_removed(db_session, day, through):
+    away = day.employees[0]
+    _missed_and_absent(db_session, day, away)
+    # Removed, recorded by hand, removed again: the last word is the person's.
+    absence_service.delete_range(db_session, away.id, MIDDLE, MIDDLE)
+    absence_service.add_range(db_session, away.id, start=MIDDLE, end=MIDDLE)
+    if through == "register":
+        absence_service.delete_range(db_session, away.id, MIDDLE, MIDDLE)
+    elif through == "time sheet":
+        timesheet_service.set_cell(
+            db_session, 2026, 8, away.id, MIDDLE.day, "P", user_id=day.admin.id
+        )
+    else:
+        later = LAST + timedelta(days=5)
+        absence_service.replace_episode(
+            db_session,
+            away.id,
+            old_start=MIDDLE,
+            old_end=MIDDLE,
+            start=later,
+            end=later,
+            note=None,
+            user_id=None,
+        )
+    _judge_again(db_session, day, away)
+    assert MIDDLE not in _absent_days(db_session, away.id)
+
+
+def test_a_rejected_permit_does_not_bring_back_a_removed_absence(db_session, day):
+    away = day.employees[0]
+    _missed_and_absent(db_session, day, away)
+    permit = Leave(
+        employee_id=away.id,
+        leave_type="Annual Leave",
+        start_date=MIDDLE,
+        end_date=MIDDLE,
+        days=1,
+        status="Pending",
+    )
+    db_session.add(permit)
+    absence_service.delete_range(db_session, away.id, MIDDLE, MIDDLE)
+    leave_service.update_leave(db_session, permit.id, LeaveUpdate(status="Rejected"))
+    assert _absent_days(db_session, away.id) == []
+
+
+@pytest.mark.parametrize("missed_on_both", [False, True])
+def test_deleting_one_of_two_courses_keeps_the_absence_the_other_needs(
+    db_session, day, missed_on_both
+):
+    away = day.employees[0]
+    first = _missed_and_absent(db_session, day, away)
+    training_service.update_enrolment(
+        db_session, day.admin, first.enrolments[0].id, TrainingEnrolmentUpdate(returned_on=MIDDLE)
+    )
+    second = _course(db_session, day.admin, [away.id], start_date=MIDDLE, end_date=MIDDLE)
+    assert _absent_days(db_session, away.id) == []
+    if missed_on_both:
+        training_service.set_missed_days(db_session, day.admin, second.enrolments[0].id, [MIDDLE])
+        _drain(db_session)
+        assert _absent_days(db_session, away.id) == [MIDDLE]
+        training_service.delete(db_session, day.admin, first.id)
+    else:
+        training_service.delete(db_session, day.admin, second.id)
+        _drain(db_session)
+    assert _absent_days(db_session, away.id) == [MIDDLE]
+
+
 def test_ending_a_course_early_keeps_the_absence_until_a_punch(db_session, day):
     _sync_catches_up(db_session)
     away = day.employees[0]

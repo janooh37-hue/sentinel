@@ -349,15 +349,24 @@ def _keep_missed_in_range(row: TrainingEnrolment) -> None:
     row.missed_days = [item for item in row.missed_days if item in inside or item.absence_added]
 
 
+def _leave_course(db: Session, row: TrainingEnrolment) -> None:
+    """Take back what the course added; another course may still miss those days."""
+    for item in row.missed_days:
+        training_absence.withdraw(db, item, row.employee_id)
+    _sync_cover(db, row)
+    if row.missed_days:
+        training_absence.settle_days(
+            db, row.employee_id, row.missed_days[0].day, row.missed_days[-1].day
+        )
+
+
 def delete(db: Session, user: User, course_id: int) -> None:
     _begin_write(db)
     course = _course(db, course_id)
     course.deleted_at = utcnow()
     # As if it had never been: what the course added goes, what people recorded stays.
     for row in _live(course):
-        for item in row.missed_days:
-            training_absence.withdraw(db, item, row.employee_id)
-        _sync_cover(db, row)
+        _leave_course(db, row)
     _audit(db, user, "training.deleted", course.id, {})
     db.commit()
 
@@ -387,9 +396,7 @@ def remove_employee(db: Session, user: User, enrolment_id: int) -> TrainingCours
             "TRAINING_LAST_EMPLOYEE", "Delete the course instead of removing its last employee."
         )
     row.removed_at = utcnow()
-    for item in row.missed_days:
-        training_absence.withdraw(db, item, row.employee_id)
-    _sync_cover(db, row)
+    _leave_course(db, row)
     _audit(db, user, "training.employee_removed", row.course_id, {"employee_id": row.employee_id})
     db.commit()
     return read(db, row.course_id)

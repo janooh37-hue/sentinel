@@ -1017,7 +1017,7 @@ def _enqueue_leave_reevaluation(
 
     # Training cover is settled by its own course.
     if before is not None and not leave_lifecycle.is_training(before.leave_type):
-        training_absence.leave_changed(db, before)
+        training_absence.settle_days(db, before.employee_id, before.start_date, before.end_date)
     now = datetime.now(UTC)
     for window in affected_reevaluation_windows(before=before, after=after):
         enqueue_evaluation(

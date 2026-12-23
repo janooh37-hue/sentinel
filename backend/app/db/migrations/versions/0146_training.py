@@ -72,8 +72,8 @@ def upgrade() -> None:
             primary_key=True,
         ),
         sa.Column("day", sa.Date(), primary_key=True),
-        # True once this mark added an absence. The fact is the person and the day: the
-        # register and the time sheet redraw absence rows, so a row id would go stale.
+        # True once this mark needs no absence added: it added one, or a person removed
+        # it. The fact is the person and the day, as the register redraws its rows.
         sa.Column("absence_added", sa.Boolean(), nullable=False, server_default=sa.false()),
     )
     op.add_column("leaves", sa.Column("training_enrolment_id", sa.Integer(), nullable=True))

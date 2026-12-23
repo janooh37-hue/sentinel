@@ -113,24 +113,23 @@ def _days_on_leave(db: Session, employee_id: str, start: date, end: date) -> set
     return covered
 
 
-def recorded_by_person(db: Session, employee_id: str, days: Collection[date]) -> None:
-    """These days' absences are now somebody's own record.
+def mark_course_days(
+    db: Session, employee_id: str, days: Collection[date], *, settled: bool
+) -> None:
+    """Tell missed course days what just happened to their absence.
 
-    A missed course day must not withdraw them later, even where it had added
-    an absence that was deleted first. Redrawing an existing row changes nothing.
+    ``settled`` means a person removed it, so the course must not add it again.
+    Otherwise the course has no claim: a person recorded their own absence,
+    which it must never withdraw, or a leave replaced one that may come back.
     """
     if not days:
         return
     for missed in db.scalars(
         select(TrainingMissedDay)
         .join(TrainingEnrolment, TrainingEnrolment.id == TrainingMissedDay.enrolment_id)
-        .where(
-            TrainingEnrolment.employee_id == employee_id,
-            TrainingMissedDay.day.in_(days),
-            TrainingMissedDay.absence_added.is_(True),
-        )
+        .where(TrainingEnrolment.employee_id == employee_id, TrainingMissedDay.day.in_(days))
     ):
-        missed.absence_added = False
+        missed.absence_added = settled
 
 
 def list_for_employee(db: Session, employee_id: str) -> list[Absence]:
@@ -206,7 +205,8 @@ def add_range(
             db.add(row)
             created.append(row)
         day += timedelta(days=1)
-    recorded_by_person(db, employee_id, {row.date for row in created} - set(recorded))
+    own = {row.date for row in created} - set(recorded)
+    mark_course_days(db, employee_id, own, settled=False)
     db.commit() if commit else db.flush()
     return AddRangeResult(created, skipped_off_roster, skipped_on_leave)
 
@@ -237,7 +237,9 @@ def replace_episode(
             end=invalid_end.isoformat(),
         )
     _get_employee_or_404(db, employee_id)
-    recorded = delete_absences_covered_by(db, employee_id, old_start, old_end, commit=False)
+    recorded = _delete_days(db, employee_id, old_start, old_end)
+    dropped = [day for day in recorded if not start <= day <= end]
+    mark_course_days(db, employee_id, dropped, settled=True)
     result = add_range(
         db,
         employee_id,
@@ -334,8 +336,22 @@ def delete_range(db: Session, employee_id: str, start: date, end: date) -> int:
             start_date=str(start),
             end_date=str(end),
         )
-    removed = delete_absences_covered_by(db, employee_id, start, end)
+    removed = _delete_days(db, employee_id, start, end)
+    mark_course_days(db, employee_id, removed, settled=True)
+    db.commit()
     return len(removed)
+
+
+def _delete_days(db: Session, employee_id: str, start: date, end: date) -> list[date]:
+    rows = db.scalars(
+        select(Absence)
+        .where(Absence.employee_id == employee_id, Absence.date >= start, Absence.date <= end)
+        .order_by(Absence.date)
+    ).all()
+    for row in rows:
+        db.delete(row)
+    db.flush()
+    return [row.date for row in rows]
 
 
 def delete_absences_covered_by(
@@ -355,20 +371,8 @@ def delete_absences_covered_by(
     failure in the generation pipeline takes both back.
     """
 
-    rows = list(
-        db.execute(
-            select(Absence)
-            .where(
-                Absence.employee_id == employee_id,
-                Absence.date >= start,
-                Absence.date <= end,
-            )
-            .order_by(Absence.date)
-        ).scalars()
-    )
-    removed = [row.date for row in rows]
-    for row in rows:
-        db.delete(row)
+    removed = _delete_days(db, employee_id, start, end)
+    mark_course_days(db, employee_id, removed, settled=False)
     if commit:
         db.commit()
     else:
@@ -386,7 +390,7 @@ __all__ = [
     "list_episodes",
     "list_for_employee",
     "list_register",
-    "recorded_by_person",
+    "mark_course_days",
     "replace_episode",
     "supersedes_absence",
 ]

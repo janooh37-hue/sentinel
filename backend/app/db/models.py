@@ -1020,8 +1020,8 @@ class TrainingMissedDay(Base):
         ForeignKey("training_enrolments.id"), primary_key=True
     )
     day: Mapped[date] = mapped_column(Date, primary_key=True)
-    # True once this mark added an absence. The fact is the person and the day: the
-    # register and the time sheet redraw absence rows, so a row id would go stale.
+    # True once this mark needs no absence added: it added one, or a person removed
+    # it. The fact is the person and the day, as the register redraws its rows.
     absence_added: Mapped[bool] = mapped_column(Boolean, default=False)
 
 

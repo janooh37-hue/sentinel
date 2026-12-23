@@ -1889,10 +1889,12 @@ def set_cell(
     )
     after = code if code is not None else derived
 
+    if absence is not None and code != CODE_ABSENT:
+        absence_service.mark_course_days(db, employee_id, [cell_date], settled=True)
     if code == CODE_ABSENT:
         db.add(Absence(employee_id=employee_id, date=cell_date, note=note, created_by=user_id))
         if absence is None:
-            absence_service.recorded_by_person(db, employee_id, [cell_date])
+            absence_service.mark_course_days(db, employee_id, [cell_date], settled=False)
     elif code is not None and derived != code:
         # An override equal to the derived value is a silent pin that stops the
         # cell tracking records; skip it because this is what Undo last change
