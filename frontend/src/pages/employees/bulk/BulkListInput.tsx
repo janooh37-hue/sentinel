@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -11,13 +10,15 @@ import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { toast } from '@/lib/toast'
 
 /** Step 1: an Excel file, or cells pasted from one. The file comes first: it carries real dates. */
-export function BulkListInput({ busy, error, onRead }: {
+export function BulkListInput({ text, onText, busy, error, onRead }: {
+  /** Pasted text, held by the page so that leaving asks first. */
+  text: string
+  onText: (text: string) => void
   busy: boolean
   error: string | null
   onRead: (source: string | File) => void
 }): React.JSX.Element {
   const { t } = useTranslation()
-  const [text, setText] = useState('')
   const template = useMutation({
     mutationFn: api.downloadEmployeeListTemplate,
     onSuccess: (blob) => saveOrShareBlob(blob, 'employee-list-template.xlsx'),
@@ -66,7 +67,7 @@ export function BulkListInput({ busy, error, onRead }: {
             spellCheck={false}
             value={text}
             disabled={busy}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => onText(event.target.value)}
             className="font-mono text-sm"
           />
           <Button type="submit" variant="secondary" className="min-h-11 self-start" disabled={busy || !text.trim()}>

@@ -124,7 +124,7 @@ function getFieldValue(
     case 'status':
       return t(`employees.status.${employee.status}`, { defaultValue: employee.status })
     case 'site':
-      return t(`employees.site.${employee.status === 'Loaned' ? 'loaned' : employee.site}`)
+      return t(`employees.site.${employee.site}`)
     case 'department':
       return employee.department
     case 'duty_unit':
@@ -498,7 +498,8 @@ export function ProfileTab({
         <SectionCard
           sectionKey="work"
           trackedFields={WORK_TRACKED}
-          fields={['position', 'status', 'site', 'department', 'duty_unit', 'duty_post', 'doj', 'doj_company']}
+          // Loaned people work at neither site; their status says so.
+          fields={['position', 'status', ...(employee.status === 'Loaned' ? [] : ['site']), 'department', 'duty_unit', 'duty_post', 'doj', 'doj_company']}
           employee={employee}
           missingSet={missingSet}
           uaeExpiryDays={uaeExpiryDays}

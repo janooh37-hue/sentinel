@@ -913,7 +913,7 @@ describe('VehicleMovementsPage', () => {
     expect(screen.queryByRole('button', { name: /Record return/i })).not.toBeInTheDocument()
 
     // History search remains available to view-only users.
-    expect(screen.getByLabelText(/Search by plate, vehicle, employee/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/Search by plate, vehicle, or employee/i)).toBeInTheDocument()
 
     // Inspect returned record and verify persisted damaged zones + read-only diagram.
     await user.click(screen.getByRole('button', { name: /View · 10 \\ 36348/i }))

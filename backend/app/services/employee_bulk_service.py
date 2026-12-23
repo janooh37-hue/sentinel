@@ -166,6 +166,21 @@ def _same_person(row: Mapping[str, str], name_ar: str | None, name_en: str | Non
     return any(a <= b or b <= a for a, b in pairs) if pairs else None
 
 
+def _repeated(
+    row: int, values: Mapping[str, str], holders: Sequence[tuple[int, dict[str, str]]]
+) -> int | None:
+    """The other row to compare when a number is in the list twice.
+
+    Two people with one number are both stopped: the order of the list does not say
+    whose it is. The same person listed twice is stopped the second time only.
+    """
+    for other, theirs in holders:
+        if other != row and _same_person(values, theirs["name_ar"], theirs["name_en"]) is False:
+            return other
+    first = holders[0][0]
+    return None if first == row else first
+
+
 def _spellings(names: Iterable[str | None]) -> dict[str, str]:
     """The usual spelling of each place name, so a list does not add a second one."""
     usual: dict[str, str] = {}
@@ -202,6 +217,8 @@ _LEFT_WORDS: Final = frozenset(
         "former",
         "not",
         "non",
+        "no",
+        "ex",
         "مستقيل",
         "مستقيله",
         "استقال",
@@ -227,20 +244,31 @@ _LEFT_WORDS: Final = frozenset(
         "انتهت",
         "انهاء",
         "غير",
+        "ليس",
+        "ليست",
+        "لا",
+        "لم",
+        "سابق",
+        "سابقا",
     ]
 )
 _LOANED_WORDS: Final = frozenset(["loan", "loaned", "ملحق", "الملحق", "معار", "المعار"])
-_ACTIVE_WORDS: Final = frozenset(["active", "working", "نشط", "راس"])  # "على رأس عمله"
+#: Active only when the cell says nothing else, "على رأس عمله" included.
+_ACTIVE_WORDS: Final = frozenset(
+    ["active", "working", "on", "duty", "employed", "نشط", "نشطه", "علي", "راس", "عمله", "العمل", "عملها"]
+)  # fmt: skip
+_NOT_ACTIVE: Final = re.compile(r"\b(?:in|de|un)\W+activ")
 
 
 def _read_status(text: str) -> Literal["left", "loaned", "active"] | None:
     """What a status cell means. Any sign of leaving wins: it must be looked at."""
-    words = set(re.findall(r"\w+", _name_key(text)))
-    if words & _LEFT_WORDS:
+    folded = _name_key(text)
+    words = set(re.findall(r"\w+", folded))
+    if words & _LEFT_WORDS or _NOT_ACTIVE.search(folded):
         return "left"
     if words & _LOANED_WORDS:
         return "loaned"
-    return "active" if words & _ACTIVE_WORDS else None
+    return "active" if words and words <= _ACTIVE_WORDS else None
 
 
 def _implied_site(*places: str) -> EmployeeSite:
@@ -461,7 +489,10 @@ def _clean(row: EmployeeBulkRowWrite) -> dict[str, str]:
     cells = row.model_dump(exclude={"row", "kept"})
     values = {key: " ".join(text.split()) for key, text in cells.items()}
     for field, text in values.items():
-        if field not in ("id", *_NAMES) and _is_blank(text):
+        if field == "id":
+            continue
+        # A failed Excel formula, such as #N/A, is no name; elsewhere it is reported as written.
+        if _is_blank(text) or (field in _NAMES and text.startswith("#")):
             values[field] = ""
     values["id"] = re.sub(r"[\s_-]+", "", values["id"].translate(_DIGITS)).upper()
     _place(values)
@@ -489,7 +520,7 @@ def _clean(row: EmployeeBulkRowWrite) -> dict[str, str]:
 
 def _issues(
     values: dict[str, str],
-    first_row: int | None,
+    repeated: int | None,
     holder: str | None,
     misplaced: list[EmployeeBulkIssue],
 ) -> list[EmployeeBulkIssue]:
@@ -500,9 +531,9 @@ def _issues(
         issues.append(EmployeeBulkIssue(field="id", code="invalid"))
     elif holder is not None:
         issues.append(EmployeeBulkIssue(field="id", code="taken", detail=holder))
-    elif first_row is not None:
-        issues.append(EmployeeBulkIssue(field="id", code="repeated", detail=str(first_row)))
-    if not values["name_en"]:
+    elif repeated is not None:
+        issues.append(EmployeeBulkIssue(field="id", code="repeated", detail=str(repeated)))
+    if not (has_latin(values["name_en"]) or has_arabic(values["name_en"])):
         issues.append(EmployeeBulkIssue(field="name_en", code="missing"))
     elif has_arabic(values["name_en"]):
         issues.append(EmployeeBulkIssue(field="name_en", code="wrong_language"))
@@ -596,10 +627,12 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
         - {""}
     }
 
-    first_rows: dict[str, int] = {}
+    cleaned = [(row, _clean(row)) for row in rows]
+    same_number: defaultdict[str, list[tuple[int, dict[str, str]]]] = defaultdict(list)
+    for row, values in cleaned:
+        same_number[values["id"]].append((row.row, values))
     checked: list[EmployeeBulkRow] = []
-    for row in rows:
-        values = _clean(row)
+    for row, values in cleaned:
         for field, usual in places.items():
             values[field] = usual.get(_name_key(values[field]), values[field])
         number = values["id"]
@@ -610,9 +643,8 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
             state, issues = "exists", []
         else:
             misplaced = _misplaced(values, row.kept, names)
-            first_row = first_rows.get(number) if number else None
-            issues = _issues(values, first_row, reserved, misplaced)
-            first_rows.setdefault(number, row.row)
+            repeated = _repeated(row.row, values, same_number[number]) if number else None
+            issues = _issues(values, repeated, reserved, misplaced)
             state = "fix" if issues else "ready"
         notes: list[EmployeeBulkNote] = []
         if state == "exists":
@@ -676,6 +708,8 @@ def read(db: Session, source: str | bytes) -> EmployeeBulkRead:
         rows=check(db, rows),
         headings_found=parsed.headings_found,
         unused_headings=parsed.unused_headings,
+        sheet=parsed.sheet,
+        other_sheets=list(parsed.other_sheets),
     )
 
 

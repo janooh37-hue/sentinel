@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { api, type EmployeeBulkRow } from '@/lib/api'
 import { BulkPlacePanel, type BulkPlace } from './BulkPlacePanel'
 import { BulkRowEditor } from './BulkRowEditor'
-import { FIX_FIELDS, PLACE_FIELDS, allCorrections, bulkRowName, isolate, placeInSiteBox, shownValue, type BulkDraft } from './bulkModel'
+import { FIX_FIELDS, PLACE_FIELDS, allCorrections, bulkRowName, hasOtherName, isolate, placeInSiteBox, shownValue, type BulkDraft } from './bulkModel'
 import { QuickPlace } from './QuickPlace'
 
 const CELL = 'px-3 py-2 text-start max-md:block max-md:px-0 max-md:py-0.5'
@@ -39,17 +39,20 @@ function RowDetails({ row }: { row: EmployeeBulkRow }): React.JSX.Element {
 }
 
 /** Step 2: fix what is wrong, look over what will be added. */
-export function BulkReview({ rows, unchecked, drafts, adding, editing, onEdit, onDraft, onChange }: {
+export function BulkReview({ rows, unchecked, drafts, place, adding, editing, onEdit, onDraft, onPlace, onChange }: {
   rows: readonly EmployeeBulkRow[]
   /** Rows changed since the last answer: what it said about them no longer holds. */
   unchecked: ReadonlySet<number>
   drafts: ReadonlyMap<number, BulkDraft>
+  /** Chosen in the panel and not applied yet. */
+  place: BulkPlace
   /** Being saved. A check alone leaves everything open, to go on working. */
   adding: boolean
   /** The ready row whose editor is open, held by the page so Add can wait for it. */
   editing: number | null
   onEdit: (row: number | null) => void
   onDraft: (row: number, draft: BulkDraft) => void
+  onPlace: (place: BulkPlace) => void
   /** `sent` are the rows whose drafts are now part of `rows`. */
   onChange: (rows: EmployeeBulkRow[], sent?: readonly number[]) => void
 }): React.JSX.Element {
@@ -64,6 +67,8 @@ export function BulkReview({ rows, unchecked, drafts, adding, editing, onEdit, o
   const fix = rows.filter((row) => row.state === 'fix')
   const ready = rows.filter((row) => row.state === 'ready')
   const existing = rows.filter((row) => row.state === 'exists')
+  // Most likely a mistyped number: it can be corrected here, or the person removed.
+  const otherName = existing.filter(hasOtherName)
   const selected = ready.filter((row) => ticked.has(row.row))
   const corrections = new Map(fix.flatMap((row) => {
     const change = unchecked.has(row.row) ? null : allCorrections(row, drafts.get(row.row))
@@ -88,24 +93,26 @@ export function BulkReview({ rows, unchecked, drafts, adding, editing, onEdit, o
   /** A place in the site box, unless a change already moved it. */
   const carried = (row: EmployeeBulkRow): BulkDraft => unchecked.has(row.row) ? {} : placeInSiteBox(row)
   /** The row with what was typed in its boxes, so that a change to many people keeps it. */
-  function withDraft(row: EmployeeBulkRow): EmployeeBulkRow {
+  function withDraft(row: EmployeeBulkRow, site?: string): EmployeeBulkRow {
     const draft = drafts.get(row.row)
-    return draft ? { ...row, ...(draft.site && carried(row)), ...draft } : row
+    return { ...row, ...((site || draft?.site) && carried(row)), ...draft }
   }
   const editorProps = (row: EmployeeBulkRow) => ({
     row, roster, unchecked: unchecked.has(row.row), typed: drafts.get(row.row) ?? {}, disabled: adding,
     onType: (draft: BulkDraft) => onDraft(row.row, draft), onSave: save,
   })
   /** Ticked people, else everyone not in Sentinel yet, those still to fix included. */
-  function applyPlace(place: BulkPlace): void {
+  function applyPlace(): void {
+    const chosen: BulkPlace = Object.fromEntries(Object.entries(place).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value))
     const targets = new Set(selected.length > 0 ? selected : [...fix, ...ready])
     setTicked(new Set())
+    onPlace({})
     onChange(rows.map((item) => {
       if (!targets.has(item)) return item
-      const row = withDraft(item)
+      const row = withDraft(item, chosen.site)
       // A post belongs to its unit: someone moved to another unit leaves the old post.
-      const moved = place.duty_unit !== undefined && place.duty_unit !== row.duty_unit
-      return { ...row, ...(place.site && !drafts.get(row.row)?.site && carried(item)), ...(moved && { duty_post: '' }), ...place }
+      const moved = chosen.duty_unit !== undefined && chosen.duty_unit !== row.duty_unit
+      return { ...row, ...(moved && { duty_post: '' }), ...chosen }
     }), [...targets].map(({ row }) => row))
   }
   function tick(row: number, on: boolean): void {
@@ -128,7 +135,7 @@ export function BulkReview({ rows, unchecked, drafts, adding, editing, onEdit, o
   return (
     <div className="space-y-6">
       {fix.length + ready.length > 0 && (
-        <BulkPlacePanel selected={selected.length} total={fix.length + ready.length} roster={roster} disabled={adding || editing !== null} onApply={applyPlace} />
+        <BulkPlacePanel place={place} onPlace={onPlace} selected={selected.length} total={fix.length + ready.length} roster={roster} disabled={adding || editing !== null} onApply={applyPlace} />
       )}
       {fix.length > 0 && (
         <section aria-labelledby="bulk-fix-heading">
@@ -216,10 +223,23 @@ export function BulkReview({ rows, unchecked, drafts, adding, editing, onEdit, o
       )}
 
       {existing.length > 0 && (
-        <details className="rounded-lg border border-border bg-surface" open={existing.some((row) => row.notes.length > 0) || undefined}>
+        <details className="rounded-lg border border-border bg-surface" open={otherName.length > 0 || undefined}>
           <summary className="min-h-11 cursor-pointer content-center px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">{t('employees.bulk.existingTitle', { count: existing.length })}</summary>
+          {otherName.length > 0 && (
+            <ul className="divide-y divide-hairline border-t border-hairline">
+              {otherName.map((row) => (
+                <li key={row.row} className="p-4">
+                  <div className="mb-2 flex items-start justify-between gap-2">
+                    <div className="min-w-0 wrap-anywhere"><p className="font-semibold"><bdi>{bulkRowName(row, i18n.language) || t('employees.bulk.noName')}</bdi></p><RowNotes row={row} /></div>
+                    {removeButton(row)}
+                  </div>
+                  <BulkRowEditor {...editorProps(row)} fields={['id']} />
+                </li>
+              ))}
+            </ul>
+          )}
           <ul className="grid gap-x-6 gap-y-1 border-t border-hairline px-4 py-3 text-sm text-muted-foreground sm:grid-cols-2 lg:grid-cols-3">
-            {existing.map((row) => <li key={row.row} className="flex min-w-0 gap-2 wrap-anywhere"><bdi dir="ltr" className="shrink-0 font-mono">{row.id}</bdi><div className="min-w-0"><bdi>{bulkRowName(row, i18n.language)}</bdi><RowNotes row={row} /></div></li>)}
+            {existing.filter((row) => !hasOtherName(row)).map((row) => <li key={row.row} className="flex min-w-0 gap-2 wrap-anywhere"><bdi dir="ltr" className="shrink-0 font-mono">{row.id}</bdi><bdi>{bulkRowName(row, i18n.language)}</bdi></li>)}
           </ul>
         </details>
       )}

@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Input } from '@/components/ui/input'
 import type { EmployeeBulkRow, EmployeeLookupItem } from '@/lib/api'
-import { PLACE_FIELDS, bulkRowName, placeOptions } from './bulkModel'
+import { PLACE_FIELDS, bulkRowName, placeOptions, postAfter } from './bulkModel'
 
 type Place = Partial<Record<(typeof PLACE_FIELDS)[number], string>>
 
@@ -25,9 +25,10 @@ export function QuickPlace({ row, roster, disabled, onSave }: {
   const [active, setActive] = useState(false)
   const name = bulkRowName(row, i18n.language)
   const options = active ? placeOptions(roster, typed.duty_unit ?? row.duty_unit) : null
+  const shown = { ...row, ...typed, duty_post: postAfter(row, typed) }
   function save(): void {
     setTyped({})
-    if (PLACE_FIELDS.some((field) => (typed[field] ?? row[field]).trim() !== row[field])) onSave({ ...row, ...typed })
+    if (PLACE_FIELDS.some((field) => shown[field].trim() !== row[field])) onSave(shown)
   }
   return (
     <div role="group" aria-label={t('employees.bulk.placeOf', { name })} className="grid gap-2 md:grid-cols-3"
@@ -44,7 +45,7 @@ export function QuickPlace({ row, roster, disabled, onSave }: {
       }}
     >
       {PLACE_FIELDS.map((field) => {
-        const value = typed[field] ?? row[field]
+        const value = shown[field]
         return (
           <div key={field} className="min-w-0">
             <label htmlFor={`${id}-${field}`} className="mb-1 block text-xs text-muted-foreground md:sr-only">{t(`employees.bulk.fields.${field}`)}</label>

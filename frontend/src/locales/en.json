@@ -522,6 +522,8 @@
       "startOver": "Start over",
       "removeRow": "Remove row {{row}} from the list",
       "finishEdit": "Save or cancel the open edit before adding.",
+      "finishPlace": "Apply or clear the choices above before adding.",
+      "otherSheets": "Only the sheet “{{sheet}}” was read. These sheets also hold people. Add each one as its own list:",
       "waitBody": "Stay on this page until everyone has been added.",
       "keep": "Stay on this page",
       "placeAll_one": "Set where this person is based",

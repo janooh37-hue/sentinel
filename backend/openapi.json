@@ -72124,13 +72124,33 @@
             },
             "type": "array",
             "title": "Unused Headings"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          },
+          "other_sheets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Other Sheets"
           }
         },
         "type": "object",
         "required": [
           "rows",
           "headings_found",
-          "unused_headings"
+          "unused_headings",
+          "sheet",
+          "other_sheets"
         ],
         "title": "EmployeeBulkRead"
       },

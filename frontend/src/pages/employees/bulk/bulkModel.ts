@@ -29,6 +29,15 @@ export function placeInSiteBox(row: EmployeeBulkRow): Partial<Record<BulkField, 
   return issue?.belongs ? { [issue.belongs]: row.site } : {}
 }
 
+/** The post once the unit is changed: it belongs to the old unit, so it is entered again. */
+export function postAfter(row: EmployeeBulkRow, typed: BulkDraft): string {
+  const moved = row.duty_unit !== '' && typed.duty_unit !== undefined && typed.duty_unit.trim() !== row.duty_unit
+  return typed.duty_post ?? (moved ? '' : row.duty_post)
+}
+
+/** A row Sentinel already has under another name: most likely a mistyped number. */
+export const hasOtherName = (row: EmployeeBulkRow): boolean => row.state === 'exists' && row.notes.some(({ code }) => code === 'other_name')
+
 /** What one suggested correction changes: both boxes of a swap, or the move out of one. */
 export function correction(row: EmployeeBulkRow, issue: EmployeeBulkRow['issues'][number]): Partial<Record<BulkField, string>> | null {
   // The site is chosen by a person, never filled in by a correction.

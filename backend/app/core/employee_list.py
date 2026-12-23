@@ -11,7 +11,7 @@ import io
 import re
 import zipfile
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any, Final
 
@@ -27,8 +27,10 @@ MAX_ROWS: Final = 500
 MAX_CELL: Final = 512
 _MAX_EXPANDED_BYTES: Final = 50 * 1024 * 1024
 _MAX_COLUMNS: Final = 60
-# Rows a sheet may hold, blank ones included, before it is refused.
+# Filled rows read from one sheet: far more than a list can hold.
 _MAX_SHEET_ROWS: Final = 5_000
+# Formatting often reaches far below a list. After this many blank rows it has ended.
+_MAX_BLANK_ROWS: Final = 10_000
 # Titles and logos sit above the headings in most office lists.
 _HEADER_SEARCH_ROWS: Final = 15
 
@@ -183,12 +185,21 @@ class EmployeeListError(ValueError):
         self.message = message
 
 
+def _too_long() -> EmployeeListError:
+    return EmployeeListError(
+        "EMPLOYEE_LIST_TOO_LONG", f"A list can hold at most {MAX_ROWS} employees."
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class EmployeeList:
     #: ``(row number in the source, field -> text)``
     rows: list[tuple[int, dict[str, str]]]
     headings_found: bool
     unused_headings: list[str]
+    #: The sheet that was read, and the others that also hold people.
+    sheet: str | None = None
+    other_sheets: tuple[str, ...] = ()
 
 
 def has_arabic(text: str) -> bool:
@@ -275,9 +286,7 @@ def _read_grid(grid: Sequence[Sequence[str]]) -> EmployeeList:
         if not any(values.values()):
             continue
         if len(rows) == MAX_ROWS:
-            raise EmployeeListError(
-                "EMPLOYEE_LIST_TOO_LONG", f"A list can hold at most {MAX_ROWS} employees."
-            )
+            raise _too_long()
         _place_names(values)
         rows.append((index, {field: values.get(field, "") for field in (*FIELDS, *_EXTRA_FIELDS)}))
     if not rows:
@@ -320,15 +329,41 @@ def read_text(text: str) -> EmployeeList:
     return _read_grid([[_text(cell) for cell in row[:_MAX_COLUMNS]] for row in cells])
 
 
-def _sheet_grid(rows: Iterable[tuple[Any, ...]]) -> list[list[str]]:
+@dataclass(frozen=True, slots=True)
+class _Sheet:
+    name: str
+    grid: list[list[str]]
+    #: False when the sheet goes on after the last row read.
+    complete: bool
+    #: 2: headings with people under them. 1: employee numbers only. 0: something else.
+    rank: int
+
+
+def _read_sheet(name: str, rows: Iterable[tuple[Any, ...]]) -> _Sheet:
     grid: list[list[str]] = []
-    for index, row in enumerate(rows):
-        if index == _MAX_SHEET_ROWS:
-            raise EmployeeListError(
-                "EMPLOYEE_LIST_TOO_LONG", f"A list can hold at most {MAX_ROWS} employees."
-            )
-        grid.append([_text(cell) for cell in row[:_MAX_COLUMNS]])
-    return grid
+    blank: list[str] = []
+    filled = blanks = 0
+    complete = True
+    for row in rows:
+        cells = [_text(cell) for cell in row[:_MAX_COLUMNS]]
+        if any(cells):
+            if filled == _MAX_SHEET_ROWS:
+                complete = False
+                break
+            filled, blanks = filled + 1, 0
+            grid.append(cells)
+        else:
+            if blanks == _MAX_BLANK_ROWS:
+                break
+            blanks += 1
+            grid.append(blank)
+    del grid[len(grid) - blanks :]
+    found = _find_headings(grid)
+    if found and any(any(row) for row in grid[found[0] + 1 :]):
+        rank = 2
+    else:
+        rank = int(any(_NUMBER_CELL.fullmatch(cell) for row in grid for cell in row))
+    return _Sheet(name, grid, complete, rank)
 
 
 def read_workbook(data: bytes) -> EmployeeList:
@@ -345,15 +380,16 @@ def read_workbook(data: bytes) -> EmployeeList:
                 )
         workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
         try:
-            # Read lazily: the first sheet with our headings wins, else the first sheet.
-            fallback: list[list[str]] | None = None
-            for sheet in workbook.worksheets:
+            best: _Sheet | None = None
+            with_people: list[str] = []
+            for worksheet in workbook.worksheets:
                 # Some exporters record a wrong used range; read what is there.
-                sheet.reset_dimensions()
-                grid = _sheet_grid(sheet.iter_rows(values_only=True))
-                if _find_headings(grid) is not None:
-                    return _read_grid(grid)
-                fallback = grid if fallback is None else fallback
+                worksheet.reset_dimensions()
+                sheet = _read_sheet(worksheet.title, worksheet.iter_rows(values_only=True))
+                if sheet.rank:
+                    with_people.append(sheet.name)
+                if best is None or sheet.rank > best.rank:
+                    best = sheet
         finally:
             workbook.close()
     except EmployeeListError:
@@ -362,7 +398,15 @@ def read_workbook(data: bytes) -> EmployeeList:
         raise EmployeeListError(
             "EMPLOYEE_LIST_UNREADABLE", "This is not a readable Excel (.xlsx) file."
         ) from exc
-    return _read_grid(fallback or [])
+    if best is None:
+        return _read_grid([])
+    if not best.complete:
+        raise _too_long()
+    return replace(
+        _read_grid(best.grid),
+        sheet=best.name,
+        other_sheets=tuple(name for name in with_people if name != best.name),
+    )
 
 
 def build_template() -> bytes:

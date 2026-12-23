@@ -84,7 +84,7 @@ class EmployeeBulkIssue(BaseModel):
         "left",
         "misplaced",
     ]
-    #: ``repeated``: the row that has the number first. ``taken``: who once held it.
+    #: ``repeated``: the other row with the number. ``taken``: who once held it.
     detail: str | None = None
     #: ``misplaced``: the box this text belongs in.
     belongs: EmployeeBulkField | None = None
@@ -129,6 +129,9 @@ class EmployeeBulkRead(EmployeeBulkCheck):
     #: False when the columns were read in template order.
     headings_found: bool
     unused_headings: list[str]
+    #: An uploaded file: the sheet that was read, and the others that also hold people.
+    sheet: str | None
+    other_sheets: list[str]
 
 
 class EmployeeBulkResult(BaseModel):

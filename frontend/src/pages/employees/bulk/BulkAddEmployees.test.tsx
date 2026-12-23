@@ -30,7 +30,7 @@ function open(onClose = vi.fn()) {
 }
 
 async function review(rows: EmployeeBulkRow[]) {
-  vi.mocked(api.readEmployeeList).mockResolvedValue({ rows, headings_found: true, unused_headings: [] })
+  vi.mocked(api.readEmployeeList).mockResolvedValue({ rows, headings_found: true, unused_headings: [], sheet: null, other_sheets: [] })
   await userEvent.type(screen.getByLabelText('Or paste rows from Excel'), 'T0001')
   await userEvent.click(screen.getByRole('button', { name: 'Check list' }))
   await screen.findByRole('button', { name: 'Start over' })
@@ -86,7 +86,7 @@ it('bases only the ticked people at Al Wathba 1, then everyone left in one unit'
 
 it('sends the chosen Excel file and lets the ticked people be set as loaned', async () => {
   open()
-  vi.mocked(api.uploadEmployeeList).mockResolvedValue({ rows: [person(1), person(2)], headings_found: true, unused_headings: [] })
+  vi.mocked(api.uploadEmployeeList).mockResolvedValue({ rows: [person(1), person(2)], headings_found: true, unused_headings: [], sheet: null, other_sheets: [] })
   vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: [...rows] }))
   const file = new File(['x'], 'list.xlsx')
   await userEvent.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, file)
@@ -431,4 +431,74 @@ it('points out a number that Sentinel has under another name', async () => {
   open()
   await review([person(1), person(3, { state: 'exists', notes: [{ code: 'other_name', detail: null }] })])
   expect(screen.getByText('This number is in Sentinel under another name. Check the number.')).toBeVisible()
+})
+
+it('keeps a typed department over the text in the site box when the panel sets the site', async () => {
+  open()
+  await review([person(1, { site: 'Security', state: 'fix', issues: [issue('site', 'misplaced', { belongs: 'department', move: 'move' })] })])
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: [...rows] }))
+  const department = within(screen.getByRole('list')).getByLabelText('Home department')
+  await userEvent.clear(department)
+  await userEvent.type(department, 'Admin')
+  const panel = within(screen.getByRole('form', { name: 'Set where this person is based' }))
+  await userEvent.click(panel.getByRole('button', { name: 'Al Wathba 1' }))
+  await userEvent.click(panel.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0]).toMatchObject([{ site: 'al_wathba_1', department: 'Admin' }])
+})
+
+it('waits for the panel choices to be applied or cleared before adding', async () => {
+  open()
+  await review([person(1)])
+  const panel = within(screen.getByRole('form', { name: 'Set where this person is based' }))
+  await userEvent.click(panel.getByRole('button', { name: 'Al Wathba 1' }))
+  expect(screen.getByRole('button', { name: 'Add 1 employee' })).toBeDisabled()
+  expect(screen.getByText('Apply or clear the choices above before adding.')).toBeInTheDocument()
+  await userEvent.click(panel.getByRole('button', { name: 'Al Wathba 1' }))
+  expect(screen.getByRole('button', { name: 'Add 1 employee' })).toBeEnabled()
+})
+
+it('asks before losing pasted rows that were not checked yet', async () => {
+  const { onClose } = open()
+  await userEvent.type(screen.getByLabelText('Or paste rows from Excel'), 'T0001')
+  await userEvent.click(screen.getByRole('button', { name: 'Back to employees' }))
+  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stay on this page' }))
+  expect(onClose).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('Or paste rows from Excel')).toHaveValue('T0001')
+})
+
+it('lets a mistyped number of someone new be corrected, also after the others were added', async () => {
+  open()
+  await review([person(1), person(3, { state: 'exists', notes: [{ code: 'other_name', detail: null }] }), person(4, { state: 'exists' })])
+  vi.mocked(api.addEmployeeList).mockResolvedValue({ added: ['T0001'], skipped: [] })
+  await userEvent.click(screen.getByRole('button', { name: 'Add 1 employee' }))
+  await screen.findByText('1 employee added.')
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: rows.map((row) => ({ ...row, state: 'ready', notes: [] })) }))
+  const number = screen.getByLabelText('Employee number')
+  await userEvent.clear(number)
+  await userEvent.type(number, 'T0033')
+  await userEvent.click(screen.getByRole('button', { name: 'Save and check' }))
+  expect(await screen.findByRole('button', { name: 'Add 1 employee' })).toBeEnabled()
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0]).toMatchObject([{ row: 3, id: 'T0033' }])
+})
+
+it('empties the old post as soon as the row is moved to another unit', async () => {
+  open()
+  await review([person(1, { duty_unit: 'First', duty_post: 'Gate' })])
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: [...rows] }))
+  const place = within(screen.getByRole('group', { name: 'Department, unit and post of Person 1' }))
+  await userEvent.type(place.getByLabelText('Home unit'), 's')
+  expect(place.getByLabelText('Home post')).toHaveValue('')
+  await userEvent.type(place.getByLabelText('Home unit'), '{Backspace}')
+  expect(place.getByLabelText('Home post')).toHaveValue('Gate')
+  await userEvent.type(place.getByLabelText('Home unit'), ' Company{Enter}')
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0]).toMatchObject([{ duty_unit: 'First Company', duty_post: '' }])
+})
+
+it('names the sheets that were not read', async () => {
+  open()
+  vi.mocked(api.uploadEmployeeList).mockResolvedValue({ rows: [person(1)], headings_found: true, unused_headings: [], sheet: 'Wathba 1', other_sheets: ['Wathba 2'] })
+  await userEvent.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, new File(['x'], 'list.xlsx'))
+  expect(await screen.findByText(/Only the sheet .*Wathba 1.* was read/)).toHaveTextContent('Wathba 2')
 })

@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { EmployeeBulkRow, EmployeeLookupItem } from '@/lib/api'
-import { BULK_FIELDS, DATE_FIELDS, PLACE_FIELDS, correction, isolate, placeInSiteBox, placeOptions, shownValue, type BulkDraft, type BulkField } from './bulkModel'
+import { BULK_FIELDS, DATE_FIELDS, PLACE_FIELDS, correction, isolate, placeInSiteBox, placeOptions, postAfter, shownValue, type BulkDraft, type BulkField } from './bulkModel'
 import { SitePicker } from './SitePicker'
 
 /** Problems worded for their own field; the rest share one wording. */
@@ -30,7 +30,9 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, typed, unchecked, ros
   const { t } = useTranslation()
   const options = placeOptions(roster, typed.duty_unit ?? row.duty_unit)
   const carried = unchecked ? {} : placeInSiteBox(row)
-  const save = (change: Partial<EmployeeBulkRow>): void => onSave({ ...row, ...carried, ...typed, ...change })
+  // Editing a whole person may move them; a problem row shows too little to clear a box.
+  const moved = onCancel ? { duty_post: postAfter(row, typed) } : {}
+  const save = (change: Partial<EmployeeBulkRow>): void => onSave({ ...row, ...carried, ...typed, ...moved, ...change })
   return (
     <form
       className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
@@ -47,7 +49,7 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, typed, unchecked, ros
         // to swap, only the first offers it.
         const checked = belongs && field !== 'site' && (typed[field] ?? row[field]) === row[field] && (typed[belongs] ?? row[belongs]) === row[belongs]
         const move = checked && !fields.slice(0, index).some((name) => name === belongs && row.issues.some((item) => item.field === name && item.belongs === field && item.move === 'swap')) ? correction(row, issue) : null
-        const value = typed[field] ?? carried[field] ?? shownValue(row, field)
+        const value = typed[field] ?? (field === 'duty_post' ? moved.duty_post : undefined) ?? carried[field] ?? shownValue(row, field)
         const isDate = DATE_FIELDS.includes(field)
         const ltr = isDate || ['id', 'contact', 'uae_id_no', 'passport_no'].includes(field)
         const place = PLACE_FIELDS.find((name) => name === field)

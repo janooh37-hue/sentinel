@@ -17598,6 +17598,10 @@ export interface components {
             headings_found: boolean;
             /** Unused Headings */
             unused_headings: string[];
+            /** Sheet */
+            sheet: string | null;
+            /** Other Sheets */
+            other_sheets: string[];
         };
         /** EmployeeBulkResult */
         EmployeeBulkResult: {

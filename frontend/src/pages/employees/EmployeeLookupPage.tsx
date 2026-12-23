@@ -204,7 +204,8 @@ export function EmployeeLookupPage(): React.JSX.Element {
     },
   })
 
-  const handleCreate = canCreate && !creating ? () => {
+  // Not while a list is open: it would replace the list and what was pasted.
+  const handleCreate = canCreate && !creating && overlay.value !== 'list' ? () => {
     overlay.open('1')
     setCreateError(null)
   } : undefined

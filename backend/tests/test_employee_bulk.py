@@ -698,7 +698,8 @@ def test_a_month_first_date_column_is_turned_round(client, written, read):
 @pytest.mark.parametrize(
     "status",
     ["Retired", "متقاعد", "Dismissed", "Deceased", "متوفى", "Absconded", "End of service",
-     "Contract ended", "ترك العمل", "فصل", "مستقيلة", "نهاية الخدمة"],
+     "Contract ended", "ترك العمل", "فصل", "مستقيلة", "نهاية الخدمة", "In-Active", "inactive", "No longer active",
+     "ليس على رأس عمله", "Not working"],
 )  # fmt: skip
 def test_every_way_of_saying_someone_left_is_stopped(client, status):
     [row] = _read(client, f"Employee no\tName\tStatus\nT0012\tSalem\t{status}\n")["rows"]
@@ -846,3 +847,85 @@ def test_every_list_route_needs_the_create_capability(api_db):
     ):
         assert response.status_code == 403, response.text
     assert api_db.query(Employee).count() == 0
+
+
+@pytest.mark.parametrize(
+    ("status", "notes"),
+    [("Active", []), ("نشط - Active", []), ("على رأس عمله", []), ("Active until review", ["unknown_status"])],
+)  # fmt: skip
+def test_active_is_taken_as_read_only_when_nothing_else_is_said(client, status, notes):
+    [row] = _read(client, f"Employee no\tName\tStatus\nT0012\tSalem\t{status}\n")["rows"]
+    assert (row["state"], [note["code"] for note in row["notes"]]) == ("ready", notes)
+
+
+@pytest.mark.parametrize("name", ["-", "N/A", "لا يوجد", "#N/A", "#REF!", "123"])
+def test_a_placeholder_is_not_a_name(client, name):
+    row = _read(client, f"Employee no\tEnglish name\tArabic name\nT0012\t{name}\t{name}\n")
+    assert ("name_en", "missing", None) in _problems(row["rows"][0])
+
+
+def test_two_people_with_one_number_are_both_stopped(client):
+    text = (
+        "Employee no\tName\nT0012\tAhmed Ali\nT0013\tSaeed\nT0012\tOmar Saeed\n"
+        "T0014\tHamad Ali\nT0014\tHamad\n"
+    )
+    rows = _read(client, text)["rows"]
+    assert [_problems(row) for row in rows] == [
+        [("id", "repeated", "4")],
+        [],
+        [("id", "repeated", "2")],
+        [],
+        # The same person twice: once is enough.
+        [("id", "repeated", "5")],
+    ]
+
+
+def _sheets(**sheets):
+    book = Workbook()
+    book.remove(book.active)
+    for name, rows in sheets.items():
+        sheet = book.create_sheet(name)
+        for row in rows:
+            sheet.append(row)
+    return book
+
+
+def _saved(book):
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def test_sheets_that_were_not_read_are_named(client):
+    heads = ("Employee no", "Name")
+    book = _sheets(
+        Notes=[("Prepared by", "HR")],
+        Empty=[heads],
+        First=[heads, ("T0012", "Salem")],
+        Second=[heads, ("T0013", "Ali")],
+        Plain=[("T0014", "Omar")],
+    )
+    body = _upload(client, _saved(book)).json()
+    assert [row["id"] for row in body["rows"]] == ["T0012"]
+    assert (body["sheet"], body["other_sheets"]) == ("First", ["Second", "Plain"])
+
+
+def test_formatting_below_a_list_and_a_long_other_sheet_do_not_refuse_it(client):
+    book = _sheets(
+        Log=[(f"line {n}",) for n in range(5_100)],
+        Staff=[("Employee no", "Name"), ("T0012", "Salem")],
+    )
+    book["Staff"].cell(row=20_000, column=1).number_format = "@"
+    body = _upload(client, _saved(book)).json()
+    assert ([row["id"] for row in body["rows"]], body["other_sheets"]) == (["T0012"], [])
+    # Blank rows between people are skipped, and the real row number is kept.
+    book["Staff"].cell(row=6_000, column=1, value="T0013")
+    book["Staff"].cell(row=6_000, column=2, value="Ali")
+    rows = _upload(client, _saved(book)).json()["rows"]
+    assert [(row["row"], row["id"]) for row in rows] == [(2, "T0012"), (6_000, "T0013")]
+
+
+def test_a_sheet_longer_than_is_read_is_refused_as_too_long(client):
+    rows = [("Employee no", "Name", "Note"), *((None, None, "x") for _ in range(5_100))]
+    response = _upload(client, _saved(_sheets(Staff=[*rows, ("T0012", "Salem", None)])))
+    assert response.json()["error"]["code"] == "EMPLOYEE_LIST_TOO_LONG"

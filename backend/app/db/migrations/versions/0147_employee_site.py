@@ -35,11 +35,8 @@ def upgrade() -> None:
         )
     employees = sa.table("employees", sa.column("department"), sa.column("site"))
     conn = op.get_bind()
-    first = [
-        name
-        for name in conn.scalars(sa.select(employees.c.department).distinct())
-        if name and _names_wathba_1(name)
-    ]
+    names: list[str | None] = list(conn.scalars(sa.select(employees.c.department).distinct()))
+    first = [name for name in names if name and _names_wathba_1(name)]
     if first:
         conn.execute(
             employees.update().where(employees.c.department.in_(first)).values(site="al_wathba_1")
