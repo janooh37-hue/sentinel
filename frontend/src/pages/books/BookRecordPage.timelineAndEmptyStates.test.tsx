@@ -86,7 +86,7 @@ function baseFixture(overrides: Record<string, unknown> = {}): unknown {
   }
 }
 
-function renderRecord(): void {
+function renderRecord(): QueryClient {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={qc}>
@@ -99,6 +99,7 @@ function renderRecord(): void {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return qc
 }
 
 describe('BookRecordPage — timeline wording and current-step summary', () => {
@@ -371,6 +372,25 @@ describe('BookRecordPage — a message on its way', () => {
     vi.useFakeTimers()
   })
   afterEach(() => vi.useRealTimers())
+
+  it.each([403, 404])('does not bring a record back in an outage after a %i', async (status) => {
+    vi.mocked(api.getBook)
+      .mockResolvedValueOnce(withMessage('queued'))
+      .mockRejectedValueOnce(new ApiError(status, 'NO', 'no'))
+      .mockRejectedValue(new ApiError(503, 'DOWN', 'restarting'))
+    const queryClient = renderRecord()
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect(screen.getAllByText('GS-0048').length).toBeGreaterThan(0)
+    await act(() => vi.advanceTimersByTimeAsync(SENDING_POLL_MS))
+    expect(screen.queryByText('GS-0048')).not.toBeInTheDocument()
+
+    await act(async () => {
+      void queryClient.refetchQueries({ queryKey: ['books', 'detail'] })
+      await vi.advanceTimersByTimeAsync(5_000)
+    })
+    expect(vi.mocked(api.getBook).mock.calls.length).toBeGreaterThan(2)
+    expect(screen.queryByText('GS-0048')).not.toBeInTheDocument()
+  })
 
   it('keeps the page through a failed refresh and then shows the message as sent', async () => {
     vi.mocked(api.getBook)

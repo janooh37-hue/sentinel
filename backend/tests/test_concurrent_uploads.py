@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api import dav
 from app.api.v1 import books
+from app.core import signature
 from app.db.models import Book, BookCategory, User
 from app.services import book_service
 from tests.conftest import make_user
@@ -101,3 +102,23 @@ def test_overlapping_word_saves_run_in_order(monkeypatch) -> None:
     asyncio.run(both())
     assert finished == [b"older", b"newer"]
     assert "t" not in dav._turns
+
+
+def test_signature_writes_from_any_upload_route_do_not_overlap(tmp_path, monkeypatch) -> None:
+    """Employee, manager and account uploads hold different record locks for one file."""
+    active = 0
+    overlaps: list[int] = []
+
+    def slow_write(self: Path, data: bytes) -> int:
+        nonlocal active
+        active += 1
+        overlaps.append(active)
+        time.sleep(0.03)
+        active -= 1
+        return len(data)
+
+    monkeypatch.setattr(Path, "write_bytes", slow_write)
+    target = tmp_path / "G1" / "signature.png"
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(lambda body: signature.write_png(target, body), (b"a", b"b", b"c")))
+    assert overlaps == [1, 1, 1]

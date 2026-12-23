@@ -402,6 +402,13 @@ function BookRecordPageBody(): React.JSX.Element {
     // The employee's message goes out just after signing; show when it has.
     refetchInterval: (query) => sendingPoll(query.state.data?.sms, query.state.error),
   })
+  // Access is lost or the record is gone: a later outage must not bring the old copy back.
+  useEffect(() => {
+    if (!isFinalError(error)) return
+    qc.getQueryCache()
+      .find({ queryKey: ['books', 'detail', bookId, effectiveVersionId ?? null], exact: true })
+      ?.setState({ data: undefined })
+  }, [qc, error, bookId, effectiveVersionId])
   const canDerive = !isScopedRole && book?.access_scope === 'full' && has('books.create') && has('books.view')
   const canEdit = has('books.edit') && !!book?.can_write
   const canSubmitBook = has('books.submit') && !!book?.can_write
