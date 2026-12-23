@@ -64,8 +64,8 @@ export function FridayPersonDialog({ row, week, editable, adding, onApply, onCha
         event.preventDefault()
         onApply({
           employee_id: row.employee_id,
-          working: duty === 'off' ? false : duty === 'auto' || came ? null : true,
-          reason: duty === 'cover' || duty === 'penalty' ? duty : null,
+          working: duty === saved ? row.edit.working : duty === 'off' ? false : duty === 'auto' || came ? null : true,
+          reason: duty === saved ? row.edit.reason : duty === 'cover' || duty === 'penalty' ? duty : null,
           branch: branch.trim() || null,
           post: post.trim() || null,
         })
@@ -73,7 +73,7 @@ export function FridayPersonDialog({ row, week, editable, adding, onApply, onCha
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <bdi dir="ltr" className="font-semibold tabular-nums">{row.employee_id}</bdi>
           <span>{row.group ? t('fridayDuty.group', { group: row.group }) : t('fridayDuty.status.unassigned')}</span>
-          {onChangeGroup && <Button variant="link" size="sm" className="ms-auto px-0 text-primary-text" onClick={onChangeGroup}>{t('fridayDuty.changeGroup')}</Button>}
+          {onChangeGroup && <Button variant="link" size="sm" className="ms-auto px-0 text-primary-text" disabled={dirty} onClick={onChangeGroup}>{t('fridayDuty.changeGroup')}</Button>}
         </div>
         {row.attendance && <div className="rounded-md border bg-surface-raised px-3 py-2">
           <RosterAttendance row={row} recorded={week.state === 'final'} detailed />
