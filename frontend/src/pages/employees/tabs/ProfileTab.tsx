@@ -124,7 +124,7 @@ function getFieldValue(
     case 'status':
       return t(`employees.status.${employee.status}`, { defaultValue: employee.status })
     case 'site':
-      return t(`employees.site.${employee.site}`)
+      return t(`employees.site.${employee.status === 'Loaned' ? 'loaned' : employee.site}`)
     case 'department':
       return employee.department
     case 'duty_unit':

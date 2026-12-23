@@ -36,7 +36,7 @@ class EmployeeBulkRowWrite(BaseModel):
     id: str = Field(default="", max_length=MAX_CELL)
     name_ar: str = Field(default="", max_length=MAX_CELL)
     name_en: str = Field(default="", max_length=MAX_CELL)
-    #: ``al_wathba_1`` or ``al_wathba_2`` once checked; unreadable text stays as written.
+    #: ``al_wathba_1``, ``al_wathba_2`` or ``loaned`` once checked; unreadable text stays as written.
     site: str = Field(default="", max_length=MAX_CELL)
     department: str = Field(default="", max_length=MAX_CELL)
     duty_unit: str = Field(default="", max_length=MAX_CELL)

@@ -68198,17 +68198,6 @@
             ],
             "title": "Site"
           },
-          "employees_active": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Employees Active"
-          },
           "our_staff": {
             "anyOf": [
               {
@@ -68219,17 +68208,6 @@
               }
             ],
             "title": "Our Staff"
-          },
-          "loaned": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Loaned"
           },
           "on_leave_today": {
             "anyOf": [
@@ -68257,14 +68235,12 @@
         "type": "object",
         "required": [
           "site",
-          "employees_active",
           "our_staff",
-          "loaned",
           "on_leave_today",
           "present_today"
         ],
         "title": "DashboardSiteTotals",
-        "description": "The staff counts of ``DashboardTotals`` for one Al Wathba site."
+        "description": "Our staff at one Al Wathba site. Loaned staff work outside both."
       },
       "DashboardSummary": {
         "properties": {

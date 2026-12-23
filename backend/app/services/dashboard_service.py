@@ -205,20 +205,20 @@ def _compute_totals(
     ).tuples():
         on_leave[site] = count
 
+    loaned = sum(staff[site, EMPLOYEE_STATUS_LOANED] for site in EMPLOYEE_SITES)
+
     def staff_counts(sites: Iterable[EmployeeSite]) -> dict[str, int | None]:
-        """Counts over ``sites``, withheld where the caller lacks the source page."""
+        """Our staff over ``sites``, withheld where the caller lacks the source page."""
         sites = tuple(sites)
         our_staff = sum(staff[site, EMPLOYEE_STATUS_ACTIVE] for site in sites)
-        loaned = sum(staff[site, EMPLOYEE_STATUS_LOANED] for site in sites)
         away = sum(on_leave[site] for site in sites)
         return {
-            "employees_active": our_staff + loaned if can_view_employees else None,
             "our_staff": our_staff if can_view_employees else None,
-            "loaned": loaned if can_view_employees else None,
             "on_leave_today": away if can_view_leaves else None,
             "present_today": our_staff - away if can_view_employees and can_view_leaves else None,
         }
 
+    everyone = staff_counts(EMPLOYEE_SITES)
     forms_stmt = (
         select(func.count())
         .select_from(Document)
@@ -255,7 +255,9 @@ def _compute_totals(
     book_draft_count = int(db.execute(book_draft_stmt).scalar_one())
 
     return DashboardTotals(
-        **staff_counts(EMPLOYEE_SITES),
+        **everyone,
+        employees_active=staff.total() if can_view_employees else None,
+        loaned=loaned if can_view_employees else None,
         sites=[
             DashboardSiteTotals.model_validate({"site": site, **staff_counts([site])})
             for site in EMPLOYEE_SITES

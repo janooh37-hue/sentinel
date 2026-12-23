@@ -29,7 +29,7 @@ function open(onClose = vi.fn()) {
 
 async function review(rows: EmployeeBulkRow[]) {
   vi.mocked(api.readEmployeeList).mockResolvedValue({ rows, headings_found: true, unused_headings: [] })
-  await userEvent.type(screen.getByLabelText('Paste from Excel'), 'T0001')
+  await userEvent.type(screen.getByLabelText('Or paste rows from Excel'), 'T0001')
   await userEvent.click(screen.getByRole('button', { name: 'Check list' }))
   await screen.findByRole('button', { name: 'Start over' })
 }
@@ -80,6 +80,21 @@ it('bases only the ticked people at Al Wathba 1, then everyone left in one unit'
   const rows = vi.mocked(api.checkEmployeeList).mock.calls[1][0]
   expect(rows.map((row) => row.site)).toEqual(['al_wathba_1', 'al_wathba_2', 'al_wathba_1'])
   expect(rows.map((row) => [row.duty_unit, row.duty_post])).toEqual(Array(3).fill(['السرية الأولى', '']))
+})
+
+it('sends the chosen Excel file and lets the ticked people be set as loaned', async () => {
+  open()
+  vi.mocked(api.uploadEmployeeList).mockResolvedValue({ rows: [person(1), person(2)], headings_found: true, unused_headings: [] })
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: [...rows] }))
+  const file = new File(['x'], 'list.xlsx')
+  await userEvent.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, file)
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Person 2' }))
+  expect(vi.mocked(api.uploadEmployeeList).mock.calls[0][0]).toBe(file)
+  await userEvent.click(within(screen.getByRole('form', { name: 'Set where the selected person is based' })).getByRole('button', { name: 'Loaned' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0].map((row) => row.site)).toEqual(['al_wathba_2', 'loaned'])
+  expect(within(screen.getByRole('table')).getByText('Loaned')).toBeInTheDocument()
 })
 
 it('includes people still to fix when setting everyone, and keeps the post of those already in the unit', async () => {
@@ -179,8 +194,8 @@ it('explains an unreadable list and keeps the pasted text', async () => {
   const { ApiError } = await import('@/lib/api')
   vi.mocked(api.readEmployeeList).mockRejectedValue(new ApiError(422, 'EMPLOYEE_LIST_EMPTY', 'raw', {}))
   open()
-  await userEvent.type(screen.getByLabelText('Paste from Excel'), 'nothing useful')
+  await userEvent.type(screen.getByLabelText('Or paste rows from Excel'), 'nothing useful')
   await userEvent.click(screen.getByRole('button', { name: 'Check list' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('No employees were found.')
-  expect(screen.getByLabelText('Paste from Excel')).toHaveValue('nothing useful')
+  expect(screen.getByLabelText('Or paste rows from Excel')).toHaveValue('nothing useful')
 })

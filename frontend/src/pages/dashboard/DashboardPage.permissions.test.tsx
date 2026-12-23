@@ -58,8 +58,8 @@ function summary(): DashboardSummary {
   return {
     totals: {
       sites: [
-        { site: 'al_wathba_2', employees_active: 11, our_staff: 9, loaned: 2, on_leave_today: 1, present_today: 8 },
-        { site: 'al_wathba_1', employees_active: 1, our_staff: 1, loaned: 0, on_leave_today: 0, present_today: 1 },
+        { site: 'al_wathba_2', our_staff: 9, on_leave_today: 1, present_today: 8 },
+        { site: 'al_wathba_1', our_staff: 1, on_leave_today: 0, present_today: 1 },
       ],
       employees_active: 12,
       our_staff: 10,
@@ -217,7 +217,7 @@ describe.each(['en', 'ar'])('Dashboard permissions (%s)', (language) => {
     const data = summary()
     data.totals.on_leave_today = null
     data.totals.present_today = null
-    for (const site of data.totals.sites) { site.on_leave_today = null; site.present_today = null; site.loaned = 1 }
+    for (const site of data.totals.sites) { site.on_leave_today = null; site.present_today = null }
     data.on_leave_today = []
     data.upcoming_leave_ends = []
     renderPage(data)

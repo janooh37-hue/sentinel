@@ -471,7 +471,8 @@
     },
     "site": {
       "al_wathba_1": "Al Wathba 1",
-      "al_wathba_2": "Al Wathba 2"
+      "al_wathba_2": "Al Wathba 2",
+      "loaned": "Loaned"
     },
     "bulk": {
       "title": "Add a list of employees",
@@ -479,17 +480,19 @@
       "doneTitle_other": "{{count}} employees added",
       "back": "Back to employees",
       "intro": "Add up to 500 people at once. You check the list first, and nothing is saved until you add it.",
-      "pasteTitle": "Paste from Excel",
-      "pasteHint": "Copy the rows in Excel, with their headings if there are any, and paste them here.",
-      "fileTitle": "Or use an Excel file",
-      "fileHint": "Any .xlsx list with headings works. The template has every column ready.",
+      "pasteTitle": "Or paste rows from Excel",
+      "pasteHint": "Quick for a few people. Copy the rows with their headings and paste them here.",
+      "fileTitle": "Use an Excel file",
+      "fileFill": "1. Download the template and fill one row for each person.",
+      "fileUpload": "2. Choose the filled file.",
+      "fileHint": "Your own .xlsx list also works if it has headings. The file is only read, not kept: people are saved in Employees when you add them.",
       "chooseFile": "Choose an Excel file",
       "template": "Download template",
       "check": "Check list",
       "checking": "Checking the list…",
       "recheck": "Save and check",
       "adding": "Adding employees…",
-      "reviewIntro": "New employees are added as Active, so they also appear on the timesheet.",
+      "reviewIntro": "New employees are added as Active and appear on the timesheet. Loaned people are added as Loaned and do not.",
       "noHeadings": "No headings were found, so the columns were read in this order: number, Arabic name, English name, work site, home department, home unit, home post, job title, phone, nationality, joining date. Check that each value is in the right place.",
       "unused": "Columns not used:",
       "separator": ", ",
@@ -549,7 +552,7 @@
       },
       "issue": {
         "duty_unit_missing": "Enter the unit this post belongs to.",
-        "site_invalid": "Choose Al Wathba 1 or 2.",
+        "site_invalid": "Choose Al Wathba 1, Al Wathba 2 or Loaned.",
         "id_missing": "Enter the employee number.",
         "id_invalid": "Use G or T followed by 3–4 digits.",
         "id_repeated": "Row {{row}} already has this number.",
@@ -8876,8 +8879,6 @@
         "filteredSearch": "Search is limited to the selected filters",
         "short": {
           "working": "Total",
-          "ourStaff": "Active",
-          "loaned": "Loaned",
           "onSite": "Not on leave",
           "onLeave": "On leave"
         }

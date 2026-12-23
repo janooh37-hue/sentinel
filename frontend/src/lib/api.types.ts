@@ -16290,7 +16290,7 @@ export interface components {
         };
         /**
          * DashboardSiteTotals
-         * @description The staff counts of ``DashboardTotals`` for one Al Wathba site.
+         * @description Our staff at one Al Wathba site. Loaned staff work outside both.
          */
         DashboardSiteTotals: {
             /**
@@ -16298,12 +16298,8 @@ export interface components {
              * @enum {string}
              */
             site: "al_wathba_1" | "al_wathba_2";
-            /** Employees Active */
-            employees_active: number | null;
             /** Our Staff */
             our_staff: number | null;
-            /** Loaned */
-            loaned: number | null;
             /** On Leave Today */
             on_leave_today: number | null;
             /** Present Today */

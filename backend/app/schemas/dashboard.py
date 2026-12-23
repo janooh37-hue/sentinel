@@ -169,12 +169,10 @@ class DashboardLayout(BaseModel):
 
 
 class DashboardSiteTotals(BaseModel):
-    """The staff counts of ``DashboardTotals`` for one Al Wathba site."""
+    """Our staff at one Al Wathba site. Loaned staff work outside both."""
 
     site: EmployeeSite
-    employees_active: int | None
     our_staff: int | None
-    loaned: int | None
     on_leave_today: int | None
     present_today: int | None
 
@@ -186,7 +184,7 @@ class DashboardTotals(BaseModel):
     loaned: int | None
     on_leave_today: int | None
     present_today: int | None
-    # Wathba 2 first; the sites always add up to the counts above.
+    # Wathba 2 first; the sites and ``loaned`` always add up to the counts above.
     sites: list[DashboardSiteTotals]
     forms_this_month: int
     open_violations_count: int | None

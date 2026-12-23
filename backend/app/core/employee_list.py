@@ -315,7 +315,7 @@ def build_template() -> bytes:
             sheet.cell(row=row, column=column).number_format = "@"
         sheet.cell(row=row, column=FIELDS.index("doj") + 1).number_format = "dd/mm/yyyy"
     site = get_column_letter(FIELDS.index("site") + 1)
-    choices = DataValidation(type="list", formula1='"الوثبة 1,الوثبة 2"', allow_blank=True)
+    choices = DataValidation(type="list", formula1='"الوثبة 1,الوثبة 2,ملحق"', allow_blank=True)
     choices.add(f"{site}2:{site}{MAX_ROWS + 1}")
     sheet.add_data_validation(choices)
     sheet.row_dimensions[1].height = 34

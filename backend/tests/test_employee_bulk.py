@@ -17,7 +17,7 @@ from app.db.session import get_db
 from app.db.workforce_models import DutyAssignmentEvent
 from app.main import create_app
 from app.services import attendance_identity_service as identity
-from app.services import dashboard_service, perm_service
+from app.services import dashboard_service, perm_service, timesheet_service
 from tests.conftest import make_user
 
 W1 = "مجموعة دعم المستشفيات وثبة 1"
@@ -184,16 +184,13 @@ def test_dashboard_sites_add_up_and_match_the_filtered_lists(client, api_db):
     api_db.commit()
     totals = dashboard_service._compute_totals(api_db, today=today)
     second, first = totals.sites
-    assert (second.site, second.employees_active, second.our_staff, second.loaned) == (
-        "al_wathba_2", 3, 2, 1,
-    )  # fmt: skip
-    assert (first.employees_active, first.our_staff, first.loaned) == (3, 2, 1)
-    assert (first.on_leave_today, first.present_today) == (1, 1)
-    for field in ("employees_active", "our_staff", "loaned", "on_leave_today", "present_today"):
-        assert getattr(totals, field) == getattr(first, field) + getattr(second, field)
+    assert (second.site, second.our_staff, second.on_leave_today) == ("al_wathba_2", 2, 1)
+    assert (first.our_staff, first.on_leave_today, first.present_today) == (2, 1, 1)
+    # Loaned staff are at neither site, whichever one they came from.
+    assert (totals.loaned, totals.employees_active) == (2, 6)
     for site in totals.sites:
         listed = client.get("/api/v1/employees", params={"working": True, "site": site.site})
-        assert listed.json()["total"] == site.employees_active
+        assert listed.json()["total"] == site.our_staff
 
 
 # --- Reading a list ----------------------------------------------------------
@@ -319,6 +316,30 @@ def test_a_bare_number_in_a_unit_or_post_is_not_a_site(client, unit, post, expec
     [row] = _read(client, text)["rows"]
     assert (row["site"], row["duty_unit"], row["duty_post"]) == expected
     assert row["state"] == "ready"
+
+
+@pytest.mark.parametrize("cell", ["Loaned", "on loan", "ملحق", "الملحق", "Loaned - ملحق", "loaned"])
+def test_loaned_in_the_site_column(client, cell):
+    text = f"Employee no\tName\tSite\tDepartment\nT0012\tSalem\t{cell}\t{W1}\n"
+    [row] = _read(client, text)["rows"]
+    assert (row["site"], row["department"], row["state"]) == ("loaned", W1, "ready")
+
+
+def test_loaned_people_are_added_as_loaned_and_stay_off_the_timesheet(client, api_db):
+    rows = [
+        _row(1, "T0012", site="loaned", department=W1),
+        _row(2, "T0013", site="loaned"),
+        _row(3, "T0014", site="al_wathba_1"),
+    ]
+    assert client.post("/api/v1/employees/bulk", json={"rows": rows}).status_code == 201
+    added = {person.id: person for person in api_db.query(Employee)}
+    assert [(added[i].status, added[i].site) for i in ("T0012", "T0013", "T0014")] == [
+        ("Loaned", "al_wathba_1"),
+        ("Loaned", "al_wathba_2"),
+        ("Active", "al_wathba_1"),
+    ]
+    month = timesheet_service.build_month(api_db, 2026, 12)
+    assert [row.employee_id for row in month.rows] == ["T0014"]
 
 
 def test_a_post_needs_its_unit(client):

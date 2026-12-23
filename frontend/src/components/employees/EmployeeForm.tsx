@@ -406,22 +406,25 @@ export function EmployeeForm({
               )}
             />
           </Field>
-          <Field id="site" label={fld('site')}>
-            <Controller
-              control={control}
-              name="site"
-              render={({ field }) => (
-                <Select value={field.value} onValueChange={(value) => { field.onChange(value); setReview(null) }}>
-                  <SelectTrigger id="site">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {EMPLOYEE_SITES.map((site) => <SelectItem key={site} value={site}>{t(`employees.site.${site}`)}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              )}
-            />
-          </Field>
+          {/* Loaned people work outside both sites; the site they came from is kept. */}
+          {status !== 'Loaned' && (
+            <Field id="site" label={fld('site')}>
+              <Controller
+                control={control}
+                name="site"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={(value) => { field.onChange(value); setReview(null) }}>
+                    <SelectTrigger id="site">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {EMPLOYEE_SITES.map((site) => <SelectItem key={site} value={site}>{t(`employees.site.${site}`)}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+          )}
           <Field id="department" label={fld('department')}>
             <Input id="department" {...register('department')} />
           </Field>

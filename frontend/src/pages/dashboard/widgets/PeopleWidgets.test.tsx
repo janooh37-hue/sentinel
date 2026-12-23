@@ -25,8 +25,8 @@ const summary = {
   totals: {
     employees_active: 12, our_staff: 10, present_today: 8, on_leave_today: 2, loaned: 2,
     sites: [
-      { site: 'al_wathba_2', employees_active: 9, our_staff: 8, present_today: 7, on_leave_today: 1, loaned: 1 },
-      { site: 'al_wathba_1', employees_active: 3, our_staff: 2, present_today: 1, on_leave_today: 1, loaned: 1 },
+      { site: 'al_wathba_2', our_staff: 8, present_today: 7, on_leave_today: 1 },
+      { site: 'al_wathba_1', our_staff: 2, present_today: 1, on_leave_today: 1 },
     ],
   },
   on_leave_today: leaves, upcoming_leave_ends: leaves,
@@ -46,11 +46,10 @@ it.each<WidgetTier>(['glance', 'summary', 'tall'])('counts each Al Wathba site a
   setup(<WorkforceWidget tier={tier} rows={1} />)
   expect(screen.getByRole('region', { name: 'Workforce' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: /12.*active and loaned/ })).toHaveAttribute('href', '/employees?working=true')
-  expect(screen.getByRole('link', { name: /Al Wathba 2 · active and loaned.*: 9$/ })).toHaveAttribute('href', '/employees?working=true&site=al_wathba_2')
-  expect(screen.getByRole('link', { name: /Al Wathba 1 · active and loaned.*: 3$/ })).toHaveAttribute('href', '/employees?working=true&site=al_wathba_1')
-  if (tier === 'glance') return
+  expect(screen.getByRole('link', { name: /Al Wathba 2 · active staff.*: 8$/ })).toHaveAttribute('href', '/employees?status=Active&site=al_wathba_2')
   expect(screen.getByRole('link', { name: /Al Wathba 1 · active staff.*: 2$/ })).toHaveAttribute('href', '/employees?status=Active&site=al_wathba_1')
-  expect(screen.getByRole('link', { name: /Al Wathba 2 · loaned.*: 1$/ })).toHaveAttribute('href', '/employees?status=Loaned&site=al_wathba_2')
+  expect(screen.getByRole('link', { name: 'loaned: 2' })).toHaveAttribute('href', '/employees?status=Loaned')
+  if (tier === 'glance') return
   expect(screen.getByRole('link', { name: /Al Wathba 2 · .*without approved leave.*: 7$/ })).toHaveAttribute('href', '/employees?present=true&site=al_wathba_2')
   expect(screen.getByRole('link', { name: /Al Wathba 1 · .*on approved leave.*: 1$/ })).toHaveAttribute('href', '/employees?on_leave=true&site=al_wathba_1')
 })

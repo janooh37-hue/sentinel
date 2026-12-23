@@ -13,6 +13,9 @@ from typing import Final, Literal
 from app.core.book_text import normalize_ar
 
 EmployeeSite = Literal["al_wathba_1", "al_wathba_2"]
+#: The third choice in a list of new employees: on our roster, working outside both
+#: sites. It is stored as the Loaned status, never as a site.
+LOANED: Final = "loaned"
 DEFAULT_SITE: Final[EmployeeSite] = "al_wathba_2"
 EMPLOYEE_SITES: Final[tuple[EmployeeSite, ...]] = ("al_wathba_2", "al_wathba_1")
 
@@ -22,6 +25,7 @@ _NAME = r"(?:(?:al\W*)?wathba|(?:ال)?وثبه)\W*(?:(?:رقم|no|number)\W*)?"
 _FIRST = r"(?:1(?!\d)|الاولي\b|one\b)"
 _SECOND = r"(?:2(?!\d)|الثانيه\b|two\b)"
 _WHOLE = re.compile(rf"(?P<name>{_NAME})?(?:(?P<first>{_FIRST})|{_SECOND})")
+_LOANED_WORDS: Final = frozenset({"on", "loan", "loaned", "ملحق", "الملحق", "معار", "المعار"})
 _NAMES_FIRST = re.compile(_NAME + _FIRST)
 
 
@@ -39,6 +43,12 @@ def read_site(text: str, *, named: bool = False) -> EmployeeSite | None:
     if match is None or (named and match["name"] is None):
         return None
     return "al_wathba_1" if match["first"] else "al_wathba_2"
+
+
+def is_loaned(text: str) -> bool:
+    """True for a work site cell that says loaned: ``Loaned``, ``ملحق``, ``Loaned - ملحق``."""
+    words = set(re.findall(r"\w+", _fold(text)))
+    return words <= _LOANED_WORDS and bool(words - {"on"})
 
 
 def names_wathba_1(department: str) -> bool:

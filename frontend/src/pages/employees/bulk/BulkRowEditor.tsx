@@ -48,7 +48,7 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, roster, busy, onSave,
           onChange: (event: React.ChangeEvent<HTMLInputElement>) => setTyped({ ...typed, [field]: event.target.value }),
         }
         return (
-          <div key={field} className="flex min-w-0 flex-col gap-1.5">
+          <div key={field} className={`flex min-w-0 flex-col gap-1.5 ${field === 'site' ? 'sm:col-span-2' : ''}`}>
             {field === 'site' ? (
               <>
                 <span id={`${id}-label`} className="text-[0.86rem] font-bold">{t('employees.bulk.fields.site')}</span>

@@ -36,8 +36,8 @@ export function BulkPlacePanel({ selected, total, roster, disabled, onApply }: {
     >
       <h3 id={`${id}-title`} className="font-bold">{selected > 0 ? t('employees.bulk.placeSelected', { count: selected }) : t('employees.bulk.placeAll', { count: total })}</h3>
       <p className="mb-3 mt-0.5 text-xs text-muted-foreground">{t('employees.bulk.placeHint')}</p>
-      <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(15rem,1.2fr)_repeat(3,minmax(0,1fr))_auto]">
-        <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(19rem,1.6fr)_repeat(3,minmax(0,1fr))_auto]">
+        <div className="flex min-w-0 flex-col gap-1.5 sm:max-lg:col-span-2">
           <span id={`${id}-site`} className="text-[0.86rem] font-bold">{t('employees.bulk.fields.site')}</span>
           <SitePicker optional value={place.site} disabled={disabled} labelledBy={`${id}-site`} onChange={(site) => setPlace({ ...place, site })} />
         </div>

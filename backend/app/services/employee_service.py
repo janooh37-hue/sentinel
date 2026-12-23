@@ -34,6 +34,7 @@ from app.db.models import Employee, EmployeeFormerId, Leave, Violation
 from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee import (
     EMPLOYEE_STATUS_ACTIVE,
+    EMPLOYEE_STATUS_LOANED,
     EMPLOYEE_STATUS_RESIGNED,
     EMPLOYEE_STATUS_TERMINATED,
     EMPLOYEE_STATUS_TRANSFERRED,
@@ -579,7 +580,8 @@ def list_employees(
         count_stmt = count_stmt.where(clause)
         non_q_clauses.append(clause)
     if site:
-        clause = Employee.site == site
+        # Loaned staff work outside both sites, whatever site they came from.
+        clause = and_(Employee.site == site, Employee.status != EMPLOYEE_STATUS_LOANED)
         stmt = stmt.where(clause)
         count_stmt = count_stmt.where(clause)
         non_q_clauses.append(clause)

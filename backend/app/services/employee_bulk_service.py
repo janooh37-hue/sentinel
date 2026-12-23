@@ -27,12 +27,20 @@ from app.core.employee_list import (
     read_workbook,
 )
 from app.core.employee_number import is_employee_number
-from app.core.employee_site import DEFAULT_SITE, EMPLOYEE_SITES, names_wathba_1, read_site
+from app.core.employee_site import (
+    DEFAULT_SITE,
+    EMPLOYEE_SITES,
+    LOANED,
+    EmployeeSite,
+    is_loaned,
+    names_wathba_1,
+    read_site,
+)
 from app.core.nationalities import resolve_country
 from app.core.phone import normalize_phone
 from app.db.models import Employee, EmployeeFormerId
 from app.db.repos._locking import begin_immediate_if_idle
-from app.schemas.employee import EmployeeCreate
+from app.schemas.employee import EMPLOYEE_STATUS_ACTIVE, EMPLOYEE_STATUS_LOANED, EmployeeCreate
 from app.schemas.employee_bulk import (
     EmployeeBulkIssue,
     EmployeeBulkNote,
@@ -83,10 +91,15 @@ def _spellings(names: Iterable[str | None]) -> dict[str, str]:
     return usual
 
 
+def _implied_site(*places: str) -> EmployeeSite:
+    return "al_wathba_1" if any(map(names_wathba_1, places)) else DEFAULT_SITE
+
+
 def _place(values: dict[str, str]) -> None:
     """Settle the site: its own column, else whichever place cell says which one."""
     if values["site"]:
-        values["site"] = read_site(values["site"]) or values["site"]
+        loaned = LOANED if is_loaned(values["site"]) else None
+        values["site"] = loaned or read_site(values["site"]) or values["site"]
         return
     places = ("department", "duty_unit", "duty_post")
     for field in places:
@@ -94,8 +107,7 @@ def _place(values: dict[str, str]) -> None:
         if site := read_site(values[field], named=field != "department"):
             values["site"], values[field] = site, ""
             return
-    named = any(names_wathba_1(values[field]) for field in places)
-    values["site"] = "al_wathba_1" if named else DEFAULT_SITE
+    values["site"] = _implied_site(*(values[field] for field in places))
 
 
 def _clean(row: EmployeeBulkRowWrite) -> dict[str, str]:
@@ -128,7 +140,7 @@ def _issues(values: dict[str, str], first_row: int | None) -> list[EmployeeBulkI
         issues.append(EmployeeBulkIssue(field="name_en", code="wrong_language"))
     if has_latin(values["name_ar"]):
         issues.append(EmployeeBulkIssue(field="name_ar", code="wrong_language"))
-    if values["site"] not in EMPLOYEE_SITES:
+    if values["site"] not in (*EMPLOYEE_SITES, LOANED):
         issues.append(EmployeeBulkIssue(field="site", code="invalid"))
     if values["duty_post"] and not values["duty_unit"]:
         issues.append(EmployeeBulkIssue(field="duty_unit", code="missing"))
@@ -228,11 +240,14 @@ def read(db: Session, source: str | bytes) -> EmployeeBulkRead:
 
 def _payload(row: EmployeeBulkRow) -> EmployeeCreate:
     arabic_title = has_arabic(row.position)
+    loaned = row.site == LOANED
     return EmployeeCreate(
         id=row.id,
         name_en=row.name_en,
         name_ar=row.name_ar or None,
-        site=row.site,
+        status=EMPLOYEE_STATUS_LOANED if loaned else EMPLOYEE_STATUS_ACTIVE,
+        # The site a loaned person would come back to; not shown while loaned.
+        site=_implied_site(row.department, row.duty_unit, row.duty_post) if loaned else row.site,
         department=row.department or None,
         duty_unit=row.duty_unit or None,
         duty_post=row.duty_post or None,

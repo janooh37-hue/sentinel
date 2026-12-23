@@ -114,7 +114,7 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
         <Button type="button" variant="ghost" className="-ms-3 min-h-11" disabled={save.isPending} onClick={() => unsaved ? setDiscarding('close') : onClose()}>
           <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />{t('employees.bulk.back')}
         </Button>
-        <h1 ref={heading} tabIndex={-1} className="mb-1 mt-1 text-xl font-semibold outline-none">
+        <h1 ref={heading} tabIndex={-1} data-step-heading className="mb-1 mt-1 text-xl font-semibold">
           {t(step === 'done' ? 'employees.bulk.doneTitle' : 'employees.bulk.title', { count: added })}
         </h1>
         {step === 'input' && <p className="mb-5 max-w-[70ch] text-sm text-muted-foreground">{t('employees.bulk.intro')}</p>}
