@@ -942,7 +942,7 @@ class Leave(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    # Set on the attendance cover of a training enrolment (migration 0146): one
+    # Set on the attendance cover of a training enrolment (migration 0147): one
     # row per unbroken attended stretch, written only by the training service.
     # No FK: SQLite cannot add one here without rewriting the leaves table.
     training_enrolment_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

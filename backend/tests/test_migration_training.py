@@ -8,8 +8,8 @@ from alembic.config import Config
 from sqlalchemy import create_engine, inspect
 
 ROOT = Path(__file__).resolve().parents[2]
-PARENT = "0145_duty_cover"
-REVISION = "0146_training"
+PARENT = "0146_friday_group_changes"
+REVISION = "0147_training"
 
 
 def test_access_is_copied_and_the_inverse_is_clean(tmp_path: Path) -> None:
