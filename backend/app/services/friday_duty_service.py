@@ -653,6 +653,10 @@ def set_groups(db: Session, actor: m.User, day: date, body: FridayGroupsWrite) -
                 groups_branch,
             )
         if standing is None:
+            # No standing row is left, so the last move holds the branch of earlier Fridays.
+            if item.group and dated and (item.branch or None) != shown.group_branch:
+                dated[-1].previous_branch = item.branch or None
+                changed.append(item.employee_id)
             if member:
                 db.delete(member)
                 changed.append(item.employee_id)

@@ -883,3 +883,31 @@ def test_a_return_entered_late_counts_from_its_real_date(db_session, admin_user,
     db_session.commit()
     listed = {row.employee_id for row in service.week(db_session, DAY).rows}
     assert (OTHER in listed) == (returned <= DAY)
+
+
+@pytest.mark.parametrize("group", ["A", "B"])
+def test_a_branch_can_still_change_before_someone_leaves_the_rotation(
+    db_session, admin_user, people, group
+):
+    db_session.get(m.FridayMember, OWN).branch = "East"
+    db_session.commit()
+    _regroup(db_session, admin_user, DAY + 2 * WEEK, OWN, None)
+    week = service.week(db_session, DAY)
+    saved = service.set_groups(
+        db_session,
+        admin_user,
+        DAY,
+        FridayGroupsWrite(
+            token=week.token,
+            members=[
+                FridayMemberWrite(
+                    employee_id=row.employee_id,
+                    group=group if row.employee_id == OWN else row.group,
+                    branch="West" if row.employee_id == OWN else row.group_branch,
+                )
+                for row in week.rows
+            ],
+        ),
+    )
+    assert (_row(saved, OWN).group, _row(saved, OWN).group_branch) == (group, "West")
+    assert _row(service.week(db_session, DAY + 2 * WEEK), OWN).group is None

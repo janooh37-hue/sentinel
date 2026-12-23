@@ -88,7 +88,7 @@ export function FridayPersonDialog({ row, week, editable, adding, onApply, onCha
           <span>{row.group ? t('fridayDuty.group', { group: row.group }) : t('fridayDuty.status.unassigned')}</span>
           {onChangeGroup && <Button variant="link" size="sm" className="ms-auto px-0 text-primary-text" disabled={dirty} onClick={onChangeGroup}>{t('fridayDuty.changeGroup')}</Button>}
         </div>
-        {blocked && <p role="alert" className="text-destructive-text">{t('fridayDuty.errors.stale')}</p>}
+        {blocked && <p role="alert" className="text-destructive-text">{t(editable ? 'fridayDuty.errors.groupsStale' : 'fridayDuty.errors.stale')}</p>}
         {row.attendance && <div className="rounded-md border bg-surface-raised px-3 py-2">
           <RosterAttendance row={row} recorded={week.state === 'final'} detailed />
         </div>}
