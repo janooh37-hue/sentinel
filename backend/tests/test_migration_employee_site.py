@@ -21,6 +21,10 @@ def test_backfill_and_round_trip_keep_every_department(tmp_path: Path) -> None:
         "G4": ("الأمن الداخلي", "al_wathba_2"),
         "G5": (None, "al_wathba_2"),
         "G6": ("Al Wathba 12", "al_wathba_2"),
+        "G7": ("الوثبة رقم ١", "al_wathba_1"),  # noqa: RUF001
+        "G8": ("الوثبة الأولى", "al_wathba_1"),
+        "G9": ("وثبـة ۱", "al_wathba_1"),  # noqa: RUF001
+        "G10": ("Wathba_1", "al_wathba_1"),
     }
     engine = create_engine(url)
     try:

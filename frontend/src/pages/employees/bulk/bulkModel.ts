@@ -8,6 +8,11 @@ export const FIX_FIELDS = [...BULK_FIELDS, 'status'] as const
 export type BulkField = (typeof FIX_FIELDS)[number]
 export const DATE_FIELDS: readonly BulkField[] = ['doj', 'uae_id_expiry', 'passport_expiry', 'dob']
 export const PLACE_FIELDS = ['department', 'duty_unit', 'duty_post'] as const
+/** What was typed in one row's boxes and not sent yet. */
+export type BulkDraft = Partial<Record<BulkField, string>>
+
+/** Quoted text keeps its own direction inside an Arabic or English sentence. */
+export const isolate = (text: string): string => `${/[\u0600-\u06ff]/.test(text) ? '\u2067' : '\u2066'}${text}\u2069`
 
 export function bulkRowName(row: EmployeeBulkRow, language: string): string {
   return language.startsWith('ar') ? row.name_ar || row.name_en : row.name_en || row.name_ar
@@ -31,10 +36,11 @@ export function correction(row: EmployeeBulkRow, issue: EmployeeBulkRow['issues'
   return { [issue.field]: issue.move === 'swap' ? row[issue.belongs] : '', [issue.belongs]: row[issue.field] }
 }
 
-/** Every suggested correction of one person; `null` when there is none. */
-export function allCorrections(row: EmployeeBulkRow): Partial<Record<BulkField, string>> | null {
-  const all: Partial<Record<BulkField, string>> = {}
+/** Every suggested correction of one person, except over a box typed in since; `null` when there is none. */
+export function allCorrections(row: EmployeeBulkRow, draft: BulkDraft = {}): BulkDraft | null {
+  const all: BulkDraft = {}
   for (const issue of row.issues) {
+    if (issue.field in draft || (issue.belongs && issue.belongs in draft)) continue
     const change = correction(row, issue)
     // Two swapped boxes each report the same swap: doing it twice would undo it.
     if (change && !Object.keys(change).some((field) => field in all)) Object.assign(all, change)

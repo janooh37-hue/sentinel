@@ -17556,7 +17556,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "missing" | "invalid" | "repeated" | "too_long" | "wrong_language" | "wrong_date" | "left" | "misplaced";
+            code: "missing" | "invalid" | "repeated" | "taken" | "too_long" | "wrong_language" | "wrong_date" | "left" | "misplaced";
             /** Detail */
             detail?: string | null;
             /** Belongs */
@@ -17578,7 +17578,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "same_name" | "same_document" | "new_department" | "new_unit" | "new_post" | "new_position" | "unknown_nationality" | "unknown_status";
+            code: "same_name" | "same_document" | "other_name" | "new_department" | "new_unit" | "new_post" | "new_position" | "unknown_nationality" | "unknown_status";
             /** Detail */
             detail?: string | null;
         };

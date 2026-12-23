@@ -19,6 +19,7 @@ import { ApiError, api, apiErrorMessage, type EmployeeBulkRead, type EmployeeBul
 import { toast } from '@/lib/toast'
 import { BulkListInput } from './BulkListInput'
 import { BulkReview } from './BulkReview'
+import type { BulkDraft } from './bulkModel'
 
 const LIST_ERRORS = new Set([
   'EMPLOYEE_LIST_TOO_LONG', 'EMPLOYEE_LIST_EMPTY', 'EMPLOYEE_LIST_UNREADABLE', 'EMPLOYEE_LIST_FILE_TOO_LARGE', 'EMPLOYEE_LIST_NOT_READY',
@@ -33,16 +34,22 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
   const leaving = useRef(false)
   const latest = useRef<readonly EmployeeBulkRow[]>([])
   const [openRow, setOpenRow] = useState<number | null>(null)
+  // Typed on a row and not sent yet. Held here so that no other change to the list loses it.
+  const [drafts, setDrafts] = useState<ReadonlyMap<number, BulkDraft>>(new Map())
+  const [unchecked, setUnchecked] = useState<ReadonlySet<number>>(new Set())
   const heading = useRef<HTMLHeadingElement>(null)
 
   const errorText = (error: unknown): string | null => error == null ? null
     : error instanceof ApiError && LIST_ERRORS.has(error.code) ? t(`employees.bulk.error.${error.code}`) : apiErrorMessage(error)
 
   /** Drops the list with every trace of its last check, so the next one starts clean. */
-  function clear(): void {
+  function clear(total = 0): void {
+    latest.current = []
     check.reset()
     save.reset()
-    setAdded(0)
+    setAdded(total)
+    setDrafts(new Map())
+    setUnchecked(new Set())
     setOpenRow(null)
     setDiscarding(null)
     setList(null)
@@ -55,7 +62,11 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
   const check = useMutation({
     mutationFn: api.checkEmployeeList,
     // Boxes stay open during a check, so an older answer must not undo a newer change.
-    onSuccess: ({ rows }, sent) => { if (sent === latest.current) setList((current) => current && { ...current, rows }) },
+    onSuccess: ({ rows }, sent) => {
+      if (sent !== latest.current) return
+      setList((current) => current && { ...current, rows })
+      setUnchecked(new Set())
+    },
   })
   const save = useMutation({
     mutationFn: api.addEmployeeList,
@@ -74,8 +85,9 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
   const busy = check.isPending || save.isPending
   const ready = list?.rows.filter((row) => row.state === 'ready') ?? []
   const fixCount = list?.rows.filter((row) => row.state === 'fix').length ?? 0
-  // A row that a check moved to "fix" has its editor there instead.
-  const editing = ready.some((row) => row.row === openRow) ? openRow : null
+  // A row that a check moved to "fix" has its editor there instead. One that became ready
+  // with something still typed opens here, so that it is saved or cancelled before adding.
+  const editing = (ready.find((row) => row.row === openRow) ?? ready.find((row) => drafts.has(row.row)))?.row ?? null
   const step = list ? 'review' : added > 0 ? 'done' : 'input'
 
   // Each step replaces the page; keyboard and screen-reader users follow it.
@@ -102,13 +114,31 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
     else onClose()
   }
 
-  function change(rows: EmployeeBulkRow[]): void {
+  function draft(row: number, typed: BulkDraft): void {
+    setDrafts((current) => {
+      const next = new Map(current)
+      if (Object.keys(typed).length > 0) next.set(row, typed)
+      else next.delete(row)
+      return next
+    })
+  }
+  function change(rows: EmployeeBulkRow[], sent: readonly number[] = []): void {
     if (!list) return
     save.reset()
-    if (rows.length === 0) clear()
+    if (rows.length === 0) {
+      clear(added)
+      return
+    }
     // Keep what was typed on screen even when the check itself fails.
-    else { latest.current = rows; setList({ ...list, rows }); check.mutate(rows) }
+    const before = new Set(list.rows)
+    const left = new Set(rows.map(({ row }) => row))
+    latest.current = rows
+    setList({ ...list, rows })
+    setDrafts((current) => new Map([...current].filter(([row]) => left.has(row) && !sent.includes(row))))
+    setUnchecked((current) => new Set([...current, ...rows.filter((row) => !before.has(row)).map(({ row }) => row)]))
+    check.mutate(rows)
   }
+  const notReady = save.error instanceof ApiError && save.error.code === 'EMPLOYEE_LIST_NOT_READY'
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-auto bg-background">
@@ -136,7 +166,7 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
               {!list.headings_found && <p className="text-warning">{t('employees.bulk.noHeadings')}</p>}
               {list.unused_headings.length > 0 && <p>{t('employees.bulk.unused')} {list.unused_headings.map((name, index) => <span key={`${index}-${name}`}>{index > 0 && t('employees.bulk.separator')}<bdi>{name}</bdi></span>)}</p>}
             </div>
-            <BulkReview rows={list.rows} busy={busy} adding={save.isPending} editing={editing} onEdit={setOpenRow} onChange={change} />
+            <BulkReview rows={list.rows} unchecked={unchecked} drafts={drafts} adding={save.isPending} editing={editing} onEdit={setOpenRow} onDraft={draft} onChange={change} />
           </>
         )}
       </div>
@@ -150,7 +180,8 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
                 {busy ? t(save.isPending ? 'employees.bulk.adding' : 'employees.bulk.checking') : editing !== null ? t('employees.bulk.finishEdit') : fixCount > 0 ? t('employees.bulk.fixLeft', { count: fixCount }) : ''}
               </p>
             </div>
-            <Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => unsaved ? setDiscarding('restart') : clear()}>{t('employees.bulk.startOver')}</Button>
+            <Button type="button" variant="secondary" className="min-h-11" disabled={save.isPending} onClick={() => unsaved ? setDiscarding('restart') : clear()}>{t('employees.bulk.startOver')}</Button>
+            {(check.isError || notReady) && <Button type="button" variant="secondary" className="min-h-11" onClick={() => change(list.rows)}>{t('employees.bulk.checkAgain')}</Button>}
             <Button type="button" className="min-h-11" disabled={busy || ready.length === 0 || editing !== null || check.isError} onClick={() => save.mutate(ready)}>
               {t('employees.bulk.add', { count: ready.length })}
             </Button>

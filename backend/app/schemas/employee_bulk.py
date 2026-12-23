@@ -77,13 +77,14 @@ class EmployeeBulkIssue(BaseModel):
         "missing",
         "invalid",
         "repeated",
+        "taken",
         "too_long",
         "wrong_language",
         "wrong_date",
         "left",
         "misplaced",
     ]
-    #: ``repeated``: the row that has the number first.
+    #: ``repeated``: the row that has the number first. ``taken``: who once held it.
     detail: str | None = None
     #: ``misplaced``: the box this text belongs in.
     belongs: EmployeeBulkField | None = None
@@ -100,6 +101,7 @@ class EmployeeBulkNote(BaseModel):
     code: Literal[
         "same_name",
         "same_document",
+        "other_name",
         "new_department",
         "new_unit",
         "new_post",
@@ -108,7 +110,8 @@ class EmployeeBulkNote(BaseModel):
         "unknown_status",
     ]
     #: ``same_name``, ``same_document``: the number of the existing employee.
-    #: ``unknown_status``: the text.
+    #: ``unknown_status``: the text. ``other_name``: this number, already in Sentinel, is
+    #: someone with a different name.
     detail: str | None = None
 
 

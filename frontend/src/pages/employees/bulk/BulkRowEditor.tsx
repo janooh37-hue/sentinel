@@ -1,39 +1,36 @@
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { EmployeeBulkRow, EmployeeLookupItem } from '@/lib/api'
-import { BULK_FIELDS, DATE_FIELDS, PLACE_FIELDS, correction, placeInSiteBox, placeOptions, shownValue, type BulkField } from './bulkModel'
+import { BULK_FIELDS, DATE_FIELDS, PLACE_FIELDS, correction, isolate, placeInSiteBox, placeOptions, shownValue, type BulkDraft, type BulkField } from './bulkModel'
 import { SitePicker } from './SitePicker'
 
 /** Problems worded for their own field; the rest share one wording. */
-const OWN_ISSUES = new Set(['id_missing', 'id_invalid', 'id_repeated', 'site_invalid', 'duty_unit_missing', 'uae_id_no_invalid', 'passport_no_invalid', 'doj_wrong_date', 'dob_wrong_date', 'status_left', 'site_misplaced'])
+const OWN_ISSUES = new Set(['id_missing', 'id_invalid', 'id_repeated', 'id_taken', 'site_invalid', 'duty_unit_missing', 'uae_id_no_invalid', 'passport_no_invalid', 'doj_wrong_date', 'dob_wrong_date', 'status_left', 'site_misplaced'])
 function issueText({ field, code }: EmployeeBulkRow['issues'][number]): string {
   if (code === 'invalid' && DATE_FIELDS.some((name) => name === field)) return 'date_invalid'
   return OWN_ISSUES.has(`${field}_${code}`) ? `${field}_${code}` : code
 }
-/** Quoted text keeps its own direction inside an Arabic or English sentence. */
-const isolate = (text: string): string => `${/[\u0600-\u06ff]/.test(text) ? '\u2067' : '\u2066'}${text}\u2069`
 
 /** Edits one person of the list. Problem rows show only the fields to fix. */
-export function BulkRowEditor({ row, fields = BULK_FIELDS, roster, busy, onSave, onCancel }: {
+export function BulkRowEditor({ row, fields = BULK_FIELDS, typed, unchecked, roster, disabled, onType, onSave, onCancel }: {
   row: EmployeeBulkRow
   fields?: readonly BulkField[]
+  /** Only what was typed here: a check may change the other fields meanwhile. */
+  typed: BulkDraft
+  /** Changed since the last answer: its problems describe the old values. */
+  unchecked: boolean
   roster: readonly EmployeeLookupItem[]
-  busy: boolean
+  disabled: boolean
+  onType: (typed: BulkDraft) => void
   onSave: (row: EmployeeBulkRow) => void
   onCancel?: () => void
 }): React.JSX.Element {
   const { t } = useTranslation()
-  // Only what was typed here: a check may change the other fields meanwhile.
-  const [typed, setTyped] = useState<Partial<Record<BulkField, string>>>({})
   const options = placeOptions(roster, typed.duty_unit ?? row.duty_unit)
-  const carried = placeInSiteBox(row)
-  const save = (change: Partial<EmployeeBulkRow>): void => {
-    setTyped({})
-    onSave({ ...row, ...carried, ...typed, ...change })
-  }
+  const carried = unchecked ? {} : placeInSiteBox(row)
+  const save = (change: Partial<EmployeeBulkRow>): void => onSave({ ...row, ...carried, ...typed, ...change })
   return (
     <form
       className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
@@ -44,7 +41,7 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, roster, busy, onSave,
     >
       {fields.map((field, index) => {
         const id = `bulk-${row.row}-${field}`
-        const issue = row.issues.find((item) => item.field === field)
+        const issue = unchecked ? undefined : row.issues.find((item) => item.field === field)
         const belongs = issue?.belongs
         // Corrections act on what was checked, not on something typed since. Of two boxes
         // to swap, only the first offers it.
@@ -58,17 +55,17 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, roster, busy, onSave,
           id,
           name: field,
           value,
-          disabled: busy,
+          disabled,
           'aria-invalid': issue ? true : undefined,
           'aria-describedby': issue ? `${id}-error` : undefined,
-          onChange: (event: React.ChangeEvent<HTMLInputElement>) => setTyped({ ...typed, [field]: event.target.value }),
+          onChange: (event: React.ChangeEvent<HTMLInputElement>) => onType({ ...typed, [field]: event.target.value }),
         }
         return (
           <div key={field} className={`flex min-w-0 flex-col gap-1.5 ${field === 'site' ? 'sm:col-span-2' : ''}`}>
             {field === 'site' ? (
               <>
                 <span id={`${id}-label`} className="text-[0.86rem] font-bold">{t('employees.bulk.fields.site')}</span>
-                <SitePicker value={value} disabled={busy} labelledBy={`${id}-label`} describedBy={props['aria-describedby']} onChange={(site) => setTyped({ ...typed, site })} />
+                <SitePicker value={value} disabled={disabled} labelledBy={`${id}-label`} describedBy={props['aria-describedby']} onChange={(site) => onType({ ...typed, site })} />
               </>
             ) : (
               <>
@@ -95,13 +92,13 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, roster, busy, onSave,
             {checked && (move || issue.can_keep) && (
               <div className="flex flex-wrap gap-2">
                 {move && (
-                  <Button type="button" variant="secondary" className="min-h-11" disabled={busy}
+                  <Button type="button" variant="secondary" className="min-h-11" disabled={disabled}
                     onClick={() => save(move)}>
                     {t(`employees.bulk.move.${issue.move}`, { field: t(`employees.bulk.fields.${belongs}`) })}
                   </Button>
                 )}
                 {issue.can_keep && (
-                  <Button type="button" variant="ghost" className="min-h-11" disabled={busy} aria-describedby={`${id}-error`} onClick={() => save({ kept: [...(row.kept ?? []), row[field]] })}>
+                  <Button type="button" variant="ghost" className="min-h-11" disabled={disabled} aria-describedby={`${id}-error`} onClick={() => save({ kept: [...(row.kept ?? []), row[field]] })}>
                     {t('employees.bulk.move.keep')}
                   </Button>
                 )}
@@ -111,8 +108,8 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, roster, busy, onSave,
         )
       })}
       <div className="col-span-full flex flex-wrap gap-2">
-        <Button type="submit" variant="secondary" className="min-h-11" disabled={busy}>{t('employees.bulk.recheck')}</Button>
-        {onCancel && <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={onCancel}>{t('common.cancel')}</Button>}
+        <Button type="submit" variant="secondary" className="min-h-11" disabled={disabled}>{t('employees.bulk.recheck')}</Button>
+        {onCancel && <Button type="button" variant="ghost" className="min-h-11" disabled={disabled} onClick={onCancel}>{t('common.cancel')}</Button>}
       </div>
     </form>
   )

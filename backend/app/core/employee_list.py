@@ -153,6 +153,11 @@ _ALIASES: Final[dict[str, tuple[str, ...]]] = {
         "الميلاد", "تاريخ الولاده",
     ),
 }  # fmt: skip
+#: May stand between a document and its expiry; any other heading ends that document.
+_ISSUE_HEADINGS: Final = frozenset({
+    "issue date", "date of issue", "issued", "issue", "issue place", "place of issue",
+    "تاريخ الاصدار", "الاصدار", "مكان الاصدار", "جهه الاصدار",
+})  # fmt: skip
 _FIELD_BY_HEADING: Final = {alias: field for field, names in _ALIASES.items() for alias in names}
 
 #: Read when a list has it. Not in the template: new people are Active, or Loaned by site.
@@ -217,6 +222,9 @@ def _find_headings(grid: Sequence[Sequence[str]]) -> tuple[int, dict[int, str]] 
                 document = field
             elif field == "expiry":
                 field = document and document.replace("_no", "_expiry")
+                document = None
+            elif cell and _heading(cell) not in _ISSUE_HEADINGS:
+                document = None
             if field is None:
                 continue
             if field == "name" and "name" in columns.values():

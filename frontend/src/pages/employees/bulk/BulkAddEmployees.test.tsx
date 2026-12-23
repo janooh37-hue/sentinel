@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
@@ -329,4 +329,106 @@ it('shows only the papers a person has, with dates day first', async () => {
   expect(table.getByText('784-1990-1234567-1')).toBeInTheDocument()
   expect(table.getByText('01/02/2030')).toBeInTheDocument()
   expect(table.queryByText('Passport')).not.toBeInTheDocument()
+})
+
+it('keeps a value through a failed check, however often the correction is repeated', async () => {
+  open()
+  await review([
+    person(1, { position: '0501234567', state: 'fix', issues: [issue('position', 'misplaced', { belongs: 'contact', move: 'move' })] }),
+    person(2, { site: 'Security', state: 'fix', issues: [issue('site', 'misplaced', { belongs: 'department', move: 'move' })] }),
+  ])
+  vi.mocked(api.checkEmployeeList).mockRejectedValue(new Error('offline'))
+  const [first, second] = screen.getAllByRole('listitem').map((item) => within(item))
+  await userEvent.click(first.getByRole('button', { name: 'Move to Phone' }))
+  await screen.findByRole('alert')
+  expect(first.queryByRole('button', { name: 'Move to Phone' })).not.toBeInTheDocument()
+  await userEvent.click(second.getByRole('button', { name: 'Al Wathba 1' }))
+  await userEvent.click(second.getByRole('button', { name: 'Save and check' }))
+  await userEvent.click(second.getByRole('button', { name: 'Save and check' }))
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: rows.map((row) => ({ ...row, state: 'ready', issues: [] })) }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Check again' }))
+  expect(await screen.findByRole('button', { name: 'Add 2 employees' })).toBeEnabled()
+  expect(vi.mocked(api.checkEmployeeList).mock.lastCall?.[0]).toMatchObject([
+    { position: '', contact: '0501234567' }, { site: 'al_wathba_1', department: 'Security' },
+  ])
+})
+
+it('keeps an open edit while a problem row is saved', async () => {
+  open()
+  await review([person(1), broken])
+  await userEvent.click(screen.getByRole('button', { name: 'Edit Person 1' }))
+  await userEvent.type(screen.getByLabelText('English name'), ' Fixed')
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: rows.map((row) => ({ ...row, state: 'ready', issues: [] })) }))
+  await userEvent.click(within(screen.getByRole('list')).getByRole('button', { name: 'Save and check' }))
+  await screen.findByRole('heading', { name: '2 people ready to add' })
+  expect(screen.getByLabelText('English name')).toHaveValue('Person 1 Fixed')
+  expect(screen.getByRole('button', { name: 'Add 2 employees' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByRole('button', { name: 'Edit Person 1' })).toHaveFocus()
+  expect(screen.getByRole('button', { name: 'Add 2 employees' })).toBeEnabled()
+})
+
+it('sends what was typed on a problem row along with a change to everyone', async () => {
+  open()
+  const phone = (row: number) => person(row, { position: `050123456${row}`, state: 'fix', issues: [issue('position', 'misplaced', { belongs: 'contact', move: 'move' })] })
+  await review([phone(1), phone(3), phone(4)])
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: rows.map((row) => ({ ...row, state: 'ready', issues: [] })) }))
+  const title = within(screen.getAllByRole('listitem')[0]).getByLabelText('Job title')
+  await userEvent.clear(title)
+  await userEvent.type(title, 'Supervisor')
+  await userEvent.click(screen.getByRole('button', { name: 'Make all suggested corrections (2 people)' }))
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
+  // The typed row was not corrected for the user; their text waits in its open editor.
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0].map((row) => [row.position, row.contact])).toEqual([['0501234561', ''], ['', '0501234563'], ['', '0501234564']])
+  expect(await screen.findByLabelText('Job title')).toHaveValue('Supervisor')
+  expect(screen.getByRole('button', { name: 'Add 3 employees' })).toBeDisabled()
+})
+
+it('merges typed boxes when the panel changes everyone', async () => {
+  open()
+  await review([person(1, { name_en: '', state: 'fix', issues: [issue('name_en', 'missing')] })])
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: [...rows] }))
+  await userEvent.type(screen.getByLabelText('English name'), 'Typed Name')
+  const panel = within(screen.getByRole('form', { name: 'Set where this person is based' }))
+  await userEvent.click(panel.getByRole('button', { name: 'Al Wathba 1' }))
+  await userEvent.click(panel.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0]).toMatchObject([{ name_en: 'Typed Name', site: 'al_wathba_1' }])
+})
+
+it('takes the first press on another row after a quick correction', async () => {
+  open()
+  await review([person(1), person(2)])
+  vi.mocked(api.checkEmployeeList).mockReturnValue(new Promise(() => {}))
+  await userEvent.type(within(screen.getByRole('group', { name: 'Department, unit and post of Person 1' })).getByLabelText('Home unit'), 'First')
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select Person 2' }))
+  expect(api.checkEmployeeList).toHaveBeenCalledOnce()
+  expect(screen.getByRole('checkbox', { name: 'Select Person 2' })).toBeChecked()
+})
+
+it('does not send a half-made place when another window is opened', async () => {
+  open()
+  await review([person(1)])
+  const post = within(screen.getByRole('group', { name: 'Department, unit and post of Person 1' })).getByLabelText('Home post')
+  await userEvent.type(post, 'Gate')
+  // The browser blurs the box but keeps it as the active one.
+  fireEvent.blur(post)
+  expect(api.checkEmployeeList).not.toHaveBeenCalled()
+  expect(post).toHaveValue('Gate')
+})
+
+it('says how many were added when the last problem row is removed', async () => {
+  open()
+  await review([person(1), broken])
+  vi.mocked(api.addEmployeeList).mockResolvedValue({ added: ['T0001'], skipped: [] })
+  await userEvent.click(screen.getByRole('button', { name: 'Add 1 employee' }))
+  await screen.findByText('1 employee added.')
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Person 2 from the list' }))
+  expect(await screen.findByRole('heading', { name: '1 employee added' })).toBeInTheDocument()
+})
+
+it('points out a number that Sentinel has under another name', async () => {
+  open()
+  await review([person(1), person(3, { state: 'exists', notes: [{ code: 'other_name', detail: null }] })])
+  expect(screen.getByText('This number is in Sentinel under another name. Check the number.')).toBeVisible()
 })

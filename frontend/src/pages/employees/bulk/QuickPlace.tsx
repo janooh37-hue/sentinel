@@ -33,7 +33,8 @@ export function QuickPlace({ row, roster, disabled, onSave }: {
     <div role="group" aria-label={t('employees.bulk.placeOf', { name })} className="grid gap-2 md:grid-cols-3"
       onFocus={() => setActive(true)}
       onBlur={(event) => {
-        if (event.currentTarget.contains(event.relatedTarget)) return
+        // Going to another window blurs the box too, but it is still the one in use.
+        if (event.currentTarget.contains(event.relatedTarget) || event.currentTarget.contains(document.activeElement)) return
         setActive(false)
         save()
       }}

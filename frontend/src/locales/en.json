@@ -491,6 +491,7 @@
       "check": "Check list",
       "checking": "Checking the list…",
       "recheck": "Save and check",
+      "checkAgain": "Check again",
       "adding": "Adding employees…",
       "reviewIntro": "New employees are added as Active and appear on the timesheet. Loaned people are added as Loaned and do not.",
       "noHeadings": "No headings were found, so the columns were read in this order: number, Arabic name, English name, work site, home department, home unit, home post, job title, phone, nationality, joining date, UAE ID, UAE ID expiry, passport, passport expiry, date of birth. Check that each value is in the right place.",
@@ -569,6 +570,7 @@
         "id_missing": "Enter the employee number.",
         "id_invalid": "Use G or T followed by 3–4 digits.",
         "id_repeated": "Row {{row}} already has this number.",
+        "id_taken": "{{row}} had this number before. Enter another number, or remove this person.",
         "missing": "Enter the English name.",
         "wrong_language": "This name is in the wrong language for this box.",
         "invalid": "This phone number is not complete.",
@@ -585,10 +587,11 @@
       "note": {
         "same_name": "Same name as {{id}}. Check that this is a different person.",
         "same_document": "{{id}} has the same UAE ID or passport number. Check that this is a different person.",
+        "other_name": "This number is in Sentinel under another name. Check the number.",
         "new_unit": "New unit: no one is in it yet.",
         "new_post": "New post: no one is at it yet.",
         "new_position": "New job title: no one has it yet.",
-        "unknown_status": "The list gives the status “{{status}}”, which Sentinel does not know. Check the work site choice.",
+        "unknown_status": "The list gives the status “{{status}}”, which Sentinel does not know. Check it before adding this person.",
         "new_department": "New department: not used by anyone yet.",
         "unknown_nationality": "Nationality not recognised. It will be saved as written."
       },

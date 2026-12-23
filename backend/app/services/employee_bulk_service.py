@@ -65,7 +65,7 @@ _LIMITS: Final = (
     ("contact", 128),
     ("nationality", 128),
 )
-# Day first, as dates are written here. A month-first date fails or is visible in review.
+# Day first, as dates are written here. ``read`` turns a month-first column round first.
 _DATE_FORMATS: Final = ("%Y-%m-%d", "%d-%m-%Y", "%d-%m-%y", "%d-%b-%Y", "%d-%b-%y", "%d-%B-%Y")
 
 
@@ -78,6 +78,29 @@ def _parse_date(text: str) -> date | None:
             continue
         return parsed if 1930 <= parsed.year <= 2100 else None
     return None
+
+
+_NUMERIC_DATE = re.compile(r"(\d{1,2})[\s/.\-]+(\d{1,2})[\s/.\-]+(\d{4}|\d{2})")
+
+
+def _day_first(rows: Iterable[dict[str, str]]) -> None:
+    """Turn round a date column pasted from a month-first sheet.
+
+    One date such as ``3/25/2020`` shows how the whole column is written, unless
+    another date in it can only be day first: then nothing is assumed.
+    """
+    rows = list(rows)
+    for field in _DATES:
+        found = [
+            (row, match)
+            for row in rows
+            if (match := _NUMERIC_DATE.fullmatch(row[field].translate(_DIGITS).strip()))
+        ]
+        if any(int(match[2]) > 12 for _, match in found) and all(
+            int(match[1]) <= 12 for _, match in found
+        ):
+            for row, match in found:
+                row[field] = f"{match[2]}/{match[1]}/{match[3]}"
 
 
 def _parse_birth_date(text: str) -> date | None:
@@ -130,6 +153,19 @@ def _name_key(name: str | None) -> str:
     return normalize_ar(name or "").casefold()
 
 
+def _same_person(row: Mapping[str, str], name_ar: str | None, name_en: str | None) -> bool | None:
+    """Whether a list and Sentinel name the same person; ``None`` when neither name compares.
+
+    Lists often leave out a middle or family name, so the shorter name decides.
+    """
+    pairs = [
+        (set(_name_key(ours).split()), set(_name_key(theirs).split()))
+        for ours, theirs in ((row["name_ar"], name_ar), (row["name_en"], name_en))
+        if ours and theirs
+    ]
+    return any(a <= b or b <= a for a, b in pairs) if pairs else None
+
+
 def _spellings(names: Iterable[str | None]) -> dict[str, str]:
     """The usual spelling of each place name, so a list does not add a second one."""
     usual: dict[str, str] = {}
@@ -149,13 +185,42 @@ _LEFT_WORDS: Final = frozenset(
         "transfer",
         "left",
         "inactive",
+        "retired",
+        "retirement",
+        "dismissed",
+        "dismissal",
+        "deceased",
+        "dead",
+        "died",
+        "absconded",
+        "absconding",
+        "ended",
+        "end",
+        "expired",
+        "cancelled",
+        "canceled",
+        "former",
         "not",
         "non",
         "مستقيل",
+        "مستقيله",
         "استقال",
         "استقاله",
         "مفصول",
+        "مفصوله",
+        "فصل",
         "منقول",
+        "منقوله",
+        "متقاعد",
+        "متقاعده",
+        "تقاعد",
+        "متوفي",
+        "متوفاه",
+        "هارب",
+        "ترك",
+        "تارك",
+        "نهايه",
+        "ملغي",
         "نقل",
         "منتهي",
         "منتهيه",
@@ -302,6 +367,9 @@ def _belongs(field: str, values: dict[str, str], known: _Known) -> EmployeeBulkF
             continue
         if kind == "nationality" and field in _NAMES:
             continue
+        # An employee number with a digit too many, not a passport.
+        if kind == "passport_no" and field == "id" and re.fullmatch(r"[GT]\d+", text):
+            continue
         if _looks_like(kind, text, known):
             day = _parse_date(text) if kind == "doj" else None
             return _date_box(field, day, values) if day else kind
@@ -364,7 +432,9 @@ def _misplaced(
         # A loaned person's department may name the site they came from.
         if target == "site" and values["site"] == LOANED:
             continue
-        can_keep = target not in _CERTAIN and field not in _STRICT
+        # A post or a department may have a code, such as B12345, shaped like a passport.
+        coded = target == "passport_no" and field in (*_PLACES, "position")
+        can_keep = coded or (target not in _CERTAIN and field not in _STRICT)
         if can_keep and values[field] in kept:
             continue
         issues.append(
@@ -418,13 +488,18 @@ def _clean(row: EmployeeBulkRowWrite) -> dict[str, str]:
 
 
 def _issues(
-    values: dict[str, str], first_row: int | None, misplaced: list[EmployeeBulkIssue]
+    values: dict[str, str],
+    first_row: int | None,
+    holder: str | None,
+    misplaced: list[EmployeeBulkIssue],
 ) -> list[EmployeeBulkIssue]:
     issues: list[EmployeeBulkIssue] = []
     if not values["id"]:
         issues.append(EmployeeBulkIssue(field="id", code="missing"))
     elif not is_employee_number(values["id"]):
         issues.append(EmployeeBulkIssue(field="id", code="invalid"))
+    elif holder is not None:
+        issues.append(EmployeeBulkIssue(field="id", code="taken", detail=holder))
     elif first_row is not None:
         issues.append(EmployeeBulkIssue(field="id", code="repeated", detail=str(first_row)))
     if not values["name_en"]:
@@ -491,9 +566,14 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
             Employee.passport_no,
         )
     ).all()
+    people = {person.id.upper(): person for person in known}
     # A corrected number stays reserved for the person who once held it.
-    taken = {person.id.upper() for person in known}
-    taken.update(number.upper() for number in db.scalars(select(EmployeeFormerId.former_id)))
+    former = {
+        number.upper(): holder
+        for number, holder in db.execute(
+            select(EmployeeFormerId.former_id, EmployeeFormerId.employee_id)
+        )
+    }
     by_name: defaultdict[str, list[str]] = defaultdict(list)
     for person in known:
         for key in {_name_key(person.name_ar), _name_key(person.name_en)} - {""}:
@@ -523,15 +603,22 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
         for field, usual in places.items():
             values[field] = usual.get(_name_key(values[field]), values[field])
         number = values["id"]
-        if number in taken:
+        reserved = former.get(number) if number not in people else None
+        owner = people.get((reserved or number).upper())
+        same_person = _same_person(values, owner.name_ar, owner.name_en) if owner else None
+        if owner and (reserved is None or same_person):
             state, issues = "exists", []
         else:
             misplaced = _misplaced(values, row.kept, names)
-            issues = _issues(values, first_rows.get(number) if number else None, misplaced)
+            first_row = first_rows.get(number) if number else None
+            issues = _issues(values, first_row, reserved, misplaced)
             first_rows.setdefault(number, row.row)
             state = "fix" if issues else "ready"
         notes: list[EmployeeBulkNote] = []
-        if state != "exists":
+        if state == "exists":
+            if same_person is False:  # a mistyped number, or a new person given a used one
+                notes.append(EmployeeBulkNote(code="other_name"))
+        else:
             moving = {issue.field for issue in issues if issue.code == "misplaced"}
             same = by_name.get(_name_key(values["name_ar"])) or by_name.get(
                 _name_key(values["name_en"])
@@ -581,6 +668,7 @@ def read(db: Session, source: str | bytes) -> EmployeeBulkRead:
         )
     except EmployeeListError as exc:
         raise ValidationFailedError(exc.code, exc.message) from exc
+    _day_first(values for _, values in parsed.rows)
     rows = [
         EmployeeBulkRowWrite.model_validate({**values, "row": row}) for row, values in parsed.rows
     ]

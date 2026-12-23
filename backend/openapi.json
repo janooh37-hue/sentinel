@@ -71966,6 +71966,7 @@
               "missing",
               "invalid",
               "repeated",
+              "taken",
               "too_long",
               "wrong_language",
               "wrong_date",
@@ -72052,6 +72053,7 @@
             "enum": [
               "same_name",
               "same_document",
+              "other_name",
               "new_department",
               "new_unit",
               "new_post",

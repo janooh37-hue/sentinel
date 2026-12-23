@@ -648,7 +648,7 @@ def test_every_problem_is_reported_on_its_own_field(client, api_db):
         "Employee number\tEnglish name\tArabic name\tPhone\tJoining date\tNationality\n"
         "0012\tSalem\t\t\t\t\n"
         "\tNo Number\t\t\t\t\n"
-        "T0013\t\tعلي\t12\t12/25/2026\tHindi\n"
+        "T0013\t\tعلي\t12\t31/31/2026\tHindi\n"
         "T0013\tAgain\t\t\t\t\n"
         "T0009\tHeld by another\t\t\t\t\n",
     )
@@ -657,10 +657,75 @@ def test_every_problem_is_reported_on_its_own_field(client, api_db):
         [("id", "missing", None)],
         [("name_en", "missing", None), ("contact", "invalid", None), ("doj", "invalid", None)],
         [("id", "repeated", "4")],
-        [],
+        [("id", "taken", "G4000")],
     ]
     assert body["rows"][2]["notes"] == [{"code": "unknown_nationality", "detail": None}]
-    assert body["rows"][4]["state"] == "exists"
+    assert body["rows"][4]["state"] == "fix"
+    # The person who held it, listed under their old number, is already in Sentinel.
+    [same] = _read(client, "Employee no\tName\nT0009\tRenumbered\n")["rows"]
+    assert (same["state"], same["notes"]) == ("exists", [])
+
+
+def test_a_used_number_with_another_name_is_pointed_out(client, api_db):
+    api_db.add(Employee(id="G4001", name_en="Omar Saleh Ahmed", name_ar="عمر صالح"))
+    api_db.commit()
+    text = "Employee no\tName\nG4001\tOmar Ahmed\nG4001\tKhalid Nasser\nG4001\tعمر صالح\n"
+    rows = _read(client, text)["rows"]
+    assert [(row["state"], [note["code"] for note in row["notes"]]) for row in rows] == [
+        ("exists", []),
+        ("exists", ["other_name"]),
+        ("exists", []),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("written", "read"),
+    [
+        # One date shows that the whole column is month first.
+        (["3/4/2020", "3/25/2020"], ["2020-03-04", "2020-03-25"]),
+        (["3/4/2020", "25/3/2020"], ["2020-04-03", "2020-03-25"]),
+        # Both orders in one column: nothing is assumed, and the odd one is stopped.
+        (["3/4/2020", "3/25/2020", "25/3/2020"], ["2020-04-03", "3/25/2020", "2020-03-25"]),
+    ],
+)
+def test_a_month_first_date_column_is_turned_round(client, written, read):
+    people = "".join(f"T00{n}\tPerson\t{day}\n" for n, day in enumerate(written, start=11))
+    rows = _read(client, f"Employee no\tName\tJoining date\n{people}")["rows"]
+    assert [row["doj"] for row in rows] == read
+    assert [row["state"] for row in rows] == ["fix" if "/" in day else "ready" for day in read]
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["Retired", "متقاعد", "Dismissed", "Deceased", "متوفى", "Absconded", "End of service",
+     "Contract ended", "ترك العمل", "فصل", "مستقيلة", "نهاية الخدمة"],
+)  # fmt: skip
+def test_every_way_of_saying_someone_left_is_stopped(client, status):
+    [row] = _read(client, f"Employee no\tName\tStatus\nT0012\tSalem\t{status}\n")["rows"]
+    assert _problems(row) == [("status", "left", None)]
+
+
+@pytest.mark.parametrize(
+    ("between", "read"),
+    [("Issue Date", "2030-02-01"), ("Visa", ""), ("Contract Expiry", ""), ("Phone", "")],
+)
+def test_an_expiry_after_another_column_is_not_taken_for_the_id(client, between, read):
+    text = (
+        f"Employee no\tName\tEmirates ID\t{between}\tExpiry\n"
+        "T0012\tSalem\t784-1990-1234567-1\t\t1/2/2030\n"
+    )
+    body = _read(client, text)
+    assert body["rows"][0]["uae_id_expiry"] == read
+    assert ("Expiry" in body["unused_headings"]) is (read == "")
+
+
+def test_a_mistyped_number_and_a_place_code_are_not_passports(client, roster):
+    body = {"rows": [_row(1, "G12345"), _row(2, "T0012", duty_unit=UNIT, duty_post="B12345")]}
+    number, post = client.post(f"{BULK}/check", json=body).json()["rows"]
+    assert _problems(number) == [("id", "invalid", None)]
+    assert _moves(post) == [("duty_post", "misplaced", "passport_no", "move")]
+    assert post["issues"][0]["can_keep"] is True
+    assert _check(client, duty_post="B12345", kept=["B12345"])["state"] == "ready"
 
 
 def test_template_reads_back_and_keeps_its_columns(client):

@@ -17,7 +17,15 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 # Frozen here: later changes to the live rule must not change this backfill.
-_WATHBA_1 = re.compile(r"(?:وثب[ةه]|wathba)\W*[1\u0661](?!\d)", re.IGNORECASE)
+_MARKS = re.compile("[\u0640\u064b-\u065f\u0670]")
+_WATHBA_1 = re.compile(
+    r"(?:وثب[ةه]|wathba)\W*(?:(?:رقم|no|number)\W*)?(?:[1\u0661\u06f1](?!\d)|ال[أا]ول[ىي]\b|one\b)",
+    re.IGNORECASE,
+)
+
+
+def _names_wathba_1(department: str) -> bool:
+    return _WATHBA_1.search(_MARKS.sub("", department.replace("_", " "))) is not None
 
 
 def upgrade() -> None:
@@ -30,7 +38,7 @@ def upgrade() -> None:
     first = [
         name
         for name in conn.scalars(sa.select(employees.c.department).distinct())
-        if name and _WATHBA_1.search(name)
+        if name and _names_wathba_1(name)
     ]
     if first:
         conn.execute(
