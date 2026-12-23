@@ -446,6 +446,12 @@ def test_signed_paper_is_uploaded_replaced_and_downloaded(
         assert store.http.get(url).content == body
     encoded = store.http.get(url, params={"encoding": "base64"})
     assert base64.b64decode(encoded.text) == _PDF + b" again"
+    long = store.http.put(url, files={"file": (f"{'x' * 300}.pdf", _PDF, "application/pdf")})
+    assert (long.status_code, len(long.json()["file"]["name"])) == (200, 255)
+    store.cancel(paper)
+    late = store.http.put(url, files={"file": ("b.pdf", _PDF + b" late", "application/pdf")})
+    assert late.json()["error"]["code"] == "armory_already_voided"
+    assert store.http.get(url).content == _PDF
     assert store.call("GET", "/papers?kind=handing&state=unsigned")["total"] == 0
 
 
@@ -483,6 +489,48 @@ def test_arabic_spellings_and_digits_find_items_and_references(store: Store) -> 
     for query in ("١٢٥", "125"):
         found = store.call("GET", f"/papers?q={query}")["items"]
         assert [row["id"] for row in found] == [receipt["id"]]
+
+
+def test_a_weapon_its_holder_lost_is_closed_on_the_return(store: Store) -> None:
+    store.receive(("rifle", _codes("SR-1", "SR-2")))
+    lines = [
+        {"item_id": store.item("rifle"), "qty": 1, "serial_id": row["id"]}
+        for row in store.serials("rifle").values()
+    ]
+    handing = store.hand(*lines)
+    first, second = handing["lines"]
+    both = store.give_back(handing["id"], _back(first, 1, close_rest=True), status=422)
+    assert both["details"] == {"field": "lines.0.qty"}
+    back = store.give_back(handing["id"], _back(first, 1), _back(second, 0, close_rest=True))
+    assert [(line["qty"], line["not_returned_qty"]) for line in back["lines"]] == [(1, 0), (0, 1)]
+    assert store.call("GET", f"/papers/{handing['id']}")["state"] == "closed"
+    lost = store.serials("rifle")["SR-2"]
+    assert (lost["state"], lost["holder"]) == ("lost", None)
+    totals = store.call("GET", f"/items/{store.item('rifle')}")["totals"]
+    assert (totals["in_safe"], totals["handed_out"], totals["lost"]) == (1, 0, 1)
+    store.cancel(back)
+    held = store.serials("rifle")["SR-2"]
+    assert (held["state"], held["holder"]["employee_id"]) == ("in_custody", store.holder)
+
+
+def test_a_wrong_expiry_date_is_corrected_after_its_receipt_is_cancelled(store: Store) -> None:
+    def batch(expires_on: str) -> tuple[str, dict[str, Any]]:
+        row = {"batch_ref": "B1", "expires_on": expires_on, "qty": 5}
+        return "spray", {"type": "expiry", "batches": [row]}
+
+    wrong = store.receive(batch("2027-01"))
+    body = {
+        "safe_id": store.first,
+        "received_on": TODAY,
+        "source": "supplier",
+        "lines": [{"item_id": store.item("spray"), "entry": batch("2028-01")[1]}],
+        "request_id": str(uuid4()),
+    }
+    assert store.call("POST", "/receipts", body, 409)["code"] == "armory_batch_expiry_conflict"
+    store.cancel(wrong)
+    right = store.call("POST", "/receipts", body, 201)
+    assert right["lines"][0]["batch"]["expires_on"] == "2028-01-31"
+    assert store.stock("spray") == (5, 0)
 
 
 def test_sending_a_form_again_returns_the_paper_it_saved(store: Store) -> None:

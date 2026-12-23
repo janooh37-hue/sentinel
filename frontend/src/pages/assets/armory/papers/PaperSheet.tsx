@@ -7,18 +7,20 @@ import { Ltr } from '../ArmoryLtr'
 import { actorName, displayDate, safeLabel } from '../armoryFormat'
 import './paperSheet.css'
 
-interface Row { key: number; name: string; codes: string[]; qty: number; notReturned: number; notReturnedBatches: string[] }
+interface Row { key: number; name: string; codes: string[]; qty: number; notReturned: number; notReturnedCodes: string[] }
 
 /** One printed row per item: numbered units share it, with every serial, or every batch and its quantity. */
 function groupRows(lines: ArmoryPaperLineRead[]): Row[] {
   const rows = new Map<number, Row>()
   for (const line of lines) {
-    const row = rows.get(line.item.id) ?? { key: line.item.id, name: line.item.name, codes: [], qty: 0, notReturned: 0, notReturnedBatches: [] }
+    const row = rows.get(line.item.id) ?? { key: line.item.id, name: line.item.name, codes: [], qty: 0, notReturned: 0, notReturnedCodes: [] }
     row.qty += line.qty
     row.notReturned += line.not_returned_qty ?? 0
-    const code = line.serial_code ?? (line.batch && `${line.batch.batch_ref} × ${line.qty}`)
-    if (code) row.codes.push(code)
-    if (line.batch && line.not_returned_qty) row.notReturnedBatches.push(`${line.batch.batch_ref} × ${line.not_returned_qty}`)
+    const code = (units: number) => line.serial_code ?? (line.batch && `${line.batch.batch_ref} × ${units}`)
+    const came = line.qty > 0 && code(line.qty)
+    const lost = line.not_returned_qty && code(line.not_returned_qty)
+    if (came) row.codes.push(came)
+    if (lost) row.notReturnedCodes.push(lost)
     rows.set(line.item.id, row)
   }
   return [...rows.values()]
@@ -66,7 +68,7 @@ export function PaperSheet({ paper }: { paper: ArmoryPaperRead }): React.JSX.Ele
           {groupRows(paper.lines).map((row, index) => (
             <tr key={row.key}>
               <td>{index + 1}</td>
-              <td><bdi>{row.name}</bdi>{row.notReturned > 0 && <small>{both('notReturned')}: <Ltr>{row.notReturnedBatches.join(', ') || row.notReturned}</Ltr></small>}</td>
+              <td><bdi>{row.name}</bdi>{row.notReturned > 0 && <small>{both('notReturned')}: <Ltr>{row.notReturnedCodes.join(', ') || row.notReturned}</Ltr></small>}</td>
               <td>{row.codes.map((code, position) => <Fragment key={code}><span className="armory-paper-code"><Ltr>{code}</Ltr>{position < row.codes.length - 1 && ','}</span> </Fragment>)}</td>
               <td>{row.qty}</td>
             </tr>

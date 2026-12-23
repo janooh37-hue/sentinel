@@ -84,13 +84,13 @@ export function ReceiveBackDialog({ paper, returnFocusRef, onClose, onSaved }: P
               </span>
             </span>
             {line.serial_code ? <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
-              <input type="checkbox" className="size-4 accent-primary" aria-label={`${t('assets.armory.cameBack')}: ${label}`} checked={qty === 1} onChange={event => patch(line.id, draft, { qty: event.target.checked ? '1' : '' })} />
+              <input type="checkbox" className="size-4 accent-primary" aria-label={`${t('assets.armory.cameBack')}: ${label}`} checked={qty === 1} onChange={event => patch(line.id, draft, { qty: event.target.checked ? '1' : '', closeRest: false })} />
               {t('assets.armory.cameBack')}
             </label> : <QuantityField label={label} value={draft.qty} max={draft.out} onChange={next => patch(line.id, draft, { qty: next })} />}
           </div>
-          {!line.serial_code && qty !== null && qty < draft.out && <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-muted-foreground">
-            <input type="checkbox" className="size-4 accent-primary" checked={draft.closeRest} onChange={event => patch(line.id, draft, { closeRest: event.target.checked })} />
-            {t('assets.armory.closeRest')}
+          {qty !== null && qty < draft.out && <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-muted-foreground">
+            <input type="checkbox" className="size-4 accent-primary" aria-label={line.serial_code ? `${t('assets.armory.serialLost')}: ${label}` : undefined} checked={draft.closeRest} onChange={event => patch(line.id, draft, { closeRest: event.target.checked })} />
+            {t(line.serial_code ? 'assets.armory.serialLost' : 'assets.armory.closeRest')}
           </label>}
           {changed && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive-text">
             {t('assets.armory.lineChanged', { count: out })}

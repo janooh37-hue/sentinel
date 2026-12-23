@@ -17,6 +17,7 @@ from app.db.models import (
     ArmoryBatch,
     ArmoryItem,
     ArmoryPosting,
+    ArmoryPostingLine,
     ArmorySafe,
     ArmorySerial,
     ArmoryStock,
@@ -154,8 +155,21 @@ def _intake(
     return _Intake(item.id, batches=tuple(batches))
 
 
+def _batch_in_use(db: Session, batch_id: int) -> bool:
+    """Whether a paper that still counts names this batch."""
+    return (
+        db.scalar(
+            select(ArmoryPosting.id)
+            .join(ArmoryPostingLine, ArmoryPostingLine.posting_id == ArmoryPosting.id)
+            .where(ArmoryPostingLine.batch_id == batch_id, ArmoryPosting.voided_at.is_(None))
+            .limit(1)
+        )
+        is not None
+    )
+
+
 def _resolve_batches(
-    db: Session, lines: Sequence[_Intake], now: dt.datetime
+    db: Session, lines: Sequence[_Intake], now: dt.datetime, actor: core.Actor
 ) -> dict[tuple[int, str], int]:
     requested = [(line.item_id, ref, expiry) for line in lines for ref, expiry, _ in line.batches]
     if not requested:
@@ -175,13 +189,28 @@ def _resolve_batches(
         keys.add(key)
         batch = batches.get(key)
         if batch is not None:
-            if batch.expires_on != expiry:
+            if batch.expires_on == expiry:
+                continue
+            if batch.id is None or _batch_in_use(db, batch.id):
                 raise core.conflict(
                     "armory_batch_expiry_conflict",
                     "This batch reference already has a different expiry date.",
                     item_id=item_id,
                     batch_ref=ref,
                 )
+            # Every paper with the wrong date is cancelled: this receipt corrects it.
+            core.audit(
+                db,
+                action="batch.expiry_corrected",
+                posting=None,
+                actor=actor,
+                entity_type="armory_batch",
+                entity_id=batch.id,
+                batch_ref=ref,
+                expires_on=expiry.isoformat(),
+                previous_expires_on=batch.expires_on.isoformat(),
+            )
+            batch.expires_on = expiry
         else:
             batch = ArmoryBatch(
                 item_id=item_id, batch_ref=ref, expires_on=expiry, created_at=core.naive_utc(now)
@@ -217,7 +246,7 @@ def create_receipt(db: Session, user: User, payload: s.ArmoryReceiptCreate) -> i
                 )
             intakes.append(_intake(item, line.entry, f"lines.{index}.entry", seen_serials))
         actor = core.actor_for(db, user)
-        batch_ids = _resolve_batches(db, intakes, now)
+        batch_ids = _resolve_batches(db, intakes, now, actor)
         posting = core.new_posting(
             db,
             kind="receipt",

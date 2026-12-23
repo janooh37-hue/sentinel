@@ -4,28 +4,34 @@ import { Field } from '@/components/forms/DialogShell'
 import { Input } from '@/components/ui/input'
 import type { ArmorySafeRead } from '@/lib/api'
 
-import { useArmoryLocale } from '../armoryFormat'
+import { safeLabel, useArmoryLocale } from '../armoryFormat'
 import { useSaveArmorySafe } from '../armoryQueries'
 import { ArmoryDialog } from './ArmoryDialog'
+import { SavedMeanwhile } from './SavedMeanwhile'
 
 interface Props {
   /** The safe to rename, or `null` to add one. */
   safe: ArmorySafeRead | null
+  /** The same safe in the live list. */
+  live: ArmorySafeRead | undefined
   returnFocusRef: RefObject<HTMLElement | null>
   onClose(): void
   onSaved(safe: ArmorySafeRead): void
 }
 
-export function ArmorySafeDialog({ safe, returnFocusRef, onClose, onSaved }: Props): React.JSX.Element {
+export function ArmorySafeDialog({ safe: clicked, live, returnFocusRef, onClose, onSaved }: Props): React.JSX.Element {
   const { t } = useArmoryLocale()
   const id = useId()
   const save = useSaveArmorySafe()
+  const [safe, setSafe] = useState(clicked)
   const [name, setName] = useState(safe?.name ?? '')
   const [workSite, setWorkSite] = useState(safe?.work_site ?? '')
+  const changed = !save.isPending && !save.isSuccess && safe !== null && live !== undefined && (live.name !== safe.name || live.work_site !== safe.work_site)
   return <ArmoryDialog size="md" title={t(safe ? 'assets.armory.editSafe' : 'assets.armory.addSafe')} description={t('assets.armory.safeHint')}
     dirty={name !== (safe?.name ?? '') || workSite !== (safe?.work_site ?? '')} busy={save.isPending} error={save.error}
-    blocked={name.trim() ? null : t('assets.armory.needName')} submitLabel={t('assets.armory.save')} returnFocusRef={returnFocusRef} onClose={onClose}
+    blocked={changed ? t('assets.armory.reviewChange') : name.trim() ? null : t('assets.armory.needName')} submitLabel={t('assets.armory.save')} returnFocusRef={returnFocusRef} onClose={onClose}
     onSubmit={() => save.mutate({ safeId: safe?.id ?? null, body: { name: name.trim(), work_site: workSite.trim() || null } }, { onSuccess: onSaved })}>
+    {changed && <SavedMeanwhile now={safeLabel(live)} onKeep={() => setSafe(live)} onUseSaved={() => { setSafe(live); setName(live.name); setWorkSite(live.work_site ?? '') }} />}
     <Field id={`${id}-name`} label={t('assets.armory.safeName')} required>
       <Input id={`${id}-name`} dir="auto" className="min-h-11" required maxLength={120} value={name} onChange={event => setName(event.target.value)} />
     </Field>

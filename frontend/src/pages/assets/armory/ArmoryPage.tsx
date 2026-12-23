@@ -100,7 +100,7 @@ function ArmoryStore({ canEdit }: { canEdit: boolean }): React.JSX.Element {
       saved('savedItem')
       setParams(previous => patchArmoryParams(previous, { ...ARMORY_NO_DETAIL, item: item.id }))
     }} />}
-    {editable && (task?.kind === 'addSafe' || task?.kind === 'editSafe') && <ArmorySafeDialog safe={task.kind === 'editSafe' ? task.safe : null} returnFocusRef={focusRef} onClose={close}
+    {editable && (task?.kind === 'addSafe' || task?.kind === 'editSafe') && <ArmorySafeDialog safe={task.kind === 'editSafe' ? task.safe : null} live={safes.find(row => row.id === task.safe?.id)} returnFocusRef={focusRef} onClose={close}
       onSaved={row => { saved('savedSafe'); setParams(previous => patchArmoryParams(previous, { ...ARMORY_NO_DETAIL, safe: row.id })) }} />}
   </ArmoryShell>
 }

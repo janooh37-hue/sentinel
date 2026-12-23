@@ -42,6 +42,7 @@ function mount(...urls: string[]) {
   }
 }
 
+const cuffsInStock = { ...cuffs, totals: { ...cuffs.totals, in_safe: 4, available_qty: 4 } }
 const down = () => new ApiError(503, 'HTTP_503', 'Untranslated')
 
 /** The page reads one paper and the list from the same record. */
@@ -143,6 +144,23 @@ describe('Forms while the page changes', () => {
     expect(page.search().get('safe')).toBe('1')
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(update).toHaveBeenCalledExactlyOnceWith(1, { name: 'Night safe', work_site: 'Wathbah 1' })
+  })
+
+  it.each([
+    ['safe', '/holdings/armory?safe=1', 'Edit safe', /^Safe name/, () => vi.mocked(api.listArmorySafes).mockResolvedValue([{ ...safeOne, name: 'Renamed' }, safeTwo])],
+    ['item', '/holdings/armory?item=11', 'Edit item', /^Item name/, () => vi.mocked(api.getArmoryItem).mockResolvedValue({ ...rifle, name: 'Renamed' })],
+  ])('shows another keeper\'s change to the same %s before saving over it', async (_, url, action, field, rename) => {
+    const user = userEvent.setup()
+    const page = mount(url)
+    await user.click(await screen.findByRole('button', { name: action }))
+    fireEvent.change(screen.getByLabelText(field), { target: { value: 'Mine' } })
+    rename()
+    await page.refresh()
+    expect(screen.getByRole('alert')).toHaveTextContent(/It is now:.*Renamed/)
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Keep my changes' }))
+    expect(screen.getByLabelText(field)).toHaveValue('Mine')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 
   it('closes only the form on top when Back is pressed', async () => {
@@ -383,6 +401,35 @@ describe('Handing out', () => {
     expect(screen.queryByRole('dialog', { name: 'Hand out' })).not.toBeInTheDocument()
   })
 
+  it('does not save when Enter is pressed in the item filter', async () => {
+    const user = userEvent.setup()
+    const create = vi.spyOn(api, 'createArmoryHanding').mockResolvedValue(handing)
+    const many = Array.from({ length: 9 }, (_, index) => ({ ...rounds, id: 200 + index, name: `Item ${'ABCDEFGHI'[index]}` }))
+    vi.mocked(api.listArmoryItems).mockResolvedValue(many)
+    const { dialog, save } = await openHandOut(user)
+    await choosePerson(user, dialog)
+    await user.type(await within(dialog).findByRole('textbox', { name: 'Quantity: Item A' }), '1{Enter}')
+    expect(save).toBeEnabled()
+    await user.type(within(dialog).getByRole('searchbox', { name: 'Filter items' }), 'Item B{Enter}')
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('never hides items behind a filter that is out of reach', async () => {
+    const user = userEvent.setup()
+    const many = Array.from({ length: 9 }, (_, index) => ({ ...rounds, id: 200 + index, name: `Item ${'ABCDEFGHI'[index]}` }))
+    vi.mocked(api.listArmoryItems).mockImplementation(async filters => filters?.safe_id === 2 ? [cuffsInStock] : many)
+    const { dialog } = await openHandOut(user)
+    fireEvent.change(await within(dialog).findByRole('textbox', { name: 'Quantity: Item A' }), { target: { value: '999' } })
+    const filter = within(dialog).getByRole('searchbox', { name: 'Filter items' })
+    fireEvent.change(filter, { target: { value: 'nothing' } })
+    // The row that blocks saving stays in reach.
+    expect(within(dialog).getByText('Item A')).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: 'Clear' }))
+    expect(within(dialog).getByText('No items match.')).toBeVisible()
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Safe' }), '2')
+    expect(await within(dialog).findByText('Cuffs')).toBeVisible()
+  })
+
   it('drops the entries when a read is denied after a failed save', async () => {
     const user = userEvent.setup()
     vi.spyOn(api, 'createArmoryHanding').mockRejectedValue(new ApiError(409, 'armory_insufficient_stock', 'Untranslated'))
@@ -507,6 +554,26 @@ describe('Papers', () => {
     fireEvent.change(quantity, { target: { value: '25' } })
     await user.click(within(dialog).getByRole('button', { name: 'Receive back' }))
     expect(create).toHaveBeenCalledExactlyOnceWith(40, expect.objectContaining({ lines: [{ line_id: 73, expected_remaining_qty: 25, qty: 25, close_rest: false }] }))
+  })
+
+  it('closes a weapon that its holder lost, and prints it as not returned', async () => {
+    const user = userEvent.setup()
+    const back: ArmoryPaperRead = { ...handing, id: 42, kind: 'return', state: 'closed', handing_id: 40, lines: [
+      { ...handing.lines[0], remaining_qty: null, not_returned_qty: 0 }, { ...handing.lines[1], qty: 0, remaining_qty: null, not_returned_qty: 1 },
+    ] }
+    const create = vi.spyOn(api, 'createArmoryReturn').mockResolvedValue(back)
+    mount(open)
+    await user.click(await screen.findByRole('button', { name: 'Receive back' }))
+    await user.click(screen.getByRole('checkbox', { name: `Came back: ${rifle.name} SR-0101` }))
+    await user.click(screen.getByRole('checkbox', { name: `Lost, will not come back: ${rifle.name} SR-0102` }))
+    servePaper(back)
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Receive back' }))
+    expect(create).toHaveBeenCalledExactlyOnceWith(40, expect.objectContaining({ lines: [
+      { line_id: 71, expected_remaining_qty: 1, qty: 1, close_rest: false }, { line_id: 72, expected_remaining_qty: 1, qty: 0, close_rest: true },
+    ] }))
+    await user.click(await screen.findByRole('button', { name: 'Print receiving paper' }))
+    const rows = within(await screen.findByRole('article')).getAllByRole('row').map(row => row.textContent)
+    expect(rows).toContainEqual(expect.stringMatching(new RegExp(`^1${rifle.name}Not returned .*: SR-0102SR-0101 1$`)))
   })
 
   it('still opens the signed copy of a cancelled paper, but takes no new one', async () => {

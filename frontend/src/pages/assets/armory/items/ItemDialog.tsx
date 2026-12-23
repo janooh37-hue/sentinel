@@ -8,6 +8,7 @@ import { useArmoryLocale } from '../armoryFormat'
 import { isArmoryAccessError, useCreateArmoryItem, useUpdateArmoryItem } from '../armoryQueries'
 import { ArmoryDialog } from '../dialogs/ArmoryDialog'
 import { ArmorySelect } from '../dialogs/ArmoryFields'
+import { SavedMeanwhile } from '../dialogs/SavedMeanwhile'
 import { ArmoryArt } from './ArmoryArt'
 import { KIND_DEFAULTS } from './intakeEntry'
 
@@ -20,7 +21,7 @@ const DRAWINGS = [
 ] as const satisfies readonly ArmoryItemCreate['drawing'][]
 
 interface Props {
-  /** The item to rename, or `null` to add one. */
+  /** The live item to rename, or `null` to add one. */
   item: ArmoryItemRef | null
   /** A 401/403 met by the form under this one. */
   accessError?: unknown
@@ -40,18 +41,23 @@ export function ItemDialog({ item, accessError, onDenied, returnFocusRef, onClos
   const [category, setCategory] = useState(item?.category ?? KIND_DEFAULTS.quantity.category)
   const [drawing, setDrawing] = useState(item?.drawing ?? KIND_DEFAULTS.quantity.drawing)
   const controlled = kind === 'firearm' || kind === 'ammunition'
-  const start = item ?? { name: '', kind: 'quantity', ...KIND_DEFAULTS.quantity }
+  const [opened, setOpened] = useState(item)
+  const start = opened ?? { name: '', kind: 'quantity', ...KIND_DEFAULTS.quantity }
+  const saving = create.isPending || update.isPending
+  const changed = !saving && !update.isSuccess && item !== null && (item.name !== start.name || item.category !== start.category || item.drawing !== start.drawing)
   const body = { name: name.trim(), category, drawing }
 
   return <ArmoryDialog size="lg" title={t(item ? 'assets.armory.editItem' : 'assets.armory.addItem')} description={t('assets.armory.itemHint')}
     dirty={name !== start.name || kind !== start.kind || category !== start.category || drawing !== start.drawing}
-    busy={create.isPending || update.isPending} error={accessError ?? create.error ?? update.error} blocked={body.name ? null : t('assets.armory.needName')}
+    busy={saving} error={accessError ?? create.error ?? update.error} blocked={changed ? t('assets.armory.reviewChange') : body.name ? null : t('assets.armory.needName')}
     submitLabel={t('assets.armory.save')} returnFocusRef={returnFocusRef} onClose={onClose}
     onSubmit={() => {
       const onError = (error: unknown) => { if (isArmoryAccessError(error)) onDenied?.(error) }
       if (item) update.mutate({ itemId: item.id, body }, { onSuccess: onSaved, onError })
       else create.mutate({ ...body, kind }, { onSuccess: onSaved, onError })
     }}>
+    {changed && <SavedMeanwhile now={`${item.name} · ${t(`assets.armory.categoryName.${item.category}`)} · ${t(`assets.armory.intake.drawingLabels.${item.drawing}`)}`} onKeep={() => setOpened(item)}
+      onUseSaved={() => { setOpened(item); setName(item.name); setCategory(item.category); setDrawing(item.drawing) }} />}
     <Field id={`${id}-name`} label={t('assets.armory.itemName')} required>
       <Input id={`${id}-name`} dir="auto" className="min-h-11" required maxLength={120} value={name} onChange={event => setName(event.target.value)} />
     </Field>

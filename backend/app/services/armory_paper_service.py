@@ -508,8 +508,8 @@ def create_return(
                 raise _stale_return(handing_id, line_id)
             if request.qty > before or not (request.qty or request.close_rest):
                 raise core.invalid(f"{field}.qty", "Enter how many came back.")
-            if serial_id is not None and (request.qty != 1 or request.close_rest):
-                raise core.invalid(f"{field}.qty", "A serial comes back as one unit.")
+            if serial_id is not None and request.qty == 1 and request.close_rest:
+                raise core.invalid(f"{field}.qty", "A serial comes back or is lost, not both.")
             after = 0 if request.close_rest else before - request.qty
             if not armory_repo.set_remaining(db, line_id, expected=before, remaining=after):
                 raise _stale_return(handing_id, line_id)
@@ -529,12 +529,14 @@ def create_return(
                 raise core.serial_unavailable(serial_id)
             writer.serial(
                 serial,
-                state="in_safe",
+                # Closed without coming back: its holder lost it.
+                state="in_safe" if request.qty else "lost",
                 safe_id=safe_id,
                 at=now,
                 assignment_line_id=line_id,
                 remaining_before=before,
                 remaining_after=after,
+                qty=request.qty,
             )
         writer.finish()
         core.audit(db, action="return.created", posting=posting, actor=actor, handing_id=handing_id)
@@ -740,6 +742,12 @@ def _reopen_handing(db: Session, return_id: int) -> None:
             raise _dependency(return_id)
 
 
+def _already_cancelled(paper_id: int) -> ConflictError:
+    return core.conflict(
+        "armory_already_voided", "This paper is already cancelled.", posting_id=paper_id
+    )
+
+
 def cancel(db: Session, user: User, paper_id: int, payload: s.ArmoryCancel) -> s.ArmoryPaperRead:
     """Put the stock back as it was before a wrongly entered paper."""
     reason = core.clean_text(payload.reason, "reason")
@@ -747,9 +755,7 @@ def cancel(db: Session, user: User, paper_id: int, payload: s.ArmoryCancel) -> s
         now = core.current_time()
         posting = _posting(db, paper_id)
         if posting.voided_at is not None:
-            raise core.conflict(
-                "armory_already_voided", "This paper is already cancelled.", posting_id=paper_id
-            )
+            raise _already_cancelled(paper_id)
         safe_id, kind = posting.safe_id, posting.kind
         actor = core.actor_for(db, user)
         _require_no_decision(db, paper_id, safe_id, kind)
@@ -789,10 +795,16 @@ def attach_file(
         _FILE_POLICY, filename=filename, data=data, media_type=media_type
     )
     data_dir = get_settings().data_dir.resolve()
-    destination = data_dir / "armory_files" / str(paper_id) / f"{uuid.uuid4().hex}-{safe_name}"
+    suffix = Path(safe_name).suffix
+    safe_name = safe_name.removesuffix(suffix)[: 255 - len(suffix)] + suffix
+    destination = data_dir / "armory_files" / str(paper_id) / f"{uuid.uuid4().hex}{suffix}"
     try:
         with core.write(db):
             posting = _posting(db, paper_id)
+            if _PAPER_KIND[posting.kind] == "serials":
+                raise core.not_found("paper")
+            if posting.voided_at is not None:
+                raise _already_cancelled(paper_id)
             row = db.get(ArmoryPaperFile, paper_id)
             old_path = None if row is None else row.path
             if row is None:

@@ -63,7 +63,9 @@ export function ArmoryDialog({ title, description, size, dirty, busy, error, blo
 
   return <>
     <DialogShell open onOpenChange={open => { if (!open) requestClose() }} title={title} description={description} size={size} busy={busy} returnFocusRef={returnFocusRef}>
-      <form noValidate className="flex min-h-0 flex-1 flex-col" aria-busy={busy} onSubmit={submit}>
+      <form noValidate className="flex min-h-0 flex-1 flex-col" aria-busy={busy} onSubmit={submit}
+        // Enter in a search box or a quantity must not move stock: only the button saves.
+        onKeyDown={event => { if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault() }}>
         <DialogBody>
           {!denied && <fieldset disabled={busy || locked} className="flex min-w-0 flex-col gap-4">{children}</fieldset>}
           <FormAlert id={`${id}-error`} message={locked ? t('assets.armory.errors.unsure') : denied || error ? armoryErrorMessage(denial ?? error) : null} />

@@ -1454,7 +1454,9 @@ function base64ToBlob(b64: string): Blob {
         ? 'image/jpeg'
         : bytes[0] === 0x89 && bytes[1] === 0x50 // \x89P → PNG
           ? 'image/png'
-          : ''
+          : bytes[0] === 0x52 && bytes[8] === 0x57 // RIFF….WEBP
+            ? 'image/webp'
+            : ''
   return type ? new Blob([bytes], { type }) : new Blob([bytes])
 }
 

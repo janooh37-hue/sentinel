@@ -3816,7 +3816,7 @@ class ArmoryKitItem(Base):
 
 
 class ArmoryBatch(Base):
-    """Expiry lot of one item, shared across safes. Expiry is immutable."""
+    """Expiry lot of one item, shared across safes. Its expiry is fixed while a live paper names it."""
 
     __tablename__ = "armory_batches"
 

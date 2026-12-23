@@ -37,7 +37,7 @@ export function SerialMovementDialog({ serial: opened, live, safes, returnFocusR
   const changed = !move.isPending && !move.isSuccess
     && (live?.last_posting_id !== serial.last_posting_id || live.state !== serial.state || live.safe?.id !== serial.safe?.id)
   const place = (row: ArmorySerialRead) => [row.safe && isolateBidi(safeLabel(row.safe)), row.state && t(serialStateKey(row.state))].filter(Boolean).join(' · ')
-  const blocked = changed ? 'reviewSerial' : !action ? 'chooseState' : action === 'transfer' && !destination ? 'chooseSafe' : null
+  const blocked = changed ? 'reviewChange' : !action ? 'chooseState' : action === 'transfer' && !destination ? 'chooseSafe' : null
 
   return <ArmoryDialog size="md" title={t('assets.armory.changeState')}
     description={[isolateBidi(serial.item.name), `\u2066${serial.serial_code}\u2069`, place(serial)].filter(Boolean).join(' · ')}

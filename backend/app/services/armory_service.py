@@ -461,6 +461,7 @@ class PostingWriter:
         assignment_line_id: int | None = None,
         remaining_before: int | None = None,
         remaining_after: int | None = None,
+        qty: int = 1,
     ) -> ArmoryPostingLine:
         """Guarded serial transition from its current (or the stated expected) state."""
         self.db.refresh(serial)
@@ -485,7 +486,7 @@ class PostingWriter:
         return self._line(
             item_id=serial.item_id,
             serial_id=serial.id,
-            qty=1,
+            qty=qty,
             stock_delta=0,
             before_state=before_state,
             after_state=state,

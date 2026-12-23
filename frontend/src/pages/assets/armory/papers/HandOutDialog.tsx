@@ -86,7 +86,7 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
   const units = reads.reduce((total, read) => total + read.units, 0)
   const nameKey = (text: string) => searchKey(normalizeDigits(text))
   const needle = nameKey(filter)
-  const shown = reads.filter(({ item, units }) => !needle || units > 0 || nameKey(item.name).includes(needle))
+  const shown = reads.filter(({ item, units, valid }) => !needle || units > 0 || !valid || nameKey(item.name).includes(needle))
   const takesFirearm = reads.some(({ item, units }) => item.kind === 'firearm' && units > 0)
   const blocked = safeId === null ? 'chooseSafe' : !person ? 'choosePerson' : !validPaperDate(handedOn) ? 'needDate'
     : reads.some(read => !read.valid) ? 'pickChanged' : lines.length === 0 ? 'needItems' : null
@@ -114,7 +114,7 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
       send({ request_id: requestId, safe_id: safeId, employee_id: person.person.employee_id, handed_on: handedOn, note: note.trim() || null, lines })
     }}>
     <div className="grid gap-3 sm:grid-cols-2">
-      <SafeSelect safes={safes} value={safeId} onChange={next => { setSafeId(next); setPicks({}); setExpandedId(null); setOpenedIds([]) }} />
+      <SafeSelect safes={safes} value={safeId} onChange={next => { setSafeId(next); setPicks({}); setFilter(''); setExpandedId(null); setOpenedIds([]) }} />
       <PaperDateField label={t('assets.armory.handedOn')} value={handedOn} onChange={setHandedOn} />
     </div>
     <ArmoryPersonPicker purpose="holder" label={t('assets.armory.takenBy')} value={person} onChange={setPerson} onDenied={setDenied} />
@@ -126,7 +126,7 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
     {safeId !== null && <section className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{t('assets.armory.itemsToHand')}{units > 0 && <> · <Ltr className="tabular-nums">{units}</Ltr></>}</h3>
-        {items.length > 8 && <div className="relative w-full sm:w-64">
+        {(items.length > 8 || filter !== '') && <div className="relative w-full sm:w-64">
           <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input id={filterId} type="search" className="min-h-11 ps-9" aria-label={t('assets.armory.filterItems')} placeholder={t('assets.armory.filterItems')}
             value={filter} onChange={event => setFilter(event.target.value)} />
@@ -135,6 +135,7 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
       {stock.isPending && <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>}
       <ArmoryReadFailure query={stock} />
       {stock.data && items.length === 0 && <p className="text-sm text-muted-foreground">{t('assets.armory.nothingToHand')}</p>}
+      {items.length > 0 && shown.length === 0 && <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.noItemsFound')}</p>}
       <ul className="divide-y divide-hairline rounded-lg border border-border empty:hidden">
         {shown.map(({ item, units, valid }) => {
           const open = expandedId === item.id
