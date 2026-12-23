@@ -31,7 +31,7 @@ def withdraw(db: Session, missed: TrainingMissedDay, employee_id: str) -> None:
 
 def settle_case(db: Session, case_id: int) -> None:
     """Match the missed day behind one attendance case. Flushes, never commits."""
-    missed = db.scalar(
+    for missed in db.scalars(
         select(TrainingMissedDay)
         .join(TrainingEnrolment, TrainingEnrolment.id == TrainingMissedDay.enrolment_id)
         .join(TrainingCourse, TrainingCourse.id == TrainingEnrolment.course_id)
@@ -45,8 +45,7 @@ def settle_case(db: Session, case_id: int) -> None:
             TrainingEnrolment.removed_at.is_(None),
             TrainingCourse.deleted_at.is_(None),
         )
-    )
-    if missed is not None:
+    ).all():
         _settle(db, missed)
 
 

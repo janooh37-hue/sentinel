@@ -274,6 +274,29 @@ def test_an_edited_absence_still_goes_when_the_person_turns_out_present(db_sessi
     assert _absent_days(db_session, away.id) == []
 
 
+def test_ending_a_course_early_keeps_the_absence_until_a_punch(db_session, day):
+    _sync_catches_up(db_session)
+    away = day.employees[0]
+    case = next(c for c in day.cases if c.employee_id == away.id)
+    enrolment = _course(db_session, day.admin, [away.id]).enrolments[0]
+    training_service.set_missed_days(db_session, day.admin, enrolment.id, [MIDDLE, LAST])
+    _drain(db_session)
+    read = training_service.update_enrolment(
+        db_session, day.admin, enrolment.id, TrainingEnrolmentUpdate(returned_on=MIDDLE)
+    )
+    assert read.enrolments[0].missed_days == []
+    assert _cover(db_session, away.id) == [(FIRST, FIRST)]
+    assert _absent_days(db_session, away.id) == [MIDDLE]
+
+    add_punch(
+        db_session,
+        provider_person=day.provider_people[away.id],
+        occurred_at=case.scheduled_start_at.replace(tzinfo=UTC),
+    )
+    evaluate_case(db_session, case.id, evaluated_at=datetime.now(UTC))
+    assert _absent_days(db_session, away.id) == []
+
+
 @pytest.mark.parametrize("through", ["register", "time sheet"])
 def test_an_absence_a_person_records_again_is_theirs(db_session, day, through):
     _sync_catches_up(db_session)

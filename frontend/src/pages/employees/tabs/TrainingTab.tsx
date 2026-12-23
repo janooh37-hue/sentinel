@@ -50,6 +50,7 @@ export function TrainingTab({ employeeId }: { employeeId: string }): React.JSX.E
                   </span>
                   {row?.missed_all ? <span className="text-sm font-medium text-destructive-text">{t('training.attendance.missedAll')}</span>
                     : row && row.missed_days.length > 0 && <span className="text-sm font-medium text-destructive-text">{t('training.attendance.missedCount', { count: row.missed_days.length })}</span>}
+                  {row?.returned_on && <span className="text-sm text-muted-foreground">{t('training.attendance.returned', { date: format.day(row.returned_on) })}</span>}
                   {row?.passed && <span className="inline-flex items-center gap-1 text-sm font-medium text-success"><Award className="size-4" aria-hidden />{t('training.passed')}</span>}
                   {row?.has_certificate
                     ? <Button variant="link" size="sm" className="px-0" onClick={() => viewer.open(String(row.id))}>{t('training.certificate.view')}</Button>

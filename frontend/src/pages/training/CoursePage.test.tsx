@@ -9,7 +9,8 @@ import { trainingApi, type TrainingCourse } from '@/lib/training'
 import * as capabilities from '@/lib/useCapabilities'
 
 import { CoursePage } from './CoursePage'
-import { MissedDaysDialog } from './EnrolmentDialogs'
+import { CertificateDialog, MissedDaysDialog } from './EnrolmentDialogs'
+import { courseState } from './trainingFormat'
 
 const person = {
   id: 11, employee_id: 'G100', name_en: 'Hamad Saif', name_ar: null, missed_days: [], missed_all: false,
@@ -108,6 +109,23 @@ describe('CoursePage', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Attended after all' }))
     await waitFor(() => expect(set).toHaveBeenCalledWith(11, []))
   })
+})
+
+it('does not give a new certificate the old expiry date', () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CertificateDialog row={{ ...person, has_certificate: true, certificate_expires_on: '2026-02-01' }} onClose={() => {}} />
+    </QueryClientProvider>,
+  )
+  expect(screen.getByLabelText(/expir/i)).toHaveValue('2026-02-01')
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'new.pdf')] } })
+  expect(screen.getByLabelText(/expir/i)).toHaveValue('')
+})
+
+it('counts today as the organization does, not the device', () => {
+  vi.useFakeTimers({ now: new Date('2026-01-02T20:30:00Z') })
+  expect(courseState({ start_date: '2026-01-03', end_date: '2026-01-05' })).toBe('running')
+  vi.useRealTimers()
 })
 
 describe('MissedDaysDialog', () => {

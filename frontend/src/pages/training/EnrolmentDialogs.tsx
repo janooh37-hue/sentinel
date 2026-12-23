@@ -5,13 +5,13 @@ import { DialogBody, DialogFooter, DialogShell, Field, FormAlert, UploadSlot } f
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { pickEmployeeName } from '@/lib/employeeName'
-import { computeDaysBetween, computeEndDate, todayIso } from '@/lib/leaveDateMath'
+import { computeDaysBetween, computeEndDate } from '@/lib/leaveDateMath'
 import { toast } from '@/lib/toast'
 import { courseName, trainingApi, trainingErrorMessage, useTrainingMutation, type TrainingCourse, type TrainingEnrolment } from '@/lib/training'
 import { cn } from '@/lib/utils'
 
 import { CourseEmployees } from './CourseEmployees'
-import { useCourseDates } from './trainingFormat'
+import { organizationToday, useCourseDates } from './trainingFormat'
 
 interface RowDialogProps {
   course: TrainingCourse
@@ -62,7 +62,7 @@ function useName(row: TrainingEnrolment): string {
 export function MissedDaysDialog({ course, row, onClose }: RowDialogProps): React.JSX.Element {
   const { t } = useTranslation()
   const format = useCourseDates()
-  const last = [course.end_date, todayIso()].sort()[0]
+  const last = [course.end_date, organizationToday()].sort()[0]
   const days = Array.from(
     { length: computeDaysBetween(course.start_date, last) },
     (_, index) => computeEndDate(course.start_date, index + 1),
@@ -130,8 +130,12 @@ export function CertificateDialog({ row, onClose }: Omit<RowDialogProps, 'course
         hint={t('training.certificate.hint')}
         accept=".pdf,.png,.jpg,.jpeg,.webp"
         file={file}
-        onFile={setFile}
-        onClear={() => setFile(null)}
+        onFile={(next) => {
+          setFile(next)
+          // The old expiry date belongs to the old certificate.
+          if (expires === row.certificate_expires_on) setExpires('')
+        }}
+        onClear={() => { setFile(null); setExpires(expires || (row.certificate_expires_on ?? '')) }}
         clearLabel={t('common.remove')}
       />
       <Field id={id} label={t('training.certificate.expires')}>

@@ -13,7 +13,6 @@ import { IconAction } from '@/components/ui/icon-action'
 import { ApiError } from '@/lib/api'
 import { ARMORY_EDIT_CAP } from '@/lib/armory'
 import { pickEmployeeName } from '@/lib/employeeName'
-import { todayIso } from '@/lib/leaveDateMath'
 import { toast } from '@/lib/toast'
 import { accessLost, certificateItem, courseName, TRAINING_MANAGE_CAP, TRAINING_PATH, trainingApi, trainingCourseQuery, trainingErrorMessage, useTrainingMutation, type TrainingCourse, type TrainingEnrolment } from '@/lib/training'
 import { useUrlOverlay } from '@/lib/urlState'
@@ -22,7 +21,7 @@ import { NotFoundPage } from '@/pages/NotFoundPage'
 
 import { CourseDialog } from './CourseDialog'
 import { AddEmployeesDialog, CertificateDialog, MissedDaysDialog, ReturnDialog } from './EnrolmentDialogs'
-import { courseState, useCourseDates } from './trainingFormat'
+import { courseState, organizationToday, useCourseDates } from './trainingFormat'
 
 type CourseTask = 'edit' | 'add' | 'delete'
 type PersonTask = 'missed' | 'certificate' | 'return' | 'remove' | 'view'
@@ -133,7 +132,7 @@ function Person({ course, row, canManage, openPerson, run }: {
   const { has } = useCapabilities()
   const format = useCourseDates()
   const name = pickEmployeeName(row, i18n.language)
-  const started = course.start_date <= todayIso()
+  const started = course.start_date <= organizationToday()
   const armory = course.kind === 'weapons' && row.passed && has(ARMORY_EDIT_CAP)
   const attendance = !started ? '—'
     : row.missed_all ? t('training.attendance.missedAll')

@@ -121,11 +121,16 @@ def _last_day(row: TrainingEnrolment) -> date:
     return row.returned_on - _DAY if row.returned_on else row.course.end_date
 
 
+def _missed_days(row: TrainingEnrolment) -> list[TrainingMissedDay]:
+    """The missed days inside the course; see ``_keep_missed_in_range`` for others."""
+    return [item for item in row.missed_days if row.course.start_date <= item.day <= _last_day(row)]
+
+
 def attended_stretches(row: TrainingEnrolment) -> list[tuple[date, date]]:
     """Unbroken attended ranges, both ends included."""
     start, last = row.course.start_date, _last_day(row)
     stretches: list[tuple[date, date]] = []
-    for missed in sorted(item.day for item in row.missed_days):
+    for missed in sorted(item.day for item in _missed_days(row)):
         if missed > start:
             stretches.append((start, missed - _DAY))
         start = missed + _DAY
@@ -151,7 +156,7 @@ def _sync_cover(db: Session, row: TrainingEnrolment) -> None:
 
 def _set_missed(db: Session, row: TrainingEnrolment, days: Iterable[date]) -> None:
     wanted = set(days)
-    for item in list(row.missed_days):
+    for item in _missed_days(row):
         if item.day in wanted:
             wanted.discard(item.day)
         else:
@@ -319,7 +324,7 @@ def update(
             course_id=course.id,
         )
         for row in rows:
-            _keep_missed_in_range(db, row)
+            _keep_missed_in_range(row)
             if days := _explain_absences(db, row, before[row.id]):
                 replaced[row.employee_id] = days
             _sync_cover(db, row)
@@ -334,17 +339,21 @@ def update(
     return read(db, course.id)
 
 
-def _keep_missed_in_range(db: Session, row: TrainingEnrolment) -> None:
-    last = _last_day(row)
-    _set_missed(
-        db, row, [item.day for item in row.missed_days if row.course.start_date <= item.day <= last]
-    )
+def _keep_missed_in_range(row: TrainingEnrolment) -> None:
+    """A day the course no longer includes is an ordinary day again.
+
+    Its absence stays, because the person was away; the mark stays with it so a
+    late punch can still withdraw it. Other marks outside the course go.
+    """
+    inside = _missed_days(row)
+    row.missed_days = [item for item in row.missed_days if item in inside or item.absence_added]
 
 
 def delete(db: Session, user: User, course_id: int) -> None:
     _begin_write(db)
     course = _course(db, course_id)
     course.deleted_at = utcnow()
+    # As if it had never been: what the course added goes, what people recorded stays.
     for row in _live(course):
         for item in row.missed_days:
             training_absence.withdraw(db, item, row.employee_id)
@@ -449,7 +458,7 @@ def update_enrolment(
             {row.employee_id: (row.course.start_date, _last_day(row))},
             course_id=row.course_id,
         )
-        _keep_missed_in_range(db, row)
+        _keep_missed_in_range(row)
         replaced = _explain_absences(db, row, before)
         _sync_cover(db, row)
     _audit(
@@ -552,7 +561,7 @@ def _enrolment_read(row: TrainingEnrolment, today: date) -> TrainingEnrolmentRea
         employee_id=row.employee_id,
         name_en=row.employee.name_en,
         name_ar=row.employee.name_ar,
-        missed_days=[item.day for item in row.missed_days],
+        missed_days=[item.day for item in _missed_days(row)],
         missed_all=missed_all,
         returned_on=row.returned_on,
         has_certificate=row.certificate_path is not None,

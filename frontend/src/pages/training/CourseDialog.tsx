@@ -4,12 +4,13 @@ import { useTranslation } from 'react-i18next'
 import { DialogBody, DialogFooter, DialogShell, Field, FieldGrid, FormAlert } from '@/components/forms/DialogShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { computeDaysBetween, computeEndDate, todayIso } from '@/lib/leaveDateMath'
+import { computeDaysBetween, computeEndDate } from '@/lib/leaveDateMath'
 import { toast } from '@/lib/toast'
 import { COURSE_KINDS, isSuggestedName, trainingApi, trainingErrorMessage, useTrainingMutation, type TrainingCourse, type TrainingKind } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 
+import { organizationToday } from './trainingFormat'
 import { CourseEmployees } from './CourseEmployees'
 
 /** Days suggested until somebody sets the last day: two weeks of service, else one day. */
@@ -34,7 +35,7 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
   const [typedName, setTypedName] = useState<string | null>(
     course && !isSuggestedName(course.kind, course.name) ? course.name : null,
   )
-  const [start, setStart] = useState(course?.start_date ?? todayIso())
+  const [start, setStart] = useState(course?.start_date ?? organizationToday())
   const [pickedEnd, setPickedEnd] = useState<string | null>(course?.end_date ?? null)
   const [notes, setNotes] = useState('')
   const [certificate, setCertificate] = useState(course?.certificate_expected ?? false)

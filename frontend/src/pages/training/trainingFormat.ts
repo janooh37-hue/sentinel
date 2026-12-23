@@ -2,7 +2,11 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { dateLocale } from '@/pages/leaves/report/fmt'
-import { todayIso } from '@/lib/leaveDateMath'
+
+const dubaiDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Dubai' })
+
+/** Today at the organization, as the server counts it, whatever the device zone. */
+export const organizationToday = (): string => dubaiDate.format(new Date())
 
 const DAY = { weekday: 'short', day: 'numeric', month: 'short' } as const
 const DATE = { day: 'numeric', month: 'short', year: 'numeric' } as const
@@ -25,7 +29,7 @@ export function useCourseDates() {
 export type CourseState = 'upcoming' | 'running' | 'finished'
 
 export function courseState(item: { start_date: string; end_date: string }): CourseState {
-  const today = todayIso()
+  const today = organizationToday()
   if (item.start_date > today) return 'upcoming'
   return item.end_date < today ? 'finished' : 'running'
 }

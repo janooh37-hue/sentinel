@@ -38,6 +38,12 @@ it('reads National Service again after its certificate was uploaded elsewhere', 
   await waitFor(() => expect(screen.queryByText('Waiting for certificate')).toBeNull())
 })
 
+it('shows an early return', () => {
+  const back = { ...filed, enrolment: { ...filed.enrolment!, returned_on: '2026-01-05' } }
+  show([back], [back])
+  expect(screen.getByText(/^Back at work .*5 Jan/)).toBeVisible()
+})
+
 it('closes the certificate with Back and stays on the file', async () => {
   const router = show([filed], [filed])
   await userEvent.click(screen.getByRole('button', { name: 'View certificate' }))
