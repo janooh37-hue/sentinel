@@ -1,11 +1,12 @@
 import { queryOptions, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
-import type { TFunction } from 'i18next'
+import i18n, { type TFunction } from 'i18next'
 
 import { ACTIVITY_STATEMENT_QUERY } from '@/pages/employees/statement/statementModel'
-import { apiErrorMessage, multipart, request } from './api'
+import { ApiError, apiErrorMessage, multipart, request } from './api'
 import type { components } from './api.types'
 import type { DocViewerItem } from '@/components/ui/document-viewer-dialog'
+import { bidi } from './bidi'
 import { fileKindFromName } from './fileTypes'
 
 type Schemas = components['schemas']
@@ -29,19 +30,17 @@ export function trainingHref(item: { course_id?: number | null; leave_id?: numbe
   return item.course_id != null ? `${TRAINING_PATH}/${item.course_id}` : `/leaves?open=${item.leave_id}`
 }
 
-const certificatePath = (id: number): string => `/api/v1/training/enrolments/${id}/certificate`
-
-export function certificateItem(row: Pick<TrainingEnrolment, 'id' | 'certificate_name'>): DocViewerItem {
-  // The filed name repeats across people; the version keeps a replaced file from showing the old one.
+export function certificateItem(row: Pick<TrainingEnrolment, 'id' | 'certificate_name' | 'certificate_version'>): DocViewerItem {
   const name = row.certificate_name ?? 'certificate'
-  const url = certificatePath(row.id)
+  // The version keeps a replaced file from showing the cached old one.
+  const url = `/api/v1/training/enrolments/${row.id}/certificate?v=${row.certificate_version ?? ''}`
   const kind = fileKindFromName(name)
   return {
     name,
     kind,
     openUrl: url,
     downloadUrl: url,
-    ...(kind === 'pdf' ? { pdfBase64Url: `${url}?encoding=base64` } : { imageUrl: url }),
+    ...(kind === 'pdf' ? { pdfBase64Url: `${url}&encoding=base64` } : { imageUrl: url }),
   }
 }
 
@@ -99,13 +98,17 @@ export function useTrainingMutation<Input, Result>(mutationFn: (input: Input) =>
 }
 
 const ERROR_CODES = new Set([
-  'TRAINING_OVERLAP', 'TRAINING_DATES_INVALID', 'TRAINING_TOO_LONG', 'TRAINING_NOT_FOUND',
+  'TRAINING_DATES_INVALID', 'TRAINING_TOO_LONG', 'TRAINING_NOT_FOUND',
   'TRAINING_ENROLMENT_NOT_FOUND', 'TRAINING_LAST_EMPLOYEE', 'TRAINING_MISSED_DAY_INVALID', 'TRAINING_NOT_STARTED',
   'TRAINING_RETURN_INVALID', 'TRAINING_CERTIFICATE_EMPTY', 'TRAINING_CERTIFICATE_TOO_LARGE',
-  'TRAINING_CERTIFICATE_BAD_FORMAT', 'TRAINING_CERTIFICATE_MISSING',
+  'TRAINING_CERTIFICATE_BAD_FORMAT', 'TRAINING_CERTIFICATE_MISSING', 'TRAINING_NOT_ATTENDED',
 ])
 
 export function trainingErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && (error.code === 'TRAINING_OVERLAP' || error.code === 'LEAVE_DUPLICATE')) {
+    // Name who blocks the save: among thirty people nobody can guess.
+    return i18n.t(`training.errors.${error.code}`, { employees: bidi(String(error.details.employees ?? '')) })
+  }
   return apiErrorMessage(error, (code) => ERROR_CODES.has(code) ? `training.errors.${code}` : null)
 }
 
@@ -122,6 +125,11 @@ const TYPE_NAMES = new Map<string, TrainingKind>([
 export function courseName(t: TFunction, name: string): string {
   const kind = TYPE_NAMES.get(name.trim().toLowerCase())
   return kind ? t(`training.kind.${kind}`) : name
+}
+
+/** True for a name the form suggested for this type, so it can follow a changed type. */
+export function isSuggestedName(kind: TrainingKind, name: string): boolean {
+  return kind !== 'general' && TYPE_NAMES.get(name.trim().toLowerCase()) === kind
 }
 
 /** `Training Course: First aid` → its type and course name; null for any other leave. */

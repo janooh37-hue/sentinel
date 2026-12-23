@@ -25628,6 +25628,8 @@ export interface components {
             certificate_expected: boolean;
             /** Employee Ids */
             employee_ids: string[];
+            /** Notes */
+            notes?: string | null;
         };
         /** TrainingCourseRead */
         TrainingCourseRead: {
@@ -25712,6 +25714,8 @@ export interface components {
             has_certificate: boolean;
             /** Certificate Name */
             certificate_name?: string | null;
+            /** Certificate Version */
+            certificate_version?: string | null;
             /** Certificate Expires On */
             certificate_expires_on?: string | null;
             /** Waiting */
@@ -25754,16 +25758,10 @@ export interface components {
              * Format: date
              */
             end_date: string;
-            /** Employee Count */
-            employee_count: number;
+            /** Employees */
+            employees: components["schemas"]["TrainingPerson"][];
             /** Waiting Count */
             waiting_count: number;
-            /** Employee Id */
-            employee_id?: string | null;
-            /** Employee Name En */
-            employee_name_en?: string | null;
-            /** Employee Name Ar */
-            employee_name_ar?: string | null;
         };
         /**
          * TrainingMissedDays
@@ -25772,6 +25770,15 @@ export interface components {
         TrainingMissedDays: {
             /** Days */
             days: string[];
+        };
+        /** TrainingPerson */
+        TrainingPerson: {
+            /** Employee Id */
+            employee_id: string;
+            /** Name En */
+            name_en: string;
+            /** Name Ar */
+            name_ar?: string | null;
         };
         /**
          * UncountedRecordOut

@@ -24,6 +24,8 @@ class TrainingCourseCreate(BaseModel):
     end_date: date
     certificate_expected: bool = False
     employee_ids: EmployeeIds
+    #: Kept on each National Service record; a course has no notes.
+    notes: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")
     def _named(self) -> TrainingCourseCreate:
@@ -73,6 +75,12 @@ class TrainingCreated(BaseModel):
     leave_ids: list[int] = Field(default_factory=list)
 
 
+class TrainingPerson(BaseModel):
+    employee_id: str
+    name_en: str
+    name_ar: str | None = None
+
+
 class TrainingListItem(BaseModel):
     course_id: int | None = None
     leave_id: int | None = None
@@ -80,12 +88,9 @@ class TrainingListItem(BaseModel):
     name: str | None = None
     start_date: date
     end_date: date
-    employee_count: int
+    #: Everybody on it, so the list can be searched by any of them.
+    employees: list[TrainingPerson]
     waiting_count: int
-    #: Set when the record is for exactly one person.
-    employee_id: str | None = None
-    employee_name_en: str | None = None
-    employee_name_ar: str | None = None
 
 
 class TrainingEnrolmentRead(BaseModel):
@@ -98,6 +103,8 @@ class TrainingEnrolmentRead(BaseModel):
     returned_on: date | None = None
     has_certificate: bool
     certificate_name: str | None = None
+    #: Changes with every upload, so a replaced file is never read from a cache.
+    certificate_version: str | None = None
     certificate_expires_on: date | None = None
     waiting: bool
     passed: bool

@@ -27,13 +27,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import NotFoundError, ValidationFailedError
-from app.core.leave_lifecycle import canonical_status, english_part
+from app.core.leave_lifecycle import TRAINING_LEAVE_TYPES, canonical_status, english_part
 from app.core.timesheet_codes import UNKNOWN_LEAVE, in_roster, is_void
 from app.db.models import Absence, Employee, Leave
 
 #: English leave types whose record explains an absence and therefore removes it.
 SUPERSEDING_LEAVE_TYPES: Final[frozenset[str]] = frozenset(
     {"Sick Leave", "Annual Leave", "Leave Permit", "Administrative Leave"}
+    # A missed course day has no cover row, so it stays open to an absence.
+    | {english_part(kind) for kind in TRAINING_LEAVE_TYPES.values()}
 )
 #: Sign-gated types: they explain an absence only once approved. A Sick Leave
 #: is Pending only while its generated Leave Application awaits the signature.

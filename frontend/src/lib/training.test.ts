@@ -1,6 +1,8 @@
 import i18n from 'i18next'
 import { describe, expect, it } from 'vitest'
 
+import { ApiError } from '@/lib/api'
+import { certificateItem, trainingErrorMessage } from '@/lib/training'
 import { attendanceStatusLabel, leaveSubtypeLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 
 describe('course labels in attendance', () => {
@@ -17,5 +19,16 @@ describe('course labels in attendance', () => {
 
   it('leaves other kinds alone', () => {
     expect(attendanceStatusLabel(i18n.t, 'leave', { leaveLabel: 'Sick Leave' })).toBe('On leave · Sick Leave')
+  })
+})
+
+describe('training messages and files', () => {
+  it.each(['TRAINING_OVERLAP', 'LEAVE_DUPLICATE'])('names who blocks the save for %s', (code) => {
+    expect(trainingErrorMessage(new ApiError(409, code, 'raw', { employees: 'G100, G200' }))).toContain('G100, G200')
+  })
+
+  it('changes the address of a replaced certificate', () => {
+    const at = (version: string) => certificateItem({ id: 1, certificate_name: 'c.png', certificate_version: version }).imageUrl
+    expect(at('a')).not.toBe(at('b'))
   })
 })

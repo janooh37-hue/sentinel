@@ -16,7 +16,7 @@ from app.api.deps import get_current_user
 from app.api.errors import ConflictError, ValidationFailedError
 from app.config import get_settings
 from app.core.clock import organization_today
-from app.db.models import Employee, Leave, UserPermission
+from app.db.models import Absence, Employee, Leave, UserPermission
 from app.db.workforce_models import AttendanceEvaluation, AttendanceSyncState, DutyCover
 from app.main import create_app
 from app.schemas.training import (
@@ -32,6 +32,7 @@ from app.services import (
     perm_service,
     timesheet_service,
     training_service,
+    workforce_company_stats_service,
     workforce_read_service,
 )
 from app.services.attendance_evaluation_service import evaluate_case, materialize_scheduled_cases
@@ -241,8 +242,8 @@ def test_undo_keeps_an_absence_somebody_else_recorded(db_session, day):
     _sync_catches_up(db_session)
     away = day.employees[0]
     enrolment = _course(db_session, day.admin, [away.id]).enrolments[0]
-    absence_service.add_range(db_session, away.id, start=MIDDLE, end=MIDDLE)
     training_service.set_missed_days(db_session, day.admin, enrolment.id, [MIDDLE])
+    absence_service.add_range(db_session, away.id, start=MIDDLE, end=MIDDLE)
     _drain(db_session)
     training_service.set_missed_days(db_session, day.admin, enrolment.id, [])
     assert _absent_days(db_session, away.id) == [MIDDLE]
@@ -340,8 +341,8 @@ def test_undoing_an_early_return_cannot_double_book(db_session, staff):
 
 def test_extending_a_course_explains_only_the_absences_it_newly_covers(db_session, staff):
     course = _course(db_session, staff, ["G100"], end_date=MIDDLE)
-    for day in (MIDDLE, LAST):
-        absence_service.add_range(db_session, "G100", start=day, end=day)
+    db_session.add_all(Absence(employee_id="G100", date=day) for day in (MIDDLE, LAST))
+    db_session.commit()
     training_service.update(
         db_session,
         staff,
@@ -399,6 +400,88 @@ def test_absence_goes_when_its_shift_is_replaced(db_session, day):
         evaluation_start_at=datetime(2026, 8, 18, tzinfo=UTC),
     )
     assert _absent_days(db_session, away.id) == []
+
+
+def test_an_absence_is_refused_on_an_attended_course_day_only(db_session, staff):
+    enrolment = _course(db_session, staff, ["G100"]).enrolments[0]
+    training_service.set_missed_days(db_session, staff, enrolment.id, [MIDDLE])
+    result = absence_service.add_range(db_session, "G100", start=FIRST, end=LAST)
+    assert result.skipped_on_leave == [FIRST, LAST]
+    assert _absent_days(db_session, "G100") == [MIDDLE]
+
+
+def _national_service(employees, **changes) -> TrainingCourseCreate:
+    return TrainingCourseCreate(
+        kind="national_service", start_date=FIRST, end_date=LAST, employee_ids=employees, **changes
+    )
+
+
+def test_bulk_national_service_names_who_already_has_it_and_keeps_notes(db_session, staff):
+    created = training_service.create(
+        db_session, staff, _national_service(["G100"], notes=" Call-up 12 ")
+    )
+    assert db_session.get(Leave, created.leave_ids[0]).notes == "Call-up 12"
+    with pytest.raises(ConflictError) as clash:
+        training_service.create(db_session, staff, _national_service(["G200", "G100"]))
+    assert clash.value.code == "LEAVE_DUPLICATE"
+    assert clash.value.details["employees"] == "G100"
+    assert _cover(db_session, "G200") == []
+
+
+def test_missing_every_day_clears_the_pass(db_session, staff):
+    enrolment = _course(db_session, staff, ["G100"]).enrolments[0]
+    training_service.update_enrolment(
+        db_session, staff, enrolment.id, TrainingEnrolmentUpdate(passed=True)
+    )
+    read = training_service.set_missed_days(db_session, staff, enrolment.id, [FIRST, MIDDLE, LAST])
+    assert not read.enrolments[0].passed
+    with pytest.raises(ValidationFailedError):
+        training_service.update_enrolment(
+            db_session, staff, enrolment.id, TrainingEnrolmentUpdate(passed=True)
+        )
+
+
+def test_a_renewal_without_an_expiry_replaces_the_old_certificate(
+    db_session, staff, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
+    old = _course(db_session, staff, ["G100"]).enrolments[0]
+
+    def file(enrolment_id, expires_on):
+        return training_service.set_certificate(
+            db_session, staff, enrolment_id, filename="c.pdf", data=PDF, expires_on=expires_on
+        ).enrolments[0]
+
+    first = file(old.id, LAST)
+    today = organization_today()
+    assert len(training_service.expiring_certificates(db_session, until=today)) == 1
+    assert file(old.id, LAST).certificate_version != first.certificate_version
+    day = LAST + timedelta(days=30)
+    renewed = _course(db_session, staff, ["G100"], start_date=day, end_date=day).enrolments[0]
+    file(renewed.id, None)
+    assert training_service.expiring_certificates(db_session, until=today) == []
+
+
+def test_the_list_carries_everybody_on_a_course(db_session, staff):
+    _course(db_session, staff, ["G100", "G200"])
+    (item,) = training_service.list_courses(db_session, include_national_service=False)
+    assert {person.employee_id for person in item.employees} == {"G100", "G200"}
+
+
+def test_company_statistics_count_a_split_course_once(db_session, day):
+    person = day.employees[0]
+    enrolment = _course(db_session, day.admin, [person.id]).enrolments[0]
+    training_service.set_missed_days(db_session, day.admin, enrolment.id, [MIDDLE])
+    stats = workforce_company_stats_service.company_attendance_stats(
+        db_session,
+        scope=organization_scope(),
+        from_date=FIRST,
+        to_date=LAST,
+        duty_unit=None,
+        limit=10,
+        now=datetime.now(UTC),
+    )
+    assert stats["overall"]["leaves"]["other"] == {"days": 2, "count": 1}
 
 
 def test_deleting_and_removing_withdraw_the_cover(db_session, staff):

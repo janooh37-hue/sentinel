@@ -35,6 +35,7 @@
       "finished": "Finished"
     },
     "form": {
+      "notes": "Notes (optional)",
       "editTitle": "Edit course",
       "description": "Course days are not counted as absence.",
       "kind": "Type",
@@ -89,7 +90,9 @@
       "description": "Every employee's course days will be judged as normal work days."
     },
     "errors": {
-      "TRAINING_OVERLAP": "Someone here is already on another course on these dates.",
+      "TRAINING_OVERLAP": "Already on another course on these dates: {{employees}}",
+      "LEAVE_DUPLICATE": "National Service is already recorded on these dates for: {{employees}}",
+      "TRAINING_NOT_ATTENDED": "They did not attend any day of this course.",
       "TRAINING_DATES_INVALID": "The course end date is before its start date.",
       "TRAINING_TOO_LONG": "A course cannot be longer than two years.",
       "TRAINING_NOT_FOUND": "This course no longer exists.",

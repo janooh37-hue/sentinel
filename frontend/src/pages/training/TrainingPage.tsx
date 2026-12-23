@@ -10,12 +10,17 @@ import { Input } from '@/components/ui/input'
 import { ServiceArtwork } from '@/components/ui/service-artwork'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { pickEmployeeName } from '@/lib/employeeName'
-import { courseName, TRAINING_MANAGE_CAP, trainingHref, trainingListQuery, type TrainingListItem } from '@/lib/training'
+import { normalize } from '@/lib/recipientMatch'
+import { courseName, TRAINING_MANAGE_CAP, TRAINING_PATH, trainingHref, trainingListQuery, type TrainingListItem } from '@/lib/training'
 import { useSearchParam, useUrlOverlay } from '@/lib/urlState'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { normalizeDigits } from '@/lib/utils'
 
 import { CourseDialog } from './CourseDialog'
 import { courseState, useCourseDates } from './trainingFormat'
+
+/** أحمد finds احمد, and ٩٠٠١ finds 9001. */
+const searchText = (text: string): string => normalizeDigits(normalize(text))
 
 function CourseRow({ item }: { item: TrainingListItem }): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -23,9 +28,9 @@ function CourseRow({ item }: { item: TrainingListItem }): React.JSX.Element {
   const kind = t(`training.kind.${item.kind}`)
   const title = item.name ? courseName(t, item.name) : kind
   const state = courseState(item)
-  const person = item.employee_id
-    ? pickEmployeeName({ name_en: item.employee_name_en ?? item.employee_id, name_ar: item.employee_name_ar ?? null }, i18n.language)
-    : t('training.people', { count: item.employee_count })
+  const person = item.employees.length === 1
+    ? pickEmployeeName(item.employees[0], i18n.language)
+    : t('training.people', { count: item.employees.length })
   return (
     <Link
       to={trainingHref(item)}
@@ -58,10 +63,11 @@ export function TrainingPage(): React.JSX.Element {
 
   const all = query.data ?? []
   const waiting = all.filter((item) => item.waiting_count > 0)
-  const needle = search.trim().toLowerCase()
+  const needle = searchText(search.trim())
   const rows = (view === 'waiting' ? waiting : all).filter((item) => !needle || [
-    item.name, item.employee_id, item.employee_name_en, item.employee_name_ar, t(`training.kind.${item.kind}`),
-  ].some((text) => text?.toLowerCase().includes(needle)))
+    item.name, item.name && courseName(t, item.name), t(`training.kind.${item.kind}`),
+    ...item.employees.flatMap((person) => [person.employee_id, person.name_en, person.name_ar]),
+  ].some((text) => text && searchText(text).includes(needle)))
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
@@ -111,7 +117,7 @@ export function TrainingPage(): React.JSX.Element {
         <CourseDialog
           employeeId={params.get('employee_id')}
           onClose={overlay.close}
-          onCreated={({ course_id }) => { if (course_id != null) void navigate(`/training/${course_id}`, { replace: true }) }}
+          onCreated={(courseId) => void navigate(`${TRAINING_PATH}/${courseId}`, { replace: true })}
         />
       )}
     </div>

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { trainingApi, type TrainingCourse } from '@/lib/training'
@@ -12,26 +12,25 @@ import { MissedDaysDialog } from './EnrolmentDialogs'
 
 const person = {
   id: 11, employee_id: 'G100', name_en: 'Hamad Saif', name_ar: null, missed_days: [], missed_all: false,
-  returned_on: null, has_certificate: false, certificate_name: null, certificate_expires_on: null, waiting: true, passed: false,
+  returned_on: null, has_certificate: false, certificate_name: null, certificate_version: null, certificate_expires_on: null, waiting: true, passed: false,
 }
 const course: TrainingCourse = {
   id: 4, kind: 'weapons', name: 'Weapons workshop', start_date: '2026-01-03', end_date: '2026-01-05', certificate_expected: true,
   enrolments: [person],
 }
 
-function show(granted: string[], data = course): void {
+function show(granted: string[], data = course, path = '/training/4') {
   vi.spyOn(capabilities, 'useCapabilities').mockReturnValue({
     has: (id: string) => granted.includes(id), isLoading: false,
   } as unknown as ReturnType<typeof capabilities.useCapabilities>)
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
   client.setQueryData(['training', 'course', 4], data)
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/training/4']}>
-        <Routes><Route path="/training/:id" element={<CoursePage />} /></Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
+  const router = createMemoryRouter(
+    [{ path: '/training', element: <p>List</p> }, { path: '/training/:id', element: <CoursePage /> }],
+    { initialEntries: ['/training', path] },
   )
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
+  return router
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -47,6 +46,29 @@ describe('CoursePage', () => {
   it('points an Armory editor there only after a weapons pass', () => {
     show(['training.view', 'armory.edit'], { ...course, enrolments: [{ ...person, passed: true }] })
     expect(screen.getByRole('link', { name: 'Record in Armory' })).toHaveAttribute('href', '/holdings/armory?tab=guards&guard=G100')
+  })
+
+  it('keeps an open dialog in history, so Back closes it and stays on the course', async () => {
+    const router = show(['training.view', 'training.manage'])
+    await userEvent.click(screen.getByRole('button', { name: 'Add employees' }))
+    expect(await screen.findByRole('dialog', { name: 'Add employees' })).toBeVisible()
+    await act(() => router.navigate(-1))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByRole('heading', { name: 'Weapons workshop' })).toBeVisible()
+  })
+
+  it('ignores a management dialog in the URL for a viewer', () => {
+    show(['training.view'], course, '/training/4?action=missed&person=11')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('renames a course that still has the suggested name when its type changes', async () => {
+    const update = vi.spyOn(trainingApi, 'update').mockResolvedValue(course)
+    show(['training.view', 'training.manage'], { ...course, name: 'دورة أسلحة' }, '/training/4?action=edit')
+    const dialog = within(await screen.findByRole('dialog'))
+    fireEvent.click(dialog.getByRole('radio', { name: 'New guard course' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith(4, expect.objectContaining({ kind: 'new_guard', name: 'New guard course' })))
   })
 
   it('undoes missed days in one step', async () => {

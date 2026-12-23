@@ -46,6 +46,7 @@ from app.schemas.training import (
     TrainingEnrolmentRead,
     TrainingEnrolmentUpdate,
     TrainingListItem,
+    TrainingPerson,
 )
 from app.services import absence_service, leave_service, training_absence
 
@@ -120,6 +121,9 @@ def attended_stretches(row: TrainingEnrolment) -> list[tuple[date, date]]:
 def _sync_cover(db: Session, row: TrainingEnrolment) -> None:
     db.flush()
     gone = row.removed_at is not None or row.course.deleted_at is not None
+    if not gone and not attended_stretches(row):
+        # Nobody passes a course they were never at, least of all a weapons one.
+        row.passed_at = row.passed_by_id = None
     leave_service.set_training_cover(
         db,
         enrolment_id=row.id,
@@ -238,6 +242,7 @@ def create(db: Session, user: User, payload: TrainingCourseCreate) -> TrainingCr
                         leave_type=NATIONAL_SERVICE,
                         start_date=payload.start_date,
                         end_date=payload.end_date,
+                        notes=(payload.notes or "").strip() or None,
                     )
                     for employee_id in dict.fromkeys(payload.employee_ids)
                 ],
@@ -394,6 +399,10 @@ def update_enrolment(
             raise ValidationFailedError(
                 "TRAINING_NOT_STARTED", "The course has not started, so nobody has passed it."
             )
+        if payload.passed and not attended_stretches(row):
+            raise ValidationFailedError(
+                "TRAINING_NOT_ATTENDED", "This person did not attend any day of the course."
+            )
         row.passed_at = utcnow() if payload.passed else None
         row.passed_by_id = user.id if payload.passed else None
     if "certificate_expires_on" in sent:
@@ -514,6 +523,7 @@ def _enrolment_read(row: TrainingEnrolment, today: date) -> TrainingEnrolmentRea
         returned_on=row.returned_on,
         has_certificate=row.certificate_path is not None,
         certificate_name=row.certificate_name,
+        certificate_version=Path(row.certificate_path).stem if row.certificate_path else None,
         certificate_expires_on=row.certificate_expires_on,
         waiting=(
             row.course.certificate_expected
@@ -580,7 +590,6 @@ def list_courses(db: Session, *, include_national_service: bool) -> list[Trainin
         .where(TrainingCourse.deleted_at.is_(None))
     ):
         people = [_enrolment_read(row, today) for row in _live(course)]
-        only = people[0] if len(people) == 1 else None
         items.append(
             TrainingListItem(
                 course_id=course.id,
@@ -588,11 +597,15 @@ def list_courses(db: Session, *, include_national_service: bool) -> list[Trainin
                 name=course.name,
                 start_date=course.start_date,
                 end_date=course.end_date,
-                employee_count=len(people),
+                employees=[
+                    TrainingPerson(
+                        employee_id=person.employee_id,
+                        name_en=person.name_en,
+                        name_ar=person.name_ar,
+                    )
+                    for person in people
+                ],
                 waiting_count=sum(person.waiting for person in people),
-                employee_id=only.employee_id if only else None,
-                employee_name_en=only.name_en if only else None,
-                employee_name_ar=only.name_ar if only else None,
             )
         )
     if include_national_service:
@@ -602,11 +615,14 @@ def list_courses(db: Session, *, include_national_service: bool) -> list[Trainin
                 kind="national_service",
                 start_date=leave.start_date,
                 end_date=leave.end_date,
-                employee_count=1,
+                employees=[
+                    TrainingPerson(
+                        employee_id=leave.employee_id,
+                        name_en=leave.employee.name_en,
+                        name_ar=leave.employee.name_ar,
+                    )
+                ],
                 waiting_count=int(_national_service_waiting(leave, today)),
-                employee_id=leave.employee_id,
-                employee_name_en=leave.employee.name_en,
-                employee_name_ar=leave.employee.name_ar,
             )
             for leave in _national_service(db)
         )
@@ -673,8 +689,8 @@ class ExpiringCertificate:
 def expiring_certificates(db: Session, *, until: date) -> list[ExpiringCertificate]:
     """Working employees' certificates expiring by ``until``.
 
-    A later certificate for the same kind of course (the same name, for general
-    courses) replaces the earlier one, so a renewed course stops reminding.
+    The certificate of a later course of the same kind (the same name, for
+    general courses) replaces the earlier one, even when it has no expiry date.
     """
     latest: dict[tuple[str, str, str], TrainingEnrolment] = {}
     for row in db.scalars(
@@ -683,12 +699,12 @@ def expiring_certificates(db: Session, *, until: date) -> list[ExpiringCertifica
         .join(Employee)
         .options(joinedload(TrainingEnrolment.course), joinedload(TrainingEnrolment.employee))
         .where(
-            TrainingEnrolment.certificate_expires_on.is_not(None),
+            TrainingEnrolment.certificate_path.is_not(None),
             TrainingEnrolment.removed_at.is_(None),
             TrainingCourse.deleted_at.is_(None),
             Employee.status.in_(WORKING_STATUSES),
         )
-        .order_by(TrainingEnrolment.certificate_expires_on)
+        .order_by(TrainingCourse.end_date, TrainingEnrolment.id)
     ):
         course = row.course
         name = course.name.casefold() if course.kind == "general" else ""

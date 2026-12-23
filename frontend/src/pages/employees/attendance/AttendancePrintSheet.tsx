@@ -393,6 +393,7 @@ function RosterRow({ line, row, post, input }: {
   const leave = state === 'leave' || workedLeave ? printLeave(row) : null
   const holiday = holidayLabel(t, i18n.language, row.holiday_name)
   let mark: keyof typeof statusIcons = state
+  const course = isTrainingLabel(row.leave_label ?? '') ? row.leave_label : null
   let status: string
   if (state === 'leave' && row.leave_kind === 'training') {
     mark = 'training'
@@ -409,7 +410,7 @@ function RosterRow({ line, row, post, input }: {
   } else {
     if (state === 'verified' && workedLeave) mark = 'workedLeave'
     else if (state === 'verified' && row.corrected) mark = 'corrected'
-    status = attendanceStatusLabel(t, state, { leaveLabel: leave ?? (isTrainingLabel(row.leave_label ?? '') ? row.leave_label : null), reasonCode: row.reason_code })
+    status = attendanceStatusLabel(t, state, { leaveLabel: leave ?? course, reasonCode: row.reason_code })
   }
   const Icon = statusIcons[mark]
   return (
@@ -440,7 +441,7 @@ function RosterRow({ line, row, post, input }: {
           <Icon aria-hidden size={15} strokeWidth={2.4} />
           <span>
             {status}
-            {workedLeave && !leave && ` · ${t('attendance.state.leave')}`}
+            {workedLeave && !leave && !course && ` · ${t('attendance.state.leave')}`}
             {state === 'late' && unpaired && ` · ${t('attendance.state.unpaired')}`}
             {row.corrected && ` · ${t('attendance.state.corrected')}`}
             {holiday && ` · ${holiday}`}

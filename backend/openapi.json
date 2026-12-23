@@ -98145,6 +98145,18 @@
             "maxItems": 500,
             "minItems": 1,
             "title": "Employee Ids"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
           }
         },
         "additionalProperties": false,
@@ -98361,6 +98373,17 @@
             ],
             "title": "Certificate Name"
           },
+          "certificate_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certificate Version"
+          },
           "certificate_expires_on": {
             "anyOf": [
               {
@@ -98493,46 +98516,16 @@
             "format": "date",
             "title": "End Date"
           },
-          "employee_count": {
-            "type": "integer",
-            "title": "Employee Count"
+          "employees": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingPerson"
+            },
+            "type": "array",
+            "title": "Employees"
           },
           "waiting_count": {
             "type": "integer",
             "title": "Waiting Count"
-          },
-          "employee_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Employee Id"
-          },
-          "employee_name_en": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Employee Name En"
-          },
-          "employee_name_ar": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Employee Name Ar"
           }
         },
         "type": "object",
@@ -98540,7 +98533,7 @@
           "kind",
           "start_date",
           "end_date",
-          "employee_count",
+          "employees",
           "waiting_count"
         ],
         "title": "TrainingListItem"
@@ -98564,6 +98557,35 @@
         ],
         "title": "TrainingMissedDays",
         "description": "The full set of missed days; an empty list means the person attended."
+      },
+      "TrainingPerson": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "name_en": {
+            "type": "string",
+            "title": "Name En"
+          },
+          "name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "employee_id",
+          "name_en"
+        ],
+        "title": "TrainingPerson"
       },
       "UncountedRecordOut": {
         "properties": {

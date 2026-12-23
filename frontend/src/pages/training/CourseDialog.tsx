@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { computeDaysBetween, computeEndDate, todayIso } from '@/lib/leaveDateMath'
 import { toast } from '@/lib/toast'
-import { COURSE_KINDS, trainingApi, trainingErrorMessage, useTrainingMutation, type TrainingCourse, type TrainingKind } from '@/lib/training'
+import { COURSE_KINDS, isSuggestedName, trainingApi, trainingErrorMessage, useTrainingMutation, type TrainingCourse, type TrainingKind } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 
@@ -20,7 +20,8 @@ interface Props {
   /** Editing changes the course itself; its employees are managed on its page. */
   course?: TrainingCourse
   employeeId?: string | null
-  onCreated?: (created: { course_id?: number | null; leave_ids: number[] }) => void
+  /** Leaves for the new course's page, which also closes this dialog. */
+  onCreated?: (courseId: number) => void
 }
 
 export function CourseDialog({ onClose, course, employeeId, onCreated }: Props): React.JSX.Element {
@@ -30,9 +31,12 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
   const [kind, setKind] = useState<TrainingKind | null>(course?.kind ?? null)
   // No type is preselected: a course saved under the wrong one is mislabelled everywhere.
   // Null follows the type's own name until the operator writes one.
-  const [typedName, setTypedName] = useState<string | null>(course?.name ?? null)
+  const [typedName, setTypedName] = useState<string | null>(
+    course && !isSuggestedName(course.kind, course.name) ? course.name : null,
+  )
   const [start, setStart] = useState(course?.start_date ?? todayIso())
   const [pickedEnd, setPickedEnd] = useState<string | null>(course?.end_date ?? null)
+  const [notes, setNotes] = useState('')
   const [certificate, setCertificate] = useState(course?.certificate_expected ?? false)
   const [employees, setEmployees] = useState<string[]>(employeeId ? [employeeId] : [])
 
@@ -54,6 +58,7 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
       end_date: end,
       certificate_expected: service || certificate,
       employee_ids: employees,
+      notes: service ? notes.trim() || null : null,
     })
   })
   const ready = Boolean(kind && (service || name.trim()) && days > 0 && (course || employees.length > 0))
@@ -64,8 +69,9 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
     save.mutate(undefined, {
       onSuccess: (created) => {
         toast.success(t('training.saved'))
-        onClose()
-        if (created) onCreated?.({ course_id: created.course_id, leave_ids: created.leave_ids ?? [] })
+        // One navigation only: closing goes back, and would undo the move to the course.
+        if (created?.course_id != null && onCreated) onCreated(created.course_id)
+        else onClose()
       },
     })
   }
@@ -130,6 +136,11 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
           <p role="status" className={cn('-mt-2 text-xs', days < 1 && start && end ? 'text-destructive-text' : 'text-muted-foreground')}>
             {days > 0 ? t('training.days', { count: days }) : start && end ? t('training.errors.TRAINING_DATES_INVALID') : ''}
           </p>
+          {service && (
+            <Field id={`${id}-notes`} label={t('training.form.notes')}>
+              <Input id={`${id}-notes`} dir="auto" maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)} />
+            </Field>
+          )}
           {!service && (
             <label className="flex min-h-9 cursor-pointer items-center gap-2.5 text-sm pointer-coarse:min-h-11">
               <input type="checkbox" checked={certificate} onChange={(event) => setCertificate(event.target.checked)} className="size-4 accent-primary" />

@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, contains_eager, joinedload
 
-from app.api.errors import NotFoundError, ValidationFailedError
+from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core import leave_lifecycle
 from app.core.leave_calc import TOTAL_AVAILABLE_CAP, LeaveBalance
@@ -593,6 +593,26 @@ def create_national_service(
     db: Session, payloads: Sequence[LeaveCreate], *, actor: str, actor_user_id: int
 ) -> list[int]:
     """One record per person, all or none."""
+    clash = sorted(
+        payload.employee_id
+        for payload in payloads
+        if db.scalar(
+            select(Leave.id).where(
+                Leave.employee_id == payload.employee_id,
+                Leave.leave_type == payload.leave_type,
+                Leave.start_date == payload.start_date,
+                Leave.end_date == payload.end_date,
+                Leave.deleted_at.is_(None),
+            )
+        )
+        is not None
+    )
+    if clash:
+        raise ConflictError(
+            "LEAVE_DUPLICATE",
+            f"These dates are already recorded for: {', '.join(clash)}.",
+            employees=", ".join(clash),
+        )
     rows = [
         _add_national_service(db, payload, actor=actor, actor_user_id=actor_user_id)
         for payload in payloads

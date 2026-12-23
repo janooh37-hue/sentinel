@@ -552,13 +552,6 @@ def _permit_hours(db: Session, leave_ids: list[int]) -> dict[int, Decimal | None
     return hours
 
 
-def _stats_kind(label: str, kind: leave_lifecycle.LeaveKind) -> str:
-    """The published leave column. Training stays out of National Service."""
-    if label == "administrative leave":
-        return "administrative"
-    return "other" if kind == "training" else kind
-
-
 def _summarize_leave(
     current: _Current,
     previous: _Totals,
@@ -641,6 +634,8 @@ def _leaves_and_enrolment(
     timelines = _assignment_timelines(db, {person.id for _, person in leaves}, today=today)
     permits: list[tuple[int, str | None, bool]] = []
     enrolled: dict[str, dict[str, Any]] = {}
+    # One course is one record, however many attended stretches cover it.
+    courses: dict[int, tuple[Employee, list[tuple[str | None, date, date]]]] = {}
     for leave, person in leaves:
         label = leave_lifecycle.english_part(leave.leave_type).lower()
         events = timelines.get(person.id, [])
@@ -684,12 +679,28 @@ def _leaves_and_enrolment(
         spans = _visible_spans(
             person, events, scope, max(previous_start, span.start_date), min(end, span.end_date)
         )
+        if leave.training_enrolment_id is not None:
+            courses.setdefault(leave.training_enrolment_id, (person, []))[1].extend(spans)
+            continue
         _summarize_leave(
             current,
             previous,
             employee=person,
-            kind=_stats_kind(label, kind),
+            kind="administrative" if label == "administrative leave" else kind,
             spans=spans,
+            from_date=start,
+            duty_unit=duty_unit,
+            series=series,
+        )
+
+    for person, stretches in courses.values():
+        # Training has no column of its own and stays out of National Service.
+        _summarize_leave(
+            current,
+            previous,
+            employee=person,
+            kind="other",
+            spans=iter(stretches),
             from_date=start,
             duty_unit=duty_unit,
             series=series,
