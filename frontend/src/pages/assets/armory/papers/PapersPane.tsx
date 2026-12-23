@@ -12,6 +12,7 @@ import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
 
 import { Ltr } from '../ArmoryLtr'
+import { ArmoryReadFailure } from '../ArmoryReadFailure'
 import { actorName, displayDate, licenceStatusKey, orgDateIso, safeLabel, useArmoryLocale } from '../armoryFormat'
 import { armoryErrorMessage, useArmoryAccess, useArmoryPaper, useArmoryPapers, useUploadArmoryPaperFile } from '../armoryQueries'
 import { patchArmoryParams, readArmoryId } from '../armoryUrl'
@@ -44,21 +45,28 @@ export function PapersPane({ safeId }: { safeId: number | null }): React.JSX.Ele
   if (results && page > lastPage) setPaging({ scope, page: lastPage })
 
   const chosenId = readArmoryId(params, 'paper')
-  const paperId = chosenId ?? (mobile ? null : results?.items[0]?.id ?? null)
+  // Beside the list one paper is always open. It stays open when a refresh puts a newer one on top.
+  const listed = `${scope}:${page}`
+  const firstId = results?.items[0]?.id ?? null
+  const [auto, setAuto] = useState<{ listed: string; id: number | null }>({ listed, id: null })
+  if (firstId !== null && (auto.listed !== listed || auto.id === null)) setAuto({ listed, id: firstId })
+  const paperId = chosenId ?? (mobile || auto.listed !== listed ? null : auto.id)
   const paper = useArmoryPaper(paperId)
   const record = paper.data
   // A saved preview link must not print a paper cancelled since.
-  const printing = params.get('print') === '1' && chosenId !== null && record?.state !== 'cancelled'
+  const printing = params.get('print') === '1' && chosenId !== null && record?.state !== 'cancelled' && record?.kind !== 'serials'
   const list = useRef<HTMLUListElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const printRef = useRef<HTMLButtonElement>(null)
   const previous = useRef({ chosenId, printing })
+  const kept = useRef<number | null>(null)
   const headingId = useId()
 
   useEffect(() => {
     const last = previous.current
     previous.current = { chosenId, printing }
-    if (last.printing && !printing) printRef.current?.focus()
+    if (chosenId !== null && chosenId === kept.current) kept.current = null
+    else if (last.printing && !printing) printRef.current?.focus()
     else if (chosenId !== null && (chosenId !== last.chosenId || printing !== last.printing)) heading.current?.focus()
     else if (chosenId === null && last.chosenId !== null) list.current?.querySelector<HTMLElement>(`[data-paper="${last.chosenId}"]`)?.focus()
   }, [chosenId, printing])
@@ -67,8 +75,15 @@ export function PapersPane({ safeId }: { safeId: number | null }): React.JSX.Ele
     setParams(current => patchArmoryParams(current, { paper: id, print: print ? 1 : null }), { replace: id === null })
   }
 
+  /** Work started on the open paper keeps it open, also when the list disappears on a narrow screen. */
+  function keep() {
+    if (chosenId !== null || paperId === null) return
+    kept.current = paperId
+    setParams(current => patchArmoryParams(current, { paper: paperId }), { replace: true })
+  }
+
   const detail = record ? null : paper.isError
-    ? <LoadFailure error={paper.error} onRetry={() => void paper.refetch()} />
+    ? <ArmoryReadFailure query={paper} className="p-4" />
     : <p role="status" className="p-4 text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>
 
   if (printing) {
@@ -102,8 +117,8 @@ export function PapersPane({ safeId }: { safeId: number | null }): React.JSX.Ele
           </select>
         </div>
       </div>
-      {papers.isError ? <LoadFailure error={papers.error} onRetry={() => void papers.refetch()} />
-        : !results ? <p role="status" className="p-4 text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>
+      <ArmoryReadFailure query={papers} className="p-4" />
+      {!results ? !papers.isError && <p role="status" className="p-4 text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>
           : results.items.length === 0 ? <p className="p-4 text-sm text-muted-foreground">{t('assets.armory.noPapers')}</p>
             : <ul ref={list} className="divide-y divide-hairline">
               {results.items.map(row => <li key={row.id}><PaperRow paper={row} selected={paperId === row.id} onSelect={() => open(row.id)} /></li>)}
@@ -122,16 +137,9 @@ export function PapersPane({ safeId }: { safeId: number | null }): React.JSX.Ele
         </h2>
         {record && <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><Ltr>{record.record_ref}</Ltr><PaperBadge paper={record} /></p>}
       </header>
-      {record ? <PaperDetail key={record.id} paper={record} printRef={printRef} onPrint={() => open(record.id, true)} onOpen={open} /> : detail}
+      {record && <ArmoryReadFailure query={paper} className="px-4 pt-4" />}
+      {record ? <PaperDetail key={record.id} paper={record} printRef={printRef} onPrint={() => open(record.id, true)} onOpen={open} onStart={keep} /> : detail}
     </section>}
-  </div>
-}
-
-function LoadFailure({ error, onRetry }: { error: unknown; onRetry(): void }) {
-  const { t } = useArmoryLocale()
-  return <div className="space-y-2 p-4">
-    <p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(error)}</p>
-    <Button type="button" variant="outline" className="min-h-11" onClick={onRetry}>{t('assets.armory.retry')}</Button>
   </div>
 }
 
@@ -157,7 +165,7 @@ function PaperRow({ paper, selected, onSelect }: { paper: ArmoryPaperRead; selec
       <Ltr>{displayDate(paper.paper_date)}</Ltr><Ltr>{paper.record_ref}</Ltr><bdi>{safeLabel(paper.safe)}</bdi>
       <span>{t('assets.armory.unitCount', { count: units })}</span>
     </span>
-    {paper.state !== 'cancelled' && <span className={cn('flex items-center gap-1 text-xs', paper.file ? 'text-muted-foreground' : 'text-warning')}>
+    {paper.state !== 'cancelled' && paper.kind !== 'serials' && <span className={cn('flex items-center gap-1 text-xs', paper.file ? 'text-muted-foreground' : 'text-warning')}>
       {paper.file ? <FileCheck2 aria-hidden className="size-3.5" /> : <FileWarning aria-hidden className="size-3.5" />}
       {t(paper.file ? 'assets.armory.signed' : 'assets.armory.unsigned')}
     </span>}
@@ -166,7 +174,7 @@ function PaperRow({ paper, selected, onSelect }: { paper: ArmoryPaperRead; selec
 
 type Open = (paperId: number) => void
 
-function PaperDetail({ paper, printRef, onPrint, onOpen }: { paper: ArmoryPaperRead; printRef: React.RefObject<HTMLButtonElement | null>; onPrint(): void; onOpen: Open }) {
+function PaperDetail({ paper, printRef, onPrint, onOpen, onStart }: { paper: ArmoryPaperRead; printRef: React.RefObject<HTMLButtonElement | null>; onPrint(): void; onOpen: Open; onStart(): void }) {
   const { t, isAr } = useArmoryLocale()
   const { canEdit } = useArmoryAccess()
   const [task, setTask] = useState<'return' | 'cancel' | null>(null)
@@ -175,18 +183,24 @@ function PaperDetail({ paper, printRef, onPrint, onOpen }: { paper: ArmoryPaperR
   const { person } = paper
   const live = paper.state !== 'cancelled'
   const handing = paper.kind === 'handing'
+  const signable = paper.kind !== 'serials'
+  function start(next: 'return' | 'cancel') {
+    onStart()
+    setTask(next)
+  }
   return <div className="space-y-4 p-4">
-    {live && <SignedPaper paper={paper} editable={canEdit} />}
+    {signable && (live || paper.file) && <SignedPaper paper={paper} editable={canEdit && live} onStart={onStart} />}
     <div className="flex flex-wrap gap-2">
-      {live && <Button ref={printRef} type="button" variant="secondary" className="min-h-11" onClick={onPrint}><Printer className="size-4" aria-hidden />{t(handing ? 'assets.armory.printHanding' : 'assets.armory.printReceiving')}</Button>}
-      {canEdit && paper.state === 'out' && <Button ref={returnRef} type="button" className="min-h-11" onClick={() => setTask('return')}><Undo2 className="size-4 rtl:-scale-x-100" aria-hidden />{t('assets.armory.receiveBack')}</Button>}
-      {canEdit && live && <Button ref={cancelRef} type="button" variant="ghost" className="min-h-11 text-destructive-text" onClick={() => setTask('cancel')}><Ban className="size-4" aria-hidden />{t('assets.armory.cancelPaper')}</Button>}
+      {live && signable && <Button ref={printRef} type="button" variant="secondary" className="min-h-11" onClick={onPrint}><Printer className="size-4" aria-hidden />{t(handing ? 'assets.armory.printHanding' : 'assets.armory.printReceiving')}</Button>}
+      {canEdit && paper.state === 'out' && <Button ref={returnRef} type="button" className="min-h-11" onClick={() => start('return')}><Undo2 className="size-4 rtl:-scale-x-100" aria-hidden />{t('assets.armory.receiveBack')}</Button>}
+      {canEdit && live && <Button ref={cancelRef} type="button" variant="ghost" className="min-h-11 text-destructive-text" onClick={() => start('cancel')}><Ban className="size-4" aria-hidden />{t('assets.armory.cancelPaper')}</Button>}
     </div>
     <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
       <Fact label={t('assets.armory.date')}><Ltr>{displayDate(paper.paper_date)}</Ltr></Fact>
       <Fact label={t('assets.armory.safe')}><bdi>{safeLabel(paper.safe)}</bdi></Fact>
       {person && <Fact label={t('assets.armory.employeeId')}><Ltr>{person.employee_id}</Ltr>{person.is_former && <span className="block text-warning">{t('assets.armory.employeeStatus.former')}</span>}</Fact>}
       {paper.licence_status && <Fact label={t('assets.armory.licenceState')}>{t(licenceStatusKey(paper.licence_status))}</Fact>}
+      {paper.licence_status && <Fact label={t('assets.armory.courseRound')}>{paper.course_round === null ? t('assets.armory.noCourse') : <Ltr>{paper.course_round}</Ltr>}</Fact>}
       {paper.reference && <Fact label={t('assets.armory.reference')}><bdi>{paper.reference}</bdi></Fact>}
       <Fact label={t('assets.armory.recordedBy')}><bdi>{actorName(paper.recorded_by, isAr ? 'ar' : 'en') ?? t('assets.armory.none')}</bdi></Fact>
       {paper.note && <Fact label={t('assets.armory.note')} wide><bdi>{paper.note}</bdi></Fact>}
@@ -224,7 +238,7 @@ function Fact({ label, wide, children }: { label: string; wide?: boolean; childr
 }
 
 /** The scan of the signed paper: the proof the app itself never collects. */
-function SignedPaper({ paper, editable }: { paper: ArmoryPaperRead; editable: boolean }) {
+function SignedPaper({ paper, editable, onStart }: { paper: ArmoryPaperRead; editable: boolean; onStart(): void }) {
   const { t } = useArmoryLocale()
   const input = useRef<HTMLInputElement>(null)
   const upload = useUploadArmoryPaperFile()
@@ -260,7 +274,7 @@ function SignedPaper({ paper, editable }: { paper: ArmoryPaperRead; editable: bo
           event.target.value = ''
           if (chosen) upload.mutate({ paperId: paper.id, file: chosen })
         }} />
-        <Button type="button" variant={file ? 'ghost' : 'default'} className="min-h-11" disabled={upload.isPending} onClick={() => input.current?.click()}>
+        <Button type="button" variant={file ? 'ghost' : 'default'} className="min-h-11" disabled={upload.isPending} onClick={() => { onStart(); input.current?.click() }}>
           <Upload aria-hidden className="size-4" />{t(upload.isPending ? 'common.saving' : file ? 'assets.armory.replaceSigned' : 'assets.armory.uploadSigned')}
         </Button>
       </>}

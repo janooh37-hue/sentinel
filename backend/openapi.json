@@ -42410,6 +42410,75 @@
         }
       }
     },
+    "/api/v1/armory/items/{item_id}/serials": {
+      "post": {
+        "tags": [
+          "armory"
+        ],
+        "summary": "Register Armory Serials",
+        "operationId": "register_armory_serials_api_v1_armory_items__item_id__serials_post",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArmorySerialRegistrationCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArmoryItemDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/armory/serials/{serial_id}/movements": {
       "post": {
         "tags": [
@@ -42497,7 +42566,8 @@
                   "enum": [
                     "handing",
                     "return",
-                    "receipt"
+                    "receipt",
+                    "serials"
                   ],
                   "type": "string"
                 },
@@ -52649,6 +52719,11 @@
       },
       "ArmoryHandingCreate": {
         "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
           "safe_id": {
             "type": "integer",
             "minimum": 1.0,
@@ -52689,6 +52764,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "request_id",
           "safe_id",
           "employee_id",
           "handed_on",
@@ -53361,7 +53437,8 @@
             "enum": [
               "handing",
               "return",
-              "receipt"
+              "receipt",
+              "serials"
             ],
             "title": "Kind"
           },
@@ -53466,6 +53543,17 @@
             ],
             "title": "Licence Status"
           },
+          "course_round": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Round"
+          },
           "file": {
             "anyOf": [
               {
@@ -53533,6 +53621,7 @@
           "reference",
           "note",
           "licence_status",
+          "course_round",
           "file",
           "cancelled_at",
           "cancelled_by",
@@ -53819,6 +53908,11 @@
       },
       "ArmoryReceiptCreate": {
         "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
           "safe_id": {
             "type": "integer",
             "minimum": 1.0,
@@ -53874,6 +53968,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "request_id",
           "safe_id",
           "received_on",
           "source",
@@ -53883,6 +53978,11 @@
       },
       "ArmoryReturnCreate": {
         "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
           "returned_on": {
             "type": "string",
             "format": "date",
@@ -53912,6 +54012,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "request_id",
           "returned_on",
           "lines"
         ],
@@ -54201,6 +54302,32 @@
         ],
         "title": "ArmorySerialRead"
       },
+      "ArmorySerialRegistrationCreate": {
+        "properties": {
+          "safe_id": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Safe Id"
+          },
+          "serial_codes": {
+            "items": {
+              "type": "string",
+              "maxLength": 80,
+              "minLength": 1
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Serial Codes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "safe_id",
+          "serial_codes"
+        ],
+        "title": "ArmorySerialRegistrationCreate"
+      },
       "ArmoryStockRead": {
         "properties": {
           "in_safe": {
@@ -54210,6 +54337,10 @@
           "available_qty": {
             "type": "integer",
             "title": "Available Qty"
+          },
+          "unnumbered_qty": {
+            "type": "integer",
+            "title": "Unnumbered Qty"
           },
           "handed_out": {
             "type": "integer",
@@ -54235,6 +54366,7 @@
         "required": [
           "in_safe",
           "available_qty",
+          "unnumbered_qty",
           "handed_out",
           "in_repair",
           "lost",
@@ -54252,6 +54384,10 @@
           "available_qty": {
             "type": "integer",
             "title": "Available Qty"
+          },
+          "unnumbered_qty": {
+            "type": "integer",
+            "title": "Unnumbered Qty"
           },
           "handed_out": {
             "type": "integer",
@@ -54274,6 +54410,7 @@
         "required": [
           "in_safe",
           "available_qty",
+          "unnumbered_qty",
           "handed_out",
           "in_repair",
           "lost",

@@ -5,7 +5,9 @@ import { Field } from '@/components/forms/DialogShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { ArmoryItemRef, ArmoryPaperRead, ArmoryReceiptCreate, ArmorySafeRead } from '@/lib/api'
+import { newFeedbackId } from '@/lib/feedback'
 
+import { ArmoryReadFailure } from '../ArmoryReadFailure'
 import { orgToday, useArmoryLocale, validPaperDate } from '../armoryFormat'
 import { isArmoryAccessError, useArmoryItems, useCreateArmoryReceipt } from '../armoryQueries'
 import { ArmoryDialog } from '../dialogs/ArmoryDialog'
@@ -32,6 +34,7 @@ export function ReceiveStockDialog({ safes, safeId: initialSafe, itemId, returnF
   const id = useId()
   const catalogue = useArmoryItems()
   const receive = useCreateArmoryReceipt()
+  const [requestId] = useState(newFeedbackId)
   const [safeId, setSafeId] = useState(initialSafe ?? (safes.length === 1 ? safes[0].id : null))
   const [receivedOn, setReceivedOn] = useState(orgToday)
   const [source, setSource] = useState<ArmoryReceiptCreate['source']>('head_office')
@@ -68,14 +71,17 @@ export function ReceiveStockDialog({ safes, safeId: initialSafe, itemId, returnF
     })
   }
 
+  const send = (body: ArmoryReceiptCreate) => receive.mutate(body, { onSuccess: onSaved })
+
   return <>
     <ArmoryDialog size="xl" title={t('assets.armory.receiveStock')} description={t('assets.armory.receiveHint')}
       dirty={note !== '' || reference !== '' || lines.length > 1 || lines.some(line => line.itemId !== itemId || line.draft !== BLANK_ENTRY)}
       busy={receive.isPending} error={receive.error ?? (isArmoryAccessError(catalogue.error) ? catalogue.error : null)}
-      blocked={blocked && t(`assets.armory.${blocked}`)} submitLabel={t('assets.armory.receiveStock')} returnFocusRef={returnFocusRef} onClose={onClose}
+      blocked={blocked && t(`assets.armory.${blocked}`)} submitLabel={t('assets.armory.receiveStock')} returnFocusRef={returnFocusRef} covered={adding} onClose={onClose}
+      onResend={() => { if (receive.variables) send(receive.variables) }}
       onSubmit={() => {
         if (safeId === null) return
-        receive.mutate({ safe_id: safeId, received_on: receivedOn, source, reference: reference.trim() || null, note: note.trim() || null, lines: filled }, { onSuccess: onSaved })
+        send({ request_id: requestId, safe_id: safeId, received_on: receivedOn, source, reference: reference.trim() || null, note: note.trim() || null, lines: filled })
       }}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <SafeSelect safes={safes} value={safeId} onChange={setSafeId} />
@@ -87,6 +93,8 @@ export function ReceiveStockDialog({ safes, safeId: initialSafe, itemId, returnF
           <Input id={`${id}-reference`} dir="auto" className="min-h-11" maxLength={80} value={reference} onChange={event => setReference(event.target.value)} />
         </Field>
       </div>
+      <ArmoryReadFailure query={catalogue} />
+      {catalogue.isPending && <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>}
       <ul className="space-y-3">
         {rows.map(({ key, item, draft }, index) => <li key={key} className="rounded-lg border border-border p-3">
           <div className="mb-3 flex items-end gap-2">

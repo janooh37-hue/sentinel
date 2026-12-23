@@ -9330,6 +9330,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/armory/items/{item_id}/serials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register Armory Serials */
+        post: operations["register_armory_serials_api_v1_armory_items__item_id__serials_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/armory/serials/{serial_id}/movements": {
         parameters: {
             query?: never;
@@ -11700,6 +11717,11 @@ export interface components {
         };
         /** ArmoryHandingCreate */
         ArmoryHandingCreate: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
             /** Safe Id */
             safe_id: number;
             /** Employee Id */
@@ -11904,7 +11926,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "handing" | "return" | "receipt";
+            kind: "handing" | "return" | "receipt" | "serials";
             /**
              * State
              * @enum {string}
@@ -11933,6 +11955,8 @@ export interface components {
             note: string | null;
             /** Licence Status */
             licence_status: ("missing" | "expired" | "expiring" | "valid") | null;
+            /** Course Round */
+            course_round: number | null;
             file: components["schemas"]["ArmoryPaperFileRead"] | null;
             /** Cancelled At */
             cancelled_at: string | null;
@@ -12013,6 +12037,11 @@ export interface components {
         };
         /** ArmoryReceiptCreate */
         ArmoryReceiptCreate: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
             /** Safe Id */
             safe_id: number;
             /**
@@ -12034,6 +12063,11 @@ export interface components {
         };
         /** ArmoryReturnCreate */
         ArmoryReturnCreate: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
             /**
              * Returned On
              * Format: date
@@ -12123,12 +12157,21 @@ export interface components {
             handing_id: number | null;
             holder: components["schemas"]["ArmoryPersonRead"] | null;
         };
+        /** ArmorySerialRegistrationCreate */
+        ArmorySerialRegistrationCreate: {
+            /** Safe Id */
+            safe_id: number;
+            /** Serial Codes */
+            serial_codes: string[];
+        };
         /** ArmoryStockRead */
         ArmoryStockRead: {
             /** In Safe */
             in_safe: number;
             /** Available Qty */
             available_qty: number;
+            /** Unnumbered Qty */
+            unnumbered_qty: number;
             /** Handed Out */
             handed_out: number;
             /** In Repair */
@@ -12145,6 +12188,8 @@ export interface components {
             in_safe: number;
             /** Available Qty */
             available_qty: number;
+            /** Unnumbered Qty */
+            unnumbered_qty: number;
             /** Handed Out */
             handed_out: number;
             /** In Repair */
@@ -48811,6 +48856,43 @@ export interface operations {
             };
         };
     };
+    register_armory_serials_api_v1_armory_items__item_id__serials_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArmorySerialRegistrationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArmoryItemDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     move_armory_serial_api_v1_armory_serials__serial_id__movements_post: {
         parameters: {
             query?: never;
@@ -48851,7 +48933,7 @@ export interface operations {
     list_armory_papers_api_v1_armory_papers_get: {
         parameters: {
             query?: {
-                kind?: ("handing" | "return" | "receipt") | null;
+                kind?: ("handing" | "return" | "receipt" | "serials") | null;
                 state?: "all" | "out" | "unsigned";
                 safe_id?: number | null;
                 q?: string | null;

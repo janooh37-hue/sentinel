@@ -3911,9 +3911,13 @@ class ArmoryPosting(Base):
         ForeignKey("armory_postings.id"), nullable=True
     )
     occurred_on: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    #: Set on every posting made before 0146 and on none since.
     occurred_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    #: The form that made this paper, so sending it again finds the paper (0146).
+    request_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    request_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     actor_employee_id: Mapped[str | None] = mapped_column(ForeignKey("employees.id"), nullable=True)
     witness_employee_id: Mapped[str | None] = mapped_column(
         ForeignKey("employees.id"), nullable=True
@@ -3970,6 +3974,13 @@ class ArmoryPosting(Base):
             unique=True,
             sqlite_where=text("period_key IS NOT NULL AND voided_at IS NULL"),
         ),
+        Index(
+            "uq_armory_postings_request",
+            "created_by_id",
+            "request_id",
+            unique=True,
+            sqlite_where=text("request_id IS NOT NULL"),
+        ),
         Index("ix_armory_postings_safe_date", "safe_id", "occurred_on", "id"),
         Index("ix_armory_postings_related", "related_posting_id", "kind"),
         {"sqlite_autoincrement": True},
@@ -4017,7 +4028,7 @@ class ArmorySerial(Base):
 class ArmoryAssignment(Base):
     """A Handing: items out of a safe with one person.
 
-    New rows set only the holder and licence snapshot. The kit, shift and
+    New rows set only the holder and the course and licence snapshot. The kit, shift and
     receipt columns belong to the shift desk retired in 0146.
     """
 

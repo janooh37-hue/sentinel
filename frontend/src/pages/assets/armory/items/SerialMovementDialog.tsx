@@ -1,5 +1,6 @@
 import { useState, type RefObject } from 'react'
 
+import { Button } from '@/components/ui/button'
 import type { ArmorySafeRead, ArmorySerialRead } from '@/lib/api'
 import { isolateBidi } from '@/lib/useCapabilityCatalog'
 
@@ -10,17 +11,21 @@ import { ArmorySelect, NoteField } from '../dialogs/ArmoryFields'
 import { SERIAL_ACTIONS, type SerialAction } from './serialActions'
 
 interface Props {
+  /** The serial as it was when the keeper opened this form. */
   serial: ArmorySerialRead
+  /** The same serial in the live register; missing once it left the open safe. */
+  live: ArmorySerialRead | undefined
   safes: ArmorySafeRead[]
   returnFocusRef: RefObject<HTMLElement | null>
   onClose(): void
   onSaved(): void
 }
 
-/** `serial` follows the live register, so a conflict re-renders the choices that still apply. */
-export function SerialMovementDialog({ serial, safes, returnFocusRef, onClose, onSaved }: Props): React.JSX.Element {
+/** The action applies to the state the keeper saw. When the register moves on, it is reviewed and chosen again. */
+export function SerialMovementDialog({ serial: opened, live, safes, returnFocusRef, onClose, onSaved }: Props): React.JSX.Element {
   const { t } = useArmoryLocale()
   const move = useMoveArmorySerial()
+  const [serial, setSerial] = useState(opened)
   const [chosen, setAction] = useState<SerialAction | ''>('')
   const [destinationId, setDestinationId] = useState<number | null>(null)
   const [reason, setReason] = useState('')
@@ -28,10 +33,14 @@ export function SerialMovementDialog({ serial, safes, returnFocusRef, onClose, o
   const actions = (serial.state ? SERIAL_ACTIONS[serial.state] : []).filter(action => action !== 'transfer' || destinations.length > 0)
   const action = actions.find(value => value === chosen)
   const destination = destinations.find(safe => safe.id === destinationId)
-  const blocked = !action ? 'chooseState' : action === 'transfer' && !destination ? 'chooseSafe' : null
+  // Saving refreshes the register before it answers; that change is this form's own.
+  const changed = !move.isPending && !move.isSuccess
+    && (live?.last_posting_id !== serial.last_posting_id || live.state !== serial.state || live.safe?.id !== serial.safe?.id)
+  const place = (row: ArmorySerialRead) => [row.safe && isolateBidi(safeLabel(row.safe)), row.state && t(serialStateKey(row.state))].filter(Boolean).join(' · ')
+  const blocked = changed ? 'reviewSerial' : !action ? 'chooseState' : action === 'transfer' && !destination ? 'chooseSafe' : null
 
   return <ArmoryDialog size="md" title={t('assets.armory.changeState')}
-    description={[isolateBidi(serial.item.name), `\u2066${serial.serial_code}\u2069`, serial.safe && isolateBidi(safeLabel(serial.safe)), serial.state && t(serialStateKey(serial.state))].filter(Boolean).join(' · ')}
+    description={[isolateBidi(serial.item.name), `\u2066${serial.serial_code}\u2069`, place(serial)].filter(Boolean).join(' · ')}
     dirty={chosen !== '' || reason !== ''} busy={move.isPending} error={move.error} blocked={blocked && t(`assets.armory.${blocked}`)}
     submitLabel={t('assets.armory.save')} returnFocusRef={returnFocusRef} onClose={onClose}
     onSubmit={() => {
@@ -41,6 +50,10 @@ export function SerialMovementDialog({ serial, safes, returnFocusRef, onClose, o
         destination_safe_id: action === 'transfer' ? destination?.id ?? null : null, reason: reason.trim() || null,
       } }, { onSuccess: onSaved })
     }}>
+    {changed && <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md bg-warning-soft px-3 py-2 text-sm">
+      <p className="min-w-0 flex-1 basis-48">{live ? <>{t('assets.armory.serialChanged')} <strong>{place(live)}</strong></> : t('assets.armory.serialLeft')}</p>
+      {live && <Button type="button" variant="secondary" className="min-h-11" onClick={() => { setSerial(live); setAction(''); setDestinationId(null); move.reset() }}>{t('assets.armory.chooseAgain')}</Button>}
+    </div>}
     <ArmorySelect label={t('assets.armory.action')} value={action ?? ''} onChange={event => setAction(actions.find(value => value === event.target.value) ?? '')}>
       <option value="">{t('assets.armory.chooseState')}</option>
       {actions.map(value => <option key={value} value={value}>{t(`assets.armory.serialAction.${value}`)}</option>)}

@@ -453,7 +453,9 @@ export type ArmoryReturnCreate = components['schemas']['ArmoryReturnCreate']
 export type ArmorySafeRead = components['schemas']['ArmorySafeRead']
 export type ArmorySafeWrite = components['schemas']['ArmorySafeWrite']
 export type ArmorySerialMovementCreate = components['schemas']['ArmorySerialMovementCreate']
+export type ArmorySerialRegistrationCreate = components['schemas']['ArmorySerialRegistrationCreate']
 export type ArmorySerialRead = components['schemas']['ArmorySerialRead']
+export type ArmoryStockRead = components['schemas']['ArmoryStockRead']
 export type ArmoryStockTotals = components['schemas']['ArmoryStockTotals']
 
 /** Query filters of an Armory GET operation, without `null` (`qs` would send "null"). */
@@ -2237,6 +2239,8 @@ export const api = {
     request<ArmoryItemDetailRead>('PUT', `/armory/items/${itemId}`, body),
   getArmoryItem: (itemId: number, safeId?: number) =>
     request<ArmoryItemDetailRead>('GET', `/armory/items/${itemId}${qs({ safe_id: safeId })}`),
+  registerArmorySerials: (itemId: number, body: ArmorySerialRegistrationCreate) =>
+    request<ArmoryItemDetailRead>('POST', `/armory/items/${itemId}/serials`, body),
   moveArmorySerial: (serialId: number, body: ArmorySerialMovementCreate) =>
     request<ArmorySerialRead>('POST', `/armory/serials/${serialId}/movements`, body),
   createArmoryReceipt: (body: ArmoryReceiptCreate) =>

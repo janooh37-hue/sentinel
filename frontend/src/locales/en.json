@@ -3351,11 +3351,15 @@
         "duplicateItem": "An item with this name already exists.",
         "staleReturn": "This changed since you opened it. Review what is still out and try again.",
         "alreadyVoided": "This paper is already cancelled.",
-        "voidDependency": "A later paper or change uses these items. Cancel that one first.",
+        "voidDependency": "A later paper uses these items. Cancel that paper first.",
         "selfIssue": "You cannot hand items to yourself.",
         "expiredBatch": "This batch has expired and cannot be handed out.",
         "fileFormat": "Upload a PDF, PNG, JPEG or WebP file.",
-        "fileTooLarge": "The file is larger than 10 MB."
+        "fileTooLarge": "The file is larger than 10 MB.",
+        "settled": "An earlier stock count or decision already settled these items, so this paper can no longer be cancelled.",
+        "serialMoved": "A serial on this paper is no longer in its safe. Put it back in the safe of this paper, then cancel the paper.",
+        "requestChanged": "This form already saved a paper. Check Papers before you enter it again.",
+        "unsure": "No answer came back, so this may already be saved. Press the button again to check. It will not be saved twice."
       },
       "category": "Category",
       "intake": {
@@ -3471,7 +3475,8 @@
         "all": "All",
         "handing": "Handed out",
         "return": "Came back",
-        "receipt": "New stock"
+        "receipt": "New stock",
+        "serials": "Serials recorded"
       },
       "paperFilters": {
         "all": "Any status",
@@ -3543,7 +3548,20 @@
         "reference": "Reference"
       },
       "backToPaper": "Back to the paper",
-      "nothingToHand": "Nothing available to hand out from this safe."
+      "nothingToHand": "Nothing available to hand out from this safe.",
+      "refreshFailed": "Could not refresh. Showing the last loaded details.",
+      "noCourse": "No weapons course on record",
+      "unnumberedN": "Without a serial: {{count}}",
+      "recordSerials": "Record serials",
+      "recordSerialsHint": "Enter the serials of units already counted in this safe. The quantity does not change. To correct a mistake, cancel the record in Papers.",
+      "onlyUnnumbered": "Units without a serial here: {{count}}.",
+      "serialChanged": "This serial changed since you opened it. It is now:",
+      "serialLeft": "This serial is no longer in this safe. Close this form and find the serial again.",
+      "chooseAgain": "Choose again",
+      "reviewSerial": "Review the change first.",
+      "returnChanged": "What is still out changed. Review the marked lines.",
+      "lineChanged": "This line changed since you filled it. Still out now: {{count}}.",
+      "discardUnsure": "The last attempt may already be saved. Check the records before you enter it again."
     }
   },
   "leaves": {

@@ -9,7 +9,7 @@ export const holder: ArmoryPersonRead = {
 }
 export const candidate: ArmoryPersonCandidateRead = { person: holder, course_round: null, licence_status: 'missing', licence_expires_on: null }
 
-const noStock: ArmoryStockTotals = { in_safe: 0, available_qty: 0, handed_out: 0, in_repair: 0, lost: 0, expired_qty: 0 }
+const noStock: ArmoryStockTotals = { in_safe: 0, available_qty: 0, unnumbered_qty: 0, handed_out: 0, in_repair: 0, lost: 0, expired_qty: 0 }
 const rifleRef = { id: 11, name: 'بندقية سلطان', kind: 'firearm', category: 'firearms', drawing: 'rifle' } as const
 const roundsRef = { id: 12, name: 'Rounds', kind: 'ammunition', category: 'ammo', drawing: 'rounds' } as const
 
@@ -30,7 +30,7 @@ export const cuffs: ArmoryItemDetailRead = {
 export const handing: ArmoryPaperRead = {
   id: 40, record_ref: 'HO-0040', kind: 'handing', state: 'out', safe: safeOne, person: holder,
   recorded_by: { user_id: 1, employee: { ...holder, employee_id: 'T-0009', name_en: 'Test Keeper', name_ar: 'خازن الاختبار' }, display_name: null },
-  paper_date: '2026-01-05', created_at: '2026-01-05T08:00:00Z', handing_id: null, source: null, reference: null, note: null, licence_status: 'missing', file: null,
+  paper_date: '2026-01-05', created_at: '2026-01-05T08:00:00Z', handing_id: null, source: null, reference: null, note: null, licence_status: 'missing', course_round: null, file: null,
   cancelled_at: null, cancelled_by: null, cancel_reason: null,
   lines: [
     { id: 71, item: rifleRef, qty: 1, remaining_qty: 1, not_returned_qty: null, serial_code: 'SR-0101', batch: null },

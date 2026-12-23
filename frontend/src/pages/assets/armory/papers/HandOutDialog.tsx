@@ -4,11 +4,14 @@ import { useId, useState, type RefObject } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { ArmoryHandingCreate, ArmoryItemDetailRead, ArmoryItemRead, ArmoryPaperRead, ArmoryPersonCandidateRead, ArmorySafeRead } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { newFeedbackId } from '@/lib/feedback'
+import { searchKey } from '@/lib/searchKey'
+import { cn, normalizeDigits } from '@/lib/utils'
 
 import { Ltr } from '../ArmoryLtr'
+import { ArmoryReadFailure } from '../ArmoryReadFailure'
 import { displayDate, ITEM_CATEGORIES, licenceStatusKey, orgToday, useArmoryLocale, validPaperDate, wholeNumber } from '../armoryFormat'
-import { isArmoryAccessError, useArmoryItemDetails, useArmoryItems, useCreateArmoryHanding } from '../armoryQueries'
+import { isArmoryAccessError, isArmoryOutcomeUnknown, useArmoryItemDetails, useArmoryItems, useCreateArmoryHanding } from '../armoryQueries'
 import { ArmoryDialog } from '../dialogs/ArmoryDialog'
 import { NoteField, PaperDateField, QuantityField, SafeSelect } from '../dialogs/ArmoryFields'
 import { ArmoryPersonPicker } from '../dialogs/ArmoryPersonPicker'
@@ -70,6 +73,7 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
   const [openedIds, setOpenedIds] = useState<readonly number[]>([])
   const [denied, setDenied] = useState<unknown>(null)
   const hand = useCreateArmoryHanding()
+  const [requestId] = useState(newFeedbackId)
   const stock = useArmoryItems(safeId === null ? {} : { safe_id: safeId })
   const details = useArmoryItemDetails(openedIds, safeId)
 
@@ -77,11 +81,12 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
   const items = safeId === null ? [] : (stock.data ?? []).filter(item => item.totals.available_qty > 0 || picks[item.id])
     .sort((a, b) => ITEM_CATEGORIES.indexOf(a.category) - ITEM_CATEGORIES.indexOf(b.category))
   const detailOf = (itemId: number) => details[openedIds.indexOf(itemId)]
-  const reads = items.map(item => ({ item, ...readPick(item, picks[item.id] ?? NOTHING, detailOf(item.id)) }))
+  const reads = items.map(item => ({ item, ...readPick(item, picks[item.id] ?? NOTHING, detailOf(item.id)?.data) }))
   const lines = reads.flatMap(read => read.lines)
   const units = reads.reduce((total, read) => total + read.units, 0)
-  const needle = filter.trim().toLowerCase()
-  const shown = reads.filter(({ item, units }) => !needle || units > 0 || item.name.toLowerCase().includes(needle))
+  const nameKey = (text: string) => searchKey(normalizeDigits(text))
+  const needle = nameKey(filter)
+  const shown = reads.filter(({ item, units }) => !needle || units > 0 || nameKey(item.name).includes(needle))
   const takesFirearm = reads.some(({ item, units }) => item.kind === 'firearm' && units > 0)
   const blocked = safeId === null ? 'chooseSafe' : !person ? 'choosePerson' : !validPaperDate(handedOn) ? 'needDate'
     : reads.some(read => !read.valid) ? 'pickChanged' : lines.length === 0 ? 'needItems' : null
@@ -94,21 +99,29 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
     setOpenedIds(previous => previous.includes(itemId) ? previous : [...previous, itemId])
   }
 
+  const send = (body: ArmoryHandingCreate) => hand.mutate(body, { onSuccess: onSaved })
+  // Saving refreshes the stock before it answers; what left the safe is this form's own.
+  const sent = hand.isPending || hand.isSuccess || isArmoryOutcomeUnknown(hand.error)
+  const readDenial = [stock, ...details].find(query => isArmoryAccessError(query.error))?.error
+
   return <ArmoryDialog size="xl" title={t('assets.armory.handOut')} description={t('assets.armory.handOutHint')}
     dirty={person !== null || note !== '' || Object.keys(picks).length > 0} busy={hand.isPending}
-    error={hand.error ?? denied ?? (isArmoryAccessError(stock.error) ? stock.error : null)}
+    error={hand.error ?? denied ?? readDenial ?? null}
     blocked={blocked && t(`assets.armory.${blocked}`)} submitLabel={t('assets.armory.handOut')} returnFocusRef={returnFocusRef} onClose={onClose}
+    onResend={() => { if (hand.variables) send(hand.variables) }}
     onSubmit={() => {
       if (safeId === null || !person) return
-      hand.mutate({ safe_id: safeId, employee_id: person.person.employee_id, handed_on: handedOn, note: note.trim() || null, lines }, { onSuccess: onSaved })
+      send({ request_id: requestId, safe_id: safeId, employee_id: person.person.employee_id, handed_on: handedOn, note: note.trim() || null, lines })
     }}>
     <div className="grid gap-3 sm:grid-cols-2">
       <SafeSelect safes={safes} value={safeId} onChange={next => { setSafeId(next); setPicks({}); setExpandedId(null); setOpenedIds([]) }} />
       <PaperDateField label={t('assets.armory.handedOn')} value={handedOn} onChange={setHandedOn} />
     </div>
     <ArmoryPersonPicker purpose="holder" label={t('assets.armory.takenBy')} value={person} onChange={setPerson} onDenied={setDenied} />
-    {person && takesFirearm && person.licence_status !== 'valid' && <p role="status" className="rounded-md bg-warning-soft px-3 py-2 text-sm">
-      {t('assets.armory.licenceState')}: <strong>{t(licenceStatusKey(person.licence_status))}</strong>. {t('assets.armory.licenceNoted')}
+    {person && takesFirearm && (person.licence_status !== 'valid' || person.course_round === null) && <p role="status" className="rounded-md bg-warning-soft px-3 py-2 text-sm">
+      {person.licence_status !== 'valid' && <>{t('assets.armory.licenceState')}: <strong>{t(licenceStatusKey(person.licence_status))}</strong>. </>}
+      {person.course_round === null && <><strong>{t('assets.armory.noCourse')}</strong>. </>}
+      {t('assets.armory.licenceNoted')}
     </p>}
     {safeId !== null && <section className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -120,7 +133,7 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
         </div>}
       </div>
       {stock.isPending && <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>}
-      {stock.isError && <Button type="button" variant="outline" className="min-h-11" onClick={() => void stock.refetch()}>{t('assets.armory.retry')}</Button>}
+      <ArmoryReadFailure query={stock} />
       {stock.data && items.length === 0 && <p className="text-sm text-muted-foreground">{t('assets.armory.nothingToHand')}</p>}
       <ul className="divide-y divide-hairline rounded-lg border border-border empty:hidden">
         {shown.map(({ item, units, valid }) => {
@@ -139,8 +152,8 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
                 <ChevronDown aria-hidden className={cn('size-4', open && 'rotate-180')} />
               </Button> : <QuantityField label={item.name} value={pick.qty} max={item.totals.available_qty} onChange={qty => patch(item.id, { qty })} />}
             </div>
-            {open && <PickDetail item={item} detail={detailOf(item.id)} pick={pick} onChange={change => patch(item.id, change)} />}
-            {!valid && <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-destructive-text">
+            {open && <PickDetail item={item} query={detailOf(item.id)} pick={pick} onChange={change => patch(item.id, change)} />}
+            {!valid && !sent && <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-destructive-text">
               {t('assets.armory.pickChanged')}
               <Button type="button" variant="ghost" className="min-h-11" onClick={() => patch(item.id, NOTHING)}>{t('assets.armory.clear')}</Button>
             </div>}
@@ -152,9 +165,20 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
   </ArmoryDialog>
 }
 
-function PickDetail({ item, detail, pick, onChange }: { item: ArmoryItemRead; detail: ArmoryItemDetailRead | undefined; pick: Pick; onChange(change: Partial<Pick>): void }) {
+type DetailQuery = ReturnType<typeof useArmoryItemDetails>[number]
+
+function PickDetail({ item, query, pick, onChange }: { item: ArmoryItemRead; query: DetailQuery | undefined; pick: Pick; onChange(change: Partial<Pick>): void }) {
   const { t } = useArmoryLocale()
-  if (!detail) return <p role="status" className="py-2 text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>
+  if (query?.isError) return <>
+    <ArmoryReadFailure query={query} className="py-2" />
+    {query.data && <PickList item={item} detail={query.data} pick={pick} onChange={onChange} />}
+  </>
+  if (!query?.data) return <p role="status" className="py-2 text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>
+  return <PickList item={item} detail={query.data} pick={pick} onChange={onChange} />
+}
+
+function PickList({ item, detail, pick, onChange }: { item: ArmoryItemRead; detail: ArmoryItemDetailRead; pick: Pick; onChange(change: Partial<Pick>): void }) {
+  const { t } = useArmoryLocale()
   if (item.kind === 'expiry') {
     return <ul className="space-y-2 py-2">
       {detail.batches.filter(row => row.status !== 'expired').map(({ batch, on_hand, status }) => <li key={batch.id} className="flex flex-wrap items-center justify-between gap-2">

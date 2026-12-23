@@ -6,9 +6,10 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import type { ArmoryPaperRead, ArmorySafeRead } from '@/lib/api'
 
+import { ArmoryReadFailure } from './ArmoryReadFailure'
 import { ArmoryShell } from './ArmoryShell'
 import { useArmoryLocale } from './armoryFormat'
-import { armoryErrorMessage, isArmoryAccessError, useArmoryCacheLifecycle, useArmorySafes } from './armoryQueries'
+import { isArmoryAccessError, useArmoryCacheLifecycle, useArmorySafes } from './armoryQueries'
 import { ARMORY_NO_DETAIL, patchArmoryParams, readArmoryId, readArmoryTab } from './armoryUrl'
 import { ArmorySafeDialog } from './dialogs/ArmorySafeDialog'
 import { ItemDialog } from './items/ItemDialog'
@@ -41,12 +42,13 @@ function ArmoryStore({ canEdit }: { canEdit: boolean }): React.JSX.Element {
   const safe = safes.find(row => row.id === readArmoryId(params, 'safe')) ?? null
   const safeId = safe?.id ?? null
   const editable = canEdit && !denied
-  const [task, setTask] = useState<{ kind: Task; opener: HTMLElement } | null>(null)
+  // The safe and item belong to the click, not to wherever the URL points later.
+  const [task, setTask] = useState<{ kind: Task; opener: HTMLElement; safe: ArmorySafeRead | null; itemId: number | null } | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const opener = task?.opener ?? null
   const focusRef = useMemo(() => returnFocus(opener), [opener])
 
-  const start = (kind: Task) => (event: React.MouseEvent<HTMLElement>) => { setStatus(null); setTask({ kind, opener: event.currentTarget }) }
+  const start = (kind: Task) => (event: React.MouseEvent<HTMLElement>) => { setStatus(null); setTask({ kind, opener: event.currentTarget, safe, itemId: readArmoryId(params, 'item') }) }
   const close = () => setTask(null)
   function selectSafe(next: number | null) {
     setStatus(null)
@@ -65,10 +67,7 @@ function ArmoryStore({ canEdit }: { canEdit: boolean }): React.JSX.Element {
   const addSafe = <Button type="button" variant={safes.length ? 'ghost' : 'default'} className="min-h-11" onClick={start('addSafe')}><Plus className="size-4" aria-hidden />{t('assets.armory.addSafe')}</Button>
   let pane: ReactNode
   if (query.isError && !query.data) {
-    pane = <div className="space-y-3 rounded-lg border border-border bg-surface p-4">
-      <p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(query.error)}</p>
-      <Button type="button" variant="outline" className="min-h-11" onClick={() => void query.refetch()}>{t('assets.armory.retry')}</Button>
-    </div>
+    pane = <ArmoryReadFailure query={query} className="rounded-lg border border-border bg-surface p-4" />
   } else if (!query.data) {
     pane = <p role="status" className="rounded-lg border border-border bg-surface p-4 text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>
   } else if (tab === 'licences') {
@@ -94,12 +93,12 @@ function ArmoryStore({ canEdit }: { canEdit: boolean }): React.JSX.Element {
     </>}>
     {pane}
     {editable && task?.kind === 'handOut' && <HandOutDialog safes={safes} safeId={safeId} returnFocusRef={focusRef} onClose={close} onSaved={openPaper} />}
-    {editable && task?.kind === 'receive' && <ReceiveStockDialog safes={safes} safeId={safeId} itemId={readArmoryId(params, 'item')} returnFocusRef={focusRef} onClose={close} onSaved={openPaper} />}
+    {editable && task?.kind === 'receive' && <ReceiveStockDialog safes={safes} safeId={safeId} itemId={task.itemId} returnFocusRef={focusRef} onClose={close} onSaved={openPaper} />}
     {editable && task?.kind === 'item' && <ItemDialog item={null} returnFocusRef={focusRef} onClose={close} onSaved={item => {
       saved('savedItem')
       setParams(previous => patchArmoryParams(previous, { ...ARMORY_NO_DETAIL, item: item.id }))
     }} />}
-    {editable && (task?.kind === 'addSafe' || (task?.kind === 'editSafe' && safe)) && <ArmorySafeDialog safe={task.kind === 'editSafe' ? safe : null} returnFocusRef={focusRef} onClose={close}
+    {editable && (task?.kind === 'addSafe' || task?.kind === 'editSafe') && <ArmorySafeDialog safe={task.kind === 'editSafe' ? task.safe : null} returnFocusRef={focusRef} onClose={close}
       onSaved={row => { saved('savedSafe'); setParams(previous => patchArmoryParams(previous, { ...ARMORY_NO_DETAIL, safe: row.id })) }} />}
   </ArmoryShell>
 }

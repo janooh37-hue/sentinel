@@ -5,7 +5,7 @@ import {
   api, ApiError, apiErrorMessage,
   type ArmoryGuardFilters, type ArmoryHandingCreate, type ArmoryItemCreate, type ArmoryItemFilters, type ArmoryItemUpdate,
   type ArmoryPaperFilters, type ArmoryPeopleFilters, type ArmoryQualificationUpsert, type ArmoryReceiptCreate,
-  type ArmoryReturnCreate, type ArmorySafeWrite, type ArmorySerialMovementCreate,
+  type ArmoryReturnCreate, type ArmorySafeWrite, type ArmorySerialMovementCreate, type ArmorySerialRegistrationCreate,
 } from '@/lib/api'
 import { ARMORY_EDIT_CAP, ARMORY_QUERY_KEY, ARMORY_VIEW_CAP } from '@/lib/armory'
 import { useAuth } from '@/lib/authContext'
@@ -37,6 +37,11 @@ export function invalidateArmoryQueries(client: QueryClient): Promise<void> {
 /** A 401/403 answer means the cached payload must not stay on screen. */
 export function isArmoryAccessError(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 401 || error.status === 403)
+}
+
+/** No clear answer to a write (network loss, a proxy error): it may have been saved. */
+export function isArmoryOutcomeUnknown(error: unknown): boolean {
+  return error instanceof ApiError ? error.status >= 500 || error.status < 400 : Boolean(error)
 }
 
 export interface ArmoryAccess {
@@ -112,19 +117,27 @@ export function useArmoryItems(filters: ArmoryItemFilters = {}) {
 export function useArmoryItem(itemId: number | null, safeId: number | null) {
   return useArmoryQuery('view', p => armoryKeys.item(p, itemId, safeId), () => api.getArmoryItem(itemId as number, safeId ?? undefined), itemId !== null)
 }
-/** Serials and batches of several items in one safe, sharing `useArmoryItem`'s cache. */
+/** Serials and batches of several items in one safe, sharing `useArmoryItem`'s cache and eviction. */
 export function useArmoryItemDetails(itemIds: readonly number[], safeId: number | null) {
   const access = useArmoryAccess()
+  const client = useQueryClient()
   const allowed = access.canView && !access.isLoading && access.principal !== null && safeId !== null
-  return useQueries({
+  const details = useQueries({
     queries: itemIds.map(itemId => ({
       queryKey: armoryKeys.item(access.principal, itemId, safeId),
       queryFn: () => api.getArmoryItem(itemId, safeId ?? undefined),
       enabled: allowed,
       retry: (count: number, error: Error) => !isArmoryAccessError(error) && count < 2,
     })),
-    combine: results => results.map(result => (allowed && !isArmoryAccessError(result.error) ? result.data : undefined)),
+    combine: results => results.map(({ data, error, isError, refetch }) => (
+      { data: allowed && !isArmoryAccessError(error) ? data : undefined, error, isError, refetch }
+    )),
   })
+  const deniedKeys = JSON.stringify(itemIds.filter((_, index) => isArmoryAccessError(details[index]?.error)).map(itemId => armoryKeys.item(access.principal, itemId, safeId)))
+  useEffect(() => {
+    for (const queryKey of JSON.parse(deniedKeys) as QueryKey[]) client.removeQueries({ queryKey, exact: true })
+  }, [client, deniedKeys])
+  return details
 }
 export function useArmoryPapers(filters: ArmoryPaperFilters = {}) {
   return useArmoryQuery('view', p => armoryKeys.papers(p, filters), () => api.listArmoryPapers(filters))
@@ -148,7 +161,8 @@ export function useArmoryGuard(employeeId: string | null) {
 
 /**
  * Typed Armory write: refreshes every live Armory read on success. A 403 also
- * refreshes the caller's capabilities, so revoked controls disappear.
+ * refreshes the caller's capabilities, so revoked controls disappear. Without a
+ * clear answer the write may be saved, so the reads behind the form refresh too.
  */
 export function useArmoryMutation<TData, TVariables>(mutationFn: (variables: TVariables) => Promise<TData>) {
   const client = useQueryClient()
@@ -158,7 +172,7 @@ export function useArmoryMutation<TData, TVariables>(mutationFn: (variables: TVa
     onSuccess: () => invalidateArmoryQueries(client),
     onError: error => {
       if (isArmoryAccessError(error)) void client.invalidateQueries({ queryKey: ['my-capabilities'] })
-      else if (error instanceof ApiError && armoryErrorRecovery(error) !== 'none') void invalidateArmoryQueries(client)
+      else if (isArmoryOutcomeUnknown(error) || armoryErrorRecovery(error) !== 'none') void invalidateArmoryQueries(client)
     },
   })
 }
@@ -173,6 +187,9 @@ export function useCreateArmoryItem() {
 }
 export function useUpdateArmoryItem() {
   return useArmoryMutation(({ itemId, body }: { itemId: number; body: ArmoryItemUpdate }) => api.updateArmoryItem(itemId, body))
+}
+export function useRegisterArmorySerials() {
+  return useArmoryMutation(({ itemId, body }: { itemId: number; body: ArmorySerialRegistrationCreate }) => api.registerArmorySerials(itemId, body))
 }
 export function useMoveArmorySerial() {
   return useArmoryMutation(({ serialId, body }: { serialId: number; body: ArmorySerialMovementCreate }) => api.moveArmorySerial(serialId, body))
@@ -209,6 +226,7 @@ const RECOVERY: Readonly<Record<string, ArmoryRecovery>> = {
   armory_duplicate_serial: 'refresh', armory_batch_expiry_conflict: 'refresh', armory_insufficient_stock: 'refresh',
   armory_serial_unavailable: 'refresh', armory_stale_return: 'refresh', armory_expired_batch: 'refresh',
   armory_already_voided: 'refresh', armory_void_dependency: 'refresh', armory_write_conflict: 'refresh',
+  armory_settled: 'refresh', armory_serial_moved: 'refresh', armory_request_changed: 'refresh',
   armory_version_mismatch: 'reload',
 }
 

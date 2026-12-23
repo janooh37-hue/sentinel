@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import Barrier
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,7 +17,16 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user
 from app.api.errors import AppError
-from app.db.models import User
+from app.db.models import (
+    ArmoryAssignment,
+    ArmoryAssignmentLine,
+    ArmoryDiscrepancy,
+    ArmoryPosting,
+    ArmoryPostingLine,
+    ArmorySerial,
+    ArmoryStock,
+    User,
+)
 from app.schemas import armory as s
 from app.services import armory_paper_service as papers
 from tests.factories.armory import (
@@ -64,6 +74,7 @@ class Store:
             "received_on": TODAY,
             "source": "head_office",
             "lines": [{"item_id": self.item(key), "entry": entry} for key, entry in lines],
+            "request_id": str(uuid4()),
             **header,
         }
         return self.call("POST", "/receipts", body, 201)
@@ -74,13 +85,33 @@ class Store:
             "employee_id": self.holder,
             "handed_on": TODAY,
             "lines": list(lines),
+            "request_id": str(uuid4()),
             **header,
         }
         return self.call("POST", "/handings", body, status)
 
     def give_back(self, handing_id: int, *lines: dict[str, Any], status: int = 201, **body: Any):
-        payload = {"returned_on": TODAY, "lines": list(lines), **body}
+        payload = {
+            "returned_on": TODAY,
+            "lines": list(lines),
+            "request_id": str(uuid4()),
+            **body,
+        }
         return self.call("POST", f"/handings/{handing_id}/returns", payload, status)
+
+    def move(self, code: str, action: str, status: int = 200, **extra: Any) -> Any:
+        serial = self.serials("rifle")[code]
+        body = {
+            "action": action,
+            "expected_state": serial["state"],
+            "expected_safe_id": serial["safe"]["id"],
+            "expected_posting_id": serial["last_posting_id"],
+            **extra,
+        }
+        return self.call("POST", f"/serials/{serial['id']}/movements", body, status)
+
+    def cancel(self, paper: dict[str, Any], status: int = 200) -> Any:
+        return self.call("POST", f"/papers/{paper['id']}/cancel", {"reason": "Typo"}, status)
 
     def stock(self, key: str, safe_id: int | None = None) -> tuple[int, int]:
         query = "" if safe_id is None else f"?safe_id={safe_id}"
@@ -191,6 +222,7 @@ def test_receipt_rejects_duplicates_and_future_dates_without_saving(store: Store
             {"item_id": store.item("cuffs"), "entry": _qty(3)},
             {"item_id": store.item("rifle"), "entry": _codes("SR-1")},
         ],
+        "request_id": str(uuid4()),
     }
     assert store.call("POST", "/receipts", body, 409)["code"] == "armory_duplicate_serial"
     assert store.stock("cuffs") == (0, 0)
@@ -301,12 +333,16 @@ def test_two_keepers_cannot_hand_out_the_same_last_unit(store: Store, serialized
     store.receive(("cuffs", _qty(1)), ("radio", _codes("RD-1")))
     key = "radio" if serialized else "cuffs"
     serial_id = store.serials("radio")["RD-1"]["id"] if serialized else None
-    payload = s.ArmoryHandingCreate(
-        safe_id=store.first,
-        employee_id=store.holder,
-        handed_on=NOW.date(),
-        lines=[s.ArmoryHandingLineInput(item_id=store.item(key), qty=1, serial_id=serial_id)],
-    )
+
+    def payload() -> s.ArmoryHandingCreate:
+        return s.ArmoryHandingCreate(
+            request_id=uuid4(),
+            safe_id=store.first,
+            employee_id=store.holder,
+            handed_on=NOW.date(),
+            lines=[s.ArmoryHandingLineInput(item_id=store.item(key), qty=1, serial_id=serial_id)],
+        )
+
     factory = sessionmaker(bind=store.db.get_bind(), expire_on_commit=False, autoflush=False)
     ready = Barrier(2)
     keeper_id = store.keeper.id
@@ -317,7 +353,7 @@ def test_two_keepers_cannot_hand_out_the_same_last_unit(store: Store, serialized
             assert keeper is not None
             ready.wait(timeout=5)
             try:
-                papers.create_handing(db, keeper, payload)
+                papers.create_handing(db, keeper, payload())
             except AppError as exc:
                 return exc.code
             return "recorded"
@@ -337,15 +373,7 @@ def test_a_weapon_moves_between_safes_and_comes_back_from_lost(store: Store) -> 
     store.receive(("rifle", _codes("SR-1")))
 
     def move(action: str, status: int = 200, **extra: Any) -> Any:
-        serial = store.serials("rifle")["SR-1"]
-        body = {
-            "action": action,
-            "expected_state": serial["state"],
-            "expected_safe_id": serial["safe"]["id"],
-            "expected_posting_id": serial["last_posting_id"],
-            **extra,
-        }
-        return store.call("POST", f"/serials/{serial['id']}/movements", body, status)
+        return store.move("SR-1", action, status, **extra)
 
     assert move("transfer", destination_safe_id=store.second)["safe"]["id"] == store.second
     assert store.stock("rifle", store.first) == (0, 0)
@@ -373,9 +401,7 @@ def test_cancelling_a_wrong_paper_restores_stock_in_order(store: Store) -> None:
         handing["id"], _back(rifle, 1), _back({**cuffs, "remaining_qty": 2}, 1)
     )
 
-    def cancel(paper: dict[str, Any], status: int = 200) -> Any:
-        return store.call("POST", f"/papers/{paper['id']}/cancel", {"reason": "Typo"}, status)
-
+    cancel = store.cancel
     # Later papers rely on earlier ones, so they must be cancelled first.
     for blocked in (receipt, handing, first):
         assert cancel(blocked, 409)["code"] == "armory_void_dependency"
@@ -445,6 +471,208 @@ def test_papers_are_found_by_holder_serial_item_and_reference(store: Store) -> N
     assert (page["total"], [row["id"] for row in page["items"]]) == (4, [receipt["id"]])
 
 
+def test_arabic_spellings_and_digits_find_items_and_references(store: Store) -> None:
+    body = {"name": "أصفاد حديدية", "category": "restraints", "drawing": "cuffs"}
+    store.call("PUT", f"/items/{store.item('cuffs')}", body)
+    receipt = store.receive(("cuffs", _qty(1)), reference="كتاب/١٢٥")
+    for query in ("اصفاد", "حديديه", "أَصفاد"):
+        assert [row["id"] for row in store.call("GET", f"/items?q={query}")] == [
+            store.item("cuffs")
+        ]
+        assert store.call("GET", f"/papers?q={query}")["total"] == 1
+    for query in ("١٢٥", "125"):
+        found = store.call("GET", f"/papers?q={query}")["items"]
+        assert [row["id"] for row in found] == [receipt["id"]]
+
+
+def test_sending_a_form_again_returns_the_paper_it_saved(store: Store) -> None:
+    receipt = {"request_id": str(uuid4())}
+    first = store.receive(("rifle-rounds", _qty(60)), **receipt)
+    assert store.receive(("rifle-rounds", _qty(60)), **receipt)["id"] == first["id"]
+    assert store.stock("rifle-rounds") == (60, 0)
+
+    line = {"item_id": store.item("rifle-rounds"), "qty": 30}
+    handing = {"request_id": str(uuid4())}
+    paper = store.hand(line, **handing)
+    assert store.hand(line, **handing)["id"] == paper["id"]
+    assert store.stock("rifle-rounds") == (30, 30)
+
+    back = {"request_id": str(uuid4())}
+    returned = store.give_back(paper["id"], _back(paper["lines"][0], 5), **back)
+    again = store.give_back(paper["id"], _back(paper["lines"][0], 5), **back)
+    assert again["id"] == returned["id"]
+    assert store.stock("rifle-rounds") == (35, 25)
+
+    # Never answer a changed form, or a cancelled paper, as if it was saved.
+    changed = store.hand({**line, "qty": 10}, status=409, **handing)
+    assert changed["code"] == "armory_request_changed"
+    store.cancel(returned)
+    gone = store.give_back(paper["id"], _back(paper["lines"][0], 5), status=409, **back)
+    assert gone["code"] == "armory_request_changed"
+
+
+def test_a_wrong_receipt_is_cancelled_once_its_serial_is_put_back(store: Store) -> None:
+    receipt = store.receive(("rifle", _codes("SR-1")))
+    store.move("SR-1", "transfer", destination_safe_id=store.second)
+    assert store.cancel(receipt, 409)["code"] == "armory_serial_moved"
+    store.move("SR-1", "transfer", destination_safe_id=store.first)
+    store.move("SR-1", "send_repair")
+    assert store.cancel(receipt, 409)["code"] == "armory_serial_moved"
+    store.move("SR-1", "return_repair")
+
+    # A later paper still goes first, also after the unit went to repair and back.
+    serial = {"item_id": store.item("rifle"), "qty": 1}
+    handing = store.hand({**serial, "serial_id": store.serials("rifle")["SR-1"]["id"]})
+    back = store.give_back(handing["id"], _back(handing["lines"][0], 1))
+    store.move("SR-1", "send_repair")
+    store.move("SR-1", "return_repair")
+    blocked = store.cancel(receipt, 409)
+    assert (blocked["code"], blocked["details"]["blocking_posting_id"]) == (
+        "armory_void_dependency",
+        back["id"],
+    )
+    store.cancel(back)
+    assert store.serials("rifle")["SR-1"]["holder"]["employee_id"] == store.holder
+    store.cancel(handing)
+    assert store.stock("rifle") == (1, 0)
+    store.cancel(receipt)
+    assert store.serials("rifle") == {}
+
+
+# ── Records made before 0146 ─────────────────────────────────────────────────
+
+
+def _old_posting(store: Store, kind: str, **values: Any) -> ArmoryPosting:
+    posting = ArmoryPosting(
+        kind=kind,
+        safe_id=store.first,
+        occurred_on=NOW.date(),
+        occurred_at=dt.datetime(2026, 11, 1),
+        created_at=dt.datetime(2026, 11, 1),
+        created_by_id=store.keeper.id,
+        **values,
+    )
+    store.db.add(posting)
+    store.db.commit()
+    return posting
+
+
+def test_opening_stock_without_serials_is_numbered_before_it_is_handed_out(store: Store) -> None:
+    rifle = store.item("rifle")
+    store.db.add(ArmoryStock(safe_id=store.first, item_id=rifle, on_hand=5))
+    store.db.commit()
+
+    def totals() -> tuple[int, int, int]:
+        row = store.call("GET", f"/items/{rifle}")["totals"]
+        return row["in_safe"], row["available_qty"], row["unnumbered_qty"]
+
+    assert totals() == (5, 0, 5)
+    path = f"/items/{rifle}/serials"
+    body = {"safe_id": store.first, "serial_codes": ["SR-1", "SR-2"]}
+    store.call("POST", path, body, 201)
+    # The same five rifles, two of them numbered now.
+    assert totals() == (5, 2, 3)
+    assert store.call("POST", path, body, 409)["code"] == "armory_duplicate_serial"
+    many = {**body, "serial_codes": ["A", "B", "C", "D"]}
+    assert store.call("POST", path, many, 409)["code"] == "armory_insufficient_stock"
+    counted = f"/items/{store.item('cuffs')}/serials"
+    assert store.call("POST", counted, body, 422)["details"] == {"field": "item_id"}
+
+    record = store.call("GET", "/papers?kind=serials")["items"][0]
+    assert [line["serial_code"] for line in record["lines"]] == ["SR-1", "SR-2"]
+    assert store.call("GET", "/papers?state=unsigned")["total"] == 0
+    line = {"item_id": rifle, "qty": 1, "serial_id": store.serials("rifle")["SR-1"]["id"]}
+    handing = store.hand(line)
+    assert store.cancel(record, 409)["code"] == "armory_void_dependency"
+    store.cancel(handing)
+    store.cancel(record)
+    assert totals() == (5, 0, 5)
+
+
+def test_a_paper_settled_by_an_old_decision_cannot_be_cancelled(store: Store) -> None:
+    rounds = store.item("rifle-rounds")
+    receipt = store.receive(("rifle-rounds", _qty(60)))
+    handing = store.hand({"item_id": rounds, "qty": 30})
+    back = store.give_back(handing["id"], _back(handing["lines"][0], 20, close_rest=True))
+    decision = _old_posting(store, "decision")
+    finding = ArmoryDiscrepancy(
+        source_posting_id=back["id"],
+        item_id=rounds,
+        kind="rounds_shortfall",
+        expected_qty=30,
+        observed_qty=20,
+        active_decision_posting_id=decision.id,
+    )
+    store.db.add(finding)
+    store.db.commit()
+    refused = store.cancel(back, 409)
+    assert (refused["code"], refused["details"]["blocking_posting_id"]) == (
+        "armory_settled",
+        decision.id,
+    )
+    assert store.stock("rifle-rounds") == (50, 0)
+
+    # A later count corrected the stock this receipt brought in.
+    count = _old_posting(store, "monthly_count", period_key="2026-11")
+    finding.kind, finding.source_posting_id = "monthly_quantity", count.id
+    store.db.add(
+        ArmoryPostingLine(posting_id=decision.id, position=1, item_id=rounds, qty=1, stock_delta=-1)
+    )
+    store.db.commit()
+    assert store.cancel(receipt, 409)["code"] == "armory_settled"
+
+
+def test_old_handings_keep_their_printed_reference_and_name_who_answers(store: Store) -> None:
+    store.receive(("rifle", _codes("SR-1")))
+    serial = store.db.get(ArmorySerial, store.serials("rifle")["SR-1"]["id"])
+    assert serial is not None
+    old = _old_posting(store, "custody")
+    serial.state, serial.last_posting_id = "in_custody", old.id
+    store.db.add(
+        ArmoryAssignment(
+            posting_id=old.id,
+            holder_kind="site",
+            holder_safe_id=store.second,
+            supervisor_employee_id=store.holder,
+        )
+    )
+    store.db.flush()
+    store.db.add(
+        ArmoryAssignmentLine(
+            assignment_id=old.id,
+            position=1,
+            item_id=serial.item_id,
+            serial_id=serial.id,
+            qty=1,
+            remaining_qty=1,
+        )
+    )
+    store.db.commit()
+
+    paper = store.call("GET", f"/papers/{old.id}")
+    assert paper["record_ref"] == f"CU-{old.id:04d}"
+    assert paper["person"]["employee_id"] == store.holder
+    assert store.serials("rifle")["SR-1"]["holder"]["employee_id"] == store.holder
+    for query in (paper["record_ref"], store.holder):
+        found = store.call("GET", f"/papers?q={query}")["items"]
+        assert [row["id"] for row in found] == [old.id]
+    guard = store.call("GET", "/guards")["items"][0]
+    assert (guard["person"]["employee_id"], guard["firearms_out"]) == (store.holder, 1)
+    back = store.give_back(old.id, _back(paper["lines"][0], 1))
+    assert back["record_ref"] == f"RT-{back['id']:04d}"
+
+
+@pytest.mark.parametrize("action", ["mark_lost", "write_off"])
+def test_a_weapon_an_old_count_missed_can_be_settled(store: Store, action: str) -> None:
+    store.receive(("rifle", _codes("SR-1")))
+    serial = store.db.get(ArmorySerial, store.serials("rifle")["SR-1"]["id"])
+    assert serial is not None
+    serial.state = "missing"
+    store.db.commit()
+    settled = {"mark_lost": "lost", "write_off": "written_off"}[action]
+    assert store.move("SR-1", action)["state"] == settled
+
+
 # ── Licences ─────────────────────────────────────────────────────────────────
 
 
@@ -465,7 +693,7 @@ def test_licence_records_are_versioned_and_never_block_a_handing(store: Store) -
     store.receive(("pistol", _codes("PS-1")))
     serial_id = store.serials("pistol")["PS-1"]["id"]
     paper = store.hand({"item_id": store.item("pistol"), "qty": 1, "serial_id": serial_id})
-    assert paper["licence_status"] == "expired"
+    assert (paper["licence_status"], paper["course_round"]) == ("expired", 2)
     counts = store.call("GET", "/guards?licence_status=valid")
     assert counts["items"] == [] and counts["filter_counts"]["expired"] == 1
 
@@ -487,6 +715,7 @@ OPERATIONS = [
     ("PUT", "/safes/1", {"name": "Test"}),
     ("POST", "/items", _ITEM),
     ("PUT", "/items/1", {"name": "Test", "category": "restraints", "drawing": "cuffs"}),
+    ("POST", "/items/1/serials", {"safe_id": 1, "serial_codes": ["SR-1"]}),
     (
         "POST",
         "/serials/1/movements",
@@ -505,6 +734,7 @@ OPERATIONS = [
             "received_on": TODAY,
             "source": "other",
             "lines": [{"item_id": 1, "entry": _qty(1)}],
+            "request_id": str(uuid4()),
         },
     ),
     (
@@ -515,6 +745,7 @@ OPERATIONS = [
             "employee_id": "G9002",
             "handed_on": TODAY,
             "lines": [{"item_id": 1, "qty": 1}],
+            "request_id": str(uuid4()),
         },
     ),
     (
@@ -523,6 +754,7 @@ OPERATIONS = [
         {
             "returned_on": TODAY,
             "lines": [{"line_id": 1, "expected_remaining_qty": 1, "qty": 1}],
+            "request_id": str(uuid4()),
         },
     ),
     ("POST", "/papers/1/cancel", {"reason": "Test"}),

@@ -121,7 +121,7 @@ describe('armory locale contract', () => {
     const enums: Record<string, readonly string[]> = {
       serialState: ['in_safe', 'signed_out', 'in_custody', 'in_repair', 'missing', 'lost', 'written_off'],
       licenceStatus: ['missing', 'expired', 'expiring', 'valid'],
-      paperKinds: ['all', 'handing', 'return', 'receipt'],
+      paperKinds: ['all', 'handing', 'return', 'receipt', 'serials'],
       paperState: ['out', 'closed', 'cancelled'],
       serialAction: ['send_repair', 'return_repair', 'mark_lost', 'write_off', 'transfer'],
       categoryName: ['firearms', 'ammo', 'accessories', 'nonlethal', 'restraints', 'riot', 'comms'],

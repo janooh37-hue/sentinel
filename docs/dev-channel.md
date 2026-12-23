@@ -48,7 +48,7 @@ Start an edit from the current master. The lock keeps previous Word and Excel ve
    try {
        Copy-Item -LiteralPath (Join-Path $backup 'gssg.db') -Destination $devData -ErrorAction Stop
        foreach ($name in 'vault', 'book_attachments', 'ledger_attachments', 'signatures', 'output', 'leave_certificates',
-                         'book_packages', 'signature_artifacts', 'book_templates', 'vehicle_files') {
+                         'book_packages', 'signature_artifacts', 'book_templates', 'vehicle_files', 'armory_files') {
            $source = Join-Path $backup $name
            if (Test-Path -LiteralPath $source -PathType Container) {
                Copy-Item -LiteralPath $source -Destination $devData -Recurse -ErrorAction Stop

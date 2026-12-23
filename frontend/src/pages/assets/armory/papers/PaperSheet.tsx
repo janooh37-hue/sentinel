@@ -9,14 +9,14 @@ import './paperSheet.css'
 
 interface Row { key: number; name: string; codes: string[]; qty: number; notReturned: number }
 
-/** One printed row per item: numbered units share it, with every serial listed. */
+/** One printed row per item: numbered units share it, with every serial, or every batch and its quantity. */
 function groupRows(lines: ArmoryPaperLineRead[]): Row[] {
   const rows = new Map<number, Row>()
   for (const line of lines) {
     const row = rows.get(line.item.id) ?? { key: line.item.id, name: line.item.name, codes: [], qty: 0, notReturned: 0 }
     row.qty += line.qty
     row.notReturned += line.not_returned_qty ?? 0
-    const code = line.serial_code ?? line.batch?.batch_ref
+    const code = line.serial_code ?? (line.batch && `${line.batch.batch_ref} × ${line.qty}`)
     if (code) row.codes.push(code)
     rows.set(line.item.id, row)
   }

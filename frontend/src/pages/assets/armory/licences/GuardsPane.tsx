@@ -13,8 +13,9 @@ import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { cn } from '@/lib/utils'
 
 import { Ltr } from '../ArmoryLtr'
+import { ArmoryReadFailure } from '../ArmoryReadFailure'
 import { displayDate, licenceStatusKey, useArmoryLocale, type ArmoryLicenceStatus } from '../armoryFormat'
-import { armoryErrorMessage, useArmoryAccess, useArmoryGuard, useArmoryGuards } from '../armoryQueries'
+import { useArmoryAccess, useArmoryGuard, useArmoryGuards } from '../armoryQueries'
 import { patchArmoryParams } from '../armoryUrl'
 import { GuardQualificationDialog } from './GuardQualificationDialog'
 
@@ -177,14 +178,7 @@ function GuardTable({ items, canEdit, detailPrefix, onOpen, onEdit }: {
 function GuardDetail({ employeeId, canEdit, onEdit }: { employeeId: string; canEdit: boolean; onEdit: OpenEditor }): React.JSX.Element {
   const { t, name } = useArmoryLocale()
   const query = useArmoryGuard(employeeId)
-  if (query.isError) {
-    return (
-      <div className="flex flex-wrap items-center gap-2">
-        <p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(query.error)}</p>
-        <Button type="button" variant="ghost" className="min-h-11" onClick={() => void query.refetch()}>{t('assets.armory.retry')}</Button>
-      </div>
-    )
-  }
+  if (query.isError && !query.data) return <ArmoryReadFailure query={query} />
   if (!query.data || query.isPlaceholderData) {
     return <div role="status"><span className="sr-only">{t('assets.armory.loadingText')}</span><SkeletonRow cols={3} /></div>
   }
@@ -192,6 +186,7 @@ function GuardDetail({ employeeId, canEdit, onEdit }: { employeeId: string; canE
   const values = qualificationFacts(guard.qualification, t)
   return (
     <article className="space-y-5 rounded-lg border border-border bg-surface p-4">
+      <ArmoryReadFailure query={query} />
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold [overflow-wrap:anywhere]"><bdi>{name(guard.person)}</bdi></h2>
@@ -237,7 +232,7 @@ function GuardDirectory({ canEdit }: { canEdit: boolean }): React.JSX.Element {
   const [includeFormer, setIncludeFormer] = useState(false)
   const [page, setPage] = useState(1)
   const query = useArmoryGuards({ q, licence_status: licenceStatus, include_former: includeFormer, page })
-  const data = query.isSuccess && !query.isPlaceholderData && !searching ? query.data : undefined
+  const data = !query.isPlaceholderData && !searching ? query.data : undefined
   const applied = Number(trimmedSearch !== '') + Number(licenceStatus !== undefined) + Number(includeFormer)
   const searchInput = useRef<HTMLInputElement>(null)
   const back = useRef<HTMLButtonElement>(null)
@@ -269,7 +264,6 @@ function GuardDirectory({ canEdit }: { canEdit: boolean }): React.JSX.Element {
   }
 
   const pending = searching || query.isPending || query.isPlaceholderData
-  const searchableError = !searching && query.isError
   const restoreFocus = editor !== null ? () => {
     const target = editor.opener.isConnected && !editor.opener.closest('[hidden]')
       ? editor.opener
@@ -337,12 +331,8 @@ function GuardDirectory({ canEdit }: { canEdit: boolean }): React.JSX.Element {
             )}
           </div>
         </div>
-        {searchableError ? (
-          <div className="flex flex-wrap items-center gap-2 border-t border-hairline p-3">
-            <p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(query.error)}</p>
-            <Button type="button" variant="ghost" className="min-h-11" onClick={() => void query.refetch()}>{t('assets.armory.retry')}</Button>
-          </div>
-        ) : pending ? (
+        {!searching && <ArmoryReadFailure query={query} className="border-t border-hairline p-3" />}
+        {!searching && query.isError && !data ? null : pending ? (
           <div role="status"><span className="sr-only">{t('assets.armory.loadingText')}</span><SkeletonRow /><SkeletonRow /></div>
         ) : data && data.items.length > 0 ? (
           <GuardTable items={data.items} canEdit={canEdit} detailPrefix={detailPrefix} onEdit={openEditor}

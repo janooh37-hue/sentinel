@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import calendar
 import datetime as dt
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 
@@ -194,7 +194,10 @@ def _resolve_batches(
 
 def create_receipt(db: Session, user: User, payload: s.ArmoryReceiptCreate) -> int:
     """Add received stock to one safe and return the paper's id."""
+    digest = core.request_hash(payload)
     with core.write(db):
+        if (saved_id := core.saved_request(db, user, payload, digest)) is not None:
+            return saved_id
         now = core.current_time()
         core.get_or_404(db, ArmorySafe, payload.safe_id, "safe")
         on = core.entry_date(payload.received_on, core.local_today(now), "received_on")
@@ -225,6 +228,7 @@ def create_receipt(db: Session, user: User, payload: s.ArmoryReceiptCreate) -> i
             reference=core.optional_text(payload.reference, "reference", max_length=80),
             source=payload.source,
             note=core.optional_text(payload.note, "note"),
+            request=(payload, digest),
         )
         posting_id = posting.id
         writer = core.PostingWriter(db, posting)
@@ -245,6 +249,42 @@ def create_receipt(db: Session, user: User, payload: s.ArmoryReceiptCreate) -> i
             item_ids=[intake.item_id for intake in intakes],
         )
     return posting_id
+
+
+def register_serials(
+    db: Session, user: User, item_id: int, payload: s.ArmorySerialRegistrationCreate
+) -> s.ArmoryItemDetailRead:
+    """Number units that opening stock counted without their serials."""
+    with core.write(db):
+        now = core.current_time()
+        item = core.get_or_404(db, ArmoryItem, item_id, "item")
+        if item.kind not in _SERIAL_KINDS:
+            raise core.invalid("item_id", "This item does not use serials.")
+        core.get_or_404(db, ArmorySafe, payload.safe_id, "safe")
+        codes = _serial_codes(payload.serial_codes, "serial_codes", set())
+        actor = core.actor_for(db, user)
+        posting = core.new_posting(
+            db,
+            kind="serial_registration",
+            safe_id=payload.safe_id,
+            actor=actor,
+            occurred_on=core.local_today(now),
+            now=now,
+        )
+        writer = core.PostingWriter(db, posting)
+        writer.stock(item_id=item_id, qty=len(codes), delta=-len(codes))
+        for code in codes:
+            writer.create_serial(item_id=item_id, code=code, at=now)
+        writer.finish()
+        core.audit(
+            db,
+            action="serials.registered",
+            posting=posting,
+            actor=actor,
+            item_id=item_id,
+            qty=len(codes),
+        )
+    return item_detail(db, item_id, safe_id=None)
 
 
 # ── Catalogue ────────────────────────────────────────────────────────────────
@@ -322,8 +362,8 @@ _SERIAL_TRANSITIONS = {
     "send_repair": (("in_safe",), "in_repair"),
     # "Back in the safe": repaired, found again, or written off by mistake.
     "return_repair": (("in_repair", "lost", "missing", "written_off"), "in_safe"),
-    "mark_lost": (("in_safe", "in_repair"), "lost"),
-    "write_off": (("in_safe", "in_repair", "lost"), "written_off"),
+    "mark_lost": (("in_safe", "in_repair", "missing"), "lost"),
+    "write_off": (("in_safe", "in_repair", "lost", "missing"), "written_off"),
     "transfer": (("in_safe",), "in_safe"),
 }
 
@@ -394,7 +434,7 @@ def _serial_reads(db: Session, serials: Sequence[ArmorySerial]) -> list[s.Armory
     holders: dict[int, str | None] = {
         handing_id: employee_id
         for handing_id, employee_id in db.execute(
-            select(ArmoryAssignment.posting_id, ArmoryAssignment.holder_employee_id).where(
+            select(ArmoryAssignment.posting_id, core.RESPONSIBLE_ID).where(
                 ArmoryAssignment.posting_id.in_({x.assignment_id for x in open_lines.values()})
             )
         )
@@ -429,6 +469,7 @@ def _serial_reads(db: Session, serials: Sequence[ArmorySerial]) -> list[s.Armory
 
 @dataclass(slots=True)
 class _StockFacts:
+    serialized: bool
     on_hand: int = 0
     expired: int = 0
     outstanding: int = 0
@@ -442,9 +483,11 @@ class _StockFacts:
 
     def read(self) -> s.ArmoryStockTotals:
         in_safe = self.on_hand + self.serials["in_safe"]
+        unnumbered = self.on_hand if self.serialized else 0
         return s.ArmoryStockTotals(
             in_safe=in_safe,
-            available_qty=in_safe - self.expired,
+            available_qty=in_safe - self.expired - unnumbered,
+            unnumbered_qty=unnumbered,
             handed_out=self.outstanding + sum(self.serials[state] for state in core.OUT_STATES),
             in_repair=self.serials["in_repair"],
             lost=self.serials["lost"] + self.serials["missing"],
@@ -453,10 +496,15 @@ class _StockFacts:
 
 
 def _stock_facts(
-    db: Session, item_ids: Collection[int], safe_ids: Collection[int], today: dt.date
+    db: Session, items: Sequence[ArmoryItem], safe_ids: Collection[int], today: dt.date
 ) -> dict[tuple[int, int], _StockFacts]:
-    """Per-(item, safe) totals in set-based queries."""
-    facts: defaultdict[tuple[int, int], _StockFacts] = defaultdict(_StockFacts)
+    """Totals of every item in every safe, in set-based queries."""
+    item_ids = [item.id for item in items]
+    facts = {
+        (item.id, safe_id): _StockFacts(item.kind in _SERIAL_KINDS)
+        for item in items
+        for safe_id in safe_ids
+    }
     for item_id, safe_id, hand, expired in db.execute(
         select(
             ArmoryStock.item_id,
@@ -506,12 +554,11 @@ def _stock_facts(
 def _item_reads(
     db: Session, items: Sequence[ArmoryItem], safes: Sequence[s.ArmorySafeRead], today: dt.date
 ) -> list[s.ArmoryItemRead]:
-    facts = _stock_facts(db, [item.id for item in items], [safe.id for safe in safes], today)
-    empty = _StockFacts()
+    facts = _stock_facts(db, items, [safe.id for safe in safes], today)
     result = []
     for item in items:
-        buckets = [(safe, facts.get((item.id, safe.id), empty)) for safe in safes]
-        total = _StockFacts()
+        buckets = [(safe, facts[item.id, safe.id]) for safe in safes]
+        total = _StockFacts(item.kind in _SERIAL_KINDS)
         for _, bucket in buckets:
             total.include(bucket)
         result.append(

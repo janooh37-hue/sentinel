@@ -2,14 +2,14 @@ import { Search } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { ArmorySafeRead, ArmoryStockTotals } from '@/lib/api'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 
 import { Ltr } from '../ArmoryLtr'
+import { ArmoryReadFailure } from '../ArmoryReadFailure'
 import { ITEM_CATEGORIES, useArmoryLocale } from '../armoryFormat'
-import { armoryErrorMessage, useArmoryItems } from '../armoryQueries'
+import { useArmoryItems } from '../armoryQueries'
 import { patchArmoryParams, readArmoryId } from '../armoryUrl'
 import { ArmoryArt } from './ArmoryArt'
 import { ItemDetail } from './ItemDetail'
@@ -21,15 +21,18 @@ function hasStock({ in_safe, handed_out, in_repair, lost }: ArmoryStockTotals): 
 export function ItemsPane({ safeId, safes }: { safeId: number | null; safes: ArmorySafeRead[] }): React.JSX.Element {
   const [params] = useSearchParams()
   const itemId = readArmoryId(params, 'item')
-  return itemId === null ? <Shelves safeId={safeId} /> : <ItemDetail key={`${itemId}:${safeId}`} itemId={itemId} safeId={safeId} safes={safes} />
+  // Kept here, so the way back from an item finds the same list.
+  const [search, setSearch] = useState('')
+  const [everything, setEverything] = useState(false)
+  return itemId === null ? <Shelves safeId={safeId} search={search} onSearch={setSearch} everything={everything} onEverything={setEverything} /> : <ItemDetail key={`${itemId}:${safeId}`} itemId={itemId} safeId={safeId} safes={safes} />
 }
 
-function Shelves({ safeId }: { safeId: number | null }) {
+function Shelves({ safeId, search, onSearch, everything, onEverything }: {
+  safeId: number | null; search: string; onSearch(value: string): void; everything: boolean; onEverything(value: boolean): void
+}) {
   const { t } = useArmoryLocale()
   const [params] = useSearchParams()
   const headingId = useId()
-  const [search, setSearch] = useState('')
-  const [everything, setEverything] = useState(false)
   const q = useDebouncedValue(search.trim(), 250)
   const query = useArmoryItems({ ...(safeId === null ? {} : { safe_id: safeId }), ...(q ? { q } : {}) })
   // A search answers over the whole catalogue; browsing shows what the safe holds.
@@ -42,16 +45,14 @@ function Shelves({ safeId }: { safeId: number | null }) {
       <div className="relative min-w-0 flex-1 basis-56">
         <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input type="search" maxLength={120} className="min-h-11 ps-9" aria-label={t('assets.armory.searchItems')} placeholder={t('assets.armory.searchItems')}
-          value={search} onChange={event => setSearch(event.target.value)} />
+          value={search} onChange={event => onSearch(event.target.value)} />
       </div>
       <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm">
-        <input type="checkbox" className="size-4 accent-primary" checked={everything} onChange={event => setEverything(event.target.checked)} />{t('assets.armory.showEmpty')}
+        <input type="checkbox" className="size-4 accent-primary" checked={everything} onChange={event => onEverything(event.target.checked)} />{t('assets.armory.showEmpty')}
       </label>
     </div>
-    {query.isError ? <div className="space-y-2 p-4">
-      <p role="alert" className="text-sm text-destructive-text">{armoryErrorMessage(query.error)}</p>
-      <Button type="button" variant="outline" className="min-h-11" onClick={() => void query.refetch()}>{t('assets.armory.retry')}</Button>
-    </div> : !items ? <p role="status" className="p-4 text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>
+    <ArmoryReadFailure query={query} className="p-4" />
+    {!items ? !query.isError && <p role="status" className="p-4 text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>
       : items.length === 0 ? <p className="p-4 text-sm text-muted-foreground">{t(q ? 'assets.armory.noItemsFound' : 'assets.armory.safeEmpty')}</p>
         : <table aria-labelledby={headingId} className="w-full text-sm">
           <thead className="border-b border-hairline text-xs text-muted-foreground"><tr>
@@ -85,6 +86,6 @@ function Shelves({ safeId }: { safeId: number | null }) {
 
 export function StockNotes({ stock }: { stock: ArmoryStockTotals }): React.JSX.Element | null {
   const { t } = useArmoryLocale()
-  const notes = ([['inRepairN', stock.in_repair], ['lostN', stock.lost], ['expiredN', stock.expired_qty]] as const).filter(([, count]) => count > 0)
+  const notes = ([['unnumberedN', stock.unnumbered_qty], ['inRepairN', stock.in_repair], ['lostN', stock.lost], ['expiredN', stock.expired_qty]] as const).filter(([, count]) => count > 0)
   return notes.length === 0 ? null : <p className="pb-1 text-xs text-warning">{notes.map(([key, count]) => t(`assets.armory.${key}`, { count })).join(' · ')}</p>
 }

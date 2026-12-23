@@ -5,6 +5,7 @@
   work site.
 * A Handing no longer needs a kit, and one person may hold several firearms.
 * ``armory_paper_files`` holds the scanned signed paper of a posting.
+* A posting keeps the id of the request that made it, so a retry never saves twice.
 
 The shift, kit, count and decision tables stay as recorded; nothing writes them.
 
@@ -32,6 +33,7 @@ depends_on: str | Sequence[str] | None = None
 
 # A batch rebuild drops AUTOINCREMENT unless it is asked for again.
 AUTOINCREMENT = {"sqlite_autoincrement": True}
+NAMED_TABLES = ("armory_items", "armory_safes")
 
 
 def _nonblank(column: str) -> str:
@@ -39,14 +41,11 @@ def _nonblank(column: str) -> str:
 
 
 def _index_names(table: str) -> None:
-    # Batch mode cannot carry expression indexes across a table rebuild.
     op.create_index(f"uq_{table}_name_en", table, [sa.text("lower(name_en)")], unique=True)
     op.create_index(f"uq_{table}_name_ar", table, ["name_ar"], unique=True)
 
 
 def _merge_names(table: str, *drop_columns: str, drop_checks: tuple[str, ...] = ()) -> None:
-    op.drop_index(f"uq_{table}_name_en", table_name=table)
-    op.drop_index(f"uq_{table}_name_ar", table_name=table)
     with op.batch_alter_table(table, table_kwargs=AUTOINCREMENT) as batch:
         for check in (f"ck_{table}_name_en", f"ck_{table}_name_ar", *drop_checks):
             batch.drop_constraint(check, type_="check")
@@ -54,11 +53,9 @@ def _merge_names(table: str, *drop_columns: str, drop_checks: tuple[str, ...] = 
         for column in ("name_en", *drop_columns):
             batch.drop_column(column)
         batch.create_check_constraint(f"ck_{table}_name", _nonblank("name"))
-    op.create_index(f"uq_{table}_name", table, [sa.text("lower(name)")], unique=True)
 
 
 def _split_names(table: str) -> None:
-    op.drop_index(f"uq_{table}_name", table_name=table)
     with op.batch_alter_table(table, table_kwargs=AUTOINCREMENT) as batch:
         batch.drop_constraint(f"ck_{table}_name", type_="check")
         batch.alter_column("name", new_column_name="name_ar", existing_type=sa.String(120))
@@ -72,7 +69,7 @@ def _split_names(table: str) -> None:
 
 def _refuse_name_clashes(table: str) -> None:
     """SQLite commits DDL as it goes, so refuse before the first change."""
-    clashes = (
+    clashes: Sequence[str] = (
         op.get_bind()
         .execute(
             sa.text(
@@ -98,7 +95,7 @@ OPEN_FIREARMS = (
 
 def _refuse_several_firearms() -> None:
     """Before 0146 a person holds at most one firearm."""
-    holders = (
+    holders: Sequence[str] = (
         op.get_bind()
         .execute(
             sa.text(
@@ -116,6 +113,12 @@ def _refuse_several_firearms() -> None:
 def upgrade() -> None:
     _refuse_name_clashes("armory_items")
     _refuse_name_clashes("armory_safes")
+
+    # A batch rebuild reflects the tables it refers to, and SQLAlchemy cannot
+    # reflect expression indexes: every name index goes first and comes back last.
+    for table in NAMED_TABLES:
+        op.drop_index(f"uq_{table}_name_en", table_name=table)
+        op.drop_index(f"uq_{table}_name_ar", table_name=table)
     _merge_names("armory_items")
 
     op.drop_index("uq_armory_safes_vehicle_site", table_name="armory_safes")
@@ -141,6 +144,18 @@ def upgrade() -> None:
     op.drop_index("uq_armory_assignments_open_firearm", table_name="armory_assignments")
     with op.batch_alter_table("armory_assignments") as batch:
         batch.alter_column("kit_id", existing_type=sa.Integer(), nullable=True)
+    for table in NAMED_TABLES:
+        op.create_index(f"uq_{table}_name", table, [sa.text("lower(name)")], unique=True)
+
+    op.add_column("armory_postings", sa.Column("request_id", sa.String(36), nullable=True))
+    op.add_column("armory_postings", sa.Column("request_hash", sa.String(64), nullable=True))
+    op.create_index(
+        "uq_armory_postings_request",
+        "armory_postings",
+        ["created_by_id", "request_id"],
+        unique=True,
+        sqlite_where=sa.text("request_id IS NOT NULL"),
+    )
 
     op.create_table(
         "armory_paper_files",
@@ -158,6 +173,13 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     _refuse_several_firearms()
+
+    for table in NAMED_TABLES:
+        op.drop_index(f"uq_{table}_name", table_name=table)
+    op.drop_index("uq_armory_postings_request", table_name="armory_postings")
+    with op.batch_alter_table("armory_postings", table_kwargs=AUTOINCREMENT) as batch:
+        batch.drop_column("request_hash")
+        batch.drop_column("request_id")
 
     op.execute(
         "UPDATE armory_assignments "

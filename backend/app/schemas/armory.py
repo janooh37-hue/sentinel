@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from typing import Annotated, Literal, Self
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -50,7 +51,8 @@ ArmorySerialAction = Literal["send_repair", "return_repair", "mark_lost", "write
 ArmoryIntakeSource = Literal["supplier", "head_office", "other"]
 ArmoryLicenceStatus = Literal["missing", "expired", "expiring", "valid"]
 ArmoryBatchStatus = Literal["expired", "expiring", "valid"]
-ArmoryPaperKind = Literal["handing", "return", "receipt"]
+#: "serials" records serials of stock already counted; it has no paper to sign.
+ArmoryPaperKind = Literal["handing", "return", "receipt", "serials"]
 ArmoryPaperState = Literal["out", "closed", "cancelled"]
 ArmoryPaperFilter = Literal["all", "out", "unsigned"]
 ArmoryPeoplePurpose = Literal["holder", "qualification"]
@@ -124,13 +126,23 @@ class ArmoryIntakeLineInput(Input):
     entry: ArmoryIntakeEntry
 
 
-class ArmoryReceiptCreate(Input):
+class ArmoryPaperCreate(Input):
+    #: One id per open form: sending the form again returns the paper it saved.
+    request_id: UUID
+
+
+class ArmoryReceiptCreate(ArmoryPaperCreate):
     safe_id: _Id
     received_on: date
     source: ArmoryIntakeSource
     reference: _Reference | None = None
     note: _Note | None = None
     lines: list[ArmoryIntakeLineInput] = Field(min_length=1)
+
+
+class ArmorySerialRegistrationCreate(Input):
+    safe_id: _Id
+    serial_codes: list[_Code] = Field(min_length=1)
 
 
 class ArmorySerialMovementCreate(Input):
@@ -157,7 +169,7 @@ class ArmoryHandingLineInput(Input):
     batch_id: _Id | None = None
 
 
-class ArmoryHandingCreate(Input):
+class ArmoryHandingCreate(ArmoryPaperCreate):
     safe_id: _Id
     employee_id: _EmployeeId
     handed_on: date
@@ -173,7 +185,7 @@ class ArmoryReturnLineInput(Input):
     close_rest: bool = False
 
 
-class ArmoryReturnCreate(Input):
+class ArmoryReturnCreate(ArmoryPaperCreate):
     returned_on: date
     note: _Note | None = None
     lines: list[ArmoryReturnLineInput] = Field(min_length=1)
@@ -237,8 +249,10 @@ class ArmoryBatchRead(ORMBase):
 
 class ArmoryStockTotals(ORMBase):
     in_safe: int
-    #: What can be handed out now: in the safe, not expired.
+    #: What can be handed out now: in the safe, not expired, numbered if it needs a serial.
     available_qty: int
+    #: In the safe without the serial this item needs (opening stock before 0146).
+    unnumbered_qty: int
     handed_out: int
     in_repair: int
     lost: int
@@ -305,7 +319,9 @@ class ArmoryPaperRead(ORMBase):
     source: ArmoryIntakeSource | None
     reference: str | None
     note: str | None
+    #: Licence and course when a firearm was handed out; ``None`` status otherwise.
     licence_status: ArmoryLicenceStatus | None
+    course_round: int | None
     file: ArmoryPaperFileRead | None
     cancelled_at: datetime | None
     cancelled_by: ArmoryActorRead | None

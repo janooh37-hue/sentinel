@@ -116,22 +116,22 @@ def _qualification_read(
 def _firearms_out(db: Session, employee_ids: Collection[str] | None = None) -> dict[str, int]:
     """Firearms each person still holds; ``None`` covers everyone."""
     stmt = (
-        select(ArmoryAssignment.holder_employee_id, func.sum(ArmoryAssignmentLine.remaining_qty))
+        select(core.RESPONSIBLE_ID, func.sum(ArmoryAssignmentLine.remaining_qty))
         .join(
             ArmoryAssignmentLine, ArmoryAssignmentLine.assignment_id == ArmoryAssignment.posting_id
         )
         .join(ArmoryPosting, ArmoryPosting.id == ArmoryAssignment.posting_id)
         .join(ArmoryItem, ArmoryItem.id == ArmoryAssignmentLine.item_id)
         .where(
-            ArmoryAssignment.holder_employee_id.is_not(None),
+            core.RESPONSIBLE_ID.is_not(None),
             ArmoryAssignmentLine.remaining_qty > 0,
             ArmoryItem.kind == "firearm",
             ArmoryPosting.voided_at.is_(None),
         )
-        .group_by(ArmoryAssignment.holder_employee_id)
+        .group_by(core.RESPONSIBLE_ID)
     )
     if employee_ids is not None:
-        stmt = stmt.where(ArmoryAssignment.holder_employee_id.in_(employee_ids))
+        stmt = stmt.where(core.RESPONSIBLE_ID.in_(employee_ids))
     return {employee_id: qty for employee_id, qty in db.execute(stmt) if employee_id is not None}
 
 

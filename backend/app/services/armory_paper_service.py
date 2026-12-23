@@ -2,7 +2,8 @@
 
 A paper is one ledger posting that moved stock: a Handing (items given to a
 person), a return of a Handing, or a receipt of new stock. The signature lives
-on the printed form; the app keeps its scan in ``armory_paper_files``.
+on the printed form; the app keeps its scan in ``armory_paper_files``. Recording
+the serials of stock already in the safe is listed here too, to be cancelled.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from app.db.models import (
     ArmoryAssignment,
     ArmoryAssignmentLine,
     ArmoryBatch,
+    ArmoryDiscrepancy,
     ArmoryGuardQualification,
     ArmoryItem,
     ArmoryPaperFile,
@@ -51,6 +53,7 @@ _KINDS: dict[s.ArmoryPaperKind, tuple[str, ...]] = {
     "handing": core.HANDING_KINDS,
     "return": ("return",),
     "receipt": core.RECEIPT_KINDS,
+    "serials": ("serial_registration",),
 }
 _PAPER_KIND: dict[str, s.ArmoryPaperKind] = {
     posting_kind: kind for kind, posting_kinds in _KINDS.items() for posting_kind in posting_kinds
@@ -69,6 +72,10 @@ def _posting(db: Session, paper_id: int) -> ArmoryPosting:
 
 def _handing_id(posting: ArmoryPosting) -> int | None:
     return posting.id if posting.kind in core.HANDING_KINDS else posting.related_posting_id
+
+
+def responsible(handing: ArmoryAssignment) -> str | None:
+    return handing.holder_employee_id or handing.supervisor_employee_id
 
 
 def _paper_reads(db: Session, postings: Sequence[ArmoryPosting]) -> list[s.ArmoryPaperRead]:
@@ -97,7 +104,15 @@ def _paper_reads(db: Session, postings: Sequence[ArmoryPosting]) -> list[s.Armor
     moved: dict[int, list[ArmoryPostingLine]] = {}
     for effect in db.scalars(
         select(ArmoryPostingLine)
-        .where(ArmoryPostingLine.posting_id.in_([key for key in ids if key not in issued]))
+        .join(ArmoryPosting, ArmoryPosting.id == ArmoryPostingLine.posting_id)
+        .where(
+            ArmoryPostingLine.posting_id.in_([key for key in ids if key not in issued]),
+            # Numbered units left the unnumbered count: the same units, listed once.
+            or_(
+                ArmoryPosting.kind != "serial_registration",
+                ArmoryPostingLine.serial_id.is_not(None),
+            ),
+        )
         .order_by(ArmoryPostingLine.posting_id, ArmoryPostingLine.position)
     ):
         moved.setdefault(effect.posting_id, []).append(effect)
@@ -107,7 +122,7 @@ def _paper_reads(db: Session, postings: Sequence[ArmoryPosting]) -> list[s.Armor
     ]
     lookup = core.Lookup(db).prime(
         safe_ids=[row.safe_id for row in postings],
-        employee_ids=[row.holder_employee_id for row in handings.values()],
+        employee_ids=[responsible(row) for row in handings.values()],
         user_ids=[user for row in postings for user in (row.created_by_id, row.voided_by_id)],
         item_ids=[line.item_id for line in lines],
         batch_ids=[line.batch_id for line in lines],
@@ -146,11 +161,11 @@ def _paper_reads(db: Session, postings: Sequence[ArmoryPosting]) -> list[s.Armor
         reads.append(
             s.ArmoryPaperRead(
                 id=posting.id,
-                record_ref=core.record_ref(posting.kind, posting.id),
+                record_ref=core.record_ref(posting),
                 kind=kind,
                 state=state,
                 safe=lookup.safe(posting.safe_id),
-                person=None if handing is None else lookup.person(handing.holder_employee_id),
+                person=None if handing is None else lookup.person(responsible(handing)),
                 recorded_by=lookup.recorded_actor(posting),
                 paper_date=posting.occurred_on,
                 created_at=posting.created_at,
@@ -159,6 +174,9 @@ def _paper_reads(db: Session, postings: Sequence[ArmoryPosting]) -> list[s.Armor
                 reference=posting.reference,
                 note=posting.note,
                 licence_status=handing.licence_status_at_issue
+                if handing is not None and kind == "handing"
+                else None,
+                course_round=handing.course_round_snapshot
                 if handing is not None and kind == "handing"
                 else None,
                 file=None if file is None else s.ArmoryPaperFileRead.model_validate(file),
@@ -214,6 +232,7 @@ def list_papers(
             .exists()
         )
     elif state == "unsigned":
+        filters.append(ArmoryPosting.kind != "serial_registration")
         filters.append(
             ~select(ArmoryPaperFile.posting_id)
             .where(ArmoryPaperFile.posting_id == ArmoryPosting.id)
@@ -225,19 +244,32 @@ def list_papers(
             for item_id, name in db.execute(select(ArmoryItem.id, ArmoryItem.name))
             if guards.matches(query, name)
         ]
+        references = [
+            paper_id
+            for paper_id, reference in db.execute(
+                select(ArmoryPosting.id, ArmoryPosting.reference).where(
+                    ArmoryPosting.reference.is_not(None)
+                )
+            )
+            if guards.matches(query, reference)
+        ]
         # Registered codes are normalized ASCII; instr is a literal substring match.
-        prefix = case(core.RECORD_PREFIX, value=ArmoryPosting.kind)
+        prefix = case(
+            (
+                ArmoryPosting.occurred_at.is_(None),
+                case(core.RECORD_PREFIX, value=ArmoryPosting.kind),
+            ),
+            else_=case(core.OLD_RECORD_PREFIX, value=ArmoryPosting.kind),
+        )
         filters.append(
             or_(
                 func.instr(func.lower(func.printf("%s-%04d", prefix, ArmoryPosting.id)), query) > 0,
-                func.instr(func.lower(ArmoryPosting.reference), query) > 0,
+                ArmoryPosting.id.in_(references),
                 select(ArmoryAssignment.posting_id)
                 .where(
                     ArmoryAssignment.posting_id
                     == func.coalesce(ArmoryPosting.related_posting_id, ArmoryPosting.id),
-                    ArmoryAssignment.holder_employee_id.in_(
-                        guards.matching_employee_ids(db, query)
-                    ),
+                    core.RESPONSIBLE_ID.in_(guards.matching_employee_ids(db, query)),
                 )
                 .exists(),
                 select(ArmoryPostingLine.id)
@@ -307,7 +339,10 @@ def _check_handing_line(
 
 
 def create_handing(db: Session, user: User, payload: s.ArmoryHandingCreate) -> s.ArmoryPaperRead:
+    digest = core.request_hash(payload)
     with core.write(db):
+        if (saved_id := core.saved_request(db, user, payload, digest)) is not None:
+            return get_paper(db, saved_id)
         now = core.current_time()
         today = core.local_today(now)
         actor = core.actor_for(db, user)
@@ -332,17 +367,21 @@ def create_handing(db: Session, user: User, payload: s.ArmoryHandingCreate) -> s
             occurred_on=core.entry_date(payload.handed_on, today, "handed_on"),
             note=core.optional_text(payload.note, "note"),
             now=now,
+            request=(payload, digest),
         )
         posting_id = posting.id
-        licence_status = None
+        licence_status = course_round = None
         if any(item.kind == "firearm" for _, item, _ in checked):
-            licence_status = core.licence_status(db.get(ArmoryGuardQualification, holder.id), today)
+            qualification = db.get(ArmoryGuardQualification, holder.id)
+            licence_status = core.licence_status(qualification, today)
+            course_round = None if qualification is None else qualification.course_round
         db.add(
             ArmoryAssignment(
                 posting_id=posting_id,
                 holder_kind="person",
                 holder_employee_id=holder.id,
                 licence_status_at_issue=licence_status,
+                course_round_snapshot=course_round,
             )
         )
         db.flush()
@@ -389,6 +428,7 @@ def create_handing(db: Session, user: User, payload: s.ArmoryHandingCreate) -> s
             actor=actor,
             holder_employee_id=holder.id,
             licence_status=licence_status,
+            course_round=course_round,
         )
     return get_paper(db, posting_id)
 
@@ -408,7 +448,10 @@ def _stale_return(handing_id: int, line_id: int) -> ConflictError:
 def create_return(
     db: Session, user: User, handing_id: int, payload: s.ArmoryReturnCreate
 ) -> s.ArmoryPaperRead:
+    digest = core.request_hash(payload, handing_id)
     with core.write(db):
+        if (saved_id := core.saved_request(db, user, payload, digest)) is not None:
+            return get_paper(db, saved_id)
         now = core.current_time()
         handing = _posting(db, handing_id)
         if handing.kind not in core.HANDING_KINDS:
@@ -434,6 +477,7 @@ def create_return(
             related_posting_id=handing_id,
             note=core.optional_text(payload.note, "note"),
             now=now,
+            request=(payload, digest),
         )
         posting_id = posting.id
         writer = core.PostingWriter(db, posting)
@@ -491,6 +535,44 @@ def _dependency(posting_id: int, blocker_id: int | None = None) -> ConflictError
         posting_id=posting_id,
         blocking_posting_id=blocker_id,
     )
+
+
+def _settled(posting_id: int, blocker_id: int) -> ConflictError:
+    return core.conflict(
+        "armory_settled",
+        "A stock count or decision already settled these items.",
+        posting_id=posting_id,
+        blocking_posting_id=blocker_id,
+    )
+
+
+def _require_no_decision(db: Session, posting_id: int, safe_id: int, kind: str) -> None:
+    """A stock count or shortfall decided before 0146 may already have moved these units."""
+    live_decision = (
+        select(func.min(ArmoryPosting.id))
+        .join(ArmoryDiscrepancy, ArmoryDiscrepancy.active_decision_posting_id == ArmoryPosting.id)
+        .where(ArmoryPosting.voided_at.is_(None))
+    )
+    blocker_id = db.scalar(live_decision.where(ArmoryDiscrepancy.source_posting_id == posting_id))
+    if blocker_id is None:
+        # A later count took this paper's stock as its baseline and corrected it.
+        line = ArmoryPostingLine
+        items = select(line.item_id).where(line.posting_id == posting_id)
+        if kind != "opening":
+            items = items.where(line.stock_delta != 0)
+        blocker_id = db.scalar(
+            live_decision.where(
+                ArmoryPosting.safe_id == safe_id,
+                ArmoryDiscrepancy.kind == "monthly_quantity",
+                ArmoryDiscrepancy.source_posting_id > posting_id,
+                ArmoryDiscrepancy.item_id.in_(items),
+                select(line.id)
+                .where(line.posting_id == ArmoryPosting.id, line.stock_delta != 0)
+                .exists(),
+            )
+        )
+    if blocker_id is not None:
+        raise _settled(posting_id, blocker_id)
 
 
 def _reverse_stock(db: Session, posting_id: int, safe_id: int) -> None:
@@ -553,6 +635,24 @@ def _reverse_serials(db: Session, posting_id: int) -> None:
     previous = _previous_serial_postings(
         db, posting_id, [row.serial_id for row in lines if row.before_state is not None]
     )
+    # Moves and repairs are no papers to cancel: they only have to be put right,
+    # which the expected state and safe below check. Any later paper must go first.
+    blocker = db.execute(
+        select(ArmoryPosting.id, ArmoryPosting.kind)
+        .join(ArmoryPostingLine, ArmoryPostingLine.posting_id == ArmoryPosting.id)
+        .where(
+            ArmoryPosting.id > posting_id,
+            ArmoryPosting.kind != "serial_state",
+            ArmoryPosting.voided_at.is_(None),
+            ArmoryPostingLine.after_state.is_not(None),
+            ArmoryPostingLine.serial_id.in_([row.serial_id for row in lines]),
+        )
+        .order_by(ArmoryPosting.id.desc())
+        .limit(1)
+    ).first()
+    if blocker is not None:
+        blocked = _dependency if blocker.kind in _PAPER_KIND else _settled
+        raise blocked(posting_id, blocker.id)
     for serial_id, before_state, after_state, before_safe_id, after_safe_id in lines:
         assert serial_id is not None
         previous_id: int
@@ -568,19 +668,17 @@ def _reverse_serials(db: Session, posting_id: int) -> None:
             serial_id,
             expected_state=after_state,
             expected_safe_id=after_safe_id,
-            expected_last_posting_id=posting_id,
+            expected_last_posting_id=None,
             state=before_state,
             safe_id=before_safe_id,
             last_posting_id=previous_id,
             at=previous_at,
         ):
-            raise _dependency(
-                posting_id,
-                db.scalar(
-                    select(ArmorySerial.last_posting_id).where(
-                        ArmorySerial.id == serial_id, ArmorySerial.last_posting_id > posting_id
-                    )
-                ),
+            raise core.conflict(
+                "armory_serial_moved",
+                "A serial of this paper is no longer where the paper left it.",
+                posting_id=posting_id,
+                serial_id=serial_id,
             )
 
 
@@ -630,6 +728,7 @@ def cancel(db: Session, user: User, paper_id: int, payload: s.ArmoryCancel) -> s
             )
         safe_id, kind = posting.safe_id, posting.kind
         actor = core.actor_for(db, user)
+        _require_no_decision(db, paper_id, safe_id, kind)
         if kind in core.HANDING_KINDS:
             _close_handing(db, paper_id)
         _reverse_stock(db, paper_id, safe_id)

@@ -90,6 +90,18 @@ def update_armory_item(
 
 
 @router.post(
+    "/items/{item_id}/serials",
+    response_model=s.ArmoryItemDetailRead,
+    status_code=201,
+    dependencies=_EDIT,
+)
+def register_armory_serials(
+    item_id: _PathId, payload: s.ArmorySerialRegistrationCreate, db: _Db, user: _User
+) -> s.ArmoryItemDetailRead:
+    return catalog.register_serials(db, user, item_id, payload)
+
+
+@router.post(
     "/serials/{serial_id}/movements", response_model=s.ArmorySerialRead, dependencies=_EDIT
 )
 def move_armory_serial(

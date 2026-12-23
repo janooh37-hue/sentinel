@@ -96,6 +96,7 @@ export function ArmoryPersonPicker({ purpose, label, value, onChange, inputRef, 
                 <span className="font-medium"><bdi>{name(row.person)}</bdi></span>
                 <Ltr className="text-sm text-muted-foreground">{row.person.employee_id}</Ltr>
                 {purpose === 'holder' && row.licence_status !== 'valid' && <span className="text-xs text-muted-foreground">{t('assets.armory.licenceState')}: {t(licenceStatusKey(row.licence_status))}</span>}
+                {purpose === 'holder' && row.course_round === null && <span className="text-xs text-muted-foreground">{t('assets.armory.noCourse')}</span>}
               </button>
         </li>)}
       </ul>

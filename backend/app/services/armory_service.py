@@ -14,13 +14,14 @@ the organization clock.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import re
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -28,6 +29,7 @@ from app.api.errors import AppError, ConflictError, NotFoundError, ValidationFai
 from app.core.clock import ORGANIZATION_TIMEZONE
 from app.db.base import Base
 from app.db.models import (
+    ArmoryAssignment,
     ArmoryBatch,
     ArmoryGuardQualification,
     ArmoryItem,
@@ -45,10 +47,12 @@ from app.schemas.armory import (
     ArmoryActorRead,
     ArmoryBatchRef,
     ArmoryItemRef,
+    ArmoryPaperCreate,
     ArmoryPersonRead,
     ArmorySafeRead,
 )
 from app.schemas.employee import WORKING_STATUSES
+from app.services.employee_service import arabic_fold
 
 LICENCE_EXPIRING_DAYS: Final = 30
 BATCH_EXPIRING_DAYS: Final = 60
@@ -58,16 +62,26 @@ PAGE_SIZE_MAX: Final = 100
 RECORD_PREFIX: Final[dict[str, str]] = {
     "opening": "IN",
     "receipt": "IN",
-    "shift_issue": "HO",
+    "serial_registration": "SR",
     "custody": "HO",
     "return": "RT",
     "serial_state": "ST",
+}
+#: Papers printed before 0146 keep the reference printed on them.
+OLD_RECORD_PREFIX: Final[dict[str, str]] = RECORD_PREFIX | {
+    "shift_issue": "SO",
+    "custody": "CU",
+    "return": "SI",
 }
 #: ``shift_issue`` rows predate 0146; both kinds are Handings.
 HANDING_KINDS: Final = ("shift_issue", "custody")
 RECEIPT_KINDS: Final = ("opening", "receipt")
 #: Serial states of a unit that is out with a person.
 OUT_STATES: Final = ("signed_out", "in_custody")
+#: Who answers for a Handing: the person, or the supervisor of a site (before 0146).
+RESPONSIBLE_ID: Final = func.coalesce(
+    ArmoryAssignment.holder_employee_id, ArmoryAssignment.supervisor_employee_id
+)
 
 _WORKING = frozenset(WORKING_STATUSES)
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
@@ -208,8 +222,8 @@ def normalize_code(raw: str, field: str) -> str:
 
 
 def normalize_search(raw: str | None, *, max_length: int = 120) -> str:
-    """Search text: Eastern digits to ASCII, trimmed and case-folded."""
-    return (raw or "").translate(_DIGITS).strip().casefold()[:max_length]
+    """Search text: Eastern digits to ASCII, trimmed, case and Arabic spelling folded."""
+    return arabic_fold((raw or "").translate(_DIGITS)).strip()[:max_length]
 
 
 def clean_text(value: str | None, field: str, *, max_length: int = 500) -> str:
@@ -320,8 +334,33 @@ def batch_status(expires_on: dt.date, today: dt.date) -> Literal["expired", "exp
 # ── Postings and guarded effects ─────────────────────────────────────────────
 
 
-def record_ref(kind: str, posting_id: int) -> str:
-    return f"{RECORD_PREFIX[kind]}-{posting_id:04d}"
+def record_ref(posting: ArmoryPosting) -> str:
+    prefixes = RECORD_PREFIX if posting.occurred_at is None else OLD_RECORD_PREFIX
+    return f"{prefixes[posting.kind]}-{posting.id:04d}"
+
+
+def request_hash(payload: ArmoryPaperCreate, handing_id: int | None = None) -> str:
+    body = f"{type(payload).__name__}:{handing_id}:{payload.model_dump_json()}"
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def saved_request(db: Session, user: User, payload: ArmoryPaperCreate, digest: str) -> int | None:
+    """The paper an earlier send of this form already saved. Call under :func:`write`."""
+    saved = db.scalar(
+        select(ArmoryPosting).where(
+            ArmoryPosting.created_by_id == user.id,
+            ArmoryPosting.request_id == str(payload.request_id),
+        )
+    )
+    if saved is None:
+        return None
+    if saved.request_hash != digest or saved.voided_at is not None:
+        raise conflict(
+            "armory_request_changed",
+            "This form already saved a paper with other entries.",
+            posting_id=saved.id,
+        )
+    return saved.id
 
 
 class PostingWriter:
@@ -475,6 +514,7 @@ def new_posting(
     reason: str | None = None,
     note: str | None = None,
     serial_action: str | None = None,
+    request: tuple[ArmoryPaperCreate, str] | None = None,
 ) -> ArmoryPosting:
     """Stage a posting header. Pass the request's locked ``now``."""
     posting = ArmoryPosting(
@@ -490,6 +530,8 @@ def new_posting(
         reason=reason,
         note=note,
         serial_action=serial_action,
+        request_id=None if request is None else str(request[0].request_id),
+        request_hash=None if request is None else request[1],
     )
     db.add(posting)
     db.flush()
@@ -511,7 +553,7 @@ def audit(
     if posting is not None:
         body.update(
             posting_id=posting.id,
-            record_ref=record_ref(posting.kind, posting.id),
+            record_ref=record_ref(posting),
             kind=posting.kind,
             safe_id=posting.safe_id,
         )
