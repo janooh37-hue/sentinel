@@ -11,7 +11,7 @@ def expiry_status(expiry: date, *, today: date, notify_days: int) -> str:
     Expiring today is ``"due"``, not expired; ``"due"`` covers the inclusive
     ``notify_days`` window.
     """
-    if expiry <= today:
+    if expiry < today:
         return "expired"
     if expiry <= today + timedelta(days=notify_days):
         return "due"
