@@ -524,7 +524,7 @@
       "placeAll_other": "Set where all {{count}} people are based",
       "placeSelected_one": "Set where the selected person is based",
       "placeSelected_other": "Set where the {{count}} selected people are based",
-      "placeHint": "Tick people below to set only them. Boxes left empty change nothing.",
+      "placeHint": "Tick people below to set only them. Boxes left empty change nothing, but a new unit clears the old post.",
       "placeApply": "Apply",
       "selectAll": "Select everyone",
       "select": "Select {{name}}",
@@ -548,6 +548,7 @@
         "doj": "Joining date"
       },
       "issue": {
+        "duty_unit_missing": "Enter the unit this post belongs to.",
         "site_invalid": "Choose Al Wathba 1 or 2.",
         "id_missing": "Enter the employee number.",
         "id_invalid": "Use G or T followed by 3–4 digits.",

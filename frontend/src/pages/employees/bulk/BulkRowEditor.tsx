@@ -8,6 +8,9 @@ import { formatDmy } from '@/lib/formatDmy'
 import { BULK_FIELDS, PLACE_FIELDS, placeOptions, type BulkField } from './bulkModel'
 import { SitePicker } from './SitePicker'
 
+/** Problems worded for their own field; the rest share one wording. */
+const OWN_ISSUES = new Set(['id_missing', 'id_invalid', 'id_repeated', 'site_invalid', 'duty_unit_missing', 'doj_invalid'])
+
 /** Edits one person of the list. Problem rows show only the fields to fix. */
 export function BulkRowEditor({ row, fields = BULK_FIELDS, roster, busy, onSave, onCancel }: {
   row: EmployeeBulkRow
@@ -68,7 +71,7 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, roster, busy, onSave,
             )}
             {issue && (
               <p id={`${id}-error`} className="text-xs text-destructive-text">
-                {t(`employees.bulk.issue.${field === 'id' || field === 'doj' || field === 'site' ? `${field}_` : ''}${issue.code}`, { row: issue.detail })}
+                {t(`employees.bulk.issue.${OWN_ISSUES.has(`${field}_${issue.code}`) ? `${field}_` : ''}${issue.code}`, { row: issue.detail })}
               </p>
             )}
           </div>

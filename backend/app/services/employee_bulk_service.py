@@ -84,13 +84,18 @@ def _spellings(names: Iterable[str | None]) -> dict[str, str]:
 
 
 def _place(values: dict[str, str]) -> None:
-    """Settle the site: its own column, else a department that says which one."""
+    """Settle the site: its own column, else whichever place cell says which one."""
     if values["site"]:
         values["site"] = read_site(values["site"]) or values["site"]
-    elif site := read_site(values["department"]):
-        values["site"], values["department"] = site, ""
-    else:
-        values["site"] = "al_wathba_1" if names_wathba_1(values["department"]) else DEFAULT_SITE
+        return
+    places = ("department", "duty_unit", "duty_post")
+    for field in places:
+        # Lists often put only the site under "location" or "department".
+        if site := read_site(values[field]):
+            values["site"], values[field] = site, ""
+            return
+    named = any(names_wathba_1(values[field]) for field in places)
+    values["site"] = "al_wathba_1" if named else DEFAULT_SITE
 
 
 def _clean(row: EmployeeBulkRowWrite) -> dict[str, str]:
@@ -125,6 +130,8 @@ def _issues(values: dict[str, str], first_row: int | None) -> list[EmployeeBulkI
         issues.append(EmployeeBulkIssue(field="name_ar", code="wrong_language"))
     if values["site"] not in EMPLOYEE_SITES:
         issues.append(EmployeeBulkIssue(field="site", code="invalid"))
+    if values["duty_post"] and not values["duty_unit"]:
+        issues.append(EmployeeBulkIssue(field="duty_unit", code="missing"))
     if values["contact"] and normalize_phone(values["contact"]) is None:
         issues.append(EmployeeBulkIssue(field="contact", code="invalid"))
     if values["doj"] and _parse_date(values["doj"]) is None:

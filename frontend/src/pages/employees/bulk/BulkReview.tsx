@@ -47,10 +47,16 @@ export function BulkReview({ rows, busy, editing, onEdit, onChange }: {
     onEdit(null)
     onChange(rows.map((row) => row.row === next.row ? next : row))
   }
+  /** Ticked people, else everyone not in Sentinel yet, those still to fix included. */
   function applyPlace(place: BulkPlace): void {
-    const targets = new Set(selected.length > 0 ? selected : ready)
+    const targets = new Set(selected.length > 0 ? selected : [...fix, ...ready])
     setTicked(new Set())
-    onChange(rows.map((row) => targets.has(row) ? { ...row, ...place } : row))
+    onChange(rows.map((row) => {
+      if (!targets.has(row)) return row
+      // A post belongs to its unit: someone moved to another unit leaves the old post.
+      const moved = place.duty_unit !== undefined && place.duty_unit !== row.duty_unit
+      return { ...row, ...(moved && { duty_post: '' }), ...place }
+    }))
   }
   function tick(row: number, on: boolean): void {
     const next = new Set(ticked)
@@ -71,6 +77,9 @@ export function BulkReview({ rows, busy, editing, onEdit, onChange }: {
 
   return (
     <div className="space-y-6">
+      {fix.length + ready.length > 0 && (
+        <BulkPlacePanel selected={selected.length} total={fix.length + ready.length} roster={roster} disabled={busy || editing !== null} onApply={applyPlace} />
+      )}
       {fix.length > 0 && (
         <section aria-labelledby="bulk-fix-heading">
           <h2 id="bulk-fix-heading" className="mb-2 text-base font-bold">{t('employees.bulk.fixTitle', { count: fix.length })}</h2>
@@ -95,7 +104,6 @@ export function BulkReview({ rows, busy, editing, onEdit, onChange }: {
       {ready.length > 0 && (
         <section aria-labelledby="bulk-ready-heading">
           <h2 id="bulk-ready-heading" className="mb-2 text-base font-bold">{t('employees.bulk.readyTitle', { count: ready.length })}</h2>
-          <BulkPlacePanel selected={selected.length} total={ready.length} roster={roster} disabled={busy || editing !== null} onApply={applyPlace} />
           <label className="mb-2 flex min-h-11 w-fit items-center gap-3 px-3 text-sm md:hidden">
             <input type="checkbox" className="size-5 accent-primary" checked={selected.length === ready.length} disabled={busy} onChange={(event) => setTicked(new Set(event.target.checked ? ready.map(({ row }) => row) : []))} />
             {t('employees.bulk.selectAll')}

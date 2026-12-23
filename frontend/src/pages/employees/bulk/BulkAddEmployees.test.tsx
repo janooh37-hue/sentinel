@@ -82,6 +82,19 @@ it('bases only the ticked people at Al Wathba 1, then everyone left in one unit'
   expect(rows.map((row) => [row.duty_unit, row.duty_post])).toEqual(Array(3).fill(['السرية الأولى', '']))
 })
 
+it('includes people still to fix when setting everyone, and keeps the post of those already in the unit', async () => {
+  open()
+  await review([person(1, { duty_unit: 'السرية الأولى', duty_post: 'Gate' }), person(3, { duty_unit: 'السرية الثانية', duty_post: 'Tower' }), broken, person(4, { state: 'exists' })])
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: [...rows] }))
+  const panel = screen.getByRole('form', { name: 'Set where all 3 people are based' })
+  await userEvent.click(within(panel).getByRole('button', { name: 'Al Wathba 1' }))
+  await userEvent.type(within(panel).getByLabelText('Home unit'), 'السرية الأولى')
+  await userEvent.click(within(panel).getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
+  const sent = vi.mocked(api.checkEmployeeList).mock.calls[0][0]
+  expect(sent.map((row) => [row.row, row.site, row.duty_post])).toEqual([[1, 'al_wathba_1', 'Gate'], [3, 'al_wathba_1', ''], [2, 'al_wathba_1', ''], [4, 'al_wathba_2', '']])
+})
+
 it('blocks adding while a failed check leaves the list unverified', async () => {
   open()
   await review([person(1), person(2)])

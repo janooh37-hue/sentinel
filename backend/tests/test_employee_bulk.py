@@ -292,6 +292,23 @@ def test_site_and_home_come_from_their_own_columns(client, api_db):
     assert rows[3]["issues"] == [{"field": "site", "code": "invalid", "detail": None}]
 
 
+@pytest.mark.parametrize("heading", ["موقع العمل", "Duty location", "Department", "Post"])
+def test_a_site_under_another_place_heading_is_still_the_site(client, heading):
+    for cell in ("الوثبة 1", "Al Wathba 1"):
+        [row] = _read(client, f"الرقم الوظيفي\tName\t{heading}\nT0012\tSalem\t{cell}\n")["rows"]
+        places = (row["department"], row["duty_unit"], row["duty_post"])
+        assert (row["site"], places, row["state"]) == ("al_wathba_1", ("", "", ""), "ready")
+    [row] = _read(client, "Employee no\tName\tUnit\nT0012\tSalem\tالسرية الأولى - الوثبة 1\n")[
+        "rows"
+    ]
+    assert row["site"] == "al_wathba_1"
+
+
+def test_a_post_needs_its_unit(client):
+    [row] = _read(client, "Employee no\tName\tPost\nT0012\tSalem\tMain gate\n")["rows"]
+    assert row["issues"] == [{"field": "duty_unit", "code": "missing", "detail": None}]
+
+
 def test_every_problem_is_reported_on_its_own_field(client, api_db):
     api_db.add(Employee(id="G4000", name_en="Renumbered", status="Active"))
     api_db.flush()

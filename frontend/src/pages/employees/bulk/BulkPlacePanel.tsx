@@ -23,13 +23,11 @@ export function BulkPlacePanel({ selected, total, roster, disabled, onApply }: {
   const id = useId()
   const [place, setPlace] = useState(EMPTY)
   const chosen: BulkPlace = Object.fromEntries(Object.entries(place).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value))
-  // A post belongs to its unit, so a new unit also clears the old post.
-  if (chosen.duty_unit && !chosen.duty_post) chosen.duty_post = ''
   const options = placeOptions(roster, place.duty_unit)
   return (
     <form
       aria-labelledby={`${id}-title`}
-      className="mb-3 rounded-lg border border-border bg-surface p-4"
+      className="rounded-lg border border-border bg-surface p-4"
       onSubmit={(event) => {
         event.preventDefault()
         onApply(chosen)
