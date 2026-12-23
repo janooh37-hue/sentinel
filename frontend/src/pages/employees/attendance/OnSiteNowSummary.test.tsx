@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/lib/i18n'
 
 import { ON_SITE_BUCKETS, type AttendanceRow, type OnSiteBucket } from './attendanceModel'
-import { AttentionQueue } from './AttentionQueue'
 import { OnSiteNowSummary } from './OnSiteNowSummary'
 
 const now = new Date('2026-11-18T07:40:00Z')
@@ -45,6 +44,9 @@ const props = {
   who: null,
   onWhoChange: vi.fn(),
   attentionCount: 28,
+  outsideCount: 0,
+  expanded: false,
+  onToggle: vi.fn(),
   attentionAnchorId: 'summary-decisions',
   attentionTargetId: 'attendance-queue',
 }
@@ -223,56 +225,13 @@ describe('OnSiteNowSummary', () => {
     expect(screen.getByText('11:40').closest('bdi')).toHaveAttribute('dir', 'ltr')
   })
 
-  it.each([0, 28])('links the unfiltered decision count %i to a focusable queue', (attentionCount) => {
-    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
-    render(
-      <>
-        <OnSiteNowSummary {...props} rows={allBuckets} attentionCount={attentionCount} />
-        <AttentionQueue id={props.attentionTargetId} labelledBy={props.attentionAnchorId} rows={[]} now={now} operationalDate={props.operationalDate} onOpenEmployee={vi.fn()} />
-      </>,
-    )
-    const anchor = screen.getByRole('link')
-    const queue = screen.getByTestId('attendance-attention-queue')
-    expect(anchor).toHaveAttribute('id', props.attentionAnchorId)
-    expect(anchor).toHaveAttribute('href', `#${props.attentionTargetId}`)
-    expect(anchor).toHaveTextContent(i18n.t('attendance.attention.anchor', { count: attentionCount }).replace(/<[^>]+>/g, ''))
-    expect(anchor.querySelector('bdi')).toHaveAttribute('dir', 'ltr')
-    expect(anchor.classList.contains('text-accent')).toBe(attentionCount > 0)
-    fireEvent.click(anchor)
-    expect(queue).toHaveFocus()
-    expect(scroll).toHaveBeenCalledWith({ block: 'start' })
-  })
-
-  it('names the desktop queue from the summary anchor and switches to its own title when stacked', () => {
-    let desktop = true
-    let update: (() => void) | undefined
-    const media: MediaQueryList = {
-      get matches() { return desktop },
-      media: '(min-width: 64rem)',
-      onchange: null,
-      addEventListener: vi.fn((...args: unknown[]) => {
-        const listener = args[1]
-        if (typeof listener === 'function') update = () => listener()
-      }),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(() => true),
-    }
-    vi.spyOn(window, 'matchMedia').mockReturnValue(media)
-    render(
-      <>
-        <OnSiteNowSummary {...props} rows={[]} />
-        <AttentionQueue id={props.attentionTargetId} labelledBy={props.attentionAnchorId} rows={[]} now={now} operationalDate={props.operationalDate} onOpenEmployee={vi.fn()} />
-      </>,
-    )
-    const queue = screen.getByTestId('attendance-attention-queue')
-    expect(queue).toHaveAttribute('aria-labelledby', props.attentionAnchorId)
-    desktop = false
-    act(() => update?.())
-    const title = within(queue).getByRole('heading', { name: i18n.t('attendance.attention.title') })
-    expect(title.parentElement).toHaveClass('lg:hidden')
-    expect(queue).toHaveAttribute('aria-labelledby', title.id)
-    expect(queue).toHaveAccessibleName(i18n.t('attendance.attention.title'))
+  it.each([0, 28])('opens all %i decisions independently of the people filters', (attentionCount) => {
+    const onToggle = vi.fn()
+    render(<OnSiteNowSummary {...props} rows={allBuckets} attentionCount={attentionCount} onToggle={onToggle} />)
+    const action = screen.getByRole('button', { name: /Needs a decision/ })
+    expect(action).toHaveTextContent(i18n.t('attendance.attention.anchor', { count: attentionCount }).replace(/<[^>]+>/g, ''))
+    expect(action.querySelector('bdi')).toHaveAttribute('dir', 'ltr')
+    fireEvent.click(action)
+    expect(onToggle).toHaveBeenCalledOnce()
   })
 })

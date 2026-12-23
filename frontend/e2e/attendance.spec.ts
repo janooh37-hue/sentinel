@@ -114,7 +114,7 @@ test.describe('Attendance register', () => {
     await page.getByRole('button', { name: 'Timeline', exact: true }).click()
     await expect(page.getByTestId('attendance-timeline-unit').first()).toBeVisible()
     await expect(page.getByTestId('attendance-timeline-grace-line').first()).toBeVisible()
-    // One dot per person who punched. Derived from the payload rather than
+    // One time bar per person who punched. Derived from the payload rather than
     // hardcoded: the preview roster's punch spread is data, not contract, and a
     // fixed number here breaks the moment the seed changes.
     const punched = await page.evaluate(async () => {
@@ -125,7 +125,14 @@ test.describe('Attendance register', () => {
       return page_.items.filter((row) => row.punch_count > 0).length
     })
     expect(punched, 'the preview day must contain punches to plot').toBeGreaterThan(0)
-    await expect(page.getByTestId('attendance-timeline-dot')).toHaveCount(punched)
+    await expect(page.getByTestId('attendance-timeline-bar')).toHaveCount(punched)
+    const firstUnit = page.getByTestId('attendance-timeline-unit').first()
+    const axis = firstUnit.locator(':scope > [aria-hidden] > span').nth(1)
+    const track = firstUnit.getByTestId('attendance-timeline-grace-line').first().locator('..')
+    const axisBox = await axis.boundingBox()
+    const trackBox = await track.boundingBox()
+    expect(trackBox!.x).toBeCloseTo(axisBox!.x, 0)
+    expect(trackBox!.width).toBeCloseTo(axisBox!.width, 0)
   })
 
   test('arrow keys change the day', async ({ page }) => {

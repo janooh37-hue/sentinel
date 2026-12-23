@@ -75,9 +75,9 @@ function row(overrides: Record<string, unknown> = {}) {
 
 const DAY_ROWS = [
   row(),
-  row({ employee_id: 'G-9002', name_en: 'Salem Obaid', duty_post: 'التفتيش', late_minutes: 47 }),
+  row({ case_id: 43, employee_id: 'G-9002', name_en: 'Salem Obaid', duty_post: 'التفتيش', late_minutes: 47 }),
   row({
-    employee_id: 'G-9003',
+    case_id: 44, employee_id: 'G-9003',
     name_en: 'Faisal Hamad',
     duty_post: 'التفتيش',
     punch_count: 0,
@@ -86,7 +86,7 @@ const DAY_ROWS = [
     presence_state: 'absent',
   }),
   row({
-    employee_id: 'G-9004',
+    case_id: 45, employee_id: 'G-9004',
     name_en: 'Night Person',
     shift_code: 'night',
     scheduled_start_at: NIGHT_START,
@@ -110,7 +110,7 @@ const FILTER_ROWS = [
     final_out_at: index < 2 ? MORNING_END : null,
   })),
   row({
-    employee_id: 'G-9002',
+    case_id: 46, employee_id: 'G-9002',
     name_en: 'Salem Obaid',
     duty_unit: 'Alpha',
     shift_code: 'night',
@@ -201,8 +201,6 @@ describe('AttendancePage', () => {
     renderPage()
 
     await waitFor(() => expect(screen.getAllByTestId('attendance-register-post').length).toBeGreaterThan(0))
-    // Names deliberately appear twice — once in the register, once in the
-    // attention queue — so every assertion is scoped to its region.
     const [morning] = screen.getAllByTestId('attendance-register-unit')
     expect(within(morning).getByText('Ahmed Ali').closest('button')).toHaveTextContent('G-9001')
     expect(within(morning).getByText('Salem Obaid')).toBeInTheDocument()
@@ -231,14 +229,7 @@ describe('AttendancePage', () => {
     }
   })
 
-  // The buttons carry the report names the saved PDFs are filed under, so the
-  // operator picks the same words on screen that end up on the file.
-  it.each([
-    ['Biometric register', 1],
-    ['Attendance audit', 1],
-    // One sheet per shift, and 19 Aug is the rotation's double day.
-    ['Duty attendance', 2],
-  ] as const)('the %s button prints that layout', async (label, crests) => {
+  it('prints the filtered register with one action', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
     renderPage()
@@ -246,15 +237,10 @@ describe('AttendancePage', () => {
       expect(screen.getAllByTestId('attendance-register-post').length).toBeGreaterThan(0),
     )
 
-    await user.click(screen.getByRole('button', { name: label }))
+    await user.click(screen.getByRole('button', { name: 'Print register' }))
 
     expect(print).toHaveBeenCalledTimes(1)
-    // `flushSync` has to commit the chosen layout BEFORE `window.print()` blocks,
-    // so by the time it is called the right sheet is already in the DOM — one
-    // crest for a single-sheet layout, one per sheet for the per-shift one.
-    const sheet = document.querySelector('.print-attendance')
-    expect(sheet).not.toBeNull()
-    expect(sheet?.querySelectorAll('img')).toHaveLength(crests)
+    expect(document.querySelector('.print-attendance thead img')).toHaveAttribute('src', '/brand/protect-logo.png')
     print.mockRestore()
   })
 
@@ -263,15 +249,18 @@ describe('AttendancePage', () => {
     renderPage()
 
     await waitFor(() => expect(screen.getAllByTestId('attendance-register-unit')).toHaveLength(2))
-    const queue = within(screen.getByTestId('attendance-attention-queue'))
-    await queue.findByRole('button', { name: 'Review Ahmed Ali' })
+    await screen.findByRole('button', { name: /Review Ahmed Ali.*Morning.*G-9001/ })
+    expect(screen.queryByTestId('attendance-attention-queue')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /^Night/ }))
 
     await waitFor(() => expect(screen.getAllByTestId('attendance-register-unit')).toHaveLength(1))
     const [unit] = screen.getAllByTestId('attendance-register-unit')
     expect(within(unit).getByText('Night Person')).toBeInTheDocument()
     expect(within(unit).queryByText('Ahmed Ali')).not.toBeInTheDocument()
-    expect(queue.getByRole('button', { name: 'Review Ahmed Ali' })).toBeInTheDocument()
+    expect(screen.getByText('Outside current filters: 1')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Needs a decision/ }))
+    const queue = await screen.findByTestId('attendance-attention-queue')
+    expect(within(queue).getByRole('button', { name: /Review Ahmed Ali.*Morning.*G-9001/ })).toBeInTheDocument()
     expect(listAttendanceDay).toHaveBeenCalledTimes(1)
     expect(listAttendanceExceptions).toHaveBeenCalledTimes(1)
   })
@@ -630,14 +619,15 @@ describe('AttendancePage', () => {
     listAttendanceExceptions.mockRejectedValue(new Error('network unavailable'))
     renderPage('/employees/attendance?company=Alpha&shift=morning&state=absent&corrected=1')
     const summary = await screen.findByRole('region', { name: 'On site now' })
-    const queue = screen.getByTestId('attendance-attention-queue')
     await user.type(screen.getByRole('searchbox'), 'Ahmed')
-
+    const anchor = within(summary).getByRole('button', { name: /Needs a decision/ })
+    expect(anchor).toHaveAttribute('aria-expanded', 'false')
+    await user.click(anchor)
+    const queue = await screen.findByTestId('attendance-attention-queue')
     expect(within(queue).getByText('Faisal Hamad')).toBeInTheDocument()
     expect(within(queue).getByText('Salem Obaid')).toBeInTheDocument()
     expect(within(queue).getAllByRole('listitem')).toHaveLength(2)
-    const anchor = within(summary).getByRole('link')
-    expect(anchor).toHaveAttribute('href', `#${queue.id}`)
+    expect(anchor).toHaveAttribute('aria-controls', queue.id)
     expect(anchor.id).not.toBe('')
   })
 
@@ -765,6 +755,7 @@ describe('AttendancePage', () => {
     listAttendanceExceptions.mockRejectedValue(new Error('network unavailable'))
     renderPage()
 
+    await userEvent.setup().click(await screen.findByRole('button', { name: /Needs a decision/ }))
     const queue = await screen.findByTestId('attendance-attention-queue')
     expect(await screen.findByRole('alert')).toHaveTextContent('Review exceptions unavailable')
     expect(within(queue).queryByRole('button', { name: /Review Ahmed Ali/i })).not.toBeInTheDocument()
@@ -778,11 +769,14 @@ describe('AttendancePage', () => {
     expect(names.join(' ')).not.toContain('Night Person')
   })
 
-  it('opens the exact selected exception case for reviewers', async () => {
+  it.each(['register', 'board', 'timeline'])('reviews the right shift directly in %s without edit access', async (view) => {
     const user = userEvent.setup()
-    renderPage()
-
-    const reviewButton = await screen.findByRole('button', { name: /Review Ahmed Ali/i })
+    hasCapability.mockImplementation((cap) => cap !== 'workforce.attendance.correct')
+    listAttendanceDay.mockResolvedValue({ items: [row(), row({ case_id: 123, shift_code: 'night', scheduled_start_at: NIGHT_START, scheduled_end_at: NIGHT_END })], next_cursor: null })
+    renderPage(`/employees/attendance?view=${view}`)
+    const reviewButton = await screen.findByRole('button', { name: /Review Ahmed Ali.*Morning.*G-9001/ })
+    expect(screen.queryByTestId('attendance-correct-trigger')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Review Ahmed Ali.*Night/ })).not.toBeInTheDocument()
     await user.click(reviewButton)
 
     await waitFor(() => expect(getAttendanceCase).toHaveBeenCalledWith(42))
@@ -851,7 +845,7 @@ describe('AttendancePage', () => {
     listAttendanceDay.mockRejectedValueOnce(new Error('offline'))
     const user = userEvent.setup()
     renderPage()
-    const print = screen.getByRole('button', { name: 'Biometric register' })
+    const print = screen.getByRole('button', { name: 'Print register' })
     expect(print).toBeDisabled()
     expect(document.querySelector('.print-attendance')).toBeNull()
     await screen.findByText('Attendance could not be loaded.')
@@ -890,9 +884,7 @@ describe('AttendancePage', () => {
       await screen.findByText('Attendance could not be loaded.')
       await user.click(within(screen.getByTestId('attendance-toolbar')).getByRole('button', { name: 'Filters' }))
       const failedSheet = within(await screen.findByRole('dialog'))
-      for (const name of ['Biometric register', 'Attendance audit', 'Duty attendance']) {
-        expect(failedSheet.getByRole('button', { name })).toBeDisabled()
-      }
+      expect(failedSheet.getByRole('button', { name: 'Print register' })).toBeDisabled()
       await user.keyboard('{Escape}')
       await user.click(await screen.findByRole('button', { name: 'Retry' }))
       await screen.findAllByTestId('attendance-register-unit')
