@@ -13,7 +13,7 @@ def test_backfill_and_round_trip_keep_every_department(tmp_path: Path) -> None:
     url = f"sqlite:///{tmp_path / 'site.sqlite'}"
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("sqlalchemy.url", url)
-    command.upgrade(cfg, "0145_duty_cover")
+    command.upgrade(cfg, "0146_friday_group_changes")
     people = {
         "G1": ("مجموعة دعم المستشفيات وثبة 1", "al_wathba_1"),
         "G2": ("مدير مركز الأصلاح والتأهيل - الوثبة 1", "al_wathba_1"),
@@ -35,16 +35,16 @@ def test_backfill_and_round_trip_keep_every_department(tmp_path: Path) -> None:
                     "VALUES (?,'Synthetic',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
                     (number, department),
                 )
-        command.upgrade(cfg, "0146_employee_site")
+        command.upgrade(cfg, "0147_employee_site")
         with engine.begin() as conn:
             rows = conn.exec_driver_sql("SELECT id,department,site FROM employees").all()
         assert {number: (department, site) for number, department, site in rows} == people
 
-        command.downgrade(cfg, "0145_duty_cover")
+        command.downgrade(cfg, "0146_friday_group_changes")
         assert "site" not in {column["name"] for column in inspect(engine).get_columns("employees")}
         with engine.begin() as conn:
             kept = conn.exec_driver_sql("SELECT id,department FROM employees").all()
         assert dict(kept) == {number: department for number, (department, _) in people.items()}
-        command.upgrade(cfg, "0146_employee_site")
+        command.upgrade(cfg, "0147_employee_site")
     finally:
         engine.dispose()

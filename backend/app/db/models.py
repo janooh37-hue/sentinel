@@ -206,6 +206,31 @@ class FridayMember(Base):
     __table_args__ = (CheckConstraint("group_code IN ('A', 'B')", name="ck_friday_members_group"),)
 
 
+class FridayGroupChange(Base):
+    """A move between groups from one Friday on. Earlier Fridays keep the previous group."""
+
+    __tablename__ = "friday_group_changes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    employee_id: Mapped[str] = mapped_column(String(16), ForeignKey("employees.id"), nullable=False)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    previous_group: Mapped[str | None] = mapped_column(String(1), nullable=True)
+    #: Kept when the move ends all membership, for Fridays still in the old group.
+    previous_branch: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    group_code: Mapped[str | None] = mapped_column(String(1), nullable=True)
+    saved_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    saved_by: Mapped[str] = mapped_column(String(256), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("employee_id", "day", name="uq_friday_group_changes_employee_day"),
+        CheckConstraint(
+            "(previous_group IS NULL OR previous_group IN ('A', 'B')) "
+            "AND (group_code IS NULL OR group_code IN ('A', 'B'))",
+            name="ck_friday_group_changes_groups",
+        ),
+    )
+
+
 class FridayRoster(Base):
     """One editable draft or immutable issued revision of a Friday roster."""
 

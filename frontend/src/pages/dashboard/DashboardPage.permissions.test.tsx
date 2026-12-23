@@ -146,7 +146,7 @@ describe.each(['en', 'ar'])('Dashboard permissions (%s)', (language) => {
         upcoming: friday,
         weeks: [{
           day: friday, group: 'B', state: 'proposal', revision: 0,
-          working: 4, annual: 1, holiday: false, saved_by: null, saved_at: null,
+          working: 4, annual: 1, holiday: false, recording: false, saved_by: null, saved_at: null,
         }],
         assignments: [],
       } satisfies FridayOverview)

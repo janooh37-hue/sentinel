@@ -617,6 +617,7 @@ def get_employee_attendance(
         employee_id=employee_id,
         from_date=from_date,
         to_date=to_date,
+        paper_reader=user,
         include_calendar_leaves=perm_service.has_capability(db, user, "employees.view")
         and perm_service.has_capability(db, user, "leaves.view"),
         print_reader=user if include_print_context else None,

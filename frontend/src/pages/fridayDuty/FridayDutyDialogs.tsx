@@ -1,18 +1,19 @@
 import { lazy, Suspense, useEffect, useId, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { CalendarClock, ChevronLeft, ChevronRight, Download, FileCheck2, UsersRound } from 'lucide-react'
+import { useMutation } from '@tanstack/react-query'
+import { CalendarClock, Check, ChevronLeft, ChevronRight, Download, FileCheck2, UsersRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { DialogRoot } from '@/components/ui/dialog'
 import type { DownloadedFile } from '@/lib/api'
 import {
-  fridayAccessLost, fridayDutyApi, fridayHistoryKey,
+  fridayAccessLost, fridayDutyApi,
   type FridayAccess, type FridayEdit, type FridaySummary, type FridayWeek, type FridayWrite,
 } from '@/lib/fridayDutyApi'
 import { useFridayOverview } from '@/lib/fridayOverview'
 import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
-import { duplicateRoster, duplicateTarget, FIRST_FRIDAY, isRosterFriday, monthSpan } from './fridayRosterModel'
+import { cn } from '@/lib/utils'
+import { duplicateRoster, duplicateTarget, FIRST_FRIDAY, isRosterFriday, monthSpan, upcomingRosterDay } from './fridayRosterModel'
 import { RosterDialogBody, RosterError, rosterButtonClass, rosterFieldClass } from './FridayRosterScaffold'
 import { useRosterFormats } from './useRosterFormats'
 
@@ -46,35 +47,38 @@ export function FridayGuideDialog({ onClose, returnFocusRef }: DialogProps) {
   )
 }
 
-function FridayWeekList({ weeks, selected, archive, onSelect }: {
+/** One status per Friday. Everything else is on the roster it opens. */
+function FridayWeekList({ weeks, selected, onSelect }: {
   weeks: FridaySummary[]
   selected: string
-  archive?: boolean
   onSelect: SelectWeek
 }) {
   const { t } = useTranslation()
-  const { date, number } = useRosterFormats()
+  const { date } = useRosterFormats()
+  const upcoming = upcomingRosterDay()
   return (
-    <ul className="divide-y rounded-md border">
-      {weeks.map((item) => (
-        <li key={`${item.day}:${item.state}:${item.revision}`}>
-          <button type="button" className="grid min-h-11 w-full gap-1 px-3 py-2.5 text-start hover:bg-surface-tinted sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4"
-            aria-current={!archive && item.day === selected ? 'date' : undefined}
-            onClick={() => onSelect(item.day, archive && item.state === 'final' ? item.revision : undefined)}>
-            <span className="min-w-0">
-              <time className="block font-semibold" dateTime={item.day}>{date.format(new Date(item.day))}</time>
-              <span className="text-sm text-muted-foreground">
-                {t('fridayDuty.group', { group: item.group })}{' · '}{t(item.holiday ? 'fridayDuty.holidayShort' : `fridayDuty.state.${item.state}`)}
-                {item.state !== 'proposal' && ` · ${t('fridayDuty.revision', { revision: number.format(item.revision) })}`}
+    <ul className="grid gap-1">
+      {weeks.map((item) => {
+        const done = item.state === 'final'
+        const current = item.day === selected
+        return (
+          <li key={item.day}>
+            <button type="button" aria-current={current ? 'date' : undefined}
+              className={cn('flex min-h-12 w-full flex-wrap items-center justify-between gap-x-4 gap-y-0.5 rounded-md px-3 py-2 text-start',
+                current ? 'bg-primary-soft text-primary-on-soft' : 'hover:bg-surface-tinted')}
+              onClick={() => onSelect(item.day)}>
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <time className="font-semibold" dateTime={item.day}>{date.format(new Date(item.day))}</time>
+                {item.day === upcoming && <span className="text-sm font-medium">{t('fridayDuty.thisFriday')}</span>}
               </span>
-            </span>
-            {!item.holiday && <span className="text-sm tabular-nums text-muted-foreground">
-              {t('fridayDuty.countWork', { total: number.format(item.working) })}{' · '}
-              {t('fridayDuty.countAnnual', { total: number.format(item.annual) })}
-            </span>}
-          </button>
-        </li>
-      ))}
+              <span className={cn('inline-flex items-center gap-1 text-sm', !current && (done ? 'text-success' : 'text-muted-foreground'))}>
+                {done && !item.holiday && <Check aria-hidden className="size-4" />}
+                {t(item.holiday ? 'fridayDuty.holidayShort' : item.recording && item.state !== 'draft' ? `fridayDuty.recordState.${item.state}` : `fridayDuty.pickState.${item.state}`)}
+              </span>
+            </button>
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -84,19 +88,21 @@ export function FridayCalendarDialog({ day, onSelect, onClose, returnFocusRef, a
   const { month } = useRosterFormats()
   const [offset, setOffset] = useState(0)
   const { start, end } = monthSpan(day, offset)
+  const upcoming = upcomingRosterDay()
   const overview = useFridayOverview(true, start, end)
   const weeks = overview.data?.weeks.filter((week) => (access === 'manage' || week.state === 'final') && week.day >= FIRST_FRIDAY && week.day >= start && week.day <= end)
     .sort((a, b) => a.day.localeCompare(b.day))
   return (
     <DialogRoot open onOpenChange={(open) => { if (!open) onClose() }}>
-      <RosterDialogBody title={t('fridayDuty.calendar')} description={t('fridayDuty.calendarHelp')} returnFocusRef={returnFocusRef}>
+      <RosterDialogBody title={t('fridayDuty.pickFriday')} description={t(access === 'manage' ? 'fridayDuty.calendarHelp' : 'fridayDuty.calendarViewHelp')} returnFocusRef={returnFocusRef}
+        footer={upcoming < start || upcoming > end ? <Button variant="outline" onClick={() => { onClose(); onSelect(upcoming) }}>{t('fridayDuty.goThisFriday')}</Button> : undefined}>
         <div className="grid gap-3">
           <div className="flex flex-wrap items-center justify-between gap-1">
             <Button variant="outline" size="icon" className="max-sm:size-11" disabled={start.slice(0, 7) <= FIRST_FRIDAY.slice(0, 7)}
               aria-label={t('fridayDuty.previousMonth')} onClick={() => setOffset(offset - 1)}>
               <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden />
             </Button>
-            <h3 className="text-sm font-semibold" aria-live="polite">{month.format(new Date(start))}</h3>
+            <h3 className="font-semibold" aria-live="polite">{month.format(new Date(start))}</h3>
             <Button variant="outline" size="icon" className="max-sm:size-11" aria-label={t('fridayDuty.nextMonth')} onClick={() => setOffset(offset + 1)}>
               <ChevronRight className="size-4 rtl:rotate-180" aria-hidden />
             </Button>
@@ -111,20 +117,9 @@ export function FridayCalendarDialog({ day, onSelect, onClose, returnFocusRef, a
   )
 }
 
-export function FridayArchiveDialog({ day, onSelect, onClose, returnFocusRef, access }: DialogProps & { day: string; access: FridayAccess; onSelect: SelectWeek }) {
-  const { t } = useTranslation()
-  const history = useQuery({ queryKey: fridayHistoryKey(access), queryFn: ({ signal }) => fridayDutyApi.history(signal) })
-  const weeks = history.data?.filter((item) => access === 'manage' || item.state === 'final')
-  return (
-    <DialogRoot open onOpenChange={(open) => { if (!open) onClose() }}>
-      <RosterDialogBody title={t('fridayDuty.archive')} description={t('fridayDuty.archiveHelp')} returnFocusRef={returnFocusRef}>
-        {history.error ? <RosterError error={history.error} onRetry={() => void history.refetch()} /> : history.isPending ? (
-          <p role="status" className="text-sm text-muted-foreground">{t('common.loading')}</p>
-        ) : weeks?.length ? <FridayWeekList weeks={weeks} archive selected={day} onSelect={(day, revision) => { onClose(); onSelect(day, revision) }} />
-          : <p className="text-sm text-muted-foreground">{t(access === 'manage' ? 'fridayDuty.noHistory' : 'fridayDuty.noIssuedHistory')}</p>}
-      </RosterDialogBody>
-    </DialogRoot>
-  )
+/** A finished Friday is recorded from its scans, never from another week's plan. */
+function canCopyInto(week: FridayWeek): boolean {
+  return week.editable && !week.holiday && !week.recording && week.state !== 'final'
 }
 
 export function FridayDuplicateDialog({ source, onCopy, onClose, returnFocusRef }: DialogProps & {
@@ -137,12 +132,12 @@ export function FridayDuplicateDialog({ source, onCopy, onClose, returnFocusRef 
   const copy = useMutation({
     mutationFn: () => fridayDutyApi.week({ day }),
     onSuccess: (week) => {
-      if (week.editable && !week.holiday && week.state !== 'final') {
+      if (canCopyInto(week)) {
         onCopy({ week, edits: duplicateRoster(source, week, withOverrides) })
       }
     },
   })
-  const unavailable = !!copy.data && (!copy.data.editable || copy.data.holiday || copy.data.state === 'final')
+  const unavailable = !!copy.data && !canCopyInto(copy.data)
   return (
     <DialogRoot open onOpenChange={(open) => { if (!open && !copy.isPending) onClose() }}>
       <RosterDialogBody title={t('fridayDuty.duplicate')} description={t('fridayDuty.duplicateHelp')} returnFocusRef={returnFocusRef}

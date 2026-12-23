@@ -6,7 +6,7 @@ from collections.abc import Collection, Iterator
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import Select, and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError
@@ -22,7 +22,9 @@ from app.db.workforce_models import (
     WorkShiftOverride,
 )
 from app.schemas.employee import WORKING_STATUSES
+from app.services import workforce_cover_schedule as cover_schedule
 from app.services import workforce_schedule_service as schedules
+from app.services.attendance_correction_service import active_corrections
 from app.services.workforce_access_service import organization_scope
 from app.services.workforce_etag import row_etag
 from app.services.workforce_seed_service import DUTY_UNIT_TO_CREW, OFFICE_CREW_CODE
@@ -33,7 +35,7 @@ if TYPE_CHECKING:
 FRIDAY_START = time(7)
 FRIDAY_END = time(11, 30)
 SHIFT_FRIDAY_DUTY = "friday_duty"
-_OFFICE_UNIT = next(unit for unit, code in DUTY_UNIT_TO_CREW.items() if code == OFFICE_CREW_CODE)
+OFFICE_UNIT = next(unit for unit, code in DUTY_UNIT_TO_CREW.items() if code == OFFICE_CREW_CODE)
 _WORKING_STATUSES = frozenset(status.lower() for status in WORKING_STATUSES)
 
 
@@ -105,16 +107,70 @@ def regular_assignments(
     yield from db.execute(query).tuples()
 
 
-def sync_friday(db: Session, day: date, rows: list[FridayPerson], actor_id: int) -> None:
+def replaced_fridays(
+    db: Session, employee_ids: Collection[str], days: Collection[date]
+) -> set[tuple[date, str]]:
+    """Fridays a replacement posting takes over, even when that post rests on the day."""
+    if not employee_ids or not days:
+        return set()
+    wanted = set(employee_ids)
+    covers = cover_schedule.covers_between(
+        db,
+        starts_at=cover_schedule.day_start(min(days)),
+        ends_at=cover_schedule.day_start(max(days) + timedelta(days=1)),
+        mode="replacement",
+    )
+    longest = schedules.longest_shift_duration(db) if covers else timedelta()
+    result = set()
+    for employee_id in wanted & covers.keys():
+        for day in days:
+            starts, ends = friday_window(day)
+            if any(
+                cover_schedule.replacement_suppresses_home(
+                    cover,
+                    starts,
+                    ends,
+                    receiving_windows=(
+                        (duty.starts_at, duty.ends_at)
+                        for duty in schedules.iter_replacement_duties(
+                            db, cover=cover, starts_at=starts, ends_at=ends, longest_shift=longest
+                        )
+                    ),
+                )
+                for cover in covers[employee_id]
+            ):
+                result.add((day, employee_id))
+    return result
+
+
+def cancelled_friday_overrides() -> Select[int]:
+    """Duties a manager took off a recorded Friday. Their cases must stay hidden."""
+    return select(WorkShiftOverride.id).where(
+        WorkShiftOverride.correlation_id.startswith(schedules.FRIDAY_ROSTER_CORRELATION_PREFIX),
+        WorkShiftOverride.cancelled_at.is_not(None),
+    )
+
+
+def sync_friday(
+    db: Session, day: date, rows: list[FridayPerson], actor_id: int, *, recording: bool = False
+) -> list[int]:
     """Stage a finalized roster inside the caller's issuance transaction.
 
-    The caller checks the Friday, eligibility and pre-shift deadline. No draft
-    calls this. Keep unchanged assignments, cancel superseded ones with audit,
-    and never repurpose or delete an existing case.
+    The caller checks the Friday, eligibility and deadline. No draft calls this.
+    Keep unchanged assignments and cancel superseded ones with audit. Before the
+    shift no case may exist. Once the Friday has passed (``recording``), taking
+    someone off duty hides their case with its evidence, and putting them back
+    restores it. Return the restored case ids for the caller to evaluate.
     """
     starts, ends = friday_window(day)
     correlation = f"{schedules.FRIDAY_ROSTER_CORRELATION_PREFIX}{day.isoformat()}"
     desired = {row.employee_id: row for row in rows if row.status == "work"}
+    # Leave excuses a recorded duty; only a manager takes someone off it.
+    excused = {
+        row.employee_id
+        for row in rows
+        if recording and row.status in ("annual", "leave") and row.edit.working is not False
+    }
     schedules.acquire_schedule_write_lock(db)
     previous = {
         row.employee_id: row
@@ -128,8 +184,9 @@ def sync_friday(db: Session, day: date, rows: list[FridayPerson], actor_id: int)
     superseded = {
         employee_id: row
         for employee_id, row in previous.items()
-        if employee_id not in desired
-        or (row.department, row.duty_post) != _location(desired[employee_id])
+        if (employee_id not in desired and employee_id not in excused)
+        # A post changed since then must not rewrite where a past duty was worked.
+        or (not recording and (row.department, row.duty_post) != _location(desired[employee_id]))
     }
     replacements = {
         employee_id: row
@@ -137,13 +194,24 @@ def sync_friday(db: Session, day: date, rows: list[FridayPerson], actor_id: int)
         if employee_id not in previous or employee_id in superseded
     }
     if superseded:
-        recorded = db.scalar(
-            select(AttendanceCase.employee_id)
-            .where(AttendanceCase.shift_override_id.in_([row.id for row in superseded.values()]))
-            .limit(1)
-        )
-        if recorded is not None:
-            raise _conflict(recorded)
+        cases = db.scalars(
+            select(AttendanceCase).where(
+                AttendanceCase.shift_override_id.in_([row.id for row in superseded.values()])
+            )
+        ).all()
+        if cases and not recording:
+            raise _conflict(cases[0].employee_id)
+        # A person's correction outranks a roster edit; it is withdrawn first.
+        corrections = active_corrections(db, [case.id for case in cases])
+        for case in cases:
+            if case.id in corrections:
+                raise ConflictError(
+                    "FRIDAY_CORRECTION_CONFLICT",
+                    "Withdraw this person's attendance correction before taking them off duty.",
+                    employee_id=case.employee_id,
+                )
+            case.cover_suppressed = True
+    hidden: dict[str, AttendanceCase] = {}
     if replacements:
         other_override = db.scalar(
             select(WorkShiftOverride.employee_id)
@@ -158,10 +226,21 @@ def sync_friday(db: Session, day: date, rows: list[FridayPerson], actor_id: int)
         )
         if other_override is not None:
             raise _conflict(other_override)
+        hidden = {
+            case.employee_id: case
+            for case in db.scalars(
+                select(AttendanceCase).where(
+                    AttendanceCase.employee_id.in_(replacements),
+                    AttendanceCase.scheduled_start_at == starts,
+                    AttendanceCase.shift_override_id.in_(cancelled_friday_overrides()),
+                )
+            )
+        }
         other_case = db.scalar(
             select(AttendanceCase.employee_id)
             .where(
                 AttendanceCase.employee_id.in_(replacements),
+                AttendanceCase.cover_suppressed.is_(False),
                 AttendanceCase.scheduled_start_at < ends,
                 AttendanceCase.scheduled_end_at > starts,
             )
@@ -183,12 +262,12 @@ def sync_friday(db: Session, day: date, rows: list[FridayPerson], actor_id: int)
             friday_roster_revision=True,
         )
     if not replacements:
-        return
+        return []
     shift = _shift_definition(db, (ends - starts) // timedelta(minutes=1))
     crew_id = db.scalar(select(WorkCrew.id).where(WorkCrew.code == OFFICE_CREW_CODE))
     for person in replacements.values():
         department, post = _location(person)
-        schedules.create_shift_override(
+        override = schedules.create_shift_override(
             db,
             scope=scope,
             employee_id=person.employee_id,
@@ -200,24 +279,37 @@ def sync_friday(db: Session, day: date, rows: list[FridayPerson], actor_id: int)
             shift_definition_id=shift.id,
             crew_id=crew_id,
             department=department,
-            duty_unit=_OFFICE_UNIT,
+            duty_unit=OFFICE_UNIT,
             duty_post=post,
             correlation_id=correlation,
             actor_user_id=actor_id,
         )
+        restored = hidden.get(person.employee_id)
+        if restored is not None:
+            restored.shift_override_id = override.id
+            restored.cover_suppressed = False
+    db.flush()
+    return [case.id for case in hidden.values()]
 
 
 def materialize_started_fridays(
-    db: Session, *, now: datetime, evaluation_start_at: datetime, retain_since: datetime
+    db: Session,
+    *,
+    now: datetime,
+    evaluation_start_at: datetime,
+    retain_since: datetime,
+    day: date | None = None,
 ) -> Iterator[AttendanceCase]:
     """Yield one new expected case at a time, never ahead of Friday's start."""
     eligible = and_(
+        WorkShiftOverride.starts_at == friday_window(day)[0] if day is not None else true(),
         WorkShiftOverride.correlation_id.startswith(schedules.FRIDAY_ROSTER_CORRELATION_PREFIX),
         WorkShiftOverride.cancelled_at.is_(None),
         WorkShiftOverride.starts_at >= _utc_naive(evaluation_start_at),
         WorkShiftOverride.starts_at <= _utc_naive(now),
         WorkShiftOverride.ends_at >= _utc_naive(retain_since),
-        func.lower(Employee.status).in_(_WORKING_STATUSES),
+        # A recorded roster already checked who was serving that day.
+        func.lower(Employee.status).in_(_WORKING_STATUSES) if day is None else true(),
         # A distinct case may have arrived since issuance (e.g. a crew move).
         # Preserve it rather than competing for the same punches or case key.
         ~select(AttendanceCase.id)
@@ -225,6 +317,9 @@ def materialize_started_fridays(
             AttendanceCase.employee_id == WorkShiftOverride.employee_id,
             AttendanceCase.scheduled_start_at < WorkShiftOverride.ends_at,
             AttendanceCase.scheduled_end_at > WorkShiftOverride.starts_at,
+            # A hidden posting no longer competes, but a hidden home case still
+            # owns its start time.
+            or_(AttendanceCase.cover_suppressed.is_(False), AttendanceCase.duty_cover_id.is_(None)),
         )
         .exists(),
     )
@@ -260,7 +355,7 @@ def materialize_started_fridays(
         case = AttendanceCase(
             employee_id=override.employee_id,
             shift_override_id=override.id,
-            employee_status_snapshot=status,
+            employee_status_snapshot=status if status.lower() in _WORKING_STATUSES else "Active",
             crew_code_snapshot=OFFICE_CREW_CODE,
             crew_name_snapshot=crew_name,
             shift_code_snapshot=SHIFT_FRIDAY_DUTY,

@@ -17524,6 +17524,14 @@ export interface components {
             calendar_leaves?: {
                 [key: string]: string[];
             };
+            /** Leave Papers */
+            leave_papers?: {
+                [key: string]: number[];
+            };
+            /** Friday Duty */
+            friday_duty?: {
+                [key: string]: components["schemas"]["EmployeeFridayRead"];
+            };
             /** Print Permits */
             print_permits?: {
                 [key: string]: (number | null)[];
@@ -17903,6 +17911,18 @@ export interface components {
             /** Missing Fields */
             missing_fields: string[];
             completeness: components["schemas"]["CompletenessRead"];
+        };
+        /**
+         * EmployeeFridayRead
+         * @description An issued Friday on one employee's calendar. The reason stays on the roster.
+         */
+        EmployeeFridayRead: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "work" | "off" | "annual" | "leave" | "rest" | "unassigned";
+            attendance?: components["schemas"]["FridayAttendance"] | null;
         };
         /**
          * EmployeeHistoryPunchRead
@@ -19347,16 +19367,57 @@ export interface components {
             /** Folder Ids */
             folder_ids: number[];
         };
+        /**
+         * FridayAttendance
+         * @description ``missing`` is a verified lack of scans; ``pending`` cannot be judged yet.
+         */
+        FridayAttendance: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "present" | "missing" | "leave" | "pending";
+            /** First In */
+            first_in?: string | null;
+            /** Final Out */
+            final_out?: string | null;
+            /**
+             * Late Minutes
+             * @default 0
+             */
+            late_minutes: number;
+            /**
+             * Early Exit Minutes
+             * @default 0
+             */
+            early_exit_minutes: number;
+        };
         /** FridayEdit */
         FridayEdit: {
             /** Employee Id */
             employee_id: string;
             /** Working */
             working?: boolean | null;
+            /** Reason */
+            reason?: ("cover" | "penalty") | null;
             /** Post */
             post?: string | null;
             /** Branch */
             branch?: string | null;
+        };
+        /** FridayGroupMove */
+        FridayGroupMove: {
+            /** From Group */
+            from_group: ("A" | "B") | null;
+            /** To Group */
+            to_group: ("A" | "B") | null;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Saved By */
+            saved_by: string;
         };
         /** FridayGroupsWrite */
         FridayGroupsWrite: {
@@ -19427,6 +19488,14 @@ export interface components {
             /** Changes */
             changes: ("new" | "location" | "leave" | "returned" | "consecutive" | "override" | "assignment")[];
             edit: components["schemas"]["FridayEdit"];
+            /**
+             * On Record
+             * @default false
+             */
+            on_record: boolean;
+            attendance?: components["schemas"]["FridayAttendance"] | null;
+            /** Group History */
+            group_history?: components["schemas"]["FridayGroupMove"][];
         };
         /** FridaySchedule */
         FridaySchedule: {
@@ -19477,6 +19546,11 @@ export interface components {
              * @default false
              */
             holiday: boolean;
+            /**
+             * Recording
+             * @default false
+             */
+            recording: boolean;
             /** Saved By */
             saved_by: string | null;
             /** Saved At */
@@ -19518,6 +19592,16 @@ export interface components {
              * @default false
              */
             holiday: boolean;
+            /**
+             * Recording
+             * @default false
+             */
+            recording: boolean;
+            /**
+             * In Register
+             * @default false
+             */
+            in_register: boolean;
         };
         /** FridayWrite */
         FridayWrite: {
