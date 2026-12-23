@@ -103,7 +103,8 @@ jobs:
           selected=()
           for ((i=${{ matrix.shard }}; i<${#files[@]}; i+=4)); do selected+=("${files[i]}"); done
           (( ${#selected[@]} > 0 ))
-          pytest -n auto "${selected[@]}"
+          # worksteal: an idle worker takes tests that a busy one has not started.
+          pytest -n auto --dist worksteal "${selected[@]}"
       - name: Python checks of frontend inputs
         if: needs.scope.outputs.backend == 'shared'
         env:
@@ -147,7 +148,7 @@ jobs:
         run: pnpm exec tsc -b --noEmit
       # Errors fail; warnings are reported but pass (no --max-warnings).
       - name: eslint
-        run: pnpm run lint
+        run: pnpm run lint --concurrency auto
       # The other half of `pnpm build`, which `mng deploy` runs; tsc ran above.
       - name: vite build
         run: pnpm exec vite build
@@ -165,7 +166,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: frontend
@@ -181,7 +182,7 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - name: vitest
-        run: pnpm test --shard=${{ matrix.shard }}/2
+        run: pnpm test --shard=${{ matrix.shard }}/4
 
   frontend-tests:
     if: always()
