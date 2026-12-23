@@ -1,4 +1,125 @@
 {
+  "training": {
+    "title": "الدورات",
+    "new": "دورة جديدة",
+    "saved": "تم الحفظ",
+    "all": "الكل",
+    "waiting": "بانتظار الشهادة",
+    "search": "ابحث عن دورة أو موظف",
+    "empty": "لا توجد دورات بعد.",
+    "emptyEmployee": "لا توجد دورات في هذا الملف.",
+    "noneWaiting": "لا توجد شهادات منتظرة.",
+    "addEmployees": "إضافة موظفين",
+    "courseActions": "إجراءات الدورة",
+    "personActions": "إجراءات {{name}}",
+    "people_zero": "لا موظفين",
+    "people_one": "موظف واحد",
+    "people_two": "موظفان",
+    "people_few": "{{count}} موظفين",
+    "people_many": "{{count}} موظفًا",
+    "people_other": "{{count}} موظف",
+    "days_zero": "{{count}} يوم",
+    "days_one": "يوم واحد",
+    "days_two": "يومان",
+    "days_few": "{{count}} أيام",
+    "days_many": "{{count}} يومًا",
+    "days_other": "{{count}} يوم",
+    "waitingCount_zero": "لا شهادات منتظرة",
+    "waitingCount_one": "شهادة واحدة منتظرة",
+    "waitingCount_two": "شهادتان منتظرتان",
+    "waitingCount_few": "{{count}} شهادات منتظرة",
+    "waitingCount_many": "{{count}} شهادة منتظرة",
+    "waitingCount_other": "{{count}} شهادة منتظرة",
+    "passed": "اجتاز",
+    "pass": "تسجيل الاجتياز",
+    "unpass": "إلغاء الاجتياز",
+    "armory": "التسجيل في خزنة السلاح",
+    "armoryHint": "لتسليم سلاح ناري، يجب تسجيل رقم الدورة في خزنة السلاح.",
+    "kind": {
+      "weapons": "دورة أسلحة",
+      "new_guard": "دورة الحراس الجدد",
+      "general": "دورة تدريبية",
+      "national_service": "الخدمة الوطنية"
+    },
+    "state": {
+      "upcoming": "قادمة",
+      "running": "جارية",
+      "finished": "انتهت"
+    },
+    "form": {
+      "editTitle": "تعديل الدورة",
+      "description": "أيام الدورة لا تُحتسب غيابًا.",
+      "kind": "النوع",
+      "name": "اسم الدورة",
+      "namePlaceholder": "مثال: الإسعافات الأولية",
+      "start": "أول يوم",
+      "end": "آخر يوم",
+      "employees": "الموظفون",
+      "removeEmployee": "إزالة {{name}}",
+      "certificate": "يُنتظر صدور شهادة"
+    },
+    "attendance": {
+      "attended": "حضر",
+      "missedAll": "لم يحضر",
+      "missedOn": "لم يحضر {{date}}",
+      "missedCount_zero": "لم يغب",
+      "missedCount_one": "غاب يومًا واحدًا",
+      "missedCount_two": "غاب يومين",
+      "missedCount_few": "غاب {{count}} أيام",
+      "missedCount_many": "غاب {{count}} يومًا",
+      "missedCount_other": "غاب {{count}} يوم",
+      "returned": "عاد إلى العمل {{date}}"
+    },
+    "missed": {
+      "mark": "لم يحضر…",
+      "change": "تغيير أيام عدم الحضور…",
+      "undo": "حضر الدورة",
+      "title": "{{name}}: أيام عدم الحضور",
+      "description": "اليوم الذي لا بصمة فيه يُسجَّل غيابًا. وإذا بصم في العمل يبقى حاضرًا.",
+      "all": "تحديد الدورة كاملة",
+      "clear": "مسح الكل"
+    },
+    "certificate": {
+      "title": "{{name}}: الشهادة",
+      "description": "يمكن إضافتها في أي وقت، ولا تغيّر الحضور.",
+      "upload": "رفع الشهادة",
+      "change": "تغيير الشهادة…",
+      "view": "عرض الشهادة",
+      "choose": "اختر الشهادة",
+      "replace": "اختر ملفًا جديدًا",
+      "hint": "ملف PDF أو صورة، حتى 25 ميغابايت",
+      "expires": "تاريخ الانتهاء (اختياري)"
+    },
+    "return": {
+      "action": "عاد إلى العمل مبكرًا…",
+      "title": "{{name}}: العودة إلى العمل",
+      "description": "تتوقف تغطية الدورة من هذا اليوم. امسح التاريخ للتراجع.",
+      "date": "أول يوم بعد العودة"
+    },
+    "remove": {
+      "title": "إزالة من الدورة",
+      "description": "ستُحتسب أيام دورته كأيام عمل عادية."
+    },
+    "delete": {
+      "title": "حذف الدورة",
+      "description": "ستُحتسب أيام الدورة لجميع الموظفين كأيام عمل عادية."
+    },
+    "errors": {
+      "TRAINING_OVERLAP": "أحد الموظفين مسجل في دورة أخرى في هذه التواريخ.",
+      "TRAINING_DATES_INVALID": "آخر يوم يسبق أول يوم.",
+      "TRAINING_TOO_LONG": "لا يمكن أن تتجاوز الدورة سنتين.",
+      "TRAINING_NOT_FOUND": "لم تعد هذه الدورة موجودة.",
+      "TRAINING_ENROLMENT_NOT_FOUND": "لم يعد هذا الموظف في الدورة.",
+      "TRAINING_LAST_EMPLOYEE": "احذف الدورة بدلًا من إزالة آخر موظف فيها.",
+      "TRAINING_MISSED_DAY_INVALID": "يمكن تحديد أيام الدورة حتى اليوم فقط.",
+      "TRAINING_NOT_STARTED": "لم تبدأ الدورة بعد.",
+      "TRAINING_RETURN_INVALID": "اختر يومًا بعد أول يوم وحتى آخر يوم.",
+      "TRAINING_CERTIFICATE_EMPTY": "الملف فارغ.",
+      "TRAINING_CERTIFICATE_TOO_LARGE": "حجم الملف أكبر من 25 ميغابايت.",
+      "TRAINING_CERTIFICATE_BAD_FORMAT": "اختر ملف PDF أو صورة.",
+      "TRAINING_CERTIFICATE_MISSING": "ارفع الشهادة أولًا."
+    }
+  },
   "fridayContext": {
     "title": "جدول دوام الجمعة",
     "reminder": "إعداد جدول دوام الجمعة",
@@ -4603,6 +4724,9 @@
       "Unknown": "—"
     },
     "type": {
+      "Weapons Course": "دورة أسلحة",
+      "New Guard Course": "دورة الحراس الجدد",
+      "Training Course": "دورة تدريبية",
       "Annual Leave": "إجازة سنوية",
       "Sick Leave": "إجازة مرضية",
       "Emergency Leave": "إجازة طارئة",
@@ -4895,15 +5019,6 @@
       "extendCustom": "تاريخ نهاية مخصص",
       "uploadCertificate": "إضافة شهادة",
       "awaitingCertificate": "انتهت الخدمة — أضف شهادة الإتمام لإغلاق هذا السجل"
-    },
-    "ns": {
-      "dialogTitle": "سجل خدمة وطنية جديد",
-      "description": "أسبوعان افتراضيًا — يمكن التأجيل أو التمديد من السجل لاحقًا.",
-      "start": "البداية",
-      "end": "النهاية",
-      "notes": "ملاحظات",
-      "create": "إنشاء السجل",
-      "created": "أُنشئ سجل الخدمة الوطنية"
     },
     "return": {
       "title": "تسجيل نموذج المباشرة",
@@ -7876,7 +7991,7 @@
   },
   "expiry": {
     "title": "انتهاء صلاحية الوثائق",
-    "subtitle": "انتهاء صلاحية الهوية الإماراتية وجواز السفر للموظفين النشطين",
+    "subtitle": "انتهاء صلاحية الهوية الإماراتية وجواز السفر وشهادات الدورات للموظفين النشطين",
     "bulk": {
       "title": "تحديث بيانات الوثائق المنتهية",
       "instructions": "يُرجى اختيار أحد المجلدين أو كليهما. يُقبل ملف واحد لكل وثيقة بصيغة PDF أو JPG أو PNG بحجم لا يتجاوز 25 ميغابايت. يُدرج رقم الموظف مسبوقًا بالحرف G في اسم الملف أو المجلد، أو يُسمّى الملف بالأرقام فقط (⁦1234.pdf⁩). يجب أن يتطابق الرقمان إذا وردا معًا.",
@@ -7930,6 +8045,7 @@
     },
     "eyebrow": "الموارد البشرية · الانتهاء",
     "filters": {
+      "typeTraining": "شهادات الدورات",
       "type": "نوع الوثيقة",
       "typeAll": "جميع الوثائق",
       "typeUaeId": "الهوية الإماراتية",
@@ -7943,6 +8059,7 @@
       "searchPlaceholder": "بحث بالاسم أو الرقم…"
     },
     "docType": {
+      "training": "شهادة دورة",
       "uae_id": "الهوية الإماراتية",
       "passport": "جواز السفر"
     },
@@ -8149,6 +8266,7 @@
     "notFound": "لم يتم العثور على الموظف.",
     "joined": "التحق في {{date}}",
     "tab": {
+      "training": "الدورات",
       "documents": "المستندات",
       "profile": "الملف الشخصي",
       "leaves": "الإجازات",
@@ -8670,7 +8788,6 @@
       "logistics": "الخدمات اللوجستية والإمدادات",
       "other": "أخرى"
     },
-    "nsCategory": "سجل",
     "fleetReporter": {
       "reportDescription": "أنشئ تقريرًا في Word وأرسله إلى مديرك المباشر.",
       "desktopHandoff": "لإنشاء تقرير، افتح الخدمات على جهاز كمبيوتر مثبّت عليه Microsoft Word، ثم اختر «تقرير».",
@@ -10626,6 +10743,7 @@
         "expiry": "انتهاء الصلاحية"
       },
       "domains": {
+        "training": "الدورات",
         "uniform": "الملابس",
         "app": "التطبيق",
         "employees": "الموظفون",
@@ -11951,6 +12069,7 @@
         "punch_out_only_inferred": "استنتاج بصمة خروج فقط",
         "punch_order_inferred": "استنتاج ترتيب البصمات",
         "attendance_adjustment_changed": "تغير تصحيح الحضور",
+        "leave_training": "دورة",
         "leave_national_service": "إجازة خدمة وطنية",
         "leave_sick": "إجازة مرضية",
         "leave_annual": "إجازة سنوية",

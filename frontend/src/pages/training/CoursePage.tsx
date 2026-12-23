@@ -1,0 +1,187 @@
+/** One course: who is on it, who missed days, and whose certificate is still due. */
+import { useQuery } from '@tanstack/react-query'
+import { Award, CalendarX, ChevronLeft, ChevronRight, Eye, MoreHorizontal, Pencil, Trash2, Undo2, Upload, UserMinus, UserPlus } from 'lucide-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+
+import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { DocumentViewerDialog } from '@/components/ui/document-viewer-dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { EmptyState } from '@/components/ui/empty-state'
+import { IconAction } from '@/components/ui/icon-action'
+import { ApiError } from '@/lib/api'
+import { ARMORY_EDIT_CAP } from '@/lib/armory'
+import { pickEmployeeName } from '@/lib/employeeName'
+import { todayIso } from '@/lib/leaveDateMath'
+import { toast } from '@/lib/toast'
+import { certificateItem, TRAINING_MANAGE_CAP, TRAINING_PATH, trainingApi, trainingCourseQuery, trainingErrorMessage, useTrainingMutation, type TrainingCourse, type TrainingEnrolment } from '@/lib/training'
+import { useCapabilities } from '@/lib/useCapabilities'
+import { NotFoundPage } from '@/pages/NotFoundPage'
+
+import { CourseDialog } from './CourseDialog'
+import { AddEmployeesDialog, CertificateDialog, MissedDaysDialog, ReturnDialog } from './EnrolmentDialogs'
+import { courseState, useCourseDates } from './trainingFormat'
+
+type Task =
+  | { kind: 'edit' | 'add' | 'delete' }
+  | { kind: 'missed' | 'certificate' | 'return' | 'remove' | 'view'; rowId: number }
+
+export function CoursePage(): React.JSX.Element {
+  const id = Number(useParams<{ id: string }>().id)
+  const { t } = useTranslation()
+  const query = useQuery({ ...trainingCourseQuery(id), enabled: Number.isSafeInteger(id) })
+  if (!Number.isSafeInteger(id) || (query.error instanceof ApiError && query.error.status === 404)) return <NotFoundPage />
+  if (query.data) return <Course key={query.data.id} course={query.data} />
+  return (
+    <div className="flex-1 bg-background">
+      {query.isError
+        ? <EmptyState message={t('common.loadError')} actionLabel={t('common.retry')} onAction={() => void query.refetch()} />
+        : <p role="status" className="py-12 text-center text-sm text-muted-foreground">{t('common.loading')}</p>}
+    </div>
+  )
+}
+
+function Course({ course }: { course: TrainingCourse }): React.JSX.Element {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const { has } = useCapabilities()
+  const canManage = has(TRAINING_MANAGE_CAP)
+  const format = useCourseDates()
+  const [task, setTask] = useState<Task | null>(null)
+  const close = (): void => setTask(null)
+  const act = useTrainingMutation((action: () => Promise<unknown>) => action())
+  const run = (action: () => Promise<unknown>, done?: () => void): void => act.mutate(action, {
+    onSuccess: () => { toast.success(t('training.saved')); done?.() },
+    onError: (error) => toast.error(trainingErrorMessage(error)),
+  })
+  const row = task && 'rowId' in task ? course.enrolments.find((item) => item.id === task.rowId) : undefined
+  const kind = t(`training.kind.${course.kind}`)
+
+  return (
+    <div className="flex flex-1 flex-col overflow-auto bg-background">
+      <div className="mx-auto w-full max-w-[1100px] flex-1 px-3 pb-10 pt-4 sm:px-6 md:px-8 md:pt-6">
+        <Link to={TRAINING_PATH} className="mb-2 inline-flex items-center gap-1.5 text-sm font-medium text-primary-text hover:underline pointer-coarse:min-h-11">
+          <ChevronLeft className="size-3.5 rtl:hidden" aria-hidden /><ChevronRight className="hidden size-3.5 rtl:block" aria-hidden />
+          {t('training.title')}
+        </Link>
+        <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-[1.4em] font-bold leading-snug wrap-anywhere"><bdi>{course.name}</bdi></h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {[course.name === kind ? null : kind, format.range(course.start_date, course.end_date), t('training.people', { count: course.enrolments.length }), t(`training.state.${courseState(course)}`)].filter(Boolean).join(' · ')}
+            </p>
+          </div>
+          {canManage && (
+            <div className="flex items-center gap-2">
+              <Button onClick={() => setTask({ kind: 'add' })}><UserPlus className="size-4" aria-hidden />{t('training.addEmployees')}</Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <IconAction aria-label={t('training.courseActions')} className="pointer-coarse:size-11"><MoreHorizontal className="size-4" aria-hidden /></IconAction>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  <DropdownMenuItem onSelect={() => setTask({ kind: 'edit' })}><Pencil className="size-4" aria-hidden />{t('training.form.editTitle')}</DropdownMenuItem>
+                  <DropdownMenuItem variant="danger" onSelect={() => setTask({ kind: 'delete' })}><Trash2 className="size-4" aria-hidden />{t('training.delete.title')}</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )}
+        </header>
+
+        <ul className="divide-y divide-hairline overflow-hidden rounded-lg border border-hairline bg-surface">
+          {course.enrolments.map((item) => (
+            <Person key={item.id} course={course} row={item} canManage={canManage} setTask={setTask} run={run} />
+          ))}
+        </ul>
+      </div>
+
+      {task?.kind === 'edit' && <CourseDialog course={course} onClose={close} />}
+      {task?.kind === 'add' && <AddEmployeesDialog course={course} onClose={close} />}
+      {row && task?.kind === 'missed' && <MissedDaysDialog course={course} row={row} onClose={close} />}
+      {row && task?.kind === 'certificate' && <CertificateDialog row={row} onClose={close} />}
+      {row && task?.kind === 'return' && <ReturnDialog course={course} row={row} onClose={close} />}
+      {row && task?.kind === 'view' && <DocumentViewerDialog items={[certificateItem(row)]} onClose={close} />}
+      <ConfirmDialog
+        open={task?.kind === 'delete' || (task?.kind === 'remove' && row !== undefined)}
+        onOpenChange={(open) => { if (!open) close() }}
+        destructive
+        title={t(task?.kind === 'remove' ? 'training.remove.title' : 'training.delete.title')}
+        description={t(task?.kind === 'remove' ? 'training.remove.description' : 'training.delete.description')}
+        confirmLabel={t(task?.kind === 'remove' ? 'common.remove' : 'common.delete')}
+        onConfirm={() => {
+          if (row) run(() => trainingApi.removeEmployee(row.id))
+          else run(() => trainingApi.remove(course.id), () => void navigate(TRAINING_PATH, { replace: true }))
+        }}
+      />
+    </div>
+  )
+}
+
+function Person({ course, row, canManage, setTask, run }: {
+  course: TrainingCourse
+  row: TrainingEnrolment
+  canManage: boolean
+  setTask: (task: Task) => void
+  run: (action: () => Promise<unknown>) => void
+}): React.JSX.Element {
+  const { t, i18n } = useTranslation()
+  const { has } = useCapabilities()
+  const format = useCourseDates()
+  const name = pickEmployeeName(row, i18n.language)
+  const started = course.start_date <= todayIso()
+  const armory = course.kind === 'weapons' && row.passed && has(ARMORY_EDIT_CAP)
+  const attendance = !started ? '—'
+    : row.missed_all ? t('training.attendance.missedAll')
+    : row.missed_days.length === 1 ? t('training.attendance.missedOn', { date: format.day(row.missed_days[0]) })
+    : row.missed_days.length > 1 ? t('training.attendance.missedCount', { count: row.missed_days.length })
+    : row.returned_on ? t('training.attendance.returned', { date: format.day(row.returned_on) })
+    : t('training.attendance.attended')
+  const missed = row.missed_days.length > 0
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+      <span className="min-w-0 flex-1 basis-52 max-md:basis-[calc(100%-4rem)]">
+        <Link to={`/employees/${encodeURIComponent(row.employee_id)}`} className="block truncate text-sm font-semibold hover:underline"><bdi>{name}</bdi></Link>
+        <bdi dir="ltr" className="font-mono text-xs text-muted-foreground">{row.employee_id}</bdi>
+      </span>
+      <span className={`text-sm max-md:order-1 md:w-44 ${missed ? 'font-medium text-destructive-text' : 'text-muted-foreground'}`}>{attendance}</span>
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm max-md:order-1 md:w-56">
+        {row.passed && <span className="inline-flex items-center gap-1 font-medium text-success"><Award className="size-4" aria-hidden />{t('training.passed')}</span>}
+        {row.has_certificate ? (
+          <Button variant="link" size="sm" className="px-0" onClick={() => setTask({ kind: 'view', rowId: row.id })}>{t('training.certificate.view')}</Button>
+        ) : row.waiting ? (
+          canManage
+            ? <Button variant="secondary" size="sm" onClick={() => setTask({ kind: 'certificate', rowId: row.id })}><Upload className="size-3.5" aria-hidden />{t('training.certificate.upload')}</Button>
+            : <span className="text-warning">{t('training.waiting')}</span>
+        ) : null}
+      </span>
+      {canManage && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconAction aria-label={t('training.personActions', { name })} className="pointer-coarse:size-11"><MoreHorizontal className="size-4" aria-hidden /></IconAction>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            {started && <DropdownMenuItem onSelect={() => setTask({ kind: 'missed', rowId: row.id })}><CalendarX className="size-4" aria-hidden />{t(missed ? 'training.missed.change' : 'training.missed.mark')}</DropdownMenuItem>}
+            {missed && <DropdownMenuItem onSelect={() => run(() => trainingApi.setMissedDays(row.id, []))}><Undo2 className="size-4" aria-hidden />{t('training.missed.undo')}</DropdownMenuItem>}
+            {started && !row.missed_all && <DropdownMenuItem onSelect={() => run(() => trainingApi.updateEnrolment(row.id, { passed: !row.passed }))}><Award className="size-4" aria-hidden />{t(row.passed ? 'training.unpass' : 'training.pass')}</DropdownMenuItem>}
+            {row.has_certificate && <DropdownMenuItem onSelect={() => setTask({ kind: 'view', rowId: row.id })}><Eye className="size-4" aria-hidden />{t('training.certificate.view')}</DropdownMenuItem>}
+            <DropdownMenuItem onSelect={() => setTask({ kind: 'certificate', rowId: row.id })}><Upload className="size-4" aria-hidden />{t(row.has_certificate ? 'training.certificate.change' : 'training.certificate.upload')}</DropdownMenuItem>
+            {course.start_date < course.end_date && <DropdownMenuItem onSelect={() => setTask({ kind: 'return', rowId: row.id })}><Undo2 className="size-4" aria-hidden />{t('training.return.action')}</DropdownMenuItem>}
+            {course.enrolments.length > 1 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="danger" onSelect={() => setTask({ kind: 'remove', rowId: row.id })}><UserMinus className="size-4" aria-hidden />{t('training.remove.title')}</DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {armory && (
+        <p className="order-1 basis-full text-xs text-muted-foreground">
+          {t('training.armoryHint')}{' '}
+          <Link to={`/holdings/armory?tab=guards&guard=${encodeURIComponent(row.employee_id)}`} className="font-medium text-primary-text underline">{t('training.armory')}</Link>
+        </p>
+      )}
+    </li>
+  )
+}

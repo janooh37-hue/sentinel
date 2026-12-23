@@ -32,6 +32,7 @@ from app.db.models import (
     Employee,
     Leave,
     LedgerEntry,
+    TrainingEnrolment,
     User,
     UserDashboardLayout,
     Violation,
@@ -264,11 +265,13 @@ def _on_leave_today(db: Session, *, today: date) -> list[DashboardLeaveItem]:
             Leave.leave_type,
             Leave.start_date,
             Leave.end_date,
+            TrainingEnrolment.course_id.label("training_course_id"),
             Employee.id.label("employee_id"),
             Employee.name_en.label("employee_name_en"),
             Employee.name_ar.label("employee_name_ar"),
         )
         .join(Employee, Employee.id == Leave.employee_id)
+        .outerjoin(TrainingEnrolment, TrainingEnrolment.id == Leave.training_enrolment_id)
         .where(
             Leave.deleted_at.is_(None),
             Leave.status == _APPROVED_STATUS,
@@ -284,6 +287,7 @@ def _on_leave_today(db: Session, *, today: date) -> list[DashboardLeaveItem]:
             employee_name_en=r.employee_name_en,
             employee_name_ar=r.employee_name_ar,
             leave_id=r.id,
+            training_course_id=r.training_course_id,
             leave_type=r.leave_type,
             start_date=r.start_date,
             end_date=r.end_date,
@@ -300,11 +304,13 @@ def _upcoming_leave_ends(db: Session, *, today: date) -> list[DashboardUpcomingL
             Leave.leave_type,
             Leave.start_date,
             Leave.end_date,
+            TrainingEnrolment.course_id.label("training_course_id"),
             Employee.id.label("employee_id"),
             Employee.name_en.label("employee_name_en"),
             Employee.name_ar.label("employee_name_ar"),
         )
         .join(Employee, Employee.id == Leave.employee_id)
+        .outerjoin(TrainingEnrolment, TrainingEnrolment.id == Leave.training_enrolment_id)
         .where(
             Leave.deleted_at.is_(None),
             Leave.status == _APPROVED_STATUS,
@@ -320,6 +326,7 @@ def _upcoming_leave_ends(db: Session, *, today: date) -> list[DashboardUpcomingL
             employee_name_en=r.employee_name_en,
             employee_name_ar=r.employee_name_ar,
             leave_id=r.id,
+            training_course_id=r.training_course_id,
             leave_type=r.leave_type,
             start_date=r.start_date,
             end_date=r.end_date,

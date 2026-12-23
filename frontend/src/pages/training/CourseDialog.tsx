@@ -1,0 +1,144 @@
+import { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { DialogBody, DialogFooter, DialogShell, Field, FieldGrid, FormAlert } from '@/components/forms/DialogShell'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { computeDaysBetween, computeEndDate, todayIso } from '@/lib/leaveDateMath'
+import { toast } from '@/lib/toast'
+import { COURSE_KINDS, trainingApi, trainingErrorMessage, useTrainingMutation, type TrainingCourse, type TrainingKind } from '@/lib/training'
+import { useCapabilities } from '@/lib/useCapabilities'
+import { cn } from '@/lib/utils'
+
+import { CourseEmployees } from './CourseEmployees'
+
+/** Days suggested until somebody sets the last day: two weeks of service, else one day. */
+const defaultDays = (kind: TrainingKind): number => kind === 'national_service' ? 14 : 1
+
+interface Props {
+  onClose: () => void
+  /** Editing changes the course itself; its employees are managed on its page. */
+  course?: TrainingCourse
+  employeeId?: string | null
+  onCreated?: (created: { course_id?: number | null; leave_ids: number[] }) => void
+}
+
+export function CourseDialog({ onClose, course, employeeId, onCreated }: Props): React.JSX.Element {
+  const { t } = useTranslation()
+  const { has } = useCapabilities()
+  const id = useId()
+  const [kind, setKind] = useState<TrainingKind>(course?.kind ?? 'weapons')
+  // Null follows the type's own name until the operator writes one.
+  const [typedName, setTypedName] = useState<string | null>(course?.name ?? null)
+  const [start, setStart] = useState(course?.start_date ?? todayIso())
+  const [pickedEnd, setPickedEnd] = useState<string | null>(course?.end_date ?? null)
+  const [certificate, setCertificate] = useState(course?.certificate_expected ?? true)
+  const [employees, setEmployees] = useState<string[]>(employeeId ? [employeeId] : [])
+
+  const service = kind === 'national_service'
+  const kinds = COURSE_KINDS.filter((item) => item !== 'national_service' || (has('leaves.view') && has('leaves.create')))
+  const name = typedName ?? (kind === 'general' ? '' : t(`training.kind.${kind}`))
+  const end = pickedEnd ?? computeEndDate(start, defaultDays(kind))
+  const days = start && end ? computeDaysBetween(start, end) : 0
+
+  const save = useTrainingMutation(async () => {
+    if (course) {
+      await trainingApi.update(course.id, { name: name.trim(), start_date: start, end_date: end, certificate_expected: certificate })
+      return null
+    }
+    return trainingApi.create({
+      kind,
+      name: service ? null : name.trim(),
+      start_date: start,
+      end_date: end,
+      certificate_expected: service || certificate,
+      employee_ids: employees,
+    })
+  })
+  const ready = Boolean((service || name.trim()) && days > 0 && (course || employees.length > 0))
+
+  function submit(event: React.FormEvent): void {
+    event.preventDefault()
+    if (!ready || save.isPending) return
+    save.mutate(undefined, {
+      onSuccess: (created) => {
+        toast.success(t('training.saved'))
+        onClose()
+        if (created) onCreated?.({ course_id: created.course_id, leave_ids: created.leave_ids ?? [] })
+      },
+    })
+  }
+
+  return (
+    <DialogShell
+      open
+      size="md"
+      busy={save.isPending}
+      onOpenChange={(open) => { if (!open) onClose() }}
+      title={t(course ? 'training.form.editTitle' : 'training.new')}
+      description={t('training.form.description')}
+    >
+      <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+        <DialogBody>
+          {!course && (
+            <fieldset>
+              <legend className="mb-1.5 text-sm font-medium">{t('training.form.kind')}</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {kinds.map((item) => (
+                  <label
+                    key={item}
+                    className={cn(
+                      'flex min-h-11 cursor-pointer items-center justify-center rounded-md border px-3 text-center text-sm font-medium transition-colors hover:bg-surface-tinted',
+                      'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring motion-reduce:transition-none',
+                      kind === item && 'bg-primary-soft text-primary-on-soft',
+                    )}
+                    style={kind === item ? { borderColor: 'var(--primary)' } : undefined}
+                  >
+                    <input type="radio" name={`${id}-kind`} className="sr-only" checked={kind === item} onChange={() => setKind(item)} />
+                    {t(`training.kind.${item}`)}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {!service && (
+            <Field id={`${id}-name`} label={t('training.form.name')}>
+              <Input
+                id={`${id}-name`}
+                dir="auto"
+                maxLength={200}
+                value={name}
+                placeholder={t('training.form.namePlaceholder')}
+                onChange={(event) => setTypedName(event.target.value)}
+              />
+            </Field>
+          )}
+          {/* Above the dates so the open result list has room inside the dialog. */}
+          {!course && <CourseEmployees value={employees} onChange={setEmployees} />}
+          <FieldGrid>
+            <Field id={`${id}-start`} label={t('training.form.start')}>
+              <Input id={`${id}-start`} type="date" dir="ltr" value={start} onChange={(event) => setStart(event.target.value)} />
+            </Field>
+            <Field id={`${id}-end`} label={t('training.form.end')}>
+              <Input id={`${id}-end`} type="date" dir="ltr" min={start} value={end} onChange={(event) => setPickedEnd(event.target.value)} />
+            </Field>
+          </FieldGrid>
+          <p role="status" className={cn('-mt-2 text-xs', days < 1 && start && end ? 'text-destructive-text' : 'text-muted-foreground')}>
+            {days > 0 ? t('training.days', { count: days }) : start && end ? t('training.errors.TRAINING_DATES_INVALID') : ''}
+          </p>
+          {!service && (
+            <label className="flex min-h-9 cursor-pointer items-center gap-2.5 text-sm pointer-coarse:min-h-11">
+              <input type="checkbox" checked={certificate} onChange={(event) => setCertificate(event.target.checked)} className="size-4 accent-primary" />
+              {t('training.form.certificate')}
+            </label>
+          )}
+          <FormAlert id={`${id}-error`} message={save.isError ? trainingErrorMessage(save.error) : null} />
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" variant="ghost" disabled={save.isPending} onClick={onClose}>{t('common.cancel')}</Button>
+          <Button type="submit" disabled={!ready || save.isPending}>{t(save.isPending ? 'common.saving' : 'common.save')}</Button>
+        </DialogFooter>
+      </form>
+    </DialogShell>
+  )
+}

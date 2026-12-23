@@ -126,7 +126,14 @@ def _is_active_employee(status: str | None) -> bool:
 
 def _live_leaves(db: Session, *, operational_date: date) -> dict[str, leave_lifecycle.LeaveKind]:
     """Return the strongest excusing leave kind per employee on the local date."""
-    priority = {"national_service": 4, "sick": 3, "annual": 2, "duty": 1, "other": 0}
+    priority = {
+        "national_service": 5,
+        "sick": 4,
+        "annual": 3,
+        "training": 2,
+        "duty": 1,
+        "other": 0,
+    }
     result: dict[str, leave_lifecycle.LeaveKind] = {}
     rows = db.scalars(
         select(Leave).where(
@@ -487,12 +494,12 @@ def _leave_composition(db: Session, *, scope: Any, operational_date: date) -> di
     leave_by_employee = _live_leaves(db, operational_date=operational_date)
     employees = db.scalars(select(Employee).where(Employee.id.in_(list(leave_by_employee)))).all()
     # The composition keeps its four published buckets; Duty Leave (official
-    # mission) counts under "other" there, and keeps its own kind elsewhere.
+    # mission) and training count under "other" there, and keep their kind elsewhere.
     result = {"annual": 0, "sick": 0, "national_service": 0, "other": 0}
     for employee in employees:
         if _employee_in_scope(employee, scope):
             kind = leave_by_employee[employee.id]
-            result["other" if kind == "duty" else kind] += 1
+            result["other" if kind in ("duty", "training") else kind] += 1
     return result
 
 

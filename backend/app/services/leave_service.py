@@ -176,7 +176,11 @@ def list_for_employee(db: Session, employee_id: str) -> list[Leave]:
         )
     stmt = (
         select(Leave)
-        .where(Leave.employee_id == employee_id, Leave.deleted_at.is_(None))
+        .where(
+            Leave.employee_id == employee_id,
+            Leave.deleted_at.is_(None),
+            Leave.training_enrolment_id.is_(None),
+        )
         .order_by(Leave.start_date.desc(), Leave.id.desc())
     )
     return list(db.execute(stmt).scalars().all())
@@ -203,8 +207,11 @@ def list_leaves(
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[Leave], int]:
-    """Paginated list: from/to filter start day; on_date overlaps; end bounds inclusive."""
-    base = select(Leave)
+    """Paginated list: from/to filter start day; on_date overlaps; end bounds inclusive.
+
+    Training cover is left out: a course is read under Training, as one record.
+    """
+    base = select(Leave).where(Leave.training_enrolment_id.is_(None))
     if not include_deleted:
         base = base.where(Leave.deleted_at.is_(None))
     if employee_id is not None:
@@ -575,6 +582,30 @@ def create_leave(
 ) -> Leave:
     """Manual record creation. v1 is National-Service-only — every other kind
     is born from form generation (document_service)."""
+    row = _add_national_service(db, payload, actor=actor, actor_user_id=actor_user_id)
+    db.commit()
+    db.refresh(row)
+    _cache_invalidate_employee(row.employee_id)
+    return row
+
+
+def create_national_service(
+    db: Session, payloads: Sequence[LeaveCreate], *, actor: str, actor_user_id: int
+) -> list[int]:
+    """One record per person, all or none."""
+    rows = [
+        _add_national_service(db, payload, actor=actor, actor_user_id=actor_user_id)
+        for payload in payloads
+    ]
+    db.commit()
+    for row in rows:
+        _cache_invalidate_employee(row.employee_id)
+    return [row.id for row in rows]
+
+
+def _add_national_service(
+    db: Session, payload: LeaveCreate, *, actor: str | None, actor_user_id: int | None
+) -> Leave:
     if leave_lifecycle.classify_group(payload.leave_type) != "national_service":
         raise ValidationFailedError(
             "LEAVE_TYPE_UNSUPPORTED",
@@ -617,10 +648,54 @@ def create_leave(
         after=row,
         reason_code="LEAVE_CREATED",
     )
-    db.commit()
-    db.refresh(row)
-    _cache_invalidate_employee(row.employee_id)
     return row
+
+
+def set_training_cover(
+    db: Session,
+    *,
+    enrolment_id: int,
+    employee_id: str,
+    leave_type: str,
+    stretches: Sequence[tuple[date, date]],
+) -> None:
+    """Make an enrolment's cover exactly ``stretches``; flushes, never commits.
+
+    A leave row is one unbroken range, so a missed middle day needs two rows.
+    Every changed range, old and new, is queued for attendance.
+    """
+    wanted = dict.fromkeys(stretches)
+    now = _utcnow()
+    for row in db.scalars(
+        select(Leave).where(Leave.training_enrolment_id == enrolment_id, Leave.deleted_at.is_(None))
+    ).all():
+        span = (row.start_date, row.end_date)
+        if span in wanted:
+            del wanted[span]
+            continue
+        before = _workforce_leave_snapshot(row)
+        row.deleted_at = row.updated_at = now
+        _enqueue_leave_reevaluation(
+            db, before=before, after=row, reason_code="TRAINING_COVER_CHANGED"
+        )
+    db.flush()
+    for start, end in wanted:
+        row = Leave(
+            employee_id=employee_id,
+            leave_type=leave_type,
+            start_date=start,
+            end_date=end,
+            days=(end - start).days + 1,
+            status=leave_lifecycle.birth_status(leave_type),
+            request_date=now.date(),
+            training_enrolment_id=enrolment_id,
+        )
+        db.add(row)
+        _enqueue_leave_reevaluation(
+            db, before=None, after=row, reason_code="TRAINING_COVER_CHANGED"
+        )
+    db.flush()
+    _cache_invalidate_employee(employee_id)
 
 
 # Path separators / control chars PLUS unicode bidi-control, zero-width and BOM
@@ -807,6 +882,10 @@ def get_certificate_file(db: Session, leave_id: int) -> Path:
 
 def soft_delete_leave(db: Session, leave_id: int, *, actor: str | None = None) -> None:
     row = get_leave(db, leave_id)
+    if row.training_enrolment_id is not None:
+        raise ValidationFailedError(
+            "LEAVE_BELONGS_TO_TRAINING", "Change this record from its training course."
+        )
     before = _workforce_leave_snapshot(row)
     row.deleted_at = _utcnow()
     row.updated_at = _utcnow()

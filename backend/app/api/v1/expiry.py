@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
@@ -9,17 +9,50 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import require_capability
 from app.core.clock import organization_today
-from app.db.models import Employee
+from app.db.models import Employee, User
 from app.db.session import get_db
 from app.schemas.expiry import ExpiryItemOut, ExpiryReview, ExpirySummaryOut
 from app.schemas.vault_file import VaultEntry
-from app.services import expiry_renewal, vault_service
-from app.services.expiry_service import DocType, ExpiryItem, compute_expiry
+from app.services import expiry_renewal, perm_service, training_service, vault_service
+from app.services.expiry_service import (
+    DocType,
+    ExpiryItem,
+    ItemType,
+    bucket_for,
+    compute_expiry,
+)
 
 router = APIRouter(prefix="/expiry", tags=["expiry"])
 
 
-def _items(db: Session, within: int, doc_type: DocType | Literal["all"]) -> list[ExpiryItem]:
+def _items(
+    db: Session, user: User, within: int, doc_type: ItemType | Literal["all"]
+) -> list[ExpiryItem]:
+    today = organization_today()
+    items = [] if doc_type == "training" else _identity_items(db, today, within, doc_type)
+    if doc_type in ("all", "training") and perm_service.has_capability(db, user, "training.view"):
+        for row in training_service.expiring_certificates(db, until=today + timedelta(days=within)):
+            days = (row.expires_on - today).days
+            items.append(
+                ExpiryItem(
+                    row.employee_id,
+                    row.name_en,
+                    row.name_ar,
+                    "training",
+                    row.expires_on,
+                    days,
+                    bucket_for(days),
+                    row.course_id,
+                    row.course_name,
+                )
+            )
+        items.sort(key=lambda item: item.days_remaining)
+    return items
+
+
+def _identity_items(
+    db: Session, today: date, within: int, doc_type: DocType | Literal["all"]
+) -> list[ExpiryItem]:
     # Six columns, not the whole profile: this runs on every page load.
     employees = db.execute(
         select(
@@ -31,15 +64,15 @@ def _items(db: Session, within: int, doc_type: DocType | Literal["all"]) -> list
             Employee.passport_expiry,
         )
     ).all()
-    return compute_expiry(employees, today=organization_today(), within=within, doc_type=doc_type)
+    return compute_expiry(employees, today=today, within=within, doc_type=doc_type)
 
 
 @router.get("", response_model=list[ExpiryItemOut])
 def list_expiry(
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[object, Depends(require_capability("expiry.view"))],
+    user: Annotated[User, Depends(require_capability("expiry.view"))],
     within: int = Query(90, ge=0, le=3650),
-    type: Literal["all", "uae_id", "passport"] = "all",
+    type: Literal["all", "uae_id", "passport", "training"] = "all",
 ) -> list[ExpiryItemOut]:
     return [
         ExpiryItemOut(
@@ -50,17 +83,19 @@ def list_expiry(
             expiry_date=i.expiry_date.isoformat(),
             days_remaining=i.days_remaining,
             bucket=i.bucket,
+            course_id=i.course_id,
+            course_name=i.course_name,
         )
-        for i in _items(db, within, type)
+        for i in _items(db, user, within, type)
     ]
 
 
 @router.get("/summary", response_model=ExpirySummaryOut)
 def expiry_summary(
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[object, Depends(require_capability("expiry.view"))],
+    user: Annotated[User, Depends(require_capability("expiry.view"))],
 ) -> ExpirySummaryOut:
-    items = _items(db, 30, "all")
+    items = _items(db, user, 30, "all")
     expired = sum(1 for i in items if i.bucket == "expired")
     critical = sum(1 for i in items if i.bucket == "critical")
     return ExpirySummaryOut(expired=expired, critical=critical, urgent=expired + critical)

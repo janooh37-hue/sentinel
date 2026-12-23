@@ -3,11 +3,11 @@ import { inAt, isOnSiteNow, outAt, rowState, workedTime, type LeaveKind } from '
 
 const REASON_LEAVE_KINDS: Partial<Record<string, LeaveKind>> = {
   LEAVE_NATIONAL_SERVICE: 'national_service', LEAVE_SICK: 'sick',
-  LEAVE_ANNUAL: 'annual', LEAVE_DUTY: 'duty', LEAVE_OTHER: 'other',
+  LEAVE_ANNUAL: 'annual', LEAVE_TRAINING: 'training', LEAVE_DUTY: 'duty', LEAVE_OTHER: 'other',
 }
 const LEAVE_LABELS: Record<LeaveKind, string> = {
   annual: 'Annual Leave', sick: 'Sick Leave', duty: 'Duty Leave', other: 'Others',
-  national_service: 'National Service',
+  national_service: 'National Service', training: 'Training Course',
 }
 
 /** Adapt the snapshot's published facts, without inventing grace or lateness. */

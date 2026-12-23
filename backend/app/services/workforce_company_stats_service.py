@@ -552,6 +552,13 @@ def _permit_hours(db: Session, leave_ids: list[int]) -> dict[int, Decimal | None
     return hours
 
 
+def _stats_kind(label: str, kind: leave_lifecycle.LeaveKind) -> str:
+    """The published leave column. Training stays out of National Service."""
+    if label == "administrative leave":
+        return "administrative"
+    return "other" if kind == "training" else kind
+
+
 def _summarize_leave(
     current: _Current,
     previous: _Totals,
@@ -681,7 +688,7 @@ def _leaves_and_enrolment(
             current,
             previous,
             employee=person,
-            kind="administrative" if label == "administrative leave" else kind,
+            kind=_stats_kind(label, kind),
             spans=spans,
             from_date=start,
             duty_unit=duty_unit,

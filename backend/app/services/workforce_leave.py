@@ -57,14 +57,16 @@ _REASON_PRIORITY = {
     "LEAVE_NATIONAL_SERVICE": 0,
     "LEAVE_SICK": 1,
     "LEAVE_ANNUAL": 2,
-    "LEAVE_DUTY": 3,
-    "LEAVE_OTHER": 4,
+    "LEAVE_TRAINING": 3,
+    "LEAVE_DUTY": 4,
+    "LEAVE_OTHER": 5,
 }
 
 REASON_BY_LEAVE_KIND: dict[leave_lifecycle.LeaveKind, str] = {
     "national_service": "LEAVE_NATIONAL_SERVICE",
     "sick": "LEAVE_SICK",
     "annual": "LEAVE_ANNUAL",
+    "training": "LEAVE_TRAINING",
     "duty": "LEAVE_DUTY",
     "other": "LEAVE_OTHER",
 }

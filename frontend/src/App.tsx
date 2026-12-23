@@ -26,6 +26,7 @@ import { AuthProvider } from '@/lib/AuthProvider'
 import { useAuth } from '@/lib/authContext'
 import { AppLockContext } from '@/lib/appLockContext'
 import { ARMORY_VIEW_CAP } from '@/lib/armory'
+import { TRAINING_PATH, TRAINING_VIEW_CAP } from '@/lib/training'
 import { FEEDBACK_MANAGE_CAP } from '@/lib/feedback'
 import { FRIDAY_DUTY_READ_CAPS } from '@/lib/fridayDutyAccess'
 import { DUTY_COVER_READ_CAPS, DUTY_COVER_SERVICE_PATH, DUTY_LOCATIONS_PATH, DUTY_TRANSFER_CAPS } from '@/lib/dutyCover'
@@ -139,6 +140,12 @@ const AttendancePage = lazy(loadAttendancePage)
 const CompanyStatsPage = lazy(loadCompanyStatsPage)
 const AbsencesPage = lazy(() =>
   import('@/pages/absences/AbsencesPage').then((m) => ({ default: m.AbsencesPage })),
+)
+const TrainingPage = lazy(() =>
+  import('@/pages/training/TrainingPage').then((m) => ({ default: m.TrainingPage })),
+)
+const CoursePage = lazy(() =>
+  import('@/pages/training/CoursePage').then((m) => ({ default: m.CoursePage })),
 )
 const EmployeesOrgTreePage = lazy(loadEmployeesOrgTreePage)
 const EmployeeDetailPage = lazy(loadEmployeeDetailPage)
@@ -514,6 +521,22 @@ function Shell(): React.JSX.Element {
                 element={
                   <RequireCapability cap="leaves.view">
                     <LeavesPage />
+                  </RequireCapability>
+                }
+              />
+              <Route
+                path={TRAINING_PATH}
+                element={
+                  <RequireCapability cap={TRAINING_VIEW_CAP}>
+                    <TrainingPage />
+                  </RequireCapability>
+                }
+              />
+              <Route
+                path={`${TRAINING_PATH}/:id`}
+                element={
+                  <RequireCapability cap={TRAINING_VIEW_CAP}>
+                    <CoursePage />
                   </RequireCapability>
                 }
               />

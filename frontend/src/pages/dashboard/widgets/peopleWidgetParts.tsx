@@ -4,6 +4,7 @@ import { WIDGET_SUPPORT } from '@/components/dashboard/WidgetFrame'
 import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import type { DashboardOnLeaveItem } from '@/lib/api'
 import { splitBilingual } from '@/lib/bilingualValue'
+import { trainingHref } from '@/lib/training'
 import { summaryEmployeeName } from './peopleWidgetData'
 
 export const PEOPLE_LINK = 'rounded-sm text-primary-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
@@ -41,7 +42,7 @@ export function LeaveWidgetRow({ item, language, when }: { item: DashboardOnLeav
   const name = summaryEmployeeName(item, language)
   return (
     <li className="min-h-0">
-      <Link to={`/leaves?open=${item.leave_id}`} className={PEOPLE_ROW}>
+      <Link to={trainingHref({ course_id: item.training_course_id, leave_id: item.leave_id })} className={PEOPLE_ROW}>
         <span className="min-w-0 flex-1">
           <bdi className={PEOPLE_NAME}>{name}</bdi>
           <span className={`${PEOPLE_META} block`}><bdi dir="ltr" className="font-mono">{item.employee_id}</bdi> · {t(`leaves.type.${item.leave_type}`, { defaultValue: splitBilingual(item.leave_type, language) })}</span>

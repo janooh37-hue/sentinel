@@ -917,12 +917,17 @@ class Leave(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Set on the attendance cover of a training enrolment (migration 0146): one
+    # row per unbroken attended stretch, written only by the training service.
+    # No FK: SQLite cannot add one here without rewriting the leaves table.
+    training_enrolment_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     employee: Mapped[Employee] = relationship(back_populates="leaves")
     documents: Mapped[list[Document]] = relationship(back_populates="leave")
 
     __table_args__ = (
         Index("ix_leaves_employee_start", "employee_id", "start_date"),
+        Index("ix_leaves_training_enrolment", "training_enrolment_id"),
         # Backstop for the app-level dedup guard: no two live rows may share the
         # natural key. Partial (deleted_at IS NULL) so a soft-deleted duplicate
         # doesn't block re-creating the leave later. See migration 0045.
@@ -936,6 +941,87 @@ class Leave(Base):
             sqlite_where=text("deleted_at IS NULL"),
         ),
     )
+
+
+class TrainingCourse(Base):
+    """A course (دورة) held on whole days. National Service stays a :class:`Leave`."""
+
+    __tablename__ = "training_courses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[date] = mapped_column(Date, nullable=False)
+    certificate_expected: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=utcnow, onupdate=utcnow
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    enrolments: Mapped[list[TrainingEnrolment]] = relationship(back_populates="course")
+
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('weapons', 'new_guard', 'general')", name="ck_training_courses_kind"
+        ),
+        CheckConstraint("end_date >= start_date", name="ck_training_courses_dates"),
+        CheckConstraint("length(trim(name)) > 0", name="ck_training_courses_name"),
+        Index("ix_training_courses_start", "start_date"),
+    )
+
+
+class TrainingEnrolment(Base):
+    """One person on one course. Owns the missed days, certificate and pass mark."""
+
+    __tablename__ = "training_enrolments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("training_courses.id"), nullable=False)
+    employee_id: Mapped[str] = mapped_column(ForeignKey("employees.id"), nullable=False)
+    # First day back at work before the course ended; NULL = stayed to the end.
+    returned_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    certificate_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    certificate_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    certificate_expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    passed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    passed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    course: Mapped[TrainingCourse] = relationship(back_populates="enrolments")
+    employee: Mapped[Employee] = relationship()
+    missed_days: Mapped[list[TrainingMissedDay]] = relationship(
+        order_by="TrainingMissedDay.day", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "(passed_at IS NULL) = (passed_by_id IS NULL)", name="ck_training_enrolments_passed"
+        ),
+        Index("ix_training_enrolments_employee", "employee_id"),
+        Index(
+            "uq_training_enrolments_live",
+            "course_id",
+            "employee_id",
+            unique=True,
+            sqlite_where=text("removed_at IS NULL"),
+        ),
+    )
+
+
+class TrainingMissedDay(Base):
+    """A course day the person did not attend, so attendance judges it normally."""
+
+    __tablename__ = "training_missed_days"
+
+    enrolment_id: Mapped[int] = mapped_column(
+        ForeignKey("training_enrolments.id"), primary_key=True
+    )
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    # The absence this mark added; an absence somebody else recorded is never linked.
+    absence_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class Violation(Base):

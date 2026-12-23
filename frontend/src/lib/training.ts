@@ -1,0 +1,114 @@
+import { queryOptions, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
+
+import { apiErrorMessage, multipart, request } from './api'
+import type { components } from './api.types'
+import type { DocViewerItem } from '@/components/ui/document-viewer-dialog'
+import { fileKindFromName } from './fileTypes'
+
+type Schemas = components['schemas']
+export type TrainingKind = Schemas['TrainingListItem']['kind']
+export type TrainingListItem = Schemas['TrainingListItem']
+export type TrainingCourse = Schemas['TrainingCourseRead']
+export type TrainingEnrolment = Schemas['TrainingEnrolmentRead']
+export type EmployeeTraining = Schemas['EmployeeTrainingItem']
+export type TrainingCourseCreate = Schemas['TrainingCourseCreate']
+export type TrainingCourseUpdate = Schemas['TrainingCourseUpdate']
+export type TrainingEnrolmentUpdate = Schemas['TrainingEnrolmentUpdate']
+
+export const TRAINING_VIEW_CAP = 'training.view'
+export const TRAINING_MANAGE_CAP = 'training.manage'
+export const TRAINING_PATH = '/training'
+
+export const COURSE_KINDS = ['weapons', 'new_guard', 'general', 'national_service'] as const satisfies readonly TrainingKind[]
+
+/** National Service stays a leave record, so it opens there. */
+export function trainingHref(item: { course_id?: number | null; leave_id?: number | null }): string {
+  return item.course_id != null ? `${TRAINING_PATH}/${item.course_id}` : `/leaves?open=${item.leave_id}`
+}
+
+const certificatePath = (id: number): string => `/api/v1/training/enrolments/${id}/certificate`
+
+export function certificateItem(row: Pick<TrainingEnrolment, 'id' | 'certificate_name'>): DocViewerItem {
+  // The filed name repeats across people; the version keeps a replaced file from showing the old one.
+  const name = row.certificate_name ?? 'certificate'
+  const url = certificatePath(row.id)
+  const kind = fileKindFromName(name)
+  return {
+    name,
+    kind,
+    openUrl: url,
+    downloadUrl: url,
+    ...(kind === 'pdf' ? { pdfBase64Url: `${url}?encoding=base64` } : { imageUrl: url }),
+  }
+}
+
+export const trainingApi = {
+  create: (body: TrainingCourseCreate) => request<Schemas['TrainingCreated']>('POST', '/training/courses', body),
+  update: (id: number, body: TrainingCourseUpdate) => request<TrainingCourse>('PUT', `/training/courses/${id}`, body),
+  remove: (id: number) => request<void>('DELETE', `/training/courses/${id}`),
+  addEmployees: (id: number, employee_ids: string[]) =>
+    request<TrainingCourse>('POST', `/training/courses/${id}/employees`, { employee_ids }),
+  removeEmployee: (enrolmentId: number) => request<TrainingCourse>('DELETE', `/training/enrolments/${enrolmentId}`),
+  updateEnrolment: (enrolmentId: number, body: TrainingEnrolmentUpdate) =>
+    request<TrainingCourse>('PATCH', `/training/enrolments/${enrolmentId}`, body),
+  setMissedDays: (enrolmentId: number, days: string[]) =>
+    request<TrainingCourse>('PUT', `/training/enrolments/${enrolmentId}/missed-days`, { days }),
+  uploadCertificate: (enrolmentId: number, file: File, expiresOn: string) => {
+    const form = new FormData()
+    form.append('file', file)
+    if (expiresOn) form.append('expires_on', expiresOn)
+    return multipart<TrainingCourse>(`/training/enrolments/${enrolmentId}/certificate`, form)
+  },
+}
+
+export const trainingListQuery = queryOptions({
+  queryKey: ['training', 'list'],
+  queryFn: ({ signal }) => request<TrainingListItem[]>('GET', '/training/courses', undefined, signal),
+})
+
+export const trainingCourseQuery = (id: number) => queryOptions({
+  queryKey: ['training', 'course', id],
+  queryFn: ({ signal }) => request<TrainingCourse>('GET', `/training/courses/${id}`, undefined, signal),
+})
+
+export const employeeTrainingQuery = (employeeId: string) => queryOptions({
+  queryKey: ['training', 'employee', employeeId],
+  queryFn: ({ signal }) =>
+    request<EmployeeTraining[]>('GET', `/training/employees/${encodeURIComponent(employeeId)}`, undefined, signal),
+})
+
+/** Everything a course can change: its own views, attendance, absences and expiry. */
+const AFFECTED = new Set(['training', 'leaves-list', 'expiry', 'absence-register', 'employee-detail', 'employee-absences', 'employee-absence-episodes'])
+
+function invalidateTraining(qc: QueryClient): void {
+  void qc.invalidateQueries({ predicate: (query) => {
+    const root = String(query.queryKey[0])
+    return AFFECTED.has(root) || root.includes('attendance') || root.includes('timesheet')
+  } })
+}
+
+export function useTrainingMutation<Input, Result>(mutationFn: (input: Input) => Promise<Result>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn,
+    onSuccess: () => invalidateTraining(qc),
+  })
+}
+
+const ERROR_CODES = new Set([
+  'TRAINING_OVERLAP', 'TRAINING_DATES_INVALID', 'TRAINING_TOO_LONG', 'TRAINING_NOT_FOUND',
+  'TRAINING_ENROLMENT_NOT_FOUND', 'TRAINING_LAST_EMPLOYEE', 'TRAINING_MISSED_DAY_INVALID', 'TRAINING_NOT_STARTED',
+  'TRAINING_RETURN_INVALID', 'TRAINING_CERTIFICATE_EMPTY', 'TRAINING_CERTIFICATE_TOO_LARGE',
+  'TRAINING_CERTIFICATE_BAD_FORMAT', 'TRAINING_CERTIFICATE_MISSING',
+])
+
+export function trainingErrorMessage(error: unknown): string {
+  return apiErrorMessage(error, (code) => ERROR_CODES.has(code) ? `training.errors.${code}` : null)
+}
+
+/** The attendance labels of course cover (backend `TRAINING_LEAVE_TYPES`), which name the course type themselves. */
+const COVER_LABELS = new Set(['weapons course', 'new guard course', 'training course'])
+
+export function isTrainingLabel(label: string): boolean {
+  return COVER_LABELS.has(label.trim().toLowerCase())
+}

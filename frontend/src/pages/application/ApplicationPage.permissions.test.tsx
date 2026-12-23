@@ -209,7 +209,7 @@ describe('ApplicationPage service permissions', () => {
     renderPage()
 
     expect(await screen.findByText('No services are available for this account.')).toBeVisible()
-    for (const label of ['National Service', 'Duty Locations & Transfers', 'Employee Absence', 'Friday Duty']) {
+    for (const label of ['Training', 'Duty Locations & Transfers', 'Employee Absence', 'Friday Duty']) {
       expect(screen.queryByText(label)).not.toBeInTheDocument()
     }
   })
@@ -261,11 +261,12 @@ describe('ApplicationPage service permissions', () => {
       'leaves.view',
       'leaves.create',
       'leaves.edit',
+      'training.view',
       'friday_duty.manage',
     ])
     for (const [group, label, artwork] of [
       ['leave', 'Friday Duty', 'friday-duty'],
-      ['leave', 'National Service', 'national-service'],
+      ['leave', 'Training', 'national-service'],
       ['employee-affairs', 'Duty Locations & Transfers', 'duty-locations'],
       ['leave', 'Employee Absence', 'employee-absence'],
       ['administration', 'General Book', 'general-book'],
@@ -284,7 +285,7 @@ describe('ApplicationPage service permissions', () => {
     ['books.view', ['documents.generate', 'books.service.General Book']],
     ['service access', ['documents.generate', 'books.view']],
   ])('does not show or deep-link a service missing %s', async (_missing, allowed) => {
-    capabilityState.allowed = new Set([...allowed, 'leaves.view', 'leaves.create'])
+    capabilityState.allowed = new Set([...allowed, 'training.view'])
     renderPage('/services/general_book')
 
     expect(await screen.findByText('Leave & Attendance')).toBeVisible()

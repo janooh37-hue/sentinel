@@ -132,10 +132,13 @@ export interface ExpiryItem {
   employee_id: string
   name_en: string
   name_ar: string | null
-  doc_type: 'uae_id' | 'passport'
+  doc_type: 'uae_id' | 'passport' | 'training'
   expiry_date: string
   days_remaining: number
   bucket: 'expired' | 'critical' | 'soon'
+  /** Set for a training certificate. */
+  course_id?: number | null
+  course_name?: string | null
 }
 
 export interface ExpirySummary {
@@ -1835,7 +1838,6 @@ export const api = {
   amendLeave: (id: number, body: LeaveAmend) =>
     request<LeaveRead>('POST', `/leaves/${id}/amend`, body),
   deleteLeave: (id: number) => request<void>('DELETE', `/leaves/${id}`),
-  createLeave: (body: LeaveCreate) => request<LeaveRead>('POST', '/leaves', body),
   sendLeaveReport: (body: LeaveReportSendRequest) =>
     request<LeaveReportSendResult>('POST', '/leaves/report/send', body),
   /** The printable report sheet printed to PDF by the server's browser,
@@ -3427,7 +3429,7 @@ export const api = {
   ) => request<unknown>('POST', `/permissions/requests/${id}/decide`, body),
 
   // --- expiry (Phase B) ---
-  getExpiry: (within = 90, type: 'all' | 'uae_id' | 'passport' = 'all') =>
+  getExpiry: (within = 90, type: 'all' | 'uae_id' | 'passport' | 'training' = 'all') =>
     request<ExpiryItem[]>('GET', `/expiry${qs({ within, type })}`),
   getExpirySummary: () => request<ExpirySummary>('GET', '/expiry/summary'),
   reviewRenewal: (item: ExpiryItem, file: File, signal?: AbortSignal) =>

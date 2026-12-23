@@ -15,7 +15,8 @@ Rules (measured against the June/July 2026 workbooks on the finance share; see
 * **Leave is a per-day union, never a sum.** Overlapping records of the same
   type are idempotent. This is required, not cosmetic: employee G3006 carries
   three overlapping annual-leave rows that add to 64 days inside a 31-day July.
-* **Only three leave kinds consume a day** — annual, sick, national service.
+* **Only these leave kinds consume a day** — annual, sick, national service and
+  training courses, which share ``TR``.
   Administrative leave, leave permits, duty leave, passport release and duty
   resumption all leave the employee counted present, which is what the hand-kept
   July sheet does.
@@ -37,7 +38,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Final
 
-from app.core.leave_lifecycle import english_part
+from app.core.leave_lifecycle import TRAINING_LEAVE_TYPES, english_part
 
 CODE_PRESENT: Final[str] = "P"
 CODE_ANNUAL: Final[str] = "AL"
@@ -67,6 +68,8 @@ LEAVE_TYPE_CODES: Final[Mapping[str, str]] = {
     "Annual Leave": CODE_ANNUAL,
     "Sick Leave": CODE_SICK,
     "National Service": CODE_NATIONAL,
+    # The sheet's own legend reads "TR training".
+    **{english_part(kind): CODE_NATIONAL for kind in TRAINING_LEAVE_TYPES.values()},
 }
 
 #: Leave statuses that never reach the sheet.

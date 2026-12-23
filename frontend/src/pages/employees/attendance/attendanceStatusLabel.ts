@@ -8,6 +8,8 @@
 
 import type { TFunction } from 'i18next'
 
+import { isTrainingLabel } from '@/lib/training'
+
 import type { AttendanceRow, RowState } from './attendanceModel'
 
 /** The paper language may differ from the interface language. */
@@ -60,6 +62,8 @@ function verdictLabel(t: TFunction, state: RowState, facts: StatusLabelFacts): s
       if (!label || label === 'National Service') return t('attendance.state.leave')
       if (label === 'Others') return t('attendance.state.leaveOther')
       const subtype = leaveSubtypeLabel(t, label)
+      // A course names itself; "on leave" would be wrong for it.
+      if (subtype && isTrainingLabel(label)) return subtype
       return subtype ? t('attendance.state.leaveWith', { subtype }) : t('attendance.state.leave')
     }
     case 'verified': {
