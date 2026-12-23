@@ -33,8 +33,8 @@ export function matchFiles(folders: Folders, expired: ExpiryItem[]): RenewalRow[
       }
       // Keep leading zeros. A folder and filename may repeat the same ID, never two different IDs.
       const path = normalizeDigits(file.webkitRelativePath || file.name)
-      const ids = new Set(Array.from(path.matchAll(/(?:^|[^\p{L}\p{N}])G[ _-]?(\d+)(?![\p{L}\p{N}])/giu), m => `G${m[1]}`))
-      // Only the entire filename stem can omit G. A conflicting folder ID still blocks filing.
+      const ids = new Set(Array.from(path.matchAll(/(?:^|[^\p{L}\p{N}])([GT])[ _-]?(\d+)(?![\p{L}\p{N}])/giu), m => `${m[1].toUpperCase()}${m[2]}`))
+      // Only the entire filename stem can omit the letter, and then it means G. A conflicting folder ID still blocks filing.
       const numericName = /(?:^|\/)(\d+)\.[a-z]+$/i.exec(path)
       if (numericName) ids.add(`G${numericName[1]}`)
       const [id] = ids

@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.book_text import normalize_ar
 from app.core.clock import organization_today, utcnow
+from app.core.employee_site import EmployeeSite, site_of
 from app.db.models import Employee, EmployeeFormerId, Leave, Violation
 from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee import (
@@ -480,12 +481,33 @@ def former_number_owner(
     return db.scalar(query.limit(1))
 
 
+def list_departments(db: Session) -> list[str]:
+    """Every department in use, once each."""
+    return list(
+        db.scalars(
+            select(Employee.department)
+            .where(func.trim(func.coalesce(Employee.department, "")) != "")
+            .distinct()
+            .order_by(Employee.department)
+        )
+    )
+
+
+def site_clause(db: Session, site: EmployeeSite) -> ColumnElement[bool]:
+    """Employees of one Al Wathba site; ``site_of`` alone decides which is which."""
+    first = [name for name in list_departments(db) if site_of(name) == "al_wathba_1"]
+    if site == "al_wathba_1":
+        return Employee.department.in_(first)
+    return or_(Employee.department.is_(None), Employee.department.not_in(first))
+
+
 def list_employees(
     db: Session,
     *,
     q: str | None = None,
     status: str | None = None,
     department: str | None = None,
+    site: EmployeeSite | None = None,
     duty_unit: str | None = None,
     pending: bool = False,
     open_violations: bool = False,
@@ -572,6 +594,11 @@ def list_employees(
         non_q_clauses.append(clause)
     if department:
         clause = Employee.department == department
+        stmt = stmt.where(clause)
+        count_stmt = count_stmt.where(clause)
+        non_q_clauses.append(clause)
+    if site:
+        clause = site_clause(db, site)
         stmt = stmt.where(clause)
         count_stmt = count_stmt.where(clause)
         non_q_clauses.append(clause)
@@ -928,6 +955,15 @@ def create_employee(db: Session, payload: EmployeeCreate, *, actor_user_id: int)
             owner_name_en=former_owner.name_en,
             owner_name_ar=former_owner.name_ar,
         )
+    row = add_employee(db, payload, actor_user_id=actor_user_id)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def add_employee(db: Session, payload: EmployeeCreate, *, actor_user_id: int) -> Employee:
+    """Add one new employee to the open transaction. The caller holds the write
+    lock, has checked that the number is free, and commits."""
     data = payload.model_dump()
     target: str = payload.status
     end = payload.end_date
@@ -964,8 +1000,6 @@ def create_employee(db: Session, payload: EmployeeCreate, *, actor_user_id: int)
             site=site,
             return_date=return_date,
         )
-    db.commit()
-    db.refresh(row)
     return row
 
 

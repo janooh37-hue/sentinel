@@ -19,6 +19,8 @@ Filters worth flagging:
 from __future__ import annotations
 
 from calendar import monthrange
+from collections import Counter
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 
 from pydantic import ValidationError
@@ -26,6 +28,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import organization_today
+from app.core.employee_site import EMPLOYEE_SITES, EmployeeSite, site_of
 from app.db.models import (
     Book,
     Document,
@@ -45,6 +48,7 @@ from app.schemas.dashboard import (
     DashboardMyRecords,
     DashboardOpenViolation,
     DashboardOpenViolations,
+    DashboardSiteTotals,
     DashboardSummary,
     DashboardSyncStatus,
     DashboardTotals,
@@ -175,35 +179,45 @@ def _compute_totals(
     can_view_employees = user is None or perm_service.has_capability(db, user, "employees.view")
     can_view_leaves = user is None or perm_service.has_capability(db, user, "leaves.view")
     can_view_violations = user is None or perm_service.has_capability(db, user, "violations.view")
-    by_status: dict[str, int] = {
-        status: count
-        for status, count in db.execute(
-            select(Employee.status, func.count())
-            .where(Employee.status.in_(WORKING_STATUSES))
-            .group_by(Employee.status)
-        ).tuples()
-    }
-    our_staff = by_status.get(EMPLOYEE_STATUS_ACTIVE, 0)
-    loaned = by_status.get(EMPLOYEE_STATUS_LOANED, 0)
+    staff: Counter[tuple[EmployeeSite, str]] = Counter()
+    for department, status, count in db.execute(
+        select(Employee.department, Employee.status, func.count())
+        .where(Employee.status.in_(WORKING_STATUSES))
+        .group_by(Employee.department, Employee.status)
+    ).tuples():
+        staff[site_of(department), status] += count
 
-    on_leave_count = int(
-        db.execute(
-            select(func.count(func.distinct(Leave.employee_id)))
-            .select_from(Leave)
-            .join(Employee, Employee.id == Leave.employee_id)
-            .where(
-                and_(
-                    Employee.status == EMPLOYEE_STATUS_ACTIVE,
-                    Leave.deleted_at.is_(None),
-                    Leave.status == _APPROVED_STATUS,
-                    Leave.start_date <= today,
-                    Leave.end_date >= today,
-                )
+    on_leave: Counter[EmployeeSite] = Counter()
+    for department, count in db.execute(
+        select(Employee.department, func.count(func.distinct(Leave.employee_id)))
+        .select_from(Leave)
+        .join(Employee, Employee.id == Leave.employee_id)
+        .where(
+            and_(
+                Employee.status == EMPLOYEE_STATUS_ACTIVE,
+                Leave.deleted_at.is_(None),
+                Leave.status == _APPROVED_STATUS,
+                Leave.start_date <= today,
+                Leave.end_date >= today,
             )
-        ).scalar_one()
-    )
+        )
+        .group_by(Employee.department)
+    ).tuples():
+        on_leave[site_of(department)] += count
 
-    present_today = max(our_staff - on_leave_count, 0)
+    def staff_counts(sites: Iterable[EmployeeSite]) -> dict[str, int | None]:
+        """Counts over ``sites``, withheld where the caller lacks the source page."""
+        sites = tuple(sites)
+        our_staff = sum(staff[site, EMPLOYEE_STATUS_ACTIVE] for site in sites)
+        loaned = sum(staff[site, EMPLOYEE_STATUS_LOANED] for site in sites)
+        away = sum(on_leave[site] for site in sites)
+        return {
+            "employees_active": our_staff + loaned if can_view_employees else None,
+            "our_staff": our_staff if can_view_employees else None,
+            "loaned": loaned if can_view_employees else None,
+            "on_leave_today": away if can_view_leaves else None,
+            "present_today": our_staff - away if can_view_employees and can_view_leaves else None,
+        }
 
     forms_stmt = (
         select(func.count())
@@ -241,11 +255,11 @@ def _compute_totals(
     book_draft_count = int(db.execute(book_draft_stmt).scalar_one())
 
     return DashboardTotals(
-        employees_active=our_staff + loaned if can_view_employees else None,
-        our_staff=our_staff if can_view_employees else None,
-        loaned=loaned if can_view_employees else None,
-        on_leave_today=on_leave_count if can_view_leaves else None,
-        present_today=present_today if can_view_employees and can_view_leaves else None,
+        **staff_counts(EMPLOYEE_SITES),
+        sites=[
+            DashboardSiteTotals.model_validate({"site": site, **staff_counts([site])})
+            for site in EMPLOYEE_SITES
+        ],
         forms_this_month=forms_this_month,
         open_violations_count=open_violations_count,
         book_draft_count=book_draft_count,

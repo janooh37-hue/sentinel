@@ -1,0 +1,318 @@
+"""Adding many employees from one list, G and T numbers, and the two Wathba sites."""
+
+import io
+from datetime import date
+
+import pytest
+from fastapi.testclient import TestClient
+from openpyxl import Workbook, load_workbook
+
+from app.api.deps import get_current_user
+from app.core.employee_list import FIELDS, MAX_ROWS, build_template
+from app.core.employee_number import sort_key
+from app.core.employee_site import site_of
+from app.core.vault_manager import Vault
+from app.db.models import Employee, EmployeeFormerId, Leave
+from app.db.session import get_db
+from app.main import create_app
+from app.services import attendance_identity_service as identity
+from app.services import dashboard_service, perm_service
+from tests.conftest import make_user
+
+W1 = "مجموعة دعم المستشفيات وثبة 1"
+W2 = "مجموعة دعم المستشفيات وثبة 2"
+BULK = "/api/v1/employees/bulk"
+
+
+@pytest.fixture()
+def client(api_db):
+    user = make_user(api_db, role="admin", email="bulk@x.ae")
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: api_db
+    app.dependency_overrides[get_current_user] = lambda: user
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def _read(client, text):
+    response = client.post(f"{BULK}/read", json={"text": text})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _workbook(*rows):
+    book = Workbook()
+    for row in rows:
+        book.active.append(row)
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def _upload(client, data):
+    return client.post(f"{BULK}/upload", files={"file": ("list.xlsx", data)})
+
+
+# --- T numbers ---------------------------------------------------------------
+
+
+def test_t_and_g_with_the_same_digits_are_two_people(client, api_db, tmp_path):
+    for number in ("G0123", " t0123 "):
+        response = client.post("/api/v1/employees", json={"id": number, "name_en": "Same Digits"})
+        assert response.status_code == 201, response.text
+    assert {row.id for row in api_db.query(Employee)} == {"G0123", "T0123"}
+    vault = Vault(tmp_path / "vault")
+    assert vault.emp_root("t0123").name == "T0123"
+    assert vault.emp_root("0123").name == "G0123"
+
+    index = identity.EmployeeCodeIndex.build(api_db)
+    assert identity.match_employee_code(index, "T-123").employee_id == "T0123"
+    assert identity.match_employee_code(index, "G123").employee_id == "G0123"
+    assert identity.match_employee_code(index, "123").state == "conflict"
+
+
+def test_a_t_punch_never_lands_on_the_g_employee(api_db):
+    api_db.add(Employee(id="G0123", name_en="Only G", status="Active"))
+    api_db.flush()
+    index = identity.EmployeeCodeIndex.build(api_db)
+    assert identity.match_employee_code(index, "T0123").state == "none"
+
+
+@pytest.mark.parametrize("number", ["1234", "A1234", "G12", "T12345", "GT123", "T١٢٣٤"])  # noqa: RUF001
+def test_other_numbers_are_refused_for_a_new_employee(client, number):
+    response = client.post("/api/v1/employees", json={"id": number, "name_en": "X"})
+    assert response.status_code == 422
+
+
+def test_g_numbers_print_before_t_numbers_in_numeric_order():
+    numbers = ["T7014", "OLD", "G7014", "T712", "G712"]
+    assert sorted(numbers, key=sort_key) == ["G712", "G7014", "T712", "T7014", "OLD"]
+
+
+# --- The two sites -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("department", "site"),
+    [
+        (None, "al_wathba_2"),
+        ("", "al_wathba_2"),
+        ("الأمن الداخلي", "al_wathba_2"),
+        (W2, "al_wathba_2"),
+        ("Al Wathba 12", "al_wathba_2"),
+        (W1, "al_wathba_1"),
+        ("مدير مركز الأصلاح والتأهيل - الوثبة 1", "al_wathba_1"),
+        ("الوثبة ١", "al_wathba_1"),  # noqa: RUF001
+        ("AL WATHBA - 1", "al_wathba_1"),
+    ],
+)
+def test_everyone_is_wathba_2_until_the_department_names_wathba_1(department, site):
+    assert site_of(department) == site
+
+
+def test_dashboard_sites_add_up_and_match_the_filtered_lists(client, api_db):
+    today = date(2026, 12, 23)
+    people = [
+        ("G1001", None, "Active"),
+        ("G1002", W2, "Loaned"),
+        ("G1003", "الأمن الداخلي", "Active"),
+        ("T1001", W1, "Active"),
+        ("T1002", W1, "Active"),
+        ("T1003", W1, "Loaned"),
+        ("T1004", W1, "Resigned"),
+    ]
+    for number, department, status in people:
+        api_db.add(Employee(id=number, name_en=number, department=department, status=status))
+    api_db.flush()
+    # Two overlapping leaves are still one person away.
+    for number, kind in (("T1001", "Annual"), ("T1001", "Sick"), ("G1001", "Annual")):
+        api_db.add(
+            Leave(
+                employee_id=number,
+                leave_type=f"{kind} Leave",
+                start_date=today,
+                end_date=today,
+                status="Approved",
+            )
+        )
+    api_db.commit()
+    totals = dashboard_service._compute_totals(api_db, today=today)
+    second, first = totals.sites
+    assert (second.site, second.employees_active, second.our_staff, second.loaned) == (
+        "al_wathba_2", 3, 2, 1,
+    )  # fmt: skip
+    assert (first.employees_active, first.our_staff, first.loaned) == (3, 2, 1)
+    assert (first.on_leave_today, first.present_today) == (1, 1)
+    for field in ("employees_active", "our_staff", "loaned", "on_leave_today", "present_today"):
+        assert getattr(totals, field) == getattr(first, field) + getattr(second, field)
+    for site in totals.sites:
+        listed = client.get("/api/v1/employees", params={"working": True, "site": site.site})
+        assert listed.json()["total"] == site.employees_active
+
+
+# --- Reading a list ----------------------------------------------------------
+
+
+def test_office_sheet_with_a_title_serials_and_arabic_headings(client, api_db):
+    api_db.add(Employee(id="G3190", name_en="Omar Saleh", department=W1, status="Active"))
+    api_db.commit()
+    data = _workbook(
+        ["كشف موظفي التاء"],
+        [],
+        ["م", "الاسم", "الاسم بالإنجليزية", "الرقم الوظيفي", "القسم", "رقم الهاتف", "تاريخ الإلتحاق", "ملاحظات"],
+        [1, "سالم أحمد", "Salem Ahmed", "t-0012", W1, 501234567, date(2026, 12, 1), "x"],
+        [2, "علي حسن", "Ali Hassan", "T ٠٠١٣", 1, "0501234568", "5/1/2027", None],
+        [3, "عمر صالح", "Omar Saleh", "T0014", None, None, None, None],
+        [4, "عمر صالح", "Omar Saleh", "G3190", "Other", None, None, None],
+    )  # fmt: skip
+    body = _upload(client, data).json()
+    assert body["headings_found"] is True
+    assert body["unused_headings"] == ["م", "ملاحظات"]
+    first, second, third, fourth = body["rows"]
+    assert (first["id"], first["contact"], first["doj"]) == ("T0012", "0501234567", "2026-12-01")
+    assert (first["name_ar"], first["state"], first["site"]) == (
+        "سالم أحمد",
+        "ready",
+        "al_wathba_1",
+    )
+    assert (second["id"], second["doj"], second["site"]) == ("T0013", "2027-01-05", "al_wathba_1")
+    assert [note["code"] for note in second["notes"]] == ["new_department"]
+    assert (third["state"], third["site"]) == ("ready", "al_wathba_2")
+    assert third["notes"] == [{"code": "same_name", "detail": "G3190"}]
+    assert (fourth["state"], fourth["issues"]) == ("exists", [])
+
+
+def test_pasted_rows_without_headings_start_at_the_number_column(client):
+    body = _read(client, "1\tT0012\tسالم أحمد\tSalem Ahmed\n2\tT0013\tعلي حسن\tAli Hassan\n")
+    assert body["headings_found"] is False
+    assert [(row["id"], row["name_en"], row["state"]) for row in body["rows"]] == [
+        ("T0012", "Salem Ahmed", "ready"),
+        ("T0013", "Ali Hassan", "ready"),
+    ]
+
+
+def test_every_problem_is_reported_on_its_own_field(client, api_db):
+    api_db.add(Employee(id="G4000", name_en="Renumbered", status="Active"))
+    api_db.flush()
+    api_db.add(
+        EmployeeFormerId(employee_id="G4000", former_id="T0009", new_id="G4000", reason="typo here")
+    )
+    api_db.commit()
+    body = _read(
+        client,
+        "Employee number\tEnglish name\tArabic name\tPhone\tJoining date\tNationality\n"
+        "0012\tSalem\t\t\t\t\n"
+        "\tNo Number\t\t\t\t\n"
+        "T0013\t\tعلي\t12\t12/25/2026\tHindi\n"
+        "T0013\tAgain\t\t\t\t\n"
+        "T0009\tHeld by another\t\t\t\t\n",
+    )
+    problems = [
+        [(i["field"], i["code"], i["detail"]) for i in row["issues"]] for row in body["rows"]
+    ]
+    assert problems == [
+        [("id", "invalid", None)],
+        [("id", "missing", None)],
+        [("name_en", "missing", None), ("contact", "invalid", None), ("doj", "invalid", None)],
+        [("id", "repeated", "4")],
+        [],
+    ]
+    assert body["rows"][2]["notes"] == [{"code": "unknown_nationality", "detail": None}]
+    assert body["rows"][4]["state"] == "exists"
+
+
+def test_template_reads_back_and_keeps_its_columns(client):
+    book = load_workbook(io.BytesIO(client.get(f"{BULK}/template").content))
+    values = [
+        "T0012",
+        "سالم أحمد",
+        "Salem Ahmed",
+        W1,
+        "حارس أمن",
+        "0501234567",
+        "مصر",
+        "2026-12-01",
+    ]
+    for column, value in enumerate(values, start=1):
+        book.active.cell(row=2, column=column, value=value)
+    out = io.BytesIO()
+    book.save(out)
+    body = _upload(client, out.getvalue()).json()
+    assert body["headings_found"] is True and body["unused_headings"] == []
+    [row] = body["rows"]
+    assert [row[field] for field in FIELDS] == values
+
+
+def test_unusable_lists_say_why(client):
+    too_long = "Employee number\tName\n" + "".join(
+        f"T{n:04}\tPerson\n" for n in range(MAX_ROWS + 1)
+    )
+    response = client.post(f"{BULK}/read", json={"text": too_long})
+    assert response.json()["error"]["code"] == "EMPLOYEE_LIST_TOO_LONG"
+    for data, code in [
+        (b"not a workbook", "EMPLOYEE_LIST_UNREADABLE"),
+        (build_template(), "EMPLOYEE_LIST_EMPTY"),
+        (b"0" * (5 * 1024 * 1024 + 1), "EMPLOYEE_LIST_FILE_TOO_LARGE"),
+    ]:
+        response = _upload(client, data)
+        assert (response.status_code, response.json()["error"]["code"]) == (422, code)
+
+
+# --- Adding ------------------------------------------------------------------
+
+
+def _row(row, number, **values):
+    return {"row": row, "id": number, "name_en": f"Person {row}", **values}
+
+
+def test_add_creates_active_people_and_skips_those_added_meanwhile(client, api_db):
+    rows = [
+        _row(1, "T0012", name_ar="سالم", department=W1, position="حارس أمن", doj="2026-12-01"),
+        _row(2, "T0013", position="Guard"),
+    ]
+    assert {
+        r["state"] for r in client.post(f"{BULK}/check", json={"rows": rows}).json()["rows"]
+    } == {"ready"}
+    # Someone else takes a number after the review.
+    client.post("/api/v1/employees", json={"id": "T0013", "name_en": "Taken Meanwhile"})
+
+    response = client.post(BULK, json={"rows": rows})
+    assert response.status_code == 201, response.text
+    assert response.json() == {"added": ["T0012"], "skipped": ["T0013"]}
+    api_db.expire_all()
+    added = api_db.get(Employee, "T0012")
+    assert (added.status, added.department, added.position, added.position_ar, added.doj) == (
+        "Active", W1, None, "حارس أمن", date(2026, 12, 1),
+    )  # fmt: skip
+    assert (added.imported, added.created_by_user_id is not None) == (False, True)
+    assert api_db.get(Employee, "T0013").name_en == "Taken Meanwhile"
+    # Sending the same list again changes nothing.
+    assert client.post(BULK, json={"rows": rows}).json()["added"] == []
+
+
+def test_one_bad_row_adds_nobody(client, api_db):
+    rows = [_row(1, "T0012"), _row(2, "T0012")]
+    response = client.post(BULK, json={"rows": rows})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "EMPLOYEE_LIST_NOT_READY"
+    assert api_db.query(Employee).count() == 0
+
+
+def test_every_list_route_needs_the_create_capability(api_db):
+    user = make_user(api_db, role="manager", email="denied@x.ae")
+    api_db.commit()
+    perm_service.set_user_override(api_db, user.id, "employees.create", "deny")
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: api_db
+    app.dependency_overrides[get_current_user] = lambda: user
+    client = TestClient(app)
+    rows = {"rows": [_row(1, "T0012")]}
+    for response in (
+        client.get(f"{BULK}/template"),
+        client.post(f"{BULK}/read", json={"text": "T0012\tX"}),
+        _upload(client, build_template()),
+        client.post(f"{BULK}/check", json=rows),
+        client.post(BULK, json=rows),
+    ):
+        assert response.status_code == 403, response.text
+    assert api_db.query(Employee).count() == 0

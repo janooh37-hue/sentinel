@@ -813,6 +813,120 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/employees/bulk/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Employee List Template */
+        get: operations["download_employee_list_template_api_v1_employees_bulk_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/bulk/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Employee List
+         * @description Read and check cells pasted from a sheet. Saves nothing.
+         */
+        post: operations["read_employee_list_api_v1_employees_bulk_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/bulk/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Employee List
+         * @description Read and check an ``.xlsx`` list. Neither the file nor its rows are saved.
+         */
+        post: operations["upload_employee_list_api_v1_employees_bulk_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/bulk/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Employee List
+         * @description Check the list again after the reviewer changed it. Saves nothing.
+         */
+        post: operations["check_employee_list_api_v1_employees_bulk_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Employee List */
+        post: operations["add_employee_list_api_v1_employees_bulk_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/departments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Employee Departments
+         * @description Departments in use, so the same one is not typed in two spellings.
+         */
+        get: operations["list_employee_departments_api_v1_employees_departments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/employees/nationalities": {
         parameters: {
             query?: never;
@@ -14140,6 +14254,14 @@ export interface components {
              */
             file: string;
         };
+        /** Body_upload_employee_list_api_v1_employees_bulk_upload_post */
+        Body_upload_employee_list_api_v1_employees_bulk_upload_post: {
+            /**
+             * Upload
+             * Format: binary
+             */
+            upload: string;
+        };
         /** Body_upload_employee_photo_api_v1_employees__employee_id__photo_post */
         Body_upload_employee_photo_api_v1_employees__employee_id__photo_post: {
             /**
@@ -16186,6 +16308,27 @@ export interface components {
             /** Order */
             order: number;
         };
+        /**
+         * DashboardSiteTotals
+         * @description The staff counts of ``DashboardTotals`` for one Al Wathba site.
+         */
+        DashboardSiteTotals: {
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
+            /** Employees Active */
+            employees_active: number | null;
+            /** Our Staff */
+            our_staff: number | null;
+            /** Loaned */
+            loaned: number | null;
+            /** On Leave Today */
+            on_leave_today: number | null;
+            /** Present Today */
+            present_today: number | null;
+        };
         /** DashboardSummary */
         DashboardSummary: {
             totals: components["schemas"]["DashboardTotals"];
@@ -16228,6 +16371,8 @@ export interface components {
             on_leave_today: number | null;
             /** Present Today */
             present_today: number | null;
+            /** Sites */
+            sites: components["schemas"]["DashboardSiteTotals"][];
             /** Forms This Month */
             forms_this_month: number;
             /** Open Violations Count */
@@ -17416,6 +17561,175 @@ export interface components {
             /** Holiday Announcements */
             holiday_announcements?: components["schemas"]["HolidayAnnouncementRead"][];
         };
+        /** EmployeeBulkCheck */
+        EmployeeBulkCheck: {
+            /** Rows */
+            rows: components["schemas"]["EmployeeBulkRow"][];
+        };
+        /**
+         * EmployeeBulkIssue
+         * @description A problem that stops the row from being added.
+         */
+        EmployeeBulkIssue: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "id" | "name_ar" | "name_en" | "department" | "position" | "contact" | "nationality" | "doj";
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "missing" | "invalid" | "repeated" | "too_long" | "wrong_language";
+            /** Detail */
+            detail?: string | null;
+        };
+        /**
+         * EmployeeBulkNote
+         * @description Worth a look; the row can still be added.
+         */
+        EmployeeBulkNote: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "same_name" | "new_department" | "unknown_nationality";
+            /** Detail */
+            detail?: string | null;
+        };
+        /** EmployeeBulkRead */
+        EmployeeBulkRead: {
+            /** Rows */
+            rows: components["schemas"]["EmployeeBulkRow"][];
+            /** Headings Found */
+            headings_found: boolean;
+            /** Unused Headings */
+            unused_headings: string[];
+        };
+        /** EmployeeBulkResult */
+        EmployeeBulkResult: {
+            /** Added */
+            added: string[];
+            /** Skipped */
+            skipped: string[];
+        };
+        /** EmployeeBulkRow */
+        EmployeeBulkRow: {
+            /** Row */
+            row: number;
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Name Ar
+             * @default
+             */
+            name_ar: string;
+            /**
+             * Name En
+             * @default
+             */
+            name_en: string;
+            /**
+             * Department
+             * @default
+             */
+            department: string;
+            /**
+             * Position
+             * @default
+             */
+            position: string;
+            /**
+             * Contact
+             * @default
+             */
+            contact: string;
+            /**
+             * Nationality
+             * @default
+             */
+            nationality: string;
+            /**
+             * Doj
+             * @default
+             */
+            doj: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "exists" | "fix";
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
+            /** Issues */
+            issues: components["schemas"]["EmployeeBulkIssue"][];
+            /** Notes */
+            notes: components["schemas"]["EmployeeBulkNote"][];
+        };
+        /**
+         * EmployeeBulkRowWrite
+         * @description One person as text, exactly as the list or the reviewer wrote it.
+         */
+        EmployeeBulkRowWrite: {
+            /** Row */
+            row: number;
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Name Ar
+             * @default
+             */
+            name_ar: string;
+            /**
+             * Name En
+             * @default
+             */
+            name_en: string;
+            /**
+             * Department
+             * @default
+             */
+            department: string;
+            /**
+             * Position
+             * @default
+             */
+            position: string;
+            /**
+             * Contact
+             * @default
+             */
+            contact: string;
+            /**
+             * Nationality
+             * @default
+             */
+            nationality: string;
+            /**
+             * Doj
+             * @default
+             */
+            doj: string;
+        };
+        /** EmployeeBulkRows */
+        EmployeeBulkRows: {
+            /** Rows */
+            rows: components["schemas"]["EmployeeBulkRowWrite"][];
+        };
+        /** EmployeeBulkText */
+        EmployeeBulkText: {
+            /** Text */
+            text: string;
+        };
         /** EmployeeCandidate */
         EmployeeCandidate: {
             /** Employee Id */
@@ -17487,6 +17801,16 @@ export interface components {
             uae_id_expiry?: string | null;
             /** Iban */
             iban?: string | null;
+        };
+        /** EmployeeDepartmentRead */
+        EmployeeDepartmentRead: {
+            /** Name */
+            name: string;
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
         };
         /** EmployeeDetailRead */
         EmployeeDetailRead: {
@@ -29561,6 +29885,7 @@ export interface operations {
                 include_matches?: boolean;
                 status?: string | null;
                 department?: string | null;
+                site?: ("al_wathba_1" | "al_wathba_2") | null;
                 duty_unit?: string | null;
                 pending?: boolean;
                 open_violations?: boolean;
@@ -29688,6 +30013,208 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeLookupRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_employee_list_template_api_v1_employees_bulk_template_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_employee_list_api_v1_employees_bulk_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeBulkText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBulkRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_employee_list_api_v1_employees_bulk_upload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_employee_list_api_v1_employees_bulk_upload_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBulkRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_employee_list_api_v1_employees_bulk_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeBulkRows"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBulkCheck"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_employee_list_api_v1_employees_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeBulkRows"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBulkResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_employee_departments_api_v1_employees_departments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDepartmentRead"][];
                 };
             };
             /** @description Validation Error */

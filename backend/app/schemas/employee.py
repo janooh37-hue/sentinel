@@ -19,9 +19,10 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Final, Literal, NotRequired
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from typing_extensions import TypedDict
 
+from app.core.employee_number import is_employee_number
 from app.schemas._base import ORMBase
 
 # Canonical English-only status values stored in DB.
@@ -123,6 +124,14 @@ class EmployeeCreate(BaseModel):
     passport_expiry: date | None = None
     uae_id_expiry: date | None = None
     iban: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
+
+    @field_validator("id")
+    @classmethod
+    def _check_number(cls, value: str) -> str:
+        number = value.strip().upper()
+        if not is_employee_number(number):
+            raise ValueError("Use G or T followed by 3 or 4 digits.")
+        return number
 
     @model_validator(mode="after")
     def _check_status_end_date(self) -> EmployeeCreate:

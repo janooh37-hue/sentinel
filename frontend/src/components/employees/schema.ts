@@ -15,6 +15,8 @@
 
 import { z } from 'zod'
 
+import { EMPLOYEE_NUMBER } from '@/lib/gnumber'
+
 export const EMPLOYEE_STATUSES = ['Active', 'Resigned', 'Terminated', 'Transferred', 'Loaned'] as const
 export type EmployeeStatusKey = (typeof EMPLOYEE_STATUSES)[number]
 
@@ -86,6 +88,12 @@ export const employeeFormSchema = z
       }
     }
   })
+
+/** A new employee's number must be valid; an existing one is changed only by its own workflow. */
+export const employeeCreateSchema = employeeFormSchema.refine((data) => EMPLOYEE_NUMBER.test(data.id), {
+  path: ['id'],
+  message: 'employeeNumber',
+})
 
 export type EmployeeFormValues = z.input<typeof employeeFormSchema>
 export type EmployeeFormOutput = z.output<typeof employeeFormSchema>

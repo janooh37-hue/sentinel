@@ -57,6 +57,10 @@ const visibleWidgets: Record<string, true> = {
 function summary(): DashboardSummary {
   return {
     totals: {
+      sites: [
+        { site: 'al_wathba_2', employees_active: 11, our_staff: 9, loaned: 2, on_leave_today: 1, present_today: 8 },
+        { site: 'al_wathba_1', employees_active: 1, our_staff: 1, loaned: 0, on_leave_today: 0, present_today: 1 },
+      ],
       employees_active: 12,
       our_staff: 10,
       loaned: 2,
@@ -213,13 +217,14 @@ describe.each(['en', 'ar'])('Dashboard permissions (%s)', (language) => {
     const data = summary()
     data.totals.on_leave_today = null
     data.totals.present_today = null
+    for (const site of data.totals.sites) { site.on_leave_today = null; site.present_today = null; site.loaned = 1 }
     data.on_leave_today = []
     data.upcoming_leave_ends = []
     renderPage(data)
     const workspace = screen.getByRole('region', { name: i18n.t('dashboard.widgets.workspace.title') })
-    expect(within(workspace).getAllByText('—')).toHaveLength(2)
+    expect(within(workspace).getAllByText('—')).toHaveLength(4)
     expect(within(workspace).queryByText('0')).not.toBeInTheDocument()
-    expect(within(workspace).getAllByText(language === 'ar' ? 'غير متاح' : 'Not available')).toHaveLength(2)
+    expect(within(workspace).getAllByText(language === 'ar' ? 'غير متاح' : 'Not available')).toHaveLength(4)
     expect(within(workspace).getAllByText('—').every((node) => node.getAttribute('aria-hidden') === 'true')).toBe(true)
     expect(screen.queryByText(i18n.t('dashboard.hero.approvedToday'))).not.toBeInTheDocument()
   })

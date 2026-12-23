@@ -37,8 +37,10 @@ import type { ExtractionResponse } from '@/lib/extraction'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { formatDmy } from '@/lib/formatDmy'
 
+import { DepartmentInput } from './DepartmentInput'
 import {
   EMPLOYEE_STATUSES,
+  employeeCreateSchema,
   employeeFormSchema,
   isWorkingStatus,
   type EmployeeFormOutput,
@@ -184,7 +186,7 @@ export function EmployeeForm({
   const reviewHeading = useRef<HTMLHeadingElement>(null)
   const saveButton = useRef<HTMLButtonElement>(null)
   const form = useForm<EmployeeFormValues, unknown, EmployeeFormOutput>({
-    resolver: zodResolver(employeeFormSchema),
+    resolver: zodResolver(mode === 'create' ? employeeCreateSchema : employeeFormSchema),
     defaultValues: defaults,
     mode: 'onBlur',
   })
@@ -359,7 +361,8 @@ export function EmployeeForm({
         <div className="grid grid-cols-1 gap-4">
           {mode === 'create' && (
             <Field id="id" label={fld('id')} error={errFor('id')}>
-              <Input id="id" {...register('id')} placeholder="G0000" className="font-mono" />
+              <Input id="id" dir="ltr" {...register('id')} placeholder="G0000 / T0000" aria-describedby="id-hint" className="font-mono rtl:text-end" />
+              <p id="id-hint" hidden={Boolean(errors.id)} className="text-xs text-muted-foreground">{t('employees.fields.idHint')}</p>
             </Field>
           )}
           <Field id="name_en" label={fld('name_en')} error={errFor('name_en')}>
@@ -401,7 +404,7 @@ export function EmployeeForm({
             />
           </Field>
           <Field id="department" label={fld('department')}>
-            <Input id="department" {...register('department')} />
+            <DepartmentInput id="department" {...register('department')} />
           </Field>
           <Field id="position" label={fld('position')}>
             <Input id="position" {...register('position')} />

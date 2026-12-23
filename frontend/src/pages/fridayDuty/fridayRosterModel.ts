@@ -62,11 +62,12 @@ export function matchesEmployee(row: FridayPerson, terms: readonly string[]): bo
 }
 
 export function matchPastedMembers(input: string, members: readonly FridayMemberWrite[]): { ids: Set<string>; unknown: string[] } {
-  const key = (id: string) => latinDigits(id).toUpperCase().replace(/^G[-\s]*/, '')
+  // Bare digits mean a G number; a T number is always written with its letter.
+  const key = (id: string) => latinDigits(id).toUpperCase().replace(/^G[-\s]*/, '').replace(/^T[-\s]+/, 'T')
   const byKey = new Map(members.map((member) => [key(member.employee_id), member.employee_id]))
   const ids = new Set<string>()
   const unknown = new Set<string>()
-  for (const token of input.trim().replace(/[Gg][-\s]+(?=\d|[٠-٩۰-۹])/g, 'G').split(/[\s,،;؛]+/)) {
+  for (const token of input.trim().replace(/([GgTt])[-\s]+(?=\d|[٠-٩۰-۹])/g, '$1').split(/[\s,،;؛]+/)) {
     if (!token) continue
     const id = byKey.get(key(token))
     if (id) ids.add(id)

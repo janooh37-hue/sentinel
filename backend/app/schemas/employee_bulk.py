@@ -1,0 +1,83 @@
+"""Adding many employees from one list: read, check, then add."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.core.employee_list import MAX_CELL, MAX_ROWS
+from app.core.employee_site import EmployeeSite
+
+EmployeeBulkField = Literal[
+    "id", "name_ar", "name_en", "department", "position", "contact", "nationality", "doj"
+]
+#: ``ready`` can be added, ``exists`` is already in Sentinel, ``fix`` has a problem.
+EmployeeBulkState = Literal["ready", "exists", "fix"]
+
+
+class EmployeeBulkText(BaseModel):
+    text: str = Field(min_length=1, max_length=1_000_000)
+
+
+class EmployeeBulkRowWrite(BaseModel):
+    """One person as text, exactly as the list or the reviewer wrote it."""
+
+    row: int = Field(ge=1)
+    id: str = Field(default="", max_length=MAX_CELL)
+    name_ar: str = Field(default="", max_length=MAX_CELL)
+    name_en: str = Field(default="", max_length=MAX_CELL)
+    department: str = Field(default="", max_length=MAX_CELL)
+    position: str = Field(default="", max_length=MAX_CELL)
+    contact: str = Field(default="", max_length=MAX_CELL)
+    nationality: str = Field(default="", max_length=MAX_CELL)
+    doj: str = Field(default="", max_length=MAX_CELL)
+
+
+class EmployeeBulkRows(BaseModel):
+    rows: list[EmployeeBulkRowWrite] = Field(min_length=1, max_length=MAX_ROWS)
+
+
+class EmployeeBulkIssue(BaseModel):
+    """A problem that stops the row from being added."""
+
+    field: EmployeeBulkField
+    code: Literal["missing", "invalid", "repeated", "too_long", "wrong_language"]
+    #: ``repeated``: the row that has the number first.
+    detail: str | None = None
+
+
+class EmployeeBulkNote(BaseModel):
+    """Worth a look; the row can still be added."""
+
+    code: Literal["same_name", "new_department", "unknown_nationality"]
+    #: ``same_name``: the number of the existing employee.
+    detail: str | None = None
+
+
+class EmployeeBulkRow(EmployeeBulkRowWrite):
+    state: EmployeeBulkState
+    site: EmployeeSite
+    issues: list[EmployeeBulkIssue]
+    notes: list[EmployeeBulkNote]
+
+
+class EmployeeBulkCheck(BaseModel):
+    rows: list[EmployeeBulkRow]
+
+
+class EmployeeBulkRead(EmployeeBulkCheck):
+    #: False when the columns were read in template order.
+    headings_found: bool
+    unused_headings: list[str]
+
+
+class EmployeeBulkResult(BaseModel):
+    added: list[str]
+    #: Already in Sentinel by the time the list was added.
+    skipped: list[str]
+
+
+class EmployeeDepartmentRead(BaseModel):
+    name: str
+    site: EmployeeSite
