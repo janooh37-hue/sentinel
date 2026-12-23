@@ -57,6 +57,7 @@ from app.services import (
     workforce_cover_schedule,
     workforce_schedule_service,
 )
+from app.services.friday_attendance import cancelled_friday_overrides
 from app.services.office_holidays import HOLIDAY_REASON, is_office_holiday
 from app.services.workforce_access_service import organization_scope
 from app.services.workforce_leave import LEAVE_KIND_BY_REASON, resolve_excusing_leave
@@ -746,6 +747,11 @@ def _cover_case_rows(
         AttendanceCase.employee_id == employee_id,
         AttendanceCase.scheduled_start_at <= horizon,
         affected,
+        # Only the roster restores a Friday it took back; no cover ever hid it.
+        or_(
+            AttendanceCase.shift_override_id.is_(None),
+            AttendanceCase.shift_override_id.not_in(cancelled_friday_overrides()),
+        ),
     )
     if earliest is not None:
         query = query.where(AttendanceCase.scheduled_start_at >= earliest)

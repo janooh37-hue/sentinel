@@ -4,21 +4,24 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import UTC, date, timedelta
 from typing import cast
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.clock import organization_today, utcnow
 from app.db import models as m
 from app.db.repos._locking import begin_immediate_if_idle
-from app.db.workforce_models import WorkShiftOverride
+from app.db.workforce_models import AttendanceCase, DutyAssignmentEvent, WorkShiftOverride
 from app.schemas.employee import WORKING_STATUSES
 from app.schemas.friday_duty import (
+    FridayAttendance,
     FridayEdit,
+    FridayGroupMove,
     FridayGroupsWrite,
+    FridayMemberWrite,
     FridayOverview,
     FridayPerson,
     FridaySchedule,
@@ -28,7 +31,15 @@ from app.schemas.friday_duty import (
     Group,
     Status,
 )
-from app.services.friday_attendance import friday_window, regular_assignments, sync_friday
+from app.services import attendance_evaluation_service, settings_service
+from app.services.friday_attendance import (
+    friday_window,
+    materialize_started_fridays,
+    regular_assignments,
+    replaced_fridays,
+    sync_friday,
+)
+from app.services.friday_roster_attendance import roster_attendance
 from app.services.office_holidays import confirmed_office_holidays
 from app.services.workforce_etag import etag_for, require_if_match
 from app.services.workforce_leave import excusing_span
@@ -38,6 +49,10 @@ from app.services.workforce_seed_service import DUTY_UNIT_TO_CREW, OFFICE_CREW_C
 _OFFICE = next(unit for unit, code in DUTY_UNIT_TO_CREW.items() if code == OFFICE_CREW_CODE)
 _ANCHOR = date(2026, 12, 11)
 _WEEK = timedelta(weeks=1)
+#: The first Friday with regular scans from both groups. Older ones cannot be recorded.
+FIRST_RECORDED = date(2026, 5, 15)
+#: Live readings and history are not part of an issued copy or its version token.
+_LIVE = {"attendance", "group_history"}
 
 
 def upcoming(today: date | None = None) -> date:
@@ -53,6 +68,42 @@ def _group(day: date) -> Group:
 
 def _open(day: date) -> bool:
     return utcnow() < friday_window(day)[0]
+
+
+def _recording(day: date) -> bool:
+    """A finished Friday can be recorded or corrected. One in progress cannot change."""
+    return day >= FIRST_RECORDED and utcnow() >= friday_window(day)[1]
+
+
+def _expired(draft: m.FridayRoster) -> bool:
+    """A plan left unissued before the shift is not an edit of the recorded Friday."""
+    starts = friday_window(draft.day)[0]
+    return utcnow() >= starts > draft.saved_at
+
+
+def _was_on_duty(entry: m.FridayEntry) -> bool:
+    """Leave entered later excuses a recorded duty without ending it."""
+    return entry.status == "work" or (
+        entry.status in ("annual", "leave") and bool(entry.snapshot.get("on_record"))
+    )
+
+
+def _group_changes(db: Session) -> dict[str, list[m.FridayGroupChange]]:
+    result: dict[str, list[m.FridayGroupChange]] = defaultdict(list)
+    for change in db.scalars(select(m.FridayGroupChange).order_by(m.FridayGroupChange.day)):
+        result[change.employee_id].append(change)
+    return result
+
+
+def _group_on(changes: list[m.FridayGroupChange], day: date, current: str | None) -> Group | None:
+    group = current
+    if changes:
+        group = changes[0].previous_group
+        for change in changes:
+            if change.day > day:
+                break
+            group = change.group_code
+    return cast("Group | None", group)
 
 
 def _conflicts(
@@ -89,6 +140,7 @@ def _conflicts(
         for day, begins, finishes, _ in windows
         if starts < finishes and ends > begins
     )
+    conflicts.update(replaced_fridays(db, employee_ids, [window[0] for window in windows]))
     return conflicts
 
 
@@ -112,7 +164,15 @@ def _entries(db: Session, roster: m.FridayRoster) -> list[m.FridayEntry]:
     )
 
 
-def _frozen(db: Session, roster: m.FridayRoster, *, editable: bool = False) -> FridayWeek:
+def _frozen(
+    db: Session, roster: m.FridayRoster, *, editable: bool = False, live: bool = False
+) -> FridayWeek:
+    rows = [FridayPerson.model_validate(e.snapshot) for e in _entries(db, roster)]
+    holiday = roster.day in confirmed_office_holidays(db, roster.day, roster.day)
+    if live and not holiday:
+        readings = roster_attendance(db, roster.day, [row.employee_id for row in rows])
+        for row in rows:
+            row.attendance = readings.get(row.employee_id)
     return FridayWeek(
         day=roster.day,
         group=_group(roster.day),
@@ -122,12 +182,16 @@ def _frozen(db: Session, roster: m.FridayRoster, *, editable: bool = False) -> F
         saved_at=roster.saved_at,
         editable=editable,
         token=etag_for((roster.day, roster.revision, roster.finalized)),
-        rows=[FridayPerson.model_validate(e.snapshot) for e in _entries(db, roster)],
+        rows=rows,
         removed_ids=[],
+        recording=_recording(roster.day) and not holiday,
     )
 
 
-def issued(db: Session, day: date, revision: int | None = None) -> FridayWeek:
+def issued(
+    db: Session, day: date, revision: int | None = None, *, live: bool = False
+) -> FridayWeek:
+    """``live`` adds scan times, which only roster managers may read here."""
     _group(day)
     query = select(m.FridayRoster).where(
         m.FridayRoster.day == day, m.FridayRoster.finalized.is_(True)
@@ -137,13 +201,14 @@ def issued(db: Session, day: date, revision: int | None = None) -> FridayWeek:
     roster = db.scalar(query.order_by(m.FridayRoster.revision.desc()).limit(1))
     if roster is None:
         raise NotFoundError("FRIDAY_NOT_ISSUED", "No issued roster for this Friday and revision.")
-    return _frozen(db, roster)
+    return _frozen(db, roster, live=live)
 
 
 class _Rotation:
     """Load one calendar window in batches, not one leave/history lookup per person."""
 
     def __init__(self, db: Session, start: date, end: date, *, issued_only: bool = False):
+        self.db = db
         self.finals = _latest(db, start if issued_only else start - 8 * _WEEK, end)
         self.drafts = (
             {
@@ -154,6 +219,7 @@ class _Rotation:
                         m.FridayRoster.finalized.is_(False),
                     )
                 )
+                if r.day not in self.finals or not _expired(r)
             }
             if not issued_only
             else {}
@@ -172,32 +238,57 @@ class _Rotation:
             ):
                 self.saved[entry.roster_id][entry.employee_id] = entry
                 issued_day = dates.get(entry.roster_id)
-                if not issued_only and issued_day is not None and entry.status == "work":
+                if issued_only or issued_day is None:
+                    continue
+                if entry.status == "work":
                     self.work[entry.employee_id].add(issued_day)
-                    if entry.cover:
-                        self.rest[entry.employee_id].update(
-                            (issued_day + _WEEK, issued_day + 2 * _WEEK)
-                        )
+                if entry.cover:
+                    self.rest[entry.employee_id].update(
+                        (issued_day + _WEEK, issued_day + 2 * _WEEK)
+                    )
         if issued_only:
             return
-        self.staff = db.execute(
-            select(m.Employee, m.FridayMember)
-            .outerjoin(m.FridayMember, m.FridayMember.employee_id == m.Employee.id)
-            .where(
-                m.Employee.status.in_(WORKING_STATUSES),
-                func.trim(m.Employee.duty_unit) == _OFFICE,
-                m.Employee.doj.is_(None) | (m.Employee.doj <= end),
-                m.Employee.end_date.is_(None) | (m.Employee.end_date >= start),
+        self.changes = _group_changes(db)
+        # Correcting a recorded Friday must keep people who have since left the office.
+        self.recorded: set[str] = set()
+        self.settled: set[str] = set()
+        for roster in (*self.finals.values(), *self.drafts.values()):
+            if not (start <= roster.day <= end and _recording(roster.day)):
+                continue
+            if not _expired(roster):
+                self.settled.update(self.saved[roster.id])
+                self.recorded.update(self.saved[roster.id])
+            elif roster.finalized:
+                self.recorded.update(self.saved[roster.id])
+        self.judged = {
+            (day, employee_id)
+            for day, employee_id in db.execute(
+                select(AttendanceCase.operational_date, AttendanceCase.employee_id)
+                .join(WorkShiftOverride, WorkShiftOverride.id == AttendanceCase.shift_override_id)
+                .where(
+                    AttendanceCase.employee_id.in_(self.recorded),
+                    AttendanceCase.operational_date.between(start, end),
+                    AttendanceCase.cover_suppressed.is_(False),
+                    WorkShiftOverride.correlation_id.startswith(FRIDAY_ROSTER_CORRELATION_PREFIX),
+                )
             )
+        }
+        #: Where people who have moved since worked on a finished Friday.
+        self.posts: dict[str, tuple[str, str]] = {}
+        eligible = self._eligible(start, end)
+        staff = db.execute(
+            select(m.Employee, m.FridayMember, eligible.label("eligible"))
+            .outerjoin(m.FridayMember, m.FridayMember.employee_id == m.Employee.id)
+            .where(m.Employee.id.in_(self.recorded) | eligible)
             .order_by(m.FridayMember.ordinal.asc().nulls_last(), m.Employee.id)
         ).all()
+        self.staff = [(employee, member) for employee, member, _ in staff]
+        self.eligible = {employee.id for employee, _, eligible_now in staff if eligible_now}
         self.conflicts = _conflicts(db, start, end, [employee.id for employee, _ in self.staff])
         self.leave: dict[tuple[date, str], str] = {}
         for leave in db.scalars(
-            select(m.Leave)
-            .join(m.Employee)
-            .where(
-                func.trim(m.Employee.duty_unit) == _OFFICE,
+            select(m.Leave).where(
+                m.Leave.employee_id.in_([employee.id for employee, _ in self.staff]),
                 m.Leave.deleted_at.is_(None),
                 m.Leave.start_date <= end,
                 m.Leave.end_date >= start,
@@ -212,6 +303,60 @@ class _Rotation:
                         self.leave[key] = span.kind
                     d += _WEEK
 
+    def _eligible(self, start: date, end: date) -> ColumnElement[bool]:
+        employee = m.Employee
+        serving = (employee.doj.is_(None) | (employee.doj <= end)) & (
+            employee.end_date.is_(None) | (employee.end_date >= start)
+        )
+        office = func.trim(employee.duty_unit) == _OFFICE
+        working = employee.status.in_(WORKING_STATUSES)
+        if not _recording(end):
+            return serving & office & working
+        # A finished Friday belongs to whoever was in the office then, not today.
+        units: dict[str, str] = {}
+        # A return can be entered days later; the status history has its real date.
+        returned = {
+            employee_id
+            for employee_id in self.db.scalars(
+                select(m.EmployeeStatusEvent.employee_id).where(
+                    m.EmployeeStatusEvent.to_status.in_(WORKING_STATUSES),
+                    m.EmployeeStatusEvent.from_status.not_in(WORKING_STATUSES),
+                    m.EmployeeStatusEvent.created_at > friday_window(end)[0],
+                    m.EmployeeStatusEvent.effective_date <= end,
+                )
+            )
+        }
+        for employee_id, kind, unit, department, post in self.db.execute(
+            select(
+                DutyAssignmentEvent.employee_id,
+                DutyAssignmentEvent.event_type,
+                DutyAssignmentEvent.from_unit,
+                DutyAssignmentEvent.from_department,
+                DutyAssignmentEvent.from_post,
+            )
+            .where(
+                DutyAssignmentEvent.effective_at > friday_window(end)[0],
+                DutyAssignmentEvent.from_unit.is_not(None)
+                | (DutyAssignmentEvent.event_type == "reinstatement"),
+            )
+            .order_by(DutyAssignmentEvent.effective_at, DutyAssignmentEvent.id)
+        ):
+            if kind == "reinstatement" and employee_id in returned:
+                continue
+            if employee_id not in units:
+                # A return names no earlier unit: they were away until then.
+                units[employee_id] = (unit or "").strip()
+                self.posts[employee_id] = department or "", post or ""
+        grouped = employee.id.in_(select(m.FridayMember.employee_id)) | employee.id.in_(
+            self.changes
+        )
+        then_office = employee.id.in_([key for key, unit in units.items() if unit == _OFFICE])
+        still_office = office & (employee.id.not_in(units) | then_office)
+        served = working | employee.end_date.is_not(None) | then_office
+        return serving & (
+            ((still_office | then_office) & grouped & served) | (still_office & working)
+        )
+
     def propose(self, day: date, *, calendar: bool = False) -> FridayWeek:
         group = _group(day)
         final = self.finals.get(day)
@@ -221,38 +366,73 @@ class _Rotation:
         saved = self.saved[source.id] if source else {}
         prior = self.saved[previous.id] if previous else {}
         holiday = day in self.holidays
+        recording = _recording(day) and not holiday
+        confirmed = self.saved[final.id] if final and recording else {}
+        readings: dict[str, FridayAttendance] = (
+            {}
+            if holiday or calendar
+            else roster_attendance(self.db, day, [emp.id for emp, _ in self.staff])
+        )
         rows: dict[str, FridayPerson] = {}
         for emp, member in self.staff:
-            if (emp.doj and emp.doj > day) or (emp.end_date and emp.end_date < day):
-                continue
             eid = emp.id
             old = saved.get(eid)
+            reading = readings.get(eid)
+            came = recording and reading is not None and reading.state == "present"
+            # A copy issued before the shift is only a plan for someone who then left
+            # or moved, unless they came in or the register already holds the duty.
+            kept = recording and (
+                eid in self.settled
+                or (eid in self.recorded and (came or (day, eid) in self.judged))
+            )
+            if not kept and (
+                eid not in self.eligible
+                or (emp.doj and emp.doj > day)
+                or (emp.end_date and emp.end_date < day)
+            ):
+                continue
             reference = old or prior.get(eid)
             edit = FridayEdit(employee_id=eid)
             if old:
                 edit = FridayEdit.model_validate({**old.snapshot["edit"], "employee_id": eid})
-            assigned = cast(Group, member.group_code) if member else None
+                # Copies issued before reasons existed only say that it was cover.
+                if old.cover and edit.reason is None:
+                    edit.reason = "cover"
+                if recording and draft and _expired(draft):
+                    # A plan nobody issued says nothing about what happened.
+                    edit.working = edit.reason = None
+            changes = self.changes.get(eid, [])
+            assigned = _group_on(changes, day, member.group_code if member else None)
+            on_record = recording and (came or (eid in confirmed and _was_on_duty(confirmed[eid])))
             due = assigned == group
             branch = member.branch if member else None
+            if member is None and assigned and changes:
+                branch = changes[-1].previous_branch
+            department, duty_post = self.posts.get(eid, (emp.department or "", emp.duty_post or ""))
+            if eid in confirmed:
+                # A later transfer must not move a duty already recorded.
+                department = confirmed[eid].snapshot["department"]
+                duty_post = confirmed[eid].snapshot["duty_post"]
+                branch = confirmed[eid].snapshot["group_branch"]
             leave = self.leave.get((day, eid))
             resting = day in self.rest[eid]
             conflict = (day, eid) in self.conflicts
             if holiday:
                 status: Status = "off"
-            elif resting:
+            elif resting and not on_record:
                 status = "rest"
             elif leave:
                 status = "annual" if due and leave == "annual" else "leave"
-            elif not assigned:
+            elif not assigned and not on_record:
                 status = "unassigned"
             else:
-                status = "work" if due and not conflict else "off"
+                status = "work" if (due or on_record) and not conflict else "off"
             if (
                 status not in ("work", "off")
                 or holiday
                 or conflict
                 or (old and old.snapshot["group"] != assigned)
-            ):
+            ) and not (recording and edit.working is False):
                 edit.working = None
             person = FridayPerson(
                 employee_id=eid,
@@ -260,17 +440,28 @@ class _Rotation:
                 name_en=emp.name_en,
                 position_ar=emp.position_ar or emp.position or "",
                 position_en=emp.position or "",
-                department=emp.department or "",
-                duty_post=emp.duty_post or "",
+                department=department,
+                duty_post=duty_post,
                 group=assigned,
                 group_branch=branch,
-                branch=branch or emp.department or _OFFICE,
-                post=emp.duty_post or "",
+                branch=branch or department or _OFFICE,
+                post=duty_post,
                 status=status,
                 cover=False,
                 changes=[],
                 edit=edit,
                 recent_count=sum(day - 8 * _WEEK <= d < day for d in self.work[eid]),
+                on_record=on_record,
+                attendance=reading,
+                group_history=[
+                    FridayGroupMove(
+                        from_group=cast("Group | None", change.previous_group),
+                        to_group=cast("Group | None", change.group_code),
+                        day=change.day,
+                        saved_by=change.saved_by,
+                    )
+                    for change in reversed(changes)
+                ],
             )
             if reference:
                 before = reference.snapshot
@@ -301,7 +492,9 @@ class _Rotation:
             state="draft" if draft else "proposal",
             revision=final.revision + 1 if final else 1,
             token="",
-            editable=not holiday and _open(day),
+            editable=not holiday and (_open(day) or recording),
+            recording=recording,
+            in_register=recording and _in_register(self.db, day),
             saved_by=draft.saved_by if draft else None,
             saved_at=draft.saved_at if draft else None,
             rows=ordered,
@@ -309,7 +502,7 @@ class _Rotation:
             holiday=holiday,
         )
         if not calendar:
-            result.token = etag_for(result.model_dump())
+            result.token = etag_for(result.model_dump(exclude={"rows": {"__all__": _LIVE}}))
         return result
 
 
@@ -317,21 +510,33 @@ def _apply(row: FridayPerson, edit: FridayEdit, group: Group) -> None:
     """A weekly position or cover must never change the underlying group or home post."""
     if row.status in ("work", "off") and "assignment" not in row.changes:
         due = row.group == group
-        working = due if edit.working is None else edit.working
+        expected = due or row.on_record
+        working = expected if edit.working is None else edit.working
         row.status = "work" if working else "off"
-        row.cover = working and not due
-        if working == due:
+        if due or not working:
+            edit.reason = None
+        elif edit.reason is None and not row.on_record:
+            edit.reason = "cover"
+        # A penalty, or a past scan with no reason given, earns no Fridays off.
+        row.cover = edit.reason == "cover"
+        if working == expected:
             edit.working = None
     elif edit.working:
         raise ValidationFailedError("FRIDAY_INVALID", "Unavailable employees cannot be assigned.")
     else:
-        edit.working = None
+        # Leave may end later: remember the cover, or that a manager removed them.
+        excused = row.status in ("annual", "leave")
+        if not (excused and edit.working is False):
+            edit.working = None
+        if not (excused and row.on_record):
+            edit.reason = None
+        row.cover = edit.reason == "cover"
     row.post = edit.post or row.duty_post
     row.branch = edit.branch or row.group_branch or row.department or _OFFICE
     row.edit = edit
     if "override" in row.changes:
         row.changes.remove("override")
-    if edit.working is not None or edit.post or edit.branch:
+    if edit.working is not None or edit.reason or edit.post or edit.branch:
         row.changes.append("override")
 
 
@@ -340,13 +545,13 @@ def week(
 ) -> FridayWeek:
     _group(day)
     if revision is not None:
-        return issued(db, day, revision)
+        return issued(db, day, revision, live=True)
     rotation = _Rotation(db, day, day)
-    editable = _open(day) and day not in rotation.holidays
+    editable = (_open(day) or _recording(day)) and day not in rotation.holidays
     if day in rotation.finals and (not editable or (not revise and day not in rotation.drafts)):
-        return _frozen(db, rotation.finals[day], editable=editable)
-    if day in rotation.drafts and not _open(day):
-        return _frozen(db, rotation.drafts[day])
+        return _frozen(db, rotation.finals[day], editable=editable, live=True)
+    if day in rotation.drafts and not editable and not _open(day):
+        return _frozen(db, rotation.drafts[day], live=True)
     return rotation.propose(day)
 
 
@@ -374,6 +579,47 @@ def _audit(db: Session, actor: m.User, day: date, action: str, **details: object
     )
 
 
+def _move_group(
+    db: Session,
+    actor: m.User,
+    changes: list[m.FridayGroupChange],
+    member: FridayMemberWrite,
+    day: date,
+    current: str | None,
+    branch: str | None,
+) -> str | None:
+    """Move one person from ``day`` until their next dated move; return today's standing group."""
+    earlier = [change for change in changes if change.day < day]
+    same = next((change for change in changes if change.day == day), None)
+    later = [change for change in changes if change.day > day]
+    before = (
+        earlier[-1].group_code if earlier else changes[0].previous_group if changes else current
+    )
+    if same is not None:
+        db.delete(same)
+        db.flush()
+    if member.group != before:
+        earlier.append(
+            m.FridayGroupChange(
+                employee_id=member.employee_id,
+                day=day,
+                previous_group=before,
+                previous_branch=branch,
+                group_code=member.group,
+                saved_by=actor.email,
+                saved_at=utcnow(),
+            )
+        )
+        db.add(earlier[-1])
+    if later:
+        if later[0].group_code == member.group:
+            db.delete(later.pop(0))
+        else:
+            later[0].previous_group = member.group
+    kept = earlier + later
+    return kept[-1].group_code if kept else before
+
+
 def set_groups(db: Session, actor: m.User, day: date, body: FridayGroupsWrite) -> FridayWeek:
     if begin_immediate_if_idle(db):
         db.expire_all()
@@ -386,23 +632,51 @@ def set_groups(db: Session, actor: m.User, day: date, body: FridayGroupsWrite) -
             )
         )
     }
+    rows = {row.employee_id: row for row in before.rows}
+    changes = _group_changes(db)
     changed = []
+    moved = {}
     for index, item in enumerate(body.members):
         member = existing.get(item.employee_id)
-        if item.group is None:
+        standing = member.group_code if member else None
+        shown = rows[item.employee_id]
+        dated = changes.get(item.employee_id, [])
+        groups_branch = member.branch if member else dated[-1].previous_branch if dated else None
+        if item.group != shown.group:
+            moved[item.employee_id] = [shown.group, item.group]
+            standing = _move_group(
+                db,
+                actor,
+                dated,
+                item,
+                day,
+                standing,
+                groups_branch,
+            )
+        if standing is None:
+            # No standing row is left, so the last move holds the branch of earlier Fridays.
+            if item.group and dated and (item.branch or None) != shown.group_branch:
+                dated[-1].previous_branch = item.branch or None
+                changed.append(item.employee_id)
             if member:
                 db.delete(member)
                 changed.append(item.employee_id)
             continue
         if member is None:
-            member = m.FridayMember(employee_id=item.employee_id)
+            member = m.FridayMember(employee_id=item.employee_id, ordinal=index)
             db.add(member)
-        if (member.group_code, member.branch) != (item.group, item.branch):
+        # A recorded Friday shows the branch of its time, so only an edit replaces
+        # the standing one. No branch can be chosen without a group.
+        branch = groups_branch
+        if item.group and (item.branch or None) != shown.group_branch:
+            branch = item.branch or None
+        if (member.group_code, member.branch) != (standing, branch):
             changed.append(item.employee_id)
-        member.group_code = item.group
-        member.branch = item.branch or None
-        member.ordinal = index
-    _audit(db, actor, day, "groups", changed=changed)
+        member.group_code = standing
+        member.branch = branch
+        if not before.recording:
+            member.ordinal = index
+    _audit(db, actor, day, "groups", changed=changed, moved=moved)
     db.flush()
     result = week(db, day, revise=True)
     db.commit()
@@ -422,13 +696,18 @@ def _check_rest(db: Session, result: FridayWeek) -> None:
     covers = {row.employee_id for row in result.rows if row.cover}
     if not covers:
         return
-    later = _latest(db, result.day + _WEEK, result.day + 2 * _WEEK)
+    # Rest can only be promised on Fridays that have not started.
+    later = [
+        roster.id
+        for day, roster in _latest(db, result.day + _WEEK, result.day + 2 * _WEEK).items()
+        if _open(day)
+    ]
     if (
         later
         and db.scalar(
             select(m.FridayEntry.employee_id)
             .where(
-                m.FridayEntry.roster_id.in_([r.id for r in later.values()]),
+                m.FridayEntry.roster_id.in_(later),
                 m.FridayEntry.status == "work",
                 m.FridayEntry.employee_id.in_(covers),
             )
@@ -441,6 +720,35 @@ def _check_rest(db: Session, result: FridayWeek) -> None:
         )
 
 
+def _in_register(db: Session, day: date) -> bool:
+    configuration = settings_service.get_workforce_configuration(db)
+    return configuration is not None and friday_window(day)[0].replace(tzinfo=UTC) >= (
+        configuration.evaluation_start_at
+    )
+
+
+def _judge(db: Session, day: date, restored: list[int]) -> None:
+    """Judge a recorded Friday now; the scheduler only looks at shifts as they start."""
+    configuration = settings_service.get_workforce_configuration(db)
+    if configuration is None:
+        return
+    now = utcnow().replace(tzinfo=UTC)
+    created = materialize_started_fridays(
+        db,
+        now=now,
+        evaluation_start_at=configuration.evaluation_start_at,
+        retain_since=now - timedelta(days=configuration.attendance_retention_days),
+        day=day,
+    )
+    for case_id in [*restored, *(case.id for case in created)]:
+        attendance_evaluation_service.evaluate_case(
+            db,
+            case_id,
+            evaluated_at=now,
+            evaluation_start_at=configuration.evaluation_start_at,
+        )
+
+
 def save_week(db: Session, actor: m.User, day: date, body: FridayWrite) -> FridayWeek:
     if begin_immediate_if_idle(db):
         db.expire_all()
@@ -449,7 +757,9 @@ def save_week(db: Session, actor: m.User, day: date, body: FridayWrite) -> Frida
         if not any(row.status == "work" for row in result.rows):
             raise ValidationFailedError("FRIDAY_NO_WORK", "Select at least one employee for duty.")
         _check_rest(db, result)
-        sync_friday(db, day, result.rows, actor.id)
+        restored = sync_friday(db, day, result.rows, actor.id, recording=result.recording)
+        if result.recording:
+            _judge(db, day, restored)
     saved = db.scalar(
         select(m.FridayRoster).where(m.FridayRoster.day == day, m.FridayRoster.finalized.is_(False))
     )
@@ -470,7 +780,7 @@ def save_week(db: Session, actor: m.User, day: date, body: FridayWrite) -> Frida
                 ordinal=index,
                 status=person.status,
                 cover=person.cover,
-                snapshot=person.model_dump(mode="json"),
+                snapshot=person.model_dump(mode="json", exclude=_LIVE),
             )
         )
     _audit(
@@ -480,6 +790,8 @@ def save_week(db: Session, actor: m.User, day: date, body: FridayWrite) -> Frida
         "issued" if body.finalize else "draft",
         revision=saved.revision,
         working=[row.employee_id for row in result.rows if row.status == "work"],
+        reasons={row.employee_id: row.edit.reason for row in result.rows if row.edit.reason},
+        recording=result.recording,
     )
     db.flush()
     response = week(db, day)
@@ -514,7 +826,7 @@ def history(db: Session, *, issued_only: bool = False) -> list[FridaySummary]:
         )
         for r, count, annual in db.execute(query)
         # An expired revision draft cannot replace the issued copy or be reopened.
-        if r.finalized or r.revision == 1 or _open(r.day)
+        if r.finalized or r.revision == 1 or not _expired(r)
     ]
 
 
@@ -560,6 +872,8 @@ def overview(
                 )
                 for r in rotation.propose(day, calendar=True).rows
             ]
+        elif day >= FIRST_RECORDED:
+            rows = []  # Listed so it can be recorded, but nobody was ever assigned.
         else:
             day += _WEEK
             continue
@@ -572,6 +886,7 @@ def overview(
                 working=sum(r.status == "work" for r in rows),
                 annual=sum(r.status == "annual" for r in rows),
                 holiday=day in rotation.holidays,
+                recording=_recording(day) and day not in rotation.holidays,
                 saved_by=saved.saved_by if saved else None,
                 saved_at=saved.saved_at if saved else None,
             )
