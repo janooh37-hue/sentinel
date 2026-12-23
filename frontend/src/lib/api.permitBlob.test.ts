@@ -26,6 +26,12 @@ describe('permit attachment preview blob typing', () => {
     expect(blob.type).toBe('image/jpeg')
   })
 
+  it('tags a WebP body as image/webp', async () => {
+    mockBase64Response('RIFF\x10\x00\x00\x00WEBPVP8 ')
+    const blob = await api.getArmoryPaperFile(1)
+    expect(blob.type).toBe('image/webp')
+  })
+
   it('leaves an unrecognised body typeless (non-regressing)', async () => {
     mockBase64Response('plain nonsense bytes')
     const blob = await api.fetchVehicleDocumentBlob(1, 2)
