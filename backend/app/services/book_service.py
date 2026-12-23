@@ -1732,6 +1732,20 @@ def get_book(
     return row
 
 
+def _reload_book(db: Session, book_id: int) -> Book:
+    """The book as saved now. A session keeps the rows it read before a slow step or a
+    wait, and saving from those would undo what another person did in between."""
+    row = db.scalar(
+        select(Book)
+        .options(selectinload(Book.versions).selectinload(BookVersion.approval_steps))
+        .where(Book.id == book_id, Book.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        raise NotFoundError("BOOK_NOT_FOUND", f"Book {book_id} does not exist", id=book_id)
+    return row
+
+
 def get_book_by_ref(db: Session, ref_number: str) -> Book:
     """Resolve a book by its exact (case-insensitive) ``ref_number``.
 
@@ -4657,16 +4671,21 @@ def add_attachment(
         )
 
     version = _current_version(book)
+    barcodes = []
     if version is not None and version.template_id == "General Book":
         from app.core.extraction.ocr import decode_codes_from_bytes
 
         barcodes = [code for code in decode_codes_from_bytes(data) if code.source == "code39"]
+    # Reading barcodes takes seconds: a manager may have decided meanwhile.
+    book = _reload_book(db, book_id)
+    version = _current_version(book)
+    if barcodes:
         if any(code.ref.casefold() != book.ref_number.casefold() for code in barcodes):
             raise ValidationFailedError(
                 "BOOK_BARCODE_REF_MISMATCH",
                 "الرقم المرجعي في الباركود لا يطابق السجل المحدد",
             )
-        if barcodes and book.approval_state != "awaiting_scan":
+        if book.approval_state != "awaiting_scan":
             raise ValidationFailedError(
                 "BOOK_NOT_AWAITING_SCAN",
                 "هذا السجل غير جاهز لاستلام النسخة الموقعة",
@@ -5157,7 +5176,7 @@ def detach_attachment(db: Session, book_id: int, rel_path: str) -> Book:
     """Remove a plain attachment (the inverse of the append branch of
     ``add_attachment``): drop ``rel_path`` from ``Book.attachment_paths`` and
     delete the file. Used to UNDO an auto-filed scan. Idempotent."""
-    book = get_book(db, book_id)
+    book = _reload_book(db, book_id)
     paths = list(book.attachment_paths or [])
     if rel_path in paths:
         paths.remove(rel_path)

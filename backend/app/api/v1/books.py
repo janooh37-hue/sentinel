@@ -2439,14 +2439,15 @@ def scan_back_book(
                 "هذا السجل غير جاهز لاستلام النسخة الموقعة",
             )
         if match.confidence == 1.0:
-            row = book_service.add_attachment(
-                db,
-                match.book.book_id,
-                file.filename or "scan",
-                data,
-                user=user,
-                as_signed=True,
-            )
+            with record_lock("book", match.book.book_id):
+                row = book_service.add_attachment(
+                    db,
+                    match.book.book_id,
+                    file.filename or "scan",
+                    data,
+                    user=user,
+                    as_signed=True,
+                )
             return ScanBackResult(
                 book_id=row.id,
                 ref_number=row.ref_number,

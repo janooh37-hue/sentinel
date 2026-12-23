@@ -27,6 +27,7 @@ from app.api.errors import NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core.clock import ORGANIZATION_TIMEZONE, organization_today
 from app.core.permit_validity import period_end
+from app.core.record_lock import record_lock
 from app.db.models import (
     AuditLog,
     Book,
@@ -1160,16 +1161,19 @@ def attach_person_document(
 ) -> Permit:
     """Attach (or replace) a scan of the person's UAE ID card. Opportunistically
     OCR-fills the UAE ID number when it is not already set."""
-    row = get_permit(db, permit_id)
-    person = _find_person(row, person_id)
-    person.id_doc_path = _store_entity_file(permit_id, f"person_{person_id}", filename, data)
-    extracted = None
-    if not person.uae_id:
-        extracted = _extract_uae_id(data)
-        if extracted:
+    person = _find_person(get_permit(db, permit_id), person_id)
+    extracted = None if person.uae_id else _extract_uae_id(data)
+    with record_lock("permit", permit_id):
+        db.rollback()  # reading the scan took seconds: load the permit as it is now
+        row = get_permit(db, permit_id)
+        person = _find_person(row, person_id)
+        person.id_doc_path = _store_entity_file(permit_id, f"person_{person_id}", filename, data)
+        if person.uae_id:
+            extracted = None
+        elif extracted:
             person.uae_id = extracted
-    row.updated_at = _utcnow()
-    db.commit()
+        row.updated_at = _utcnow()
+        db.commit()
     _audit(
         db,
         "permit.person_id_attached",
@@ -1241,18 +1245,36 @@ def attach_vehicle_document(
     Opportunistically OCR-fills the plate number and extended mulkiya fields
     when they are not already set, then regenerates the permit book if anything
     changed and a book has been issued."""
+    vehicle = _find_vehicle(get_permit(db, permit_id), vehicle_id)
+    plate = None if vehicle.plate_no else _extract_plate(data)
+    filled = scan_vehicle_licence(data)
+    with record_lock("permit", permit_id):
+        db.rollback()  # reading the scan took seconds: load the permit as it is now
+        return _save_vehicle_document(
+            db, permit_id, vehicle_id, filename, data, plate=plate, filled=filled, actor=actor
+        )
+
+
+def _save_vehicle_document(
+    db: Session,
+    permit_id: int,
+    vehicle_id: int,
+    filename: str,
+    data: bytes,
+    *,
+    plate: str | None,
+    filled: VehicleLicenceScan,
+    actor: str | None,
+) -> Permit:
     row = get_permit(db, permit_id)
     vehicle = _find_vehicle(row, vehicle_id)
     vehicle.license_doc_path = _store_entity_file(
         permit_id, f"vehicle_{vehicle_id}", filename, data
     )
-    extracted = None
-    if not vehicle.plate_no:
-        extracted = _extract_plate(data)
-        if extracted:
-            vehicle.plate_no = extracted
+    extracted = None if vehicle.plate_no else plate
+    if extracted:
+        vehicle.plate_no = extracted
     changed = bool(extracted)
-    filled = scan_vehicle_licence(data)
     for attr in (
         "plate_emirate",
         "plate_category",

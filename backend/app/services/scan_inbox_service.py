@@ -23,6 +23,7 @@ from app.api.errors import AppError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core.extraction import ocr
 from app.core.extraction.dates import parse_date
+from app.core.record_lock import record_lock
 from app.db.models import Employee, LedgerEntry, ScanInbox, User
 from app.services import book_service, perm_service, scan_triage_service, vault_service
 from app.services.document_reader import DocumentReader, read_document
@@ -337,7 +338,10 @@ def _apply_file(
             book_service.resolve_book_read_access(
                 db, user, book_service.get_book(db, item.proposed_book_id)
             )
-        book = book_service.add_attachment(db, item.proposed_book_id, item.filename, raw, user=user)
+        with record_lock("book", item.proposed_book_id):
+            book = book_service.add_attachment(
+                db, item.proposed_book_id, item.filename, raw, user=user
+            )
         if book.attachment_paths:
             # Plain-append success path: a new path was added, so we can undo it.
             item.undo_token = f"book:{item.proposed_book_id}:{book.attachment_paths[-1]}"
@@ -512,7 +516,8 @@ def undo(db: Session, item_id: int, *, user: User | None) -> ScanInbox:
         db, user, "book_attach" if valid_book else "employee_doc", target_id if valid_book else None
     )
     if valid_book:
-        book_service.detach_attachment(db, target_id, parts[2])
+        with record_lock("book", target_id):
+            book_service.detach_attachment(db, target_id, parts[2])
     else:
         vault_service.delete_vault_file(db, target_id)
     item.state = "awaiting_confirmation"
