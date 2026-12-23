@@ -5,12 +5,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { ArmoryHandingCreate, ArmoryItemDetailRead, ArmoryItemRead, ArmoryPaperRead, ArmoryPersonCandidateRead, ArmorySafeRead } from '@/lib/api'
 import { newFeedbackId } from '@/lib/feedback'
-import { searchKey } from '@/lib/searchKey'
-import { cn, normalizeDigits } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 
 import { Ltr } from '../ArmoryLtr'
 import { ArmoryReadFailure } from '../ArmoryReadFailure'
-import { displayDate, ITEM_CATEGORIES, licenceStatusKey, licenceStatusOn, orgToday, useArmoryLocale, validPaperDate, wholeNumber } from '../armoryFormat'
+import { displayDate, ITEM_CATEGORIES, licenceStatusKey, licenceStatusOn, nameKey, orgToday, useArmoryLocale, validPaperDate, wholeNumber } from '../armoryFormat'
 import { isArmoryAccessError, isArmoryOutcomeUnknown, useArmoryItemDetails, useArmoryItems, useCreateArmoryHanding } from '../armoryQueries'
 import { ArmoryDialog } from '../dialogs/ArmoryDialog'
 import { NoteField, PaperDateField, QuantityField, SafeSelect } from '../dialogs/ArmoryFields'
@@ -95,7 +94,6 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
   const reads = items.map(item => ({ item, ...readPick(item, picks[item.id] ?? NOTHING, detailOf(item.id)?.data, handedOn) }))
   const lines = reads.flatMap(read => read.lines)
   const units = reads.reduce((total, read) => total + read.units, 0)
-  const nameKey = (text: string) => searchKey(normalizeDigits(text))
   const needle = nameKey(filter)
   const shown = reads.filter(({ item, units, valid }) => !needle || units > 0 || !valid || nameKey(item.name).includes(needle))
   const licence = person && licenceStatusOn(person.licence_expires_on, handedOn)
@@ -138,7 +136,7 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
     {safeId !== null && <section className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{t('assets.armory.itemsToHand')}{units > 0 && <> · <Ltr className="tabular-nums">{units}</Ltr></>}</h3>
-        {(items.length > 8 || filter !== '') && <div className="relative w-full sm:w-64">
+        {(items.length > 0 || filter !== '') && <div className="relative w-full sm:w-64">
           <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input id={filterId} type="search" className="min-h-11 ps-9" aria-label={t('assets.armory.filterItems')} placeholder={t('assets.armory.filterItems')}
             value={filter} onChange={event => setFilter(event.target.value)} />
@@ -192,6 +190,7 @@ function PickDetail({ item, query, pick, handedOn, onChange }: { item: ArmoryIte
 
 function PickList({ item, detail, pick, handedOn, onChange }: { item: ArmoryItemRead; detail: ArmoryItemDetailRead; pick: Pick; handedOn: string; onChange(change: Partial<Pick>): void }) {
   const { t } = useArmoryLocale()
+  const [find, setFind] = useState('')
   if (item.kind === 'expiry') {
     return <ul className="space-y-2 py-2">
       {detail.batches.filter(row => row.batch.expires_on >= handedOn).map(({ batch, on_hand, status }) => <li key={batch.id} className="flex flex-wrap items-center justify-between gap-2">
@@ -203,14 +202,20 @@ function PickList({ item, detail, pick, handedOn, onChange }: { item: ArmoryItem
     </ul>
   }
   const serials = detail.serials.filter(serial => serial.state === 'in_safe')
+  const needle = nameKey(find)
+  // A ticked serial stays in view, so nothing leaves the safe unseen.
+  const shown = needle ? serials.filter(serial => pick.serials.includes(serial.id) || nameKey(serial.serial_code).includes(needle)) : serials
   const all = serials.length > 0 && serials.every(serial => pick.serials.includes(serial.id))
   return <fieldset className="py-2">
     <legend className="sr-only">{t('assets.armory.serialNumber')}: {item.name}</legend>
+    {serials.length > 8 && <Input type="search" autoComplete="off" className="mb-2 min-h-11 sm:max-w-64" aria-label={t('assets.armory.filterSerials')} placeholder={t('assets.armory.filterSerials')}
+      value={find} onChange={event => setFind(event.target.value)} />}
     <div className="flex max-h-56 flex-wrap gap-2 overflow-y-auto p-0.5">
-      {serials.length > 1 && <Button type="button" variant="ghost" className="min-h-11" onClick={() => onChange({ serials: all ? [] : serials.map(serial => serial.id) })}>
+      {needle === '' && serials.length > 1 && <Button type="button" variant="ghost" className="min-h-11" onClick={() => onChange({ serials: all ? [] : serials.map(serial => serial.id) })}>
         {t(all ? 'assets.armory.clear' : 'assets.armory.chooseAll')}
       </Button>}
-      {serials.map(serial => <label key={serial.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-3 has-checked:border-primary has-checked:bg-primary-soft has-focus-visible:ring-2 has-focus-visible:ring-ring">
+      {shown.length === 0 && serials.length > 0 && <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.noSerialsFound')}</p>}
+      {shown.map(serial => <label key={serial.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border px-3 has-checked:border-primary has-checked:bg-primary-soft has-focus-visible:ring-2 has-focus-visible:ring-ring">
         <input type="checkbox" className="size-4 accent-primary" checked={pick.serials.includes(serial.id)}
           onChange={event => onChange({ serials: event.target.checked ? [...pick.serials, serial.id] : pick.serials.filter(id => id !== serial.id) })} />
         <Ltr className="font-mono text-sm">{serial.serial_code}</Ltr>

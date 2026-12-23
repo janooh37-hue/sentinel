@@ -2,6 +2,8 @@ import { useTranslation } from 'react-i18next'
 
 import type { ArmoryActorRead, ArmoryItemRead, ArmoryQualificationRead, ArmorySafeRead, ArmorySerialRead } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { searchKey } from '@/lib/searchKey'
+import { normalizeDigits } from '@/lib/utils'
 
 export type ArmorySerialState = NonNullable<ArmorySerialRead['state']>
 export type ArmoryLicenceStatus = ArmoryQualificationRead['licence_status']
@@ -77,4 +79,9 @@ export function useArmoryLocale() {
     /** A person's name in the UI language. Safes and items have one name of their own. */
     name: (person: { name_en: string; name_ar?: string | null }): string => pickEmployeeName(person, language),
   }
+}
+
+/** A name or code as people type it: letter variants and Arabic digits match. */
+export function nameKey(text: string): string {
+  return searchKey(normalizeDigits(text))
 }

@@ -156,7 +156,8 @@
   .armory-paper {
     max-inline-size: none;
     min-block-size: 0;
-    padding: 0;
+    /* Collapsed borders overhang the table by half a line, which the page edge would cut. */
+    padding: 0 0.5mm;
     border: 0;
   }
 

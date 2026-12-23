@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { ArmoryItemRef, ArmoryPaperRead, ArmoryReceiptCreate, ArmorySafeRead } from '@/lib/api'
 import { newFeedbackId } from '@/lib/feedback'
+import { cn } from '@/lib/utils'
 
 import { ArmoryReadFailure } from '../ArmoryReadFailure'
 import { orgToday, useArmoryLocale, validPaperDate } from '../armoryFormat'
@@ -15,6 +16,7 @@ import { ArmorySelect, NoteField, PaperDateField, SafeSelect } from '../dialogs/
 import { BLANK_ENTRY, inspectIntakeEntries, type IntakeEntryDraft } from './intakeEntry'
 import { IntakeEntryFields } from './intakeFields'
 import { ItemDialog } from './ItemDialog'
+import { ItemPicker } from './ItemPicker'
 
 const SOURCES = ['head_office', 'supplier', 'other'] as const satisfies readonly ArmoryReceiptCreate['source'][]
 
@@ -101,12 +103,9 @@ export function ReceiveStockDialog({ safes, safeId: initialSafe, itemId, returnF
       {catalogue.isPending && <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>}
       <ul className="space-y-3">
         {rows.map(({ key, item, draft }, index) => <li key={key} className="rounded-lg border border-border p-3">
-          <div className="mb-3 flex items-end gap-2">
-            <ArmorySelect className="flex-1" label={t('assets.armory.item')} value={item?.id ?? ''} onChange={event => patchLine(key, { itemId: Number(event.target.value) || null, draft: BLANK_ENTRY })}>
-              <option value="">{t('assets.armory.chooseItem')}</option>
-              {items.filter(option => option.id === item?.id || !lines.some(line => line.itemId === option.id))
-                .map(option => <option key={option.id} value={option.id} dir="auto">{option.name}</option>)}
-            </ArmorySelect>
+          <div className={cn('flex gap-2', item ? 'mb-3 items-center' : 'items-start')}>
+            <ItemPicker value={item} items={items.filter(option => !lines.some(line => line.itemId === option.id))}
+              onChange={next => patchLine(key, { itemId: next?.id ?? null, draft: BLANK_ENTRY })} />
             {rows.length > 1 && <Button type="button" variant="ghost" size="icon" className="min-h-11 min-w-11" aria-label={t('assets.armory.removeLine')}
               onClick={() => setLines(previous => previous.filter(line => line.key !== key))}><X aria-hidden className="size-4" /></Button>}
           </div>

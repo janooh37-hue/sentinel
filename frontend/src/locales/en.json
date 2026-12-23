@@ -3464,7 +3464,7 @@
       "choosePerson": "Choose who takes the items.",
       "licenceNoted": "This status is saved with the record.",
       "itemsToHand": "Items",
-      "filterItems": "Filter items",
+      "filterItems": "Search items",
       "chooseAll": "Choose all",
       "clear": "Clear",
       "pickChanged": "Some of this is no longer in the safe, or the quantity is too high.",
@@ -3569,7 +3569,9 @@
       "serialLost": "Lost, will not come back",
       "savedMeanwhile": "Another keeper changed this while the form was open. It is now:",
       "reviewChange": "Review the change first.",
-      "removeUnavailable": "Remove what is not available"
+      "removeUnavailable": "Remove what is not available",
+      "filterSerials": "Search serials",
+      "noSerialsFound": "No serials match."
     }
   },
   "leaves": {

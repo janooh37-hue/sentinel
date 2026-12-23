@@ -110,9 +110,9 @@ describe('armory locale contract', () => {
   it('keeps the approved Armory names and the shared enum vocabularies in both languages', () => {
     const pairs: [string, string, string][] = [
       ['assets.armory.armory', 'Armory', 'خزنة السلاح'],
-      ['assets.armory.handOut', 'Hand out', 'تسليم أصناف'],
+      ['assets.armory.handOut', 'Hand out', 'تسليم معدات'],
       ['assets.armory.receiveBack', 'Receive back', 'استلام المرتجع'],
-      ['assets.armory.receiveStock', 'Receive stock', 'استلام مخزون'],
+      ['assets.armory.receiveStock', 'Receive stock', 'استلام معدات'],
     ]
     for (const [key, enText, arText] of pairs) {
       expect(enAssets.get(key), key).toBe(enText)
