@@ -67,7 +67,7 @@ describe('Armory store', () => {
     const user = userEvent.setup()
     const update = vi.spyOn(api, 'updateArmorySafe').mockResolvedValue({ ...safeOne, name: 'New name' })
     mount('/holdings/armory?safe=1')
-    await user.click(await screen.findByRole('button', { name: 'Rename safe' }))
+    await user.click(await screen.findByRole('button', { name: 'Edit safe' }))
     const name = screen.getByLabelText(/^Safe name/)
     expect(name).toHaveValue(safeOne.name)
     fireEvent.change(name, { target: { value: '  New name ' } })
@@ -80,7 +80,7 @@ describe('Armory store', () => {
     access.edit = false
     mount('/holdings/armory?safe=1&item=11')
     expect(await screen.findByText('SR-0101')).toBeVisible()
-    for (const name of ['Hand out', 'Receive stock', 'Add item', 'Add safe', 'Rename safe', 'Rename item', /^Change state/]) {
+    for (const name of ['Hand out', 'Receive stock', 'Add item', 'Add safe', 'Edit safe', 'Edit item', /^Change state/]) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }
   })
@@ -137,7 +137,7 @@ describe('Handing out', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Choose' }))
     await user.click(await within(dialog).findByRole('button', { name: 'Choose all' }))
     // Advisory only: a missing licence is shown, and the handing can still be saved.
-    expect(within(dialog).getByText(/The paper records this status/)).toBeVisible()
+    expect(within(dialog).getByText(/This status is saved with the record/)).toBeVisible()
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Quantity: Rounds' }), { target: { value: '61' } })
     expect(save).toBeDisabled()
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Quantity: Rounds' }), { target: { value: '30' } })
@@ -245,5 +245,20 @@ describe('Papers', () => {
     expect(rows).toContain('2Rounds30')
     expect(within(sheet).getByText(holder.name_ar!)).toBeInTheDocument()
     expect(within(sheet).getByText('Test Keeper')).toBeInTheDocument()
+  })
+
+  it('does not print a cancelled paper from a saved preview link', async () => {
+    servePaper({ ...handing, state: 'cancelled' })
+    mount(`${open}&print=1`)
+    expect(await screen.findByRole('heading', { level: 2, name: /Handed out/ })).toBeVisible()
+    expect(screen.queryByRole('article')).toBeNull()
+  })
+
+  it('prints the reference and the note on separate lines', async () => {
+    servePaper({ ...handing, reference: 'INV-12', note: 'سلاح Glock جديد' })
+    mount(`${open}&print=1`)
+    const sheet = await screen.findByRole('article')
+    expect(within(sheet).getByText('INV-12')).toBeInTheDocument()
+    expect(within(sheet).getByText('سلاح Glock جديد')).toBeInTheDocument()
   })
 })

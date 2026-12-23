@@ -45,9 +45,10 @@ export function PapersPane({ safeId }: { safeId: number | null }): React.JSX.Ele
 
   const chosenId = readArmoryId(params, 'paper')
   const paperId = chosenId ?? (mobile ? null : results?.items[0]?.id ?? null)
-  const printing = params.get('print') === '1' && chosenId !== null
   const paper = useArmoryPaper(paperId)
   const record = paper.data
+  // A saved preview link must not print a paper cancelled since.
+  const printing = params.get('print') === '1' && chosenId !== null && record?.state !== 'cancelled'
   const list = useRef<HTMLUListElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const printRef = useRef<HTMLButtonElement>(null)
@@ -74,7 +75,7 @@ export function PapersPane({ safeId }: { safeId: number | null }): React.JSX.Ele
     return <section aria-labelledby={headingId} className="space-y-4">
       <div data-print-hide className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" variant="secondary" className="min-h-11" onClick={() => open(chosenId)}><ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden />{t('assets.armory.back')}</Button>
+          <Button type="button" variant="secondary" className="min-h-11" onClick={() => open(chosenId)}><ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden />{t('assets.armory.backToPaper')}</Button>
           <h2 id={headingId} ref={heading} tabIndex={-1} className="font-semibold outline-none">{t('assets.armory.printPreview')}</h2>
         </div>
         {record && <Button type="button" className="min-h-11" onClick={() => window.print()}><Printer className="size-4" aria-hidden />{t('assets.armory.print')}</Button>}

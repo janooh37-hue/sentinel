@@ -3265,8 +3265,6 @@
       "guardsHint": "Weapons course and licence records for guards.",
       "guard": "Guard",
       "action": "Action",
-      "stillOut_one": "{{count}} item still out",
-      "stillOut_other": "{{count}} items still out",
       "inSafe": "In safe",
       "batchExpiry": "Expiry date",
       "choose": "Choose",
@@ -3406,7 +3404,7 @@
         "licences": "Weapon courses and licences"
       },
       "safes": "Safes",
-      "editSafe": "Rename safe",
+      "editSafe": "Edit safe",
       "safeName": "Safe name",
       "workSite": "Work site",
       "safeHint": "Use the name the keeper uses. It shows the same in both languages.",
@@ -3415,13 +3413,13 @@
       "noSafesViewer": "No safes have been added yet.",
       "needName": "Enter a name.",
       "items": "Items",
-      "editItem": "Rename item",
+      "editItem": "Edit item",
       "itemName": "Item name",
       "itemHint": "Use the name the keeper uses. It is the same in every safe and both languages.",
       "searchItems": "Search by item or serial",
       "showEmpty": "Show items not in stock",
       "noItemsFound": "No items match.",
-      "safeEmpty": "Nothing in this safe yet. Use Receive stock to add items.",
+      "safeEmpty": "No stock here yet.",
       "handedOut": "Handed out",
       "inRepairN": "In repair: {{count}}",
       "lostN": "Lost: {{count}}",
@@ -3458,7 +3456,7 @@
       "handedOn": "Handed out on",
       "takenBy": "Taken by",
       "choosePerson": "Choose who takes the items.",
-      "licenceNoted": "The paper records this status.",
+      "licenceNoted": "This status is saved with the record.",
       "itemsToHand": "Items",
       "filterItems": "Filter items",
       "chooseAll": "Choose all",
@@ -3541,8 +3539,11 @@
         "employeeId": "Employee ID",
         "department": "Dept.",
         "position": "Position",
-        "signature": "Signature"
-      }
+        "signature": "Signature",
+        "reference": "Reference"
+      },
+      "backToPaper": "Back to the paper",
+      "nothingToHand": "Nothing available to hand out from this safe."
     }
   },
   "leaves": {

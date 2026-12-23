@@ -3499,8 +3499,6 @@
       "guardsHint": "سجل دورات السلاح ورخص الحراس.",
       "guard": "الحارس",
       "action": "الإجراء",
-      "stillOut_one": "أصناف لم تُعد: {{count}}",
-      "stillOut_other": "أصناف لم تُعد: {{count}}",
       "inSafe": "في الخزنة",
       "batchExpiry": "تاريخ الانتهاء",
       "choose": "اختيار",
@@ -3624,10 +3622,6 @@
           "wand": "عصا تفتيش"
         }
       },
-      "stillOut_zero": "أصناف لم تُعد: {{count}}",
-      "stillOut_two": "أصناف لم تُعد: {{count}}",
-      "stillOut_few": "أصناف لم تُعد: {{count}}",
-      "stillOut_many": "أصناف لم تُعد: {{count}}",
       "loadFailed": "تعذّر التحميل.",
       "loadingText": "جارٍ التحميل…",
       "back": "العودة إلى القائمة",
@@ -3659,7 +3653,7 @@
       "searchItems": "ابحث بالصنف أو الرقم التسلسلي",
       "showEmpty": "إظهار الأصناف غير المتوفرة",
       "noItemsFound": "لا توجد أصناف مطابقة.",
-      "safeEmpty": "لا يوجد شيء في هذه الخزنة بعد. استخدم «استلام مخزون» لإضافة الأصناف.",
+      "safeEmpty": "لا يوجد مخزون هنا بعد.",
       "handedOut": "مسلَّم",
       "inRepairN": "قيد الإصلاح: {{count}}",
       "lostN": "مفقود: {{count}}",
@@ -3783,8 +3777,11 @@
         "employeeId": "الرقم الوظيفي",
         "department": "القسم",
         "position": "المسمى الوظيفي",
-        "signature": "التوقيع"
-      }
+        "signature": "التوقيع",
+        "reference": "المرجع"
+      },
+      "backToPaper": "العودة إلى الورقة",
+      "nothingToHand": "لا يوجد ما يمكن تسليمه من هذه الخزنة."
     }
   },
   "leaves": {

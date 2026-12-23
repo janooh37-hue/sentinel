@@ -169,7 +169,11 @@ def _schema(connection: Connection, table: str) -> dict[str, object]:
         "SELECT sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL",
         (table,),
     ).scalars()
+    table_sql = connection.exec_driver_sql(
+        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?", (table,)
+    ).scalar_one()
     return {
+        "autoincrement": "AUTOINCREMENT" in table_sql.upper(),
         "columns": {
             (row[1], row[2], row[3], row[4], row[5])
             for row in connection.exec_driver_sql(f"PRAGMA table_info({table})")
@@ -347,3 +351,93 @@ def test_store_migration_keeps_office_stock_and_matches_the_models(
             == "equipment"
         )
     command.upgrade(config, STORE)
+
+
+@pytest.mark.filterwarnings("ignore:Skipped unsupported reflection")
+@pytest.mark.parametrize("table", ["armory_items", "armory_safes"])
+def test_store_upgrade_refuses_repeated_names_before_any_change(
+    at_parent: tuple[Config, Engine], table: str
+) -> None:
+    config, engine = at_parent
+    command.upgrade(config, STORE_PARENT)
+    extra, values = (
+        ("kind, category, drawing", "'quantity', 'accessories', 'tool'")
+        if table == "armory_items"
+        else ("created_at, created_by_id", "'2026-12-23', 9001")
+    )
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            f"INSERT INTO {table} (id, name_en, name_ar, {extra}) "
+            f"VALUES (901, 'one', 'Glock', {values}), (902, 'two', 'glock', {values})"
+        )
+
+    with pytest.raises(RuntimeError, match="901: Glock"):
+        command.upgrade(config, STORE)
+
+    with engine.begin() as connection:
+        connection.exec_driver_sql(f"UPDATE {table} SET name_ar = 'Glock 2' WHERE id = 902")
+    command.upgrade(config, STORE)
+
+
+@pytest.mark.filterwarnings("ignore:Skipped unsupported reflection")
+def test_store_downgrade_restores_open_firearms_and_survives_a_reused_name(
+    at_parent: tuple[Config, Engine],
+) -> None:
+    config, engine = at_parent
+    command.upgrade(config, STORE)
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "INSERT INTO armory_items (name, kind, category, drawing) "
+            "VALUES ('Taser', 'quantity', 'nonlethal', 'taser')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_safes (id, name, created_at, created_by_id) "
+            "VALUES (1, 'Safe', '2026-12-23', 9001)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_postings (id, kind, safe_id, occurred_on, created_at, created_by_id) "
+            "VALUES (1, 'custody', 1, '2026-12-23', '2026-12-23', 9001)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_serials (id, item_id, serial_code, safe_id, state, state_at, "
+            "last_posting_id) SELECT 1, id, 'SR-1', NULL, NULL, NULL, 1 FROM armory_items "
+            "WHERE preset_key = 'rifle' UNION ALL SELECT 2, id, 'SR-2', NULL, NULL, NULL, 1 "
+            "FROM armory_items WHERE preset_key = 'rifle'"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_assignments (posting_id, holder_kind, holder_employee_id) "
+            "VALUES (1, 'person', 'TEST-ARMORY')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_assignment_lines "
+            "(assignment_id, position, item_id, serial_id, qty, remaining_qty) "
+            "SELECT 1, id, item_id, id, 1, 1 FROM armory_serials"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_paper_files "
+            "(posting_id, path, name, media_type, size, uploaded_at, uploaded_by_id) "
+            "VALUES (1, 'x', 'x.pdf', 'application/pdf', 1, '2026-12-23', 9001)"
+        )
+
+    with pytest.raises(RuntimeError, match="TEST-ARMORY"):
+        command.downgrade(config, STORE_PARENT)
+
+    with engine.begin() as connection:
+        assert (
+            connection.exec_driver_sql("SELECT count(*) FROM armory_paper_files").scalar_one() == 1
+        )
+        connection.exec_driver_sql(
+            "UPDATE armory_assignment_lines SET remaining_qty = 0 WHERE serial_id = 2"
+        )
+    command.downgrade(config, STORE_PARENT)
+    with engine.connect() as connection:
+        assert (
+            connection.exec_driver_sql("SELECT firearm_open FROM armory_assignments").scalar_one()
+            == 1
+        )
+        assert (
+            connection.exec_driver_sql(
+                "SELECT name_en FROM armory_items WHERE preset_key = 'taser'"
+            ).scalar_one()
+            == "مسدس كهربائي"
+        )

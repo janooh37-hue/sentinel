@@ -1,6 +1,7 @@
 import { useState, type RefObject } from 'react'
 
 import type { ArmorySafeRead, ArmorySerialRead } from '@/lib/api'
+import { isolateBidi } from '@/lib/useCapabilityCatalog'
 
 import { safeLabel, serialStateKey, useArmoryLocale } from '../armoryFormat'
 import { useMoveArmorySerial } from '../armoryQueries'
@@ -30,7 +31,7 @@ export function SerialMovementDialog({ serial, safes, returnFocusRef, onClose, o
   const blocked = !action ? 'chooseState' : action === 'transfer' && !destination ? 'chooseSafe' : null
 
   return <ArmoryDialog size="md" title={t('assets.armory.changeState')}
-    description={[serial.item.name, `\u2066${serial.serial_code}\u2069`, serial.safe && safeLabel(serial.safe), serial.state && t(serialStateKey(serial.state))].filter(Boolean).join(' · ')}
+    description={[isolateBidi(serial.item.name), `\u2066${serial.serial_code}\u2069`, serial.safe && isolateBidi(safeLabel(serial.safe)), serial.state && t(serialStateKey(serial.state))].filter(Boolean).join(' · ')}
     dirty={chosen !== '' || reason !== ''} busy={move.isPending} error={move.error} blocked={blocked && t(`assets.armory.${blocked}`)}
     submitLabel={t('assets.armory.save')} returnFocusRef={returnFocusRef} onClose={onClose}
     onSubmit={() => {

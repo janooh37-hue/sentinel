@@ -121,7 +121,7 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
       </div>
       {stock.isPending && <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>}
       {stock.isError && <Button type="button" variant="outline" className="min-h-11" onClick={() => void stock.refetch()}>{t('assets.armory.retry')}</Button>}
-      {stock.data && items.length === 0 && <p className="text-sm text-muted-foreground">{t('assets.armory.safeEmpty')}</p>}
+      {stock.data && items.length === 0 && <p className="text-sm text-muted-foreground">{t('assets.armory.nothingToHand')}</p>}
       <ul className="divide-y divide-hairline rounded-lg border border-border empty:hidden">
         {shown.map(({ item, units, valid }) => {
           const open = expandedId === item.id

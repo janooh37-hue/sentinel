@@ -73,7 +73,8 @@ export function PaperSheet({ paper }: { paper: ArmoryPaperRead }): React.JSX.Ele
         </tbody>
       </table>
 
-      {(paper.note || paper.reference) && <p className="armory-paper-note">{both('note')}: <bdi>{[paper.reference, paper.note].filter(Boolean).join(' · ')}</bdi></p>}
+      {paper.reference && <p className="armory-paper-note">{both('reference')}: <bdi>{paper.reference}</bdi></p>}
+      {paper.note && <p className="armory-paper-note">{both('note')}: <bdi>{paper.note}</bdi></p>}
       <p className="armory-paper-statement">{en(`assets.armory.sheet.${handing ? 'handingStatement' : 'receivingStatement'}`)}</p>
       <p className="armory-paper-statement" lang="ar" dir="rtl">{ar(`assets.armory.sheet.${handing ? 'handingStatement' : 'receivingStatement'}`)}</p>
 
