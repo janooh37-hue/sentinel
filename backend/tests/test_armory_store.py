@@ -60,6 +60,16 @@ class Store:
         self.second = safe(db, self.keeper, "Gate store").id
         self.http = client_for(db, self.keeper)
 
+    def rename_safe(self, safe_id: int, body: dict[str, Any], status: int = 200) -> Any:
+        rows = {row["id"]: row for row in self.call("GET", "/safes")}
+        seen = {key: rows[safe_id][key] for key in ("name", "work_site")}
+        return self.call("PUT", f"/safes/{safe_id}", {"seen": seen, **body}, status)
+
+    def edit_item(self, item_id: int, body: dict[str, Any], status: int = 200) -> Any:
+        row = self.call("GET", f"/items/{item_id}")
+        seen = {key: row[key] for key in ("name", "category", "drawing")}
+        return self.call("PUT", f"/items/{item_id}", {"seen": seen, **body}, status)
+
     def item(self, key: str) -> int:
         return self.catalogue.item(key)
 
@@ -151,23 +161,44 @@ def _back(line: dict[str, Any], qty: int, **extra: Any) -> dict[str, Any]:
 
 def test_keeper_renames_safes_and_items_without_touching_stock(store: Store) -> None:
     store.receive(("rifle-mag", _qty(60)))
-    renamed = store.call(
-        "PUT", f"/safes/{store.first}", {"name": " مستودع السلاح ", "work_site": "Al-Wathbah-1"}
+    renamed = store.rename_safe(
+        store.first, {"name": " مستودع السلاح ", "work_site": "Al-Wathbah-1"}
     )
     assert (renamed["name"], renamed["work_site"]) == ("مستودع السلاح", "Al-Wathbah-1")
     # Keeping its own name while moving the site is not a duplicate.
-    store.call("PUT", f"/safes/{store.first}", {"name": "مستودع السلاح", "work_site": None})
-    clash = store.call("PUT", f"/safes/{store.second}", {"name": "مستودع السلاح"}, 409)
+    store.rename_safe(store.first, {"name": "مستودع السلاح", "work_site": None})
+    clash = store.rename_safe(store.second, {"name": "مستودع السلاح"}, 409)
     assert clash["code"] == "armory_duplicate_safe"
 
     item_id = store.item("rifle-mag")
     body = {"name": "باغة", "category": "accessories", "drawing": "magazine"}
-    assert store.call("PUT", f"/items/{item_id}", body)["name"] == "باغة"
+    assert store.edit_item(item_id, body)["name"] == "باغة"
     assert store.stock("rifle-mag") == (60, 0)
-    clash = store.call("PUT", f"/items/{store.item('sling')}", {**body, "name": " باغة "}, 409)
+    clash = store.edit_item(store.item("sling"), {**body, "name": " باغة "}, 409)
     assert (clash["code"], clash["details"]) == ("armory_duplicate_item", {"item_id": item_id})
-    wrong = store.call("PUT", f"/items/{item_id}", {**body, "category": "firearms"}, 422)
+    wrong = store.edit_item(item_id, {**body, "category": "firearms"}, 422)
     assert wrong["details"] == {"field": "category"}
+
+
+def test_a_change_the_keeper_did_not_see_is_never_overwritten(store: Store) -> None:
+    opened = {"name": "Main store", "work_site": None}
+    store.rename_safe(store.first, {"name": "Night safe", "work_site": None})
+    late = {**opened, "work_site": "Range", "seen": opened}
+    path = f"/safes/{store.first}"
+    assert store.call("PUT", path, late, 409)["code"] == "armory_record_changed"
+    assert store.call("GET", "/safes")[0]["name"] == "Night safe"
+    # The same form sent again after a lost answer is not a conflict.
+    mine = {"name": "Day safe", "work_site": None, "seen": {"name": "Night safe"}}
+    for _ in range(2):
+        assert store.call("PUT", path, mine)["name"] == "Day safe"
+
+    item_id = store.item("cuffs")
+    row = store.call("GET", f"/items/{item_id}")
+    seen = {key: row[key] for key in ("name", "category", "drawing")}
+    store.edit_item(item_id, {**seen, "name": "Steel cuffs"})
+    late = {**seen, "drawing": "key", "seen": seen}
+    refused = store.call("PUT", f"/items/{item_id}", late, 409)
+    assert refused["code"] == "armory_record_changed"
 
 
 def test_keeper_adds_a_third_safe_and_a_custom_item(store: Store) -> None:
@@ -249,6 +280,28 @@ def test_expired_batches_are_counted_but_never_handed_out(store: Store) -> None:
     assert refused["code"] == "armory_expired_batch"
     store.hand({**line, "batch_id": new["batch"]["id"]})
     assert store.stock("spray") == (12, 1)
+
+
+def test_a_handing_recorded_a_day_late_is_judged_on_its_own_date(store: Store) -> None:
+    batch = {"batch_ref": "B1", "expires_on": YESTERDAY, "qty": 5}
+    store.receive(
+        ("spray", {"type": "expiry", "batches": [batch]}),
+        ("rifle", _codes("SR-1")),
+        received_on=YESTERDAY,
+    )
+    licence = {"course_round": 1, "licence_number": "LIC-1", "licence_expires_on": YESTERDAY}
+    path = f"{ROOT}/guards/{store.holder}"
+    assert store.http.put(path, json=licence, headers={"If-Match": '"0"'}).status_code == 200
+    batch_id = store.call("GET", f"/items/{store.item('spray')}")["batches"][0]["batch"]["id"]
+    spray = {"item_id": store.item("spray"), "qty": 1, "batch_id": batch_id}
+    assert store.hand(spray, status=422)["code"] == "armory_expired_batch"
+    rifle = {
+        "item_id": store.item("rifle"),
+        "qty": 1,
+        "serial_id": store.serials("rifle")["SR-1"]["id"],
+    }
+    paper = store.hand(spray, rifle, handed_on=YESTERDAY)
+    assert paper["licence_status"] == "expiring"
 
 
 # ── Handing out and receiving back ───────────────────────────────────────────
@@ -435,8 +488,10 @@ def test_signed_paper_is_uploaded_replaced_and_downloaded(
     folder = tmp_path / "armory_files" / str(paper["id"])
     assert not folder.exists()
 
+    seen = None
     for body in (_PDF, _PDF + b" again"):
-        saved = store.http.put(url, files={"file": ("../استلام.pdf", body, "application/pdf")})
+        files = {"file": ("../استلام.pdf", body, "application/pdf")}
+        saved = store.http.put(url, files=files, params=seen and {"seen": seen})
         assert saved.status_code == 200, saved.text
         assert (saved.json()["file"]["name"], saved.json()["file"]["size"]) == (
             "استلام.pdf",
@@ -444,12 +499,19 @@ def test_signed_paper_is_uploaded_replaced_and_downloaded(
         )
         assert len(list(folder.iterdir())) == 1
         assert store.http.get(url).content == body
+        seen = saved.json()["file"]["uploaded_at"]
+        # A keeper whose screen still shows no scan must not replace it unseen.
+        unseen = store.http.put(url, files={"file": ("b.pdf", _PDF + b" b", "application/pdf")})
+        assert unseen.json()["error"]["code"] == "armory_scan_changed"
+        assert store.http.get(url).content == body
     encoded = store.http.get(url, params={"encoding": "base64"})
     assert base64.b64decode(encoded.text) == _PDF + b" again"
-    long = store.http.put(url, files={"file": (f"{'x' * 300}.pdf", _PDF, "application/pdf")})
+    named = {"file": (f"{'x' * 300}.pdf", _PDF, "application/pdf")}
+    long = store.http.put(url, files=named, params={"seen": seen})
     assert (long.status_code, len(long.json()["file"]["name"])) == (200, 255)
     store.cancel(paper)
-    late = store.http.put(url, files={"file": ("b.pdf", _PDF + b" late", "application/pdf")})
+    named = {"file": ("b.pdf", _PDF + b" late", "application/pdf")}
+    late = store.http.put(url, files=named, params={"seen": seen})
     assert late.json()["error"]["code"] == "armory_already_voided"
     assert store.http.get(url).content == _PDF
     assert store.call("GET", "/papers?kind=handing&state=unsigned")["total"] == 0
@@ -479,7 +541,7 @@ def test_papers_are_found_by_holder_serial_item_and_reference(store: Store) -> N
 
 def test_arabic_spellings_and_digits_find_items_and_references(store: Store) -> None:
     body = {"name": "أصفاد حديدية", "category": "restraints", "drawing": "cuffs"}
-    store.call("PUT", f"/items/{store.item('cuffs')}", body)
+    store.edit_item(store.item("cuffs"), body)
     receipt = store.receive(("cuffs", _qty(1)), reference="كتاب/١٢٥")
     for query in ("اصفاد", "حديديه", "أَصفاد"):
         assert [row["id"] for row in store.call("GET", f"/items?q={query}")] == [
@@ -508,6 +570,8 @@ def test_a_weapon_its_holder_lost_is_closed_on_the_return(store: Store) -> None:
     assert (lost["state"], lost["holder"]) == ("lost", None)
     totals = store.call("GET", f"/items/{store.item('rifle')}")["totals"]
     assert (totals["in_safe"], totals["handed_out"], totals["lost"]) == (1, 0, 1)
+    # Written off meanwhile: cancelling the wrong return needs no false movement first.
+    store.move("SR-2", "write_off")
     store.cancel(back)
     held = store.serials("rifle")["SR-2"]
     assert (held["state"], held["holder"]["employee_id"]) == ("in_custody", store.holder)
@@ -759,7 +823,8 @@ def test_licence_records_are_versioned_and_never_block_a_handing(store: Store) -
 
 # ── Permissions ──────────────────────────────────────────────────────────────
 
-_ITEM = {"name": "Test", "kind": "quantity", "category": "restraints", "drawing": "cuffs"}
+_FIELDS = {"name": "Test", "category": "restraints", "drawing": "cuffs"}
+_ITEM = {**_FIELDS, "kind": "quantity"}
 OPERATIONS = [
     ("GET", "/safes", None),
     ("GET", "/items", None),
@@ -771,9 +836,9 @@ OPERATIONS = [
     ("GET", "/guards/G9002", None),
     ("GET", "/people?purpose=holder", "edit"),
     ("POST", "/safes", {"name": "Test"}),
-    ("PUT", "/safes/1", {"name": "Test"}),
+    ("PUT", "/safes/1", {"name": "Test", "seen": {"name": "Test"}}),
     ("POST", "/items", _ITEM),
-    ("PUT", "/items/1", {"name": "Test", "category": "restraints", "drawing": "cuffs"}),
+    ("PUT", "/items/1", {**_FIELDS, "seen": _FIELDS}),
     ("POST", "/items/1/serials", {"safe_id": 1, "serial_codes": ["SR-1"]}),
     (
         "POST",

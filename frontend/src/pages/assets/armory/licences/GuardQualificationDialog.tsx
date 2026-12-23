@@ -12,6 +12,7 @@ import { Ltr } from '../ArmoryLtr'
 import { displayDate, orgDateIso, useArmoryLocale } from '../armoryFormat'
 import { armoryErrorMessage, armoryErrorRecovery, isArmoryAccessError, isArmoryOutcomeUnknown, useArmoryAccess, useArmoryGuard, useSaveArmoryQualification } from '../armoryQueries'
 import { BackCloses } from '../dialogs/BackCloses'
+import { onlyButtonSaves } from '../dialogs/onlyButtonSaves'
 import { ArmoryPersonPicker } from '../dialogs/ArmoryPersonPicker'
 
 interface Props {
@@ -173,7 +174,7 @@ function QualificationSession({ employeeId, onClose, restoreFocus }: Omit<Props,
             ) : t(employeeId === null ? 'assets.armory.guardsPane.chooseEmployee' : 'assets.armory.guardsHint')}
           </DialogDescription>
         </DialogHeader>
-        <form noValidate className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
+        <form noValidate className="flex min-h-0 flex-1 flex-col" onSubmit={submit} onKeyDown={onlyButtonSaves}>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
             {employeeId === null && !accessError && (
               <ArmoryPersonPicker

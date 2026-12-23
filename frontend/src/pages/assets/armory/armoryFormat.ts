@@ -46,6 +46,14 @@ export function validPaperDate(value: string, min = '0001-01-01'): boolean {
   return value >= min && value <= orgToday()
 }
 
+/** The server's licence rule on another date: a handing may be recorded a day later. */
+export function licenceStatusOn(expiresOn: string | null, date: string): ArmoryLicenceStatus {
+  if (!expiresOn) return 'missing'
+  if (expiresOn < date) return 'expired'
+  const days = (Date.parse(expiresOn) - Date.parse(date)) / 86_400_000
+  return days <= 30 ? 'expiring' : 'valid'
+}
+
 /** Whole number typed by hand, `null` when it is not one. Blank counts as zero. */
 export function wholeNumber(raw: string): number | null {
   const text = raw.trim()

@@ -35,8 +35,10 @@ export function ReceiveStockDialog({ safes, safeId: initialSafe, itemId, returnF
   const catalogue = useArmoryItems()
   const receive = useCreateArmoryReceipt()
   const [requestId] = useState(newFeedbackId)
-  const [safeId, setSafeId] = useState(initialSafe ?? (safes.length === 1 ? safes[0].id : null))
-  const [receivedOn, setReceivedOn] = useState(orgToday)
+  const [firstSafe] = useState(initialSafe ?? (safes.length === 1 ? safes[0].id : null))
+  const [today] = useState(orgToday)
+  const [safeId, setSafeId] = useState(firstSafe)
+  const [receivedOn, setReceivedOn] = useState(today)
   const [source, setSource] = useState<ArmoryReceiptCreate['source']>('head_office')
   const [reference, setReference] = useState('')
   const [note, setNote] = useState('')
@@ -77,7 +79,7 @@ export function ReceiveStockDialog({ safes, safeId: initialSafe, itemId, returnF
 
   return <>
     <ArmoryDialog size="xl" title={t('assets.armory.receiveStock')} description={t('assets.armory.receiveHint')}
-      dirty={note !== '' || reference !== '' || lines.length > 1 || lines.some(line => line.itemId !== itemId || line.draft !== BLANK_ENTRY)}
+      dirty={safeId !== firstSafe || receivedOn !== today || source !== 'head_office' || note !== '' || reference !== '' || lines.length > 1 || lines.some(line => line.itemId !== itemId || line.draft !== BLANK_ENTRY)}
       busy={receive.isPending} error={denied ?? receive.error}
       blocked={blocked && t(`assets.armory.${blocked}`)} submitLabel={t('assets.armory.receiveStock')} returnFocusRef={returnFocusRef} covered={adding} onClose={onClose}
       onResend={() => { if (receive.variables) send(receive.variables) }}

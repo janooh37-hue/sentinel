@@ -82,6 +82,11 @@ class ArmorySafeWrite(Input):
     work_site: Annotated[str, Field(max_length=120)] | None = None
 
 
+class ArmorySafeUpdate(ArmorySafeWrite):
+    #: What the keeper saw when they opened the form.
+    seen: ArmorySafeWrite
+
+
 class ArmoryItemCreate(Input):
     name: _Name
     kind: ArmoryKind
@@ -89,10 +94,15 @@ class ArmoryItemCreate(Input):
     drawing: ArmoryDrawing
 
 
-class ArmoryItemUpdate(Input):
+class ArmoryItemFields(Input):
     name: _Name
     category: ArmoryCategory
     drawing: ArmoryDrawing
+
+
+class ArmoryItemUpdate(ArmoryItemFields):
+    #: What the keeper saw when they opened the form.
+    seen: ArmoryItemFields
 
 
 class ArmoryQuantityIntake(Input):

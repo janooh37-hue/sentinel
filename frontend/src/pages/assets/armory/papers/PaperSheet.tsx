@@ -35,6 +35,7 @@ export function PaperSheet({ paper }: { paper: ArmoryPaperRead }): React.JSX.Ele
   const en = i18n.getFixedT('en')
   const ar = i18n.getFixedT('ar')
   const handing = paper.kind === 'handing'
+  const statement = `assets.armory.sheet.${handing ? 'handingStatement' : paper.lines.some(line => line.not_returned_qty) ? 'partReceivingStatement' : 'receivingStatement'}`
   const both = (key: string) => <><span>{en(`assets.armory.sheet.${key}`)}</span> <bdi lang="ar" dir="rtl">{ar(`assets.armory.sheet.${key}`)}</bdi></>
   const keeper = <><bdi>{actorName(paper.recorded_by, 'en')}</bdi>{paper.recorded_by.employee?.name_ar && <bdi lang="ar" dir="rtl">{paper.recorded_by.employee.name_ar}</bdi>}</>
 
@@ -76,13 +77,15 @@ export function PaperSheet({ paper }: { paper: ArmoryPaperRead }): React.JSX.Ele
         </tbody>
       </table>
 
+      {paper.held_at && <p className="armory-paper-note">{both('heldAt')}: <bdi>{safeLabel(paper.held_at)}</bdi></p>}
       {paper.reference && <p className="armory-paper-note">{both('reference')}: <bdi>{paper.reference}</bdi></p>}
       {paper.note && <p className="armory-paper-note">{both('note')}: <bdi>{paper.note}</bdi></p>}
-      <p className="armory-paper-statement">{en(`assets.armory.sheet.${handing ? 'handingStatement' : 'receivingStatement'}`)}</p>
-      <p className="armory-paper-statement" lang="ar" dir="rtl">{ar(`assets.armory.sheet.${handing ? 'handingStatement' : 'receivingStatement'}`)}</p>
+      <p className="armory-paper-statement">{en(statement)}</p>
+      <p className="armory-paper-statement" lang="ar" dir="rtl">{ar(statement)}</p>
 
       {paper.person && <SignatureBlock title={both(handing ? 'recipient' : 'returnedBy')} both={both} person={paper.person}
         date={<Ltr>{displayDate(paper.paper_date)}</Ltr>} name={<PersonName person={paper.person} />} />}
+      {!paper.person && paper.held_at && <SignatureBlock title={both(handing ? 'recipient' : 'returnedBy')} both={both} name={<bdi>{safeLabel(paper.held_at)}</bdi>} />}
       {paper.source && <SignatureBlock title={both('deliveredBy')} both={both}
         name={<>{en(`assets.armory.source.${paper.source}`)} <bdi lang="ar" dir="rtl">{ar(`assets.armory.source.${paper.source}`)}</bdi></>} />}
       <SignatureBlock title={both(handing ? 'handedBy' : 'receivedBy')} both={both} name={keeper} date={<Ltr>{displayDate(paper.paper_date)}</Ltr>} />

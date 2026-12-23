@@ -1,5 +1,6 @@
 """Capability-gated Armory store: safes, stock, signed papers and licences."""
 
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import (
@@ -57,7 +58,7 @@ def create_armory_safe(payload: s.ArmorySafeWrite, db: _Db, user: _User) -> s.Ar
 
 @router.put("/safes/{safe_id}", response_model=s.ArmorySafeRead, dependencies=_EDIT)
 def update_armory_safe(
-    safe_id: _PathId, payload: s.ArmorySafeWrite, db: _Db, user: _User
+    safe_id: _PathId, payload: s.ArmorySafeUpdate, db: _Db, user: _User
 ) -> s.ArmorySafeRead:
     return catalog.save_safe(db, user, payload, safe_id=safe_id)
 
@@ -168,7 +169,11 @@ def create_armory_return(
 
 @router.put("/papers/{paper_id}/file", response_model=s.ArmoryPaperRead, dependencies=_EDIT)
 async def upload_armory_paper_file(
-    paper_id: _PathId, db: _Db, user: _User, file: Annotated[UploadFile, File()]
+    paper_id: _PathId,
+    db: _Db,
+    user: _User,
+    file: Annotated[UploadFile, File()],
+    seen: Annotated[datetime | None, Query()] = None,
 ) -> s.ArmoryPaperRead:
     data = await file.read(papers.FILE_MAX_BYTES + 1)
     return await run_in_threadpool(
@@ -179,6 +184,7 @@ async def upload_armory_paper_file(
         filename=file.filename or "signed-paper",
         data=data,
         media_type=file.content_type or "",
+        seen=seen,
     )
 
 

@@ -46,7 +46,8 @@ function ArmoryStore({ canEdit }: { canEdit: boolean }): React.JSX.Element {
   const [task, setTask] = useState<{ kind: Task; opener: HTMLElement; safe: ArmorySafeRead | null; itemId: number | null } | null>(null)
   // A form closed by lost access does not come back by itself.
   if (task !== null && !editable) setTask(null)
-  const [status, setStatus] = useState<string | null>(null)
+  /** The saved message, shown while its result is the open record. */
+  const [status, setStatus] = useState<{ text: string; at: string } | null>(null)
   const opener = task?.opener ?? null
   const focusRef = useMemo(() => returnFocus(opener), [opener])
 
@@ -56,14 +57,15 @@ function ArmoryStore({ canEdit }: { canEdit: boolean }): React.JSX.Element {
     setStatus(null)
     setParams(previous => patchArmoryParams(previous, { ...ARMORY_NO_DETAIL, safe: next }))
   }
-  function saved(message: string) {
-    setStatus(t(`assets.armory.${message}`))
+  function saved(message: string, patch: Parameters<typeof patchArmoryParams>[1]) {
+    const next = patchArmoryParams(params, { ...ARMORY_NO_DETAIL, ...patch })
+    setStatus({ text: t(`assets.armory.${message}`), at: next.toString() })
+    setParams(next)
     close()
   }
   /** A saved paper opens itself: the next step is to print it and upload the signed copy. */
   function openPaper(paper: ArmoryPaperRead) {
-    saved(paper.kind === 'handing' ? 'savedHanding' : 'savedReceipt')
-    setParams(previous => patchArmoryParams(previous, { ...ARMORY_NO_DETAIL, q: null, tab: 'papers', paper: paper.id }))
+    saved(paper.kind === 'handing' ? 'savedHanding' : 'savedReceipt', { q: null, tab: 'papers', paper: paper.id })
   }
 
   const addSafe = <Button type="button" variant={safes.length ? 'ghost' : 'default'} className="min-h-11" onClick={start('addSafe')}><Plus className="size-4" aria-hidden />{t('assets.armory.addSafe')}</Button>
@@ -80,10 +82,10 @@ function ArmoryStore({ canEdit }: { canEdit: boolean }): React.JSX.Element {
       {editable && addSafe}
     </div>
   } else {
-    pane = tab === 'store' ? <ItemsPane safeId={safeId} safes={safes} /> : <PapersPane key={params.get('q')} safeId={safeId} />
+    pane = tab === 'store' ? <ItemsPane safeId={safeId} safes={safes} /> : <PapersPane key={params.get('q')} safeId={safeId} onWork={() => setStatus(null)} />
   }
 
-  return <ArmoryShell tab={tab} params={params} safes={safes} safeId={safeId} onSafeChange={selectSafe} status={status}
+  return <ArmoryShell tab={tab} params={params} safes={safes} safeId={safeId} onSafeChange={selectSafe} status={status?.at === params.toString() ? status.text : null}
     safeActions={editable && tab === 'store' && <>
       {safe && <Button type="button" variant="ghost" className="min-h-11" onClick={start('editSafe')}><Pencil className="size-4" aria-hidden />{t('assets.armory.editSafe')}</Button>}
       {addSafe}
@@ -96,11 +98,8 @@ function ArmoryStore({ canEdit }: { canEdit: boolean }): React.JSX.Element {
     {pane}
     {editable && task?.kind === 'handOut' && <HandOutDialog safes={safes} safeId={safeId} returnFocusRef={focusRef} onClose={close} onSaved={openPaper} />}
     {editable && task?.kind === 'receive' && <ReceiveStockDialog safes={safes} safeId={safeId} itemId={task.itemId} returnFocusRef={focusRef} onClose={close} onSaved={openPaper} />}
-    {editable && task?.kind === 'item' && <ItemDialog item={null} returnFocusRef={focusRef} onClose={close} onSaved={item => {
-      saved('savedItem')
-      setParams(previous => patchArmoryParams(previous, { ...ARMORY_NO_DETAIL, item: item.id }))
-    }} />}
+    {editable && task?.kind === 'item' && <ItemDialog item={null} returnFocusRef={focusRef} onClose={close} onSaved={item => saved('savedItem', { item: item.id })} />}
     {editable && (task?.kind === 'addSafe' || task?.kind === 'editSafe') && <ArmorySafeDialog safe={task.kind === 'editSafe' ? task.safe : null} live={safes.find(row => row.id === task.safe?.id)} returnFocusRef={focusRef} onClose={close}
-      onSaved={row => { saved('savedSafe'); setParams(previous => patchArmoryParams(previous, { ...ARMORY_NO_DETAIL, safe: row.id })) }} />}
+      onSaved={row => saved('savedSafe', { safe: row.id })} />}
   </ArmoryShell>
 }

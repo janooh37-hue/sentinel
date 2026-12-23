@@ -11803,6 +11803,21 @@ export interface components {
             /** Batches */
             batches: components["schemas"]["ArmoryBatchRead"][];
         };
+        /** ArmoryItemFields */
+        ArmoryItemFields: {
+            /** Name */
+            name: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "firearms" | "ammo" | "accessories" | "nonlethal" | "restraints" | "riot" | "comms";
+            /**
+             * Drawing
+             * @enum {string}
+             */
+            drawing: "rifle" | "pistol" | "magazine" | "rounds" | "sling" | "holster" | "tool" | "rod" | "scabbard" | "grip" | "adapter" | "case" | "taser" | "spray" | "cartridge" | "cuffs" | "leg-irons" | "plastic" | "key" | "baton" | "helmet" | "shield" | "riot-suit" | "radio" | "bodycam" | "wand";
+        };
         /** ArmoryItemRead */
         ArmoryItemRead: {
             /** Id */
@@ -11864,6 +11879,7 @@ export interface components {
              * @enum {string}
              */
             drawing: "rifle" | "pistol" | "magazine" | "rounds" | "sling" | "holster" | "tool" | "rod" | "scabbard" | "grip" | "adapter" | "case" | "taser" | "spray" | "cartridge" | "cuffs" | "leg-irons" | "plastic" | "key" | "baton" | "helmet" | "shield" | "riot-suit" | "radio" | "bodycam" | "wand";
+            seen: components["schemas"]["ArmoryItemFields"];
         };
         /** ArmoryLicenceCounts */
         ArmoryLicenceCounts: {
@@ -12101,6 +12117,14 @@ export interface components {
             name: string;
             /** Work Site */
             work_site: string | null;
+        };
+        /** ArmorySafeUpdate */
+        ArmorySafeUpdate: {
+            /** Name */
+            name: string;
+            /** Work Site */
+            work_site?: string | null;
+            seen: components["schemas"]["ArmorySafeWrite"];
         };
         /** ArmorySafeWrite */
         ArmorySafeWrite: {
@@ -48692,7 +48716,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ArmorySafeWrite"];
+                "application/json": components["schemas"]["ArmorySafeUpdate"];
             };
         };
         responses: {
@@ -49183,7 +49207,9 @@ export interface operations {
     };
     upload_armory_paper_file_api_v1_armory_papers__paper_id__file_put: {
         parameters: {
-            query?: never;
+            query?: {
+                seen?: string | null;
+            };
             header?: never;
             path: {
                 paper_id: number;

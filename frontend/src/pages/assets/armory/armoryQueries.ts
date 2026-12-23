@@ -5,7 +5,7 @@ import {
   api, ApiError, apiErrorMessage,
   type ArmoryGuardFilters, type ArmoryHandingCreate, type ArmoryItemCreate, type ArmoryItemFilters, type ArmoryItemUpdate,
   type ArmoryPaperFilters, type ArmoryPeopleFilters, type ArmoryQualificationUpsert, type ArmoryReceiptCreate,
-  type ArmoryReturnCreate, type ArmorySafeWrite, type ArmorySerialMovementCreate, type ArmorySerialRegistrationCreate,
+  type ArmoryReturnCreate, type ArmorySafeUpdate, type ArmorySafeWrite, type ArmorySerialMovementCreate, type ArmorySerialRegistrationCreate,
 } from '@/lib/api'
 import { ARMORY_EDIT_CAP, ARMORY_QUERY_KEY, ARMORY_VIEW_CAP } from '@/lib/armory'
 import { useAuth } from '@/lib/authContext'
@@ -169,6 +169,8 @@ export function useArmoryMutation<TData, TVariables>(mutationFn: (variables: TVa
   return useMutation({
     mutationFn,
     retry: false,
+    // Offline a paused write would hold the form and save by itself later: fail now instead.
+    networkMode: 'always',
     onSuccess: () => invalidateArmoryQueries(client),
     onError: error => {
       if (isArmoryAccessError(error)) void client.invalidateQueries({ queryKey: ['my-capabilities'] })
@@ -177,10 +179,10 @@ export function useArmoryMutation<TData, TVariables>(mutationFn: (variables: TVa
   })
 }
 
-/** Creates a safe, or updates the one with `safeId`. */
+/** Creates a safe, or updates `safe` from the values the keeper saw. */
 export function useSaveArmorySafe() {
-  return useArmoryMutation(({ safeId, body }: { safeId: number | null; body: ArmorySafeWrite }) =>
-    safeId === null ? api.createArmorySafe(body) : api.updateArmorySafe(safeId, body))
+  return useArmoryMutation(({ safe, body }: { safe: { id: number; seen: ArmorySafeUpdate['seen'] } | null; body: ArmorySafeWrite }) =>
+    safe === null ? api.createArmorySafe(body) : api.updateArmorySafe(safe.id, { ...body, seen: safe.seen }))
 }
 export function useCreateArmoryItem() {
   return useArmoryMutation((body: ArmoryItemCreate) => api.createArmoryItem(body))
@@ -207,7 +209,7 @@ export function useCancelArmoryPaper() {
   return useArmoryMutation(({ paperId, reason }: { paperId: number; reason: string }) => api.cancelArmoryPaper(paperId, reason))
 }
 export function useUploadArmoryPaperFile() {
-  return useArmoryMutation(({ paperId, file }: { paperId: number; file: File }) => api.uploadArmoryPaperFile(paperId, file))
+  return useArmoryMutation(({ paperId, file, seen }: { paperId: number; file: File; seen: string | null }) => api.uploadArmoryPaperFile(paperId, file, seen))
 }
 export function useSaveArmoryQualification() {
   return useArmoryMutation(({ employeeId, body, etag }: { employeeId: string; body: ArmoryQualificationUpsert; etag: string }) => api.saveArmoryQualification(employeeId, body, etag))
@@ -227,6 +229,7 @@ const RECOVERY: Readonly<Record<string, ArmoryRecovery>> = {
   armory_serial_unavailable: 'refresh', armory_stale_return: 'refresh', armory_expired_batch: 'refresh',
   armory_already_voided: 'refresh', armory_void_dependency: 'refresh', armory_write_conflict: 'refresh',
   armory_settled: 'refresh', armory_serial_moved: 'refresh', armory_request_changed: 'refresh',
+  armory_record_changed: 'refresh', armory_scan_changed: 'refresh',
   armory_version_mismatch: 'reload',
 }
 

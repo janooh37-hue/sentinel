@@ -27,7 +27,8 @@ export function ReceiveBackDialog({ paper, returnFocusRef, onClose, onSaved }: P
   const { t, name } = useArmoryLocale()
   const receive = useCreateArmoryReturn()
   const [requestId] = useState(newFeedbackId)
-  const [returnedOn, setReturnedOn] = useState(orgToday)
+  const [today] = useState(orgToday)
+  const [returnedOn, setReturnedOn] = useState(today)
   const [note, setNote] = useState('')
   const [drafts, setDrafts] = useState<Readonly<Record<number, Draft>>>({})
   // Saving refreshes the Handing before it answers; that change is this form's own.
@@ -59,14 +60,17 @@ export function ReceiveBackDialog({ paper, returnFocusRef, onClose, onSaved }: P
   const send = (variables: { handingId: number; body: ArmoryReturnCreate }) => receive.mutate(variables, { onSuccess: onSaved })
 
   return <ArmoryDialog size="lg" title={t('assets.armory.receiveBack')} description={[paper.person && name(paper.person), `\u2066${paper.record_ref}\u2069`].filter(Boolean).join(' · ')}
-    dirty={note !== '' || Object.keys(drafts).length > 0} busy={receive.isPending} error={receive.error} blocked={blocked && t(`assets.armory.${blocked}`)}
+    dirty={returnedOn !== today || note !== '' || Object.keys(drafts).length > 0} busy={receive.isPending} error={receive.error} blocked={blocked && t(`assets.armory.${blocked}`)}
     submitLabel={t('assets.armory.receiveBack')} returnFocusRef={returnFocusRef} onClose={onClose}
     onResend={() => { if (receive.variables) send(receive.variables) }}
     onSubmit={() => send({ handingId: paper.id, body: { request_id: requestId, returned_on: returnedOn, note: note.trim() || null, lines } })}>
     <PaperDateField label={t('assets.armory.returnedOn')} min={paper.paper_date} value={returnedOn} onChange={setReturnedOn} />
     <div className="flex items-center justify-between gap-2">
       <h3 className="text-sm font-semibold">{t('assets.armory.stillOut')}</h3>
-      <Button type="button" variant="secondary" className="min-h-11" onClick={() => setDrafts(Object.fromEntries(rows.flatMap(({ line, out }) => out > 0 ? [[line.id, { qty: String(out), closeRest: false, out }]] : [])))}>
+      <Button type="button" variant="secondary" className="min-h-11" onClick={() => setDrafts(previous => ({
+        // Lines already filled, or marked lost, stay as they are.
+        ...Object.fromEntries(rows.map(({ line, out }) => [line.id, { qty: String(out), closeRest: false, out }])), ...previous,
+      }))}>
         {t('assets.armory.allBack')}
       </Button>
     </div>

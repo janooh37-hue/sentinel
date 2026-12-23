@@ -42094,7 +42094,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ArmorySafeWrite"
+                "$ref": "#/components/schemas/ArmorySafeUpdate"
               }
             }
           }
@@ -43022,6 +43022,23 @@
               "type": "integer",
               "minimum": 1,
               "title": "Paper Id"
+            }
+          },
+          {
+            "name": "seen",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seen"
             }
           },
           {
@@ -53036,6 +53053,69 @@
         ],
         "title": "ArmoryItemDetailRead"
       },
+      "ArmoryItemFields": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "firearms",
+              "ammo",
+              "accessories",
+              "nonlethal",
+              "restraints",
+              "riot",
+              "comms"
+            ],
+            "title": "Category"
+          },
+          "drawing": {
+            "type": "string",
+            "enum": [
+              "rifle",
+              "pistol",
+              "magazine",
+              "rounds",
+              "sling",
+              "holster",
+              "tool",
+              "rod",
+              "scabbard",
+              "grip",
+              "adapter",
+              "case",
+              "taser",
+              "spray",
+              "cartridge",
+              "cuffs",
+              "leg-irons",
+              "plastic",
+              "key",
+              "baton",
+              "helmet",
+              "shield",
+              "riot-suit",
+              "radio",
+              "bodycam",
+              "wand"
+            ],
+            "title": "Drawing"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "category",
+          "drawing"
+        ],
+        "title": "ArmoryItemFields"
+      },
       "ArmoryItemRead": {
         "properties": {
           "id": {
@@ -53254,6 +53334,9 @@
               "wand"
             ],
             "title": "Drawing"
+          },
+          "seen": {
+            "$ref": "#/components/schemas/ArmoryItemFields"
           }
         },
         "additionalProperties": false,
@@ -53261,7 +53344,8 @@
         "required": [
           "name",
           "category",
-          "drawing"
+          "drawing",
+          "seen"
         ],
         "title": "ArmoryItemUpdate"
       },
@@ -54092,6 +54176,38 @@
           "work_site"
         ],
         "title": "ArmorySafeRead"
+      },
+      "ArmorySafeUpdate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "work_site": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Site"
+          },
+          "seen": {
+            "$ref": "#/components/schemas/ArmorySafeWrite"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "seen"
+        ],
+        "title": "ArmorySafeUpdate"
       },
       "ArmorySafeWrite": {
         "properties": {

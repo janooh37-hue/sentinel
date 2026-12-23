@@ -233,6 +233,9 @@ function GuardDirectory({ canEdit }: { canEdit: boolean }): React.JSX.Element {
   const [page, setPage] = useState(1)
   const query = useArmoryGuards({ q, licence_status: licenceStatus, include_former: includeFormer, page })
   const data = !query.isPlaceholderData && !searching ? query.data : undefined
+  // A saved licence can empty the last filtered page.
+  const lastPage = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : page
+  if (page > lastPage) setPage(lastPage)
   const applied = Number(trimmedSearch !== '') + Number(licenceStatus !== undefined) + Number(includeFormer)
   const searchInput = useRef<HTMLInputElement>(null)
   const back = useRef<HTMLButtonElement>(null)

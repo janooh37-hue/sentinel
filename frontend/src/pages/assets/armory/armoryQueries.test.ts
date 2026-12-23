@@ -123,7 +123,7 @@ describe('Armory mutations', () => {
     const { result } = renderHook(() => ({ safes: useArmorySafes(), create: useSaveArmorySafe() }), { wrapper })
     await waitFor(() => expect(result.current.safes.data).toEqual([SAFE]))
     const body = { name: OTHER_SAFE.name, work_site: null }
-    await act(async () => { await result.current.create.mutateAsync({ safeId: null, body }) })
+    await act(async () => { await result.current.create.mutateAsync({ safe: null, body }) })
     expect(create).toHaveBeenCalledExactlyOnceWith(body)
     await waitFor(() => expect(result.current.safes.data).toEqual([SAFE, OTHER_SAFE]))
     expect(list).toHaveBeenCalledTimes(2)

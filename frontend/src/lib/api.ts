@@ -451,6 +451,7 @@ export type ArmoryQualificationUpsert = components['schemas']['ArmoryQualificati
 export type ArmoryReceiptCreate = components['schemas']['ArmoryReceiptCreate']
 export type ArmoryReturnCreate = components['schemas']['ArmoryReturnCreate']
 export type ArmorySafeRead = components['schemas']['ArmorySafeRead']
+export type ArmorySafeUpdate = components['schemas']['ArmorySafeUpdate']
 export type ArmorySafeWrite = components['schemas']['ArmorySafeWrite']
 export type ArmorySerialMovementCreate = components['schemas']['ArmorySerialMovementCreate']
 export type ArmorySerialRegistrationCreate = components['schemas']['ArmorySerialRegistrationCreate']
@@ -2231,7 +2232,7 @@ export const api = {
   // --- assets: armory ---
   listArmorySafes: () => request<ArmorySafeRead[]>('GET', '/armory/safes'),
   createArmorySafe: (body: ArmorySafeWrite) => request<ArmorySafeRead>('POST', '/armory/safes', body),
-  updateArmorySafe: (safeId: number, body: ArmorySafeWrite) =>
+  updateArmorySafe: (safeId: number, body: ArmorySafeUpdate) =>
     request<ArmorySafeRead>('PUT', `/armory/safes/${safeId}`, body),
   listArmoryItems: (params: ArmoryItemFilters = {}) =>
     request<ArmoryItemRead[]>('GET', `/armory/items${qs({ ...params })}`),
@@ -2256,10 +2257,11 @@ export const api = {
   getArmoryPaper: (paperId: number) => request<ArmoryPaperRead>('GET', `/armory/papers/${paperId}`),
   cancelArmoryPaper: (paperId: number, reason: string) =>
     request<ArmoryPaperRead>('POST', `/armory/papers/${paperId}/cancel`, { reason }),
-  uploadArmoryPaperFile: (paperId: number, file: File) => {
+  /** `seen`: upload time of the scan this one replaces, `null` for a first scan. */
+  uploadArmoryPaperFile: (paperId: number, file: File, seen: string | null) => {
     const form = new FormData()
     form.append('file', file)
-    return multipart<ArmoryPaperRead>(`/armory/papers/${paperId}/file`, form, 'PUT')
+    return multipart<ArmoryPaperRead>(`/armory/papers/${paperId}/file${qs({ seen: seen ?? undefined })}`, form, 'PUT')
   },
   getArmoryPaperFile: (paperId: number) => fetchPermitBlob(`/armory/papers/${paperId}/file`),
   listArmoryPeople: (params: ArmoryPeopleFilters) =>

@@ -152,6 +152,12 @@ def insufficient_stock(
     )
 
 
+def require_seen(current: object, *, seen: object, wanted: object) -> None:
+    """Never write over a change the keeper did not see. Sending a saved form again is fine."""
+    if current not in (seen, wanted):
+        raise conflict("armory_record_changed", "Another keeper changed this record meanwhile.")
+
+
 def serial_unavailable(serial_id: int) -> ConflictError:
     return conflict(
         "armory_serial_unavailable", "This serial is not available.", serial_id=serial_id

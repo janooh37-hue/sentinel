@@ -322,7 +322,7 @@ def _check_handing_line(
     safe_id: int,
     field: str,
     seen: set[tuple[int, int | None, int | None]],
-    today: dt.date,
+    handed_on: dt.date,
 ) -> tuple[ArmoryItem, ArmorySerial | None]:
     item = core.get_or_404(db, ArmoryItem, line.item_id, "item")
     key = (line.item_id, line.serial_id, line.batch_id)
@@ -338,7 +338,7 @@ def _check_handing_line(
         batch = core.get_or_404(db, ArmoryBatch, line.batch_id, "batch")
         if batch.item_id != item.id:
             raise core.invalid(f"{field}.batch_id", "This batch belongs to another item.")
-        if core.batch_status(batch.expires_on, today) == "expired":
+        if core.batch_status(batch.expires_on, handed_on) == "expired":
             raise core.unprocessable(
                 "armory_expired_batch", "An expired batch cannot be issued.", batch_id=batch.id
             )
@@ -360,7 +360,6 @@ def create_handing(db: Session, user: User, payload: s.ArmoryHandingCreate) -> s
         if (saved_id := core.saved_request(db, user, payload, digest)) is not None:
             return get_paper(db, saved_id)
         now = core.current_time()
-        today = core.local_today(now)
         actor = core.actor_for(db, user)
         safe = core.get_or_404(db, ArmorySafe, payload.safe_id, "safe")
         holder = core.get_or_404(db, Employee, payload.employee_id, "employee")
@@ -370,9 +369,10 @@ def create_handing(db: Session, user: User, payload: s.ArmoryHandingCreate) -> s
             raise core.unprocessable(
                 "armory_self_issue", "You cannot hand items to yourself.", employee_id=holder.id
             )
+        on = core.entry_date(payload.handed_on, core.local_today(now), "handed_on")
         seen: set[tuple[int, int | None, int | None]] = set()
         checked = [
-            (line, *_check_handing_line(db, line, safe.id, f"lines.{index}", seen, today))
+            (line, *_check_handing_line(db, line, safe.id, f"lines.{index}", seen, on))
             for index, line in enumerate(payload.lines)
         ]
         posting = core.new_posting(
@@ -380,7 +380,7 @@ def create_handing(db: Session, user: User, payload: s.ArmoryHandingCreate) -> s
             kind="custody",
             safe_id=safe.id,
             actor=actor,
-            occurred_on=core.entry_date(payload.handed_on, today, "handed_on"),
+            occurred_on=on,
             note=core.optional_text(payload.note, "note"),
             now=now,
             request=(payload, digest),
@@ -389,7 +389,7 @@ def create_handing(db: Session, user: User, payload: s.ArmoryHandingCreate) -> s
         licence_status = course_round = None
         if any(item.kind == "firearm" for _, item, _ in checked):
             qualification = db.get(ArmoryGuardQualification, holder.id)
-            licence_status = core.licence_status(qualification, today)
+            licence_status = core.licence_status(qualification, on)
             course_round = None if qualification is None else qualification.course_round
         db.add(
             ArmoryAssignment(
@@ -654,7 +654,8 @@ def _reverse_serials(db: Session, posting_id: int) -> None:
         db, posting_id, [row.serial_id for row in lines if row.before_state is not None]
     )
     # Moves and repairs are no papers to cancel: the serial only has to be back in
-    # this paper's safe, or as the paper left it. Any later paper must go first.
+    # this paper's safe, or as the paper left it (a lost one may be written off
+    # since). Any later paper must go first.
     blocker = db.execute(
         select(ArmoryPosting.id, ArmoryPosting.kind)
         .join(ArmoryPostingLine, ArmoryPostingLine.posting_id == ArmoryPosting.id)
@@ -671,16 +672,18 @@ def _reverse_serials(db: Session, posting_id: int) -> None:
     if blocker is not None:
         blocked = _dependency if blocker.kind in _PAPER_KIND else _settled
         raise blocked(posting_id, blocker.id)
-    in_safe = set(
-        db.scalars(
-            select(ArmorySerial.id).where(
-                ArmorySerial.id.in_([row.serial_id for row in lines]),
-                ArmorySerial.state == "in_safe",
+    states = {
+        serial_id: state
+        for serial_id, state in db.execute(
+            select(ArmorySerial.id, ArmorySerial.state).where(
+                ArmorySerial.id.in_([row.serial_id for row in lines])
             )
         )
-    )
+    }
     for serial_id, before_state, after_state, before_safe_id, after_safe_id in lines:
         assert serial_id is not None
+        state = states[serial_id]
+        undone = state == "in_safe" or (after_state, state) == ("lost", "written_off")
         previous_id: int
         previous_at: dt.datetime | None
         if before_state is None:
@@ -692,7 +695,7 @@ def _reverse_serials(db: Session, posting_id: int) -> None:
         if not armory_repo.transition_serial(
             db,
             serial_id,
-            expected_state="in_safe" if serial_id in in_safe else after_state,
+            expected_state=state if undone else after_state,
             expected_safe_id=after_safe_id,
             expected_last_posting_id=None,
             state=before_state,
@@ -788,9 +791,16 @@ def _stored_path(relative: str, paper_id: int) -> Path:
 
 
 def attach_file(
-    db: Session, user: User, paper_id: int, *, filename: str, data: bytes, media_type: str
+    db: Session,
+    user: User,
+    paper_id: int,
+    *,
+    filename: str,
+    data: bytes,
+    media_type: str,
+    seen: dt.datetime | None,
 ) -> s.ArmoryPaperRead:
-    """Attach the signed scan, replacing an earlier one."""
+    """Attach the signed scan, replacing only the one the keeper ``seen`` (its upload time)."""
     safe_name, normalized_media = validate_sniffed_upload(
         _FILE_POLICY, filename=filename, data=data, media_type=media_type
     )
@@ -806,6 +816,10 @@ def attach_file(
             if posting.voided_at is not None:
                 raise _already_cancelled(paper_id)
             row = db.get(ArmoryPaperFile, paper_id)
+            if (None if row is None else row.uploaded_at) != (seen and core.naive_utc(seen)):
+                raise core.conflict(
+                    "armory_scan_changed", "Another scan was uploaded meanwhile.", paper_id=paper_id
+                )
             old_path = None if row is None else row.path
             if row is None:
                 row = ArmoryPaperFile(posting_id=paper_id)

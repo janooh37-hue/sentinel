@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import type { ArmoryItemCreate, ArmoryItemRef } from '@/lib/api'
 
 import { useArmoryLocale } from '../armoryFormat'
-import { isArmoryAccessError, useCreateArmoryItem, useUpdateArmoryItem } from '../armoryQueries'
+import { isArmoryAccessError, isArmoryOutcomeUnknown, useCreateArmoryItem, useUpdateArmoryItem } from '../armoryQueries'
 import { ArmoryDialog } from '../dialogs/ArmoryDialog'
 import { ArmorySelect } from '../dialogs/ArmoryFields'
 import { SavedMeanwhile } from '../dialogs/SavedMeanwhile'
@@ -44,8 +44,18 @@ export function ItemDialog({ item, accessError, onDenied, returnFocusRef, onClos
   const [opened, setOpened] = useState(item)
   const start = opened ?? { name: '', kind: 'quantity', ...KIND_DEFAULTS.quantity }
   const saving = create.isPending || update.isPending
-  const changed = !saving && !update.isSuccess && item !== null && (item.name !== start.name || item.category !== start.category || item.drawing !== start.drawing)
+  const changed = !saving && !update.isSuccess && !isArmoryOutcomeUnknown(update.error) && item !== null && (item.name !== start.name || item.category !== start.category || item.drawing !== start.drawing)
   const body = { name: name.trim(), category, drawing }
+
+  /** Keeping my changes still takes over what I did not touch. */
+  function review(keep: boolean) {
+    if (!item) return
+    if (!keep || name === start.name) setName(item.name)
+    if (!keep || category === start.category) setCategory(item.category)
+    if (!keep || drawing === start.drawing) setDrawing(item.drawing)
+    setOpened(item)
+    update.reset()
+  }
 
   return <ArmoryDialog size="lg" title={t(item ? 'assets.armory.editItem' : 'assets.armory.addItem')} description={t('assets.armory.itemHint')}
     dirty={name !== start.name || kind !== start.kind || category !== start.category || drawing !== start.drawing}
@@ -53,11 +63,10 @@ export function ItemDialog({ item, accessError, onDenied, returnFocusRef, onClos
     submitLabel={t('assets.armory.save')} returnFocusRef={returnFocusRef} onClose={onClose}
     onSubmit={() => {
       const onError = (error: unknown) => { if (isArmoryAccessError(error)) onDenied?.(error) }
-      if (item) update.mutate({ itemId: item.id, body }, { onSuccess: onSaved, onError })
+      if (item) update.mutate({ itemId: item.id, body: { ...body, seen: { name: start.name, category: start.category, drawing: start.drawing } } }, { onSuccess: onSaved, onError })
       else create.mutate({ ...body, kind }, { onSuccess: onSaved, onError })
     }}>
-    {changed && <SavedMeanwhile now={`${item.name} · ${t(`assets.armory.categoryName.${item.category}`)} · ${t(`assets.armory.intake.drawingLabels.${item.drawing}`)}`} onKeep={() => setOpened(item)}
-      onUseSaved={() => { setOpened(item); setName(item.name); setCategory(item.category); setDrawing(item.drawing) }} />}
+    {changed && <SavedMeanwhile now={`${item.name} · ${t(`assets.armory.categoryName.${item.category}`)} · ${t(`assets.armory.intake.drawingLabels.${item.drawing}`)}`} onKeep={() => review(true)} onUseSaved={() => review(false)} />}
     <Field id={`${id}-name`} label={t('assets.armory.itemName')} required>
       <Input id={`${id}-name`} dir="auto" className="min-h-11" required maxLength={120} value={name} onChange={event => setName(event.target.value)} />
     </Field>

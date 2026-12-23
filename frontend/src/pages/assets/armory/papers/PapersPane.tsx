@@ -1,4 +1,5 @@
 import { ArrowLeft, Ban, FileCheck2, FileWarning, Printer, Search, Undo2, Upload } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
@@ -14,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { Ltr } from '../ArmoryLtr'
 import { ArmoryReadFailure } from '../ArmoryReadFailure'
 import { actorName, displayDate, licenceStatusKey, orgDateIso, safeLabel, useArmoryLocale } from '../armoryFormat'
-import { armoryErrorMessage, useArmoryAccess, useArmoryPaper, useArmoryPapers, useUploadArmoryPaperFile } from '../armoryQueries'
+import { armoryErrorMessage, isArmoryAccessError, useArmoryAccess, useArmoryPaper, useArmoryPapers, useUploadArmoryPaperFile } from '../armoryQueries'
 import { patchArmoryParams, readArmoryId } from '../armoryUrl'
 import { CancelPaperDialog } from './CancelPaperDialog'
 import { PaperSheet } from './PaperSheet'
@@ -25,7 +26,7 @@ const STATES = ['all', 'out', 'unsigned'] as const satisfies readonly ArmoryPape
 const FILE_TYPES = '.pdf,.png,.jpg,.jpeg,.webp'
 const panel = 'min-w-0 rounded-xl border border-border bg-surface'
 
-export function PapersPane({ safeId }: { safeId: number | null }): React.JSX.Element {
+export function PapersPane({ safeId, onWork }: { safeId: number | null; onWork(): void }): React.JSX.Element {
   const { t } = useArmoryLocale()
   const mobile = useIsMobile()
   const [params, setParams] = useSearchParams()
@@ -71,12 +72,13 @@ export function PapersPane({ safeId }: { safeId: number | null }): React.JSX.Ele
     else if (chosenId === null && last.chosenId !== null) list.current?.querySelector<HTMLElement>(`[data-paper="${last.chosenId}"]`)?.focus()
   }, [chosenId, printing])
 
-  function open(id: number | null, print = false) {
-    setParams(current => patchArmoryParams(current, { paper: id, print: print ? 1 : null }), { replace: id === null })
+  function open(id: number | null, print = false, replace = id === null) {
+    setParams(current => patchArmoryParams(current, { paper: id, print: print ? 1 : null }), { replace })
   }
 
   /** Work started on the open paper keeps it open, also when the list disappears on a narrow screen. */
   function keep() {
+    onWork()
     if (chosenId !== null || paperId === null) return
     kept.current = paperId
     setParams(current => patchArmoryParams(current, { paper: paperId }), { replace: true })
@@ -90,7 +92,7 @@ export function PapersPane({ safeId }: { safeId: number | null }): React.JSX.Ele
     return <section aria-labelledby={headingId} className="space-y-4">
       <div data-print-hide className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" variant="secondary" className="min-h-11" onClick={() => open(chosenId)}><ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden />{t('assets.armory.backToPaper')}</Button>
+          <Button type="button" variant="secondary" className="min-h-11" onClick={() => open(chosenId, false, true)}><ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden />{t('assets.armory.backToPaper')}</Button>
           <h2 id={headingId} ref={heading} tabIndex={-1} className="font-semibold outline-none">{t('assets.armory.printPreview')}</h2>
         </div>
         {record && <Button type="button" className="min-h-11" onClick={() => window.print()}><Printer className="size-4" aria-hidden />{t('assets.armory.print')}</Button>}
@@ -158,12 +160,14 @@ function PaperBadge({ paper }: { paper: ArmoryPaperRead }) {
 function PaperRow({ paper, selected, onSelect }: { paper: ArmoryPaperRead; selected: boolean; onSelect(): void }) {
   const { t } = useArmoryLocale()
   const units = paper.lines.reduce((total, line) => total + line.qty, 0)
+  const lost = paper.lines.reduce((total, line) => total + (line.not_returned_qty ?? 0), 0)
   return <button type="button" data-paper={paper.id} aria-current={selected ? 'true' : undefined} onClick={onSelect}
     className="block min-h-11 w-full space-y-1 px-4 py-3 text-start wrap-anywhere hover:bg-surface-tinted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=true]:bg-primary-soft">
     <span className="flex flex-wrap items-baseline justify-between gap-2"><span className="font-semibold"><PaperTitle paper={paper} /></span><PaperBadge paper={paper} /></span>
     <span className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground">
       <Ltr>{displayDate(paper.paper_date)}</Ltr><Ltr>{paper.record_ref}</Ltr><bdi>{safeLabel(paper.safe)}</bdi>
       <span>{t('assets.armory.unitCount', { count: units })}</span>
+      {lost > 0 && <span>{t('assets.armory.notReturnedN', { count: lost })}</span>}
     </span>
     {paper.state !== 'cancelled' && paper.kind !== 'serials' && <span className={cn('flex items-center gap-1 text-xs', paper.file ? 'text-muted-foreground' : 'text-warning')}>
       {paper.file ? <FileCheck2 aria-hidden className="size-3.5" /> : <FileWarning aria-hidden className="size-3.5" />}
@@ -184,6 +188,8 @@ function PaperDetail({ paper, printRef, onPrint, onOpen, onStart }: { paper: Arm
   const live = paper.state !== 'cancelled'
   const handing = paper.kind === 'handing'
   const signable = paper.kind !== 'serials'
+  // A form closed by lost access does not come back by itself.
+  if (task !== null && !canEdit) setTask(null)
   function start(next: 'return' | 'cancel') {
     onStart()
     setTask(next)
@@ -242,6 +248,7 @@ function Fact({ label, wide, children }: { label: string; wide?: boolean; childr
 function SignedPaper({ paper, editable, onStart }: { paper: ArmoryPaperRead; editable: boolean; onStart(): void }) {
   const { t } = useArmoryLocale()
   const input = useRef<HTMLInputElement>(null)
+  const client = useQueryClient()
   const upload = useUploadArmoryPaperFile()
   const [viewError, setViewError] = useState<unknown>(null)
   const [opening, setOpening] = useState(false)
@@ -256,6 +263,8 @@ function SignedPaper({ paper, editable, onStart }: { paper: ArmoryPaperRead; edi
       saveOrShareBlob(await api.getArmoryPaperFile(paper.id), name, { openInTab: true })
     } catch (failure) {
       setViewError(failure)
+      // Like a denied write: controls the keeper no longer has disappear.
+      if (isArmoryAccessError(failure)) void client.invalidateQueries({ queryKey: ['my-capabilities'] })
     } finally {
       setOpening(false)
     }
@@ -273,7 +282,7 @@ function SignedPaper({ paper, editable, onStart }: { paper: ArmoryPaperRead; edi
         <input ref={input} type="file" hidden accept={FILE_TYPES} aria-label={t('assets.armory.uploadSigned')} onChange={event => {
           const chosen = event.target.files?.[0]
           event.target.value = ''
-          if (chosen) upload.mutate({ paperId: paper.id, file: chosen })
+          if (chosen) upload.mutate({ paperId: paper.id, file: chosen, seen: file?.uploaded_at ?? null })
         }} />
         <Button type="button" variant={file ? 'ghost' : 'default'} className="min-h-11" disabled={upload.isPending} onClick={() => { onStart(); input.current?.click() }}>
           <Upload aria-hidden className="size-4" />{t(upload.isPending ? 'common.saving' : file ? 'assets.armory.replaceSigned' : 'assets.armory.uploadSigned')}

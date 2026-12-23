@@ -36,6 +36,12 @@ export function ItemDetail({ itemId, safeId, safes }: { itemId: number; safeId: 
   const item = query.data
   const loaded = item !== undefined
   useEffect(() => { if (loaded) heading.current?.focus() }, [loaded])
+  // A form closed by lost access does not come back by itself.
+  if ((!item || !canEdit) && (editing || moving || numberingSafeId !== null)) {
+    setEditing(false)
+    setMoving(null)
+    setNumberingSafeId(null)
+  }
   const numbering = item?.stock.find(row => row.safe.id === numberingSafeId)
 
   return <div className="space-y-3">

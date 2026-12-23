@@ -189,6 +189,8 @@ describe('GuardsPane', () => {
       expect(screen.getByLabelText('Course round')).toHaveValue('7')
     }
     expect(router.state.location.search).toContain('tab=licences')
+    await user.type(screen.getByLabelText('Course round'), '{Enter}')
+    expect(api.saveArmoryQualification).not.toHaveBeenCalled()
   })
 
   it('announces a saved licence and closes the editor', async () => {

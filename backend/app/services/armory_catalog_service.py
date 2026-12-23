@@ -58,12 +58,23 @@ def list_safes(db: Session) -> list[s.ArmorySafeRead]:
 
 
 def save_safe(
-    db: Session, user: User, payload: s.ArmorySafeWrite, *, safe_id: int | None = None
+    db: Session,
+    user: User,
+    payload: s.ArmorySafeWrite | s.ArmorySafeUpdate,
+    *,
+    safe_id: int | None = None,
 ) -> s.ArmorySafeRead:
     """Create a safe, or rename one and move its work site."""
     with core.write(db):
         safe = None if safe_id is None else core.get_or_404(db, ArmorySafe, safe_id, "safe")
         name = core.clean_text(payload.name, "name", max_length=120)
+        work_site = core.optional_text(payload.work_site, "work_site", max_length=120)
+        if safe is not None and isinstance(payload, s.ArmorySafeUpdate):
+            core.require_seen(
+                (safe.name, safe.work_site),
+                seen=(payload.seen.name, payload.seen.work_site or None),
+                wanted=(name, work_site),
+            )
         if _same_name(db, ArmorySafe, name, safe_id) is not None:
             raise core.conflict("armory_duplicate_safe", "A safe with this name exists.")
         previous = None if safe is None else {"name": safe.name, "work_site": safe.work_site}
@@ -71,7 +82,7 @@ def save_safe(
             safe = ArmorySafe(created_at=core.naive_utc(core.current_time()), created_by_id=user.id)
             db.add(safe)
         safe.name = name
-        safe.work_site = core.optional_text(payload.work_site, "work_site", max_length=120)
+        safe.work_site = work_site
         db.flush()
         core.audit(
             db,
@@ -368,6 +379,11 @@ def update_item(
     with core.write(db):
         item = core.get_or_404(db, ArmoryItem, item_id, "item")
         _check_category(item.kind, payload.category)
+        core.require_seen(
+            (item.name, item.category, item.drawing),
+            seen=(payload.seen.name, payload.seen.category, payload.seen.drawing),
+            wanted=(payload.name, payload.category, payload.drawing),
+        )
         previous = item.name
         item.name = _item_name(db, payload.name, item_id)
         item.category = payload.category

@@ -3359,7 +3359,9 @@
         "settled": "An earlier stock count or decision already settled these items, so this paper can no longer be cancelled.",
         "serialMoved": "A serial on this paper is no longer in its safe. Put it back in the safe of this paper, then cancel the paper.",
         "requestChanged": "This form already saved a paper. Check Papers before you enter it again.",
-        "unsure": "No answer came back, so this may already be saved. Press the button again to check. It will not be saved twice."
+        "unsure": "No answer came back, so this may already be saved. Press the button again to check. It will not be saved twice.",
+        "recordChanged": "Another keeper changed this meanwhile. Review the current values.",
+        "scanChanged": "Another keeper uploaded a signed paper meanwhile. View it before you replace it."
       },
       "category": "Category",
       "intake": {
@@ -3545,7 +3547,9 @@
         "department": "Dept.",
         "position": "Position",
         "signature": "Signature",
-        "reference": "Reference"
+        "reference": "Reference",
+        "heldAt": "Held at",
+        "partReceivingStatement": "By signing below, the keeper acknowledges that the quantities above were received into the safe. Items marked \"Not returned\" did not come back."
       },
       "backToPaper": "Back to the paper",
       "nothingToHand": "Nothing available to hand out from this safe.",
@@ -3556,7 +3560,7 @@
       "recordSerialsHint": "Enter the serials of units already counted in this safe. The quantity does not change. To correct a mistake, cancel the record in Papers.",
       "onlyUnnumbered": "Units without a serial here: {{count}}.",
       "serialChanged": "This serial changed since you opened it. It is now:",
-      "serialLeft": "This serial is no longer in this safe. Close this form, choose All safes, then find the serial again.",
+      "serialLeft": "This serial is no longer in this list. It was moved, or its receipt was cancelled. Close this form and check All safes.",
       "chooseAgain": "Choose again",
       "returnChanged": "What is still out changed. Review the marked lines.",
       "lineChanged": "This line changed since you filled it. Still out now: {{count}}.",
@@ -3564,7 +3568,8 @@
       "heldAt": "Held at",
       "serialLost": "Lost, will not come back",
       "savedMeanwhile": "Another keeper changed this while the form was open. It is now:",
-      "reviewChange": "Review the change first."
+      "reviewChange": "Review the change first.",
+      "removeUnavailable": "Remove what is not available"
     }
   },
   "leaves": {

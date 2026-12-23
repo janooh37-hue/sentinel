@@ -1,11 +1,11 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api, ApiError, type ArmoryPaperRead } from '@/lib/api'
+import { api, ApiError, type ArmoryItemDetailRead, type ArmoryPaperRead } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import * as files from '@/lib/pwaFileTransfer'
 
@@ -88,7 +88,7 @@ describe('Armory store', () => {
     expect(name).toHaveValue(safeOne.name)
     fireEvent.change(name, { target: { value: '  New name ' } })
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(update).toHaveBeenCalledExactlyOnceWith(1, { name: 'New name', work_site: 'Wathbah 1' })
+    expect(update).toHaveBeenCalledExactlyOnceWith(1, { name: 'New name', work_site: 'Wathbah 1', seen: { name: safeOne.name, work_site: 'Wathbah 1' } })
     expect(await screen.findByText('Safe saved.')).toBeVisible()
   })
 
@@ -143,7 +143,7 @@ describe('Forms while the page changes', () => {
     await user.click(within(await screen.findByRole('dialog', { name: 'Discard your entries?' })).getByRole('button', { name: 'Cancel' }))
     expect(page.search().get('safe')).toBe('1')
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(update).toHaveBeenCalledExactlyOnceWith(1, { name: 'Night safe', work_site: 'Wathbah 1' })
+    expect(update).toHaveBeenCalledExactlyOnceWith(1, { name: 'Night safe', work_site: 'Wathbah 1', seen: { name: safeOne.name, work_site: 'Wathbah 1' } })
   })
 
   it.each([
@@ -161,6 +161,73 @@ describe('Forms while the page changes', () => {
     await user.click(screen.getByRole('button', { name: 'Keep my changes' }))
     expect(screen.getByLabelText(field)).toHaveValue('Mine')
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+  })
+
+  it('keeps another keeper\'s value in a field I did not touch', async () => {
+    const user = userEvent.setup()
+    const update = vi.spyOn(api, 'updateArmoryItem').mockResolvedValue(rifle)
+    const page = mount('/holdings/armory?item=11')
+    await user.click(await screen.findByRole('button', { name: 'Edit item' }))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Drawing' }), 'Pistol')
+    vi.mocked(api.getArmoryItem).mockResolvedValue({ ...rifle, name: 'Renamed' })
+    await page.refresh()
+    await user.click(screen.getByRole('button', { name: 'Keep my changes' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(update).toHaveBeenCalledExactlyOnceWith(11, {
+      name: 'Renamed', category: 'firearms', drawing: 'pistol', seen: { name: 'Renamed', category: 'firearms', drawing: 'rifle' },
+    })
+  })
+
+  it('keeps another keeper\'s work site when I only renamed the safe', async () => {
+    const user = userEvent.setup()
+    const update = vi.spyOn(api, 'updateArmorySafe').mockResolvedValue(safeOne)
+    const page = mount('/holdings/armory?safe=1')
+    await user.click(await screen.findByRole('button', { name: 'Edit safe' }))
+    fireEvent.change(screen.getByLabelText(/^Safe name/), { target: { value: 'Mine' } })
+    vi.mocked(api.listArmorySafes).mockResolvedValue([{ ...safeOne, work_site: 'Wathbah 9' }, safeTwo])
+    await page.refresh()
+    await user.click(screen.getByRole('button', { name: 'Keep my changes' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(update).toHaveBeenCalledExactlyOnceWith(1, expect.objectContaining({ name: 'Mine', work_site: 'Wathbah 9' }))
+  })
+
+  it('answers at once while offline instead of saving later by itself', async () => {
+    const user = userEvent.setup()
+    const update = vi.spyOn(api, 'updateArmorySafe').mockRejectedValue(new TypeError('Failed to fetch'))
+    mount('/holdings/armory?safe=1')
+    await user.click(await screen.findByRole('button', { name: 'Edit safe' }))
+    fireEvent.change(screen.getByLabelText(/^Safe name/), { target: { value: 'Mine' } })
+    onlineManager.setOnline(false)
+    try {
+      await user.click(screen.getByRole('button', { name: 'Save' }))
+      expect(await screen.findByRole('alert')).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+    } finally {
+      onlineManager.setOnline(true)
+    }
+    expect(update).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes an item form for good when the item is denied', async () => {
+    const user = userEvent.setup()
+    const page = mount('/holdings/armory?item=11')
+    await user.click(await screen.findByRole('button', { name: 'Edit item' }))
+    vi.mocked(api.getArmoryItem).mockRejectedValue(new ApiError(403, 'forbidden', 'Untranslated'))
+    await page.refresh()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    vi.mocked(api.getArmoryItem).mockResolvedValue(rifle)
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('button', { name: 'Edit item' })).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('asks before a changed date is dropped', async () => {
+    const user = userEvent.setup()
+    mount('/holdings/armory?safe=1')
+    await user.click(await screen.findByRole('button', { name: 'Receive stock' }))
+    fireEvent.change(screen.getByLabelText(/^Received on/), { target: { value: '2026-01-02' } })
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByRole('dialog', { name: 'Discard your entries?' })).toBeVisible()
   })
 
   it('closes only the form on top when Back is pressed', async () => {
@@ -269,7 +336,7 @@ describe('Changing one serial', () => {
     const page = await writeOff(user)
     vi.mocked(api.getArmoryItem).mockResolvedValue({ ...rifle, serials: [rifle.serials[1]] })
     await page.refresh()
-    expect(screen.getByRole('alert')).toHaveTextContent('This serial is no longer in this safe.')
+    expect(screen.getByRole('alert')).toHaveTextContent('This serial is no longer in this list.')
     expect(screen.getByRole('textbox', { name: 'Reason (optional)' })).toHaveValue('Broken')
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
@@ -333,6 +400,8 @@ describe('Handing out', () => {
     })
     expect(await screen.findByRole('heading', { name: `Handed out: ${holder.name_en}` })).toBeVisible()
     expect(screen.getByText('Items handed out. Print the paper, sign it, then upload it.')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Receive back' }))
+    expect(screen.queryByText('Items handed out. Print the paper, sign it, then upload it.')).not.toBeInTheDocument()
   })
 
   it('keeps the form and names what left the safe after a conflict', async () => {
@@ -341,15 +410,15 @@ describe('Handing out', () => {
     const { dialog, save } = await openHandOut(user)
     await choosePerson(user, dialog)
     await user.click(within(dialog).getByRole('button', { name: 'Choose' }))
-    await user.click(await within(dialog).findByRole('checkbox', { name: 'SR-0101' }))
+    await user.click(await within(dialog).findByRole('button', { name: 'Choose all' }))
     vi.mocked(api.getArmoryItem).mockResolvedValue({ ...rifle, serials: rifle.serials.map(serial => serial.id === 101 ? { ...serial, state: 'in_custody' } : serial) })
     await user.click(save)
 
     expect(await within(dialog).findByText('This serial is no longer available. Review the refreshed list.')).toBeVisible()
     expect(await within(dialog).findByText(/^Some of this is no longer in the safe/, { selector: '[role=alert]' })).toBeVisible()
     await waitFor(() => expect(save).toBeDisabled())
-    await user.click(within(dialog).getByRole('button', { name: 'Clear' }))
-    await user.click(within(dialog).getByRole('checkbox', { name: 'SR-0102' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Remove what is not available' }))
+    expect(within(dialog).getByRole('checkbox', { name: 'SR-0102' })).toBeChecked()
     expect(save).toBeEnabled()
     expect(within(dialog).getByText(holder.name_en)).toBeVisible()
   })
@@ -424,10 +493,29 @@ describe('Handing out', () => {
     fireEvent.change(filter, { target: { value: 'nothing' } })
     // The row that blocks saving stays in reach.
     expect(within(dialog).getByText('Item A')).toBeVisible()
-    await user.click(within(dialog).getByRole('button', { name: 'Clear' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Remove what is not available' }))
     expect(within(dialog).getByText('No items match.')).toBeVisible()
     await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Safe' }), '2')
     expect(await within(dialog).findByText('Cuffs')).toBeVisible()
+  })
+
+  it('judges the licence and the batches on the day of the handing', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.listArmoryPeople).mockResolvedValue([{ ...candidate, course_round: 1, licence_status: 'expired', licence_expires_on: '2026-01-10' }])
+    const spray: ArmoryItemDetailRead = { ...cuffs, id: 14, name: 'Spray', kind: 'expiry', totals: { ...cuffs.totals, in_safe: 5, expired_qty: 5 },
+      batches: [{ batch: { id: 81, batch_ref: 'B1', expires_on: '2026-01-10' }, safe: safeOne, on_hand: 5, status: 'expired' }] }
+    vi.mocked(api.listArmoryItems).mockResolvedValue([rifle, spray])
+    vi.mocked(api.getArmoryItem).mockImplementation(async id => id === 14 ? spray : rifle)
+    const { dialog } = await openHandOut(user)
+    await choosePerson(user, dialog)
+    await user.click(within(dialog).getByRole('button', { name: 'Choose' }))
+    await user.click(await within(dialog).findByRole('checkbox', { name: 'SR-0101' }))
+    expect(within(dialog).getByText(/^Licence status/)).toHaveTextContent('Expired')
+    expect(within(dialog).queryByText('Spray')).not.toBeInTheDocument()
+    fireEvent.change(within(dialog).getByLabelText(/^Handed out on/), { target: { value: '2026-01-09' } })
+    expect(within(dialog).getByText(/^Licence status/)).toHaveTextContent('Expiring')
+    await user.click(within(dialog).getByRole('button', { name: 'Choose' }))
+    expect(await within(dialog).findByRole('textbox', { name: 'Quantity: Spray B1' })).toBeVisible()
   })
 
   it('drops the entries when a read is denied after a failed save', async () => {
@@ -564,15 +652,22 @@ describe('Papers', () => {
     const create = vi.spyOn(api, 'createArmoryReturn').mockResolvedValue(back)
     mount(open)
     await user.click(await screen.findByRole('button', { name: 'Receive back' }))
-    await user.click(screen.getByRole('checkbox', { name: `Came back: ${rifle.name} SR-0101` }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Quantity: Rounds' }), { target: { value: '12' } })
     await user.click(screen.getByRole('checkbox', { name: `Lost, will not come back: ${rifle.name} SR-0102` }))
-    servePaper(back)
+    // Fills only what is still blank.
+    await user.click(screen.getByRole('button', { name: 'Everything came back' }))
+    vi.mocked(api.getArmoryPaper).mockImplementation(async id => id === 42 ? back : handing)
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Receive back' }))
     expect(create).toHaveBeenCalledExactlyOnceWith(40, expect.objectContaining({ lines: [
       { line_id: 71, expected_remaining_qty: 1, qty: 1, close_rest: false }, { line_id: 72, expected_remaining_qty: 1, qty: 0, close_rest: true },
+      { line_id: 73, expected_remaining_qty: 30, qty: 12, close_rest: false },
     ] }))
     await user.click(await screen.findByRole('button', { name: 'Print receiving paper' }))
-    const rows = within(await screen.findByRole('article')).getAllByRole('row').map(row => row.textContent)
+    const sheet = await screen.findByRole('article')
+    // Nobody signs that a lost weapon was received.
+    expect(within(sheet).getByText(/Items marked "Not returned" did not come back\.$/)).toBeInTheDocument()
+    expect(within(sheet).queryByText(/above-mentioned items were received/)).not.toBeInTheDocument()
+    const rows = within(sheet).getAllByRole('row').map(row => row.textContent)
     expect(rows).toContainEqual(expect.stringMatching(new RegExp(`^1${rifle.name}Not returned .*: SR-0102SR-0101 1$`)))
   })
 
@@ -604,6 +699,8 @@ describe('Papers', () => {
     servePaper({ ...handing, person: null, held_at: safeTwo })
     mount(open)
     expect(await screen.findByRole('heading', { name: 'Handed out: Wathbah 2 · Gate box' })).toBeVisible()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Print handing paper' }))
+    expect(within(await screen.findByRole('article')).getAllByText('Wathbah 2 · Gate box')).toHaveLength(2)
   })
 
   it('uploads the signed paper, then offers it to view', async () => {
@@ -615,7 +712,7 @@ describe('Papers', () => {
     vi.spyOn(api, 'getArmoryPaperFile').mockResolvedValue(new Blob(['%PDF-1.4']))
     mount(open)
     await user.upload(await screen.findByLabelText('Upload signed paper', { selector: 'input' }), scan)
-    expect(upload).toHaveBeenCalledExactlyOnceWith(40, scan)
+    expect(upload).toHaveBeenCalledExactlyOnceWith(40, scan, null)
     await user.click(await screen.findByRole('button', { name: 'View signed paper' }))
     await waitFor(() => expect(show).toHaveBeenCalledWith(expect.any(Blob), 'signed.pdf', { openInTab: true }))
   })
@@ -642,6 +739,16 @@ describe('Papers', () => {
     expect(rows).toContain('2Rounds30')
     expect(within(sheet).getByText(holder.name_ar!)).toBeInTheDocument()
     expect(within(sheet).getByText('Test Keeper')).toBeInTheDocument()
+  })
+
+  it('leaves the preview behind when Back is pressed on the paper', async () => {
+    const user = userEvent.setup()
+    const page = mount('/holdings/armory?tab=store', open)
+    await user.click(await screen.findByRole('button', { name: 'Print handing paper' }))
+    await user.click(await screen.findByRole('button', { name: 'Back to the paper' }))
+    expect(await screen.findByRole('button', { name: 'Print handing paper' })).toBeVisible()
+    await page.back()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
   })
 
   it('does not print a cancelled paper from a saved preview link', async () => {
