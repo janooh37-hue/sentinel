@@ -381,8 +381,11 @@ describe('BookRecordPage — a message on its way', () => {
     const queryClient = renderRecord()
     await act(() => vi.advanceTimersByTimeAsync(100))
     expect(screen.getAllByText('GS-0048').length).toBeGreaterThan(0)
+    queryClient.setQueryData(['books', 'detail', 48, 2], { id: 48 })
     await act(() => vi.advanceTimersByTimeAsync(SENDING_POLL_MS))
     expect(screen.queryByText('GS-0048')).not.toBeInTheDocument()
+    // Another version stays readable only if just this one is missing.
+    expect(queryClient.getQueryData(['books', 'detail', 48, 2]) !== undefined).toBe(status === 404)
 
     await act(async () => {
       void queryClient.refetchQueries({ queryKey: ['books', 'detail'] })

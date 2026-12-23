@@ -405,9 +405,11 @@ function BookRecordPageBody(): React.JSX.Element {
   // Access is lost or the record is gone: a later outage must not bring the old copy back.
   useEffect(() => {
     if (!isFinalError(error)) return
+    // One version can be missing alone; lost access closes them all.
+    const gone = error instanceof ApiError && error.status === 404
     qc.getQueryCache()
-      .find({ queryKey: ['books', 'detail', bookId, effectiveVersionId ?? null], exact: true })
-      ?.setState({ data: undefined })
+      .findAll({ queryKey: ['books', 'detail', bookId, ...(gone ? [effectiveVersionId ?? null] : [])] })
+      .forEach((query) => query.setState({ data: undefined }))
   }, [qc, error, bookId, effectiveVersionId])
   const canDerive = !isScopedRole && book?.access_scope === 'full' && has('books.create') && has('books.view')
   const canEdit = has('books.edit') && !!book?.can_write

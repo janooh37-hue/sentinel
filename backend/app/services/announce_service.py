@@ -179,7 +179,9 @@ def send_announcement(
         sent_by=sent_by,
     )
     db.add(parent)
-    db.flush()  # populate parent.id without committing yet
+    # Commit now: an open write would block every other save while the gateway answers.
+    db.commit()
+    announcement_id = parent.id
 
     # Fan-out: one GroupAnnouncementSend per target group.
     results: list[GroupSendResult] = []
@@ -207,7 +209,7 @@ def send_announcement(
             send_result_error = send_result.error
 
         child = GroupAnnouncementSend(
-            announcement_id=parent.id,
+            announcement_id=announcement_id,
             group_id=group_id,
             group_name=group_name,
             status="sent" if send_result_ok else "failed",
@@ -229,7 +231,7 @@ def send_announcement(
     sent = sum(1 for r in results if r.ok)
     failed = len(results) - sent
     return AnnouncementResult(
-        announcement_id=parent.id,
+        announcement_id=announcement_id,
         sent=sent,
         failed=failed,
         results=results,

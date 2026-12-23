@@ -101,3 +101,24 @@ def test_disabled_raises(db_session, monkeypatch):
             book_id=None,
             sent_by=None,
         )
+
+
+def test_no_open_write_while_the_gateway_answers(db_session, monkeypatch):
+    """Another user's save must not wait for WhatsApp."""
+    _enabled(monkeypatch)
+    writing = []
+
+    def send(cid, txt, mentions=None):
+        writing.append(db_session.connection().connection.driver_connection.in_transaction)
+        return SimpleNamespace(ok=True, message_id="m", error=None)
+
+    monkeypatch.setattr(a.openwa_client, "send_to_chat", send)
+    a.send_announcement(
+        db_session,
+        groups=[("1@g.us", "Alpha"), ("2@g.us", "Bravo")],
+        text="notice",
+        attachment=None,
+        book_id=None,
+        sent_by=1,
+    )
+    assert writing == [False, False]
