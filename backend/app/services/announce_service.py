@@ -13,8 +13,10 @@ Provides:
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -22,6 +24,8 @@ from app.core.pdf_merge import merge_pdfs_to_bytes
 from app.core.phone import normalize_phone
 from app.db.models import Book, BookVersion, Employee, GroupAnnouncement, GroupAnnouncementSend
 from app.services import document_service, notify_dispatch, openwa_client
+
+log = logging.getLogger(__name__)
 
 
 class BookPdfError(RuntimeError):
@@ -185,6 +189,7 @@ def send_announcement(
 
     # Fan-out: one GroupAnnouncementSend per target group.
     results: list[GroupSendResult] = []
+    outcomes: list[dict[str, object]] = []
     for group_id, group_name in groups:
         try:
             if attachment is not None:
@@ -208,15 +213,16 @@ def send_announcement(
             send_result_msg_id = send_result.message_id
             send_result_error = send_result.error
 
-        child = GroupAnnouncementSend(
-            announcement_id=announcement_id,
-            group_id=group_id,
-            group_name=group_name,
-            status="sent" if send_result_ok else "failed",
-            provider_msg_id=send_result_msg_id,
-            error=send_result_error,
+        outcomes.append(
+            {
+                "announcement_id": announcement_id,
+                "group_id": group_id,
+                "group_name": group_name,
+                "status": "sent" if send_result_ok else "failed",
+                "provider_msg_id": send_result_msg_id,
+                "error": send_result_error,
+            }
         )
-        db.add(child)
         results.append(
             GroupSendResult(
                 group_id=group_id,
@@ -226,7 +232,15 @@ def send_announcement(
             )
         )
 
-    db.commit()
+    def save() -> None:
+        db.add_all(GroupAnnouncementSend(**outcome) for outcome in outcomes)
+        db.commit()
+
+    try:
+        notify_dispatch.patiently(db, save, f"save the results of announcement {announcement_id}")
+    except OperationalError:
+        # The groups have the message. An error here would make the operator send it again.
+        log.exception("results of announcement %s were not saved", announcement_id)
 
     sent = sum(1 for r in results if r.ok)
     failed = len(results) - sent

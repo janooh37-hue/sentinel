@@ -290,7 +290,7 @@ def _deliver_in_background(row_id: int) -> None:
         log.exception("background delivery failed for message %s", row_id)
 
 
-def _patiently[T](db: Session, write: Callable[[], T], what: str) -> T:
+def patiently[T](db: Session, write: Callable[[], T], what: str) -> T:
     """Run ``write``, waiting out a long writer. Each try already waits SQLite's
     busy timeout; a document being generated can hold the lock longer than that."""
     for attempt in range(1, _WRITE_TRIES + 1):
@@ -331,7 +331,7 @@ def _send_claimed(
     copy = OutboundMessage(phone=row.phone, body=row.body, attempts=row.attempts, error=row.error)
     save(channel=None)  # raises when the database is busy: not claimed, not sent
     outcome = send(copy)
-    _patiently(db, lambda: save(**outcome), f"save the outcome of message {row_id}")
+    patiently(db, lambda: save(**outcome), f"save the outcome of message {row_id}")
     db.expire_all()
     return str(outcome["status"])
 

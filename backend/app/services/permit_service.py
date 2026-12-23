@@ -988,6 +988,17 @@ MAX_DOCUMENT_BYTES = 25 * 1024 * 1024  # 25 MiB — parity with leave certificat
 _UNSAFE_CHARS = re.compile('[\\\\/:*?"<>|\x00-\x1f​-‏‪-‮⁦-⁩﻿]')
 
 
+def _check_size(data: bytes) -> None:
+    if len(data) == 0:
+        raise ValidationFailedError("PERMIT_DOC_EMPTY", "Uploaded file is empty.")
+    if len(data) > MAX_DOCUMENT_BYTES:
+        raise ValidationFailedError(
+            "PERMIT_DOC_TOO_LARGE",
+            f"File exceeds {MAX_DOCUMENT_BYTES // (1024 * 1024)} MiB.",
+            size=len(data),
+        )
+
+
 def _safe_filename(filename: str) -> str:
     name = filename.replace("\\", "/").rsplit("/", 1)[-1]
     name = _UNSAFE_CHARS.sub("_", name).strip().strip(".")
@@ -999,14 +1010,7 @@ def attach_document(
 ) -> Permit:
     """Attach (or replace) the scanned paper permit. Stored under the data dir."""
     row = get_permit(db, permit_id)
-    if len(data) == 0:
-        raise ValidationFailedError("PERMIT_DOC_EMPTY", "Uploaded file is empty.")
-    if len(data) > MAX_DOCUMENT_BYTES:
-        raise ValidationFailedError(
-            "PERMIT_DOC_TOO_LARGE",
-            f"File exceeds {MAX_DOCUMENT_BYTES // (1024 * 1024)} MiB.",
-            size=len(data),
-        )
+    _check_size(data)
     data_dir = get_settings().data_dir
     dest_dir = data_dir / "permit_documents" / str(permit_id)
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -1051,14 +1055,7 @@ def remove_document(db: Session, permit_id: int, *, actor: str | None = None) ->
 def _store_entity_file(permit_id: int, subdir: str, filename: str, data: bytes) -> str:
     """Validate + persist an attachment under the permit's document tree.
     Returns the data-dir-relative path to store on the owning row."""
-    if len(data) == 0:
-        raise ValidationFailedError("PERMIT_DOC_EMPTY", "Uploaded file is empty.")
-    if len(data) > MAX_DOCUMENT_BYTES:
-        raise ValidationFailedError(
-            "PERMIT_DOC_TOO_LARGE",
-            f"File exceeds {MAX_DOCUMENT_BYTES // (1024 * 1024)} MiB.",
-            size=len(data),
-        )
+    _check_size(data)
     data_dir = get_settings().data_dir
     dest_dir = data_dir / "permit_documents" / str(permit_id) / subdir
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -1162,6 +1159,7 @@ def attach_person_document(
     """Attach (or replace) a scan of the person's UAE ID card. Opportunistically
     OCR-fills the UAE ID number when it is not already set."""
     person = _find_person(get_permit(db, permit_id), person_id)
+    _check_size(data)  # before the slow read
     extracted = None if person.uae_id else _extract_uae_id(data)
     with record_lock("permit", permit_id):
         db.rollback()  # reading the scan took seconds: load the permit as it is now
@@ -1246,6 +1244,7 @@ def attach_vehicle_document(
     when they are not already set, then regenerates the permit book if anything
     changed and a book has been issued."""
     vehicle = _find_vehicle(get_permit(db, permit_id), vehicle_id)
+    _check_size(data)  # before the slow read
     plate = None if vehicle.plate_no else _extract_plate(data)
     filled = scan_vehicle_licence(data)
     with record_lock("permit", permit_id):
