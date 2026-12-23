@@ -24,8 +24,10 @@ Approved (old facts) so an unmigrated DB can't 500.
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import date
+from decimal import Decimal
 from typing import Literal
 
 LifecycleGroup = Literal["sick", "request", "record", "national_service"]
@@ -187,6 +189,23 @@ def leave_label(leave_type: str) -> str | None:
     return english_part(leave_type) or None
 
 
+_HOURS = re.compile(r"(?:\d+(?:\.\d*)?|\.\d+)")
+
+
+def parse_permit_hours(value: object) -> Decimal | None:
+    """Only a numeric duration is hours, never an interval or free-text note."""
+    if isinstance(value, str):
+        text = value.strip().replace("\N{ARABIC DECIMAL SEPARATOR}", ".")
+        if not _HOURS.fullmatch(text):
+            return None
+        parsed = Decimal(text)
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        parsed = Decimal(str(value))
+    else:
+        return None
+    return parsed if math.isfinite(float(parsed)) and parsed >= 0 else None
+
+
 def is_returnable(leave_type: str) -> bool:
     """Kinds that require a Duty Resumption (return) form to close out.
 
@@ -280,4 +299,5 @@ __all__ = [
     "is_returnable",
     "leave_label",
     "needs_action",
+    "parse_permit_hours",
 ]

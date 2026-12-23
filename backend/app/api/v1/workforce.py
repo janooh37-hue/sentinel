@@ -603,6 +603,7 @@ def get_employee_attendance(
     to_date: date,
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
+    include_print_context: bool = False,
 ) -> dict[str, Any]:
     """One employee's attendance days.
 
@@ -618,6 +619,7 @@ def get_employee_attendance(
         to_date=to_date,
         include_calendar_leaves=perm_service.has_capability(db, user, "employees.view")
         and perm_service.has_capability(db, user, "leaves.view"),
+        print_reader=user if include_print_context else None,
     )
 
 

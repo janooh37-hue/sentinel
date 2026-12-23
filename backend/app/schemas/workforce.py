@@ -684,6 +684,9 @@ class EmployeeAttendanceDayRead(ORMBase):
     #: Same effective arrival and departure as on ``AttendanceDayRowRead``.
     first_in_at: datetime | None = None
     final_out_at: datetime | None = None
+    missing_checkout: bool | None = None
+    #: Print only: both calendar dates have sick leave. Null when not verifiable.
+    sick_night_covered: bool | None = None
     early_exit_minutes: int | None = Field(default=None, ge=0)
     corrected: bool = False
     duty_segments: list[DutySegmentRead] = Field(default_factory=list)
@@ -767,6 +770,8 @@ class EmployeeAttendanceRangeRead(BaseModel):
     to_date: date
     days: list[EmployeeAttendanceDayRead]
     calendar_leaves: dict[date, list[str]] = Field(default_factory=dict)
+    #: Approved permits on visible dates. Null duration when no readable numeric hours exist.
+    print_permits: dict[date, list[float | None]] = Field(default_factory=dict)
     habits: list[EmployeeAttendanceHabitRead] = Field(default_factory=list)
     office_holidays: dict[date, OfficeHolidayName] = Field(default_factory=dict)
     holiday_announcements: list[HolidayAnnouncementRead] = Field(default_factory=list)
