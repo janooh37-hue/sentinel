@@ -293,45 +293,62 @@ def _parse_date(raw: object) -> date | None:
 # --------------------------------------------------------------------------- #
 
 
-def resolve_duty_unit(db: Session, reporter_id: str | None, on_date: date) -> str:
-    """The reporting employee's duty unit on ``on_date``, printed verbatim.
+class _Reporters:
+    """Reporter names and duty units, read once per reporter.
 
-    Newest ``DutyAssignmentEvent`` effective at or before that date wins, with
-    the live ``Employee.duty_unit`` as the fallback — the pattern the attendance
-    domain already uses (``attendance_evaluation_service``). ``الدوام الرسمي``
-    and any future free-form unit print as they are; ``غير محدد`` appears only
-    when the resolution yields nothing at all.
+    A few reporters file every Record of a month, so resolving each Record on
+    its own repeats the same three queries for each of them.
     """
 
-    reporter = _text(reporter_id)
-    if not reporter:
+    def __init__(self, db: Session) -> None:
+        self._db = db
+        self._employees: dict[str, Employee | None] = {}
+        self._moves: dict[str, list[DutyAssignmentEvent]] = {}
+
+    def _employee(self, reporter: str) -> Employee | None:
+        if reporter not in self._employees:
+            self._employees[reporter] = self._db.get(
+                Employee, reporter
+            ) or employee_service.former_number_owner(self._db, reporter)
+        return self._employees[reporter]
+
+    def duty_unit(self, reporter_id: str | None, on_date: date) -> str:
+        """The reporting employee's duty unit on ``on_date``, printed verbatim.
+
+        Newest ``DutyAssignmentEvent`` effective at or before that date wins, with
+        the live ``Employee.duty_unit`` as the fallback — the pattern the attendance
+        domain already uses (``attendance_evaluation_service``). ``الدوام الرسمي``
+        and any future free-form unit print as they are; ``غير محدد`` appears only
+        when the resolution yields nothing at all.
+        """
+        reporter = _text(reporter_id)
+        if not reporter:
+            return UNSPECIFIED
+        employee = self._employee(reporter)
+        if employee is not None:
+            reporter = employee.id
+        if reporter not in self._moves:
+            self._moves[reporter] = list(
+                self._db.scalars(
+                    select(DutyAssignmentEvent)
+                    .where(DutyAssignmentEvent.employee_id == reporter)
+                    .order_by(
+                        DutyAssignmentEvent.effective_at.desc(), DutyAssignmentEvent.id.desc()
+                    )
+                )
+            )
+        until = datetime.combine(on_date, time.max)
+        event = next((m for m in self._moves[reporter] if m.effective_at <= until), None)
+        if event is not None and _text(event.to_unit):
+            return _text(event.to_unit)
+        if employee is not None and _text(employee.duty_unit):
+            return _text(employee.duty_unit)
         return UNSPECIFIED
-    employee = db.get(Employee, reporter) or employee_service.former_number_owner(db, reporter)
-    if employee is not None:
-        reporter = employee.id
-    event = db.scalar(
-        select(DutyAssignmentEvent)
-        .where(
-            DutyAssignmentEvent.employee_id == reporter,
-            DutyAssignmentEvent.effective_at <= datetime.combine(on_date, time.max),
-        )
-        .order_by(DutyAssignmentEvent.effective_at.desc(), DutyAssignmentEvent.id.desc())
-    )
-    if event is not None and _text(event.to_unit):
-        return _text(event.to_unit)
-    if employee is not None and _text(employee.duty_unit):
-        return _text(employee.duty_unit)
-    return UNSPECIFIED
 
-
-def _reporter_name(db: Session, reporter_id: str | None) -> str | None:
-    reporter = _text(reporter_id)
-    if not reporter:
-        return None
-    employee = db.get(Employee, reporter) or employee_service.former_number_owner(db, reporter)
-    if employee is None:
-        return None
-    return employee.name_ar or employee.name_en or None
+    def name(self, reporter_id: str | None) -> str | None:
+        reporter = _text(reporter_id)
+        employee = self._employee(reporter) if reporter else None
+        return (employee.name_ar or employee.name_en or None) if employee is not None else None
 
 
 # --------------------------------------------------------------------------- #
@@ -412,15 +429,15 @@ def _source_rows(fields: dict[str, Any]) -> tuple[str, list[dict[str, Any]], str
 
 
 def _project_record(
-    db: Session,
+    reporters: _Reporters,
     book: Book,
     version: BookVersion,
     violation_date: date,
 ) -> list[RegisterEntry]:
     fields = version.fields if isinstance(version.fields, dict) else {}
     kind, rows, details, reporter_id = _source_rows(fields)
-    duty_unit = resolve_duty_unit(db, reporter_id, violation_date)
-    reporter_name = _reporter_name(db, reporter_id)
+    duty_unit = reporters.duty_unit(reporter_id, violation_date)
+    reporter_name = reporters.name(reporter_id)
     entries: list[RegisterEntry] = []
     for index, row in enumerate(rows):
         nationality = resolve_nationality(_text(row.get("nationality")))
@@ -449,7 +466,9 @@ def _project_record(
     return entries
 
 
-def _manual_entry(db: Session, row: InmateViolationManualRow) -> RegisterEntry:
+def _manual_entry(
+    db: Session, reporters: _Reporters, row: InmateViolationManualRow
+) -> RegisterEntry:
     nationality = resolve_nationality(row.nationality_label)
     return RegisterEntry(
         handle=f"manual:{row.id}",
@@ -459,12 +478,12 @@ def _manual_entry(db: Session, row: InmateViolationManualRow) -> RegisterEntry:
         uid=_text(row.uid),
         nationality_label=nationality.label_ar if nationality else "",
         nationality_code=nationality.code if nationality else None,
-        duty_unit=resolve_duty_unit(db, row.reporter_id, row.violation_date),
+        duty_unit=reporters.duty_unit(row.reporter_id, row.violation_date),
         details_text=_text(row.details_text),
         wing=_text(row.wing),
         holding_no=_text(row.holding_no),
         reporter_id=row.reporter_id,
-        reporter_name=_reporter_name(db, row.reporter_id),
+        reporter_name=reporters.name(row.reporter_id),
         manual_row_id=row.id,
         manual_reason=row.reason,
         manual_created_by=row.created_by,
@@ -549,16 +568,24 @@ def _finalise(entries: list[RegisterEntry], *, sealed: bool) -> tuple[RegisterEn
 
 
 def project_month(
-    db: Session, year: int, month: int
+    db: Session,
+    year: int,
+    month: int,
+    *,
+    versions: Sequence[tuple[Book, BookVersion]] | None = None,
 ) -> tuple[
     tuple[RegisterEntry, ...],
     tuple[UncountedRecord, ...],
 ]:
-    """Live projection of one month: Record occurrences plus manual entries."""
+    """Live projection of one month: Record occurrences plus manual entries.
+
+    ``versions`` reuses one ``_current_versions`` read across several months.
+    """
 
     entries: list[RegisterEntry] = []
     uncounted: list[UncountedRecord] = []
-    for book, version in _current_versions(db):
+    reporters = _Reporters(db)
+    for book, version in _current_versions(db) if versions is None else versions:
         fields = version.fields if isinstance(version.fields, dict) else {}
         violation_date = _parse_date(fields.get("report_date"))
         if violation_date is None:
@@ -572,7 +599,7 @@ def project_month(
             continue
         if (violation_date.year, violation_date.month) != (year, month):
             continue
-        entries.extend(_project_record(db, book, version, violation_date))
+        entries.extend(_project_record(reporters, book, version, violation_date))
     for row in db.scalars(
         select(InmateViolationManualRow)
         .where(
@@ -581,7 +608,7 @@ def project_month(
         )
         .order_by(InmateViolationManualRow.id)
     ):
-        entries.append(_manual_entry(db, row))
+        entries.append(_manual_entry(db, reporters, row))
     return _finalise(entries, sealed=False), tuple(uncounted)
 
 
@@ -771,7 +798,8 @@ def awaiting_close(
     can_prepare = _eligible(db, actor, "prepare")
     is_admin = actor.role == "admin"
     candidates: set[tuple[int, int]] = set()
-    for _book, version in _current_versions(db):
+    versions = _current_versions(db)
+    for _book, version in versions:
         fields = version.fields if isinstance(version.fields, dict) else {}
         violation_date = _parse_date(fields.get("report_date"))
         if violation_date is not None:
@@ -807,7 +835,7 @@ def awaiting_close(
             continue
         if not (assigned or is_admin or (stage == "prepare" and can_prepare)):
             continue
-        entries, _uncounted = project_month(db, year, month)
+        entries, _uncounted = project_month(db, year, month, versions=versions)
         if not entries:
             continue
         months.append(

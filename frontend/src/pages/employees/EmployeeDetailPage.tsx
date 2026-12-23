@@ -48,6 +48,7 @@ import { AttendanceTab } from './tabs/AttendanceTab'
 import { DocumentsTab } from './tabs/DocumentsTab'
 import { eligibleFiledPdfs } from './tabs/profilePdfNaming'
 import { LeavesTab } from './tabs/LeavesTab'
+import { sendingPoll } from '@/lib/smsDelivery'
 import { MessagesTab } from './tabs/MessagesTab'
 import { ProfileTab } from './tabs/ProfileTab'
 import { ViolationsTab } from './tabs/ViolationsTab'
@@ -200,6 +201,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
     queryKey: ['employee-detail', id],
     queryFn: () => api.getEmployeeDetail(id!),
     enabled: !!id,
+    refetchInterval: (query) => sendingPoll(query.state.data?.recent_sms, query.state.error),
   })
   const {
     data: vaultTree,

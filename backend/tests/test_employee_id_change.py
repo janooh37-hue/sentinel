@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import asyncio
 import json
 from datetime import date, datetime
 from io import BytesIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from fastapi import UploadFile
@@ -675,17 +674,17 @@ def test_upload_rechecks_employee_after_correction_during_read(setup):
     stale_employee = db.get(Employee, "G100")
     upload = UploadFile(filename="scan.pdf", file=BytesIO(b"scan"))
 
-    async def read_after_correction():
+    def read_after_correction():
         with Session(db.get_bind()) as other:
             service.change(other, other.get(User, user_id), "G100", "G300", "Correction reason")
         assert db.get(Employee, "G100") is stale_employee
         return b"scan"
 
     with (
-        patch.object(upload, "read", side_effect=read_after_correction),
+        patch.object(upload, "file", Mock(read=read_after_correction)),
         pytest.raises(AppError) as error,
     ):
-        asyncio.run(upload_to_vault("G100", db, user, "other", upload))
+        upload_to_vault("G100", db, user, "other", upload)
     assert error.value.code == "EMPLOYEE_NOT_FOUND"
     assert not (settings.vault_dir / "G100").exists()
 
@@ -703,7 +702,7 @@ def test_upload_holds_correction_write_lock_until_file_is_saved(setup):
 
     upload = UploadFile(filename="scan.pdf", file=BytesIO(b"scan"))
     with patch.object(vault_service, "save_upload", side_effect=save_while_locked):
-        entry = asyncio.run(upload_to_vault("G100", db, user, "other", upload))
+        entry = upload_to_vault("G100", db, user, "other", upload)
     assert (settings.vault_dir / "G100/documents/other" / entry.filename).read_bytes() == b"scan"
     service.change(db, user, "G100", "G300", "Correction after upload")
     assert (settings.vault_dir / "G300/documents/other" / entry.filename).read_bytes() == b"scan"

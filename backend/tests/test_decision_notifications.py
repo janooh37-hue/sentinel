@@ -320,3 +320,35 @@ def test_decision_push_items_redact_only_subject(api_db: Session, level: str):
     assert item.requester == "decider@x.ae"
     body = _client(api_db, submitter).get("/api/v1/notifications/decisions").json()
     assert body["items"][0]["subject"] == item.subject
+
+
+def test_notifier_skips_what_a_request_pushed_while_it_was_working(api_db: Session, monkeypatch):
+    """The sender's own request may push a new item between the list and the push."""
+    submitter = _user(api_db, "submitter@x.ae", "manager")
+    decider = _user(api_db, "decider@x.ae", "manager")
+    book = _submitted_book(api_db, book_id=1, ref="HR-1", submitter=submitter, approver=decider)
+    book_service.decide_step(
+        api_db,
+        book.id,
+        user_id=decider.id,
+        version_id=book.versions[0].id,
+        decision="returned",
+        note="Fix",
+    )
+    pushes: list[object] = []
+    monkeypatch.setattr(
+        scheduler_service.push_service, "send_to_user", lambda *args: pushes.append(args)
+    )
+    real = notification_service.actionable_items
+
+    def listed_then_pushed_elsewhere(db, user, **kwargs):
+        items = real(db, user, **kwargs)
+        refs = [item.ref for item in items if item.kind == "decision"]
+        assert refs
+        scheduler_service.push_service.mark_sent(db, user.id, "decision", refs)
+        db.commit()
+        return items
+
+    monkeypatch.setattr(notification_service, "actionable_items", listed_then_pushed_elsewhere)
+    scheduler_service._notify_user(api_db, submitter)
+    assert pushes == []

@@ -54,6 +54,7 @@ from docxtpl import DocxTemplate, InlineImage
 from jinja2 import Environment, StrictUndefined, Undefined
 from jinja2.sandbox import SandboxedEnvironment
 
+import app.core._docx_package  # noqa: F401  (installs the font-caching DOCX writer)
 from app.core.constants import ARABIC_WEEKDAYS
 from app.core.signature_render import (
     DEFAULT_SIG_BOLDNESS,

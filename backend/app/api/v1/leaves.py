@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.api._responses import maybe_base64
 from app.api.deps import require_capability
+from app.core.record_lock import record_lock
 from app.db.models import Leave, User
 from app.db.session import get_db
 from app.schemas.leave import (
@@ -233,17 +234,18 @@ def amend_leave(
 
 
 @router.post("/{leave_id}/certificate", response_model=LeaveRead)
-async def upload_leave_certificate(
+def upload_leave_certificate(
     leave_id: int,
     db: Annotated[Session, Depends(get_db)],
     _user: Annotated[User, Depends(require_capability("leaves.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
 ) -> LeaveRead:
-    data = await upload.read()
-    row = leave_service.add_certificate(
-        db, leave_id, upload.filename or "certificate", data, actor=_user.email
-    )
-    return _with_employee_name(LeaveRead.model_validate(row), row, db)
+    data = upload.file.read()
+    with record_lock("leave", leave_id):
+        row = leave_service.add_certificate(
+            db, leave_id, upload.filename or "certificate", data, actor=_user.email
+        )
+        return _with_employee_name(LeaveRead.model_validate(row), row, db)
 
 
 @router.post("/{leave_id}/return", response_model=LeaveRead)

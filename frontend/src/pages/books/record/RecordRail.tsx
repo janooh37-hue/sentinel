@@ -12,8 +12,7 @@ import { reviewerSteps } from '@/components/books/reviewers'
 import { ReviewerList } from '@/components/books/ReviewerList'
 import type { BookApprovalStepRead, NotifyMessageRead } from '@/lib/api'
 import { bidi } from '@/lib/bidi'
-import { DeliveryBadge } from '@/components/notify/DeliveryBadge'
-import { smsDeliveryTone } from '@/lib/smsDelivery'
+import { DeliveryBadge, MessageError } from '@/components/notify/DeliveryBadge'
 import { cn } from '@/lib/utils'
 import type { BookRead } from '@/lib/api'
 import { Hint } from '@/components/ui/hint'
@@ -148,7 +147,6 @@ function NotificationBlock({ messages }: { messages: NotifyMessageRead[] }): Rea
       </h2>
       <div className="flex flex-col gap-2">
         {messages.map((m) => {
-          const tone = smsDeliveryTone(m)
           return (
             <div key={m.id} className="rounded-lg border border-hairline bg-surface p-2.5 text-[0.78em]">
               <div className="mb-1 flex flex-wrap items-center gap-1.5">
@@ -162,9 +160,7 @@ function NotificationBlock({ messages }: { messages: NotifyMessageRead[] }): Rea
                   {m.body}
                 </div>
               )}
-              {tone === 'failed' && m.error && (
-                <div className="mt-1 text-destructive" dir="ltr">{m.error}</div>
-              )}
+              <MessageError message={m} className="mt-1" />
             </div>
           )
         })}

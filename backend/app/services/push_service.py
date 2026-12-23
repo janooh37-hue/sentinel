@@ -195,11 +195,14 @@ def send_to_user(
 # ---------------------------------------------------------------------------
 
 
-def sent_refs(db: Session, user_id: int, kind: str) -> set[str]:
-    """The set of item refs already pushed to ``user_id`` for ``kind``."""
-    return set(
-        db.scalars(select(PushSent.ref).where(PushSent.user_id == user_id, PushSent.kind == kind))
-    )
+def sent_refs_by_kind(db: Session, user_id: int) -> dict[str, set[str]]:
+    """Item refs already pushed to ``user_id``, by kind."""
+    refs: dict[str, set[str]] = {}
+    for kind, ref in db.execute(
+        select(PushSent.kind, PushSent.ref).where(PushSent.user_id == user_id)
+    ).tuples():
+        refs.setdefault(kind, set()).add(ref)
+    return refs
 
 
 def mark_sent(db: Session, user_id: int, kind: str, refs: Iterable[str]) -> None:

@@ -23,7 +23,9 @@ cancellation, so each tick also checks ``request.is_disconnected()`` once.
 
 from __future__ import annotations
 
+import threading
 import time
+from collections import defaultdict
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC
 from typing import Annotated
@@ -51,17 +53,28 @@ HEARTBEAT_SECONDS = 15.0
 # ponytail: per-process cache, fine for the single uvicorn worker; move it to a
 # shared store if the app ever runs several workers.
 _counts_cache: dict[int, tuple[float, NotificationCounts]] = {}
+_counts_locks: defaultdict[int, threading.Lock] = defaultdict(threading.Lock)
+
+
+def _counts_since(session: Session, user: User, oldest: float) -> NotificationCounts:
+    """The user's counts, computed from data read no earlier than ``oldest``.
+
+    A page load asks twice at once, directly and through its stream. The second
+    caller waits for the first and takes its result instead of repeating it.
+    """
+    with _counts_locks[user.id]:
+        hit = _counts_cache.get(user.id)
+        if hit is not None and hit[0] > oldest:  # strict: Windows' clock ticks every 16 ms
+            return hit[1]
+        started = time.monotonic()
+        counts = notification_service.relevant_counts(session, user)
+        _counts_cache[user.id] = (started, counts)
+        return counts
 
 
 def _shared_counts(session: Session, user: User) -> NotificationCounts:
     """Cache counts per user, independently of the caller's session authorization."""
-    now = time.monotonic()
-    hit = _counts_cache.get(user.id)
-    if hit is not None and now - hit[0] < POLL_SECONDS:
-        return hit[1]
-    counts = notification_service.relevant_counts(session, user)
-    _counts_cache[user.id] = (now, counts)
-    return counts
+    return _counts_since(session, user, time.monotonic() - POLL_SECONDS)
 
 
 def _session_counts(
@@ -87,11 +100,9 @@ def get_counts(
     This is the JSON safety-poll fallback consumed by the frontend when the
     EventSource connection is unavailable or not yet open.
     """
-    counts = notification_service.relevant_counts(db, user)
-    # Write through: the client re-polls after its own mutations, so sibling
-    # tabs' streams must not keep emitting the older cached value.
-    _counts_cache[user.id] = (time.monotonic(), counts)
-    return counts
+    # Never older than this request: the client re-polls after its own mutations.
+    # The result is written through, so sibling tabs' streams see it as well.
+    return _counts_since(db, user, time.monotonic())
 
 
 @router.get("/decisions", response_model=DecisionNoticesResponse)
@@ -102,7 +113,8 @@ def get_decisions(
 ) -> DecisionNoticesResponse:
     # The bell passes the original ISO timestamp, including sub-second precision.
     cutoff = after.astimezone(UTC).replace(tzinfo=None) if after is not None else None
-    rows = book_service.unseen_decisions(db, user, limit=5, after=cutoff)
+    limit = 5
+    rows = book_service.unseen_decisions(db, user, limit=limit, after=cutoff)
     ids = {step.assignee_user_id for _, _, step in rows}
     names = book_service.resolve_names_by_ids(db, ids)
     names_ar = book_service.resolve_names_ar_by_ids(db, ids)
@@ -123,9 +135,13 @@ def get_decisions(
                 note=step.note if step.state in ("rejected", "returned") else None,
             )
         )
-    return DecisionNoticesResponse(
-        items=items, total=book_service.unseen_decision_count(db, user, after=cutoff)
+    # A short page is the whole list; count only when it was cut off.
+    total = (
+        len(rows)
+        if len(rows) < limit
+        else book_service.unseen_decision_count(db, user, after=cutoff)
     )
+    return DecisionNoticesResponse(items=items, total=total)
 
 
 @router.post("/decisions/seen", status_code=status.HTTP_204_NO_CONTENT)

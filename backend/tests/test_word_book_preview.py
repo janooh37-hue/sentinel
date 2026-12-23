@@ -410,25 +410,14 @@ def test_dav_put_during_preview_conversion_leaves_snapshot_cache_stale(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A real DAV PUT during conversion is visible on the next preview poll."""
-    import asyncio
-
     from starlette.requests import Request
 
-    from app.api.dav import dav_handler
+    from app.api import dav
 
     book, working = active_session
     calls = 0
 
-    async def put_saved_bytes() -> int:
-        sent = False
-
-        async def receive():
-            nonlocal sent
-            if sent:
-                return {"type": "http.disconnect"}
-            sent = True
-            return {"type": "http.request", "body": b"new Word save", "more_body": False}
-
+    def put_saved_bytes() -> int:
         request = Request(
             {
                 "type": "http",
@@ -439,17 +428,17 @@ def test_dav_put_during_preview_conversion_leaves_snapshot_cache_stale(
                 "server": ("test", 80),
                 "client": ("test", 1),
                 "scheme": "http",
-            },
-            receive,
+            }
         )
-        response = await dav_handler("tok-preview", "1-11-7.docx", request, db_session)
-        return response.status_code
+        return dav._handle(
+            "tok-preview", "1-11-7.docx", request, b"new Word save", db_session
+        ).status_code
 
     def convert_with_midflight_put(src: Path) -> Path:
         nonlocal calls
         calls += 1
         if calls == 1:
-            assert asyncio.run(put_saved_bytes()) == 204
+            assert put_saved_bytes() == 204
         return _pdf(src.with_suffix(".pdf"))
 
     monkeypatch.setattr(word_book_service, "convert_docx_to_pdf", convert_with_midflight_put)

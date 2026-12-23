@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -27,6 +27,7 @@ from app.api.errors import NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core.clock import ORGANIZATION_TIMEZONE, organization_today
 from app.core.permit_validity import period_end
+from app.core.record_lock import record_lock
 from app.db.models import (
     AuditLog,
     Book,
@@ -150,6 +151,19 @@ def readable_book(db: Session, book_id: int | None, user: User | None) -> Book |
     if clause is None or db.scalar(select(Book.id).where(Book.id == book.id, clause)):
         return book
     return None
+
+
+def readable_books(db: Session, book_ids: Iterable[int | None], user: User) -> dict[int, Book]:
+    """Batch form of ``readable_book``: the given Records ``user`` can open, by id."""
+    wanted = {book_id for book_id in book_ids if book_id is not None}
+    if not wanted:
+        return {}
+    from app.services import book_service
+
+    stmt = select(Book).where(Book.id.in_(wanted))
+    clause = book_service.user_visibility_clause(db, user)
+    books = db.scalars(stmt if clause is None else stmt.where(clause))
+    return {book.id: book for book in books}
 
 
 def to_read(
@@ -974,6 +988,17 @@ MAX_DOCUMENT_BYTES = 25 * 1024 * 1024  # 25 MiB — parity with leave certificat
 _UNSAFE_CHARS = re.compile('[\\\\/:*?"<>|\x00-\x1f​-‏‪-‮⁦-⁩﻿]')
 
 
+def _check_size(data: bytes) -> None:
+    if len(data) == 0:
+        raise ValidationFailedError("PERMIT_DOC_EMPTY", "Uploaded file is empty.")
+    if len(data) > MAX_DOCUMENT_BYTES:
+        raise ValidationFailedError(
+            "PERMIT_DOC_TOO_LARGE",
+            f"File exceeds {MAX_DOCUMENT_BYTES // (1024 * 1024)} MiB.",
+            size=len(data),
+        )
+
+
 def _safe_filename(filename: str) -> str:
     name = filename.replace("\\", "/").rsplit("/", 1)[-1]
     name = _UNSAFE_CHARS.sub("_", name).strip().strip(".")
@@ -985,14 +1010,7 @@ def attach_document(
 ) -> Permit:
     """Attach (or replace) the scanned paper permit. Stored under the data dir."""
     row = get_permit(db, permit_id)
-    if len(data) == 0:
-        raise ValidationFailedError("PERMIT_DOC_EMPTY", "Uploaded file is empty.")
-    if len(data) > MAX_DOCUMENT_BYTES:
-        raise ValidationFailedError(
-            "PERMIT_DOC_TOO_LARGE",
-            f"File exceeds {MAX_DOCUMENT_BYTES // (1024 * 1024)} MiB.",
-            size=len(data),
-        )
+    _check_size(data)
     data_dir = get_settings().data_dir
     dest_dir = data_dir / "permit_documents" / str(permit_id)
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -1037,14 +1055,7 @@ def remove_document(db: Session, permit_id: int, *, actor: str | None = None) ->
 def _store_entity_file(permit_id: int, subdir: str, filename: str, data: bytes) -> str:
     """Validate + persist an attachment under the permit's document tree.
     Returns the data-dir-relative path to store on the owning row."""
-    if len(data) == 0:
-        raise ValidationFailedError("PERMIT_DOC_EMPTY", "Uploaded file is empty.")
-    if len(data) > MAX_DOCUMENT_BYTES:
-        raise ValidationFailedError(
-            "PERMIT_DOC_TOO_LARGE",
-            f"File exceeds {MAX_DOCUMENT_BYTES // (1024 * 1024)} MiB.",
-            size=len(data),
-        )
+    _check_size(data)
     data_dir = get_settings().data_dir
     dest_dir = data_dir / "permit_documents" / str(permit_id) / subdir
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -1147,16 +1158,20 @@ def attach_person_document(
 ) -> Permit:
     """Attach (or replace) a scan of the person's UAE ID card. Opportunistically
     OCR-fills the UAE ID number when it is not already set."""
-    row = get_permit(db, permit_id)
-    person = _find_person(row, person_id)
-    person.id_doc_path = _store_entity_file(permit_id, f"person_{person_id}", filename, data)
-    extracted = None
-    if not person.uae_id:
-        extracted = _extract_uae_id(data)
-        if extracted:
+    person = _find_person(get_permit(db, permit_id), person_id)
+    _check_size(data)  # before the slow read
+    extracted = None if person.uae_id else _extract_uae_id(data)
+    with record_lock("permit", permit_id):
+        db.rollback()  # reading the scan took seconds: load the permit as it is now
+        row = get_permit(db, permit_id)
+        person = _find_person(row, person_id)
+        person.id_doc_path = _store_entity_file(permit_id, f"person_{person_id}", filename, data)
+        if person.uae_id:
+            extracted = None
+        elif extracted:
             person.uae_id = extracted
-    row.updated_at = _utcnow()
-    db.commit()
+        row.updated_at = _utcnow()
+        db.commit()
     _audit(
         db,
         "permit.person_id_attached",
@@ -1228,18 +1243,37 @@ def attach_vehicle_document(
     Opportunistically OCR-fills the plate number and extended mulkiya fields
     when they are not already set, then regenerates the permit book if anything
     changed and a book has been issued."""
+    vehicle = _find_vehicle(get_permit(db, permit_id), vehicle_id)
+    _check_size(data)  # before the slow read
+    plate = None if vehicle.plate_no else _extract_plate(data)
+    filled = scan_vehicle_licence(data)
+    with record_lock("permit", permit_id):
+        db.rollback()  # reading the scan took seconds: load the permit as it is now
+        return _save_vehicle_document(
+            db, permit_id, vehicle_id, filename, data, plate=plate, filled=filled, actor=actor
+        )
+
+
+def _save_vehicle_document(
+    db: Session,
+    permit_id: int,
+    vehicle_id: int,
+    filename: str,
+    data: bytes,
+    *,
+    plate: str | None,
+    filled: VehicleLicenceScan,
+    actor: str | None,
+) -> Permit:
     row = get_permit(db, permit_id)
     vehicle = _find_vehicle(row, vehicle_id)
     vehicle.license_doc_path = _store_entity_file(
         permit_id, f"vehicle_{vehicle_id}", filename, data
     )
-    extracted = None
-    if not vehicle.plate_no:
-        extracted = _extract_plate(data)
-        if extracted:
-            vehicle.plate_no = extracted
+    extracted = None if vehicle.plate_no else plate
+    if extracted:
+        vehicle.plate_no = extracted
     changed = bool(extracted)
-    filled = scan_vehicle_licence(data)
     for attr in (
         "plate_emirate",
         "plate_category",

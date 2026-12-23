@@ -161,8 +161,7 @@ def save_manager_signature(db: Session, manager_id: int, data: bytes, *, actor: 
     signature_core.validate(png)
     profile = _profile_path(db, mgr)
     path = profile or manager_signature_path(manager_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(png)
+    signature_core.write_png(path, png)
     if profile is not None:
         # Profile file is the only copy now — retire the manager-only one.
         manager_signature_path(manager_id).unlink(missing_ok=True)

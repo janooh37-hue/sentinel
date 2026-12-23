@@ -172,7 +172,7 @@ def _run_scan_drain() -> None:
 
 
 def _resolve_verified_attendance_provider(
-    *, retry_transient_reads: bool = False
+    *, retry_transient_reads: bool = False, interactive: bool = False
 ) -> BioTimeAttendanceProvider | None:
     """Return the installed BioTime adapter when the environment configures one.
 
@@ -186,12 +186,17 @@ def _resolve_verified_attendance_provider(
 
     try:
         return build_provider_from_settings(
-            get_settings(), retry_transient_reads=retry_transient_reads
+            get_settings(),
+            retry_transient_reads=retry_transient_reads,
+            interactive=interactive,
         )
-    except Exception:
+    except Exception as exc:
         # A malformed URL or timezone must disable sync, never crash the
-        # scheduler thread that also runs email and scan-inbox jobs.
-        log.error("scheduler: attendance provider configuration is unusable")
+        # scheduler thread that also runs email and scan-inbox jobs. The type
+        # tells a bad setup from a defect without printing a credential.
+        log.error(
+            "scheduler: attendance provider configuration is unusable (%s)", type(exc).__name__
+        )
         return None
 
 
@@ -997,17 +1002,26 @@ def _notify_user(session: Session, user: User) -> None:
     """Push each NEW owned actionable item once, deep-linked, in the device's
     language. State lives in the durable ``push_sent`` ledger, so restarts no
     longer replay still-open items."""
-    items = notification_service.actionable_items(session, user)
+    already_by_kind = push_service.sent_refs_by_kind(session, user.id)
+    items = notification_service.actionable_items(
+        session, user, announced_emails=already_by_kind.get("email", frozenset())
+    )
     by_kind: dict[str, list[notification_service.ActionableItem]] = {}
     for it in items:
         by_kind.setdefault(it.kind, []).append(it)
     for kind, section_url in _KIND_META.items():
         current = by_kind.get(kind, [])
         current_refs = {it.ref for it in current}
-        already = push_service.sent_refs(session, user.id, kind)
+        already = already_by_kind.get(kind, set())
         new_items = [it for it in current if it.ref not in already]
         # Forget items that are no longer actionable (lets a recurring one re-fire).
-        push_service.prune_sent(session, user.id, kind, current_refs)
+        if not already <= current_refs:
+            push_service.prune_sent(session, user.id, kind, current_refs)
+        if not new_items:
+            continue
+        # A request may have pushed one of these itself since the list was read.
+        pushed = push_service.sent_refs_by_kind(session, user.id).get(kind, set())
+        new_items = [it for it in new_items if it.ref not in pushed]
         if not new_items:
             continue
         messages, url = _build_push(kind, new_items, section_url)
@@ -1026,10 +1040,12 @@ def _run_push_notifier() -> None:
     with SessionLocal() as session:
         users = list(session.scalars(select(User).where(User.status == "active")))
         for user in users:
+            user_id = user.id
             try:
                 _notify_user(session, user)
             except Exception:
-                log.exception("scheduler: push notifier failed for user %s", user.id)
+                session.rollback()  # or every later user fails on the same session
+                log.exception("scheduler: push notifier failed for user %s", user_id)
 
 
 def _run_leave_ending_reminder() -> None:

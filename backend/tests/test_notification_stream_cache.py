@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import anyio
@@ -12,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1 import notifications
 from app.db.models import Base, User
+from app.schemas.notifications import NotificationCounts
 from app.services import auth_service, notification_service
 from tests.conftest import make_user
 
@@ -88,3 +91,26 @@ def test_counts_poll_refreshes_what_sibling_streams_see(
         assert notifications.get_counts(db, user) == fresh
         assert notifications._shared_counts(db, user) == fresh
     engine.dispose()
+
+
+def test_page_load_and_its_stream_compute_counts_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both ask at the same moment; a later request still gets newer data."""
+    computed: list[int] = []
+    running, release = threading.Event(), threading.Event()
+
+    def slow_counts(_db, _user):
+        computed.append(1)
+        running.set()
+        release.wait(5)
+        return NotificationCounts.model_construct(approvals=len(computed))
+
+    monkeypatch.setattr(notifications, "_counts_cache", {})
+    monkeypatch.setattr(notification_service, "relevant_counts", slow_counts)
+    user = User(id=987654)
+    with ThreadPoolExecutor(2) as pool:
+        page = pool.submit(notifications.get_counts, None, user)
+        assert running.wait(5)
+        stream = pool.submit(notifications._shared_counts, None, user)
+        release.set()
+        assert page.result(5).approvals == stream.result(5).approvals == 1
+    assert notifications.get_counts(None, user).approvals == 2

@@ -166,23 +166,6 @@ def _employee_in_scope(employee: Employee, scope: Any) -> bool:
     )
 
 
-def _latest_evaluations(db: Session, case_ids: Iterable[int]) -> dict[int, AttendanceEvaluation]:
-    ids = list(case_ids)
-    if not ids:
-        return {}
-    rows = list(
-        db.scalars(
-            select(AttendanceEvaluation)
-            .where(AttendanceEvaluation.attendance_case_id.in_(ids))
-            .order_by(AttendanceEvaluation.attendance_case_id, AttendanceEvaluation.revision.desc())
-        )
-    )
-    latest: dict[int, AttendanceEvaluation] = {}
-    for row in rows:
-        latest.setdefault(row.attendance_case_id, row)
-    return latest
-
-
 def _queued_case_ids(db: Session, cases: Iterable[AttendanceCase]) -> set[int]:
     by_employee: dict[str, list[AttendanceCase]] = defaultdict(list)
     for case in cases:
@@ -330,7 +313,9 @@ def on_site_employee_ids_at_duty_path(
         )
     ]
     queued = _queued_case_ids(db, cases)
-    latest = _latest_evaluations(db, (case.id for case in cases if case.id not in queued))
+    latest = workforce_read_service.latest_evaluations(
+        db, (case.id for case in cases if case.id not in queued)
+    )
     adjustments = attendance_correction_service.active_corrections(db, latest)
     return {
         case.employee_id
@@ -349,7 +334,11 @@ def _case_metrics(
     latest: dict[int, AttendanceEvaluation] | None = None,
     adjustments: dict[int, AttendanceAdjustment] | None = None,
 ) -> dict[str, Any]:
-    latest = latest if latest is not None else _latest_evaluations(db, (case.id for case in cases))
+    latest = (
+        latest
+        if latest is not None
+        else workforce_read_service.latest_evaluations(db, (case.id for case in cases))
+    )
     adjustments = (
         adjustments
         if adjustments is not None
@@ -580,7 +569,7 @@ def _self_block(
             "corrected": False,
             "leave_kind": _live_leaves(db, operational_date=operational_date).get(employee_id),
         }
-    latest = _latest_evaluations(db, [case.id]).get(case.id)
+    latest = workforce_read_service.latest_evaluations(db, [case.id]).get(case.id)
     adjustment = attendance_correction_service.active_corrections(db, [case.id]).get(case.id)
     policy = attendance_policy.policy_for_case(db, case)
     source = workforce_read_service.verified_punch_sources(db, {employee_id}).get(employee_id)
@@ -707,20 +696,22 @@ def _setup_readiness(
         )
     )
     active_scheduled_ids = {
-        employee.id
-        for employee in db.scalars(select(Employee).where(Employee.id.in_(membership_employee_ids)))
-        if _is_active_employee(employee.status)
+        employee_id
+        for employee_id, status in db.execute(
+            select(Employee.id, Employee.status).where(Employee.id.in_(membership_employee_ids))
+        ).tuples()
+        if _is_active_employee(status)
     }
     verified_mapping_counts = Counter(
-        row.employee_id
-        for row in db.scalars(
-            select(AttendanceProviderPerson).where(
+        employee_id
+        for employee_id in db.scalars(
+            select(AttendanceProviderPerson.employee_id).where(
                 AttendanceProviderPerson.employee_id.in_(active_scheduled_ids),
                 AttendanceProviderPerson.mapping_state == "verified",
                 AttendanceProviderPerson.active.is_(True),
             )
         )
-        if row.employee_id is not None
+        if employee_id is not None
     )
     mappings_ready = bool(active_scheduled_ids) and all(
         verified_mapping_counts[employee_id] == 1 for employee_id in active_scheduled_ids
@@ -811,13 +802,14 @@ def _planned_shifts(
             return employee_id == self_employee_id
         return cover_schedule.path_in_scope(scope, employee_id, path)
 
+    placements = select(
+        Employee.id, Employee.status, Employee.department, Employee.duty_unit, Employee.duty_post
+    )
+    if scope is None:
+        placements = placements.where(Employee.id == self_employee_id)
     people = {
         row.id: (row.department, row.duty_unit, row.duty_post)
-        for row in db.scalars(
-            select(Employee)
-            if scope is not None
-            else select(Employee).where(Employee.id == self_employee_id)
-        )
+        for row in db.execute(placements)
         if _is_active_employee(row.status)
         and (
             (
@@ -1089,7 +1081,7 @@ def get_workforce_snapshot(
         case_date: _live_leaves(db, operational_date=case_date)
         for case_date in {case.operational_date for case in cases}
     }
-    latest = _latest_evaluations(db, (case.id for case in cases))
+    latest = workforce_read_service.latest_evaluations(db, (case.id for case in cases))
     adjustments = attendance_correction_service.active_corrections(db, (case.id for case in cases))
     metrics = _case_metrics(
         db,
@@ -1197,7 +1189,7 @@ def get_coverage_children(
     cases = [case for case in candidates if case.id in keys]
     live_by_date = {operational_date: _live_leaves(db, operational_date=operational_date)}
     health = _stream_health(db, now=naive_now)
-    latest = _latest_evaluations(db, (case.id for case in cases))
+    latest = workforce_read_service.latest_evaluations(db, (case.id for case in cases))
     adjustments = attendance_correction_service.active_corrections(db, (case.id for case in cases))
     buckets: dict[tuple[str | None, ...], list[AttendanceCase]] = defaultdict(list)
     for case in cases:
@@ -1267,7 +1259,7 @@ def get_workforce_analytics(
     for case in cases:
         by_department[locations[case.id][0]].append(case)
         by_shift[case.shift_code_snapshot].append(case)
-    latest = _latest_evaluations(db, (case.id for case in cases))
+    latest = workforce_read_service.latest_evaluations(db, (case.id for case in cases))
     adjustments = attendance_correction_service.active_corrections(db, (case.id for case in cases))
     coverage: list[dict[str, Any]] = []
     for department, bucket in sorted(by_department.items(), key=lambda item: item[0] or ""):

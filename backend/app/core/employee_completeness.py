@@ -7,6 +7,10 @@ display names live in frontend i18n under ``employee.field.<name>``.
 
 from __future__ import annotations
 
+from typing import Any
+
+from sqlalchemy import Row
+
 from app.db.models import Employee
 
 TRACKED_FIELDS: tuple[str, ...] = (
@@ -33,7 +37,7 @@ def _blank(value: object) -> bool:
     return isinstance(value, str) and not value.strip()
 
 
-def missing_fields(emp: Employee) -> list[str]:
+def missing_fields(emp: Employee | Row[Any]) -> list[str]:
     missing: list[str] = []
     for field in TRACKED_FIELDS:
         if field == "position":

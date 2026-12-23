@@ -4,7 +4,8 @@ import type { MessageItem } from './MessagesTab'
 const BADGE_LABELS: Record<string, string> = {
   'employee.messages.delivered': 'Delivered',
   'employee.messages.failed': 'Failed',
-  'employee.messages.pending': 'Sent · awaiting confirmation',
+  'employee.messages.sending': 'Sending…',
+  'employee.messages.sent': 'Sent',
 }
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => BADGE_LABELS[k] ?? k, i18n: { language: 'en' } }) }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => false }) }))
@@ -58,8 +59,9 @@ describe('MessagesTab', () => {
     expect(screen.getByText(/GENERIC_FAILURE/)).toBeInTheDocument()
   })
 
-  it('shows an awaiting-confirmation badge when accepted but unconfirmed', () => {
-    render(<MessagesTab messages={[msg({ id: 3, delivery_state: null })]} />)
-    expect(screen.getByText(/awaiting confirmation/i)).toBeInTheDocument()
+  it('does not call a message sent before the gateway accepts it', () => {
+    render(<MessagesTab messages={[msg({ id: 3, status: 'queued' })]} />)
+    expect(screen.getByText('Sending…')).toBeInTheDocument()
+    expect(screen.queryByText('Sent')).not.toBeInTheDocument()
   })
 })

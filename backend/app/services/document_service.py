@@ -2049,12 +2049,16 @@ def generate_document(
     converter: artifact_service.PdfConverter | None = None,
     defer_commit: bool = False,
     notify_employee: notify_format.NotifyChoice = None,
+    before_commit: Callable[[int], None] | None = None,
 ) -> GenerationResult:
     """Orchestrate the v4 doc generation pipeline.
 
     ``employee_id`` is optional for admin-category forms (e.g. General Book) —
     those carry no employee data and can be generated unattached. Every other
     template still requires a bound employee.
+
+    ``before_commit`` receives the new record's id inside the saving transaction,
+    for work that must be saved with it or not at all.
 
     ``commit`` is the draft/save toggle (added 2026-05-28):
       * ``True``  — full pipeline: allocate ref → render → stamp → write Document
@@ -3081,6 +3085,8 @@ def generate_document(
             fields,
             actor_user_id=current_user.id if current_user is not None else None,
         )
+    if before_commit is not None and commit and _logged_book is not None:
+        before_commit(_logged_book.id)
     if defer_commit:
         db.flush()
     else:

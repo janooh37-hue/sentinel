@@ -20,8 +20,18 @@ router = APIRouter(prefix="/expiry", tags=["expiry"])
 
 
 def _items(db: Session, within: int, doc_type: DocType | Literal["all"]) -> list[ExpiryItem]:
-    employees = list(db.execute(select(Employee)).scalars())
-    return compute_expiry(employees, today=organization_today(), within=within, doc_type=doc_type)  # type: ignore[arg-type]
+    # Six columns, not the whole profile: this runs on every page load.
+    employees = db.execute(
+        select(
+            Employee.id,
+            Employee.name_en,
+            Employee.name_ar,
+            Employee.status,
+            Employee.uae_id_expiry,
+            Employee.passport_expiry,
+        )
+    ).all()
+    return compute_expiry(employees, today=organization_today(), within=within, doc_type=doc_type)
 
 
 @router.get("", response_model=list[ExpiryItemOut])

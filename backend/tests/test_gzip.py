@@ -7,7 +7,8 @@ must only kick in above a floor and only when the client advertises support
 
 from __future__ import annotations
 
-from fastapi.responses import JSONResponse, StreamingResponse
+import pytest
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.testclient import TestClient
 from starlette.routing import Route
 
@@ -54,6 +55,21 @@ def test_small_response_is_not_compressed():
     r = client.get("/api/v1/system/health", headers={"Accept-Encoding": "gzip"})
     assert r.status_code == 200
     assert "content-encoding" not in r.headers
+
+
+@pytest.mark.parametrize(
+    ("media_type", "encoded"),
+    [("application/pdf", False), ("image/jpeg", False), ("image/svg+xml", True)],
+)
+def test_already_compressed_bodies_are_not_compressed_again(media_type, encoded):
+    app = create_app()
+    body = b"x" * 5000
+    app.router.routes.insert(
+        0, Route(_PROBE, lambda _: Response(body, media_type=media_type), methods=["GET"])
+    )
+    r = TestClient(app).get(_PROBE, headers={"Accept-Encoding": "gzip"})
+    assert ("content-encoding" in r.headers) is encoded
+    assert r.content == body
 
 
 def test_client_without_gzip_gets_identity():

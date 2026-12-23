@@ -11,11 +11,18 @@ describe('smsDeliveryTone', () => {
   it('failed when the gateway never accepted the send', () => {
     expect(smsDeliveryTone({ status: 'failed', delivery_state: null })).toBe('failed')
   })
-  it('pending when accepted but not yet confirmed', () => {
-    expect(smsDeliveryTone({ status: 'sent', delivery_state: null })).toBe('pending')
-    expect(smsDeliveryTone({ status: 'sent', delivery_state: 'Sent' })).toBe('pending')
+  it('sent once the gateway accepts it, even if delivery is never reported', () => {
+    expect(smsDeliveryTone({ status: 'sent', delivery_state: null })).toBe('sent')
+    expect(smsDeliveryTone({ status: 'sent', delivery_state: 'Sent' })).toBe('sent')
   })
-  it('skipped, never failed or pending, when the message was not attempted', () => {
+  it('sending, never sent, while it waits for the gateway', () => {
+    expect(smsDeliveryTone({ status: 'queued', delivery_state: null })).toBe('sending')
+  })
+  it('reads the WhatsApp spelling of each delivery state', () => {
+    expect(smsDeliveryTone({ status: 'sent', delivery_state: 'read' })).toBe('delivered')
+    expect(smsDeliveryTone({ status: 'sent', delivery_state: 'failed' })).toBe('failed')
+  })
+  it('skipped, never failed or sending, when the message was not attempted', () => {
     expect(smsDeliveryTone({ status: 'skipped', delivery_state: null })).toBe('skipped')
   })
 })

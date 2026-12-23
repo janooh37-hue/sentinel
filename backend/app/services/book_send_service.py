@@ -742,13 +742,18 @@ def inbox_summary(db: Session, user: User) -> InboxSummaryRead:
         received += count
         unread += unread_count
 
-    counts = select(func.count()).select_from(Book).where(Book.deleted_at.is_(None))
-    if visibility is not None:
-        counts = counts.where(visibility)
+    # The few sends decide which Records matter; check access once, for those only.
+    live = select(Book.id).where(Book.deleted_at.is_(None))
+    sent = set(db.scalars(live.where(book_service.inbox_clause(user, "sent"))))
+    archived = set(db.scalars(live.where(book_service.inbox_clause(user, "archived"))))
+    if visibility is not None and (sent or archived):
+        visible = set(db.scalars(select(Book.id).where(Book.id.in_(sent | archived), visibility)))
+        sent &= visible
+        archived &= visible
     return InboxSummaryRead(
         unread=unread,
         received=received,
-        sent=db.execute(counts.where(book_service.inbox_clause(user, "sent"))).scalar_one(),
-        archived=db.execute(counts.where(book_service.inbox_clause(user, "archived"))).scalar_one(),
+        sent=len(sent),
+        archived=len(archived),
         by_purpose=by_purpose,
     )

@@ -343,19 +343,20 @@ export function MigrationGate({ children }: MigrationGateProps): React.JSX.Eleme
   const { has } = useCapabilities()
   const canMigrate = authStatus === 'authed' && user != null && scopedRoleOf(user) === null && has('system.admin')
 
+  const skipped = (() => {
+    try { return localStorage.getItem(MIGRATION_SKIPPED_KEY) === 'true' } catch { return false }
+  })()
+
   const statusQuery = useQuery<MigrationStatus>({
     queryKey: ['migration-status'],
     queryFn: () => api.getMigrationStatus(),
     // Don't retry on error — a missing/slow server shouldn't block the UI.
     retry: false,
-    enabled: canMigrate,
+    // A skipped wizard stops asking: this ran on every admin's app load.
+    enabled: canMigrate && !skipped,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
-
-  const skipped = (() => {
-    try { return localStorage.getItem(MIGRATION_SKIPPED_KEY) === 'true' } catch { return false }
-  })()
 
   const status = statusQuery.data
   const showWizard =
