@@ -35,6 +35,7 @@ class TrainingCourseCreate(BaseModel):
 class TrainingCourseUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    kind: CourseKind
     name: CourseName
     start_date: date
     end_date: date

@@ -16235,6 +16235,8 @@ export interface components {
             leave_id: number;
             /** Training Course Id */
             training_course_id?: number | null;
+            /** Training Course Name */
+            training_course_name?: string | null;
             /** Leave Type */
             leave_type: string;
             /**
@@ -16412,6 +16414,8 @@ export interface components {
             leave_id: number;
             /** Training Course Id */
             training_course_id?: number | null;
+            /** Training Course Name */
+            training_course_name?: string | null;
             /** Leave Type */
             leave_type: string;
             /**
@@ -23523,6 +23527,8 @@ export interface components {
             corrected: boolean;
             /** Leave Kind */
             leave_kind?: ("national_service" | "sick" | "annual" | "training" | "duty" | "other") | null;
+            /** Leave Label */
+            leave_label?: string | null;
             /** Duty Segments */
             duty_segments?: components["schemas"]["DutySegmentRead"][];
         };
@@ -25651,6 +25657,11 @@ export interface components {
         };
         /** TrainingCourseUpdate */
         TrainingCourseUpdate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "weapons" | "new_guard" | "general";
             /** Name */
             name: string;
             /**

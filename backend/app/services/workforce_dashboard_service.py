@@ -153,6 +153,20 @@ def _live_leaves(db: Session, *, operational_date: date) -> dict[str, leave_life
     return result
 
 
+def _training_label(db: Session, *, employee_id: str, day: date) -> str | None:
+    """The course covering this person's day, named; other kinds need no name."""
+    row = db.execute(
+        select(Leave.leave_type, workforce_leave.COURSE_NAME).where(
+            Leave.employee_id == employee_id,
+            Leave.training_enrolment_id.is_not(None),
+            Leave.deleted_at.is_(None),
+            Leave.start_date <= day,
+            Leave.end_date >= day,
+        )
+    ).first()
+    return leave_lifecycle.leave_label(row[0], row[1]) if row else None
+
+
 def _case_in_scope(case: AttendanceCase, scope: Any, duty: AttendanceDuty) -> bool:
     return _scope_allows(
         scope,
@@ -562,6 +576,7 @@ def _self_block(
         max(cases, key=lambda item: item.scheduled_start_at, default=None),
     )
     if case is None:
+        live_kind = _live_leaves(db, operational_date=operational_date).get(employee_id)
         return {
             "employee_id": employee_id,
             "shift_code": None,
@@ -574,7 +589,10 @@ def _self_block(
             "final_out_at": None,
             "first_in_at": None,
             "corrected": False,
-            "leave_kind": _live_leaves(db, operational_date=operational_date).get(employee_id),
+            "leave_kind": live_kind,
+            "leave_label": _training_label(db, employee_id=employee_id, day=operational_date)
+            if live_kind == "training"
+            else None,
         }
     latest = workforce_read_service.latest_evaluations(db, [case.id]).get(case.id)
     adjustment = attendance_correction_service.active_corrections(db, [case.id]).get(case.id)
@@ -616,6 +634,9 @@ def _self_block(
         if cover_schedule.affected_case(case, covers)
         else []
     )
+    leave_kind = (
+        workforce_leave.LEAVE_KIND_BY_REASON.get(effective["reason_code"]) if effective else None
+    )
     return {
         "employee_id": employee_id,
         "shift_code": case.shift_code_snapshot or None,
@@ -632,8 +653,9 @@ def _self_block(
         "final_out_at": effective["final_out_at"] if effective else None,
         "first_in_at": effective["first_in_at"] if effective else None,
         "corrected": adjustment is not None,
-        "leave_kind": workforce_leave.LEAVE_KIND_BY_REASON.get(effective["reason_code"])
-        if effective
+        "leave_kind": leave_kind,
+        "leave_label": _training_label(db, employee_id=employee_id, day=case.operational_date)
+        if leave_kind == "training"
         else None,
         **({"duty_segments": parts} if parts else {}),
     }

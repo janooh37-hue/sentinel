@@ -670,7 +670,7 @@ def set_training_cover(
         select(Leave).where(Leave.training_enrolment_id == enrolment_id, Leave.deleted_at.is_(None))
     ).all():
         span = (row.start_date, row.end_date)
-        if span in wanted:
+        if span in wanted and row.leave_type == leave_type:
             del wanted[span]
             continue
         before = _workforce_leave_snapshot(row)

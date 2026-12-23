@@ -29,7 +29,7 @@ export function selfAttendance(snapshot: WorkforceSnapshot) {
   const now = new Date()
   const out = outAt(judged)
   const state = self?.presence_state === 'off' ? 'off' as const : rowState(judged, { now })
-  const leaveLabel = leaveKind ? LEAVE_LABELS[leaveKind] : null
+  const leaveLabel = self?.leave_label ?? (leaveKind ? LEAVE_LABELS[leaveKind] : null)
   return {
     state,
     in: inAt(judged),

@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { WIDGET_SUPPORT } from '@/components/dashboard/WidgetFrame'
 import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import type { DashboardOnLeaveItem } from '@/lib/api'
-import { splitBilingual } from '@/lib/bilingualValue'
+import { englishPart, splitBilingual } from '@/lib/bilingualValue'
 import { trainingHref } from '@/lib/training'
+import { leaveSubtypeLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 import { summaryEmployeeName } from './peopleWidgetData'
 
 export const PEOPLE_LINK = 'rounded-sm text-primary-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
@@ -45,7 +46,9 @@ export function LeaveWidgetRow({ item, language, when }: { item: DashboardOnLeav
       <Link to={trainingHref({ course_id: item.training_course_id, leave_id: item.leave_id })} className={PEOPLE_ROW}>
         <span className="min-w-0 flex-1">
           <bdi className={PEOPLE_NAME}>{name}</bdi>
-          <span className={`${PEOPLE_META} block`}><bdi dir="ltr" className="font-mono">{item.employee_id}</bdi> · {t(`leaves.type.${item.leave_type}`, { defaultValue: splitBilingual(item.leave_type, language) })}</span>
+          <span className={`${PEOPLE_META} block`}><bdi dir="ltr" className="font-mono">{item.employee_id}</bdi> · {item.training_course_name
+            ? leaveSubtypeLabel(t, `${englishPart(item.leave_type)}: ${item.training_course_name}`)
+            : t(`leaves.type.${item.leave_type}`, { defaultValue: splitBilingual(item.leave_type, language) })}</span>
         </span>
         <span className={`${WIDGET_SUPPORT} max-w-[45%] text-end text-warning`}>{when}</span>
       </Link>

@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { CourseEmployees } from './CourseEmployees'
 
 /** Days suggested until somebody sets the last day: two weeks of service, else one day. */
-const defaultDays = (kind: TrainingKind): number => kind === 'national_service' ? 14 : 1
+const defaultDays = (kind: TrainingKind | null): number => kind === 'national_service' ? 14 : 1
 
 interface Props {
   onClose: () => void
@@ -27,7 +27,8 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
   const { t } = useTranslation()
   const { has } = useCapabilities()
   const id = useId()
-  const [kind, setKind] = useState<TrainingKind>(course?.kind ?? 'weapons')
+  const [kind, setKind] = useState<TrainingKind | null>(course?.kind ?? null)
+  // No type is preselected: a course saved under the wrong one is mislabelled everywhere.
   // Null follows the type's own name until the operator writes one.
   const [typedName, setTypedName] = useState<string | null>(course?.name ?? null)
   const [start, setStart] = useState(course?.start_date ?? todayIso())
@@ -36,18 +37,18 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
   const [employees, setEmployees] = useState<string[]>(employeeId ? [employeeId] : [])
 
   const service = kind === 'national_service'
-  const kinds = COURSE_KINDS.filter((item) => item !== 'national_service' || (has('leaves.view') && has('leaves.create')))
-  const name = typedName ?? (kind === 'general' ? '' : t(`training.kind.${kind}`))
+  const kinds = COURSE_KINDS.filter((item) => item !== 'national_service' || (!course && has('leaves.view') && has('leaves.create')))
+  const name = typedName ?? (kind === null || kind === 'general' ? '' : t(`training.kind.${kind}`))
   const end = pickedEnd ?? computeEndDate(start, defaultDays(kind))
   const days = start && end ? computeDaysBetween(start, end) : 0
 
   const save = useTrainingMutation(async () => {
     if (course) {
-      await trainingApi.update(course.id, { name: name.trim(), start_date: start, end_date: end, certificate_expected: certificate })
+      await trainingApi.update(course.id, { kind: kind as TrainingCourse['kind'], name: name.trim(), start_date: start, end_date: end, certificate_expected: certificate })
       return null
     }
     return trainingApi.create({
-      kind,
+      kind: kind!,
       name: service ? null : name.trim(),
       start_date: start,
       end_date: end,
@@ -55,7 +56,7 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
       employee_ids: employees,
     })
   })
-  const ready = Boolean((service || name.trim()) && days > 0 && (course || employees.length > 0))
+  const ready = Boolean(kind && (service || name.trim()) && days > 0 && (course || employees.length > 0))
 
   function submit(event: React.FormEvent): void {
     event.preventDefault()
@@ -77,30 +78,33 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
       onOpenChange={(open) => { if (!open) onClose() }}
       title={t(course ? 'training.form.editTitle' : 'training.new')}
       description={t('training.form.description')}
+      onOpenAutoFocus={(event) => {
+        // A focus ring on the first type would read as already chosen.
+        event.preventDefault()
+        ;(event.currentTarget as HTMLElement).focus()
+      }}
     >
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
         <DialogBody>
-          {!course && (
-            <fieldset>
-              <legend className="mb-1.5 text-sm font-medium">{t('training.form.kind')}</legend>
-              <div className="grid grid-cols-2 gap-2">
-                {kinds.map((item) => (
-                  <label
-                    key={item}
-                    className={cn(
-                      'flex min-h-11 cursor-pointer items-center justify-center rounded-md border px-3 text-center text-sm font-medium transition-colors hover:bg-surface-tinted',
-                      'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring motion-reduce:transition-none',
-                      kind === item && 'bg-primary-soft text-primary-on-soft',
-                    )}
-                    style={kind === item ? { borderColor: 'var(--primary)' } : undefined}
-                  >
-                    <input type="radio" name={`${id}-kind`} className="sr-only" checked={kind === item} onChange={() => setKind(item)} />
-                    {t(`training.kind.${item}`)}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          )}
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium">{t('training.form.kind')}</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {kinds.map((item) => (
+                <label
+                  key={item}
+                  className={cn(
+                    'flex min-h-11 cursor-pointer items-center justify-center rounded-md border px-3 text-center text-sm font-medium transition-colors hover:bg-surface-tinted',
+                    'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring motion-reduce:transition-none',
+                    kind === item && 'bg-primary-soft text-primary-on-soft',
+                  )}
+                  style={kind === item ? { borderColor: 'var(--primary)' } : undefined}
+                >
+                  <input type="radio" name={`${id}-kind`} className="sr-only" checked={kind === item} onChange={() => setKind(item)} />
+                  {t(`training.kind.${item}`)}
+                </label>
+              ))}
+            </div>
+          </fieldset>
           {!service && (
             <Field id={`${id}-name`} label={t('training.form.name')}>
               <Input

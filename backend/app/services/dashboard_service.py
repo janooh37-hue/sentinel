@@ -55,6 +55,7 @@ from app.schemas.dashboard import (
 )
 from app.schemas.employee import EMPLOYEE_STATUS_ACTIVE, EMPLOYEE_STATUS_LOANED, WORKING_STATUSES
 from app.services import book_service, email_service, ledger_service, perm_service
+from app.services.workforce_leave import COURSE_NAME
 
 # How many "recent" rows to surface per stream.
 RECENT_LIMIT = 5
@@ -266,6 +267,7 @@ def _on_leave_today(db: Session, *, today: date) -> list[DashboardLeaveItem]:
             Leave.start_date,
             Leave.end_date,
             TrainingEnrolment.course_id.label("training_course_id"),
+            COURSE_NAME.label("training_course_name"),
             Employee.id.label("employee_id"),
             Employee.name_en.label("employee_name_en"),
             Employee.name_ar.label("employee_name_ar"),
@@ -288,6 +290,7 @@ def _on_leave_today(db: Session, *, today: date) -> list[DashboardLeaveItem]:
             employee_name_ar=r.employee_name_ar,
             leave_id=r.id,
             training_course_id=r.training_course_id,
+            training_course_name=r.training_course_name,
             leave_type=r.leave_type,
             start_date=r.start_date,
             end_date=r.end_date,
@@ -305,6 +308,7 @@ def _upcoming_leave_ends(db: Session, *, today: date) -> list[DashboardUpcomingL
             Leave.start_date,
             Leave.end_date,
             TrainingEnrolment.course_id.label("training_course_id"),
+            COURSE_NAME.label("training_course_name"),
             Employee.id.label("employee_id"),
             Employee.name_en.label("employee_name_en"),
             Employee.name_ar.label("employee_name_ar"),
@@ -327,6 +331,7 @@ def _upcoming_leave_ends(db: Session, *, today: date) -> list[DashboardUpcomingL
             employee_name_ar=r.employee_name_ar,
             leave_id=r.id,
             training_course_id=r.training_course_id,
+            training_course_name=r.training_course_name,
             leave_type=r.leave_type,
             start_date=r.start_date,
             end_date=r.end_date,

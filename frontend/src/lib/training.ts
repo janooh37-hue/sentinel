@@ -108,7 +108,17 @@ export function trainingErrorMessage(error: unknown): string {
 
 /** The attendance labels of course cover (backend `TRAINING_LEAVE_TYPES`), which name the course type themselves. */
 const COVER_LABELS = new Set(['weapons course', 'new guard course', 'training course'])
+/** Names the form suggests, in either language: they only repeat the type. */
+const TYPE_NAMES = new Set([...COVER_LABELS, 'دورة أسلحة', 'دورة الحراس الجدد', 'دورة تدريبية'])
+
+/** `Training Course: First aid` → its type and course name; null for any other leave. */
+export function trainingLabel(label: string): { type: string; name: string | null } | null {
+  const [type, ...rest] = label.split(': ')
+  if (!COVER_LABELS.has(type.trim().toLowerCase())) return null
+  const name = rest.join(': ').trim()
+  return { type: type.trim(), name: name && !TYPE_NAMES.has(name.toLowerCase()) ? name : null }
+}
 
 export function isTrainingLabel(label: string): boolean {
-  return COVER_LABELS.has(label.trim().toLowerCase())
+  return trainingLabel(label) !== null
 }

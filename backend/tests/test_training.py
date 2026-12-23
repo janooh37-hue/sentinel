@@ -32,6 +32,7 @@ from app.services import (
     perm_service,
     timesheet_service,
     training_service,
+    workforce_read_service,
 )
 from app.services.attendance_evaluation_service import evaluate_case
 from app.services.workforce_access_service import organization_scope
@@ -147,6 +148,48 @@ def test_missed_middle_day_and_undo_reach_biotime_and_the_time_sheet(db_session,
     assert _codes(db_session, away) == ["TR", "TR", "TR"]
 
 
+def test_attendance_names_the_course_and_follows_a_corrected_type(db_session, day):
+    person = day.employees[0]
+    course = _course(db_session, day.admin, [person.id])
+    _drain(db_session)
+
+    def labels() -> tuple[set, set, set]:
+        scope = organization_scope()
+        found = workforce_read_service.employee_attendance_range(
+            db_session,
+            scope=scope,
+            employee_id=person.id,
+            from_date=FIRST,
+            to_date=LAST,
+            include_calendar_leaves=True,
+        )
+        register = workforce_read_service.list_attendance_day(
+            db_session, scope=scope, operational_date=MIDDLE
+        )
+        return (
+            {row["leave_label"] for row in found["days"]},
+            {label for names in found["calendar_leaves"].values() for label in names},
+            {row["leave_label"] for row in register if row["employee_id"] == person.id},
+        )
+
+    assert labels() == ({"Weapons Course: Weapons workshop"},) * 3
+    training_service.update(
+        db_session,
+        day.admin,
+        course.id,
+        TrainingCourseUpdate(
+            kind="general",
+            name="الإسعافات الأولية",
+            start_date=FIRST,
+            end_date=LAST,
+            certificate_expected=False,
+        ),
+    )
+    _drain(db_session)
+    assert labels() == ({"Training Course: الإسعافات الأولية"},) * 3
+    assert _codes(db_session, person) == ["TR", "TR", "TR"]
+
+
 def test_late_punch_or_correction_withdraws_the_absence(db_session, day):
     _sync_catches_up(db_session)
     away = day.employees[0]
@@ -243,6 +286,7 @@ def test_moving_the_course_moves_cover_and_drops_days_outside_it(db_session, sta
         staff,
         course.id,
         TrainingCourseUpdate(
+            kind="weapons",
             name="Weapons workshop",
             start_date=MIDDLE,
             end_date=LAST + timedelta(days=1),

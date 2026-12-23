@@ -199,9 +199,14 @@ def excusing_kind(leave_type: str, status: str, *, deleted: bool) -> LeaveKind |
     return None
 
 
-def leave_label(leave_type: str) -> str | None:
-    """English half of a stored leave type, for display; None when blank."""
-    return english_part(leave_type) or None
+def leave_label(leave_type: str, course_name: str | None = None) -> str | None:
+    """English half of a stored leave type, for display; None when blank.
+
+    Training cover also names its course: ``Training Course: First aid``. The
+    type alone cannot tell two courses apart; the client translates the type.
+    """
+    label = english_part(leave_type) or None
+    return f"{label}: {course_name}" if label and course_name else label
 
 
 _HOURS = re.compile(r"(?:\d+(?:\.\d*)?|\.\d+)")

@@ -239,7 +239,12 @@ def update(
     )
     course.name = payload.name
     course.certificate_expected = payload.certificate_expected
-    if (course.start_date, course.end_date) != (payload.start_date, payload.end_date):
+    if (course.kind, course.start_date, course.end_date) != (
+        payload.kind,
+        payload.start_date,
+        payload.end_date,
+    ):
+        course.kind = payload.kind
         course.start_date, course.end_date = payload.start_date, payload.end_date
         for row in rows:
             if row.returned_on and not course.start_date < row.returned_on <= course.end_date:

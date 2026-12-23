@@ -68443,6 +68443,17 @@
             ],
             "title": "Training Course Id"
           },
+          "training_course_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Course Name"
+          },
           "leave_type": {
             "type": "string",
             "title": "Leave Type"
@@ -68934,6 +68945,17 @@
               }
             ],
             "title": "Training Course Id"
+          },
+          "training_course_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Course Name"
           },
           "leave_type": {
             "type": "string",
@@ -91004,6 +91026,17 @@
             ],
             "title": "Leave Kind"
           },
+          "leave_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leave Label"
+          },
           "duty_segments": {
             "items": {
               "$ref": "#/components/schemas/DutySegmentRead"
@@ -98179,6 +98212,15 @@
       },
       "TrainingCourseUpdate": {
         "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "weapons",
+              "new_guard",
+              "general"
+            ],
+            "title": "Kind"
+          },
           "name": {
             "type": "string",
             "maxLength": 200,
@@ -98203,6 +98245,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "kind",
           "name",
           "start_date",
           "end_date",

@@ -8,7 +8,7 @@
 
 import type { TFunction } from 'i18next'
 
-import { isTrainingLabel } from '@/lib/training'
+import { isTrainingLabel, trainingLabel } from '@/lib/training'
 
 import type { AttendanceRow, RowState } from './attendanceModel'
 
@@ -39,6 +39,10 @@ export interface StatusLabelFacts {
 
 /** Leave subtype in the reader's language, or null when no translation exists. */
 export function leaveSubtypeLabel(t: TFunction, leaveLabel: string): string | null {
+  // Isolated: an English course name inside an Arabic label, or the reverse.
+  const course = trainingLabel(leaveLabel)
+  if (course?.name) return `${leaveSubtypeLabel(t, course.type)} · \u2068${course.name}\u2069`
+  if (course) leaveLabel = course.type
   // Legacy requests can store the bare word (e.g. "Sick" rather than "Sick Leave").
   const name = leaveLabel.trim().toLowerCase().replace(/\b[a-z]/g, (letter) => letter.toUpperCase())
   return t([`leaves.type.${name}`, `leaves.type.${name} Leave`], { defaultValue: '' }) || null
