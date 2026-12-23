@@ -405,8 +405,8 @@ function BookRecordPageBody(): React.JSX.Element {
   // Access is lost or the record is gone: a later outage must not bring the old copy back.
   useEffect(() => {
     if (!isFinalError(error)) return
-    // One version can be missing alone; lost access closes them all.
-    const gone = error instanceof ApiError && error.status === 404
+    // One version can be missing alone; lost access closes them all, and can be a 404 too.
+    const gone = error instanceof ApiError && error.code === 'VERSION_NOT_FOUND'
     qc.getQueryCache()
       .findAll({ queryKey: ['books', 'detail', bookId, ...(gone ? [effectiveVersionId ?? null] : [])] })
       .forEach((query) => query.setState({ data: undefined }))
