@@ -17551,12 +17551,12 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "id" | "name_ar" | "name_en" | "site" | "department" | "duty_unit" | "duty_post" | "position" | "contact" | "nationality" | "doj";
+            field: "id" | "name_ar" | "name_en" | "site" | "department" | "duty_unit" | "duty_post" | "position" | "contact" | "nationality" | "doj" | "status";
             /**
              * Code
              * @enum {string}
              */
-            code: "missing" | "invalid" | "repeated" | "too_long" | "wrong_language";
+            code: "missing" | "invalid" | "repeated" | "too_long" | "wrong_language" | "left";
             /** Detail */
             detail?: string | null;
         };
@@ -17569,7 +17569,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "same_name" | "new_department" | "new_unit" | "unknown_nationality";
+            code: "same_name" | "new_department" | "new_unit" | "unknown_nationality" | "unknown_status";
             /** Detail */
             detail?: string | null;
         };
@@ -17649,6 +17649,11 @@ export interface components {
              */
             doj: string;
             /**
+             * Status
+             * @default
+             */
+            status: string;
+            /**
              * State
              * @enum {string}
              */
@@ -17720,6 +17725,11 @@ export interface components {
              * @default
              */
             doj: string;
+            /**
+             * Status
+             * @default
+             */
+            status: string;
         };
         /** EmployeeBulkRows */
         EmployeeBulkRows: {

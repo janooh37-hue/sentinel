@@ -342,6 +342,52 @@ def test_loaned_people_are_added_as_loaned_and_stay_off_the_timesheet(client, ap
     assert [row.employee_id for row in month.rows] == ["T0014"]
 
 
+def test_a_status_column_never_adds_the_wrong_people_as_active(client, api_db):
+    statuses = [
+        "ملحق",
+        "Loaned - ملحق",
+        "نشط",
+        None,
+        "مستقيل",
+        "Resigned 01/12/2026",
+        "منقول",
+        "غير نشط",
+        "Probation",
+    ]
+    sites = [None, 1, 1, 2, 1, None, 2, None, None]
+    people = [
+        (f"T00{n}", f"Person {n}", site, status)
+        for n, (site, status) in enumerate(zip(sites, statuses, strict=True), start=11)
+    ]
+    body = _upload(client, _workbook(("Employee no", "Name", "Site", "الحالة"), *people)).json()
+    assert body["unused_headings"] == []
+    rows = body["rows"]
+    left = [{"field": "status", "code": "left", "detail": None}]
+    assert [(row["site"], row["state"], row["issues"]) for row in rows] == [
+        ("loaned", "ready", []),
+        ("loaned", "ready", []),
+        ("al_wathba_1", "ready", []),
+        ("al_wathba_2", "ready", []),
+        ("al_wathba_1", "fix", left),
+        ("al_wathba_2", "fix", left),
+        ("al_wathba_2", "fix", left),
+        ("al_wathba_2", "fix", left),
+        ("al_wathba_2", "ready", []),
+    ]
+    assert rows[8]["notes"] == [{"code": "unknown_status", "detail": "Probation"}]
+
+    # The server refuses them too, until the reviewer clears what the list says.
+    refused = client.post(BULK, json={"rows": rows})
+    assert refused.json()["error"]["code"] == "EMPLOYEE_LIST_NOT_READY"
+    ready = [row for row in rows if row["state"] == "ready"] + [rows[4] | {"status": ""}]
+    assert client.post(BULK, json={"rows": ready}).status_code == 201
+    saved = {person.id: person.status for person in api_db.query(Employee)}
+    assert saved == {
+        "T0011": "Loaned", "T0012": "Loaned", "T0013": "Active", "T0014": "Active",
+        "T0015": "Active", "T0019": "Active",
+    }  # fmt: skip
+
+
 def test_a_post_needs_its_unit(client):
     [row] = _read(client, "Employee no\tName\tPost\nT0012\tSalem\tMain gate\n")["rows"]
     assert row["issues"] == [{"field": "duty_unit", "code": "missing", "detail": None}]

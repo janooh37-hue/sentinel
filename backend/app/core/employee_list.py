@@ -95,12 +95,19 @@ _ALIASES: Final[dict[str, tuple[str, ...]]] = {
         "رقم المتحرك", "الجوال", "رقم الجوال", "الموبايل", "رقم الموبايل",
     ),
     "nationality": ("nationality", "الجنسيه"),
+    "status": (
+        "status", "employee status", "employment status", "الحاله", "الحاله الوظيفيه",
+        "حاله الموظف",
+    ),
     "doj": (
         "joining date", "date of joining", "join date", "doj", "start date", "hire date",
         "تاريخ الالتحاق", "تاريخ التعيين", "تاريخ المباشره", "تاريخ الانضمام", "تاريخ الالتحاق بالعمل",
     ),
 }  # fmt: skip
 _FIELD_BY_HEADING: Final = {alias: field for field, names in _ALIASES.items() for alias in names}
+
+#: Read when a list has it. Not in the template: new people are Active, or Loaned by site.
+_EXTRA_FIELDS: Final = ("status",)
 
 #: Also the usual heading of a serial column: a clearer number heading wins.
 _WEAK_NUMBER_HEADINGS: Final = frozenset({"id", "g", "t", "الرقم"})
@@ -210,7 +217,7 @@ def _read_grid(grid: Sequence[Sequence[str]]) -> EmployeeList:
                 "EMPLOYEE_LIST_TOO_LONG", f"A list can hold at most {MAX_ROWS} employees."
             )
         _place_names(values)
-        rows.append((index, {field: values.get(field, "") for field in FIELDS}))
+        rows.append((index, {field: values.get(field, "") for field in (*FIELDS, *_EXTRA_FIELDS)}))
     if not rows:
         raise EmployeeListError("EMPLOYEE_LIST_EMPTY", "No employees were found in the list.")
     unused = (

@@ -20,6 +20,7 @@ EmployeeBulkField = Literal[
     "contact",
     "nationality",
     "doj",
+    "status",
 ]
 #: ``ready`` can be added, ``exists`` is already in Sentinel, ``fix`` has a problem.
 EmployeeBulkState = Literal["ready", "exists", "fix"]
@@ -45,6 +46,8 @@ class EmployeeBulkRowWrite(BaseModel):
     contact: str = Field(default="", max_length=MAX_CELL)
     nationality: str = Field(default="", max_length=MAX_CELL)
     doj: str = Field(default="", max_length=MAX_CELL)
+    #: What the list says, kept only while it needs attention: left, or not understood.
+    status: str = Field(default="", max_length=MAX_CELL)
 
 
 class EmployeeBulkRows(BaseModel):
@@ -55,7 +58,7 @@ class EmployeeBulkIssue(BaseModel):
     """A problem that stops the row from being added."""
 
     field: EmployeeBulkField
-    code: Literal["missing", "invalid", "repeated", "too_long", "wrong_language"]
+    code: Literal["missing", "invalid", "repeated", "too_long", "wrong_language", "left"]
     #: ``repeated``: the row that has the number first.
     detail: str | None = None
 
@@ -63,8 +66,10 @@ class EmployeeBulkIssue(BaseModel):
 class EmployeeBulkNote(BaseModel):
     """Worth a look; the row can still be added."""
 
-    code: Literal["same_name", "new_department", "new_unit", "unknown_nationality"]
-    #: ``same_name``: the number of the existing employee.
+    code: Literal[
+        "same_name", "new_department", "new_unit", "unknown_nationality", "unknown_status"
+    ]
+    #: ``same_name``: the number of the existing employee. ``unknown_status``: the text.
     detail: str | None = None
 
 

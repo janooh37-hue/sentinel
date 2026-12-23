@@ -9,7 +9,7 @@ import { BULK_FIELDS, PLACE_FIELDS, placeOptions, type BulkField } from './bulkM
 import { SitePicker } from './SitePicker'
 
 /** Problems worded for their own field; the rest share one wording. */
-const OWN_ISSUES = new Set(['id_missing', 'id_invalid', 'id_repeated', 'site_invalid', 'duty_unit_missing', 'doj_invalid'])
+const OWN_ISSUES = new Set(['id_missing', 'id_invalid', 'id_repeated', 'site_invalid', 'duty_unit_missing', 'doj_invalid', 'status_left'])
 
 /** Edits one person of the list. Problem rows show only the fields to fix. */
 export function BulkRowEditor({ row, fields = BULK_FIELDS, roster, busy, onSave, onCancel }: {

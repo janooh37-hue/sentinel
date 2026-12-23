@@ -15,7 +15,7 @@ vi.mock('@/lib/api', async (original) => ({
 
 function person(row: number, extra: Partial<EmployeeBulkRow> = {}): EmployeeBulkRow {
   return {
-    row, id: `T000${row}`, name_en: `Person ${row}`, name_ar: '', department: '', duty_unit: '', duty_post: '', position: '', contact: '', nationality: '', doj: '',
+    row, id: `T000${row}`, name_en: `Person ${row}`, name_ar: '', department: '', duty_unit: '', duty_post: '', position: '', contact: '', nationality: '', doj: '', status: '',
     state: 'ready', site: 'al_wathba_2', issues: [], notes: [], ...extra,
   }
 }
@@ -95,6 +95,19 @@ it('sends the chosen Excel file and lets the ticked people be set as loaned', as
   await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
   expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0].map((row) => row.site)).toEqual(['al_wathba_2', 'loaned'])
   expect(within(screen.getByRole('table')).getByText('Loaned')).toBeInTheDocument()
+})
+
+it('holds back someone the list says has left until that is cleared', async () => {
+  open()
+  await review([person(1, { status: 'Resigned', state: 'fix', issues: [{ field: 'status', code: 'left', detail: null }] })])
+  vi.mocked(api.checkEmployeeList).mockResolvedValue({ rows: [person(1)] })
+  const field = screen.getByLabelText('Status in the list')
+  expect(field).toHaveValue('Resigned')
+  expect(field).toHaveAccessibleDescription('The list says this person has left. Remove them, or clear this box to add them as Active.')
+  await userEvent.clear(field)
+  await userEvent.click(screen.getByRole('button', { name: 'Save and check' }))
+  expect(await screen.findByRole('button', { name: 'Add 1 employee' })).toBeEnabled()
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0]).toMatchObject([{ id: 'T0001', status: '' }])
 })
 
 it('includes people still to fix when setting everyone, and keeps the post of those already in the unit', async () => {

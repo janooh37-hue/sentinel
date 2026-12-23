@@ -71950,7 +71950,8 @@
               "position",
               "contact",
               "nationality",
-              "doj"
+              "doj",
+              "status"
             ],
             "title": "Field"
           },
@@ -71961,7 +71962,8 @@
               "invalid",
               "repeated",
               "too_long",
-              "wrong_language"
+              "wrong_language",
+              "left"
             ],
             "title": "Code"
           },
@@ -71993,7 +71995,8 @@
               "same_name",
               "new_department",
               "new_unit",
-              "unknown_nationality"
+              "unknown_nationality",
+              "unknown_status"
             ],
             "title": "Code"
           },
@@ -72142,6 +72145,12 @@
             "title": "Doj",
             "default": ""
           },
+          "status": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Status",
+            "default": ""
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -72246,6 +72255,12 @@
             "type": "string",
             "maxLength": 512,
             "title": "Doj",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Status",
             "default": ""
           }
         },

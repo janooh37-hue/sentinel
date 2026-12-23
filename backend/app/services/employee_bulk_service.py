@@ -11,7 +11,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from datetime import date, datetime
-from typing import Final
+from typing import Final, Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -91,6 +91,45 @@ def _spellings(names: Iterable[str | None]) -> dict[str, str]:
     return usual
 
 
+_LEFT_WORDS: Final = frozenset(
+    [
+        "resigned",
+        "resignation",
+        "terminated",
+        "termination",
+        "transferred",
+        "transfer",
+        "left",
+        "inactive",
+        "not",
+        "non",
+        "مستقيل",
+        "استقال",
+        "استقاله",
+        "مفصول",
+        "منقول",
+        "نقل",
+        "منتهي",
+        "منتهيه",
+        "انتهت",
+        "انهاء",
+        "غير",
+    ]
+)
+_LOANED_WORDS: Final = frozenset(["loan", "loaned", "ملحق", "الملحق", "معار", "المعار"])
+_ACTIVE_WORDS: Final = frozenset(["active", "working", "نشط", "راس"])  # "على رأس عمله"
+
+
+def _read_status(text: str) -> Literal["left", "loaned", "active"] | None:
+    """What a status cell means. Any sign of leaving wins: it must be looked at."""
+    words = set(re.findall(r"\w+", _name_key(text)))
+    if words & _LEFT_WORDS:
+        return "left"
+    if words & _LOANED_WORDS:
+        return "loaned"
+    return "active" if words & _ACTIVE_WORDS else None
+
+
 def _implied_site(*places: str) -> EmployeeSite:
     return "al_wathba_1" if any(map(names_wathba_1, places)) else DEFAULT_SITE
 
@@ -114,6 +153,11 @@ def _clean(row: EmployeeBulkRowWrite) -> dict[str, str]:
     values = {key: " ".join(text.split()) for key, text in row.model_dump(exclude={"row"}).items()}
     values["id"] = re.sub(r"[\s_-]+", "", values["id"].translate(_DIGITS)).upper()
     _place(values)
+    status = _read_status(values["status"])
+    if status == "loaned":
+        values["site"] = LOANED
+    if status in ("loaned", "active"):
+        values["status"] = ""
     contact = values["contact"].translate(_DIGITS)
     # Excel drops the leading zero of a mobile number stored as a number.
     if re.fullmatch(r"5\d{8}", contact):
@@ -148,6 +192,8 @@ def _issues(values: dict[str, str], first_row: int | None) -> list[EmployeeBulkI
         issues.append(EmployeeBulkIssue(field="contact", code="invalid"))
     if values["doj"] and _parse_date(values["doj"]) is None:
         issues.append(EmployeeBulkIssue(field="doj", code="invalid"))
+    if _read_status(values["status"]) == "left":
+        issues.append(EmployeeBulkIssue(field="status", code="left"))
     issues.extend(
         EmployeeBulkIssue(field=field, code="too_long")
         for field, limit in _LIMITS
@@ -207,6 +253,8 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
                 notes.append(EmployeeBulkNote(code="new_unit"))
             if values["nationality"] and resolve_country(values["nationality"]) is None:
                 notes.append(EmployeeBulkNote(code="unknown_nationality"))
+            if values["status"] and _read_status(values["status"]) is None:
+                notes.append(EmployeeBulkNote(code="unknown_status", detail=values["status"]))
         checked.append(
             EmployeeBulkRow.model_validate(
                 {

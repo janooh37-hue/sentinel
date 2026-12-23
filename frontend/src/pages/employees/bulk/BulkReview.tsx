@@ -7,7 +7,7 @@ import { api, type EmployeeBulkRow } from '@/lib/api'
 import { formatDmy } from '@/lib/formatDmy'
 import { BulkPlacePanel, type BulkPlace } from './BulkPlacePanel'
 import { BulkRowEditor } from './BulkRowEditor'
-import { BULK_FIELDS, bulkRowName } from './bulkModel'
+import { FIX_FIELDS, bulkRowName } from './bulkModel'
 
 const CELL = 'px-3 py-2 text-start max-md:block max-md:px-0 max-md:py-0.5'
 
@@ -16,7 +16,7 @@ function RowNotes({ row }: { row: EmployeeBulkRow }): React.JSX.Element | null {
   if (row.notes.length === 0) return null
   return (
     <ul className="mt-1 text-xs text-warning">
-      {row.notes.map((note) => <li key={note.code}>{t(`employees.bulk.note.${note.code}`, { id: note.detail })}</li>)}
+      {row.notes.map((note) => <li key={note.code}>{t(`employees.bulk.note.${note.code}`, { id: note.detail, status: note.detail })}</li>)}
     </ul>
   )
 }
@@ -94,7 +94,7 @@ export function BulkReview({ rows, busy, editing, onEdit, onChange }: {
                   </div>
                   {removeButton(row)}
                 </div>
-                <BulkRowEditor row={row} fields={BULK_FIELDS.filter((field) => row.issues.some((issue) => issue.field === field))} roster={roster} busy={busy} onSave={save} />
+                <BulkRowEditor row={row} fields={FIX_FIELDS.filter((field) => row.issues.some((issue) => issue.field === field))} roster={roster} busy={busy} onSave={save} />
               </li>
             ))}
           </ul>

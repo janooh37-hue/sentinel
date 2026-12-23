@@ -545,6 +545,7 @@
         "department": "Home department",
         "duty_unit": "Home unit",
         "duty_post": "Home post",
+        "status": "Status in the list",
         "position": "Job title",
         "contact": "Phone",
         "nationality": "Nationality",
@@ -553,6 +554,7 @@
       "issue": {
         "duty_unit_missing": "Enter the unit this post belongs to.",
         "site_invalid": "Choose Al Wathba 1, Al Wathba 2 or Loaned.",
+        "status_left": "The list says this person has left. Remove them, or clear this box to add them as Active.",
         "id_missing": "Enter the employee number.",
         "id_invalid": "Use G or T followed by 3–4 digits.",
         "id_repeated": "Row {{row}} already has this number.",
@@ -565,6 +567,7 @@
       "note": {
         "same_name": "Same name as {{id}}. Check that this is a different person.",
         "new_unit": "New unit: no one is in it yet.",
+        "unknown_status": "The list gives the status “{{status}}”, which Sentinel does not know. Check the work site choice.",
         "new_department": "New department: not used by anyone yet.",
         "unknown_nationality": "Nationality not recognised. It will be saved as written."
       },
