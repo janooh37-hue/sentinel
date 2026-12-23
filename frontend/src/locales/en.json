@@ -554,6 +554,8 @@
       "issue": {
         "duty_unit_missing": "Enter the unit this post belongs to.",
         "site_invalid": "Choose Al Wathba 1, Al Wathba 2 or Loaned.",
+        "site_misplaced": "“{{value}}” is not a work site. It looks like it belongs in {{field}}. Choose the work site.",
+        "misplaced": "“{{value}}” looks like it belongs in {{field}}.",
         "status_left": "The list says this person has left. Remove them, or clear this box to add them as Active.",
         "id_missing": "Enter the employee number.",
         "id_invalid": "Use G or T followed by 3–4 digits.",
@@ -564,9 +566,18 @@
         "doj_invalid": "Write the date as day/month/year.",
         "too_long": "This text is too long."
       },
+      "move": {
+        "move": "Move to {{field}}",
+        "swap": "Swap with {{field}}",
+        "clear": "Clear this box",
+        "keep": "Keep it here",
+        "all": "Make all suggested corrections ({{total}} people)"
+      },
       "note": {
         "same_name": "Same name as {{id}}. Check that this is a different person.",
         "new_unit": "New unit: no one is in it yet.",
+        "new_post": "New post: no one is at it yet.",
+        "new_position": "New job title: no one has it yet.",
         "unknown_status": "The list gives the status “{{status}}”, which Sentinel does not know. Check the work site choice.",
         "new_department": "New department: not used by anyone yet.",
         "unknown_nationality": "Nationality not recognised. It will be saved as written."

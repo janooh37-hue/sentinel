@@ -71963,7 +71963,8 @@
               "repeated",
               "too_long",
               "wrong_language",
-              "left"
+              "left",
+              "misplaced"
             ],
             "title": "Code"
           },
@@ -71977,6 +71978,52 @@
               }
             ],
             "title": "Detail"
+          },
+          "belongs": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "id",
+                  "name_ar",
+                  "name_en",
+                  "site",
+                  "department",
+                  "duty_unit",
+                  "duty_post",
+                  "position",
+                  "contact",
+                  "nationality",
+                  "doj",
+                  "status"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Belongs"
+          },
+          "move": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "move",
+                  "swap",
+                  "clear"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Move"
+          },
+          "can_keep": {
+            "type": "boolean",
+            "title": "Can Keep",
+            "default": false
           }
         },
         "type": "object",
@@ -71995,6 +72042,8 @@
               "same_name",
               "new_department",
               "new_unit",
+              "new_post",
+              "new_position",
               "unknown_nationality",
               "unknown_status"
             ],
@@ -72151,6 +72200,15 @@
             "title": "Status",
             "default": ""
           },
+          "kept": {
+            "items": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Kept"
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -72262,6 +72320,15 @@
             "maxLength": 512,
             "title": "Status",
             "default": ""
+          },
+          "kept": {
+            "items": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Kept"
           }
         },
         "type": "object",

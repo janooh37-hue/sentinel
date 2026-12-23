@@ -7,7 +7,7 @@ import { api, type EmployeeBulkRow } from '@/lib/api'
 import { formatDmy } from '@/lib/formatDmy'
 import { BulkPlacePanel, type BulkPlace } from './BulkPlacePanel'
 import { BulkRowEditor } from './BulkRowEditor'
-import { FIX_FIELDS, bulkRowName } from './bulkModel'
+import { FIX_FIELDS, allCorrections, bulkRowName, placeInSiteBox } from './bulkModel'
 
 const CELL = 'px-3 py-2 text-start max-md:block max-md:px-0 max-md:py-0.5'
 
@@ -42,6 +42,10 @@ export function BulkReview({ rows, busy, editing, onEdit, onChange }: {
   const ready = rows.filter((row) => row.state === 'ready')
   const existing = rows.filter((row) => row.state === 'exists')
   const selected = ready.filter((row) => ticked.has(row.row))
+  const corrections = new Map(fix.flatMap((row) => {
+    const change = allCorrections(row)
+    return change ? [[row, change] as const] : []
+  }))
 
   function save(next: EmployeeBulkRow): void {
     onEdit(null)
@@ -55,7 +59,7 @@ export function BulkReview({ rows, busy, editing, onEdit, onChange }: {
       if (!targets.has(row)) return row
       // A post belongs to its unit: someone moved to another unit leaves the old post.
       const moved = place.duty_unit !== undefined && place.duty_unit !== row.duty_unit
-      return { ...row, ...(moved && { duty_post: '' }), ...place }
+      return { ...row, ...(place.site && placeInSiteBox(row)), ...(moved && { duty_post: '' }), ...place }
     }))
   }
   function tick(row: number, on: boolean): void {
@@ -82,7 +86,15 @@ export function BulkReview({ rows, busy, editing, onEdit, onChange }: {
       )}
       {fix.length > 0 && (
         <section aria-labelledby="bulk-fix-heading">
-          <h2 id="bulk-fix-heading" className="mb-2 text-base font-bold">{t('employees.bulk.fixTitle', { count: fix.length })}</h2>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 id="bulk-fix-heading" className="text-base font-bold">{t('employees.bulk.fixTitle', { count: fix.length })}</h2>
+            {corrections.size > 1 && (
+              <Button type="button" variant="secondary" className="min-h-11" disabled={busy || editing !== null}
+                onClick={() => onChange(rows.map((row) => ({ ...row, ...corrections.get(row) })))}>
+                {t('employees.bulk.move.all', { total: corrections.size })}
+              </Button>
+            )}
+          </div>
           <ul className="divide-y divide-hairline rounded-lg border border-border bg-surface">
             {fix.map((row) => (
               <li key={row.row} className="p-4">
@@ -94,7 +106,7 @@ export function BulkReview({ rows, busy, editing, onEdit, onChange }: {
                   </div>
                   {removeButton(row)}
                 </div>
-                <BulkRowEditor row={row} fields={FIX_FIELDS.filter((field) => row.issues.some((issue) => issue.field === field))} roster={roster} busy={busy} onSave={save} />
+                <BulkRowEditor row={row} fields={FIX_FIELDS.filter((field) => row.issues.some((issue) => issue.field === field || issue.belongs === field))} roster={roster} busy={busy} onSave={save} />
               </li>
             ))}
           </ul>

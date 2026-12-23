@@ -16,10 +16,12 @@ vi.mock('@/lib/api', async (original) => ({
 function person(row: number, extra: Partial<EmployeeBulkRow> = {}): EmployeeBulkRow {
   return {
     row, id: `T000${row}`, name_en: `Person ${row}`, name_ar: '', department: '', duty_unit: '', duty_post: '', position: '', contact: '', nationality: '', doj: '', status: '',
-    state: 'ready', site: 'al_wathba_2', issues: [], notes: [], ...extra,
+    state: 'ready', site: 'al_wathba_2', kept: [], issues: [], notes: [], ...extra,
   }
 }
-const broken = person(2, { id: '0002', state: 'fix', issues: [{ field: 'id', code: 'invalid', detail: null }] })
+type Issue = EmployeeBulkRow['issues'][number]
+const issue = (field: Issue['field'], code: Issue['code'], extra: Partial<Issue> = {}): Issue => ({ field, code, detail: null, belongs: null, move: null, can_keep: false, ...extra })
+const broken = person(2, { id: '0002', state: 'fix', issues: [issue('id', 'invalid')] })
 
 function open(onClose = vi.fn()) {
   const router = createMemoryRouter([{ path: '/', element: <BulkAddEmployees onClose={onClose} /> }, { path: '*', element: <p>Elsewhere</p> }])
@@ -99,7 +101,7 @@ it('sends the chosen Excel file and lets the ticked people be set as loaned', as
 
 it('holds back someone the list says has left until that is cleared', async () => {
   open()
-  await review([person(1, { status: 'Resigned', state: 'fix', issues: [{ field: 'status', code: 'left', detail: null }] })])
+  await review([person(1, { status: 'Resigned', state: 'fix', issues: [issue('status', 'left')] })])
   vi.mocked(api.checkEmployeeList).mockResolvedValue({ rows: [person(1)] })
   const field = screen.getByLabelText('Status in the list')
   expect(field).toHaveValue('Resigned')
@@ -194,7 +196,7 @@ it('does not add people while one of them is still being edited', async () => {
 
 it('keeps a typed fix when another row clears this row of an issue', async () => {
   open()
-  const repeated = person(2, { name_en: '', state: 'fix', issues: [{ field: 'id', code: 'repeated', detail: '1' }, { field: 'name_en', code: 'missing', detail: null }] })
+  const repeated = person(2, { name_en: '', state: 'fix', issues: [issue('id', 'repeated', { detail: '1' }), issue('name_en', 'missing')] })
   await review([person(1), repeated])
   await userEvent.type(screen.getByLabelText('English name'), 'Typed Name')
   vi.mocked(api.checkEmployeeList).mockResolvedValue({ rows: [{ ...repeated, issues: [repeated.issues[1]] }] })
@@ -211,4 +213,69 @@ it('explains an unreadable list and keeps the pasted text', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Check list' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('No employees were found.')
   expect(screen.getByLabelText('Or paste rows from Excel')).toHaveValue('nothing useful')
+})
+
+it('corrects two swapped values with one press and sends both boxes', async () => {
+  open()
+  await review([person(1, { duty_unit: 'Gate', duty_post: 'First Company', state: 'fix', issues: [
+    issue('duty_unit', 'misplaced', { belongs: 'duty_post', move: 'swap', can_keep: true }),
+    issue('duty_post', 'misplaced', { belongs: 'duty_unit', move: 'swap', can_keep: true }),
+  ] })])
+  vi.mocked(api.checkEmployeeList).mockResolvedValue({ rows: [person(1)] })
+  const list = screen.getByRole('list')
+  expect(within(list).getByLabelText('Home unit')).toHaveAccessibleDescription(/Gate.* looks like it belongs in Home post\./)
+  expect(within(list).getAllByRole('button', { name: /^Swap with/ })).toHaveLength(1)
+  await userEvent.click(within(list).getByRole('button', { name: 'Swap with Home post' }))
+  expect(await screen.findByRole('button', { name: 'Add 1 employee' })).toBeEnabled()
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0]).toMatchObject([{ duty_unit: 'First Company', duty_post: 'Gate' }])
+})
+
+it('makes every suggested correction at once and leaves the rest to be fixed by hand', async () => {
+  open()
+  const swapped = (row: number) => person(row, { duty_unit: 'Gate', duty_post: 'First Company', state: 'fix', issues: [
+    issue('duty_unit', 'misplaced', { belongs: 'duty_post', move: 'swap' }), issue('duty_post', 'misplaced', { belongs: 'duty_unit', move: 'swap' }),
+  ] })
+  const site = person(4, { site: 'Security', state: 'fix', issues: [issue('site', 'misplaced', { belongs: 'department', move: 'move' })] })
+  await review([swapped(1), person(5), swapped(3), broken, site])
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: [...rows] }))
+  await userEvent.click(screen.getByRole('button', { name: 'Make all suggested corrections (2 people)' }))
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
+  const sent = vi.mocked(api.checkEmployeeList).mock.calls[0][0]
+  expect(sent.map((row) => [row.row, row.duty_unit, row.duty_post, row.site])).toEqual([
+    [1, 'First Company', 'Gate', 'al_wathba_2'], [5, '', '', 'al_wathba_2'], [3, 'First Company', 'Gate', 'al_wathba_2'], [2, '', '', 'al_wathba_2'], [4, '', '', 'Security'],
+  ])
+})
+
+it('moves a phone number out of the job title, keeping what else was typed', async () => {
+  open()
+  await review([person(1, { name_en: '', position: '0501234567', state: 'fix', issues: [
+    issue('position', 'misplaced', { belongs: 'contact', move: 'move' }), issue('name_en', 'missing'),
+  ] })])
+  vi.mocked(api.checkEmployeeList).mockResolvedValue({ rows: [person(1)] })
+  expect(screen.queryByRole('button', { name: 'Keep it here' })).not.toBeInTheDocument()
+  await userEvent.type(screen.getByLabelText('English name'), 'Typed Name')
+  await userEvent.click(screen.getByRole('button', { name: 'Move to Phone' }))
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0]).toMatchObject([{ name_en: 'Typed Name', position: '', contact: '0501234567' }])
+})
+
+it('keeps a name where it is when the reviewer says so', async () => {
+  open()
+  await review([person(1, { duty_post: 'Guard', state: 'fix', issues: [issue('duty_post', 'misplaced', { belongs: 'position', can_keep: true })] })])
+  vi.mocked(api.checkEmployeeList).mockResolvedValue({ rows: [person(1)] })
+  await userEvent.click(screen.getByRole('button', { name: 'Keep it here' }))
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0]).toMatchObject([{ duty_post: 'Guard', kept: ['Guard'] }])
+})
+
+it.each(['row', 'panel'])('keeps a department written as the site when the site is chosen in the %s', async (where) => {
+  open()
+  await review([person(1, { site: 'Security', state: 'fix', issues: [issue('site', 'misplaced', { belongs: 'department', move: 'move' })] })])
+  vi.mocked(api.checkEmployeeList).mockResolvedValue({ rows: [person(1)] })
+  const place = within(where === 'row' ? screen.getByRole('list') : screen.getByRole('form', { name: 'Set where this person is based' }))
+  if (where === 'row') expect(place.getByLabelText('Home department')).toHaveValue('Security')
+  await userEvent.click(place.getByRole('button', { name: 'Al Wathba 1' }))
+  await userEvent.click(screen.getByRole('button', { name: where === 'row' ? 'Save and check' : 'Apply' }))
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0]).toMatchObject([{ site: 'al_wathba_1', department: 'Security' }])
 })

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -48,6 +48,11 @@ class EmployeeBulkRowWrite(BaseModel):
     doj: str = Field(default="", max_length=MAX_CELL)
     #: What the list says, kept only while it needs attention: left, or not understood.
     status: str = Field(default="", max_length=MAX_CELL)
+    #: Texts the reviewer confirmed are in the right box though they look misplaced.
+    #: Holding the text itself means a later edit is checked again.
+    kept: list[Annotated[str, Field(max_length=MAX_CELL)]] = Field(
+        default_factory=list, max_length=20
+    )
 
 
 class EmployeeBulkRows(BaseModel):
@@ -58,16 +63,31 @@ class EmployeeBulkIssue(BaseModel):
     """A problem that stops the row from being added."""
 
     field: EmployeeBulkField
-    code: Literal["missing", "invalid", "repeated", "too_long", "wrong_language", "left"]
+    code: Literal[
+        "missing", "invalid", "repeated", "too_long", "wrong_language", "left", "misplaced"
+    ]
     #: ``repeated``: the row that has the number first.
     detail: str | None = None
+    #: ``misplaced``: the box this text belongs in.
+    belongs: EmployeeBulkField | None = None
+    #: ``misplaced``: the one-press correction, when there is a safe one. ``clear``: the
+    #: right box already holds the same text.
+    move: Literal["move", "swap", "clear"] | None = None
+    #: ``misplaced``: the reviewer may confirm the text is right where it is.
+    can_keep: bool = False
 
 
 class EmployeeBulkNote(BaseModel):
     """Worth a look; the row can still be added."""
 
     code: Literal[
-        "same_name", "new_department", "new_unit", "unknown_nationality", "unknown_status"
+        "same_name",
+        "new_department",
+        "new_unit",
+        "new_post",
+        "new_position",
+        "unknown_nationality",
+        "unknown_status",
     ]
     #: ``same_name``: the number of the existing employee. ``unknown_status``: the text.
     detail: str | None = None

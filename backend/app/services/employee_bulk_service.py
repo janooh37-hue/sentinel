@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import date, datetime
 from typing import Final, Literal
 
@@ -42,6 +42,7 @@ from app.db.models import Employee, EmployeeFormerId
 from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee import EMPLOYEE_STATUS_ACTIVE, EMPLOYEE_STATUS_LOANED, EmployeeCreate
 from app.schemas.employee_bulk import (
+    EmployeeBulkField,
     EmployeeBulkIssue,
     EmployeeBulkNote,
     EmployeeBulkRead,
@@ -134,23 +135,144 @@ def _implied_site(*places: str) -> EmployeeSite:
     return "al_wathba_1" if any(map(names_wathba_1, places)) else DEFAULT_SITE
 
 
+_PLACES: Final = ("department", "duty_unit", "duty_post")
+
+
+def _site_of(text: str, *, named: bool = False) -> str | None:
+    """The work site choice a cell stands for, Loaned included."""
+    return LOANED if is_loaned(text) else read_site(text, named=named)
+
+
 def _place(values: dict[str, str]) -> None:
     """Settle the site: its own column, else whichever place cell says which one."""
-    if values["site"]:
-        loaned = LOANED if is_loaned(values["site"]) else None
-        values["site"] = loaned or read_site(values["site"]) or values["site"]
+    written = values["site"]
+    if own := _site_of(written):
+        values["site"] = own
+        for field in _PLACES:
+            # The same site written twice; a different one is reported as misplaced.
+            if _site_of(values[field], named=True) == own:
+                values[field] = ""
         return
-    places = ("department", "duty_unit", "duty_post")
-    for field in places:
-        # Lists often put only the site under "location" or "department".
-        if site := read_site(values[field], named=field != "department"):
-            values["site"], values[field] = site, ""
+    for field in _PLACES:
+        # Lists often put only the site under "location" or "department". Whatever stood
+        # in the site column instead trades places with it.
+        if site := _site_of(values[field], named=field != "department"):
+            values["site"], values[field] = site, written
             return
-    values["site"] = _implied_site(*(values[field] for field in places))
+    values["site"] = written or _implied_site(*(values[field] for field in _PLACES))
+
+
+#: Where a misplaced text may belong, the most certain kinds first.
+_KINDS: Final[tuple[EmployeeBulkField, ...]] = (
+    "site",
+    "contact",
+    "doj",
+    "id",
+    "duty_unit",
+    "department",
+    "duty_post",
+    "position",
+    "nationality",
+)
+#: Recognised by their form, so never right in another box.
+_CERTAIN: Final = frozenset({"site", "contact", "doj"})
+_NAMES: Final[tuple[EmployeeBulkField, ...]] = ("name_ar", "name_en")
+
+#: Folded names already used for each place and for job titles.
+_Known = Mapping[str, Collection[str]]
+
+
+def _is_phone(text: str) -> bool:
+    """A cell that is nothing but a full phone number (an Emirates ID has 15 digits)."""
+    return (
+        re.fullmatch(r"\+?[\d\s()-]+", text) is not None
+        and 9 <= len(re.findall(r"\d", text)) <= 14
+        and _parse_date(text) is None
+    )
+
+
+def _looks_like(kind: str, text: str, known: _Known) -> bool:
+    match kind:
+        case "site":
+            return _site_of(text, named=True) is not None
+        case "contact":
+            return _is_phone(text)
+        case "doj":
+            return _parse_date(text) is not None
+        case "id":
+            return is_employee_number(re.sub(r"[\s_-]+", "", text.translate(_DIGITS)).upper())
+        case "nationality":
+            return resolve_country(text) is not None
+        case _:
+            return _name_key(text) in known.get(kind, ())
+
+
+def _at_home(field: str, text: str, known: _Known) -> bool:
+    if field == "contact":  # looser than _is_phone: people add notes and second numbers
+        return normalize_phone(text) is not None and _parse_date(text) is None
+    return _looks_like(field, text, known)
+
+
+def _belongs(field: str, text: str, known: _Known) -> EmployeeBulkField | None:
+    """The other box this text belongs in, or ``None`` when it is fine where it is."""
+    if not text or _at_home(field, text, known):
+        return None
+    for kind in _KINDS:
+        if kind == field:
+            continue
+        # "ملحق" is also a job title, and some people are named after countries.
+        if kind == "site" and field not in _PLACES:
+            continue
+        if kind == "nationality" and field in _NAMES:
+            continue
+        if _looks_like(kind, text, known):
+            return kind
+    return None
+
+
+def _move(
+    field: str, target: str, values: dict[str, str], known: _Known
+) -> Literal["move", "swap", "clear"] | None:
+    """The correction to offer, only when it leaves both boxes better than before."""
+    if not values[target]:
+        return "move"
+    if _name_key(values[target]) == _name_key(values[field]):
+        return "clear"
+    # The site is one of three choices, so nothing can be swapped into it.
+    if field == "site" or _at_home(target, values[target], known):
+        return None
+    return "swap"
+
+
+def _misplaced(
+    values: dict[str, str], kept: Collection[str], known: _Known
+) -> list[EmployeeBulkIssue]:
+    issues: list[EmployeeBulkIssue] = []
+    for field in (*_NAMES, *_KINDS):
+        target = _belongs(field, values[field], known)
+        if target is None:
+            continue
+        # A loaned person's department may name the site they came from.
+        if target == "site" and values["site"] == LOANED:
+            continue
+        can_keep = target not in _CERTAIN and field not in ("id", "site", "contact", "doj")
+        if can_keep and values[field] in kept:
+            continue
+        issues.append(
+            EmployeeBulkIssue(
+                field=field,
+                code="misplaced",
+                belongs=target,
+                move=_move(field, target, values, known),
+                can_keep=can_keep,
+            )
+        )
+    return issues
 
 
 def _clean(row: EmployeeBulkRowWrite) -> dict[str, str]:
-    values = {key: " ".join(text.split()) for key, text in row.model_dump(exclude={"row"}).items()}
+    cells = row.model_dump(exclude={"row", "kept"})
+    values = {key: " ".join(text.split()) for key, text in cells.items()}
     values["id"] = re.sub(r"[\s_-]+", "", values["id"].translate(_DIGITS)).upper()
     _place(values)
     status = _read_status(values["status"])
@@ -170,7 +292,9 @@ def _clean(row: EmployeeBulkRowWrite) -> dict[str, str]:
     return values
 
 
-def _issues(values: dict[str, str], first_row: int | None) -> list[EmployeeBulkIssue]:
+def _issues(
+    values: dict[str, str], first_row: int | None, misplaced: list[EmployeeBulkIssue]
+) -> list[EmployeeBulkIssue]:
     issues: list[EmployeeBulkIssue] = []
     if not values["id"]:
         issues.append(EmployeeBulkIssue(field="id", code="missing"))
@@ -199,7 +323,25 @@ def _issues(values: dict[str, str], first_row: int | None) -> list[EmployeeBulkI
         for field, limit in _LIMITS
         if len(values[field]) > limit
     )
-    return issues
+    # Saying where a text belongs explains its box better than "invalid" would, and
+    # moving a unit out of the post box also answers "which unit?".
+    explained = {issue.field for issue in misplaced}
+    if any(issue.belongs == "duty_unit" and issue.move == "move" for issue in misplaced):
+        explained.add("duty_unit")
+    return misplaced + [issue for issue in issues if issue.field not in explained]
+
+
+_NEW_NAME_NOTES: Final[
+    tuple[
+        tuple[str, Literal["new_department", "new_unit", "new_post", "new_position"]],
+        ...,
+    ]
+] = (
+    ("department", "new_department"),
+    ("duty_unit", "new_unit"),
+    ("duty_post", "new_post"),
+    ("position", "new_position"),
+)
 
 
 def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBulkRow]:
@@ -211,6 +353,8 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
             Employee.department,
             Employee.duty_unit,
             Employee.duty_post,
+            Employee.position,
+            Employee.position_ar,
         )
     ).all()
     # A corrected number stays reserved for the person who once held it.
@@ -226,6 +370,12 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
         "duty_unit": _spellings([*(person.duty_unit for person in known), *DUTY_UNIT_TO_CREW]),
         "duty_post": _spellings(person.duty_post for person in known),
     }
+    names: _Known = places | {
+        "position": {
+            _name_key(title) for person in known for title in (person.position, person.position_ar)
+        }
+        - {""}
+    }
 
     first_rows: dict[str, int] = {}
     checked: list[EmployeeBulkRow] = []
@@ -237,21 +387,30 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
         if number in taken:
             state, issues = "exists", []
         else:
-            issues = _issues(values, first_rows.get(number) if number else None)
+            misplaced = _misplaced(values, row.kept, names)
+            issues = _issues(values, first_rows.get(number) if number else None, misplaced)
             first_rows.setdefault(number, row.row)
             state = "fix" if issues else "ready"
         notes: list[EmployeeBulkNote] = []
         if state != "exists":
+            moving = {issue.field for issue in issues if issue.code == "misplaced"}
             same = by_name.get(_name_key(values["name_ar"])) or by_name.get(
                 _name_key(values["name_en"])
             )
             if same:
                 notes.append(EmployeeBulkNote(code="same_name", detail=same[0]))
-            if _name_key(values["department"]) not in {"", *places["department"]}:
-                notes.append(EmployeeBulkNote(code="new_department"))
-            if _name_key(values["duty_unit"]) not in {"", *places["duty_unit"]}:
-                notes.append(EmployeeBulkNote(code="new_unit"))
-            if values["nationality"] and resolve_country(values["nationality"]) is None:
+            notes.extend(
+                EmployeeBulkNote(code=code)
+                for field, code in _NEW_NAME_NOTES
+                if field not in moving
+                and values[field]
+                and _name_key(values[field]) not in names[field]
+            )
+            if (
+                "nationality" not in moving
+                and values["nationality"]
+                and resolve_country(values["nationality"]) is None
+            ):
                 notes.append(EmployeeBulkNote(code="unknown_nationality"))
             if values["status"] and _read_status(values["status"]) is None:
                 notes.append(EmployeeBulkNote(code="unknown_status", detail=values["status"]))
@@ -260,6 +419,7 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
                 {
                     **values,
                     "row": row.row,
+                    "kept": row.kept,
                     "state": state,
                     "issues": issues,
                     "notes": notes,

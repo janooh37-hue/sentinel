@@ -41,6 +41,10 @@ def _read(client, text):
     return response.json()
 
 
+def _problems(row):
+    return [(issue["field"], issue["code"], issue["detail"]) for issue in row["issues"]]
+
+
 def _workbook(*rows):
     book = Workbook()
     for row in rows:
@@ -286,7 +290,7 @@ def test_site_and_home_come_from_their_own_columns(client, api_db):
     ]
     assert rows[0]["notes"] == []
     assert [note["code"] for note in rows[2]["notes"]] == ["new_department", "new_unit"]
-    assert rows[3]["issues"] == [{"field": "site", "code": "invalid", "detail": None}]
+    assert _problems(rows[3]) == [("site", "invalid", None)]
 
 
 @pytest.mark.parametrize("heading", ["موقع العمل", "Duty location", "Department", "Post"])
@@ -362,8 +366,8 @@ def test_a_status_column_never_adds_the_wrong_people_as_active(client, api_db):
     body = _upload(client, _workbook(("Employee no", "Name", "Site", "الحالة"), *people)).json()
     assert body["unused_headings"] == []
     rows = body["rows"]
-    left = [{"field": "status", "code": "left", "detail": None}]
-    assert [(row["site"], row["state"], row["issues"]) for row in rows] == [
+    left = [("status", "left", None)]
+    assert [(row["site"], row["state"], _problems(row)) for row in rows] == [
         ("loaned", "ready", []),
         ("loaned", "ready", []),
         ("al_wathba_1", "ready", []),
@@ -388,9 +392,131 @@ def test_a_status_column_never_adds_the_wrong_people_as_active(client, api_db):
     }  # fmt: skip
 
 
+# --- Values in the wrong column ----------------------------------------------
+
+DEPT, UNIT, POST, JOB = "الأمن الداخلي", "السرية الأولى", "البوابة", "حارس أمن"
+RIGHT = {
+    "site": "الوثبة 1", "department": DEPT, "duty_unit": UNIT, "duty_post": POST,
+    "position": JOB, "contact": "0501234567", "nationality": "مصر", "doj": "05/12/2026",
+}  # fmt: skip
+
+
+@pytest.fixture()
+def roster(api_db):
+    """One person placed correctly, so each name is known in its own box."""
+    api_db.add(
+        Employee(
+            id="G3001", name_en="Placed", status="Active", department=DEPT, duty_unit=UNIT,
+            duty_post=POST, position_ar=JOB,
+        )
+    )  # fmt: skip
+    api_db.commit()
+
+
+def _check(client, **values):
+    body = {"rows": [_row(1, "T0012", **(RIGHT | values))]}
+    response = client.post(f"{BULK}/check", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()["rows"][0]
+
+
+def _moves(row):
+    return [(i["field"], i["code"], i["belongs"], i["move"]) for i in row["issues"]]
+
+
+def _press(client, row, issue):
+    """What the button beside a misplaced value does."""
+    field, target = issue["field"], issue["belongs"]
+    other = row[target] if issue["move"] == "swap" else ""
+    changed = row | {field: other, target: row[field]}
+    return client.post(f"{BULK}/check", json={"rows": [changed]}).json()["rows"][0]
+
+
+@pytest.mark.parametrize(
+    ("wrong", "found"),
+    [
+        ({"duty_unit": POST, "duty_post": UNIT},
+         [("duty_unit", "duty_post", "swap"), ("duty_post", "duty_unit", "swap")]),
+        ({"department": UNIT, "duty_unit": DEPT},
+         [("duty_unit", "department", "swap"), ("department", "duty_unit", "swap")]),
+        ({"duty_post": JOB, "position": POST},
+         [("duty_post", "position", "swap"), ("position", "duty_post", "swap")]),
+        ({"contact": "مصر", "nationality": "0501234567"},
+         [("contact", "nationality", "swap"), ("nationality", "contact", "swap")]),
+        ({"contact": "05/12/2026", "doj": "0501234567"},
+         [("contact", "doj", "swap"), ("doj", "contact", "swap")]),
+        ({"position": "0501234567", "contact": ""}, [("position", "contact", "move")]),
+        ({"position": "0501234567"}, [("position", "contact", "clear")]),
+        ({"duty_unit": "", "duty_post": UNIT}, [("duty_post", "duty_unit", "move")]),
+        ({"department": "مصر", "nationality": ""}, [("department", "nationality", "move")]),
+    ],
+)  # fmt: skip
+def test_a_value_in_the_wrong_box_is_stopped_and_one_press_corrects_it(
+    client, roster, wrong, found
+):
+    row = _check(client, **wrong)
+    assert row["state"] == "fix"
+    assert _moves(row) == [(field, "misplaced", to, move) for field, to, move in found]
+    assert client.post(BULK, json={"rows": [row]}).status_code == 422
+    fixed = _press(client, row, row["issues"][0])
+    assert (fixed["state"], fixed["notes"]) == ("ready", [])
+    if len(found) == 2:
+        right = _check(client)
+        assert {key: fixed[key] for key in RIGHT} == {key: right[key] for key in RIGHT}
+
+
+def test_no_correction_is_offered_when_both_boxes_would_not_be_right(client, roster):
+    row = _check(client, position="0509999999")
+    assert _moves(row) == [("position", "misplaced", "contact", None)]
+    assert row["issues"][0]["can_keep"] is False
+
+
+def test_correct_and_new_names_are_not_stopped(client, roster):
+    assert (_check(client)["state"], _check(client)["notes"]) == ("ready", [])
+    row = _check(client, duty_post="بوابة جديدة", position="Driver", name_en="Jordan")
+    assert row["state"] == "ready"
+    assert [note["code"] for note in row["notes"]] == ["new_post", "new_position"]
+    # Loose phone cells that were accepted before still are.
+    assert _check(client, contact="050 123 4567 / 0509999999")["state"] == "ready"
+
+
+def test_a_name_kept_where_it_is_can_be_added_until_it_is_edited(client, api_db, roster):
+    row = _check(client, duty_post=JOB)
+    assert _moves(row) == [("duty_post", "misplaced", "position", "clear")]
+    assert row["issues"][0]["can_keep"] is True
+    kept = _check(client, duty_post=JOB, kept=[JOB])
+    assert (kept["state"], kept["kept"]) == ("ready", [JOB])
+    assert _check(client, duty_post=DEPT, kept=[JOB])["state"] == "fix"
+    # A phone number is never right in another box.
+    assert _check(client, position="0501234567", kept=["0501234567"])["state"] == "fix"
+    assert client.post(BULK, json={"rows": [kept]}).status_code == 201
+    assert api_db.get(Employee, "T0012").duty_post == JOB
+
+
+@pytest.mark.parametrize(
+    ("site", "department", "expected"),
+    [
+        # The same site twice says nothing new.
+        ("1", "الوثبة 1", ("al_wathba_1", "", [])),
+        # Two different sites: someone must choose.
+        ("2", "الوثبة 1", ("al_wathba_2", "الوثبة 1", [("department", "misplaced", "site", None)])),
+        # The two columns are swapped.
+        (DEPT, "الوثبة 1", ("al_wathba_1", DEPT, [])),
+        # A department in the site column is not lost, and the site is still asked for.
+        (DEPT, "", (DEPT, "", [("site", "misplaced", "department", "move")])),
+        # Loaned people may show the site they came from.
+        ("ملحق", "الوثبة 1", ("loaned", "الوثبة 1", [])),
+        ("", "ملحق", ("loaned", "", [])),
+    ],
+)
+def test_site_and_department_in_each_others_column(client, roster, site, department, expected):
+    row = _check(client, site=site, department=department)
+    assert (row["site"], row["department"], _moves(row)) == expected
+
+
 def test_a_post_needs_its_unit(client):
     [row] = _read(client, "Employee no\tName\tPost\nT0012\tSalem\tMain gate\n")["rows"]
-    assert row["issues"] == [{"field": "duty_unit", "code": "missing", "detail": None}]
+    assert _problems(row) == [("duty_unit", "missing", None)]
 
 
 def test_every_problem_is_reported_on_its_own_field(client, api_db):
@@ -409,10 +535,7 @@ def test_every_problem_is_reported_on_its_own_field(client, api_db):
         "T0013\tAgain\t\t\t\t\n"
         "T0009\tHeld by another\t\t\t\t\n",
     )
-    problems = [
-        [(i["field"], i["code"], i["detail"]) for i in row["issues"]] for row in body["rows"]
-    ]
-    assert problems == [
+    assert [_problems(row) for row in body["rows"]] == [
         [("id", "invalid", None)],
         [("id", "missing", None)],
         [("name_en", "missing", None), ("contact", "invalid", None), ("doj", "invalid", None)],

@@ -11,6 +11,30 @@ export function bulkRowName(row: EmployeeBulkRow, language: string): string {
   return language.startsWith('ar') ? row.name_ar || row.name_en : row.name_en || row.name_ar
 }
 
+/** A place written in the site column: it goes to its own box once a site is chosen. */
+export function placeInSiteBox(row: EmployeeBulkRow): Partial<Record<BulkField, string>> {
+  const issue = row.issues.find(({ field, move }) => field === 'site' && move === 'move')
+  return issue?.belongs ? { [issue.belongs]: row.site } : {}
+}
+
+/** What one suggested correction changes: both boxes of a swap, or the move out of one. */
+export function correction(row: EmployeeBulkRow, issue: EmployeeBulkRow['issues'][number]): Partial<Record<BulkField, string>> | null {
+  // The site is chosen by a person, never filled in by a correction.
+  if (!issue.move || !issue.belongs || issue.field === 'site') return null
+  return { [issue.field]: issue.move === 'swap' ? row[issue.belongs] : '', [issue.belongs]: row[issue.field] }
+}
+
+/** Every suggested correction of one person; `null` when there is none. */
+export function allCorrections(row: EmployeeBulkRow): Partial<Record<BulkField, string>> | null {
+  const all: Partial<Record<BulkField, string>> = {}
+  for (const issue of row.issues) {
+    const change = correction(row, issue)
+    // Two swapped boxes each report the same swap: doing it twice would undo it.
+    if (change && !Object.keys(change).some((field) => field in all)) Object.assign(all, change)
+  }
+  return Object.keys(all).length > 0 ? all : null
+}
+
 /** Places already in use, to pick instead of typing a second spelling. */
 export function placeOptions(roster: readonly EmployeeLookupItem[], unit: string): Record<(typeof PLACE_FIELDS)[number], string[]> {
   return {

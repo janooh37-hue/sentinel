@@ -17556,9 +17556,18 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "missing" | "invalid" | "repeated" | "too_long" | "wrong_language" | "left";
+            code: "missing" | "invalid" | "repeated" | "too_long" | "wrong_language" | "left" | "misplaced";
             /** Detail */
             detail?: string | null;
+            /** Belongs */
+            belongs?: ("id" | "name_ar" | "name_en" | "site" | "department" | "duty_unit" | "duty_post" | "position" | "contact" | "nationality" | "doj" | "status") | null;
+            /** Move */
+            move?: ("move" | "swap" | "clear") | null;
+            /**
+             * Can Keep
+             * @default false
+             */
+            can_keep: boolean;
         };
         /**
          * EmployeeBulkNote
@@ -17569,7 +17578,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "same_name" | "new_department" | "new_unit" | "unknown_nationality" | "unknown_status";
+            code: "same_name" | "new_department" | "new_unit" | "new_post" | "new_position" | "unknown_nationality" | "unknown_status";
             /** Detail */
             detail?: string | null;
         };
@@ -17653,6 +17662,8 @@ export interface components {
              * @default
              */
             status: string;
+            /** Kept */
+            kept?: string[];
             /**
              * State
              * @enum {string}
@@ -17730,6 +17741,8 @@ export interface components {
              * @default
              */
             status: string;
+            /** Kept */
+            kept?: string[];
         };
         /** EmployeeBulkRows */
         EmployeeBulkRows: {
