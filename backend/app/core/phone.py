@@ -29,8 +29,7 @@ def normalize_phone(raw: str | None, default_cc: str = "971") -> str | None:
     if s.startswith(default_cc):
         local = s[len(default_cc):]
         return "+" + s if len(local) >= 6 else None
-    if s.startswith("0"):           # local with trunk 0 → drop it, prepend CC
-        s = s[1:]
+    s = s.strip("0")                # local with trunk 0 → drop it, prepend CC
     if len(s) < 6:                  # local part too short to be real
         return None
     return "+" + default_cc + s
