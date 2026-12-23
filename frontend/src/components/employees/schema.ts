@@ -15,6 +15,7 @@
 
 import { z } from 'zod'
 
+import { EMPLOYEE_SITES } from '@/lib/employeeSite'
 import { EMPLOYEE_NUMBER } from '@/lib/gnumber'
 
 export const EMPLOYEE_STATUSES = ['Active', 'Resigned', 'Terminated', 'Transferred', 'Loaned'] as const
@@ -42,8 +43,8 @@ const optionalText = (max = 256) =>
 
 export const employeeFormSchema = z
   .object({
-    id: z.string().trim().min(1).max(16),
-    name_en: z.string().trim().min(1).max(256),
+    id: z.string().trim().min(1, 'idRequired').max(16),
+    name_en: z.string().trim().min(1, 'nameEnRequired').max(256),
     name_ar: optionalText(),
     dob: optionalDate,
     doj: optionalDate,
@@ -53,6 +54,7 @@ export const employeeFormSchema = z
     transfer_site: optionalText(128),
     transfer_return_date: optionalDate,
     effective_date: optionalDate,
+    site: z.enum(EMPLOYEE_SITES),
     department: optionalText(128),
     position: optionalText(128),
     position_ar: optionalText(128),

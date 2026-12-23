@@ -28,7 +28,8 @@ from sqlalchemy.orm import Session
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.book_text import normalize_ar
 from app.core.clock import organization_today, utcnow
-from app.core.employee_site import EmployeeSite, site_of
+from app.core.employee_number import EMPLOYEE_LETTERS
+from app.core.employee_site import EmployeeSite
 from app.db.models import Employee, EmployeeFormerId, Leave, Violation
 from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee import (
@@ -284,10 +285,10 @@ def _name_words(text: str) -> tuple[str, ...]:
 
 def _is_name_query(text: str, normalized_words: tuple[str, ...]) -> bool:
     # Digits (including Arabic digits) and ID punctuation stay on the SQL path.
-    # A bare G is the employee-number prefix, not an English name.
+    # A bare G or T is the employee-number prefix, not an English name.
     return (
         bool(normalized_words)
-        and text.casefold() != "g"
+        and text.upper() not in EMPLOYEE_LETTERS
         and all(
             category(char)[0] in {"L", "M"} or char.isspace() or char in "'\u2019-.،,"
             for char in text
@@ -481,26 +482,6 @@ def former_number_owner(
     return db.scalar(query.limit(1))
 
 
-def list_departments(db: Session) -> list[str]:
-    """Every department in use, once each."""
-    return list(
-        db.scalars(
-            select(Employee.department)
-            .where(func.trim(func.coalesce(Employee.department, "")) != "")
-            .distinct()
-            .order_by(Employee.department)
-        )
-    )
-
-
-def site_clause(db: Session, site: EmployeeSite) -> ColumnElement[bool]:
-    """Employees of one Al Wathba site; ``site_of`` alone decides which is which."""
-    first = [name for name in list_departments(db) if site_of(name) == "al_wathba_1"]
-    if site == "al_wathba_1":
-        return Employee.department.in_(first)
-    return or_(Employee.department.is_(None), Employee.department.not_in(first))
-
-
 def list_employees(
     db: Session,
     *,
@@ -598,7 +579,7 @@ def list_employees(
         count_stmt = count_stmt.where(clause)
         non_q_clauses.append(clause)
     if site:
-        clause = site_clause(db, site)
+        clause = Employee.site == site
         stmt = stmt.where(clause)
         count_stmt = count_stmt.where(clause)
         non_q_clauses.append(clause)
@@ -987,6 +968,7 @@ def add_employee(db: Session, payload: EmployeeCreate, *, actor_user_id: int) ->
     duty_service.apply_status_change(
         db, employee=row, from_status=EMPLOYEE_STATUS_ACTIVE, actor_user_id=actor_user_id
     )
+    duty_service.record_new_employee_placement(db, employee=row, actor_user_id=actor_user_id)
     if target not in WORKING_STATUSES:
         history.record_status_event(
             db,
@@ -1033,6 +1015,9 @@ def update_employee(
     row = get_employee(db, employee_id)
     data: dict[str, Any] = payload.model_dump(exclude_unset=True)
     effective_date_in: date | None = data.pop("effective_date", None)
+
+    if data.get("site", "") is None:
+        del data["site"]
 
     # A human-entered/confirmed passport number is provenance 'manual'.
     if "passport_no" in data:

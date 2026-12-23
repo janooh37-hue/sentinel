@@ -41,7 +41,7 @@ from app.config import get_settings
 from app.core import signature as signature_core
 from app.core.employee_completeness import TRACKED_FIELDS, missing_fields
 from app.core.employee_list import MAX_FILE_BYTES, build_template
-from app.core.employee_site import EmployeeSite, site_of
+from app.core.employee_site import EmployeeSite
 from app.core.nationalities import NATIONALITIES, search_aliases
 from app.core.record_lock import record_lock
 from app.core.vault_manager import Vault
@@ -77,7 +77,6 @@ from app.schemas.employee_bulk import (
     EmployeeBulkResult,
     EmployeeBulkRows,
     EmployeeBulkText,
-    EmployeeDepartmentRead,
 )
 from app.schemas.employee_completeness import CompletenessSummaryOut, MissingFieldCount
 from app.schemas.employee_id_change import EmployeeIdChangePreviewRead, EmployeeIdChangeRequest
@@ -338,18 +337,6 @@ def add_employee_list(
     user: Annotated[User, Depends(require_capability("employees.create"))],
 ) -> EmployeeBulkResult:
     return employee_bulk_service.add(db, payload.rows, actor_user_id=user.id)
-
-
-@router.get("/departments", response_model=list[EmployeeDepartmentRead])
-def list_employee_departments(
-    db: Annotated[Session, Depends(get_db)],
-    _user: Annotated[User, Depends(require_capability("employees.view"))],
-) -> list[EmployeeDepartmentRead]:
-    """Departments in use, so the same one is not typed in two spellings."""
-    return [
-        EmployeeDepartmentRead(name=name, site=site_of(name))
-        for name in employee_service.list_departments(db)
-    ]
 
 
 @router.get("/nationalities", response_model=list[EmployeeNationalityOut])

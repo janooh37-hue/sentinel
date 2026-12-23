@@ -907,26 +907,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/employees/departments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Employee Departments
-         * @description Departments in use, so the same one is not typed in two spellings.
-         */
-        get: operations["list_employee_departments_api_v1_employees_departments_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/employees/nationalities": {
         parameters: {
             query?: never;
@@ -17575,7 +17555,7 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "id" | "name_ar" | "name_en" | "department" | "position" | "contact" | "nationality" | "doj";
+            field: "id" | "name_ar" | "name_en" | "site" | "department" | "duty_unit" | "duty_post" | "position" | "contact" | "nationality" | "doj";
             /**
              * Code
              * @enum {string}
@@ -17593,7 +17573,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "same_name" | "new_department" | "unknown_nationality";
+            code: "same_name" | "new_department" | "new_unit" | "unknown_nationality";
             /** Detail */
             detail?: string | null;
         };
@@ -17633,10 +17613,25 @@ export interface components {
              */
             name_en: string;
             /**
+             * Site
+             * @default
+             */
+            site: string;
+            /**
              * Department
              * @default
              */
             department: string;
+            /**
+             * Duty Unit
+             * @default
+             */
+            duty_unit: string;
+            /**
+             * Duty Post
+             * @default
+             */
+            duty_post: string;
             /**
              * Position
              * @default
@@ -17662,11 +17657,6 @@ export interface components {
              * @enum {string}
              */
             state: "ready" | "exists" | "fix";
-            /**
-             * Site
-             * @enum {string}
-             */
-            site: "al_wathba_1" | "al_wathba_2";
             /** Issues */
             issues: components["schemas"]["EmployeeBulkIssue"][];
             /** Notes */
@@ -17695,10 +17685,25 @@ export interface components {
              */
             name_en: string;
             /**
+             * Site
+             * @default
+             */
+            site: string;
+            /**
              * Department
              * @default
              */
             department: string;
+            /**
+             * Duty Unit
+             * @default
+             */
+            duty_unit: string;
+            /**
+             * Duty Post
+             * @default
+             */
+            duty_post: string;
             /**
              * Position
              * @default
@@ -17767,6 +17772,12 @@ export interface components {
             transfer_site?: string | null;
             /** Transfer Return Date */
             transfer_return_date?: string | null;
+            /**
+             * Site
+             * @default al_wathba_2
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
             /** Department */
             department?: string | null;
             /** Position */
@@ -17801,16 +17812,6 @@ export interface components {
             uae_id_expiry?: string | null;
             /** Iban */
             iban?: string | null;
-        };
-        /** EmployeeDepartmentRead */
-        EmployeeDepartmentRead: {
-            /** Name */
-            name: string;
-            /**
-             * Site
-             * @enum {string}
-             */
-            site: "al_wathba_1" | "al_wathba_2";
         };
         /** EmployeeDetailRead */
         EmployeeDetailRead: {
@@ -18061,6 +18062,11 @@ export interface components {
             transfer_site?: string | null;
             /** Transfer Return Date */
             transfer_return_date?: string | null;
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
             /** Department */
             department: string | null;
             /** Position */
@@ -18178,6 +18184,8 @@ export interface components {
             transfer_return_date?: string | null;
             /** Effective Date */
             effective_date?: string | null;
+            /** Site */
+            site?: ("al_wathba_1" | "al_wathba_2") | null;
             /** Department */
             department?: string | null;
             /** Position */
@@ -30184,37 +30192,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeBulkResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_employee_departments_api_v1_employees_departments_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EmployeeDepartmentRead"][];
                 };
             };
             /** @description Validation Error */

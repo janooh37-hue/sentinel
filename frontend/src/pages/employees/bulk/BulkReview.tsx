@@ -1,11 +1,11 @@
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Pencil, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { DepartmentInput } from '@/components/employees/DepartmentInput'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import type { EmployeeBulkRow } from '@/lib/api'
+import { api, type EmployeeBulkRow } from '@/lib/api'
 import { formatDmy } from '@/lib/formatDmy'
+import { BulkPlacePanel, type BulkPlace } from './BulkPlacePanel'
 import { BulkRowEditor } from './BulkRowEditor'
 import { BULK_FIELDS, bulkRowName } from './bulkModel'
 
@@ -22,30 +22,52 @@ function RowNotes({ row }: { row: EmployeeBulkRow }): React.JSX.Element | null {
 }
 
 /** Step 2: fix what is wrong, look over what will be added. */
-export function BulkReview({ rows, busy, onChange }: {
+export function BulkReview({ rows, busy, editing, onEdit, onChange }: {
   rows: readonly EmployeeBulkRow[]
   busy: boolean
+  /** The ready row whose editor is open, held by the page so Add can wait for it. */
+  editing: number | null
+  onEdit: (row: number | null) => void
   onChange: (rows: EmployeeBulkRow[]) => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const [editing, setEditing] = useState<number | null>(null)
-  const [department, setDepartment] = useState('')
+  const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set())
+  // The duty roster's own query: it only feeds the place suggestions.
+  const { data } = useQuery({
+    queryKey: ['employees', 'lookup', { limit: 500 }],
+    queryFn: () => api.lookupEmployees({ limit: 500 }),
+  })
+  const roster = data?.items ?? []
   const fix = rows.filter((row) => row.state === 'fix')
   const ready = rows.filter((row) => row.state === 'ready')
   const existing = rows.filter((row) => row.state === 'exists')
-  const unassigned = ready.filter((row) => !row.department).length
+  const selected = ready.filter((row) => ticked.has(row.row))
 
   function save(next: EmployeeBulkRow): void {
-    setEditing(null)
+    onEdit(null)
     onChange(rows.map((row) => row.row === next.row ? next : row))
   }
+  function applyPlace(place: BulkPlace): void {
+    const targets = new Set(selected.length > 0 ? selected : ready)
+    setTicked(new Set())
+    onChange(rows.map((row) => targets.has(row) ? { ...row, ...place } : row))
+  }
+  function tick(row: number, on: boolean): void {
+    const next = new Set(ticked)
+    if (on) next.add(row)
+    else next.delete(row)
+    setTicked(next)
+  }
   const remove = (row: EmployeeBulkRow): void => onChange(rows.filter((item) => item !== row))
-  const removeButton = (row: EmployeeBulkRow): React.JSX.Element => (
+  const removeButton = (row: EmployeeBulkRow): React.JSX.Element => {
+    const name = bulkRowName(row, i18n.language)
+    return (
     <Button type="button" variant="ghost" className="size-11 shrink-0 p-0" disabled={busy} onClick={() => remove(row)}
-      aria-label={t('employees.bulk.remove', { name: bulkRowName(row, i18n.language) || row.row })}>
+      aria-label={name ? t('employees.bulk.remove', { name }) : t('employees.bulk.removeRow', { row: row.row })}>
       <X className="size-4" aria-hidden />
     </Button>
-  )
+    )
+  }
 
   return (
     <div className="space-y-6">
@@ -54,8 +76,7 @@ export function BulkReview({ rows, busy, onChange }: {
           <h2 id="bulk-fix-heading" className="mb-2 text-base font-bold">{t('employees.bulk.fixTitle', { count: fix.length })}</h2>
           <ul className="divide-y divide-hairline rounded-lg border border-border bg-surface">
             {fix.map((row) => (
-              // The check rewrites the values, so a new answer starts a new editor.
-              <li key={`${row.row}:${JSON.stringify(row.issues)}`} className="p-4">
+              <li key={row.row} className="p-4">
                 <div className="mb-2 flex items-start justify-between gap-2">
                   <div className="min-w-0 wrap-anywhere">
                     <p className="flex flex-wrap items-baseline gap-x-2 font-semibold"><bdi>{bulkRowName(row, i18n.language) || t('employees.bulk.noName')}</bdi>{row.id && <bdi dir="ltr" className="font-mono text-sm font-normal text-muted-foreground">{row.id}</bdi>}</p>
@@ -64,7 +85,7 @@ export function BulkReview({ rows, busy, onChange }: {
                   </div>
                   {removeButton(row)}
                 </div>
-                <BulkRowEditor row={row} fields={BULK_FIELDS.filter((field) => row.issues.some((issue) => issue.field === field))} busy={busy} onSave={save} />
+                <BulkRowEditor row={row} fields={BULK_FIELDS.filter((field) => row.issues.some((issue) => issue.field === field))} roster={roster} busy={busy} onSave={save} />
               </li>
             ))}
           </ul>
@@ -74,25 +95,19 @@ export function BulkReview({ rows, busy, onChange }: {
       {ready.length > 0 && (
         <section aria-labelledby="bulk-ready-heading">
           <h2 id="bulk-ready-heading" className="mb-2 text-base font-bold">{t('employees.bulk.readyTitle', { count: ready.length })}</h2>
-          {unassigned > 0 && (
-            <form
-              className="mb-3 flex flex-col gap-1.5 rounded-lg border border-border bg-surface p-4"
-              onSubmit={(event) => {
-                event.preventDefault()
-                onChange(rows.map((row) => row.state === 'ready' && !row.department ? { ...row, department } : row))
-                setDepartment('')
-              }}
-            >
-              <Label htmlFor="bulk-department" className="text-[0.86rem] font-bold normal-case tracking-normal text-foreground">{t('employees.bulk.assignLabel', { count: unassigned })}</Label>
-              <DepartmentInput id="bulk-department" className="h-11" value={department} maxLength={128} disabled={busy} onChange={(event) => setDepartment(event.target.value)}
-                action={<Button type="submit" variant="secondary" className="h-11 shrink-0" disabled={busy || !department.trim()}>{t('employees.bulk.assign')}</Button>} />
-            </form>
-          )}
+          <BulkPlacePanel selected={selected.length} total={ready.length} roster={roster} disabled={busy || editing !== null} onApply={applyPlace} />
+          <label className="mb-2 flex min-h-11 w-fit items-center gap-3 px-3 text-sm md:hidden">
+            <input type="checkbox" className="size-5 accent-primary" checked={selected.length === ready.length} disabled={busy} onChange={(event) => setTicked(new Set(event.target.checked ? ready.map(({ row }) => row) : []))} />
+            {t('employees.bulk.selectAll')}
+          </label>
           <div className="overflow-x-auto rounded-lg border border-border bg-surface">
             <table className="w-full text-sm max-md:block">
               <thead className="border-b border-border text-xs text-muted-foreground max-md:sr-only">
                 <tr>
-                  {(['id', 'name', 'department', 'position', 'contact', 'nationality', 'doj'] as const).map((field) => (
+                  <th scope="col" className="w-11 ps-1 max-md:hidden">
+                    <label className="grid size-11 place-items-center"><input type="checkbox" className="size-4 accent-primary" aria-label={t('employees.bulk.selectAll')} checked={selected.length === ready.length} disabled={busy} onChange={(event) => setTicked(new Set(event.target.checked ? ready.map(({ row }) => row) : []))} /></label>
+                  </th>
+                  {(['id', 'name', 'place', 'position', 'contact', 'nationality', 'doj'] as const).map((field) => (
                     <th key={field} scope="col" className="px-3 py-2 text-start font-semibold">{t(`employees.bulk.fields.${field}`)}</th>
                   ))}
                   <th scope="col"><span className="sr-only">{t('employees.bulk.actions')}</span></th>
@@ -100,9 +115,12 @@ export function BulkReview({ rows, busy, onChange }: {
               </thead>
               <tbody className="divide-y divide-hairline max-md:block">
                 {ready.map((row) => editing === row.row ? (
-                  <tr key={row.row} className="max-md:block"><td colSpan={8} className="p-4 max-md:block"><BulkRowEditor row={row} busy={busy} onSave={save} onCancel={() => setEditing(null)} /></td></tr>
+                  <tr key={row.row} className="max-md:block"><td colSpan={9} className="p-4 max-md:block"><BulkRowEditor row={row} roster={roster} busy={busy} onSave={save} onCancel={() => onEdit(null)} /></td></tr>
                 ) : (
-                  <tr key={row.row} className="align-top wrap-anywhere max-md:relative max-md:block max-md:p-4 max-md:pe-28">
+                  <tr key={row.row} className="align-top wrap-anywhere max-md:relative max-md:block max-md:p-4 max-md:pe-28 max-md:ps-14">
+                    <td className="ps-1 max-md:absolute max-md:start-1 max-md:top-2">
+                      <label className="grid size-11 place-items-center"><input type="checkbox" className="size-4 accent-primary max-md:size-5" aria-label={t('employees.bulk.select', { name: bulkRowName(row, i18n.language) })} checked={ticked.has(row.row)} disabled={busy} onChange={(event) => tick(row.row, event.target.checked)} /></label>
+                    </td>
                     <td className={`${CELL} whitespace-nowrap font-mono`}><bdi dir="ltr">{row.id}</bdi></td>
                     <td className={CELL}>
                       <span className="block font-semibold"><bdi>{bulkRowName(row, i18n.language)}</bdi></span>
@@ -111,7 +129,8 @@ export function BulkReview({ rows, busy, onChange }: {
                     </td>
                     <td className={CELL}>
                       <span className="block font-medium">{t(`employees.site.${row.site}`)}</span>
-                      <span className="block text-xs text-muted-foreground">{row.department ? <bdi>{row.department}</bdi> : t('employees.bulk.noDepartment')}</span>
+                      {row.department && <span className="block text-xs text-muted-foreground"><bdi>{row.department}</bdi></span>}
+                      <span className="block text-xs text-muted-foreground">{row.duty_unit ? <><bdi>{row.duty_unit}</bdi>{row.duty_post && <> · <bdi>{row.duty_post}</bdi></>}</> : t('employees.bulk.noUnit')}</span>
                     </td>
                     <td className={CELL}><bdi>{row.position}</bdi></td>
                     <td className={`${CELL} whitespace-nowrap font-mono`}><bdi dir="ltr">{row.contact}</bdi></td>
@@ -119,7 +138,7 @@ export function BulkReview({ rows, busy, onChange }: {
                     <td className={`${CELL} whitespace-nowrap font-mono`}><bdi dir="ltr">{row.doj && formatDmy(row.doj)}</bdi></td>
                     <td className="py-1 pe-1 max-md:absolute max-md:end-2 max-md:top-2">
                       <div className="flex justify-end">
-                        <Button type="button" variant="ghost" className="size-11 shrink-0 p-0" disabled={busy} onClick={() => setEditing(row.row)}
+                        <Button type="button" variant="ghost" className="size-11 shrink-0 p-0" disabled={busy || editing !== null} onClick={() => onEdit(row.row)}
                           aria-label={t('employees.bulk.edit', { name: bulkRowName(row, i18n.language) })}>
                           <Pencil className="size-4" aria-hidden />
                         </Button>

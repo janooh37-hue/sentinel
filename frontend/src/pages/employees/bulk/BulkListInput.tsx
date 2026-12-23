@@ -39,7 +39,6 @@ export function BulkListInput({ busy, error, onRead }: {
           <Textarea
             id="bulk-text"
             aria-describedby="bulk-text-hint"
-            dir="auto"
             rows={9}
             wrap="off"
             spellCheck={false}

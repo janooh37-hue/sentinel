@@ -1,8 +1,19 @@
-import type { EmployeeBulkRow } from '@/lib/api'
+import type { EmployeeBulkRow, EmployeeLookupItem } from '@/lib/api'
+import { postsForUnit, unitOptions } from '@/lib/dutyUnits'
 
-export const BULK_FIELDS = ['id', 'name_ar', 'name_en', 'department', 'position', 'contact', 'nationality', 'doj'] as const
+export const BULK_FIELDS = ['id', 'name_ar', 'name_en', 'site', 'department', 'duty_unit', 'duty_post', 'position', 'contact', 'nationality', 'doj'] as const
 export type BulkField = (typeof BULK_FIELDS)[number]
+export const PLACE_FIELDS = ['department', 'duty_unit', 'duty_post'] as const
 
 export function bulkRowName(row: EmployeeBulkRow, language: string): string {
   return language.startsWith('ar') ? row.name_ar || row.name_en : row.name_en || row.name_ar
+}
+
+/** Places already in use, to pick instead of typing a second spelling. */
+export function placeOptions(roster: readonly EmployeeLookupItem[], unit: string): Record<(typeof PLACE_FIELDS)[number], string[]> {
+  return {
+    department: [...new Set(roster.map((person) => person.department?.trim() ?? ''))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ar')),
+    duty_unit: unitOptions(roster),
+    duty_post: postsForUnit(roster, unit.trim()),
+  }
 }

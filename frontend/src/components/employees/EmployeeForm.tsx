@@ -36,8 +36,8 @@ import { ExtractionReviewPanel } from '@/components/extraction/ExtractionReviewP
 import type { ExtractionResponse } from '@/lib/extraction'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { formatDmy } from '@/lib/formatDmy'
+import { EMPLOYEE_SITES } from '@/lib/employeeSite'
 
-import { DepartmentInput } from './DepartmentInput'
 import {
   EMPLOYEE_STATUSES,
   employeeCreateSchema,
@@ -119,6 +119,7 @@ function blankDefaults(): EmployeeFormValues {
     transfer_site: '',
     transfer_return_date: '',
     effective_date: todayIso(),
+    site: 'al_wathba_2',
     department: '',
     position: '',
     position_ar: '',
@@ -149,6 +150,7 @@ function fromInitial(initial: Partial<EmployeeRead>): EmployeeFormValues {
     transfer_site: initial.transfer_site ?? '',
     transfer_return_date: initial.transfer_return_date ?? '',
     effective_date: todayIso(),
+    site: initial.site ?? 'al_wathba_2',
     department: initial.department ?? '',
     position: initial.position ?? '',
     position_ar: initial.position_ar ?? '',
@@ -234,6 +236,7 @@ export function EmployeeForm({
   function shown(key: string, value: unknown): string {
     const text = normalized(value)
     if (!text) return t('employees.editForm.empty')
+    if (key === 'site') return t(`employees.site.${text}`)
     if (key === 'status') return t(`employees.status.${text}`)
     if (key === 'msg_language') return fld(text === 'ar' ? 'msgLanguageAr' : 'msgLanguageEn')
     if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return formatDmy(text)
@@ -403,8 +406,24 @@ export function EmployeeForm({
               )}
             />
           </Field>
+          <Field id="site" label={fld('site')}>
+            <Controller
+              control={control}
+              name="site"
+              render={({ field }) => (
+                <Select value={field.value} onValueChange={(value) => { field.onChange(value); setReview(null) }}>
+                  <SelectTrigger id="site">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {EMPLOYEE_SITES.map((site) => <SelectItem key={site} value={site}>{t(`employees.site.${site}`)}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              )}
+            />
+          </Field>
           <Field id="department" label={fld('department')}>
-            <DepartmentInput id="department" {...register('department')} />
+            <Input id="department" {...register('department')} />
           </Field>
           <Field id="position" label={fld('position')}>
             <Input id="position" {...register('position')} />

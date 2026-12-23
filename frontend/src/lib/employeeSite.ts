@@ -1,6 +1,7 @@
 import type { components } from './api.types'
 
-/** Al Wathba 1 or 2, decided by the server from the department (`core/employee_site.py`). */
-export type EmployeeSite = components['schemas']['DashboardSiteTotals']['site']
+/** Where someone is based. Both sites hold the same departments, so it is stored on its own. */
+export type EmployeeSite = components['schemas']['EmployeeRead']['site']
 
-export const EMPLOYEE_SITES: readonly EmployeeSite[] = ['al_wathba_2', 'al_wathba_1']
+/** Al Wathba 2 first: everyone is there until assigned to Al Wathba 1. */
+export const EMPLOYEE_SITES = ['al_wathba_2', 'al_wathba_1'] as const satisfies readonly EmployeeSite[]

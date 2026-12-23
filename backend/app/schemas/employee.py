@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from typing_extensions import TypedDict
 
 from app.core.employee_number import is_employee_number
+from app.core.employee_site import DEFAULT_SITE, EmployeeSite
 from app.schemas._base import ORMBase
 
 # Canonical English-only status values stored in DB.
@@ -109,6 +110,7 @@ class EmployeeCreate(BaseModel):
     transfer_site: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
     # Optional expected return; the daily job reactivates on this date.
     transfer_return_date: date | None = None
+    site: EmployeeSite = DEFAULT_SITE
     department: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
     position: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
     position_ar: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
@@ -156,6 +158,7 @@ class EmployeeUpdate(BaseModel):
     # non-working employee back to work or swaps Active <-> Loaned (defaults to
     # today). Never stored on the employee row; `end_date` still clears on reactivation.
     effective_date: date | None = None
+    site: EmployeeSite | None = None
     department: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
     position: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
     position_ar: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
@@ -199,6 +202,7 @@ class EmployeeRead(ORMBase):
     transfer_site: str | None = None
     # Expected return date of a temporary transfer; NULL = open-ended.
     transfer_return_date: date | None = None
+    site: EmployeeSite
     department: str | None
     position: str | None
     position_ar: str | None

@@ -228,7 +228,6 @@ export type EmployeeBulkRow = components['schemas']['EmployeeBulkRow']
 export type EmployeeBulkCheck = components['schemas']['EmployeeBulkCheck']
 export type EmployeeBulkRead = components['schemas']['EmployeeBulkRead']
 export type EmployeeBulkResult = components['schemas']['EmployeeBulkResult']
-export type EmployeeDepartmentRead = components['schemas']['EmployeeDepartmentRead']
 export type EmployeeNationality = components['schemas']['EmployeeNationalityOut']
 export type EmployeeUpdate = components['schemas']['EmployeeUpdate'] & {
   // Duty-location columns — accepted by PATCH ahead of `gen:api`.
@@ -1765,8 +1764,6 @@ export const api = {
     request<EmployeeNationality[]>('GET', '/employees/nationalities'),
   createEmployee: (payload: EmployeeCreate) =>
     request<EmployeeRead>('POST', '/employees', payload),
-  listEmployeeDepartments: () =>
-    request<EmployeeDepartmentRead[]>('GET', '/employees/departments'),
   downloadEmployeeListTemplate: (): Promise<Blob> =>
     fetchAttachment('/employees/bulk/template', 'employee-list-template.xlsx').then((file) => file.blob),
   readEmployeeList: (text: string) =>

@@ -38,7 +38,7 @@ export function WorkforceWidget({ tier }: WidgetProps): React.JSX.Element {
     return value == null ? unavailable : (
       <Link
         to={`/employees?${metric.filter}&site=${row.site}`}
-        aria-label={`${siteName(row.site)}: ${value} ${t(`dashboard.widgets.workspace.${metric.key}`)}`}
+        aria-label={`${siteName(row.site)} · ${t(`dashboard.widgets.workspace.${metric.key}`)}: ${value}`}
         className={`${PEOPLE_LINK} ${ROW} flex items-center font-semibold tabular-nums`}
       >
         <bdi dir="ltr">{value}</bdi>

@@ -86,6 +86,10 @@ class Employee(Base):
     # Expected return of a temporary transfer: the daily job reactivates the
     # employee on this date. NULL = open-ended transfer.
     transfer_return_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Al Wathba 1 or 2 (core/employee_site.py). Each holds the same departments.
+    site: Mapped[str] = mapped_column(
+        String(16), default="al_wathba_2", server_default="al_wathba_2"
+    )
     department: Mapped[str | None] = mapped_column(String(128), nullable=True)
     position: Mapped[str | None] = mapped_column(String(128), nullable=True)
     position_ar: Mapped[str | None] = mapped_column(String(128), nullable=True)

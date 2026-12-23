@@ -10,10 +10,11 @@ from openpyxl import Workbook, load_workbook
 from app.api.deps import get_current_user
 from app.core.employee_list import FIELDS, MAX_ROWS, build_template
 from app.core.employee_number import sort_key
-from app.core.employee_site import site_of
+from app.core.employee_site import names_wathba_1, read_site
 from app.core.vault_manager import Vault
 from app.db.models import Employee, EmployeeFormerId, Leave
 from app.db.session import get_db
+from app.db.workforce_models import DutyAssignmentEvent
 from app.main import create_app
 from app.services import attendance_identity_service as identity
 from app.services import dashboard_service, perm_service
@@ -78,6 +79,21 @@ def test_a_t_punch_never_lands_on_the_g_employee(api_db):
     assert identity.match_employee_code(index, "T0123").state == "none"
 
 
+def test_a_code_without_a_letter_is_never_linked_to_a_t_employee(api_db):
+    api_db.add(Employee(id="T0123", name_en="Only T", status="Active"))
+    api_db.flush()
+    match = identity.match_employee_code(identity.EmployeeCodeIndex.build(api_db), "0123")
+    assert (match.state, match.employee_id, match.candidates) == ("conflict", None, ("T0123",))
+
+
+def test_searching_the_letter_t_lists_t_numbers_like_g(client, api_db):
+    api_db.add(Employee(id="T0123", name_en="Zed", status="Active"))
+    api_db.add(Employee(id="G0123", name_en="Omar", status="Active"))
+    api_db.commit()
+    listed = client.get("/api/v1/employees", params={"q": "T"}).json()
+    assert [row["id"] for row in listed["items"]] == ["T0123"]
+
+
 @pytest.mark.parametrize("number", ["1234", "A1234", "G12", "T12345", "GT123", "T١٢٣٤"])  # noqa: RUF001
 def test_other_numbers_are_refused_for_a_new_employee(client, number):
     response = client.post("/api/v1/employees", json={"id": number, "name_en": "X"})
@@ -93,36 +109,66 @@ def test_g_numbers_print_before_t_numbers_in_numeric_order():
 
 
 @pytest.mark.parametrize(
-    ("department", "site"),
+    ("text", "site"),
     [
-        (None, "al_wathba_2"),
-        ("", "al_wathba_2"),
-        ("الأمن الداخلي", "al_wathba_2"),
-        (W2, "al_wathba_2"),
-        ("Al Wathba 12", "al_wathba_2"),
-        (W1, "al_wathba_1"),
-        ("مدير مركز الأصلاح والتأهيل - الوثبة 1", "al_wathba_1"),
+        ("1", "al_wathba_1"),
         ("الوثبة ١", "al_wathba_1"),  # noqa: RUF001
+        ("الوثبه رقم 1", "al_wathba_1"),
+        ("الوثبة الأولى", "al_wathba_1"),
         ("AL WATHBA - 1", "al_wathba_1"),
+        ("al_wathba_1", "al_wathba_1"),
+        ("Wathba One", "al_wathba_1"),
+        ("2", "al_wathba_2"),
+        ("الوثبة الثانية", "al_wathba_2"),
+        ("Al Wathba 2", "al_wathba_2"),
+        ("Al Wathba 12", None),
+        ("3", None),
+        (W1, None),
     ],
 )
-def test_everyone_is_wathba_2_until_the_department_names_wathba_1(department, site):
-    assert site_of(department) == site
+def test_site_cells(text, site):
+    assert read_site(text) == site
+
+
+def test_only_a_department_that_says_wathba_1_implies_it():
+    assert names_wathba_1(W1) and names_wathba_1("مدير مركز الأصلاح والتأهيل - الوثبة 1")
+    assert not any(map(names_wathba_1, [W2, "الأمن الداخلي", "Al Wathba 12", ""]))
+
+
+def test_site_is_separate_from_the_department(client):
+    """Both sites hold the same departments: one never decides or changes the other."""
+    for number, site in (("G2001", None), ("T2001", "al_wathba_1")):
+        body = {"id": number, "name_en": "Same Department", "department": "الأمن الداخلي"}
+        created = client.post("/api/v1/employees", json=body | ({"site": site} if site else {}))
+        assert created.json()["site"] == (site or "al_wathba_2")
+    url = "/api/v1/employees/G2001"
+    assert client.patch(url, json={"site": "al_wathba_1"}).json()["site"] == "al_wathba_1"
+    moved = client.patch(url, json={"department": W2, "site": None}).json()
+    assert (moved["department"], moved["site"]) == (W2, "al_wathba_1")
+    assert client.patch(url, json={"site": "al_wathba_3"}).status_code == 422
 
 
 def test_dashboard_sites_add_up_and_match_the_filtered_lists(client, api_db):
     today = date(2026, 12, 23)
     people = [
-        ("G1001", None, "Active"),
-        ("G1002", W2, "Loaned"),
-        ("G1003", "الأمن الداخلي", "Active"),
-        ("T1001", W1, "Active"),
-        ("T1002", W1, "Active"),
-        ("T1003", W1, "Loaned"),
-        ("T1004", W1, "Resigned"),
+        ("G1001", 2, "Active"),
+        ("G1002", 2, "Loaned"),
+        ("G1003", 2, "Active"),
+        ("T1001", 1, "Active"),
+        ("T1002", 1, "Active"),
+        ("T1003", 1, "Loaned"),
+        ("T1004", 1, "Resigned"),
     ]
-    for number, department, status in people:
-        api_db.add(Employee(id=number, name_en=number, department=department, status=status))
+    for number, site, status in people:
+        api_db.add(
+            Employee(
+                id=number,
+                name_en=number,
+                department="الأمن الداخلي",
+                site=f"al_wathba_{site}",
+                status=status,
+            )
+        )
     api_db.flush()
     # Two overlapping leaves are still one person away.
     for number, kind in (("T1001", "Annual"), ("T1001", "Sick"), ("G1001", "Annual")):
@@ -161,7 +207,7 @@ def test_office_sheet_with_a_title_serials_and_arabic_headings(client, api_db):
         [],
         ["م", "الاسم", "الاسم بالإنجليزية", "الرقم الوظيفي", "القسم", "رقم الهاتف", "تاريخ الإلتحاق", "ملاحظات"],
         [1, "سالم أحمد", "Salem Ahmed", "t-0012", W1, 501234567, date(2026, 12, 1), "x"],
-        [2, "علي حسن", "Ali Hassan", "T ٠٠١٣", 1, "0501234568", "5/1/2027", None],
+        [2, "علي حسن", "Ali Hassan", "T ٠٠١٣", "New One", "0501234568", "5/1/2027", None],
         [3, "عمر صالح", "Omar Saleh", "T0014", None, None, None, None],
         [4, "عمر صالح", "Omar Saleh", "G3190", "Other", None, None, None],
     )  # fmt: skip
@@ -175,7 +221,7 @@ def test_office_sheet_with_a_title_serials_and_arabic_headings(client, api_db):
         "ready",
         "al_wathba_1",
     )
-    assert (second["id"], second["doj"], second["site"]) == ("T0013", "2027-01-05", "al_wathba_1")
+    assert (second["id"], second["doj"], second["site"]) == ("T0013", "2027-01-05", "al_wathba_2")
     assert [note["code"] for note in second["notes"]] == ["new_department"]
     assert (third["state"], third["site"]) == ("ready", "al_wathba_2")
     assert third["notes"] == [{"code": "same_name", "detail": "G3190"}]
@@ -189,6 +235,61 @@ def test_pasted_rows_without_headings_start_at_the_number_column(client):
         ("T0012", "Salem Ahmed", "ready"),
         ("T0013", "Ali Hassan", "ready"),
     ]
+
+
+@pytest.mark.parametrize("serial", ["الرقم", "ID"])
+def test_a_serial_column_does_not_take_the_place_of_the_number(client, serial):
+    [row] = _read(client, f"{serial}\tالاسم\tالرقم الوظيفي\tName\n1\tسالم\tT0012\tSalem\n")["rows"]
+    assert (row["id"], row["name_ar"], row["name_en"], row["state"]) == (
+        "T0012", "سالم", "Salem", "ready",
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("join", [" / ", " - ", " ", "\n"])
+def test_two_language_headings_in_one_cell_keep_their_columns(client, join):
+    headings = [("رقم الموظف", "Employee No"), ("الاسم", "Name"), ("القسم", "Department")]
+    body = _upload(
+        client,
+        _workbook([ar + join + en for ar, en in headings], ["T0012", "Salem Ahmed", W1]),
+    ).json()
+    [row] = body["rows"]
+    assert body["headings_found"] is True
+    assert (row["name_en"], row["name_ar"], row["department"], row["site"]) == (
+        "Salem Ahmed", "", W1, "al_wathba_1",
+    )  # fmt: skip
+
+
+def test_a_stray_quote_does_not_swallow_the_people_after_it(client):
+    text = 'Employee no\tName\nT0012\t"Abu Salem\nT0013\tAli Hassan\nT0014\tOmar Saleh\n'
+    assert [row["id"] for row in _read(client, text)["rows"]] == ["T0012", "T0013", "T0014"]
+
+
+def test_site_and_home_come_from_their_own_columns(client, api_db):
+    api_db.add_all(
+        Employee(id=f"G{n}", name_en=f"In Place {n}", department=name, duty_post="البوابة")
+        for n, name in enumerate(["الأمن الداخلي", "الأمن الداخلي", "الامن الداخلي"], start=3001)
+    )
+    api_db.commit()
+    rows = _read(
+        client,
+        "Employee no\tName\tSite\tDepartment\tUnit\tPost\n"
+        "T0012\tSalem\t1\tالامن الداخلي\tالسرية الاولى\tالبوّابة\n"
+        "T0013\tAli\t\tالوثبة 1\t\t\n"
+        f"T0014\tOmar\t2\t{W1}\tNew Company\t\n"
+        "T0015\tSaeed\tDubai\t\t\t\n",
+    )["rows"]
+    keys = ("site", "department", "duty_unit", "duty_post", "state")
+    assert [tuple(row[key] for key in keys) for row in rows] == [
+        # The usual spelling wins, so the list adds no second name for a place.
+        ("al_wathba_1", "الأمن الداخلي", "السرية الأولى", "البوابة", "ready"),
+        # A department cell holding only the site is the site.
+        ("al_wathba_1", "", "", "", "ready"),
+        ("al_wathba_2", W1, "New Company", "", "ready"),
+        ("Dubai", "", "", "", "fix"),
+    ]
+    assert rows[0]["notes"] == []
+    assert [note["code"] for note in rows[2]["notes"]] == ["new_department", "new_unit"]
+    assert rows[3]["issues"] == [{"field": "site", "code": "invalid", "detail": None}]
 
 
 def test_every_problem_is_reported_on_its_own_field(client, api_db):
@@ -227,7 +328,10 @@ def test_template_reads_back_and_keeps_its_columns(client):
         "T0012",
         "سالم أحمد",
         "Salem Ahmed",
-        W1,
+        "الوثبة 1",
+        "الأمن الداخلي",
+        "السرية الأولى",
+        "البوابة",
         "حارس أمن",
         "0501234567",
         "مصر",
@@ -240,6 +344,7 @@ def test_template_reads_back_and_keeps_its_columns(client):
     body = _upload(client, out.getvalue()).json()
     assert body["headings_found"] is True and body["unused_headings"] == []
     [row] = body["rows"]
+    values[3] = "al_wathba_1"
     assert [row[field] for field in FIELDS] == values
 
 
@@ -267,7 +372,16 @@ def _row(row, number, **values):
 
 def test_add_creates_active_people_and_skips_those_added_meanwhile(client, api_db):
     rows = [
-        _row(1, "T0012", name_ar="سالم", department=W1, position="حارس أمن", doj="2026-12-01"),
+        _row(
+            1,
+            "T0012",
+            name_ar="سالم",
+            site="al_wathba_1",
+            department="الأمن الداخلي",
+            duty_unit="السرية الأولى",
+            position="حارس أمن",
+            doj="2026-12-01",
+        ),
         _row(2, "T0013", position="Guard"),
     ]
     assert {
@@ -282,7 +396,12 @@ def test_add_creates_active_people_and_skips_those_added_meanwhile(client, api_d
     api_db.expire_all()
     added = api_db.get(Employee, "T0012")
     assert (added.status, added.department, added.position, added.position_ar, added.doj) == (
-        "Active", W1, None, "حارس أمن", date(2026, 12, 1),
+        "Active", "الأمن الداخلي", None, "حارس أمن", date(2026, 12, 1),
+    )  # fmt: skip
+    assert (added.site, added.duty_unit) == ("al_wathba_1", "السرية الأولى")
+    [placed] = api_db.query(DutyAssignmentEvent).filter_by(employee_id="T0012")
+    assert (placed.event_type, placed.from_unit, placed.to_unit) == (
+        "initial_placement", None, "السرية الأولى",
     )  # fmt: skip
     assert (added.imported, added.created_by_user_id is not None) == (False, True)
     assert api_db.get(Employee, "T0013").name_en == "Taken Meanwhile"

@@ -1,7 +1,8 @@
-"""Which Al Wathba site an employee belongs to, read from the department.
+"""The Al Wathba site an employee is based at.
 
-A department that names Wathba 1 puts its people there. Everyone else, including
-people with no department yet, counts as Wathba 2 until they are assigned.
+Both sites hold the same departments, units and posts, so the site is stored on
+its own (``Employee.site``) and never worked out from the department. Everyone is
+at Wathba 2 until assigned to Wathba 1.
 """
 
 from __future__ import annotations
@@ -12,13 +13,30 @@ from typing import Final, Literal
 from app.core.book_text import normalize_ar
 
 EmployeeSite = Literal["al_wathba_1", "al_wathba_2"]
+DEFAULT_SITE: Final[EmployeeSite] = "al_wathba_2"
 EMPLOYEE_SITES: Final[tuple[EmployeeSite, ...]] = ("al_wathba_2", "al_wathba_1")
 
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
-# normalize_ar folds the final ta marbuta to ha.
-_WATHBA_1 = re.compile(r"(?:وثبه|wathba)\W*1(?!\d)")
+# normalize_ar folds the final ta marbuta to ha and alef maqsura to ya.
+_NAME = r"(?:(?:al\W*)?wathba|(?:ال)?وثبه)\W*(?:(?:رقم|no|number)\W*)?"
+_FIRST = r"(?:1(?!\d)|الاولي\b|one\b)"
+_SECOND = r"(?:2(?!\d)|الثانيه\b|two\b)"
+_WHOLE = re.compile(rf"(?:{_NAME})?(?:(?P<first>{_FIRST})|{_SECOND})")
+_NAMES_FIRST = re.compile(_NAME + _FIRST)
 
 
-def site_of(department: str | None) -> EmployeeSite:
-    folded = normalize_ar(department or "").translate(_ARABIC_DIGITS).casefold()
-    return "al_wathba_1" if _WATHBA_1.search(folded) else "al_wathba_2"
+def _fold(text: str) -> str:
+    return normalize_ar(text.replace("_", " ")).translate(_ARABIC_DIGITS).casefold()
+
+
+def read_site(text: str) -> EmployeeSite | None:
+    """The site a list cell stands for: ``1``, ``الوثبة 2``, ``Wathba 1``. Else ``None``."""
+    match = _WHOLE.fullmatch(_fold(text))
+    if match is None:
+        return None
+    return "al_wathba_1" if match["first"] else "al_wathba_2"
+
+
+def names_wathba_1(department: str) -> bool:
+    """True when a longer department name says Wathba 1, for lists without a site column."""
+    return _NAMES_FIRST.search(_fold(department)) is not None

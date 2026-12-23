@@ -28,7 +28,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import organization_today
-from app.core.employee_site import EMPLOYEE_SITES, EmployeeSite, site_of
+from app.core.employee_site import EMPLOYEE_SITES, EmployeeSite
 from app.db.models import (
     Book,
     Document,
@@ -179,17 +179,17 @@ def _compute_totals(
     can_view_employees = user is None or perm_service.has_capability(db, user, "employees.view")
     can_view_leaves = user is None or perm_service.has_capability(db, user, "leaves.view")
     can_view_violations = user is None or perm_service.has_capability(db, user, "violations.view")
-    staff: Counter[tuple[EmployeeSite, str]] = Counter()
-    for department, status, count in db.execute(
-        select(Employee.department, Employee.status, func.count())
+    staff: Counter[tuple[str, str]] = Counter()
+    for site, status, count in db.execute(
+        select(Employee.site, Employee.status, func.count())
         .where(Employee.status.in_(WORKING_STATUSES))
-        .group_by(Employee.department, Employee.status)
+        .group_by(Employee.site, Employee.status)
     ).tuples():
-        staff[site_of(department), status] += count
+        staff[site, status] = count
 
-    on_leave: Counter[EmployeeSite] = Counter()
-    for department, count in db.execute(
-        select(Employee.department, func.count(func.distinct(Leave.employee_id)))
+    on_leave: Counter[str] = Counter()
+    for site, count in db.execute(
+        select(Employee.site, func.count(func.distinct(Leave.employee_id)))
         .select_from(Leave)
         .join(Employee, Employee.id == Leave.employee_id)
         .where(
@@ -201,9 +201,9 @@ def _compute_totals(
                 Leave.end_date >= today,
             )
         )
-        .group_by(Employee.department)
+        .group_by(Employee.site)
     ).tuples():
-        on_leave[site_of(department)] += count
+        on_leave[site] = count
 
     def staff_counts(sites: Iterable[EmployeeSite]) -> dict[str, int | None]:
         """Counts over ``sites``, withheld where the caller lacks the source page."""

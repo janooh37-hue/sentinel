@@ -141,6 +141,9 @@ def match_employee_code(index: EmployeeCodeIndex, external_code: str | None) -> 
             if employee_id[:1].upper() not in EMPLOYEE_LETTERS
             or employee_id[:1].upper() == canonical[0]
         ]
+    elif any(employee_id[:1].upper() == "T" for employee_id in by_digits):
+        # A code without its letter means a G number elsewhere: a person decides.
+        return IdentityMatch(state="conflict", candidates=tuple(sorted(by_digits)))
     if len(by_digits) == 1:
         return IdentityMatch(state="digits", employee_id=by_digits[0], candidates=tuple(by_digits))
     if len(by_digits) > 1:

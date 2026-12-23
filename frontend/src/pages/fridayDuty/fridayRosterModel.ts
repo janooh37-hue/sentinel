@@ -67,7 +67,7 @@ export function matchPastedMembers(input: string, members: readonly FridayMember
   const byKey = new Map(members.map((member) => [key(member.employee_id), member.employee_id]))
   const ids = new Set<string>()
   const unknown = new Set<string>()
-  for (const token of input.trim().replace(/([GgTt])[-\s]+(?=\d|[٠-٩۰-۹])/g, '$1').split(/[\s,،;؛]+/)) {
+  for (const token of input.trim().replace(/(?<![\p{L}\p{N}])([GT])[-\s]+(?=\d|[٠-٩۰-۹])/giu, '$1').split(/[\s,،;؛]+/)) {
     if (!token) continue
     const id = byKey.get(key(token))
     if (id) ids.add(id)

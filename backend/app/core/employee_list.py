@@ -18,6 +18,7 @@ from typing import Any, Final
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
 
 from app.core.book_text import normalize_ar
 
@@ -36,7 +37,10 @@ FIELDS: Final = (
     "id",
     "name_ar",
     "name_en",
+    "site",
     "department",
+    "duty_unit",
+    "duty_post",
     "position",
     "contact",
     "nationality",
@@ -46,7 +50,10 @@ _TEMPLATE_HEADINGS: Final = (
     ("رقم الموظف", "Employee number"),
     ("الاسم بالعربية", "Arabic name"),
     ("الاسم بالإنجليزية", "English name"),
-    ("القسم", "Department"),
+    ("مقر العمل", "Work site"),
+    ("القسم الأصلي", "Home department"),
+    ("الوحدة الأصلية", "Home unit"),
+    ("نقطة العمل الأصلية", "Home post"),
     ("المسمى الوظيفي", "Job title"),
     ("رقم الهاتف", "Phone"),
     ("الجنسية", "Nationality"),
@@ -69,7 +76,15 @@ _ALIASES: Final[dict[str, tuple[str, ...]]] = {
         "الاسم بالانجليزي", "الاسم الانجليزي", "الاسم باللغه الانجليزيه", "الاسم انجليزي",
     ),
     "name": ("name", "full name", "employee name", "staff name", "الاسم", "اسم الموظف", "الاسم الكامل"),
-    "department": ("department", "dept", "القسم", "الاداره", "الوثبه", "wathba", "al wathba"),
+    "site": (
+        "site", "work site", "wathba", "al wathba", "الوثبه", "المقر", "مقر العمل",
+    ),
+    "department": ("department", "dept", "home department", "القسم", "القسم الاصلي", "الاداره"),
+    "duty_unit": (
+        "unit", "duty unit", "home unit", "duty location", "home duty location", "الوحده",
+        "الوحده الاصليه", "السريه", "مكان العمل", "موقع العمل",
+    ),
+    "duty_post": ("post", "duty post", "home post", "النقطه", "نقطه العمل", "نقطه العمل الاصليه"),
     "position": (
         "job title", "position", "title", "designation", "job", "المسمي الوظيفي", "الوظيفه",
         "المهنه", "المسمي",
@@ -87,9 +102,14 @@ _ALIASES: Final[dict[str, tuple[str, ...]]] = {
 }  # fmt: skip
 _FIELD_BY_HEADING: Final = {alias: field for field, names in _ALIASES.items() for alias in names}
 
+#: Also the usual heading of a serial column: a clearer number heading wins.
+_WEAK_NUMBER_HEADINGS: Final = frozenset({"id", "g", "t", "الرقم"})
+
 _ARABIC = re.compile(r"[\u0600-\u06ff]")
 _LATIN = re.compile(r"[A-Za-z]")
 _PUNCTUATION = re.compile(r"[^\w\s]|_")
+_HEADING_PARTS = re.compile(r"[\n/\\|()\[\]\u2013\u2014-]+")
+_SCRIPT_RUNS = re.compile(r"[\u0600-\u06ff\s]+|[^\u0600-\u06ff]+")
 _NUMBER_CELL = re.compile(r"[GT][\s_-]*\d{2,6}", re.IGNORECASE)
 
 
@@ -123,12 +143,12 @@ def _heading(cell: str) -> str:
 
 
 def _heading_field(cell: str) -> str | None:
-    """The field a heading names; the template prints both languages in one cell."""
-    whole = _FIELD_BY_HEADING.get(_heading(cell))
-    if whole is not None or "\n" not in cell:
-        return whole
-    fields = {_FIELD_BY_HEADING.get(_heading(part)) for part in cell.splitlines() if part.strip()}
-    return fields.pop() if len(fields) == 1 else None
+    """The field a heading names. One cell may name it twice, in Arabic and English."""
+    for parts in ([cell], _HEADING_PARTS.split(cell), _SCRIPT_RUNS.findall(cell)):
+        fields = {_FIELD_BY_HEADING.get(_heading(part)) for part in parts if _heading(part)}
+        if len(fields) == 1 and None not in fields:
+            return fields.pop()
+    return None
 
 
 def _find_headings(grid: Sequence[Sequence[str]]) -> tuple[int, dict[int, str]] | None:
@@ -136,7 +156,15 @@ def _find_headings(grid: Sequence[Sequence[str]]) -> tuple[int, dict[int, str]] 
         columns: dict[int, str] = {}
         for column, cell in enumerate(row):
             field = _heading_field(cell)
-            if field is not None and field not in columns.values():
+            if field is None:
+                continue
+            if field == "name" and "name" in columns.values():
+                field = "name_2"  # "الاسم" and "Name" side by side
+            taken = next((at for at, name in columns.items() if name == field), None)
+            if taken is None:
+                columns[column] = field
+            elif field == "id" and _heading(row[taken]) in _WEAK_NUMBER_HEADINGS:
+                del columns[taken]
                 columns[column] = field
         if len(columns) >= 2 and "id" in columns.values():
             return index, columns
@@ -156,14 +184,14 @@ def _positional_columns(grid: Sequence[Sequence[str]]) -> dict[int, str]:
 
 def _place_names(values: dict[str, str]) -> None:
     """Names go by their script: lists label and order the two columns freely."""
-    names = [values.pop(key, "") for key in ("name_ar", "name_en", "name")]
+    names = [values.pop(key, "") for key in ("name_ar", "name_en", "name", "name_2")]
     if has_arabic(names[1]) and not has_arabic(names[0]):
         names[0], names[1] = names[1], names[0]
     elif names[0] and not has_arabic(names[0]) and has_latin(names[0]) and not names[1]:
         names[0], names[1] = "", names[0]
-    if names[2]:
-        slot = 0 if has_arabic(names[2]) else 1
-        names[slot] = names[slot] or names[2]
+    for name in filter(None, names[2:]):
+        slot = 0 if has_arabic(name) else 1
+        names[slot] = names[slot] or name
     values["name_ar"], values["name_en"] = names[0], names[1]
 
 
@@ -213,13 +241,14 @@ def read_text(text: str) -> EmployeeList:
     """Cells copied from Excel arrive tab separated, with quotes around line breaks."""
     delimiter = "\t" if "\t" in text else ","
     try:
-        grid = [
-            [_text(cell) for cell in row[:_MAX_COLUMNS]]
-            for row in csv.reader(io.StringIO(text), delimiter=delimiter)
-        ]
+        cells = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+        # A stray opening quote would swallow the people after it into one cell.
+        swallowed = "\t" if delimiter == "\t" else "\n"
+        if any(swallowed in cell for row in cells for cell in row):
+            cells = list(csv.reader(io.StringIO(text), delimiter=delimiter, quoting=csv.QUOTE_NONE))
     except csv.Error as exc:
         raise EmployeeListError("EMPLOYEE_LIST_UNREADABLE", "The list could not be read.") from exc
-    return _read_grid(grid)
+    return _read_grid([[_text(cell) for cell in row[:_MAX_COLUMNS]] for row in cells])
 
 
 def _sheet_grid(rows: Iterable[tuple[Any, ...]]) -> list[list[str]]:
@@ -273,7 +302,7 @@ def build_template() -> bytes:
     assert sheet is not None
     sheet.title = "Employees"
     sheet.append([f"{ar}\n{en}" for ar, en in _TEMPLATE_HEADINGS])
-    for index, width in enumerate((18, 32, 32, 38, 22, 18, 18, 18), start=1):
+    for index, width in enumerate((18, 32, 32, 26, 32, 22, 26, 22, 18, 18, 18), start=1):
         letter = get_column_letter(index)
         sheet.column_dimensions[letter].width = width
         cell = sheet.cell(row=1, column=index)
@@ -282,9 +311,13 @@ def build_template() -> bytes:
         cell.alignment = cell.alignment.copy(wrap_text=True, vertical="center")
     # Text cells keep leading zeros in numbers and phones.
     for row in range(2, MAX_ROWS + 2):
-        for column in (1, 6):
+        for column in (FIELDS.index("id") + 1, FIELDS.index("contact") + 1):
             sheet.cell(row=row, column=column).number_format = "@"
-        sheet.cell(row=row, column=8).number_format = "dd/mm/yyyy"
+        sheet.cell(row=row, column=FIELDS.index("doj") + 1).number_format = "dd/mm/yyyy"
+    site = get_column_letter(FIELDS.index("site") + 1)
+    choices = DataValidation(type="list", formula1='"الوثبة 1,الوثبة 2"', allow_blank=True)
+    choices.add(f"{site}2:{site}{MAX_ROWS + 1}")
+    sheet.add_data_validation(choices)
     sheet.row_dimensions[1].height = 34
     sheet.freeze_panes = "A2"
     out = io.BytesIO()

@@ -7,10 +7,19 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.core.employee_list import MAX_CELL, MAX_ROWS
-from app.core.employee_site import EmployeeSite
 
 EmployeeBulkField = Literal[
-    "id", "name_ar", "name_en", "department", "position", "contact", "nationality", "doj"
+    "id",
+    "name_ar",
+    "name_en",
+    "site",
+    "department",
+    "duty_unit",
+    "duty_post",
+    "position",
+    "contact",
+    "nationality",
+    "doj",
 ]
 #: ``ready`` can be added, ``exists`` is already in Sentinel, ``fix`` has a problem.
 EmployeeBulkState = Literal["ready", "exists", "fix"]
@@ -27,7 +36,11 @@ class EmployeeBulkRowWrite(BaseModel):
     id: str = Field(default="", max_length=MAX_CELL)
     name_ar: str = Field(default="", max_length=MAX_CELL)
     name_en: str = Field(default="", max_length=MAX_CELL)
+    #: ``al_wathba_1`` or ``al_wathba_2`` once checked; unreadable text stays as written.
+    site: str = Field(default="", max_length=MAX_CELL)
     department: str = Field(default="", max_length=MAX_CELL)
+    duty_unit: str = Field(default="", max_length=MAX_CELL)
+    duty_post: str = Field(default="", max_length=MAX_CELL)
     position: str = Field(default="", max_length=MAX_CELL)
     contact: str = Field(default="", max_length=MAX_CELL)
     nationality: str = Field(default="", max_length=MAX_CELL)
@@ -50,14 +63,13 @@ class EmployeeBulkIssue(BaseModel):
 class EmployeeBulkNote(BaseModel):
     """Worth a look; the row can still be added."""
 
-    code: Literal["same_name", "new_department", "unknown_nationality"]
+    code: Literal["same_name", "new_department", "new_unit", "unknown_nationality"]
     #: ``same_name``: the number of the existing employee.
     detail: str | None = None
 
 
 class EmployeeBulkRow(EmployeeBulkRowWrite):
     state: EmployeeBulkState
-    site: EmployeeSite
     issues: list[EmployeeBulkIssue]
     notes: list[EmployeeBulkNote]
 
@@ -76,8 +88,3 @@ class EmployeeBulkResult(BaseModel):
     added: list[str]
     #: Already in Sentinel by the time the list was added.
     skipped: list[str]
-
-
-class EmployeeDepartmentRead(BaseModel):
-    name: str
-    site: EmployeeSite

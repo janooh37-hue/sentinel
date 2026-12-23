@@ -8,8 +8,8 @@ number someone else has just used.
 from __future__ import annotations
 
 import re
-from collections import defaultdict
-from collections.abc import Sequence
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Sequence
 from datetime import date, datetime
 from typing import Final
 
@@ -27,7 +27,7 @@ from app.core.employee_list import (
     read_workbook,
 )
 from app.core.employee_number import is_employee_number
-from app.core.employee_site import site_of
+from app.core.employee_site import DEFAULT_SITE, EMPLOYEE_SITES, names_wathba_1, read_site
 from app.core.nationalities import resolve_country
 from app.core.phone import normalize_phone
 from app.db.models import Employee, EmployeeFormerId
@@ -42,20 +42,21 @@ from app.schemas.employee_bulk import (
     EmployeeBulkRowWrite,
 )
 from app.services import employee_service
+from app.services.workforce_seed_service import DUTY_UNIT_TO_CREW
 
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _LIMITS: Final = (
     ("name_ar", 256),
     ("name_en", 256),
     ("department", 128),
+    ("duty_unit", 128),
+    ("duty_post", 128),
     ("position", 128),
     ("contact", 128),
     ("nationality", 128),
 )
 # Day first, as dates are written here. A month-first date fails or is visible in review.
 _DATE_FORMATS: Final = ("%Y-%m-%d", "%d-%m-%Y", "%d-%m-%y", "%d-%b-%Y", "%d-%b-%y", "%d-%B-%Y")
-#: Lists often carry only the site number in the department column.
-_SITE_DEPARTMENTS: Final = {"1": "الوثبة 1", "2": "الوثبة 2"}
 
 
 def _parse_date(text: str) -> date | None:
@@ -73,11 +74,29 @@ def _name_key(name: str | None) -> str:
     return normalize_ar(name or "").casefold()
 
 
+def _spellings(names: Iterable[str | None]) -> dict[str, str]:
+    """The usual spelling of each place name, so a list does not add a second one."""
+    usual: dict[str, str] = {}
+    for name, _ in Counter((name or "").strip() for name in names).most_common():
+        usual.setdefault(_name_key(name), name)
+    usual.pop("", None)
+    return usual
+
+
+def _place(values: dict[str, str]) -> None:
+    """Settle the site: its own column, else a department that says which one."""
+    if values["site"]:
+        values["site"] = read_site(values["site"]) or values["site"]
+    elif site := read_site(values["department"]):
+        values["site"], values["department"] = site, ""
+    else:
+        values["site"] = "al_wathba_1" if names_wathba_1(values["department"]) else DEFAULT_SITE
+
+
 def _clean(row: EmployeeBulkRowWrite) -> dict[str, str]:
     values = {key: " ".join(text.split()) for key, text in row.model_dump(exclude={"row"}).items()}
     values["id"] = re.sub(r"[\s_-]+", "", values["id"].translate(_DIGITS)).upper()
-    department = values["department"]
-    values["department"] = _SITE_DEPARTMENTS.get(department.translate(_DIGITS), department)
+    _place(values)
     contact = values["contact"].translate(_DIGITS)
     # Excel drops the leading zero of a mobile number stored as a number.
     if re.fullmatch(r"5\d{8}", contact):
@@ -104,6 +123,8 @@ def _issues(values: dict[str, str], first_row: int | None) -> list[EmployeeBulkI
         issues.append(EmployeeBulkIssue(field="name_en", code="wrong_language"))
     if has_latin(values["name_ar"]):
         issues.append(EmployeeBulkIssue(field="name_ar", code="wrong_language"))
+    if values["site"] not in EMPLOYEE_SITES:
+        issues.append(EmployeeBulkIssue(field="site", code="invalid"))
     if values["contact"] and normalize_phone(values["contact"]) is None:
         issues.append(EmployeeBulkIssue(field="contact", code="invalid"))
     if values["doj"] and _parse_date(values["doj"]) is None:
@@ -118,7 +139,14 @@ def _issues(values: dict[str, str], first_row: int | None) -> list[EmployeeBulkI
 
 def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBulkRow]:
     known = db.execute(
-        select(Employee.id, Employee.name_ar, Employee.name_en, Employee.department)
+        select(
+            Employee.id,
+            Employee.name_ar,
+            Employee.name_en,
+            Employee.department,
+            Employee.duty_unit,
+            Employee.duty_post,
+        )
     ).all()
     # A corrected number stays reserved for the person who once held it.
     taken = {person.id.upper() for person in known}
@@ -127,12 +155,19 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
     for person in known:
         for key in {_name_key(person.name_ar), _name_key(person.name_en)} - {""}:
             by_name[key].append(person.id)
-    departments = {(person.department or "").strip() for person in known}
+    places = {
+        "department": _spellings(person.department for person in known),
+        # The six companies are known before anyone is in them.
+        "duty_unit": _spellings([*(person.duty_unit for person in known), *DUTY_UNIT_TO_CREW]),
+        "duty_post": _spellings(person.duty_post for person in known),
+    }
 
     first_rows: dict[str, int] = {}
     checked: list[EmployeeBulkRow] = []
     for row in rows:
         values = _clean(row)
+        for field, usual in places.items():
+            values[field] = usual.get(_name_key(values[field]), values[field])
         number = values["id"]
         if number in taken:
             state, issues = "exists", []
@@ -147,8 +182,10 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
             )
             if same:
                 notes.append(EmployeeBulkNote(code="same_name", detail=same[0]))
-            if values["department"] and values["department"] not in departments:
+            if _name_key(values["department"]) not in {"", *places["department"]}:
                 notes.append(EmployeeBulkNote(code="new_department"))
+            if _name_key(values["duty_unit"]) not in {"", *places["duty_unit"]}:
+                notes.append(EmployeeBulkNote(code="new_unit"))
             if values["nationality"] and resolve_country(values["nationality"]) is None:
                 notes.append(EmployeeBulkNote(code="unknown_nationality"))
         checked.append(
@@ -157,7 +194,6 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
                     **values,
                     "row": row.row,
                     "state": state,
-                    "site": site_of(values["department"]),
                     "issues": issues,
                     "notes": notes,
                 }
@@ -189,7 +225,10 @@ def _payload(row: EmployeeBulkRow) -> EmployeeCreate:
         id=row.id,
         name_en=row.name_en,
         name_ar=row.name_ar or None,
+        site=row.site,
         department=row.department or None,
+        duty_unit=row.duty_unit or None,
+        duty_post=row.duty_post or None,
         position=None if arabic_title else row.position or None,
         position_ar=row.position or None if arabic_title else None,
         contact=row.contact or None,

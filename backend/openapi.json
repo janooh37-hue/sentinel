@@ -3163,60 +3163,6 @@
         }
       }
     },
-    "/api/v1/employees/departments": {
-      "get": {
-        "tags": [
-          "employees"
-        ],
-        "summary": "List Employee Departments",
-        "description": "Departments in use, so the same one is not typed in two spellings.",
-        "operationId": "list_employee_departments_api_v1_employees_departments_get",
-        "parameters": [
-          {
-            "name": "gssg_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Gssg Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/EmployeeDepartmentRead"
-                  },
-                  "title": "Response List Employee Departments Api V1 Employees Departments Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/employees/nationalities": {
       "get": {
         "tags": [
@@ -72021,7 +71967,10 @@
               "id",
               "name_ar",
               "name_en",
+              "site",
               "department",
+              "duty_unit",
+              "duty_post",
               "position",
               "contact",
               "nationality",
@@ -72067,6 +72016,7 @@
             "enum": [
               "same_name",
               "new_department",
+              "new_unit",
               "unknown_nationality"
             ],
             "title": "Code"
@@ -72168,10 +72118,28 @@
             "title": "Name En",
             "default": ""
           },
+          "site": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Site",
+            "default": ""
+          },
           "department": {
             "type": "string",
             "maxLength": 512,
             "title": "Department",
+            "default": ""
+          },
+          "duty_unit": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Duty Unit",
+            "default": ""
+          },
+          "duty_post": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Duty Post",
             "default": ""
           },
           "position": {
@@ -72207,14 +72175,6 @@
             ],
             "title": "State"
           },
-          "site": {
-            "type": "string",
-            "enum": [
-              "al_wathba_1",
-              "al_wathba_2"
-            ],
-            "title": "Site"
-          },
           "issues": {
             "items": {
               "$ref": "#/components/schemas/EmployeeBulkIssue"
@@ -72234,7 +72194,6 @@
         "required": [
           "row",
           "state",
-          "site",
           "issues",
           "notes"
         ],
@@ -72265,10 +72224,28 @@
             "title": "Name En",
             "default": ""
           },
+          "site": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Site",
+            "default": ""
+          },
           "department": {
             "type": "string",
             "maxLength": 512,
             "title": "Department",
+            "default": ""
+          },
+          "duty_unit": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Duty Unit",
+            "default": ""
+          },
+          "duty_post": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Duty Post",
             "default": ""
           },
           "position": {
@@ -72480,6 +72457,15 @@
             ],
             "title": "Transfer Return Date"
           },
+          "site": {
+            "type": "string",
+            "enum": [
+              "al_wathba_1",
+              "al_wathba_2"
+            ],
+            "title": "Site",
+            "default": "al_wathba_2"
+          },
           "department": {
             "anyOf": [
               {
@@ -72664,28 +72650,6 @@
           "name_en"
         ],
         "title": "EmployeeCreate"
-      },
-      "EmployeeDepartmentRead": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "site": {
-            "type": "string",
-            "enum": [
-              "al_wathba_1",
-              "al_wathba_2"
-            ],
-            "title": "Site"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "site"
-        ],
-        "title": "EmployeeDepartmentRead"
       },
       "EmployeeDetailRead": {
         "properties": {
@@ -73572,6 +73536,14 @@
             ],
             "title": "Transfer Return Date"
           },
+          "site": {
+            "type": "string",
+            "enum": [
+              "al_wathba_1",
+              "al_wathba_2"
+            ],
+            "title": "Site"
+          },
           "department": {
             "anyOf": [
               {
@@ -73787,6 +73759,7 @@
           "status",
           "end_date",
           "pending_status",
+          "site",
           "department",
           "position",
           "position_ar",
@@ -74030,6 +74003,21 @@
               }
             ],
             "title": "Effective Date"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "al_wathba_1",
+                  "al_wathba_2"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site"
           },
           "department": {
             "anyOf": [
