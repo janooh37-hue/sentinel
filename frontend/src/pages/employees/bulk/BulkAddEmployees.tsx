@@ -31,6 +31,7 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
   const [added, setAdded] = useState(0)
   const [discarding, setDiscarding] = useState<'restart' | 'close' | null>(null)
   const leaving = useRef(false)
+  const latest = useRef<readonly EmployeeBulkRow[]>([])
   const [openRow, setOpenRow] = useState<number | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
 
@@ -53,7 +54,8 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
   })
   const check = useMutation({
     mutationFn: api.checkEmployeeList,
-    onSuccess: ({ rows }) => setList((current) => current && { ...current, rows }),
+    // Boxes stay open during a check, so an older answer must not undo a newer change.
+    onSuccess: ({ rows }, sent) => { if (sent === latest.current) setList((current) => current && { ...current, rows }) },
   })
   const save = useMutation({
     mutationFn: api.addEmployeeList,
@@ -105,7 +107,7 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
     save.reset()
     if (rows.length === 0) clear()
     // Keep what was typed on screen even when the check itself fails.
-    else { setList({ ...list, rows }); check.mutate(rows) }
+    else { latest.current = rows; setList({ ...list, rows }); check.mutate(rows) }
   }
 
   return (
@@ -134,7 +136,7 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
               {!list.headings_found && <p className="text-warning">{t('employees.bulk.noHeadings')}</p>}
               {list.unused_headings.length > 0 && <p>{t('employees.bulk.unused')} {list.unused_headings.map((name, index) => <span key={`${index}-${name}`}>{index > 0 && t('employees.bulk.separator')}<bdi>{name}</bdi></span>)}</p>}
             </div>
-            <BulkReview rows={list.rows} busy={busy} editing={editing} onEdit={setOpenRow} onChange={change} />
+            <BulkReview rows={list.rows} busy={busy} adding={save.isPending} editing={editing} onEdit={setOpenRow} onChange={change} />
           </>
         )}
       </div>

@@ -15,7 +15,7 @@ vi.mock('@/lib/api', async (original) => ({
 
 function person(row: number, extra: Partial<EmployeeBulkRow> = {}): EmployeeBulkRow {
   return {
-    row, id: `T000${row}`, name_en: `Person ${row}`, name_ar: '', department: '', duty_unit: '', duty_post: '', position: '', contact: '', nationality: '', doj: '', status: '',
+    row, id: `T000${row}`, name_en: `Person ${row}`, name_ar: '', department: '', duty_unit: '', duty_post: '', position: '', contact: '', nationality: '', doj: '', uae_id_no: '', uae_id_expiry: '', passport_no: '', passport_expiry: '', dob: '', status: '',
     state: 'ready', site: 'al_wathba_2', kept: [], issues: [], notes: [], ...extra,
   }
 }
@@ -76,7 +76,7 @@ it('bases only the ticked people at Al Wathba 1, then everyone left in one unit'
   await waitFor(() => expect(screen.getByRole('form', { name: 'Set where all 3 people are based' })).toBeInTheDocument())
   expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0].map((row) => row.site)).toEqual(['al_wathba_1', 'al_wathba_2', 'al_wathba_1'])
 
-  await userEvent.type(screen.getByLabelText('Home unit'), 'السرية الأولى')
+  await userEvent.type(within(screen.getByRole('form', { name: 'Set where all 3 people are based' })).getByLabelText('Home unit'), 'السرية الأولى')
   await userEvent.click(apply)
   await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalledTimes(2))
   const rows = vi.mocked(api.checkEmployeeList).mock.calls[1][0]
@@ -278,4 +278,55 @@ it.each(['row', 'panel'])('keeps a department written as the site when the site 
   await userEvent.click(screen.getByRole('button', { name: where === 'row' ? 'Save and check' : 'Apply' }))
   await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
   expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0]).toMatchObject([{ site: 'al_wathba_1', department: 'Security' }])
+})
+
+it('corrects department, unit and post on the row and checks once they are left', async () => {
+  open()
+  await review([person(1, { department: 'Old' }), person(2)])
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: [...rows] }))
+  const place = within(screen.getByRole('group', { name: 'Department, unit and post of Person 1' }))
+  await userEvent.clear(place.getByLabelText('Home department'))
+  await userEvent.type(place.getByLabelText('Home department'), 'Security')
+  await userEvent.tab()
+  await userEvent.keyboard('First Company')
+  await userEvent.tab()
+  await userEvent.keyboard('Gate')
+  expect(api.checkEmployeeList).not.toHaveBeenCalled()
+  await userEvent.tab()
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalledOnce())
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0]).toMatchObject([
+    { row: 1, department: 'Security', duty_unit: 'First Company', duty_post: 'Gate' }, { row: 2, department: '', duty_unit: '' },
+  ])
+  // Passing through a row, or undoing with Escape, sends nothing.
+  const other = within(screen.getByRole('group', { name: 'Department, unit and post of Person 2' }))
+  await userEvent.type(other.getByLabelText('Home post'), 'x{Escape}')
+  await userEvent.tab()
+  expect(other.getByLabelText('Home post')).toHaveValue('')
+  expect(api.checkEmployeeList).toHaveBeenCalledOnce()
+})
+
+it('keeps the newer change when an older check answers late', async () => {
+  open()
+  await review([person(1), person(2)])
+  const answers: (() => void)[] = []
+  vi.mocked(api.checkEmployeeList).mockImplementation((rows) => new Promise((resolve) => { answers.push(() => resolve({ rows: [...rows] })) }))
+  const unit = (n: number) => within(screen.getByRole('group', { name: `Department, unit and post of Person ${n}` })).getByLabelText('Home unit')
+  await userEvent.type(unit(1), 'First{Enter}')
+  await userEvent.type(unit(2), 'Second{Enter}')
+  await waitFor(() => expect(answers).toHaveLength(2))
+  answers[1]()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Add 2 employees' })).toBeEnabled())
+  answers[0]()
+  await new Promise((resolve) => { setTimeout(resolve, 20) })
+  expect(unit(1)).toHaveValue('First')
+  expect(unit(2)).toHaveValue('Second')
+})
+
+it('shows only the papers a person has, with dates day first', async () => {
+  open()
+  await review([person(1, { uae_id_no: '784-1990-1234567-1', uae_id_expiry: '2030-02-01' })])
+  const table = within(screen.getByRole('table'))
+  expect(table.getByText('784-1990-1234567-1')).toBeInTheDocument()
+  expect(table.getByText('01/02/2030')).toBeInTheDocument()
+  expect(table.queryByText('Passport')).not.toBeInTheDocument()
 })

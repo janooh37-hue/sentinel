@@ -4,10 +4,10 @@ import { Pencil, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { api, type EmployeeBulkRow } from '@/lib/api'
-import { formatDmy } from '@/lib/formatDmy'
 import { BulkPlacePanel, type BulkPlace } from './BulkPlacePanel'
 import { BulkRowEditor } from './BulkRowEditor'
-import { FIX_FIELDS, allCorrections, bulkRowName, placeInSiteBox } from './bulkModel'
+import { FIX_FIELDS, PLACE_FIELDS, allCorrections, bulkRowName, placeInSiteBox, shownValue } from './bulkModel'
+import { QuickPlace } from './QuickPlace'
 
 const CELL = 'px-3 py-2 text-start max-md:block max-md:px-0 max-md:py-0.5'
 
@@ -21,10 +21,29 @@ function RowNotes({ row }: { row: EmployeeBulkRow }): React.JSX.Element | null {
   )
 }
 
+const DETAILS = ['position', 'contact', 'nationality', 'doj', 'uae_id_no', 'uae_id_expiry', 'passport_no', 'passport_expiry', 'dob'] as const
+
+/** What else the list says about a person: only what it has. */
+function RowDetails({ row }: { row: EmployeeBulkRow }): React.JSX.Element {
+  const { t } = useTranslation()
+  return (
+    <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+      {DETAILS.filter((field) => row[field]).map((field) => (
+        <div key={field} className="flex gap-1.5">
+          <dt className="shrink-0 text-muted-foreground">{t(`employees.bulk.fields.${field}`)}</dt>
+          <dd>{field === 'position' || field === 'nationality' ? <bdi>{row[field]}</bdi> : <bdi dir="ltr" className="whitespace-nowrap font-mono">{shownValue(row, field)}</bdi>}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 /** Step 2: fix what is wrong, look over what will be added. */
-export function BulkReview({ rows, busy, editing, onEdit, onChange }: {
+export function BulkReview({ rows, busy, adding, editing, onEdit, onChange }: {
   rows: readonly EmployeeBulkRow[]
   busy: boolean
+  /** Being saved. A check alone leaves the boxes on each row open, to go on typing. */
+  adding: boolean
   /** The ready row whose editor is open, held by the page so Add can wait for it. */
   editing: number | null
   onEdit: (row: number | null) => void
@@ -127,15 +146,18 @@ export function BulkReview({ rows, busy, editing, onEdit, onChange }: {
                   <th scope="col" className="w-11 ps-1 max-md:hidden">
                     <label className="grid size-11 place-items-center"><input type="checkbox" className="size-4 accent-primary" aria-label={t('employees.bulk.selectAll')} checked={selected.length === ready.length} disabled={busy} onChange={(event) => setTicked(new Set(event.target.checked ? ready.map(({ row }) => row) : []))} /></label>
                   </th>
-                  {(['id', 'name', 'place', 'position', 'contact', 'nationality', 'doj'] as const).map((field) => (
+                  {(['id', 'name', 'site'] as const).map((field) => (
                     <th key={field} scope="col" className="px-3 py-2 text-start font-semibold">{t(`employees.bulk.fields.${field}`)}</th>
                   ))}
+                  <th scope="col" className="w-[60%] min-w-[26rem] px-3 py-2 text-start font-semibold">
+                    <span className="grid grid-cols-3 gap-2">{PLACE_FIELDS.map((field) => <span key={field}>{t(`employees.bulk.fields.${field}`)}</span>)}</span>
+                  </th>
                   <th scope="col"><span className="sr-only">{t('employees.bulk.actions')}</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline max-md:block">
                 {ready.map((row) => editing === row.row ? (
-                  <tr key={row.row} className="max-md:block"><td colSpan={9} className="p-4 max-md:block"><BulkRowEditor row={row} roster={roster} busy={busy} onSave={save} onCancel={() => onEdit(null)} /></td></tr>
+                  <tr key={row.row} className="max-md:block"><td colSpan={6} className="p-4 max-md:block"><BulkRowEditor row={row} roster={roster} busy={busy} onSave={save} onCancel={() => onEdit(null)} /></td></tr>
                 ) : (
                   <tr key={row.row} className="align-top wrap-anywhere max-md:relative max-md:block max-md:p-4 max-md:pe-28 max-md:ps-14">
                     <td className="ps-1 max-md:absolute max-md:start-1 max-md:top-2">
@@ -147,15 +169,8 @@ export function BulkReview({ rows, busy, editing, onEdit, onChange }: {
                       {row.name_ar && <span className="block text-xs text-muted-foreground"><bdi>{i18n.language.startsWith('ar') ? row.name_en : row.name_ar}</bdi></span>}
                       <RowNotes row={row} />
                     </td>
-                    <td className={CELL}>
-                      <span className="block font-medium">{t(`employees.site.${row.site}`)}</span>
-                      {row.department && <span className="block text-xs text-muted-foreground"><bdi>{row.department}</bdi></span>}
-                      <span className="block text-xs text-muted-foreground">{row.duty_unit ? <><bdi>{row.duty_unit}</bdi>{row.duty_post && <> · <bdi>{row.duty_post}</bdi></>}</> : t('employees.bulk.noUnit')}</span>
-                    </td>
-                    <td className={CELL}><bdi>{row.position}</bdi></td>
-                    <td className={`${CELL} whitespace-nowrap font-mono`}><bdi dir="ltr">{row.contact}</bdi></td>
-                    <td className={CELL}><bdi>{row.nationality}</bdi></td>
-                    <td className={`${CELL} whitespace-nowrap font-mono`}><bdi dir="ltr">{row.doj && formatDmy(row.doj)}</bdi></td>
+                    <td className={`${CELL} font-medium md:whitespace-nowrap`}>{t(`employees.site.${row.site}`)}</td>
+                    <td className={`${CELL} max-md:-me-24 max-md:py-2`}><QuickPlace row={row} roster={roster} disabled={adding || editing !== null} onSave={save} /><RowDetails row={row} /></td>
                     <td className="py-1 pe-1 max-md:absolute max-md:end-2 max-md:top-2">
                       <div className="flex justify-end">
                         <Button type="button" variant="ghost" className="size-11 shrink-0 p-0" disabled={busy || editing !== null} onClick={() => onEdit(row.row)}

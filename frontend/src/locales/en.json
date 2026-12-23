@@ -493,7 +493,7 @@
       "recheck": "Save and check",
       "adding": "Adding employees…",
       "reviewIntro": "New employees are added as Active and appear on the timesheet. Loaned people are added as Loaned and do not.",
-      "noHeadings": "No headings were found, so the columns were read in this order: number, Arabic name, English name, work site, home department, home unit, home post, job title, phone, nationality, joining date. Check that each value is in the right place.",
+      "noHeadings": "No headings were found, so the columns were read in this order: number, Arabic name, English name, work site, home department, home unit, home post, job title, phone, nationality, joining date, UAE ID, UAE ID expiry, passport, passport expiry, date of birth. Check that each value is in the right place.",
       "unused": "Columns not used:",
       "separator": ", ",
       "fixTitle_one": "{{count}} person needs fixing",
@@ -531,7 +531,7 @@
       "placeApply": "Apply",
       "selectAll": "Select everyone",
       "select": "Select {{name}}",
-      "noUnit": "No home unit",
+      "placeOf": "Department, unit and post of {{name}}",
       "discardTitle": "Discard this list?",
       "discardBody": "The people in this list have not been added yet.",
       "discard": "Discard list",
@@ -540,7 +540,6 @@
         "name": "Name",
         "name_ar": "Arabic name",
         "name_en": "English name",
-        "place": "Work site and home",
         "site": "Work site",
         "department": "Home department",
         "duty_unit": "Home unit",
@@ -549,9 +548,19 @@
         "position": "Job title",
         "contact": "Phone",
         "nationality": "Nationality",
-        "doj": "Joining date"
+        "doj": "Joining date",
+        "uae_id_no": "UAE ID",
+        "uae_id_expiry": "UAE ID expiry",
+        "passport_no": "Passport",
+        "passport_expiry": "Passport expiry",
+        "dob": "Date of birth"
       },
       "issue": {
+        "uae_id_no_invalid": "A UAE ID has 15 digits and starts with 784.",
+        "passport_no_invalid": "This passport number is not correct.",
+        "dob_wrong_date": "This person would be under 16. Check the date.",
+        "doj_wrong_date": "This date is too far ahead for a joining date.",
+        "wrong_date": "This date is too old for an expiry date.",
         "duty_unit_missing": "Enter the unit this post belongs to.",
         "site_invalid": "Choose Al Wathba 1, Al Wathba 2 or Loaned.",
         "site_misplaced": "“{{value}}” is not a work site. It looks like it belongs in {{field}}. Choose the work site.",
@@ -563,7 +572,7 @@
         "missing": "Enter the English name.",
         "wrong_language": "This name is in the wrong language for this box.",
         "invalid": "This phone number is not complete.",
-        "doj_invalid": "Write the date as day/month/year.",
+        "date_invalid": "Write the date as day/month/year.",
         "too_long": "This text is too long."
       },
       "move": {
@@ -575,6 +584,7 @@
       },
       "note": {
         "same_name": "Same name as {{id}}. Check that this is a different person.",
+        "same_document": "{{id}} has the same UAE ID or passport number. Check that this is a different person.",
         "new_unit": "New unit: no one is in it yet.",
         "new_post": "New post: no one is at it yet.",
         "new_position": "New job title: no one has it yet.",

@@ -4,14 +4,17 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { EmployeeBulkRow, EmployeeLookupItem } from '@/lib/api'
-import { formatDmy } from '@/lib/formatDmy'
-import { BULK_FIELDS, PLACE_FIELDS, correction, placeInSiteBox, placeOptions, type BulkField } from './bulkModel'
+import { BULK_FIELDS, DATE_FIELDS, PLACE_FIELDS, correction, placeInSiteBox, placeOptions, shownValue, type BulkField } from './bulkModel'
 import { SitePicker } from './SitePicker'
 
 /** Problems worded for their own field; the rest share one wording. */
-const OWN_ISSUES = new Set(['id_missing', 'id_invalid', 'id_repeated', 'site_invalid', 'duty_unit_missing', 'doj_invalid', 'status_left', 'site_misplaced'])
+const OWN_ISSUES = new Set(['id_missing', 'id_invalid', 'id_repeated', 'site_invalid', 'duty_unit_missing', 'uae_id_no_invalid', 'passport_no_invalid', 'doj_wrong_date', 'dob_wrong_date', 'status_left', 'site_misplaced'])
+function issueText({ field, code }: EmployeeBulkRow['issues'][number]): string {
+  if (code === 'invalid' && DATE_FIELDS.some((name) => name === field)) return 'date_invalid'
+  return OWN_ISSUES.has(`${field}_${code}`) ? `${field}_${code}` : code
+}
 /** Quoted text keeps its own direction inside an Arabic or English sentence. */
-const isolate = (text: string): string => `\u2068${text}\u2069`
+const isolate = (text: string): string => `${/[\u0600-\u06ff]/.test(text) ? '\u2067' : '\u2066'}${text}\u2069`
 
 /** Edits one person of the list. Problem rows show only the fields to fix. */
 export function BulkRowEditor({ row, fields = BULK_FIELDS, roster, busy, onSave, onCancel }: {
@@ -47,8 +50,9 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, roster, busy, onSave,
         // to swap, only the first offers it.
         const checked = belongs && field !== 'site' && (typed[field] ?? row[field]) === row[field] && (typed[belongs] ?? row[belongs]) === row[belongs]
         const move = checked && !fields.slice(0, index).some((name) => name === belongs && row.issues.some((item) => item.field === name && item.belongs === field && item.move === 'swap')) ? correction(row, issue) : null
-        const value = typed[field] ?? carried[field] ?? (field === 'doj' && /^\d{4}-\d{2}-\d{2}$/.test(row.doj) ? formatDmy(row.doj) : row[field])
-        const ltr = field === 'id' || field === 'contact' || field === 'doj'
+        const value = typed[field] ?? carried[field] ?? shownValue(row, field)
+        const isDate = DATE_FIELDS.includes(field)
+        const ltr = isDate || ['id', 'contact', 'uae_id_no', 'passport_no'].includes(field)
         const place = PLACE_FIELDS.find((name) => name === field)
         const props = {
           id,
@@ -75,7 +79,7 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, roster, busy, onSave,
                   autoFocus={onCancel !== undefined && index === 0}
                   autoComplete="off"
                   dir={ltr ? 'ltr' : field === 'name_ar' ? 'rtl' : value ? 'auto' : undefined}
-                  placeholder={field === 'id' ? 'T0000' : field === 'doj' ? '31/12/2026' : undefined}
+                  placeholder={field === 'id' ? 'T0000' : isDate ? '31/12/2026' : undefined}
                   className={ltr ? 'h-11 font-mono rtl:text-end' : 'h-11'}
                 />
                 {place && <datalist id={`${id}-list`}>{options[place].map((name) => <option key={name} value={name} />)}</datalist>}
@@ -83,8 +87,8 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, roster, busy, onSave,
             )}
             {issue && (
               <p id={`${id}-error`} className="text-xs text-destructive-text">
-                {t(`employees.bulk.issue.${OWN_ISSUES.has(`${field}_${issue.code}`) ? `${field}_` : ''}${issue.code}`, {
-                  row: issue.detail, value: isolate(row[field]), field: belongs && t(`employees.bulk.fields.${belongs}`),
+                {t(`employees.bulk.issue.${issueText(issue)}`, {
+                  row: issue.detail, value: isolate(shownValue(row, field)), field: belongs && t(`employees.bulk.fields.${belongs}`),
                 })}
               </p>
             )}

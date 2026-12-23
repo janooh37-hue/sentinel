@@ -514,6 +514,123 @@ def test_site_and_department_in_each_others_column(client, roster, site, departm
     assert (row["site"], row["department"], _moves(row)) == expected
 
 
+# --- ID, passport and birth date ---------------------------------------------
+
+PAPERS = {
+    "uae_id_no": "784-1990-1234567-1", "uae_id_expiry": "2030-02-01",
+    "passport_no": "AB1234567", "passport_expiry": "2031-03-04", "dob": "1990-05-06",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "headings",
+    [
+        ("UAE ID", "Expire", "Passport", "Expire", "DOB"),
+        ("Emirates ID No.", "Expiry Date", "Passport No", "Expiry Date", "D.O.B"),
+        ("رقم الهوية", "تاريخ الانتهاء", "رقم الجواز", "تاريخ الانتهاء", "تاريخ الميلاد"),
+        ("الهوية الإماراتية", "انتهاء الهوية", "جواز السفر", "انتهاء صلاحية الجواز", "الميلاد"),
+        (
+            "UAE ID / رقم الهوية",
+            "Expiry / الانتهاء",
+            "Passport",
+            "Passport Exp. Date",
+            "Birth Date",
+        ),
+    ],
+)
+def test_papers_are_read_and_saved_when_the_list_has_them(client, api_db, headings):
+    body = _upload(
+        client,
+        _workbook(
+            ("Employee no", "Name", *headings),
+            (
+                "T0012",
+                "Salem",
+                784199012345671,
+                date(2030, 2, 1),
+                "ab 1234567",
+                "4/3/2031",
+                "6/5/90",
+            ),
+            ("T0013", "Ali", None, "-", "N/A", "لا يوجد", None),
+        ),
+    ).json()
+    assert body["unused_headings"] == []
+    full, empty = body["rows"]
+    assert ({key: full[key] for key in PAPERS}, full["state"]) == (PAPERS, "ready")
+    assert ([empty[key] for key in PAPERS], empty["state"], empty["notes"]) == (
+        [""] * 5,
+        "ready",
+        [],
+    )
+    assert client.post(BULK, json={"rows": body["rows"]}).status_code == 201
+    saved = {person.id: person for person in api_db.query(Employee)}
+    assert [str(getattr(saved["T0012"], key)) for key in PAPERS] == list(PAPERS.values())
+    assert [getattr(saved["T0013"], key) for key in PAPERS] == [None] * 5
+
+
+def test_an_expiry_with_no_document_before_it_is_not_guessed(client):
+    body = _read(client, "Employee no\tName\tExpiry\nT0012\tSalem\t1/2/2030\n")
+    assert body["unused_headings"] == ["Expiry"]
+
+
+@pytest.mark.parametrize(
+    ("wrong", "found"),
+    [
+        ({"uae_id_no": "784-1990-123456-1"}, [("uae_id_no", "invalid", None, None)]),
+        ({"passport_no": "none given"}, [("passport_no", "invalid", None, None)]),
+        ({"dob": "soon"}, [("dob", "invalid", None, None)]),
+        ({"dob": "", "uae_id_expiry": "2001-01-01", "passport_expiry": ""},
+         [("uae_id_expiry", "wrong_date", None, None)]),
+        ({"dob": "2020-01-01", "doj": ""}, [("dob", "wrong_date", None, None)]),
+        ({"uae_id_no": "AB1234567", "passport_no": "784199012345671"},
+         [("uae_id_no", "misplaced", "passport_no", "swap"),
+          ("passport_no", "misplaced", "uae_id_no", "swap")]),
+        ({"uae_id_no": "2030-02-01", "uae_id_expiry": "784-1990-1234567-1"},
+         [("uae_id_no", "misplaced", "uae_id_expiry", "swap"),
+          ("uae_id_expiry", "misplaced", "uae_id_no", "swap")]),
+        ({"dob": "2030-02-01", "uae_id_expiry": "1990-05-06"},
+         [("dob", "misplaced", "uae_id_expiry", "swap"),
+          ("uae_id_expiry", "misplaced", "dob", "swap")]),
+        ({"dob": "2026-12-05", "doj": "1990-05-06"}, [("dob", "misplaced", "doj", "swap")]),
+        # Swapping these would have someone joining at 14.
+        ({"dob": "2019-01-01", "doj": "2005-01-01"}, [("dob", "wrong_date", None, None)]),
+        ({"doj": "2031-01-01", "uae_id_expiry": "2026-12-05", "passport_expiry": ""},
+         [("doj", "misplaced", "uae_id_expiry", "swap")]),
+        # Either expiry could be the joining date: say so without guessing.
+        ({"doj": "2031-01-01"}, [("doj", "wrong_date", None, None)]),
+        ({"contact": "784199012345671", "uae_id_no": ""},
+         [("contact", "misplaced", "uae_id_no", "move")]),
+        ({"contact": "AB1234567", "passport_no": ""},
+         [("contact", "misplaced", "passport_no", "move")]),
+        ({"passport_no": "0501234567", "contact": ""},
+         [("passport_no", "misplaced", "contact", "move")]),
+        ({"nationality": "1990-05-06", "dob": ""}, [("nationality", "misplaced", "dob", "move")]),
+    ],
+)  # fmt: skip
+def test_papers_in_the_wrong_box_are_stopped(client, roster, wrong, found):
+    row = _check(client, **(PAPERS | wrong))
+    assert (_moves(row), row["state"]) == (found, "fix")
+    if found[0][3]:
+        assert _press(client, row, row["issues"][0])["state"] == "ready"
+
+
+def test_the_same_document_for_two_people_is_noted(client, api_db):
+    api_db.add(Employee(id="G3001", name_en="Before", status="Active", uae_id_no="784199012345671"))
+    api_db.commit()
+    rows = [
+        _row(1, "T0012", uae_id_no="784-1990-1234567-1"),
+        _row(2, "T0013", passport_no="AB1234567"),
+        _row(3, "T0014", passport_no="ab1234567"),
+    ]
+    checked = client.post(f"{BULK}/check", json={"rows": rows}).json()["rows"]
+    assert [(row["state"], row["notes"]) for row in checked] == [
+        ("ready", [{"code": "same_document", "detail": "G3001"}]),
+        ("ready", []),
+        ("ready", [{"code": "same_document", "detail": "T0013"}]),
+    ]
+
+
 def test_a_post_needs_its_unit(client):
     [row] = _read(client, "Employee no\tName\tPost\nT0012\tSalem\tMain gate\n")["rows"]
     assert _problems(row) == [("duty_unit", "missing", None)]
@@ -560,6 +677,11 @@ def test_template_reads_back_and_keeps_its_columns(client):
         "0501234567",
         "مصر",
         "2026-12-01",
+        "784-1990-1234567-1",
+        "2030-02-01",
+        "AB1234567",
+        "2031-03-04",
+        "1990-05-06",
     ]
     for column, value in enumerate(values, start=1):
         book.active.cell(row=2, column=column, value=value)

@@ -17551,16 +17551,16 @@ export interface components {
              * Field
              * @enum {string}
              */
-            field: "id" | "name_ar" | "name_en" | "site" | "department" | "duty_unit" | "duty_post" | "position" | "contact" | "nationality" | "doj" | "status";
+            field: "id" | "name_ar" | "name_en" | "site" | "department" | "duty_unit" | "duty_post" | "position" | "contact" | "nationality" | "doj" | "uae_id_no" | "uae_id_expiry" | "passport_no" | "passport_expiry" | "dob" | "status";
             /**
              * Code
              * @enum {string}
              */
-            code: "missing" | "invalid" | "repeated" | "too_long" | "wrong_language" | "left" | "misplaced";
+            code: "missing" | "invalid" | "repeated" | "too_long" | "wrong_language" | "wrong_date" | "left" | "misplaced";
             /** Detail */
             detail?: string | null;
             /** Belongs */
-            belongs?: ("id" | "name_ar" | "name_en" | "site" | "department" | "duty_unit" | "duty_post" | "position" | "contact" | "nationality" | "doj" | "status") | null;
+            belongs?: ("id" | "name_ar" | "name_en" | "site" | "department" | "duty_unit" | "duty_post" | "position" | "contact" | "nationality" | "doj" | "uae_id_no" | "uae_id_expiry" | "passport_no" | "passport_expiry" | "dob" | "status") | null;
             /** Move */
             move?: ("move" | "swap" | "clear") | null;
             /**
@@ -17578,7 +17578,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "same_name" | "new_department" | "new_unit" | "new_post" | "new_position" | "unknown_nationality" | "unknown_status";
+            code: "same_name" | "same_document" | "new_department" | "new_unit" | "new_post" | "new_position" | "unknown_nationality" | "unknown_status";
             /** Detail */
             detail?: string | null;
         };
@@ -17658,6 +17658,31 @@ export interface components {
              */
             doj: string;
             /**
+             * Uae Id No
+             * @default
+             */
+            uae_id_no: string;
+            /**
+             * Uae Id Expiry
+             * @default
+             */
+            uae_id_expiry: string;
+            /**
+             * Passport No
+             * @default
+             */
+            passport_no: string;
+            /**
+             * Passport Expiry
+             * @default
+             */
+            passport_expiry: string;
+            /**
+             * Dob
+             * @default
+             */
+            dob: string;
+            /**
              * Status
              * @default
              */
@@ -17736,6 +17761,31 @@ export interface components {
              * @default
              */
             doj: string;
+            /**
+             * Uae Id No
+             * @default
+             */
+            uae_id_no: string;
+            /**
+             * Uae Id Expiry
+             * @default
+             */
+            uae_id_expiry: string;
+            /**
+             * Passport No
+             * @default
+             */
+            passport_no: string;
+            /**
+             * Passport Expiry
+             * @default
+             */
+            passport_expiry: string;
+            /**
+             * Dob
+             * @default
+             */
+            dob: string;
             /**
              * Status
              * @default

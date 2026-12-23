@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ValidationFailedError
 from app.core.book_text import normalize_ar
+from app.core.clock import organization_today
 from app.core.employee_list import (
     EmployeeList,
     EmployeeListError,
@@ -75,8 +76,54 @@ def _parse_date(text: str) -> date | None:
             parsed = datetime.strptime(compact, pattern).date()
         except ValueError:
             continue
-        return parsed if 1950 <= parsed.year <= 2100 else None
+        return parsed if 1930 <= parsed.year <= 2100 else None
     return None
+
+
+def _parse_birth_date(text: str) -> date | None:
+    parsed = _parse_date(text)
+    # "1/2/65" reads as 2065; nobody is born in the future.
+    if parsed and parsed > organization_today() and not re.search(r"\d{4}", text):
+        return parsed.replace(year=parsed.year - 100)
+    return parsed
+
+
+#: The date fields, in the order a loose date is most likely meant for.
+_DATES: Final[tuple[EmployeeBulkField, ...]] = (
+    "dob",
+    "doj",
+    "uae_id_expiry",
+    "passport_expiry",
+)
+_MIN_AGE: Final = 16
+
+
+def _plausible(field: str, day: date) -> bool:
+    """Whether a date can be what its box says, to catch two date columns traded."""
+    this_year = organization_today().year
+    if field == "dob":
+        return day.year <= this_year - _MIN_AGE
+    if field == "doj":
+        return day.year <= this_year + 1
+    return day.year >= this_year - _MIN_AGE + 1  # an expired document is still worth keeping
+
+
+def _uae_id(text: str) -> str | None:
+    """``784-1990-1234567-1`` from any spacing of its 15 digits."""
+    digits = re.sub(r"[\s_-]+", "", text.translate(_DIGITS))
+    if not re.fullmatch(r"784\d{12}", digits):
+        return None
+    return f"{digits[:3]}-{digits[3:7]}-{digits[7:14]}-{digits[14]}"
+
+
+def _passport(text: str) -> str | None:
+    if _parse_date(text) is not None:
+        return None
+    number = re.sub(r"[\s_-]+", "", text.translate(_DIGITS)).upper()
+    # Ten digits or more is a phone or an ID; no passport is that long without letters.
+    if not re.fullmatch(r"(?=.*\d)[A-Z0-9]{5,15}", number) or re.fullmatch(r"\d{10,}", number):
+        return None
+    return number
 
 
 def _name_key(name: str | None) -> str:
@@ -165,9 +212,11 @@ def _place(values: dict[str, str]) -> None:
 #: Where a misplaced text may belong, the most certain kinds first.
 _KINDS: Final[tuple[EmployeeBulkField, ...]] = (
     "site",
+    "uae_id_no",
     "contact",
     "doj",
     "id",
+    "passport_no",
     "duty_unit",
     "department",
     "duty_post",
@@ -175,7 +224,14 @@ _KINDS: Final[tuple[EmployeeBulkField, ...]] = (
     "nationality",
 )
 #: Recognised by their form, so never right in another box.
-_CERTAIN: Final = frozenset({"site", "contact", "doj"})
+_CERTAIN: Final = frozenset({"site", "contact", "uae_id_no", "passport_no", *_DATES})
+#: Boxes that hold only their own kind of text, whatever a person says.
+_STRICT: Final = _CERTAIN | {"id"}
+#: The expiry box beside each document number.
+_EXPIRY_OF: Final[dict[str, EmployeeBulkField]] = {
+    "uae_id_no": "uae_id_expiry",
+    "passport_no": "passport_expiry",
+}
 _NAMES: Final[tuple[EmployeeBulkField, ...]] = ("name_ar", "name_en")
 
 #: Folded names already used for each place and for job titles.
@@ -183,9 +239,9 @@ _Known = Mapping[str, Collection[str]]
 
 
 def _is_phone(text: str) -> bool:
-    """A cell that is nothing but a full phone number (an Emirates ID has 15 digits)."""
+    """A cell that is nothing but a full phone number, not an Emirates ID or a piece of one."""
     return (
-        re.fullmatch(r"\+?[\d\s()-]+", text) is not None
+        re.fullmatch(r"(?!784)\+?[\d\s()-]+", text.translate(_DIGITS)) is not None
         and 9 <= len(re.findall(r"\d", text)) <= 14
         and _parse_date(text) is None
     )
@@ -197,7 +253,12 @@ def _looks_like(kind: str, text: str, known: _Known) -> bool:
             return _site_of(text, named=True) is not None
         case "contact":
             return _is_phone(text)
-        case "doj":
+        case "uae_id_no":
+            return _uae_id(text) is not None
+        case "passport_no":
+            number = _passport(text)
+            return number is not None and re.fullmatch(r"[A-Z]{1,4}\d{5,9}", number) is not None
+        case "doj" | "dob" | "uae_id_expiry" | "passport_expiry":
             return _parse_date(text) is not None
         case "id":
             return is_employee_number(re.sub(r"[\s_-]+", "", text.translate(_DIGITS)).upper())
@@ -209,12 +270,28 @@ def _looks_like(kind: str, text: str, known: _Known) -> bool:
 
 def _at_home(field: str, text: str, known: _Known) -> bool:
     if field == "contact":  # looser than _is_phone: people add notes and second numbers
-        return normalize_phone(text) is not None and _parse_date(text) is None
+        return normalize_phone(text) is not None and not any(
+            _looks_like(kind, text, known) for kind in ("doj", "uae_id_no", "passport_no")
+        )
+    if field == "passport_no":
+        return _passport(text) is not None
     return _looks_like(field, text, known)
 
 
-def _belongs(field: str, text: str, known: _Known) -> EmployeeBulkField | None:
+def _date_box(field: str, day: date, values: dict[str, str]) -> EmployeeBulkField:
+    """Which date box a date found in another kind of box is meant for."""
+    boxes = [box for box in _DATES if _plausible(box, day)]
+    if (own := _EXPIRY_OF.get(field)) in boxes:
+        boxes.insert(0, own)
+    for box in boxes:
+        if values[box] and _parse_date(values[box]) is None:
+            return box  # the two boxes were traded
+    return boxes[0]
+
+
+def _belongs(field: str, values: dict[str, str], known: _Known) -> EmployeeBulkField | None:
     """The other box this text belongs in, or ``None`` when it is fine where it is."""
+    text = values[field]
     if not text or _at_home(field, text, known):
         return None
     for kind in _KINDS:
@@ -226,8 +303,40 @@ def _belongs(field: str, text: str, known: _Known) -> EmployeeBulkField | None:
         if kind == "nationality" and field in _NAMES:
             continue
         if _looks_like(kind, text, known):
-            return kind
+            day = _parse_date(text) if kind == "doj" else None
+            return _date_box(field, day, values) if day else kind
     return None
+
+
+def _date_to_trade(
+    field: EmployeeBulkField, days: dict[EmployeeBulkField, date], wrong: list[EmployeeBulkField]
+) -> EmployeeBulkField | None:
+    """The one date box that explains a wrong date, or ``None`` rather than a guess."""
+    fitting = [
+        other for other in days if _plausible(other, days[field]) and _plausible(field, days[other])
+    ]
+    if both_wrong := [other for other in fitting if other in wrong]:
+        return both_wrong[0]
+    if field == "dob":  # traded, the person must have been old enough when joining
+        fitting = [o for o in fitting if days[field].year - days[o].year >= _MIN_AGE]
+    elif field != "doj":  # an old expiry says nothing against a good joining date
+        return None
+    return fitting[0] if len(fitting) == 1 else None
+
+
+def _traded_dates(values: dict[str, str]) -> list[EmployeeBulkIssue]:
+    """Real dates that cannot be right where they are, and the box to swap with if one fits."""
+    days = {field: day for field in _DATES if (day := _parse_date(values[field]))}
+    wrong = [field for field, day in days.items() if not _plausible(field, day)]
+    issues: list[EmployeeBulkIssue] = []
+    for field in wrong:
+        if other := _date_to_trade(field, days, wrong):
+            issues.append(
+                EmployeeBulkIssue(field=field, code="misplaced", belongs=other, move="swap")
+            )
+        else:
+            issues.append(EmployeeBulkIssue(field=field, code="wrong_date"))
+    return issues
 
 
 def _move(
@@ -248,14 +357,14 @@ def _misplaced(
     values: dict[str, str], kept: Collection[str], known: _Known
 ) -> list[EmployeeBulkIssue]:
     issues: list[EmployeeBulkIssue] = []
-    for field in (*_NAMES, *_KINDS):
-        target = _belongs(field, values[field], known)
+    for field in (*_NAMES, *dict.fromkeys((*_KINDS, *_DATES))):
+        target = _belongs(field, values, known)
         if target is None:
             continue
         # A loaned person's department may name the site they came from.
         if target == "site" and values["site"] == LOANED:
             continue
-        can_keep = target not in _CERTAIN and field not in ("id", "site", "contact", "doj")
+        can_keep = target not in _CERTAIN and field not in _STRICT
         if can_keep and values[field] in kept:
             continue
         issues.append(
@@ -267,12 +376,23 @@ def _misplaced(
                 can_keep=can_keep,
             )
         )
-    return issues
+    return issues + _traded_dates(values)
+
+
+#: What lists write in a cell that has nothing to say.
+_BLANKS: Final = frozenset({"na", "n/a", "nil", "none", "null", "لا يوجد", "لايوجد"})
+
+
+def _is_blank(text: str) -> bool:
+    return re.search(r"\w", text) is None or text.casefold() in _BLANKS
 
 
 def _clean(row: EmployeeBulkRowWrite) -> dict[str, str]:
     cells = row.model_dump(exclude={"row", "kept"})
     values = {key: " ".join(text.split()) for key, text in cells.items()}
+    for field, text in values.items():
+        if field not in ("id", *_NAMES) and _is_blank(text):
+            values[field] = ""
     values["id"] = re.sub(r"[\s_-]+", "", values["id"].translate(_DIGITS)).upper()
     _place(values)
     status = _read_status(values["status"])
@@ -285,8 +405,13 @@ def _clean(row: EmployeeBulkRowWrite) -> dict[str, str]:
     if re.fullmatch(r"5\d{8}", contact):
         contact = "0" + contact
     values["contact"] = contact
-    if joined := _parse_date(values["doj"]):
-        values["doj"] = joined.isoformat()
+    for field in _DATES:
+        parse = _parse_birth_date if field == "dob" else _parse_date
+        if day := parse(values[field]):
+            values[field] = day.isoformat()
+    values["uae_id_no"] = _uae_id(values["uae_id_no"]) or values["uae_id_no"]
+    if not _uae_id(values["passport_no"]):
+        values["passport_no"] = _passport(values["passport_no"]) or values["passport_no"]
     if country := resolve_country(values["nationality"]):
         values["nationality"] = country.label_ar
     return values
@@ -314,8 +439,15 @@ def _issues(
         issues.append(EmployeeBulkIssue(field="duty_unit", code="missing"))
     if values["contact"] and normalize_phone(values["contact"]) is None:
         issues.append(EmployeeBulkIssue(field="contact", code="invalid"))
-    if values["doj"] and _parse_date(values["doj"]) is None:
-        issues.append(EmployeeBulkIssue(field="doj", code="invalid"))
+    issues.extend(
+        EmployeeBulkIssue(field=field, code="invalid")
+        for field in _DATES
+        if values[field] and _parse_date(values[field]) is None
+    )
+    if values["uae_id_no"] and _uae_id(values["uae_id_no"]) is None:
+        issues.append(EmployeeBulkIssue(field="uae_id_no", code="invalid"))
+    if values["passport_no"] and _passport(values["passport_no"]) is None:
+        issues.append(EmployeeBulkIssue(field="passport_no", code="invalid"))
     if _read_status(values["status"]) == "left":
         issues.append(EmployeeBulkIssue(field="status", code="left"))
     issues.extend(
@@ -355,6 +487,8 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
             Employee.duty_post,
             Employee.position,
             Employee.position_ar,
+            Employee.uae_id_no,
+            Employee.passport_no,
         )
     ).all()
     # A corrected number stays reserved for the person who once held it.
@@ -364,6 +498,11 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
     for person in known:
         for key in {_name_key(person.name_ar), _name_key(person.name_en)} - {""}:
             by_name[key].append(person.id)
+    by_document: dict[str, str] = {}
+    for person in known:
+        for number in (_uae_id(person.uae_id_no or ""), _passport(person.passport_no or "")):
+            if number:
+                by_document.setdefault(number, person.id)
     places = {
         "department": _spellings(person.department for person in known),
         # The six companies are known before anyone is in them.
@@ -397,8 +536,14 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
             same = by_name.get(_name_key(values["name_ar"])) or by_name.get(
                 _name_key(values["name_en"])
             )
-            if same:
+            holder = by_document.get(values["uae_id_no"]) or by_document.get(values["passport_no"])
+            if holder:
+                notes.append(EmployeeBulkNote(code="same_document", detail=holder))
+            elif same:
                 notes.append(EmployeeBulkNote(code="same_name", detail=same[0]))
+            for document in (values["uae_id_no"], values["passport_no"]):
+                if document and number:  # the next person in this list with it is noted too
+                    by_document.setdefault(document, number)
             notes.extend(
                 EmployeeBulkNote(code=code)
                 for field, code in _NEW_NAME_NOTES
@@ -446,6 +591,10 @@ def read(db: Session, source: str | bytes) -> EmployeeBulkRead:
     )
 
 
+def _date(text: str) -> date | None:
+    return date.fromisoformat(text) if text else None
+
+
 def _payload(row: EmployeeBulkRow) -> EmployeeCreate:
     arabic_title = has_arabic(row.position)
     loaned = row.site == LOANED
@@ -463,7 +612,12 @@ def _payload(row: EmployeeBulkRow) -> EmployeeCreate:
         position_ar=row.position or None if arabic_title else None,
         contact=row.contact or None,
         nationality=row.nationality or None,
-        doj=date.fromisoformat(row.doj) if row.doj else None,
+        doj=_date(row.doj),
+        uae_id_no=row.uae_id_no or None,
+        uae_id_expiry=_date(row.uae_id_expiry),
+        passport_no=row.passport_no or None,
+        passport_expiry=_date(row.passport_expiry),
+        dob=_date(row.dob),
     )
 
 

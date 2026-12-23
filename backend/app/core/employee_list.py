@@ -45,6 +45,11 @@ FIELDS: Final = (
     "contact",
     "nationality",
     "doj",
+    "uae_id_no",
+    "uae_id_expiry",
+    "passport_no",
+    "passport_expiry",
+    "dob",
 )
 _TEMPLATE_HEADINGS: Final = (
     ("رقم الموظف", "Employee number"),
@@ -58,7 +63,27 @@ _TEMPLATE_HEADINGS: Final = (
     ("رقم الهاتف", "Phone"),
     ("الجنسية", "Nationality"),
     ("تاريخ الالتحاق", "Joining date"),
+    ("رقم الهوية الإماراتية", "UAE ID"),
+    ("انتهاء الهوية الإماراتية", "UAE ID expiry"),
+    ("رقم الجواز", "Passport"),
+    ("انتهاء الجواز", "Passport expiry"),
+    ("تاريخ الميلاد", "Date of birth"),
 )
+
+_EXPIRY_EN: Final = (
+    "expiry", "expiry date", "expire", "expire date", "expires", "exp", "exp date", "expiration",
+    "expiration date", "date of expiry",
+)  # fmt: skip
+_EXPIRY_AR: Final = (
+    "انتهاء", "تاريخ انتهاء", "صلاحيه", "تاريخ صلاحيه", "انتهاء صلاحيه", "تاريخ انتهاء صلاحيه",
+)  # fmt: skip
+
+
+def _expiry_of(english: tuple[str, ...], arabic: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(f"{name} {word}" for name in english for word in _EXPIRY_EN) + tuple(
+        f"{word} {name}" for name in arabic for word in _EXPIRY_AR
+    )
+
 
 _ALIASES: Final[dict[str, tuple[str, ...]]] = {
     "id": (
@@ -102,6 +127,30 @@ _ALIASES: Final[dict[str, tuple[str, ...]]] = {
     "doj": (
         "joining date", "date of joining", "join date", "doj", "start date", "hire date",
         "تاريخ الالتحاق", "تاريخ التعيين", "تاريخ المباشره", "تاريخ الانضمام", "تاريخ الالتحاق بالعمل",
+    ),
+    "uae_id_no": (
+        "uae id", "uae id no", "uae id number", "emirates id", "emirates id no",
+        "emirates id number", "eid", "eid no", "eid number", "الهويه", "رقم الهويه",
+        "الهويه الاماراتيه", "رقم الهويه الاماراتيه", "هويه الامارات", "رقم هويه الامارات",
+        "بطاقه الهويه", "رقم بطاقه الهويه",
+    ),
+    "uae_id_expiry": _expiry_of(
+        ("uae id", "emirates id", "eid", "id"),
+        ("الهويه", "الهويه الاماراتيه", "هويه الامارات", "بطاقه الهويه"),
+    ),
+    "passport_no": (
+        "passport", "passport no", "passport number", "الجواز", "رقم الجواز", "جواز السفر",
+        "رقم جواز السفر",
+    ),
+    "passport_expiry": _expiry_of(("passport",), ("الجواز", "جواز السفر")),
+    # Which document it is for comes from the column before it.
+    "expiry": (
+        *_EXPIRY_EN, "الانتهاء", "تاريخ الانتهاء", "الصلاحيه", "انتهاء الصلاحيه",
+        "تاريخ انتهاء الصلاحيه",
+    ),
+    "dob": (
+        "dob", "d o b", "date of birth", "birth date", "birthdate", "birthday", "تاريخ الميلاد",
+        "الميلاد", "تاريخ الولاده",
     ),
 }  # fmt: skip
 _FIELD_BY_HEADING: Final = {alias: field for field, names in _ALIASES.items() for alias in names}
@@ -161,8 +210,13 @@ def _heading_field(cell: str) -> str | None:
 def _find_headings(grid: Sequence[Sequence[str]]) -> tuple[int, dict[int, str]] | None:
     for index, row in enumerate(grid[:_HEADER_SEARCH_ROWS]):
         columns: dict[int, str] = {}
+        document = None
         for column, cell in enumerate(row):
             field = _heading_field(cell)
+            if field in ("uae_id_no", "passport_no"):
+                document = field
+            elif field == "expiry":
+                field = document and document.replace("_no", "_expiry")
             if field is None:
                 continue
             if field == "name" and "name" in columns.values():
@@ -309,18 +363,24 @@ def build_template() -> bytes:
     assert sheet is not None
     sheet.title = "Employees"
     sheet.append([f"{ar}\n{en}" for ar, en in _TEMPLATE_HEADINGS])
-    for index, width in enumerate((18, 32, 32, 26, 32, 22, 26, 22, 18, 18, 18), start=1):
+    widths = (18, 32, 32, 26, 32, 22, 26, 22, 18, 18, 18, 24, 24, 18, 18, 18)
+    for index, width in enumerate(widths, start=1):
         letter = get_column_letter(index)
         sheet.column_dimensions[letter].width = width
         cell = sheet.cell(row=1, column=index)
         cell.font = Font(bold=True)
         cell.fill = PatternFill("solid", fgColor="DCE6F1")
         cell.alignment = cell.alignment.copy(wrap_text=True, vertical="center")
-    # Text cells keep leading zeros in numbers and phones.
+    # Text cells keep leading zeros in numbers and phones, and every digit of an ID.
+    text = [FIELDS.index(field) + 1 for field in ("id", "contact", "uae_id_no", "passport_no")]
+    dates = [
+        FIELDS.index(field) + 1 for field in ("doj", "uae_id_expiry", "passport_expiry", "dob")
+    ]
     for row in range(2, MAX_ROWS + 2):
-        for column in (FIELDS.index("id") + 1, FIELDS.index("contact") + 1):
+        for column in text:
             sheet.cell(row=row, column=column).number_format = "@"
-        sheet.cell(row=row, column=FIELDS.index("doj") + 1).number_format = "dd/mm/yyyy"
+        for column in dates:
+            sheet.cell(row=row, column=column).number_format = "dd/mm/yyyy"
     site = get_column_letter(FIELDS.index("site") + 1)
     choices = DataValidation(type="list", formula1='"الوثبة 1,الوثبة 2,ملحق"', allow_blank=True)
     choices.add(f"{site}2:{site}{MAX_ROWS + 1}")

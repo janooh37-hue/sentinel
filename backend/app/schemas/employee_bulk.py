@@ -20,6 +20,11 @@ EmployeeBulkField = Literal[
     "contact",
     "nationality",
     "doj",
+    "uae_id_no",
+    "uae_id_expiry",
+    "passport_no",
+    "passport_expiry",
+    "dob",
     "status",
 ]
 #: ``ready`` can be added, ``exists`` is already in Sentinel, ``fix`` has a problem.
@@ -46,6 +51,11 @@ class EmployeeBulkRowWrite(BaseModel):
     contact: str = Field(default="", max_length=MAX_CELL)
     nationality: str = Field(default="", max_length=MAX_CELL)
     doj: str = Field(default="", max_length=MAX_CELL)
+    uae_id_no: str = Field(default="", max_length=MAX_CELL)
+    uae_id_expiry: str = Field(default="", max_length=MAX_CELL)
+    passport_no: str = Field(default="", max_length=MAX_CELL)
+    passport_expiry: str = Field(default="", max_length=MAX_CELL)
+    dob: str = Field(default="", max_length=MAX_CELL)
     #: What the list says, kept only while it needs attention: left, or not understood.
     status: str = Field(default="", max_length=MAX_CELL)
     #: Texts the reviewer confirmed are in the right box though they look misplaced.
@@ -64,7 +74,14 @@ class EmployeeBulkIssue(BaseModel):
 
     field: EmployeeBulkField
     code: Literal[
-        "missing", "invalid", "repeated", "too_long", "wrong_language", "left", "misplaced"
+        "missing",
+        "invalid",
+        "repeated",
+        "too_long",
+        "wrong_language",
+        "wrong_date",
+        "left",
+        "misplaced",
     ]
     #: ``repeated``: the row that has the number first.
     detail: str | None = None
@@ -82,6 +99,7 @@ class EmployeeBulkNote(BaseModel):
 
     code: Literal[
         "same_name",
+        "same_document",
         "new_department",
         "new_unit",
         "new_post",
@@ -89,7 +107,8 @@ class EmployeeBulkNote(BaseModel):
         "unknown_nationality",
         "unknown_status",
     ]
-    #: ``same_name``: the number of the existing employee. ``unknown_status``: the text.
+    #: ``same_name``, ``same_document``: the number of the existing employee.
+    #: ``unknown_status``: the text.
     detail: str | None = None
 
 

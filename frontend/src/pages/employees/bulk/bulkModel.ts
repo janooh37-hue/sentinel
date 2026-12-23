@@ -1,14 +1,21 @@
 import type { EmployeeBulkRow, EmployeeLookupItem } from '@/lib/api'
 import { postsForUnit, unitOptions } from '@/lib/dutyUnits'
+import { formatDmy } from '@/lib/formatDmy'
 
-export const BULK_FIELDS = ['id', 'name_ar', 'name_en', 'site', 'department', 'duty_unit', 'duty_post', 'position', 'contact', 'nationality', 'doj'] as const
+export const BULK_FIELDS = ['id', 'name_ar', 'name_en', 'site', 'department', 'duty_unit', 'duty_post', 'position', 'contact', 'nationality', 'doj', 'uae_id_no', 'uae_id_expiry', 'passport_no', 'passport_expiry', 'dob'] as const
 /** `status` is only what an uploaded list said; it shows when it needs fixing. */
 export const FIX_FIELDS = [...BULK_FIELDS, 'status'] as const
 export type BulkField = (typeof FIX_FIELDS)[number]
+export const DATE_FIELDS: readonly BulkField[] = ['doj', 'uae_id_expiry', 'passport_expiry', 'dob']
 export const PLACE_FIELDS = ['department', 'duty_unit', 'duty_post'] as const
 
 export function bulkRowName(row: EmployeeBulkRow, language: string): string {
   return language.startsWith('ar') ? row.name_ar || row.name_en : row.name_en || row.name_ar
+}
+
+/** A value as people write it: dates day first, everything else as it is. */
+export function shownValue(row: EmployeeBulkRow, field: BulkField): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(row[field]) ? formatDmy(row[field]) : row[field]
 }
 
 /** A place written in the site column: it goes to its own box once a site is chosen. */

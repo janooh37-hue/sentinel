@@ -71951,6 +71951,11 @@
               "contact",
               "nationality",
               "doj",
+              "uae_id_no",
+              "uae_id_expiry",
+              "passport_no",
+              "passport_expiry",
+              "dob",
               "status"
             ],
             "title": "Field"
@@ -71963,6 +71968,7 @@
               "repeated",
               "too_long",
               "wrong_language",
+              "wrong_date",
               "left",
               "misplaced"
             ],
@@ -71995,6 +72001,11 @@
                   "contact",
                   "nationality",
                   "doj",
+                  "uae_id_no",
+                  "uae_id_expiry",
+                  "passport_no",
+                  "passport_expiry",
+                  "dob",
                   "status"
                 ]
               },
@@ -72040,6 +72051,7 @@
             "type": "string",
             "enum": [
               "same_name",
+              "same_document",
               "new_department",
               "new_unit",
               "new_post",
@@ -72194,6 +72206,36 @@
             "title": "Doj",
             "default": ""
           },
+          "uae_id_no": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Uae Id No",
+            "default": ""
+          },
+          "uae_id_expiry": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Uae Id Expiry",
+            "default": ""
+          },
+          "passport_no": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Passport No",
+            "default": ""
+          },
+          "passport_expiry": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Passport Expiry",
+            "default": ""
+          },
+          "dob": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Dob",
+            "default": ""
+          },
           "status": {
             "type": "string",
             "maxLength": 512,
@@ -72313,6 +72355,36 @@
             "type": "string",
             "maxLength": 512,
             "title": "Doj",
+            "default": ""
+          },
+          "uae_id_no": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Uae Id No",
+            "default": ""
+          },
+          "uae_id_expiry": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Uae Id Expiry",
+            "default": ""
+          },
+          "passport_no": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Passport No",
+            "default": ""
+          },
+          "passport_expiry": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Passport Expiry",
+            "default": ""
+          },
+          "dob": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Dob",
             "default": ""
           },
           "status": {
