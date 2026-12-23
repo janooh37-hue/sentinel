@@ -13,6 +13,9 @@ from app.db import session as session_mod
 from app.db.models import Base, User
 from app.db.session import attach_sqlite_pragmas
 from app.services import evg_client, notify_dispatch, openwa_client, perm_service
+from tests import app_factory
+
+app_factory.install()
 
 
 @pytest.fixture(autouse=True)
