@@ -662,6 +662,25 @@ def test_a_day_outside_the_course_gets_no_first_absence(db_session, day, through
     assert _absent_days(db_session, away.id) == [MIDDLE]
 
 
+def test_deleting_a_course_leaves_no_absence_to_an_earlier_one(db_session, day):
+    away = day.employees[0]
+    first = _course(db_session, day.admin, [away.id]).enrolments[0].id
+    training_service.set_missed_days(db_session, day.admin, first, [MIDDLE])
+    # Back at work that day, before attendance judged it: the first course is done with it.
+    training_service.update_enrolment(
+        db_session, day.admin, first, TrainingEnrolmentUpdate(returned_on=MIDDLE)
+    )
+    second = _course(db_session, day.admin, [away.id], start_date=MIDDLE, end_date=MIDDLE)
+    training_service.set_missed_days(db_session, day.admin, second.enrolments[0].id, [MIDDLE])
+    _sync_catches_up(db_session)
+    _judge_again(db_session, day, away)
+    for case in day.cases:
+        evaluate_case(db_session, case.id, evaluated_at=datetime.now(UTC))
+    assert _absent_days(db_session, away.id) == [MIDDLE]
+    training_service.delete(db_session, day.admin, second.id)
+    assert _absent_days(db_session, away.id) == []
+
+
 def test_a_number_change_preview_does_not_count_a_course_as_leaves(db_session, staff):
     enrolment = _course(db_session, staff, ["G100"]).enrolments[0]
     training_service.set_missed_days(db_session, staff, enrolment.id, [MIDDLE])

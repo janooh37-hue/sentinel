@@ -1046,7 +1046,7 @@ class TrainingMissedDay(Base):
     )
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     # Null until this day first had an absence. True: it needs none added, because
-    # the mark added it or a person removed it. False: a leave or another course
+    # the mark added it or a person removed it. False: it had one, and a leave or course
     # replaced it, a person recorded their own, or attendance withdrew it.
     absence_added: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 

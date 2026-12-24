@@ -129,7 +129,9 @@ def mark_course_days(
         .join(TrainingEnrolment, TrainingEnrolment.id == TrainingMissedDay.enrolment_id)
         .where(TrainingEnrolment.employee_id == employee_id, TrainingMissedDay.day.in_(days))
     ):
-        missed.absence_added = settled
+        # A mark that never had an absence has nothing to give back.
+        if settled or missed.absence_added is not None:
+            missed.absence_added = settled
 
 
 def list_for_employee(db: Session, employee_id: str) -> list[Absence]:
