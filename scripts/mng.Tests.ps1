@@ -1175,6 +1175,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $null = New-RehearsalVersion 'v2' 's2'
         $null = Invoke-Rehearsal update -Sick v2
         $null = New-RehearsalVersion 'v3' 's2'
+        (Invoke-Rehearsal update -FailAt moved-venv).Output | Should Match "Next: 'mng update'\. 'mng deploy' would retry the earlier version"
         $second = Invoke-Rehearsal update -Sick v3
         $second.Output | Should Match 'did not go back by itself'
         $second.Output | Should Not Match 'mng rollback'
