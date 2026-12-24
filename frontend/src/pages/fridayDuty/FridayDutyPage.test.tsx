@@ -244,6 +244,44 @@ describe('Friday Duty', () => {
     expect(submitted[1]).toEqual({ path: '/api/v1/friday-duty/week', body: { token: base.token, finalize: false, rows } })
   })
 
+  it('sorts everyone by designation, on leave or not', async () => {
+    const [person] = proposal().rows
+    const staff = ([['G9921', 'Second', 11], ['G9922', 'First', 11], ['G9923', 'Second', null], ['G9924', 'First', 4],
+      ['G9925', 'Second', 5], ['G9926', 'First', 11],
+      ['G9927', 'Second', 9, 'annual'], ['G9928', 'First', 2, 'annual']] as const).map(([employee_id, branch, rank, status]) =>
+      ({ ...person, employee_id, branch, rank, status: status ?? 'work' as const, designation_en: rank ? `Rank ${rank}` : '', edit: { ...person.edit, employee_id } }))
+    const submitted: FridayWrite[] = []
+    const { user } = testPage((url, request) => {
+      if (!url.pathname.endsWith('/week')) return noUnexpectedRequest(url, request)
+      if (request.method === 'PUT') submitted.push(JSON.parse(String(request.body)))
+      return Response.json(proposal({ rows: staff }))
+    })
+    await user.click(await screen.findByRole('button', { name: t('reorder') }))
+    expect(screen.getByText(t('noDesignation'))).toBeVisible()
+    expect(screen.getByText('Rank 4')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: t('sortByRank') }))
+    await user.click(screen.getByRole('button', { name: t('saveDraft') }))
+    await waitFor(() => expect(submitted).toHaveLength(1))
+    // Equal designations keep their order, and nobody without one jumps ahead.
+    expect(submitted[0].rows.map((row) => row.employee_id)).toEqual(['G9928', 'G9924', 'G9925', 'G9927', 'G9921', 'G9922', 'G9926', 'G9923'])
+  })
+
+  it('keeps following the roster after a sort that moves nobody', async () => {
+    const [person] = proposal().rows
+    const ranks = [1, 9]
+    const { user, client } = testPage((url, request) => url.pathname.endsWith('/week')
+      ? Response.json(proposal({ rows: ranks.map((rank, index) => ({ ...person, employee_id: `G993${index}`, rank,
+        name_en: `Sample ${rank}`, edit: { ...person.edit, employee_id: `G993${index}` } })) }))
+      : noUnexpectedRequest(url, request))
+    await user.click(await screen.findByRole('button', { name: t('reorder') }))
+    await user.click(screen.getByRole('button', { name: t('sortByRank') }))
+    ranks.reverse()
+    await act(() => client.invalidateQueries({ queryKey: ['friday-duty'] }))
+    await waitFor(() => expect(screen.getAllByText(/^Sample/).map((item) => item.textContent)).toEqual(['Sample 9', 'Sample 1']))
+    await user.click(screen.getByRole('button', { name: t('sortByRank') }))
+    expect(screen.getAllByText(/^Sample/).map((item) => item.textContent)).toEqual(['Sample 1', 'Sample 9'])
+  })
+
   it('guards Back and unload before weekly edits are applied, then allows explicit discard', async () => {
     const { user, router } = testPage((url, request) => {
       if (url.pathname.endsWith('/week')) return Response.json(proposal({ day: url.searchParams.get('day')! }))
