@@ -96,6 +96,13 @@ describe('EmployeePanel', () => {
     expect(screen.queryByRole('option', { name: /RAJESH/ })).not.toBeInTheDocument()
   })
 
+  it('puts the G employee before a T one with the same digits', async () => {
+    const twin = { ...rows[1], employee_id: 'T7141', name_en: 'T TWIN' }
+    renderPanel(<EmployeePanel {...props} rows={[twin, ...rows]} query="7141" />)
+    const options = await screen.findAllByRole('option')
+    expect(options.map((option) => /HOWLADER|T TWIN/.exec(option.textContent ?? '')?.[0])).toEqual(['HOWLADER', 'T TWIN'])
+  })
+
   it('finds the same employee with the G prefix, either case', async () => {
     const { rerender } = renderPanel(<EmployeePanel {...props} query="g7141" />)
     expect(await screen.findByRole('option', { name: /HOWLADER/ })).toBeInTheDocument()

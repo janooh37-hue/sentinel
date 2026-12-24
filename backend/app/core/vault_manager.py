@@ -32,6 +32,7 @@ from app.core.constants import (
     DOC_CATEGORY_UAE_ID,
     FORM_TYPE_SUBFOLDER,
 )
+from app.core.employee_number import with_letter
 
 _DOC_CATEGORIES: Final[frozenset[str]] = frozenset(
     {DOC_CATEGORY_UAE_ID, DOC_CATEGORY_PASSPORT, DOC_CATEGORY_OTHER, DOC_CATEGORY_PROFILE_PDFS}
@@ -50,13 +51,8 @@ class Vault:
 
     @staticmethod
     def normalize_g_number(g_number: str) -> str:
-        """Uppercase, strip, ensure ``G`` prefix. v3 line 1530."""
-        g = (g_number or "").upper().strip()
-        if not g:
-            raise ValueError("g_number must be non-empty")
-        if not g.startswith("G"):
-            g = "G" + g
-        return g
+        """Uppercase, strip, ensure a ``G`` or ``T`` letter. v3 line 1530."""
+        return with_letter(g_number)
 
     def emp_root(self, g_number: str) -> Path:
         return self.root / self.normalize_g_number(g_number)

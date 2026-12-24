@@ -13,7 +13,6 @@ and therefore miss naturally after a move; leave/imported-book caches are cleare
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import ConflictError, ValidationFailedError
 from app.config import get_settings
 from app.core.clock import utcnow
+from app.core.employee_number import is_employee_number
 from app.db import workforce_models  # noqa: F401 -- register workforce metadata
 from app.db.base import Base
 from app.db.models import AppSetting, AuditLog, Employee, EmployeeFormerId, User, VaultFile
@@ -116,7 +116,7 @@ def preview(db: Session, employee_id: str, new_id: str) -> EmployeeIdChangePrevi
     result = EmployeeIdChangePreviewRead(
         new_id=normalized, status="ok", impact=_impact(db, employee_id)
     )
-    if re.fullmatch(r"G\d{3,4}", normalized) is None:
+    if not is_employee_number(normalized):
         result.status = "invalid"
     elif normalized == employee_id:
         result.status = "same"
@@ -206,7 +206,9 @@ def change(db: Session, user: User, employee_id: str, new_id: str, reason: str) 
         db.execute(text("PRAGMA defer_foreign_keys = ON"))
         result = preview(db, employee_id, new_id)
         if result.status == "invalid":
-            raise ValidationFailedError("EMPLOYEE_ID_INVALID", "Use G followed by 3 or 4 digits.")
+            raise ValidationFailedError(
+                "EMPLOYEE_ID_INVALID", "Use G or T followed by 3 or 4 digits."
+            )
         if result.status == "same":
             raise ConflictError("EMPLOYEE_ID_SAME", "The employee already has this number.")
         if result.status == "taken":

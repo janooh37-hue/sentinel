@@ -984,7 +984,9 @@ input[type="password"],
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
-/* The Employee hero and the employee picker expose focus on their whole field. */
+/* The Employee hero and the employee picker expose focus on their whole field.
+   A step heading takes focus only so screen readers follow the page. */
+[data-step-heading]:focus-visible,
 [data-employee-hero-search-input]:focus-visible,
 [data-employee-picker-input]:focus-visible {
   outline: none;

@@ -39,6 +39,7 @@ from sqlalchemy.sql import ColumnElement, Join
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.constants import DESIGNATION_SEED, TIMESHEET_SHEETS, nationality_en
+from app.core.employee_number import sort_key as employee_sort_key
 from app.core.leave_lifecycle import canonical_status, english_part
 from app.core.timesheet_codes import (
     CODE_ABSENT,
@@ -219,11 +220,6 @@ def previous_month(year: int, month: int) -> tuple[int, int]:
     return (year - 1, 12) if month == 1 else (year, month - 1)
 
 
-def _id_sort_key(employee_id: str) -> tuple[int, str]:
-    digits = employee_id.lstrip("Gg")
-    return (int(digits), "") if digits.isdigit() else (_UNRANKED, employee_id)
-
-
 def _statistics(
     codes_by_row: Sequence[Sequence[str | None]],
     post_count: int,
@@ -376,10 +372,10 @@ def _designation_sheet(designation: TimesheetDesignation | None) -> str:
     return _sheet_or_main(designation.sheet if designation is not None else None)
 
 
-def _row_sort_key(employee_id: str, rank: int | None) -> tuple[int, tuple[int, str]]:
+def _row_sort_key(employee_id: str, rank: int | None) -> tuple[int, tuple[int, int, str]]:
     """Rank first, then the numeric part of the ID; unranked and non-numeric last."""
 
-    return (_UNRANKED if rank is None else rank, _id_sort_key(employee_id))
+    return (_UNRANKED if rank is None else rank, employee_sort_key(employee_id))
 
 
 def _leave_spans(leaves: Iterable[Leave]) -> list[LeaveSpan]:
@@ -958,7 +954,7 @@ def _removed(
                 designation_ar=designation.name_ar,
             )
         )
-    out.sort(key=lambda row: (row.last_day, _id_sort_key(row.employee_id)))
+    out.sort(key=lambda row: (row.last_day, employee_sort_key(row.employee_id)))
     return out
 
 

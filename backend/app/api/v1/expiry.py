@@ -112,7 +112,7 @@ _renewal_gates = [
 def review_renewal(
     db: Annotated[Session, Depends(get_db)],
     _: Annotated[object, Depends(require_capability("expiry.view"))],
-    employee_id: Annotated[str, Form(pattern=r"^G[0-9]+$")],
+    employee_id: Annotated[str, Form(pattern=r"^[GT][0-9]+$")],
     kind: Annotated[DocType, Form()],
     previous: Annotated[date, Form()],
     file: Annotated[UploadFile, File()],
@@ -131,7 +131,7 @@ def review_renewal(
 def renew_document(
     db: Annotated[Session, Depends(get_db)],
     _: Annotated[object, Depends(require_capability("expiry.view"))],
-    employee_id: Annotated[str, Form(pattern=r"^G[0-9]+$")],
+    employee_id: Annotated[str, Form(pattern=r"^[GT][0-9]+$")],
     kind: Annotated[DocType, Form()],
     previous: Annotated[date, Form()],
     expiry: Annotated[date, Form()],

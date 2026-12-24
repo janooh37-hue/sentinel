@@ -130,6 +130,7 @@ const SAVED_EMPLOYEE: EmployeeRead = {
   status: 'Active',
   end_date: null,
   pending_status: null,
+  site: 'al_wathba_2',
   department: null,
   position: null,
   position_ar: null,

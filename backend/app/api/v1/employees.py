@@ -40,6 +40,8 @@ from app.api.errors import AppError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core import signature as signature_core
 from app.core.employee_completeness import TRACKED_FIELDS, missing_fields
+from app.core.employee_list import MAX_FILE_BYTES, build_template
+from app.core.employee_site import EmployeeSite
 from app.core.nationalities import NATIONALITIES, search_aliases
 from app.core.record_lock import record_lock
 from app.core.vault_manager import Vault
@@ -69,6 +71,13 @@ from app.schemas.employee import (
     EmployeeRead,
     EmployeeUpdate,
 )
+from app.schemas.employee_bulk import (
+    EmployeeBulkCheck,
+    EmployeeBulkRead,
+    EmployeeBulkResult,
+    EmployeeBulkRows,
+    EmployeeBulkText,
+)
 from app.schemas.employee_completeness import CompletenessSummaryOut, MissingFieldCount
 from app.schemas.employee_id_change import EmployeeIdChangePreviewRead, EmployeeIdChangeRequest
 from app.schemas.leave import LeaveBalanceRead, LeaveRead
@@ -78,6 +87,7 @@ from app.services import (
     absence_service,
     document_service,
     employee_activity_service,
+    employee_bulk_service,
     employee_detail_service,
     employee_id_change_service,
     employee_service,
@@ -153,6 +163,7 @@ def list_employees(
     include_matches: bool = False,
     employee_status: Annotated[str | None, Query(alias="status")] = None,
     department: str | None = None,
+    site: EmployeeSite | None = None,
     duty_unit: str | None = None,
     pending: bool = False,
     open_violations: bool = False,
@@ -180,6 +191,7 @@ def list_employees(
         search_context=search_context,
         status=employee_status,
         department=department,
+        site=site,
         duty_unit=duty_unit,
         pending=pending,
         open_violations=open_violations,
@@ -273,6 +285,59 @@ def create_employee(
 ) -> EmployeeRead:
     row = employee_service.create_employee(db, payload, actor_user_id=user.id)
     return _employee_read(db, row)
+
+
+@router.get("/bulk/template")
+def download_employee_list_template(
+    _user: Annotated[User, Depends(require_capability("employees.create"))],
+) -> Response:
+    return Response(
+        content=build_template(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": 'attachment; filename="employee-list-template.xlsx"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post("/bulk/read", response_model=EmployeeBulkRead)
+def read_employee_list(
+    payload: EmployeeBulkText,
+    db: Annotated[Session, Depends(get_db)],
+    _user: Annotated[User, Depends(require_capability("employees.create"))],
+) -> EmployeeBulkRead:
+    """Read and check cells pasted from a sheet. Saves nothing."""
+    return employee_bulk_service.read(db, payload.text)
+
+
+@router.post("/bulk/upload", response_model=EmployeeBulkRead)
+def upload_employee_list(
+    db: Annotated[Session, Depends(get_db)],
+    _user: Annotated[User, Depends(require_capability("employees.create"))],
+    upload: Annotated[UploadFile, File(alias="file")],
+) -> EmployeeBulkRead:
+    """Read and check an ``.xlsx`` list. Neither the file nor its rows are saved."""
+    return employee_bulk_service.read(db, upload.file.read(MAX_FILE_BYTES + 1))
+
+
+@router.post("/bulk/check", response_model=EmployeeBulkCheck)
+def check_employee_list(
+    payload: EmployeeBulkRows,
+    db: Annotated[Session, Depends(get_db)],
+    _user: Annotated[User, Depends(require_capability("employees.create"))],
+) -> EmployeeBulkCheck:
+    """Check the list again after the reviewer changed it. Saves nothing."""
+    return EmployeeBulkCheck(rows=employee_bulk_service.check(db, payload.rows))
+
+
+@router.post("/bulk", response_model=EmployeeBulkResult, status_code=status.HTTP_201_CREATED)
+def add_employee_list(
+    payload: EmployeeBulkRows,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_capability("employees.create"))],
+) -> EmployeeBulkResult:
+    return employee_bulk_service.add(db, payload.rows, actor_user_id=user.id)
 
 
 @router.get("/nationalities", response_model=list[EmployeeNationalityOut])

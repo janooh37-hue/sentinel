@@ -95,7 +95,7 @@ export function EmployeePanel({
     // `g7141` and `7141` both mean the same G-number; the digits are matched
     // from the start so `41` does not find every row ending in it.
     const digits = needle.replace(/^g/, '')
-    return rows.filter((row) => {
+    const matches = rows.filter((row) => {
       const id = row.employee_id.toLowerCase()
       return (
         id.includes(needle) ||
@@ -105,6 +105,9 @@ export function EmployeePanel({
         (phone ? searchText(row.designation_ar ?? '') : row.designation_ar ?? '').includes(needle)
       )
     })
+    // Digits alone mean G: that person is previewed before a T one with the same digits.
+    const exact = matches.find((row) => row.employee_id.toLowerCase() === `g${needle}`)
+    return exact ? [exact, ...matches.filter((row) => row !== exact)] : matches
   }, [phone, query, rows])
 
   const at = found.length === 0 ? 0 : Math.min(cursor, found.length - 1)

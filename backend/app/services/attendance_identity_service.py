@@ -32,6 +32,7 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.employee_number import EMPLOYEE_LETTERS
 from app.db.models import Employee
 from app.db.workforce_models import AttendanceProviderPerson
 from app.schemas.employee import WORKING_STATUSES
@@ -131,7 +132,18 @@ def match_employee_code(index: EmployeeCodeIndex, external_code: str | None) -> 
     if digits is None:
         return IdentityMatch(state="none")
 
-    by_digits = index.by_digits.get(digits, ())
+    by_digits = index.by_digits.get(digits, [])
+    if canonical[0] in EMPLOYEE_LETTERS:
+        # T0123 is never G0123: a written letter rules out the other one.
+        by_digits = [
+            employee_id
+            for employee_id in by_digits
+            if employee_id[:1].upper() not in EMPLOYEE_LETTERS
+            or employee_id[:1].upper() == canonical[0]
+        ]
+    elif any(employee_id[:1].upper() == "T" for employee_id in by_digits):
+        # A code without its letter means a G number elsewhere: a person decides.
+        return IdentityMatch(state="conflict", candidates=tuple(sorted(by_digits)))
     if len(by_digits) == 1:
         return IdentityMatch(state="digits", employee_id=by_digits[0], candidates=tuple(by_digits))
     if len(by_digits) > 1:
@@ -184,9 +196,7 @@ def reconcile_provider_people(
     index = EmployeeCodeIndex.build(db)
     employees = {
         row.id: row
-        for row in db.execute(
-            select(Employee.id, Employee.name_en, Employee.name_ar)
-        ).all()
+        for row in db.execute(select(Employee.id, Employee.name_en, Employee.name_ar)).all()
     }
     # One verified active mapping per employee is a database invariant, so an
     # employee already claimed by another provider row must not be bound twice.

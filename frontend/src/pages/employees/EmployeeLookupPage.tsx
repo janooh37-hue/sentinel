@@ -4,12 +4,14 @@
  * The lookup URL holds the selected employee and activity kind. Dashboard
  * roster filters are a separate view, replaced when an employee is selected.
  *
+ * `?create=list` adds many employees from one list.
+ *
  * Intake handoff: the create form is addressed by `?create=1`; its extraction
  * payload stays in history state because it is not shareable.
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from '@/lib/toast'
@@ -27,6 +29,7 @@ import { EMPLOYEE_STATUSES } from '@/components/employees/schema'
 import { Button } from '@/components/ui/button'
 import { canViewDutyCover } from '@/lib/dutyCover'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { EMPLOYEE_SITES } from '@/lib/employeeSite'
 import { recordRecentEmployee } from '@/lib/employeeRecents'
 import { api, apiErrorMessage } from '@/lib/api'
 import type { EmployeeCreate, ListEmployeesParams } from '@/lib/api'
@@ -35,7 +38,9 @@ import { useCapabilities } from '@/lib/useCapabilities'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { useUrlOverlay } from '@/lib/urlState'
 
-const ROSTER_PARAMS = ['status', 'pending', 'violations', 'open_violations', 'working', 'present', 'on_leave', 'page'] as const
+const BulkAddEmployees = lazy(() => import('./bulk/BulkAddEmployees').then((module) => ({ default: module.BulkAddEmployees })))
+
+const ROSTER_PARAMS = ['status', 'site', 'pending', 'violations', 'open_violations', 'working', 'present', 'on_leave', 'page'] as const
 
 function clearRosterParams(params: URLSearchParams): void {
   for (const key of ROSTER_PARAMS) params.delete(key)
@@ -78,7 +83,7 @@ export function EmployeeLookupPage(): React.JSX.Element {
     if (next.toString() === base.toString()) return
     pendingParams.current = next
     setSearchParams(next, {
-      replace: replace || base.get('create') === '1',
+      replace: replace || base.has('create'),
       state: location.state,
       preventScrollReset: true,
     })
@@ -116,6 +121,7 @@ export function EmployeeLookupPage(): React.JSX.Element {
 
   const filters: ListEmployeesParams = {
     status: EMPLOYEE_STATUSES.find((status) => status === searchParams.get('status')),
+    site: EMPLOYEE_SITES.find((site) => site === searchParams.get('site')),
     pending: ['1', 'true'].includes(searchParams.get('pending') ?? '') || undefined,
     open_violations: searchParams.get('violations') === 'open' || undefined,
     working: searchParams.get('working') === 'true' || undefined,
@@ -143,7 +149,7 @@ export function EmployeeLookupPage(): React.JSX.Element {
   const overlay = useUrlOverlay('create')
   const creating = canCreate && overlay.value === '1'
   useEffect(() => {
-    if (!capabilitiesLoading && !canCreate && overlay.value === '1') {
+    if (!capabilitiesLoading && !canCreate && overlay.value !== null) {
       updateParams((next) => next.delete('create'), true)
     }
   }, [canCreate, capabilitiesLoading, overlay.value, updateParams])
@@ -198,7 +204,8 @@ export function EmployeeLookupPage(): React.JSX.Element {
     },
   })
 
-  const handleCreate = canCreate && !creating ? () => {
+  // Not while a list is open: it would replace the list and what was pasted.
+  const handleCreate = canCreate && !creating && overlay.value !== 'list' ? () => {
     overlay.open('1')
     setCreateError(null)
   } : undefined
@@ -209,6 +216,14 @@ export function EmployeeLookupPage(): React.JSX.Element {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { effective_date: _ignored, ...createValues } = values
     await createMutation.mutateAsync(createValues satisfies EmployeeCreate)
+  }
+
+  if (canCreate && overlay.value === 'list') {
+    return (
+      <Suspense fallback={<div role="status" className="p-6 text-muted-foreground">{t('common.loading')}</div>}>
+        <BulkAddEmployees onClose={overlay.close} />
+      </Suspense>
+    )
   }
 
   const handleSelect = (id: string) => updateParams((next) => {
@@ -257,6 +272,7 @@ export function EmployeeLookupPage(): React.JSX.Element {
         focusOnMount={intakeState?.focusEmployeeSearch}
         onSelect={handleSelect}
         onCreate={handleCreate}
+        onCreateList={canCreate ? () => overlay.open('list') : undefined}
         onLeaveIds={onLeaveIds}
         filters={requestedId === null ? filters : undefined}
         compact={requestedId !== null}
@@ -296,7 +312,7 @@ export function EmployeeLookupPage(): React.JSX.Element {
             <Link to="/employees" className="text-[0.78em] text-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{t('dashboard.widgets.workspace.clearFilters')}</Link>
           </div>
           <p className="pb-3 text-[0.78em] text-muted-foreground">
-            {[filters.status && t(`employees.status.${filters.status}`), filters.pending && t('dashboard.widgets.pending_departures.title'), filters.open_violations && t('dashboard.widgets.violations.title'), filters.working && t('dashboard.widgets.workspace.working'), filters.present && t('dashboard.widgets.workspace.onSite'), filters.on_leave && t('dashboard.widgets.workspace.onLeave')].filter(Boolean).join(' · ')}
+            {[filters.site && t(`employees.site.${filters.site}`), filters.status && t(`employees.status.${filters.status}`), filters.pending && t('dashboard.widgets.pending_departures.title'), filters.open_violations && t('dashboard.widgets.violations.title'), filters.working && t('dashboard.widgets.workspace.working'), filters.present && t('dashboard.widgets.workspace.onSite'), filters.on_leave && t('dashboard.widgets.workspace.onLeave')].filter(Boolean).join(' · ')}
           </p>
           {filteredQuery.isPending ? <div role="status" aria-label={t('common.loading')} className="h-20 rounded-lg bg-surface-tinted motion-safe:animate-pulse" /> : filteredQuery.isError ? (
             <p role="alert">{t('common.loadError')} <Button variant="ghost" onClick={() => void filteredQuery.refetch()}>{t('common.retry')}</Button></p>
