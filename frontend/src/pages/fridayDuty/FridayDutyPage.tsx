@@ -26,7 +26,7 @@ import {
 } from './FridayDutyDialogs'
 import { FridayGroupsDialog } from './FridayGroupsDialog'
 import {
-  applyRosterEdits, canSetWorking, FRIDAY_HOURS, isRosterFriday, sameRosterEdits, sortByDesignation, upcomingRosterDay,
+  applyRosterEdits, canSetWorking, FRIDAY_HOURS, isRosterFriday, sameRosterEdits, sortByTitle, upcomingRosterDay,
 } from './fridayRosterModel'
 import { RosterError, rosterButtonClass } from './FridayRosterScaffold'
 import { FridayRosterTable } from './FridayRosterTable'
@@ -394,7 +394,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
           return next
         })}
         onSort={() => {
-          const order = sortByDesignation(rows).map((row) => row.employee_id)
+          const order = sortByTitle(rows).map((row) => row.employee_id)
           if (order.every((id, index) => id === rows[index].employee_id)) return
           changeEdits((old) => {
             const byId = new Map(old.map((edit) => [edit.employee_id, edit]))
