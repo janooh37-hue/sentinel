@@ -117,11 +117,6 @@ def _live(course: TrainingCourse) -> list[TrainingEnrolment]:
     return [row for row in course.enrolments if row.removed_at is None]
 
 
-def _last_day(row: TrainingEnrolment) -> date:
-    end = row.course.end_date
-    return min(end, row.returned_on - _DAY) if row.returned_on else end
-
-
 def _missed_days(row: TrainingEnrolment) -> list[TrainingMissedDay]:
     """The missed days the course still includes.
 
@@ -129,12 +124,16 @@ def _missed_days(row: TrainingEnrolment) -> list[TrainingMissedDay]:
     stay, so undoing the change brings them back and a late punch on such a day
     can still withdraw the absence it was given.
     """
-    return [item for item in row.missed_days if row.course.start_date <= item.day <= _last_day(row)]
+    return [
+        item
+        for item in row.missed_days
+        if row.course.start_date <= item.day <= training_absence.last_day(row)
+    ]
 
 
 def attended_stretches(row: TrainingEnrolment) -> list[tuple[date, date]]:
     """Unbroken attended ranges, both ends included."""
-    start, last = row.course.start_date, _last_day(row)
+    start, last = row.course.start_date, training_absence.last_day(row)
     stretches: list[tuple[date, date]] = []
     for missed in sorted(item.day for item in _missed_days(row)):
         if missed > start:
@@ -218,7 +217,7 @@ def _reject_overlap(
             row.employee_id
             for row in db.scalars(query)
             if row.course.start_date <= ranges[row.employee_id][1]
-            and _last_day(row) >= ranges[row.employee_id][0]
+            and training_absence.last_day(row) >= ranges[row.employee_id][0]
         }
     )
     if clash:
@@ -332,13 +331,15 @@ def update(
         course.start_date, course.end_date = payload.start_date, payload.end_date
         _reject_overlap(
             db,
-            {row.employee_id: (course.start_date, _last_day(row)) for row in rows},
+            {row.employee_id: (course.start_date, training_absence.last_day(row)) for row in rows},
             course_id=course.id,
         )
         for row in rows:
             if days := _explain_absences(db, row, before[row.id]):
                 replaced[row.employee_id] = days
             _sync_cover(db, row)
+            # A day back inside the course may have been judged while it was outside.
+            training_absence.settle_days(db, row.employee_id, course.start_date, course.end_date)
     _audit(
         db,
         user,
@@ -412,7 +413,7 @@ def set_missed_days(
 ) -> TrainingCourseRead:
     _begin_write(db)
     row = _enrolment(db, enrolment_id)
-    last = min(_last_day(row), organization_today())
+    last = min(training_absence.last_day(row), organization_today())
     if outside := sorted(day for day in days if not row.course.start_date <= day <= last):
         raise ValidationFailedError(
             "TRAINING_MISSED_DAY_INVALID",
@@ -468,11 +469,14 @@ def update_enrolment(
         row.returned_on = returned
         _reject_overlap(
             db,
-            {row.employee_id: (row.course.start_date, _last_day(row))},
+            {row.employee_id: (row.course.start_date, training_absence.last_day(row))},
             course_id=row.course_id,
         )
         replaced = _explain_absences(db, row, before)
         _sync_cover(db, row)
+        training_absence.settle_days(
+            db, row.employee_id, row.course.start_date, row.course.end_date
+        )
     _audit(
         db,
         user,

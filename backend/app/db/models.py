@@ -1045,9 +1045,10 @@ class TrainingMissedDay(Base):
         ForeignKey("training_enrolments.id"), primary_key=True
     )
     day: Mapped[date] = mapped_column(Date, primary_key=True)
-    # True once this mark needs no absence added: it added one, or a person removed
-    # it. The fact is the person and the day, as the register redraws its rows.
-    absence_added: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Null until this day first had an absence. True: it needs none added, because
+    # the mark added it or a person removed it. False: a leave or another course
+    # replaced it, a person recorded their own, or attendance withdrew it.
+    absence_added: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
 
 class Violation(Base):

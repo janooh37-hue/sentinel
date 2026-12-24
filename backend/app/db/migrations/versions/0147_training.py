@@ -72,9 +72,10 @@ def upgrade() -> None:
             primary_key=True,
         ),
         sa.Column("day", sa.Date(), primary_key=True),
-        # True once this mark needs no absence added: it added one, or a person removed
-        # it. The fact is the person and the day, as the register redraws its rows.
-        sa.Column("absence_added", sa.Boolean(), nullable=False, server_default=sa.false()),
+        # Null until this day first had an absence. True: it needs none added, because
+        # the mark added it or a person removed it. False: a leave or another course
+        # replaced it, a person recorded their own, or attendance withdrew it.
+        sa.Column("absence_added", sa.Boolean()),
     )
     op.add_column("leaves", sa.Column("training_enrolment_id", sa.Integer(), nullable=True))
     op.create_index("ix_leaves_training_enrolment", "leaves", ["training_enrolment_id"])

@@ -7,7 +7,7 @@ says absent, and withdrawn if a later punch or correction says otherwise.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
@@ -15,6 +15,14 @@ from sqlalchemy.orm import Session
 from app.db.models import Absence, TrainingCourse, TrainingEnrolment, TrainingMissedDay
 from app.db.workforce_models import AttendanceCase, AttendanceEvaluation
 from app.services import absence_service
+
+_DAY = timedelta(days=1)
+
+
+def last_day(enrolment: TrainingEnrolment) -> date:
+    """The last day this person is on the course, an early return included."""
+    end = enrolment.course.end_date
+    return min(end, enrolment.returned_on - _DAY) if enrolment.returned_on else end
 
 
 def withdraw(db: Session, missed: TrainingMissedDay, employee_id: str) -> None:
@@ -89,12 +97,18 @@ def _settle(db: Session, missed: TrainingMissedDay) -> None:
         return
     if not _absent_all_day(db, enrolment.employee_id, missed):
         withdraw(db, missed, enrolment.employee_id)
-    elif not missed.absence_added:
+    elif not missed.absence_added and (
+        missed.absence_added is not None
+        or enrolment.course.start_date <= missed.day <= last_day(enrolment)
+    ):
+        # A day the course no longer includes is an ordinary one: it may get back
+        # the absence it had, never a first one.
         # The register's own rules: an existing row stays, a leave permit excuses.
         added = absence_service.add_range(
             db, enrolment.employee_id, start=missed.day, end=missed.day, commit=False
         )
-        missed.absence_added = bool(added.created)
+        if added.created:
+            missed.absence_added = True
     db.flush()
 
 

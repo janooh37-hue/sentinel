@@ -39,6 +39,7 @@ from app.services import (
     absence_service,
     attendance_correction_service,
     attendance_queue_service,
+    employee_id_change_service,
     leave_service,
     perm_service,
     timesheet_service,
@@ -630,6 +631,42 @@ def test_an_edit_is_audited_with_what_it_replaced(db_session, staff):
     _edit(db_session, staff, course, name="Renamed")
     entry = db_session.scalars(select(AuditLog).where(AuditLog.action == "training.updated")).one()
     assert "Weapons workshop" in str(entry.payload) and "Renamed" in str(entry.payload)
+
+
+@pytest.mark.parametrize("through", ["return", "dates"])
+def test_a_day_outside_the_course_gets_no_first_absence(db_session, day, through):
+    away = day.employees[0]
+    course = _course(db_session, day.admin, [away.id])
+    row = course.enrolments[0].id
+    training_service.set_missed_days(db_session, day.admin, row, [MIDDLE])
+    # The course ends before attendance has judged the day.
+    if through == "return":
+        training_service.update_enrolment(
+            db_session, day.admin, row, TrainingEnrolmentUpdate(returned_on=MIDDLE)
+        )
+    else:
+        _edit(db_session, day.admin, course, end_date=FIRST)
+    _sync_catches_up(db_session)
+    for case in day.cases:
+        evaluate_case(db_session, case.id, evaluated_at=datetime.now(UTC))
+    db_session.commit()
+    assert _state(db_session, day, 0) == "absent"
+    assert _absent_days(db_session, away.id) == []
+    # Back inside the course, the verdict already given counts.
+    if through == "return":
+        training_service.update_enrolment(
+            db_session, day.admin, row, TrainingEnrolmentUpdate(returned_on=None)
+        )
+    else:
+        _edit(db_session, day.admin, course)
+    assert _absent_days(db_session, away.id) == [MIDDLE]
+
+
+def test_a_number_change_preview_does_not_count_a_course_as_leaves(db_session, staff):
+    enrolment = _course(db_session, staff, ["G100"]).enrolments[0]
+    training_service.set_missed_days(db_session, staff, enrolment.id, [MIDDLE])
+    impact = employee_id_change_service.preview(db_session, "G100", "G900").impact
+    assert next(item.count for item in impact if item.key == "leaves") == 0
 
 
 def test_a_judged_absence_outlives_purged_attendance(db_session, day):

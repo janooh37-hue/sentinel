@@ -86,7 +86,7 @@ export function DialogShell({
         onPointerDownOutside={onPointerDownOutside}
         onEscapeKeyDown={(event) => {
           // An open suggestion list takes the first Escape; the form keeps its input.
-          if (document.activeElement?.matches('[role="combobox"][aria-expanded="true"]')) event.preventDefault()
+          if (document.activeElement?.matches('[data-employee-picker-input][aria-expanded="true"]')) event.preventDefault()
         }}
         hideClose={busy}
         className={cn(
