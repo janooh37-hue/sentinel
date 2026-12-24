@@ -7,7 +7,7 @@ import { DialogRoot } from '@/components/ui/dialog'
 import type { FridayEdit, FridayPerson, FridayWeek } from '@/lib/fridayDutyApi'
 import { cn } from '@/lib/utils'
 import { FridayPersonDialog } from './FridayPersonDialog'
-import { canSetWorking, employeeDesignation, employeeName, matchesEmployee, rosterSearchTerms } from './fridayRosterModel'
+import { canSetWorking, employeeName, matchesEmployee, rosterSearchTerms } from './fridayRosterModel'
 import { rosterButtonClass, rosterFieldClass } from './FridayRosterScaffold'
 import { RosterAttendance } from './RosterAttendance'
 import { useRosterFormats } from './useRosterFormats'
@@ -142,7 +142,7 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
                           {assign ? <span className="rounded bg-warning-soft px-2 py-0.5 font-medium text-warning">{t('fridayDuty.status.unassigned')}</span>
                             : filter === 'all' && row.group && <span className="text-xs">{t('fridayDuty.group', { group: row.group })}</span>}
                         </span>
-                        {reorder && ranked && <span className="mt-0.5 block text-muted-foreground"><bdi>{employeeDesignation(row, ar) || t('fridayDuty.noDesignation')}</bdi></span>}
+                        {reorder && ranked && <span className="mt-0.5 block text-muted-foreground"><bdi>{row.position_ar}</bdi>{row.rank == null && <> · {t('fridayDuty.unlistedTitle')}</>}</span>}
                         <span className="sr-only">{t(assign ? 'fridayDuty.assignGroup' : 'fridayDuty.details')}</span>
                       </button>
                       <div className="min-w-0 wrap-anywhere">

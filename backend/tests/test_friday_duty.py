@@ -535,30 +535,33 @@ def test_manage_only_keeps_workspace_and_view_reads_issued_revisions(client, api
     assert draft_export.json()["error"]["code"] == "FRIDAY_NOT_ISSUED"
 
 
-def test_designation_rank_can_order_the_paper_and_the_next_roster(client, api_db):
-    guard = m.TimesheetDesignation(name_en="Guard X", name_ar="حارس", rank_order=902)
-    manager = m.TimesheetDesignation(name_en="Manager X", name_ar="مدير", rank_order=901)
-    api_db.add_all([guard, manager])
+def test_profile_job_title_can_order_the_paper_and_the_next_roster(client, api_db):
+    titles = {
+        "G9100": "حارس أمن",
+        "G9101": "قائم بأعمال مساعد مشرف",
+        "G9102": "مدير فرع شؤون النزلاء",
+    }
+    for eid, title in titles.items():
+        api_db.get(m.Employee, eid).position_ar = title
+    unlisted = api_db.get(m.Employee, "G9103")
+    unlisted.position_ar = "مشرفة"
+    # Timesheet designations are labels for the client: a high one must not lift anybody.
+    label = m.TimesheetDesignation(name_en="Manager X", name_ar="مدير", rank_order=901)
+    api_db.add(label)
     api_db.flush()
-    api_db.add_all(
-        m.TimesheetRosterAssignment(employee_id=eid, designation_id=item.id, effective_from=start)
-        for eid, item, start in (
-            ("G9100", manager, date(2026, 10, 1)),
-            ("G9100", guard, date(2026, 12, 1)),
-            ("G9101", manager, date(2026, 12, 1)),
-            # Next month's promotion does not count yet.
-            ("G9102", manager, date(2027, 1, 1)),
+    api_db.add(
+        m.TimesheetRosterAssignment(
+            employee_id="G9100", designation_id=label.id, effective_from=date(2026, 12, 1)
         )
     )
     api_db.commit()
     week = _groups(client)
     assert {row["employee_id"]: row["rank"] for row in week["rows"]} == {
-        "G9100": 902,
-        "G9101": 901,
-        "G9102": None,
+        "G9100": 6,
+        "G9101": 5,
+        "G9102": 2,
         "G9103": None,
     }
-    assert [row["designation_en"] for row in week["rows"]] == ["Guard X", "Manager X", None, None]
     week["rows"].sort(key=lambda row: row["rank"] or 999)
     issued = _save(client, week)
     assert all(row["rank"] is None for row in issued["rows"])
@@ -567,4 +570,5 @@ def test_designation_rank_can_order_the_paper_and_the_next_roster(client, api_db
     ).active
     assert [row[1].value for row in sheet.iter_rows(min_row=4)] == ["G9101", "G9100"]
     later = _week(client, FIRST + 2 * WEEK)
-    assert [row["employee_id"] for row in later["rows"]][:2] == ["G9101", "G9100"]
+    order = ["G9102", "G9101", "G9100", "G9103"]
+    assert [row["employee_id"] for row in later["rows"]] == order
