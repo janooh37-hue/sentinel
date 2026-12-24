@@ -117,7 +117,11 @@ def activity_statement(
         leaves = list(
             db.scalars(
                 select(models.Leave)
-                .where(models.Leave.employee_id == emp.id, models.Leave.deleted_at.is_(None))
+                .where(
+                    models.Leave.employee_id == emp.id,
+                    models.Leave.deleted_at.is_(None),
+                    models.Leave.training_enrolment_id.is_(None),
+                )
                 .where(*_date_bounds(models.Leave.start_date, from_date, to_date))
                 .order_by(models.Leave.start_date.desc(), models.Leave.id.desc())
                 .limit(fetch)

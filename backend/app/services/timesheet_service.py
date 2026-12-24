@@ -74,6 +74,7 @@ from app.db.models import (
 from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee import EMPLOYEE_STATUS_LOANED, WORKING_STATUSES
 from app.schemas.timesheet import TimesheetRosterAssignmentWrite
+from app.services import absence_service
 from app.services.employee_status_history import KIND_APPLIED, KIND_CHANGED, KIND_IMPORTED
 
 #: The manual red block: a day the operator declares outside the billing window.
@@ -705,6 +706,8 @@ def _leave_change_issues(
     deleted_rows = db.execute(
         select(Leave).where(
             Leave.deleted_at.is_not(None),
+            # Training cover is rewritten on every change; no leave was deleted.
+            Leave.training_enrolment_id.is_(None),
             Leave.employee_id.in_(member_ids),
             Leave.start_date <= month_end,
             Leave.end_date >= month_start,
@@ -1882,8 +1885,12 @@ def set_cell(
     )
     after = code if code is not None else derived
 
+    if absence is not None and code != CODE_ABSENT:
+        absence_service.mark_course_days(db, employee_id, [cell_date], settled=True)
     if code == CODE_ABSENT:
         db.add(Absence(employee_id=employee_id, date=cell_date, note=note, created_by=user_id))
+        if absence is None:
+            absence_service.mark_course_days(db, employee_id, [cell_date], settled=False)
     elif code is not None and derived != code:
         # An override equal to the derived value is a silent pin that stops the
         # cell tracking records; skip it because this is what Undo last change

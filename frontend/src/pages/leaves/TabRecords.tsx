@@ -30,7 +30,6 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { actionsFor, canonStatus, displayState, lifecycleGroup } from './lifecycle'
 import { leaveApprovalEvent, useApprovalNotify } from './approvalNotify'
 import { LEAVE_DELETE_CAP, LEAVE_EDIT_CAP, useLeaveDecisionActions } from './useLeaveDecisionActions'
-import { NationalServiceDialog } from './NationalServiceDialog'
 import { NsControls } from './NsControls'
 import { AmendLeaveDialog } from './AmendLeaveDialog'
 import { EditLeaveDialog } from './EditLeaveDialog'
@@ -429,9 +428,7 @@ function LeaveDetailDrawer({
 export function TabRecords(): React.JSX.Element {
   const [params, setSearchParams] = useSearchParams()
   const { state } = useLocation()
-  const { has, isLoading: capabilitiesLoading } = useCapabilities()
   const { value: detailValue, open: openDetail, close: closeDetail } = useUrlOverlay('open', ['papers'])
-  const { value: actionValue, close: closeAction } = useUrlOverlay('action')
   const { value: reportView, open: openReport, close: closeReport } = useUrlOverlay('view')
   const compactViewport = useCompactLeaveRecords()
 
@@ -472,12 +469,6 @@ export function TabRecords(): React.JSX.Element {
     if (detailValue !== null && selectedId === null) closeDetail()
   }, [closeDetail, detailValue, selectedId])
 
-  useEffect(() => {
-    if (actionValue === 'ns-new' && !capabilitiesLoading && !has('leaves.create')) {
-      closeAction()
-    }
-  }, [actionValue, capabilitiesLoading, closeAction, has])
-
   return (
     <div className="flex h-full flex-col gap-2 overflow-hidden px-4 pb-6 pt-3 md:gap-3 md:px-6 md:pt-4">
       <LeaveDetailDraftContext.Provider value={draftLayout}>
@@ -499,19 +490,6 @@ export function TabRecords(): React.JSX.Element {
           </div>
         )}
       </LeaveDetailDraftContext.Provider>
-
-      <NationalServiceDialog
-        open={actionValue === 'ns-new' && !capabilitiesLoading && has('leaves.create')}
-        onClose={closeAction}
-        onCreated={(id) => {
-          setSearchParams((prev) => {
-            const next = new URLSearchParams(prev)
-            next.delete('action')
-            next.set('open', String(id))
-            return next
-          }, { replace: true, state: null })
-        }}
-      />
     </div>
   )
 }

@@ -121,6 +121,7 @@ class _RegisterCase(NamedTuple):
     final_out_at: datetime | None = None
     early_exit_minutes: int | None = None
     primary_leave_type: str | None = None
+    primary_course_name: str | None = None
 
 
 type EffectiveAttendanceRow = tuple[_RegisterCase, JudgedRow, dict[str, Any] | None]
@@ -209,9 +210,13 @@ def _case_leave_fields(
     if not evaluations:
         return {}
     labels = {
-        evaluation_id: leave_lifecycle.leave_label(leave_type)
-        for evaluation_id, leave_type in db.execute(
-            select(AttendanceEvaluationLeaveSource.evaluation_id, Leave.leave_type)
+        evaluation_id: leave_lifecycle.leave_label(leave_type, course_name)
+        for evaluation_id, leave_type, course_name in db.execute(
+            select(
+                AttendanceEvaluationLeaveSource.evaluation_id,
+                Leave.leave_type,
+                workforce_leave.COURSE_NAME,
+            )
             .join(Leave, Leave.id == AttendanceEvaluationLeaveSource.leave_id)
             .where(
                 AttendanceEvaluationLeaveSource.evaluation_id.in_(
@@ -219,7 +224,7 @@ def _case_leave_fields(
                 ),
                 AttendanceEvaluationLeaveSource.is_primary.is_(True),
             )
-        )
+        ).tuples()
     }
     result: dict[int, tuple[leave_lifecycle.LeaveKind | None, str | None]] = {}
     for case_id, evaluation in evaluations.items():
@@ -1143,6 +1148,7 @@ def _register_cases(
                 AttendanceEvaluation.final_out_at,
                 AttendanceEvaluation.early_exit_minutes,
                 Leave.leave_type,
+                workforce_leave.COURSE_NAME,
             )
             .outerjoin(
                 AttendanceEvaluationLeaveSource,
@@ -1489,7 +1495,7 @@ def _project_register(
                 ),
                 "leave_kind": kind,
                 "leave_label": (
-                    leave_lifecycle.leave_label(case.primary_leave_type)
+                    leave_lifecycle.leave_label(case.primary_leave_type, case.primary_course_name)
                     if (kind or reason == PUNCH_ON_DAY_OFF)
                     and reason == case.reason_code
                     and case.primary_leave_type is not None
@@ -1842,8 +1848,8 @@ def _calendar_leaves(
     paper_reader: User | None,
 ) -> tuple[dict[date, list[str]], dict[date, list[float | None]], dict[date, list[int]]]:
     """Leave is a calendar fact, not a duty. A receiving post sees only covered dates."""
-    rows = db.scalars(
-        select(Leave)
+    rows = db.execute(
+        select(Leave, workforce_leave.COURSE_NAME)
         .where(
             Leave.employee_id == employee_id,
             Leave.deleted_at.is_(None),
@@ -1851,11 +1857,11 @@ def _calendar_leaves(
             Leave.end_date >= start,
         )
         .order_by(Leave.id)
-    )
+    ).tuples()
     result: dict[date, list[str]] = {}
     sources: dict[date, list[Leave]] = {}
     permits: dict[int, date] = {}
-    for row in rows:
+    for row, course_name in rows:
         # A permit is a dated record, never an excuse or a scheduled shift.
         if (
             print_reader is not None
@@ -1868,7 +1874,7 @@ def _calendar_leaves(
         span = workforce_leave.excusing_span(row)
         if span is None:
             continue
-        label = leave_lifecycle.english_part(row.leave_type)
+        label = leave_lifecycle.leave_label(row.leave_type, course_name) or ""
         first = max(start, span.start_date)
         last = min(end, span.end_date)
         for offset in range((last - first).days + 1):

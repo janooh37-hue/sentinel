@@ -104,7 +104,7 @@ def _leaves(
             func.count().over().label("source_total"),
         )
         .join(Employee, Leave.employee_id == Employee.id)
-        .where(Leave.deleted_at.is_(None))
+        .where(Leave.deleted_at.is_(None), Leave.training_enrolment_id.is_(None))
     )
     if employee_id is not None:
         stmt = stmt.where(Leave.employee_id == employee_id)
