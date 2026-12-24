@@ -90,7 +90,7 @@ def _push_services(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, str]]:
             )
         return _response(201)
 
-    monkeypatch.setattr(requests, "post", post)
+    monkeypatch.setattr(push_service._PushSession, "post", staticmethod(post))
     return sent
 
 
@@ -125,7 +125,7 @@ def test_rejected_push_logs_service_reason_without_channel_token(
     def reject(endpoint: str, **kwargs: object) -> requests.Response:
         return _response(400, {"X-WNS-Error-Description": "Invalid notification payload"})
 
-    monkeypatch.setattr(requests, "post", reject)
+    monkeypatch.setattr(push_service._PushSession, "post", staticmethod(reject))
 
     with caplog.at_level(logging.WARNING, logger=push_service.log.name):
         delivered = push_service.send_to_user(db_session, user.id, _MESSAGES, "/inbox")
@@ -166,7 +166,7 @@ def test_delayed_push_result_leaves_the_replacement_subscription_alone(
             db.commit()
         return _response(provider_status)
 
-    monkeypatch.setattr(requests, "post", replace_before_reply)
+    monkeypatch.setattr(push_service._PushSession, "post", staticmethod(replace_before_reply))
     push_service.send_to_user(api_db, previous.id, _MESSAGES, "/inbox")
 
     api_db.expire_all()
@@ -196,10 +196,66 @@ def test_feedback_skips_a_reassigned_device_during_delivery(
                 writer.commit()
         return _response(201)
 
-    monkeypatch.setattr(requests, "post", replace_other_device)
+    monkeypatch.setattr(push_service._PushSession, "post", staticmethod(replace_other_device))
     with Session(api_db.get_bind()) as delivery:
         push_service.send_to_user(delivery, previous.id, _MESSAGES, "/feedback/42", feedback=True)
     assert len(sent) == 1
+
+
+_NOT_PUSH_SERVICES = [
+    "http://127.0.0.1:8765/api",
+    "https://192.168.15.1/",
+    "http://fcm.googleapis.com/fcm/send/x",
+    "https://fcm.googleapis.com:8443/x",
+    "https://fcm.googleapis.com.evil.example/x",
+    "https://user@fcm.googleapis.com/x",
+    "https://evil.example\\.push.apple.com/x",
+]
+
+
+@pytest.mark.parametrize("endpoint", _NOT_PUSH_SERVICES)
+def test_no_role_can_point_pushes_at_another_server(
+    api_db: Session, vapid_key: None, monkeypatch: pytest.MonkeyPatch, endpoint: str
+) -> None:
+    admin = make_user(api_db, role="admin")
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: api_db
+    client = TestClient(app)
+    client.cookies.set(COOKIE_NAME, auth_service.start_session(api_db, admin))
+    payload = {"endpoint": endpoint, "keys": {"p256dh": "p", "auth": "a"}}
+
+    response = client.post("/api/v1/push/subscribe", json=payload)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "PUSH_ENDPOINT_INVALID"
+
+    # A row saved before the check covered this role is not contacted either.
+    _subscribe(api_db, admin.id, endpoint)
+    _subscribe(api_db, admin.id, _FCM)
+    sent = _push_services(monkeypatch)
+    assert push_service.send_to_user(api_db, admin.id, _MESSAGES) == 1
+    assert len(sent) == 1
+
+
+def test_push_does_not_follow_a_redirect_and_has_a_time_limit(
+    db_session: Session, vapid_key: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = make_user(db_session)
+    _subscribe(db_session, user.id, _FCM)
+    seen: list[tuple[str | None, Any]] = []
+
+    def redirect(
+        _self: object, request: requests.PreparedRequest, **kwargs: Any
+    ) -> requests.Response:
+        seen.append((request.url, kwargs["timeout"]))
+        response = _response(307, {"Location": "http://127.0.0.1:8765/internal"})
+        response.request = request
+        response.url = request.url or ""
+        return response
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", redirect)
+    assert push_service.send_to_user(db_session, user.id, _MESSAGES) == 0
+    assert [url for url, _ in seen] == [_FCM]
+    assert seen[0][1] is not None
 
 
 def test_inmate_subscription_receives_feedback_but_not_other_pushes(

@@ -28,6 +28,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from app.core.docx_external import has_external_content
+
 log = logging.getLogger(__name__)
 
 _WD_EXPORT_FORMAT_PDF = 17
@@ -55,10 +57,14 @@ def word_version() -> str:
 
 
 def convert(docx_path: Path) -> Path | None:
-    """Write ``docx_path`` as a sibling ``.pdf``; ``None`` if Word fails."""
+    """Write ``docx_path`` as a sibling ``.pdf``; ``None`` if Word fails or the
+    file would make Word connect to another machine."""
     src = docx_path.resolve()
     if not src.exists():
         raise FileNotFoundError(src)
+    if has_external_content(src):
+        log.warning("PDF conversion refused: %s links to external content", src)
+        return None
     if sys.platform != "win32":
         log.warning("PDF conversion needs Microsoft Word on Windows")
         return None

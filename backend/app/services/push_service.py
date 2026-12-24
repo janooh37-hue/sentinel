@@ -15,10 +15,13 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import Any
 from urllib.parse import urlsplit
 
+import requests
 from pywebpush import WebPushException, webpush
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
@@ -38,6 +41,46 @@ _VAPID_SUB = "mailto:it@gssg.ae"
 # pywebpush defaults to 0, which drops the push when the device is offline,
 # and Microsoft WNS (Edge on Windows) rejects TTL 0 with 400 Bad Request.
 _PUSH_TTL_SECONDS = 24 * 60 * 60
+
+# pywebpush waits forever by default; sends run on the scheduler thread.
+_PUSH_TIMEOUT_SECONDS = 10
+
+_HOSTNAME = re.compile(r"[a-z0-9.-]+")
+
+
+def is_browser_push_endpoint(endpoint: str) -> bool:
+    """Whether ``endpoint`` belongs to a browser vendor's push service.
+
+    The browser supplies this address and the server later connects to it, so
+    any other host would let a user direct requests into the office network.
+    """
+    try:
+        url = urlsplit(endpoint)
+        host = url.hostname or ""
+        return (
+            url.scheme == "https"
+            and url.port in (None, 443)
+            and url.username is None
+            and url.password is None
+            and not url.fragment
+            # urllib3 ends the host at a backslash and urlsplit does not, so
+            # "evil.example\.push.apple.com" must not pass on its suffix.
+            and _HOSTNAME.fullmatch(host) is not None
+            and (
+                host in {"fcm.googleapis.com", "updates.push.services.mozilla.com"}
+                or host.endswith((".push.apple.com", ".notify.windows.com"))
+            )
+        )
+    except ValueError:
+        return False
+
+
+class _PushSession(requests.Session):
+    """A redirect must not carry a push to a host the allowlist never saw."""
+
+    def request(self, *args: Any, **kwargs: Any) -> requests.Response:
+        kwargs["allow_redirects"] = False
+        return super().request(*args, **kwargs)
 
 
 def store_subscription(
@@ -144,20 +187,27 @@ def send_to_user(
         # Other devices may have signed out during a previous network call.
         if index and db.scalar(select(PushSubscription.id).where(*sent_subscription)) is None:
             continue
+        # Rows saved before every role was checked may hold any address.
+        if not is_browser_push_endpoint(s.endpoint):
+            log.warning("push: skipping sub %s: not a browser push service", s.id)
+            continue
         loc = (s.locale or "en").split("-")[0].lower()
         title, body = messages.get(loc) or messages.get("en") or next(iter(messages.values()))
         data = json.dumps({"title": title, "body": body, "url": url})
         try:
-            webpush(
-                subscription_info={
-                    "endpoint": s.endpoint,
-                    "keys": {"p256dh": s.p256dh, "auth": s.auth},
-                },
-                data=data,
-                vapid_private_key=vapid.private_pem_path(),
-                vapid_claims={"sub": _VAPID_SUB},
-                ttl=_PUSH_TTL_SECONDS,
-            )
+            with _PushSession() as http:
+                webpush(
+                    subscription_info={
+                        "endpoint": s.endpoint,
+                        "keys": {"p256dh": s.p256dh, "auth": s.auth},
+                    },
+                    data=data,
+                    vapid_private_key=vapid.private_pem_path(),
+                    vapid_claims={"sub": _VAPID_SUB},
+                    timeout=_PUSH_TIMEOUT_SECONDS,
+                    ttl=_PUSH_TTL_SECONDS,
+                    requests_session=http,
+                )
             db.execute(
                 update(PushSubscription)
                 .where(*sent_subscription)
