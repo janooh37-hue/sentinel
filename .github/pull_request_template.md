@@ -22,8 +22,9 @@ What counts, by kind of change (use each that applies):
 - Anything else: the checks you ran and their results.
 
 This repository is public: screenshot synthetic data only, never real people or records.
-Keep images out of git. Upload them with `gh` (check `gh pr create --help` for --attach):
-`gh pr create|edit|comment ... --attach './before-en.png#Before, English'`
+Keep images out of git. Write `![Before, English](./before-en.png)` here and upload with
+`gh pr create|edit --body-file body.md --attach ./before-en.png` (paths are relative to the body file).
+An image the body does not name is added at the very end. No --attach in `gh`? Update `gh`.
 -->
 
 ## Risk and rollback
