@@ -10,7 +10,13 @@
   background: #fff;
   color: #111;
   color-scheme: light;
-  font-family: Arial, var(--font-arabic), sans-serif;
+  /* Lenos at rounded advances leaves seams between joined letters, on paper most
+     of all. Use the bundled static faces, never a font of the reader's PC. */
+  --font-arabic: 'Noto Sans Arabic', Arial, sans-serif;
+  font-family: Arial, 'Noto Sans Arabic', sans-serif;
+  font-synthesis: none;
+  letter-spacing: normal;
+  text-rendering: geometricPrecision;
   font-size: 10pt;
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -97,7 +103,7 @@
 
 .armory-paper-code {
   display: inline-block;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 9pt;
 }
 

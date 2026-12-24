@@ -9,6 +9,13 @@ import './paperSheet.css'
 
 interface Row { key: number; name: string; codes: string[]; qty: number; notReturned: number; notReturnedCodes: string[] }
 
+const ARABIC = /\p{Script=Arabic}/u
+
+/** Typed text in either script. Arabic is marked as such so it takes the bundled Arabic face, not the PC's Arial. */
+function Typed({ children }: { children: string | null | undefined }) {
+  return <bdi lang={children && ARABIC.test(children) ? 'ar' : undefined}>{children}</bdi>
+}
+
 /** One printed row per item: numbered units share it, with every serial, or every batch and its quantity. */
 function groupRows(lines: ArmoryPaperLineRead[]): Row[] {
   const rows = new Map<number, Row>()
@@ -37,7 +44,7 @@ export function PaperSheet({ paper }: { paper: ArmoryPaperRead }): React.JSX.Ele
   const handing = paper.kind === 'handing'
   const statement = `assets.armory.sheet.${handing ? 'handingStatement' : paper.lines.some(line => line.not_returned_qty) ? 'partReceivingStatement' : 'receivingStatement'}`
   const both = (key: string) => <><span>{en(`assets.armory.sheet.${key}`)}</span> <bdi lang="ar" dir="rtl">{ar(`assets.armory.sheet.${key}`)}</bdi></>
-  const keeper = <><bdi>{actorName(paper.recorded_by, 'en')}</bdi>{paper.recorded_by.employee?.name_ar && <bdi lang="ar" dir="rtl">{paper.recorded_by.employee.name_ar}</bdi>}</>
+  const keeper = <><Typed>{actorName(paper.recorded_by, 'en')}</Typed>{paper.recorded_by.employee?.name_ar && <bdi lang="ar" dir="rtl">{paper.recorded_by.employee.name_ar}</bdi>}</>
 
   return (
     <article className="armory-paper" lang="en" dir="ltr" aria-label={`${en(`assets.armory.sheet.${handing ? 'handingTitle' : 'receivingTitle'}`)} ${paper.record_ref}`}>
@@ -54,7 +61,7 @@ export function PaperSheet({ paper }: { paper: ArmoryPaperRead }): React.JSX.Ele
           </tr>
           <tr>
             {handing && <td>GS 300-003</td>}
-            <th scope="row">{both('location')}</th><td><bdi>{safeLabel(paper.safe)}</bdi></td>
+            <th scope="row">{both('location')}</th><td><Typed>{safeLabel(paper.safe)}</Typed></td>
           </tr>
         </tbody>
       </table>
@@ -69,7 +76,7 @@ export function PaperSheet({ paper }: { paper: ArmoryPaperRead }): React.JSX.Ele
           {groupRows(paper.lines).map((row, index) => (
             <tr key={row.key}>
               <td>{index + 1}</td>
-              <td><bdi>{row.name}</bdi>{row.notReturned > 0 && <small>{both('notReturned')}: <Ltr>{row.notReturnedCodes.join(', ') || row.notReturned}</Ltr></small>}</td>
+              <td><Typed>{row.name}</Typed>{row.notReturned > 0 && <small>{both('notReturned')}: <Ltr>{row.notReturnedCodes.join(', ') || row.notReturned}</Ltr></small>}</td>
               <td>{row.codes.map((code, position) => <Fragment key={code}><span className="armory-paper-code"><Ltr>{code}</Ltr>{position < row.codes.length - 1 && ','}</span> </Fragment>)}</td>
               <td>{row.qty}</td>
             </tr>
@@ -77,15 +84,15 @@ export function PaperSheet({ paper }: { paper: ArmoryPaperRead }): React.JSX.Ele
         </tbody>
       </table>
 
-      {paper.held_at && <p className="armory-paper-note">{both('heldAt')}: <bdi>{safeLabel(paper.held_at)}</bdi></p>}
-      {paper.reference && <p className="armory-paper-note">{both('reference')}: <bdi>{paper.reference}</bdi></p>}
-      {paper.note && <p className="armory-paper-note">{both('note')}: <bdi>{paper.note}</bdi></p>}
+      {paper.held_at && <p className="armory-paper-note">{both('heldAt')}: <Typed>{safeLabel(paper.held_at)}</Typed></p>}
+      {paper.reference && <p className="armory-paper-note">{both('reference')}: <Typed>{paper.reference}</Typed></p>}
+      {paper.note && <p className="armory-paper-note">{both('note')}: <Typed>{paper.note}</Typed></p>}
       <p className="armory-paper-statement">{en(statement)}</p>
       <p className="armory-paper-statement" lang="ar" dir="rtl">{ar(statement)}</p>
 
       {paper.person && <SignatureBlock title={both(handing ? 'recipient' : 'returnedBy')} both={both} person={paper.person}
         date={<Ltr>{displayDate(paper.paper_date)}</Ltr>} name={<PersonName person={paper.person} />} />}
-      {!paper.person && paper.held_at && <SignatureBlock title={both(handing ? 'recipient' : 'returnedBy')} both={both} name={<bdi>{safeLabel(paper.held_at)}</bdi>} />}
+      {!paper.person && paper.held_at && <SignatureBlock title={both(handing ? 'recipient' : 'returnedBy')} both={both} name={<Typed>{safeLabel(paper.held_at)}</Typed>} />}
       {paper.source && <SignatureBlock title={both('deliveredBy')} both={both}
         name={<>{en(`assets.armory.source.${paper.source}`)} <bdi lang="ar" dir="rtl">{ar(`assets.armory.source.${paper.source}`)}</bdi></>} />}
       <SignatureBlock title={both(handing ? 'handedBy' : 'receivedBy')} both={both} name={keeper} date={<Ltr>{displayDate(paper.paper_date)}</Ltr>} />
@@ -94,7 +101,7 @@ export function PaperSheet({ paper }: { paper: ArmoryPaperRead }): React.JSX.Ele
 }
 
 function PersonName({ person }: { person: ArmoryPersonRead }) {
-  return <><bdi>{person.name_en}</bdi>{person.name_ar && <bdi lang="ar" dir="rtl">{person.name_ar}</bdi>}</>
+  return <><Typed>{person.name_en}</Typed>{person.name_ar && <bdi lang="ar" dir="rtl">{person.name_ar}</bdi>}</>
 }
 
 function SignatureBlock({ title, both, name, person, date }: { title: ReactNode; both(key: string): ReactNode; name: ReactNode; person?: ArmoryPersonRead; date?: ReactNode }) {
@@ -105,8 +112,8 @@ function SignatureBlock({ title, both, name, person, date }: { title: ReactNode;
       <tbody>
         <tr><th scope="row">{both('name')}</th><td colSpan={3}><span className="armory-paper-names">{name}</span></td></tr>
         {person && <>
-          <tr><th scope="row">{both('employeeId')}</th><td><Ltr>{person.employee_id}</Ltr></td><th scope="row">{both('department')}</th><td><bdi>{person.department}</bdi></td></tr>
-          <tr><th scope="row">{both('position')}</th><td colSpan={3}><span className="armory-paper-names"><bdi>{person.position}</bdi>{person.position_ar && <bdi lang="ar" dir="rtl">{person.position_ar}</bdi>}</span></td></tr>
+          <tr><th scope="row">{both('employeeId')}</th><td><Ltr>{person.employee_id}</Ltr></td><th scope="row">{both('department')}</th><td><Typed>{person.department}</Typed></td></tr>
+          <tr><th scope="row">{both('position')}</th><td colSpan={3}><span className="armory-paper-names"><Typed>{person.position}</Typed>{person.position_ar && <bdi lang="ar" dir="rtl">{person.position_ar}</bdi>}</span></td></tr>
         </>}
         <tr className="armory-paper-sign"><th scope="row">{both('signature')}</th><td /><th scope="row">{both('date')}</th><td>{date}</td></tr>
       </tbody>
