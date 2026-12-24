@@ -57,6 +57,8 @@ recommends self-hosted runners only for private repositories.
   and newly started Windows-service listener have been checked. Status can
   attribute a live SHA only to that listener's PID and start time, not to
   the checkout or its reflog.
+- A person starts every deploy and every database restore. `mng` may return to
+  the previous version by itself only when no migration has started.
 - The approval check needs no GitHub credential; Git transport authentication,
   if configured, is independent.
 - Undoing this decision means revisiting the public-repository risk above, not
