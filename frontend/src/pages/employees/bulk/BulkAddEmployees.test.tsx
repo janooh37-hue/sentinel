@@ -632,3 +632,19 @@ it('says that Loaned replaced the site the list gave', async () => {
   await review([person(1, { site: 'loaned', home_site: 'al_wathba_1', notes: [{ code: 'loaned_from', detail: 'al_wathba_1' }] })])
   expect(screen.getByText('The list also gives Al Wathba 1. This person is added as Loaned, and Al Wathba 1 is kept as their home site.')).toBeInTheDocument()
 })
+
+it('leaves the cursor in the box being typed in when a check makes the row ready', async () => {
+  open()
+  const twin = person(3, { id: 'T0002', name_en: '', state: 'fix', issues: [issue('id', 'repeated', { detail: '2' }), issue('name_en', 'missing')] })
+  await review([person(2), twin])
+  let answer = (): void => {}
+  vi.mocked(api.checkEmployeeList).mockImplementation(() => new Promise((resolve) => { answer = () => resolve({ rows: [person(3, { id: 'T0002' })] }) }))
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Person 2 from the list' }))
+  await userEvent.type(screen.getByLabelText('English name'), 'Sal')
+  answer()
+  await screen.findByRole('heading', { name: '1 person ready to add' })
+  expect(screen.getByLabelText('English name')).toHaveFocus()
+  await userEvent.keyboard('em')
+  expect(screen.getByLabelText('English name')).toHaveValue('Salem')
+  expect(screen.getByLabelText('Employee number')).toHaveValue('T0002')
+})

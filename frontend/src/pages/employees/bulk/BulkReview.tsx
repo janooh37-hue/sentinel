@@ -39,7 +39,7 @@ function RowDetails({ row }: { row: EmployeeBulkRow }): React.JSX.Element {
 }
 
 /** Step 2: fix what is wrong, look over what will be added. */
-export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, editing, onEdit, onDraft, onPlace, onChange }: {
+export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, editing, opened, onEdit, onDraft, onPlace, onChange }: {
   rows: readonly EmployeeBulkRow[]
   /** Already in Sentinel, and still open to correct: perhaps someone else's number. */
   unsettled: (row: EmployeeBulkRow) => boolean
@@ -52,6 +52,8 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
   adding: boolean
   /** The ready row whose editor is open, held by the page so Add can wait for it. */
   editing: number | null
+  /** The one opened with its button; an editor can also open for text still to be saved. */
+  opened: number | null
   onEdit: (row: number | null) => void
   onDraft: (row: number, draft: BulkDraft) => void
   onPlace: (place: BulkPlace) => void
@@ -89,6 +91,13 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
       table.current?.querySelector<HTMLElement>(`[data-edit-row="${closed}"]`)?.focus()
     }
   }, [editing])
+
+  // A check can move a row between the two sections while someone types in it. The box is
+  // drawn again there with the same id: stay in it. Leaving a box forgets it.
+  const typingIn = useRef<string | null>(null)
+  useEffect(() => {
+    if (typingIn.current && document.activeElement === document.body) document.getElementById(typingIn.current)?.focus()
+  })
 
   function save(next: EmployeeBulkRow): void {
     if (next.row === editing) onEdit(null)
@@ -139,7 +148,10 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6"
+      onFocus={(event) => { typingIn.current = event.target.id || null }}
+      onBlur={(event) => { if (document.activeElement !== event.target) typingIn.current = null }}
+    >
       {fix.length + ready.length + otherName.length > 0 && (
         <BulkPlacePanel place={place} onPlace={onPlace} selected={selected.length} total={fix.length + ready.length + otherName.length} roster={roster} disabled={adding || editing !== null} onApply={applyPlace} />
       )}
@@ -197,7 +209,7 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
               </thead>
               <tbody className="divide-y divide-hairline max-md:block">
                 {ready.map((row) => editing === row.row ? (
-                  <tr key={row.row} className="max-md:block"><td colSpan={6} className="p-4 max-md:block"><BulkRowEditor {...editorProps(row)} onCancel={() => { onDraft(row.row, {}); onEdit(null) }} /></td></tr>
+                  <tr key={row.row} className="max-md:block"><td colSpan={6} className="p-4 max-md:block"><BulkRowEditor {...editorProps(row)} focusFirst={opened === row.row} onCancel={() => { onDraft(row.row, {}); onEdit(null) }} /></td></tr>
                 ) : (
                   <tr key={row.row} className="align-top wrap-anywhere max-md:relative max-md:block max-md:p-4 max-md:pe-28 max-md:ps-14">
                     <td className="ps-1 max-md:absolute max-md:start-1 max-md:top-2">

@@ -190,7 +190,7 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
               {list.other_sheets.length > 0 && <p className="text-warning">{t('employees.bulk.otherSheets', { sheet: isolate(list.sheet ?? '') })} {list.other_sheets.map((name, index) => <span key={name}>{index > 0 && t('employees.bulk.separator')}<bdi>{name}</bdi></span>)}</p>}
               {list.unused_headings.length > 0 && <p>{t('employees.bulk.unused')} {list.unused_headings.map((name, index) => <span key={`${index}-${name}`}>{index > 0 && t('employees.bulk.separator')}<bdi>{name}</bdi></span>)}</p>}
             </div>
-            <BulkReview rows={list.rows} unsettled={unsettled} unchecked={unchecked} drafts={drafts} place={place} onPlace={setPlace} adding={save.isPending} editing={editing} onEdit={setOpenRow} onDraft={draft} onChange={change} />
+            <BulkReview rows={list.rows} unsettled={unsettled} unchecked={unchecked} drafts={drafts} place={place} onPlace={setPlace} adding={save.isPending} editing={editing} opened={openRow} onEdit={setOpenRow} onDraft={draft} onChange={change} />
           </>
         )}
       </div>

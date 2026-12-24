@@ -14,7 +14,7 @@ function issueText({ field, code }: EmployeeBulkRow['issues'][number]): string {
 }
 
 /** Edits one person of the list. Problem rows show only the fields to fix. */
-export function BulkRowEditor({ row, fields = BULK_FIELDS, typed, unchecked, roster, disabled, onType, onSave, onCancel }: {
+export function BulkRowEditor({ row, fields = BULK_FIELDS, typed, unchecked, roster, disabled, focusFirst = false, onType, onSave, onCancel }: {
   row: EmployeeBulkRow
   fields?: readonly BulkField[]
   /** Only what was typed here: a check may change the other fields meanwhile. */
@@ -23,6 +23,8 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, typed, unchecked, ros
   unchecked: boolean
   roster: readonly EmployeeLookupItem[]
   disabled: boolean
+  /** Opened by its button, so typing starts here. */
+  focusFirst?: boolean
   onType: (typed: BulkDraft) => void
   onSave: (row: EmployeeBulkRow) => void
   onCancel?: () => void
@@ -75,7 +77,7 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, typed, unchecked, ros
                 <Input
                   {...props}
                   list={place && `${id}-list`}
-                  autoFocus={onCancel !== undefined && index === 0}
+                  autoFocus={focusFirst && index === 0}
                   autoComplete="off"
                   dir={ltr ? 'ltr' : field === 'name_ar' ? 'rtl' : value ? 'auto' : undefined}
                   placeholder={field === 'id' ? 'T0000' : isDate ? '31/12/2026' : undefined}
