@@ -79,9 +79,10 @@ from app.services.attendance_roster_query import (
     attendance_roster_rows,
     eligible_attendance_cases,
 )
-from app.services.friday_attendance import SHIFT_FRIDAY_DUTY, cancelled_friday_overrides
+from app.services.friday_attendance import cancelled_friday_overrides
 from app.services.office_holidays import (
     HOLIDAY_REASON,
+    closure_applies,
     confirmed_office_holidays,
     is_office_holiday,
     office_holiday_name,
@@ -93,7 +94,7 @@ from app.services.workforce_access_service import (
 )
 from app.services.workforce_etag import etag_for, row_etag
 from app.services.workforce_scope_service import WorkforceScope, scope_allows
-from app.services.workforce_seed_service import SHIFT_OFFICE
+from app.services.workforce_seed_service import SHIFT_FRIDAY_DUTY, SHIFT_OFFICE
 
 
 class _RegisterCase(NamedTuple):
@@ -131,7 +132,7 @@ type _RegisterPunchEvidence = tuple[list[datetime], dict[int, int], dict[int, st
 
 def case_holiday_name(db: Session, case: _CaseWindow) -> OfficeHolidayName | None:
     """Calendar context is independent of the case's work, leave or correction."""
-    if case.shift_occurrence_id is None:
+    if not closure_applies(case.shift_occurrence_id, case.shift_code_snapshot):
         return None
     return office_holiday_name(
         db, case.operational_date, case.shift_code_snapshot, case.crew_code_snapshot
@@ -155,9 +156,9 @@ def _worked_holiday(
     """Preserve the hours, not the normal shift's timekeeping penalties."""
     return (
         name is not None
-        and arrival is not None
+        and (arrival is not None or reason == "PUNCH_OUT_ONLY_INFERRED")
         and status != "excused_leave"
-        and reason not in ("PUNCH_OUT_ONLY_INFERRED", "PUNCH_SEQUENCE_INVALID")
+        and reason != "PUNCH_SEQUENCE_INVALID"
     )
 
 

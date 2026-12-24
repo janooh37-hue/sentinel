@@ -19680,7 +19680,7 @@ export interface components {
             /** Recent Count */
             recent_count: number;
             /** Changes */
-            changes: ("new" | "location" | "leave" | "returned" | "consecutive" | "override" | "assignment")[];
+            changes: ("new" | "location" | "leave" | "returned" | "consecutive" | "override" | "assignment" | "rest")[];
             edit: components["schemas"]["FridayEdit"];
             /**
              * On Record

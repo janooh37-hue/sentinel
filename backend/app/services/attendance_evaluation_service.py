@@ -59,7 +59,7 @@ from app.services import (
     workforce_schedule_service,
 )
 from app.services.friday_attendance import cancelled_friday_overrides
-from app.services.office_holidays import HOLIDAY_REASON, is_office_holiday
+from app.services.office_holidays import HOLIDAY_REASON, closure_applies, is_office_holiday
 from app.services.workforce_access_service import organization_scope
 from app.services.workforce_leave import LEAVE_KIND_BY_REASON, resolve_excusing_leave
 
@@ -270,10 +270,10 @@ def _derive_result(
         result.update(presence_state="excused_leave", reason_code=leave_reason)
         return result
     # Keep the case as a punch allocation window even on an office closure.
-    # Explicit duty overrides, actual work and leave retain their own evidence.
+    # Other explicit duty overrides, actual work and leave retain their own evidence.
     if (
         not punches
-        and case.shift_occurrence_id is not None
+        and closure_applies(case.shift_occurrence_id, case.shift_code_snapshot)
         and is_office_holiday(
             db, case.operational_date, case.shift_code_snapshot, case.crew_code_snapshot
         )
