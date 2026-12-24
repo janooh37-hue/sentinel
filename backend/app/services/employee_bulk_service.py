@@ -580,7 +580,9 @@ def _clean(row: EmployeeBulkRowWrite, known: _Known) -> dict[str, str]:
     status = _read_status(values["status"])
     if values["home_site"] not in EMPLOYEE_SITES:
         values["home_site"] = ""
-    if status == "loaned":
+    # Text in the site box that is no site is reported first; the status waits for it.
+    unread_site = values["site"] not in (*EMPLOYEE_SITES, LOANED)
+    if status == "loaned" and not unread_site:
         # Loaned wins over a site in the list; that site is kept as where they come from.
         if values["site"] in EMPLOYEE_SITES and (
             row.site.strip() or values["site"] != DEFAULT_SITE
@@ -589,7 +591,7 @@ def _clean(row: EmployeeBulkRowWrite, known: _Known) -> dict[str, str]:
         values["site"] = LOANED
     if values["site"] != LOANED:
         values["home_site"] = ""
-    if status in ("loaned", "active"):
+    if status == "active" or (status == "loaned" and not unread_site):
         values["status"] = ""
     contact = re.sub(r"\.0$", "", values["contact"].translate(_DIGITS))
     # Excel drops the leading zero of a mobile number stored as a number.

@@ -17,7 +17,7 @@ from app.db.session import get_db
 from app.db.workforce_models import DutyAssignmentEvent
 from app.main import create_app
 from app.services import attendance_identity_service as identity
-from app.services import dashboard_service, perm_service, timesheet_service
+from app.services import dashboard_service, employee_bulk_service, perm_service, timesheet_service
 from tests.conftest import make_user
 
 W1 = "مجموعة دعم المستشفيات وثبة 1"
@@ -595,10 +595,10 @@ def test_an_expiry_with_no_document_before_it_is_not_guessed(client):
         ({"dob": "2026-12-05", "doj": "1990-05-06"}, [("dob", "misplaced", "doj", "swap")]),
         # Swapping these would have someone joining at 14.
         ({"dob": "2019-01-01", "doj": "2005-01-01"}, [("dob", "wrong_date", None, None)]),
-        ({"doj": "2099-01-01", "uae_id_expiry": "2026-12-05", "passport_expiry": ""},
+        ({"doj": "2031-01-01", "uae_id_expiry": "2026-12-05", "passport_expiry": ""},
          [("doj", "misplaced", "uae_id_expiry", "swap")]),
         # Either expiry could be the joining date: say so without guessing.
-        ({"doj": "2099-01-01"}, [("doj", "wrong_date", None, None)]),
+        ({"doj": "2031-01-01"}, [("doj", "wrong_date", None, None)]),
         ({"contact": "784199012345671", "uae_id_no": ""},
          [("contact", "misplaced", "uae_id_no", "move")]),
         ({"contact": "AB1234567", "passport_no": ""},
@@ -608,7 +608,9 @@ def test_an_expiry_with_no_document_before_it_is_not_guessed(client):
         ({"nationality": "1990-05-06", "dob": ""}, [("nationality", "misplaced", "dob", "move")]),
     ],
 )  # fmt: skip
-def test_papers_in_the_wrong_box_are_stopped(client, roster, wrong, found):
+def test_papers_in_the_wrong_box_are_stopped(client, roster, monkeypatch, wrong, found):
+    # What a date can be depends on the year.
+    monkeypatch.setattr(employee_bulk_service, "organization_today", lambda: date(2026, 12, 24))
     row = _check(client, **(PAPERS | wrong))
     assert (_moves(row), row["state"]) == (found, "fix")
     if found[0][3]:
@@ -1199,3 +1201,16 @@ def test_a_home_site_kept_by_the_reviewer_is_saved(client, api_db):
     assert client.post(BULK, json={"rows": rows}).status_code < 300
     saved = api_db.get(Employee, "T0012")
     assert (saved.status, saved.site) == ("Loaned", "al_wathba_1")
+
+
+@pytest.mark.parametrize(
+    ("site", "found"), [(DEPT, ("site", "misplaced")), ("Dubai", ("site", "invalid"))]
+)
+def test_text_in_the_site_box_of_someone_loaned_is_not_dropped(client, roster, site, found):
+    row = _check(client, site=site, department="", status="Loaned")
+    assert (row["state"], row["site"]) == ("fix", site)
+    assert found in [(issue["field"], issue["code"]) for issue in row["issues"]]
+    # The status still counts once the site is chosen, and that site is where they come from.
+    row = _check(client, site="al_wathba_1", department=DEPT, status=row["status"])
+    assert (row["state"], row["site"], row["home_site"]) == ("ready", "loaned", "al_wathba_1")
+    assert row["department"] == DEPT
