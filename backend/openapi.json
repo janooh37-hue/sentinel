@@ -2456,6 +2456,113 @@
         }
       }
     },
+    "/api/v1/settings/form-papers": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Read Form Papers",
+        "description": "Everyone who prints reads this; it holds no personal data.",
+        "operationId": "read_form_papers_api_v1_settings_form_papers_get",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormPapers"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Put Form Papers",
+        "operationId": "put_form_papers_api_v1_settings_form_papers_put",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormPapers"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormPapers"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/employees": {
       "get": {
         "tags": [
@@ -65335,6 +65442,21 @@
               }
             ],
             "title": "Notify Employee"
+          },
+          "stationery": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "gssg",
+                  "protect"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stationery"
           }
         },
         "type": "object",
@@ -74013,6 +74135,29 @@
           "folder_ids"
         ],
         "title": "FolderRuleWrite"
+      },
+      "FormPapers": {
+        "properties": {
+          "protect_only": {
+            "type": "boolean",
+            "title": "Protect Only",
+            "default": false
+          },
+          "forms": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "gssg",
+                "protect"
+              ]
+            },
+            "type": "object",
+            "title": "Forms"
+          }
+        },
+        "type": "object",
+        "title": "FormPapers",
+        "description": "Which company paper forms print on, where it is not left to the letter."
       },
       "FridayAttendance": {
         "properties": {
@@ -102298,6 +102443,21 @@
               }
             ],
             "title": "Date"
+          },
+          "stationery": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "gssg",
+                  "protect"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stationery"
           }
         },
         "type": "object",

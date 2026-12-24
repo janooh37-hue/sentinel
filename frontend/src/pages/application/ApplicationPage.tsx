@@ -51,6 +51,7 @@ import { FleetReporterApplication } from './FleetReporterApplication'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { SavedRecordActions, type NotificationChoice } from '@/components/books/SavedRecordActions'
 import { ConfidentialitySelect } from '@/components/books/ConfidentialitySelect'
+import { StationerySelect } from '@/components/stationery/StationerySelect'
 import { api, apiErrorMessage } from '@/lib/api'
 import { AuthContext } from '@/lib/authContext'
 import { booksLedgerHref, createdRecordState, ledgerReturnState, LEDGER_BOOK_SERVICE, readLedgerReturn } from '@/pages/ledger/booksLedgerReturn'
@@ -64,6 +65,8 @@ import type {
   WordBookCreate,
 } from '@/lib/api'
 import type { ExtractionResponse } from '@/lib/extraction'
+import { stationeryFor, type StationeryId } from '@/lib/stationery'
+import { useFormPapers } from '@/lib/useStationery'
 import type { TemplateDetailResponse, TemplateField } from '@/components/application/types'
 import { buildZodSchema } from '@/lib/applicationFormSchema'
 import { Button } from '@/components/ui/button'
@@ -325,6 +328,9 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   // Record level (عام/شخصي/سري/موجه) picked at creation; a revision keeps the
   // book's level, so revise mode neither shows nor sends it.
   const [confidentiality, setConfidentiality] = useState<Confidentiality>('general')
+  // The company form picked by hand; undefined until touched, so a revision
+  // starts from the choice made on the version it corrects.
+  const [pickedStationery, setPickedStationery] = useState<StationeryId | null>()
   // General Book plain-path body-mode toggle (M5-1: editor hidden, word-only).
   // 'word' = body written in Word; kept typed so revert is one char change.
   const [chosenBodyMode, setBodyMode] = useState<'editor' | 'word'>('word')
@@ -600,15 +606,22 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     queryKey: ['books', reviseBookId, 'revise-fields'],
     enabled: reviseBookId !== null && !!reviseBookQuery.data,
     staleTime: Infinity,
-    queryFn: async (): Promise<Record<string, unknown> | null> => {
+    queryFn: async (): Promise<{ fields: Record<string, unknown>; stationery: StationeryId | null } | null> => {
       const versions = reviseBookQuery.data?.versions ?? []
       const latest = versions[versions.length - 1]
       if (!latest) return null
       const { fields } = await api.getBookVersionFields(reviseBookId!, latest.id)
-      return fields as Record<string, unknown>
+      const { _stationery, ...rest } = fields as Record<string, unknown>
+      return { fields: rest, stationery: (_stationery as StationeryId | undefined) ?? null }
     },
   })
-  const reviseFields = reviseFieldsQuery.data ?? null
+  const reviseFields = reviseFieldsQuery.data?.fields ?? null
+  const stationery = pickedStationery === undefined ? reviseFieldsQuery.data?.stationery ?? null : pickedStationery
+  const { data: paperRules } = useFormPapers()
+  // A release list follows the people on it, so its form is known only once it is filled.
+  const automaticStationery = selectedTemplate && !selectedTemplate.endsWith('Release List')
+    ? stationeryFor(selectedTemplate, selectedEmployee, paperRules).id
+    : undefined
 
   // Generate mutation — drives both Preview (commit=false) and Save (commit=true).
   // The POST only carries job_id; the saved reference arrives via JobStatus.
@@ -765,6 +778,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       revise_of_book_id: scopedRevise ? reviseBookId ?? undefined : undefined,
       // Revise mode keeps the book's level server-side; state stays 'general' there.
       confidentiality,
+      stationery: stationery ?? undefined,
       // General Book: the classification drives the classified-register ref.
       classification_code: isGeneralBookForm ? classificationCode ?? undefined : undefined,
     }
@@ -835,6 +849,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
           table_rows,
           sign: true,
           confidentiality,
+          stationery: stationery ?? undefined,
           attachments: attachmentSpecs.length > 0 ? attachmentSpecs : undefined,
         })
       }
@@ -856,6 +871,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
           date: (values.report_date as string | undefined) ?? null,
           cc: [],
           confidentiality,
+          stationery: stationery ?? undefined,
           attachments: attachmentSpecs.length > 0 ? attachmentSpecs : undefined,
         })
       })
@@ -1651,11 +1667,19 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                         onChange={handleAttachmentsChange}
                         onBusyChange={setUploading}
                       />
-                      {!scoped && reviseBookId === null && (
-                        <ConfidentialitySelect value={confidentiality} onChange={(level) => {
-                          if (level !== confidentiality) invalidateReview()
-                          setConfidentiality(level)
-                        }} className="mt-5 w-full sm:w-64" />
+                      {!scoped && (
+                        <div className="mt-5 flex flex-wrap gap-4">
+                          {reviseBookId === null && (
+                            <ConfidentialitySelect value={confidentiality} onChange={(level) => {
+                              if (level !== confidentiality) invalidateReview()
+                              setConfidentiality(level)
+                            }} className="w-full sm:w-64" />
+                          )}
+                          <StationerySelect value={stationery} onChange={(choice) => {
+                            invalidateReview()
+                            setPickedStationery(choice)
+                          }} automatic={automaticStationery} className="w-full sm:w-64" />
+                        </div>
                       )}
                       {invalidFields.length > 0 && (
                         <p role="alert" className="mt-4 text-sm font-medium text-destructive-text">

@@ -37,6 +37,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
       listTemplates: vi.fn(),
       getEmployeeLookup: vi.fn(),
       getSettings: vi.fn(),
+      getFormPapers: vi.fn(),
       getTemplateFields: vi.fn(),
       generateDocument: vi.fn(),
       getBook: vi.fn(),
@@ -221,6 +222,7 @@ beforeEach(async () => {
     segments: { en: 1, ar: 1 },
     default_enabled: true,
   })
+  mockedApi.getFormPapers.mockResolvedValue({ protect_only: false, forms: {} })
   mockedApi.getTemplateFields.mockResolvedValue({
     meta: {},
     needs_manager: false,
@@ -405,6 +407,41 @@ describe('ApplicationPage generated handoff reset', () => {
 
     expect(mockedApi.createWordBook).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalledWith(i18n.t('application.attachments.requiredHint', { slot: 'Proof' }))
+  })
+
+  it('prints on the company form chosen by hand, and by the employee number otherwise', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    const picker = await screen.findByRole('combobox', { name: 'Company form' })
+    expect(picker).toHaveAccessibleDescription('Automatic: this one prints on the GSSG form.')
+    await user.selectOptions(picker, 'Protect')
+    await startPendingSave(user)
+
+    expect(mockedApi.generateDocument).toHaveBeenCalledTimes(2)
+    for (const [body] of mockedApi.generateDocument.mock.calls) expect(body.stationery).toBe('protect')
+  })
+
+  it('starts a revision from the company form of the version it corrects', async () => {
+    const user = userEvent.setup()
+    mockedApi.getBook.mockResolvedValue({ id: 42, versions: [{ id: 9 }] } as never)
+    mockedApi.getBookVersionFields.mockResolvedValue({ fields: { notes: 'Revised', _stationery: 'gssg' } } as never)
+    renderPage('/services/demo?employee_id=G1&revise=42')
+    const picker = await screen.findByRole('combobox', { name: 'Company form' })
+    await waitFor(() => expect(picker).toHaveValue('gssg'))
+    await user.selectOptions(picker, 'Automatic')
+    await startPendingSave(user)
+
+    const [body] = mockedApi.generateDocument.mock.calls[0]!
+    expect(body.stationery).toBeUndefined()
+    expect(body.fields).not.toHaveProperty('_stationery')
+  })
+
+  it('offers no company form once every form has moved to Protect', async () => {
+    mockedApi.getFormPapers.mockResolvedValue({ protect_only: true, forms: {} })
+    renderPage()
+    await screen.findByRole('textbox', { name: 'Notes' })
+    await waitFor(() => expect(mockedApi.getFormPapers).toHaveBeenCalled())
+    expect(screen.queryByRole('combobox', { name: 'Company form' })).not.toBeInTheDocument()
   })
 
   it('allows Preview while required attachment slots are empty', async () => {

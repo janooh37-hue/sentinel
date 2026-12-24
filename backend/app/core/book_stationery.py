@@ -1,4 +1,4 @@
-"""Refresh former house stationery in rendered library copies, never the source."""
+"""Put rendered library copies on the right letterhead, never the source."""
 
 import re
 from copy import deepcopy
@@ -260,3 +260,54 @@ def refresh_book_stationery(doc: Any, *, master_path: Path) -> None:
             and (section.top_margin or 0) < master.top_margin
         ):
             section.top_margin = master.top_margin
+
+
+def _is_house_block(block: Any) -> bool:
+    """A block of the PROTECT letterhead, not something an operator added."""
+    names = {n.get("name") or "" for n in block.iter(qn("wp:docPr"))}
+    if any(name.startswith("PROTECT ") or name == "Text Box 2" for name in names):
+        return True  # The artwork, or the reference and date box.
+    text = "".join(t.text or "" for t in block.iter(qn("w:t")))
+    if block.tag == qn("w:tbl"):
+        return _SUBMITTER.search(text) is not None  # The page and submitter row.
+    return not _has_footer_content(block)
+
+
+def use_gssg_stationery(doc: Any, *, master_path: Path) -> None:
+    """Move a letter saved on PROTECT paper onto the GSSG letterhead.
+
+    Operator content in the header and footer stays. A letter without the
+    PROTECT artwork was saved on GSSG or plain paper and needs nothing.
+    """
+    master = Document(str(master_path)).sections[0]
+    masters = {
+        (
+            ref.tag,
+            ref.get(qn("w:type")),
+        ): master.header.part.package.main_document_part.related_parts[ref.get(qn("r:id"))]
+        for ref in (*master._sectPr.headerReference_lst, *master._sectPr.footerReference_lst)
+    }
+    done: dict[int, bool] = {}
+    effective: dict[tuple[str, str], bool] = {}
+    for section in doc.sections:
+        for ref in (*section._sectPr.headerReference_lst, *section._sectPr.footerReference_lst):
+            key = (ref.tag, ref.get(qn("w:type")))
+            part = doc.part.related_parts[ref.get(qn("r:id"))]
+            if id(part) not in done:
+                done[id(part)] = any(
+                    (n.get("name") or "").startswith("PROTECT ")
+                    for n in part.element.iter(qn("wp:docPr"))
+                )
+                if done[id(part)]:
+                    kept = [block for block in part.element if not _is_house_block(block)]
+                    artwork = _copy_artwork(masters.get(key) or masters[ref.tag, "default"], part)
+                    header = ref.tag == qn("w:headerReference")
+                    part.element[:] = [*artwork, *kept] if header else [*kept, *artwork]
+            effective[key] = done[id(part)]
+        if any(effective.values()):
+            for name in ("header_distance", "footer_distance"):
+                setattr(section, name, getattr(master, name))
+            if (section.bottom_margin or 0) < (master.bottom_margin or 0):
+                section.bottom_margin = master.bottom_margin
+            if (section.top_margin or 0) <= Mm(41):  # PROTECT's own; keep a larger choice.
+                section.top_margin = master.top_margin

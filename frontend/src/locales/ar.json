@@ -7236,6 +7236,24 @@
       "addedToast": "تمت إضافة مقدم الطلب",
       "deletedToast": "تم حذف مقدم الطلب"
     },
+    "formPapers": {
+      "title": "نماذج الشركة",
+      "description": "اختر الشركة التي يُطبع عليها كل نموذج خلال الانتقال إلى Protect. في الوضع التلقائي يأخذ الرقم الذي يبدأ بحرف G نموذج GSSG، والذي يبدأ بحرف T نموذج Protect.",
+      "protectOnly": "طباعة كل النماذج على Protect",
+      "protectOnlyHint": "كل وثيقة جديدة تُطبع على نموذج Protect مهما كان الرقم الوظيفي. الوثائق الصادرة سابقاً تبقى كما هي.",
+      "confirmTitle": "نقل كل النماذج إلى Protect؟",
+      "confirm": "نقل كل النماذج",
+      "all": "كل النماذج",
+      "mixed": "يختلف حسب النموذج",
+      "papers": {
+        "Security Permit": "خطاب التصريح الأمني",
+        "Monthly Time Sheet": "كشف الدوام الشهري",
+        "Activity Statement": "كشف النشاط",
+        "Attendance Statement": "كشف الدوام",
+        "Leave Report": "تقرير الإجازات",
+        "Armory Paper": "أوراق مستودع الأسلحة"
+      }
+    },
     "managers": {
       "title": "المديرون",
       "description": "اربط كل مدير بحساب دخول حتى يعمل توجيه الموافقات تلقائياً.",
@@ -11636,6 +11654,15 @@
       "early": "خروج مبكر بـ {{minutes}} د",
       "worked": "ساعات العمل المكتملة"
     }
+  },
+  "stationery": {
+    "label": "نموذج الشركة",
+    "auto": "تلقائي",
+    "gssg": "GSSG",
+    "protect": "Protect",
+    "autoHint": "تلقائي: تُطبع هذه الوثيقة على نموذج {{company}}.",
+    "listHint": "تلقائي: نموذج GSSG إذا كانت أرقام كل من في القائمة تبدأ بحرف G، وإلا فنموذج Protect.",
+    "chosenHint": "اختيار يدوي لهذه الوثيقة فقط."
   },
   "statementPrint": {
     "snapshotChanged": "تغيّر الكشف قبل الطباعة. راجع المعاينة الحالية ثم اطبع مجددًا.",

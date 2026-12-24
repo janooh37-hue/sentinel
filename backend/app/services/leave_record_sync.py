@@ -28,7 +28,7 @@ from app.api.errors import ValidationFailedError
 from app.config import get_settings
 from app.core import signature_layout
 from app.core.docx_engine import aztec_corner_for
-from app.core.stationery import issued_stationery, masters_dir
+from app.core.stationery import issued_stationery
 from app.db.models import (
     AuditLog,
     Book,
@@ -466,7 +466,7 @@ def _sync_leave_record(
         audit(reason=str(skip))
         return
     # A corrected date never moves a record onto other paper.
-    stationery = issued_stationery(output, previous.template_id, original.employee_id, fields)
+    stationery = issued_stationery(output) or "protect"  # ``output`` was read above.
     try:
         with db.begin_nested():
             submission_id = str(uuid4())
@@ -482,7 +482,7 @@ def _sync_leave_record(
                     / document_service._build_docx_filename(
                         template_id, (employee.name_en if employee else "") or "", datetime.now()
                     ),
-                    template_root=masters_dir(settings.templates_dir, stationery),
+                    stationery=stationery,
                     stamps=artifact_service.StampPlan(
                         level=owner.confidentiality,
                         reference=owner.ref_number,

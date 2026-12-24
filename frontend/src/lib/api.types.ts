@@ -755,6 +755,27 @@ export interface paths {
         patch: operations["patch_settings_api_v1_settings_patch"];
         trace?: never;
     };
+    "/api/v1/settings/form-papers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Form Papers
+         * @description Everyone who prints reads this; it holds no personal data.
+         */
+        get: operations["read_form_papers_api_v1_settings_form_papers_get"];
+        /** Put Form Papers */
+        put: operations["put_form_papers_api_v1_settings_form_papers_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/employees": {
         parameters: {
             query?: never;
@@ -15623,6 +15644,8 @@ export interface components {
             confidentiality: "general" | "personal" | "secret" | "directed";
             /** Notify Employee */
             notify_employee?: boolean | null;
+            /** Stationery */
+            stationery?: ("gssg" | "protect") | null;
         };
         /** DocumentGenerateResponse */
         DocumentGenerateResponse: {
@@ -18448,6 +18471,21 @@ export interface components {
             conditions: components["schemas"]["FolderCondition"][];
             /** Folder Ids */
             folder_ids: number[];
+        };
+        /**
+         * FormPapers
+         * @description Which company paper forms print on, where it is not left to the letter.
+         */
+        FormPapers: {
+            /**
+             * Protect Only
+             * @default false
+             */
+            protect_only: boolean;
+            /** Forms */
+            forms?: {
+                [key: string]: "gssg" | "protect";
+            };
         };
         /**
          * FridayAttendance
@@ -27278,6 +27316,8 @@ export interface components {
             sign: boolean;
             /** Date */
             date?: string | null;
+            /** Stationery */
+            stationery?: ("gssg" | "protect") | null;
         };
         /** WordSaveStatusRead */
         WordSaveStatusRead: {
@@ -29294,6 +29334,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppSettingsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_form_papers_api_v1_settings_form_papers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormPapers"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_form_papers_api_v1_settings_form_papers_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormPapers"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormPapers"];
                 };
             };
             /** @description Validation Error */

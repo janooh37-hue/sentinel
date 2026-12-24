@@ -13,6 +13,7 @@ import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { Button } from '@/components/ui/button'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { api } from '@/lib/api'
+import { useStationery } from '@/lib/useStationery'
 import { canViewDutyCover } from '@/lib/dutyCover'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -93,6 +94,7 @@ export function ActivityPrintPage(): React.JSX.Element {
   const range = (from: string | null, to: string, lang: string): string =>
     formatStatementRange(from, to, lang, i18n.getFixedT(lang)('statementPrint.recordStart'))
   const emp = employee.data?.employee
+  const stationery = useStationery('Activity Statement', id)
   // A cut list cannot print as a complete statement.
   const truncated = statement.data?.truncated === true
   const ready = !!emp && statement.isSuccess && !truncated && (!included.includes('duty_cover') || statement.coverAuthorized)
@@ -264,6 +266,7 @@ export function ActivityPrintPage(): React.JSX.Element {
           <ActivityPaper
             frame={{
               employee: emp,
+              stationery,
               issue,
               period: range(settings.from, settings.to, settings.lang),
               sourceUrl: `${window.location.origin}/employees/${emp.id}?tab=activity`,

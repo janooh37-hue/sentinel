@@ -35,6 +35,7 @@ from app.core.classifications import (
 from app.core.constants import TEMPLATE_FILES
 from app.core.docx_engine import aztec_corner_for
 from app.core.scoped_roles import is_scoped_role, scoped_role
+from app.core.stationery import Stationery, new_stationery
 from app.db.models import (
     Book,
     BookCategory,
@@ -59,6 +60,7 @@ from app.services import (
     document_service,
     employee_service,
     manager_service,
+    settings_service,
 )
 from app.services._pdf_executor import convert_docx_to_pdf
 from app.services.document_service import GENERAL_BOOK_BODY_SENTINEL
@@ -97,6 +99,7 @@ def create_word_book(
     commit: bool = True,
     attachments: Sequence[GenerateAttachmentSpec] | None = None,
     record_access_user: User | None = None,
+    stationery: Stationery | None = None,
 ) -> WordSessionInfo:
     """Create a General Book with a working docx for Word.
 
@@ -231,6 +234,9 @@ def create_word_book(
             data=data,
             destination=output_path,
             template_path=library_template,
+            stationery=new_stationery(
+                _TEMPLATE_ID, chosen=stationery, rules=settings_service.get_paper_rules(db)
+            ),
             stamps=artifact_service.StampPlan(
                 level=book.confidentiality,
                 reference=ref,
@@ -602,6 +608,7 @@ def create_report_word_book(
     attachments: Sequence[GenerateAttachmentSpec] | None = None,
     record_access_user: User | None = None,
     recipient_name: str | None = None,
+    stationery: Stationery | None = None,
 ) -> WordSessionInfo:
     """Create a no-ref Report on the report paper with an empty, Word-editable body.
 
@@ -674,6 +681,9 @@ def create_report_word_book(
         template_id="Report",
         data=data,
         destination=output_path,
+        stationery=new_stationery(
+            "Report", chosen=stationery, rules=settings_service.get_paper_rules(db)
+        ),
         stamps=artifact_service.StampPlan(level=book.confidentiality),
         convert_pdf=False,
         collision="exact",

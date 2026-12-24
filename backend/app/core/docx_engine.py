@@ -72,7 +72,7 @@ from app.core.dateutils import excel_date_to_datetime
 from app.core.docx_render import render
 from app.core.release_list_paper import paginate_release_list
 from app.core.signature_render import DEFAULT_SIG_BOLDNESS, DEFAULT_SIG_SIZE_MM
-from app.core.stationery import Stationery
+from app.core.stationery import Stationery, masters_dir
 
 log = logging.getLogger(__name__)
 
@@ -88,7 +88,15 @@ _AZTEC_BOTTOM_RIGHT: frozenset[str] = frozenset(
 # The GSSG forms keep their logo inside the body table, so the top-left margin
 # is free. Only these letters put it in the corner.
 _GSSG_AZTEC_TOP_RIGHT: frozenset[str] = frozenset(
-    {"Warning Form", "Administrative Leave Form", "Leave Permit Form"}
+    {
+        "Administrative Leave Form",
+        "Inmate Conduct Violations",
+        "Leave Permit Form",
+        "Security Permit",
+        "Vehicle Accident Report",
+        "Vehicle Fines",
+        "Warning Form",
+    }
 )
 
 
@@ -1519,6 +1527,7 @@ class DocxEngine:
         data: Mapping[str, Any],
         output_path: Path | str,
         *,
+        stationery: Stationery = "protect",
         sandboxed: bool = False,
         strict: bool = False,
     ) -> Path:
@@ -1527,7 +1536,7 @@ class DocxEngine:
         sandboxed). Raises FileNotFoundError if the file is gone."""
         from functools import partial
 
-        from app.core.book_stationery import refresh_book_stationery
+        from app.core.book_stationery import refresh_book_stationery, use_gssg_stationery
 
         if not Path(template_path).exists():
             raise FileNotFoundError(template_path)
@@ -1539,8 +1548,9 @@ class DocxEngine:
             prepared,
             Path(output_path),
             pre_process=partial(
-                refresh_book_stationery,
-                master_path=self.templates_dir / TEMPLATE_FILES["General Book"],
+                use_gssg_stationery if stationery == "gssg" else refresh_book_stationery,
+                master_path=masters_dir(self.templates_dir, stationery)
+                / TEMPLATE_FILES["General Book"],
             ),
             post_process=_pp_general_book,
             strict=strict,

@@ -41,6 +41,7 @@ from app.config import get_settings
 from app.core.pdf_merge import merge_pdfs_to_bytes
 from app.core.roles import ADMIN_ROLE
 from app.core.scoped_roles import is_scoped_role, routes_to_line_manager
+from app.core.stationery import Stationery
 from app.db.models import Book, Document, User
 from app.db.session import SessionLocal, get_db
 from app.schemas._base import ORMBase
@@ -159,6 +160,9 @@ class DocumentGenerateRequest(BaseModel):
     # explicit choice for THIS book, None applies the event default. ANDed
     # with the global `sms_autosend_enabled` setting inside notify_dispatch.
     notify_employee: bool | None = None
+    # The company paper picked by hand for this document. None follows Settings,
+    # then the employee's letter (core/stationery.py).
+    stationery: Stationery | None = None
 
 
 class DocumentGenerateResponse(BaseModel):
@@ -317,6 +321,7 @@ def _run_generation(
             confidentiality=request.confidentiality,
             notify_employee=notify_employee,
             before_commit=announce,
+            stationery=request.stationery,
         )
         if message is not None:
             message.deliver()

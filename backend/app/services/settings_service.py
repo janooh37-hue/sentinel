@@ -17,8 +17,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.constants import STAMP_STYLE_HEADER
+from app.core.stationery import PaperRules
 from app.db.models import AppSetting, AuditLog
-from app.schemas.settings import AppSettingsRead, AppSettingsUpdate
+from app.schemas.settings import AppSettingsRead, AppSettingsUpdate, FormPapers
 from app.schemas.workforce import WorkforceConfiguration
 
 # Workforce configuration is stored as individual, JSON-encoded AppSetting
@@ -202,6 +203,32 @@ def get_settings(db: Session) -> AppSettingsRead:
     except (TypeError, ValueError):
         raw["font_scale"] = 16
     return AppSettingsRead.model_validate(raw)
+
+
+_FORM_PAPERS_KEY = "settings.form_papers"
+
+
+def get_form_papers(db: Session) -> FormPapers:
+    """Which company paper each form prints on, where that is set by hand."""
+    return FormPapers.model_validate(_get(db, _FORM_PAPERS_KEY, {}))
+
+
+def get_paper_rules(db: Session) -> PaperRules:
+    saved = get_form_papers(db)
+    return PaperRules(protect_only=saved.protect_only, forms=saved.forms)
+
+
+def update_form_papers(db: Session, payload: FormPapers, *, actor: str) -> FormPapers:
+    set_audited_setting(
+        db,
+        _FORM_PAPERS_KEY,
+        payload.model_dump(),
+        actor=actor,
+        action="settings.form_papers",
+        entity_type="setting",
+        entity_id=_FORM_PAPERS_KEY,
+    )
+    return payload
 
 
 def get_vehicle_notify_days(db: Session) -> int:

@@ -1,12 +1,26 @@
 /**
- * Whose paper a browser print carries: the letter of the employee number
- * decides. `T` staff print on PROTECT paper, `G` staff on GSSG paper. A print
- * about nobody, or about several people, has no letter to follow and stays on
- * PROTECT. Backend mirror: `backend/app/core/stationery.py`.
+ * Whose paper a browser print carries. The order, mirrored from
+ * `backend/app/core/stationery.py`: the completed move to PROTECT, the choice
+ * made by hand for that print in Settings, then the letter of the employee
+ * number (`G` is GSSG, `T` is PROTECT). A print about nobody, or about several
+ * people, has no letter to follow and is PROTECT.
  */
+import type { FormPapers } from '@/lib/api'
+
+export type StationeryId = 'gssg' | 'protect'
+
+/** Papers printed by the browser or as a workbook, listed in Settings beside the Word forms. */
+export const PRINT_PAPERS = [
+  'Monthly Time Sheet',
+  'Activity Statement',
+  'Attendance Statement',
+  'Leave Report',
+  'Armory Paper',
+] as const
+export type PrintPaper = (typeof PRINT_PAPERS)[number]
 
 export interface Stationery {
-  id: 'gssg' | 'protect'
+  id: StationeryId
   /** Alt text, and the short name where a footer spells it out. */
   name: string
   company: string
@@ -38,7 +52,14 @@ const PROTECT: Stationery = {
   website: 'protectsecurity.ae',
 }
 
-export function stationeryFor(employeeId: string | null | undefined): Stationery {
+export function stationeryFor(
+  paper: string,
+  employeeId: string | null | undefined,
+  rules?: FormPapers,
+): Stationery {
+  if (rules?.protect_only) return PROTECT
+  const chosen = rules?.forms?.[paper]
+  if (chosen) return chosen === 'gssg' ? GSSG : PROTECT
   // A number written without a letter is a G number.
   return /^(G|\d+$)/i.test(employeeId?.trim() ?? '') ? GSSG : PROTECT
 }

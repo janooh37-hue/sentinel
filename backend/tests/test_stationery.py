@@ -1,4 +1,4 @@
-"""``G`` staff get the GSSG masters, ``T`` staff the PROTECT ones."""
+"""``G`` staff get the GSSG masters, ``T`` staff the PROTECT ones, unless chosen by hand."""
 
 from __future__ import annotations
 
@@ -13,14 +13,17 @@ from app.core.constants import TEMPLATE_FILES
 from app.core.docx_engine import DocxEngine, aztec_corner_for
 from app.core.stationery import (
     COMPANY_PAPERS,
-    form_stationery,
+    PaperRules,
     issued_stationery,
     masters_dir,
+    new_stationery,
     stationery_for,
 )
+from app.schemas.settings import FormPapers
+from tests.conftest import make_user
 
 TEMPLATES = Path(__file__).parents[1] / "templates"
-FORMS = sorted(TEMPLATE_FILES.keys() - COMPANY_PAPERS)
+FORMS = sorted(TEMPLATE_FILES)
 CATEGORIES = {
     form: meta.get("category", "personnel")
     for form, meta in json.loads((TEMPLATES / "_fields.json").read_text(encoding="utf-8")).items()
@@ -59,11 +62,20 @@ def test_the_letter_of_the_number_decides(people, expected):
 
 
 @pytest.mark.parametrize("template_id", sorted(COMPANY_PAPERS))
-def test_company_papers_never_follow_a_letter(template_id):
-    assert form_stationery(template_id, "G3082", {}) == "protect"
-    # Not even when an older copy was printed on GSSG paper.
-    old = masters_dir(TEMPLATES, "gssg") / TEMPLATE_FILES["Warning Form"]
-    assert issued_stationery(old, template_id, "G3082", {}) == "protect"
+def test_company_papers_follow_no_letter_but_can_be_chosen(template_id):
+    assert new_stationery(template_id, "G3082") == "protect"
+    assert new_stationery(template_id, chosen="gssg") == "gssg"
+    assert new_stationery(template_id, rules=PaperRules(forms={template_id: "gssg"})) == "gssg"
+
+
+def test_the_order_of_the_hand_made_choices():
+    setting = PaperRules(forms={"Warning Form": "protect"})
+    assert new_stationery("Warning Form", "G3082", rules=setting) == "protect"
+    assert new_stationery("Warning Form", "G3082", chosen="gssg", rules=setting) == "gssg"
+    assert new_stationery("Leave Permit Form", "G3082", rules=setting) == "gssg"
+    assert new_stationery("Leave Permit Form", "T0123", chosen="gssg") == "gssg"
+    moved = PaperRules(protect_only=True, forms={"Warning Form": "gssg"})
+    assert new_stationery("Warning Form", "G3082", chosen="gssg", rules=moved) == "protect"
 
 
 @pytest.mark.parametrize(
@@ -71,20 +83,20 @@ def test_company_papers_never_follow_a_letter(template_id):
 )
 def test_a_release_list_follows_the_staff_on_it(template_id):
     def of(*ids: str) -> str:
-        return form_stationery(template_id, None, {"items": [{"employee_id": i} for i in ids]})
+        return new_stationery(template_id, None, {"items": [{"employee_id": i} for i in ids]})
 
     assert of("G3082", "g3083") == "gssg"
     assert of("T0123") == "protect"
     assert of("G3082", "T0123") == "protect"
-    assert of() == form_stationery(template_id, None, {}) == "protect"
+    assert of() == new_stationery(template_id) == "protect"
 
 
 def test_every_personnel_form_follows_the_letter():
     personnel = {form for form, category in CATEGORIES.items() if category == "personnel"}
-    assert personnel <= set(FORMS)
+    assert not personnel & COMPANY_PAPERS
     for form in personnel:
-        assert form_stationery(form, "G3082", {}) == "gssg"
-        assert form_stationery(form, "T0123", {}) == "protect"
+        assert new_stationery(form, "G3082") == "gssg"
+        assert new_stationery(form, "T0123") == "protect"
 
 
 @pytest.mark.parametrize("template_id", FORMS)
@@ -92,21 +104,20 @@ def test_both_masters_exist_carry_the_same_tokens_and_are_told_apart(template_id
     name = TEMPLATE_FILES[template_id]
     protect, gssg = TEMPLATES / name, masters_dir(TEMPLATES, "gssg") / name
     assert _tokens(protect) == _tokens(gssg)
-    assert issued_stationery(protect, template_id, "G3082", {}) == "protect"
-    assert issued_stationery(gssg, template_id, "T0123", {}) == "gssg"
+    assert issued_stationery(protect) == "protect"
+    assert issued_stationery(gssg) == "gssg"
 
 
-def test_a_lost_or_damaged_original_falls_back_to_the_letter(tmp_path):
+def test_a_lost_or_damaged_original_has_no_known_paper(tmp_path):
     damaged = tmp_path / "paper.docx"
     damaged.write_bytes(b"not a package")
     for path in (None, tmp_path / "missing.docx", damaged):
-        assert issued_stationery(path, "Warning Form", "G3082", {}) == "gssg"
-        assert issued_stationery(path, "Warning Form", "T0123", {}) == "protect"
+        assert issued_stationery(path) is None
 
 
 def test_the_reference_code_avoids_each_logo():
     for form in FORMS:
-        assert aztec_corner_for(form, "protect") in {"top-right", "bottom-right"}
+        assert aztec_corner_for(form, "protect") in {"top-right", "bottom-right", None}
     assert aztec_corner_for("Leave Application Form", "gssg") == "top-left"
     assert aztec_corner_for("Warning Form", "gssg") == "top-right"
     assert aztec_corner_for("Leave Undertaking", "gssg") == "bottom-right"
@@ -119,7 +130,7 @@ def test_each_form_renders_on_both_papers(tmp_path, template_id):
         DocxEngine(masters_dir(TEMPLATES, stationery)).fill(
             template_id, {"name": "Test Employee", "employee_id": number}, out
         )
-        assert issued_stationery(out, template_id, None, {}) == stationery
+        assert issued_stationery(out) == stationery
         assert not _tokens(out)
 
 
@@ -183,8 +194,98 @@ def test_generation_and_its_companion_use_the_employees_paper(
     )
     papers = {d.template_id: Path(d.docx_path) for d in result.documents}
     assert set(papers) == {"Leave Application Form", "Leave Undertaking"}
-    for template_id, path in papers.items():
-        assert issued_stationery(path, template_id, None, {}) == expected
+    assert {issued_stationery(path) for path in papers.values()} == {expected}
+
+
+def test_a_hand_made_choice_beats_the_letter_and_is_kept_for_a_revision(generation, db_session):
+    from app.db.models import BookVersion
+    from app.services import settings_service
+
+    def paper_of(**options):
+        result = generation(
+            "G3082", "Salary Deduction Form", {"_stationery": "gssg", "reason": "x"}, **options
+        )
+        (document,) = result.documents
+        version = db_session.query(BookVersion).filter_by(book_id=result.book_id).one()
+        return issued_stationery(Path(document.docx_path)), version.fields.get("_stationery")
+
+    # Only the request's own choice counts, never one smuggled in with the fields.
+    assert paper_of() == ("gssg", None)
+    assert paper_of(stationery="protect") == ("protect", "protect")
+
+    settings_service.update_form_papers(
+        db_session, FormPapers(forms={"Salary Deduction Form": "protect"}), actor="test"
+    )
+    assert paper_of() == ("protect", None)
+    assert paper_of(stationery="gssg") == ("gssg", "gssg")
+    settings_service.update_form_papers(db_session, FormPapers(protect_only=True), actor="test")
+    assert paper_of(stationery="gssg") == ("protect", "gssg")
+
+
+def test_a_letter_saved_on_protect_paper_moves_to_gssg_with_its_own_notes(tmp_path):
+    from docx import Document
+    from docx.oxml.ns import qn
+    from docx.shared import Mm
+
+    saved = tmp_path / "saved.docx"
+    doc = Document(str(TEMPLATES / TEMPLATE_FILES["General Book"]))
+    for footer in (doc.sections[0].footer, doc.sections[0].first_page_footer):
+        footer.add_paragraph("Approval 8472")
+    doc.sections[0].header.add_paragraph("Header note")
+    doc.save(str(saved))
+    before = saved.read_bytes()
+
+    data = {"ref": "1/5/141", "date": "17-12-2026", "subject": "تجربة", "submitter_g": "G-1234"}
+    out = tmp_path / "letter.docx"
+    DocxEngine(TEMPLATES).fill_general_book_path(
+        saved, data, out, stationery="gssg", sandboxed=True
+    )
+    assert saved.read_bytes() == before
+    assert issued_stationery(out) == "gssg"
+    section = Document(str(out)).sections[0]
+    master = Document(str(TEMPLATES / "gssg" / TEMPLATE_FILES["General Book"])).sections[0]
+    assert section.top_margin == master.top_margin
+    assert section.bottom_margin == master.bottom_margin >= Mm(37)
+    assert "Header note" in "".join(p.text for p in section.header.paragraphs)
+    assert "1/5/141" in section.first_page_header._element.xml
+    for footer in (section.footer, section.first_page_footer):
+        text = "".join(t.text or "" for t in footer._element.iter(qn("w:t")))
+        assert "gss-group.net" in text and "Approval 8472" in text
+        assert text.count("G-1234") == 1
+        for blip in footer._element.iter(qn("a:blip")):
+            assert blip.get(qn("r:embed")) in footer.part.related_parts
+
+    # A letter saved before the move to PROTECT still has its GSSG paper.
+    DocxEngine(TEMPLATES).fill_general_book_path(
+        TEMPLATES / "gssg" / TEMPLATE_FILES["General Book"], data, out, stationery="gssg"
+    )
+    assert issued_stationery(out) == "gssg"
+
+
+def test_only_settings_editors_change_the_form_papers(api_db):
+    from fastapi.testclient import TestClient
+
+    from app.api.deps import get_current_user
+    from app.db.session import get_db
+    from app.main import create_app
+
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: api_db
+    client = TestClient(app)
+    choice = {"protect_only": False, "forms": {"General Book": "gssg"}}
+
+    def sign_in(role: str) -> None:
+        user = make_user(api_db, role=role, email=f"{role}@example.com")
+        app.dependency_overrides[get_current_user] = lambda: user
+
+    sign_in("operator")
+    assert client.get("/api/v1/settings/form-papers").json() == {"protect_only": False, "forms": {}}
+    assert client.put("/api/v1/settings/form-papers", json=choice).status_code == 403
+    sign_in("admin")
+    assert client.put("/api/v1/settings/form-papers", json=choice).json() == choice
+    assert client.get("/api/v1/settings/form-papers").json() == choice
+    unknown = {"forms": {"Made Up Form": "gssg"}}
+    assert client.put("/api/v1/settings/form-papers", json=unknown).status_code == 422
 
 
 def test_a_signed_copy_keeps_the_paper_that_was_reviewed(generation, db_session, tmp_path):
@@ -212,4 +313,4 @@ def test_a_signed_copy_keeps_the_paper_that_was_reviewed(generation, db_session,
             output_dir=tmp_path / "signed",
             converter=lambda _path: None,
         )
-        assert issued_stationery(signed.docx_path, "Salary Deduction Form", None, {}) == expected
+        assert issued_stationery(signed.docx_path) == expected

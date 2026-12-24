@@ -67,6 +67,10 @@
   "backend/templates/_originals/GSSG-NAT_301-004_Warning_Form.docx": "a06c1be6b824a41fad863abb5246e2b52ef4fc3b",
   "backend/templates/fonts/LibreBarcode39-Regular.ttf": "82b173a2d14bfc935894427f75cfd41fd4ecd95c",
   "backend/templates/gssg/GSSG-GS_300-003_Acknowledgment_Form_.docx": "- -> 990eaf1c1acb6f7d828983e936117f0f9edbf582",
+  "backend/templates/gssg/GSSG-GS_300-003_General_Book.docx": "- -> f5d46ddfe425c92e24760e5d6df618055d82c044",
+  "backend/templates/gssg/GSSG-GS_300-003_Security_Permit.docx": "- -> 5aa878eecf96999bb15f5b3f92c04d9c644059d7",
+  "backend/templates/gssg/GSSG-GS_300-004_Report.docx": "- -> 87df9d3e9eafb76d471e15c1c2437a40ce83a05f",
+  "backend/templates/gssg/GSSG-GS_300-005_Vehicle_Mileage_Log.docx": "- -> 0e358fb5ee770e1c3c9872e8932f7ecb69f7864c",
   "backend/templates/gssg/GSSG-HR 300-014_HR Request Form.docx": "- -> fad1270ebc1c202c78c748a8dc10763f2fdd389d",
   "backend/templates/gssg/GSSG-HR_300-001_Manpower_Requisition_Form.docx": "- -> 4cb8742d3d755ade4f7dcac5692572756ac916e4",
   "backend/templates/gssg/GSSG-HR_300-002_Employment_Application_Form.docx": "- -> c550198e48f6d309b30946eb94ff494374955f66",
@@ -105,6 +109,9 @@
   "backend/templates/gssg/GSSG-NAT_300-004_Material_Request_Form_AR.docx": "- -> 76c60890b13881ff048ee689f4bbabdab7b0a83d",
   "backend/templates/gssg/GSSG-NAT_300-004_Material_Request_Form__MRF__.docx": "- -> fb369b4c059330e57b7b32e8d6f4c893cc1ccf3e",
   "backend/templates/gssg/GSSG-NAT_300-004_Violation_Form.docx": "- -> 1905d38352358136d8b7569a8bde9e4e35250176",
+  "backend/templates/gssg/GSSG-NAT_300-005_Inmate_Conduct_Violations.docx": "- -> ab36d99684cafc2071333f771e60d27bf9e78eeb",
   "backend/templates/gssg/GSSG-NAT_301-004_Warning_Form.docx": "- -> 8c800e2fc001341abe98a2558c59a9c3e127911f",
+  "backend/templates/gssg/GSSG-VA_300-001_Vehicle_Accident_Report.docx": "- -> 28fbbf343b87e50d53998351208945baef4dd675",
+  "backend/templates/gssg/GSSG-VF_300-001_Vehicle_Fines.docx": "- -> b677952f6e1a06d95a5b2117d092a5a20a5d3709",
   "backend/templates/vehicle_classes.json": "d872cf377c99687202de0201d11ad8ecf8161107"
 }

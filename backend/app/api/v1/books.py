@@ -502,6 +502,7 @@ def create_word_session(
                 confidentiality=payload.confidentiality,
                 attachments=payload.attachments,
                 record_access_user=user,
+                stationery=payload.stationery,
             )
         else:
             info = word_book_service.create_word_book(
@@ -517,6 +518,7 @@ def create_word_session(
                 confidentiality=payload.confidentiality,
                 attachments=payload.attachments,
                 record_access_user=user,
+                stationery=payload.stationery,
             )
     return WordSessionRead(
         book_id=info.book_id,

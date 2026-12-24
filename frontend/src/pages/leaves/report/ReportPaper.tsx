@@ -16,7 +16,7 @@
  */
 import { useTranslation } from 'react-i18next'
 
-import { stationeryFor } from '@/lib/stationery'
+import { useStationery } from '@/lib/useStationery'
 import { cn } from '@/lib/utils'
 
 import { ReportRoster } from './ReportRoster'
@@ -62,7 +62,7 @@ export function ReportPaper({
   lead,
   onScreen = false,
 }: ReportPaperProps): React.JSX.Element {
-  const paper = stationeryFor(employeeId)
+  const paper = useStationery('Leave Report', employeeId)
   const { t, i18n } = useTranslation()
   const locale = dateLocale(i18n.language)
 

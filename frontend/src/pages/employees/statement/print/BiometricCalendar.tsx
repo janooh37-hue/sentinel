@@ -2,7 +2,6 @@ import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 
 import { pickEmployeeName } from '@/lib/employeeName'
-import { stationeryFor } from '@/lib/stationery'
 import { DEFAULT_GRACE_MINUTES, siteTime } from '@/pages/employees/attendance/attendanceModel'
 import { holidayLabel, leaveSubtypeLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 
@@ -13,8 +12,7 @@ import { Mono, Txt, type PaperFrame } from './StatementLetterhead'
 import './biometricCalendar.css'
 
 export function BiometricHead({ frame, t }: { frame: PaperFrame; t: TFunction }) {
-  const { employee: e, lang, issue } = frame
-  const paper = stationeryFor(e.id)
+  const { employee: e, lang, issue, stationery: paper } = frame
   const job = lang === 'ar' ? e.position_ar || e.position : e.position || e.position_ar
   const identity = [
     ['jobTitle', job], ['departmentField', e.department],

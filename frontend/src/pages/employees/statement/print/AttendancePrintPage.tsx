@@ -15,6 +15,7 @@ import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { Button } from '@/components/ui/button'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { api, ApiError } from '@/lib/api'
+import { useStationery } from '@/lib/useStationery'
 import { AuthContext } from '@/lib/authContext'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -43,6 +44,7 @@ export function AttendancePrintPage(): React.JSX.Element {
   const [params, setParams] = useSearchParams()
   const { t, i18n } = useTranslation()
   const { has, isLoading: capsLoading } = useCapabilities()
+  const stationery = useStationery('Attendance Statement', id)
   const user = useContext(AuthContext)?.user ?? null
   const today = siteToday()
   const ui = i18n.language.startsWith('ar') ? 'ar' : 'en'
@@ -411,6 +413,7 @@ export function AttendancePrintPage(): React.JSX.Element {
           <AttendancePaper
             frame={{
               employee: emp,
+              stationery,
               issue,
               period: range(settings.from, settings.to, settings.lang),
               sourceUrl: `${window.location.origin}/employees/${emp.id}?tab=attendance`,

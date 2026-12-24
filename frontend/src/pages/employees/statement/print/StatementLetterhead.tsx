@@ -18,7 +18,7 @@ import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 
 import type { EmployeeRead } from '@/lib/api'
-import { stationeryFor } from '@/lib/stationery'
+import type { Stationery } from '@/lib/stationery'
 
 import { formatStatementDate } from '../statementModel'
 import { usePaperT } from './paperBlocks'
@@ -40,6 +40,8 @@ export interface PaperFrame {
   lang: PaperLanguage
   orient: Orientation
   employee: EmployeeRead
+  /** The company letterhead the statement prints on. */
+  stationery: Stationery
   issue: PaperIssue
   title: string
   period: string
@@ -68,7 +70,7 @@ export function Txt({ children }: { children: string | null | undefined }): Reac
  */
 function Masthead({ frame, t }: { frame: PaperFrame; t: TFunction }): React.JSX.Element {
   const e = frame.employee
-  const paper = stationeryFor(e.id)
+  const paper = frame.stationery
   return (
     <div className="st-head" data-testid="statement-head">
       <div className="st-lh">
@@ -155,7 +157,7 @@ function Identity({ frame, t }: { frame: PaperFrame; t: TFunction }): React.JSX.
 }
 
 function Foot({ frame, t }: { frame: PaperFrame; t: TFunction }): React.JSX.Element {
-  const paper = stationeryFor(frame.employee.id)
+  const paper = frame.stationery
   return (
     <>
       {/* The line total floats beside the first line only, so the source line and its URL get the full width. */}
