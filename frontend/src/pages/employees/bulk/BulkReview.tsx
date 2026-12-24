@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { api, type EmployeeBulkRow } from '@/lib/api'
 import { BulkPlacePanel, type BulkPlace } from './BulkPlacePanel'
 import { BulkRowEditor } from './BulkRowEditor'
-import { FIX_FIELDS, PLACE_FIELDS, allCorrections, bulkRowName, changesUnit, isolate, placeInSiteBox, shownValue, type BulkDraft } from './bulkModel'
+import { FIX_FIELDS, PLACE_FIELDS, allCorrections, bulkRowName, changesUnit, isolate, placeInSiteBox, shownValue, type BulkDraft, type BulkField } from './bulkModel'
 import { QuickPlace } from './QuickPlace'
 
 const CELL = 'px-3 py-2 text-start max-md:block max-md:px-0 max-md:py-0.5'
@@ -101,6 +101,9 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
     const draft = drafts.get(row.row)
     return { ...row, ...((site || draft?.site) && carried(row)), ...draft }
   }
+  /** The boxes to show: those needed, and any with typed text, which is sent with the row. */
+  const boxes = (row: EmployeeBulkRow, needed: (field: BulkField) => boolean): readonly BulkField[] =>
+    FIX_FIELDS.filter((field) => needed(field) || drafts.get(row.row)?.[field] !== undefined)
   const editorProps = (row: EmployeeBulkRow) => ({
     row, roster, unchecked: unchecked.has(row.row), typed: drafts.get(row.row) ?? {}, disabled: adding,
     onType: (draft: BulkDraft) => onDraft(row.row, draft), onSave: save,
@@ -162,7 +165,7 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
                   </div>
                   {removeButton(row)}
                 </div>
-                <BulkRowEditor {...editorProps(row)} fields={FIX_FIELDS.filter((field) => row.issues.some((issue) => issue.field === field || issue.belongs === field))} />
+                <BulkRowEditor {...editorProps(row)} fields={boxes(row, (field) => row.issues.some((issue) => issue.field === field || issue.belongs === field))} />
               </li>
             ))}
           </ul>
@@ -236,7 +239,7 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
                     <div className="min-w-0 wrap-anywhere"><p className="font-semibold"><bdi>{bulkRowName(row, i18n.language) || t('employees.bulk.noName')}</bdi></p><RowNotes row={row} /></div>
                     {removeButton(row)}
                   </div>
-                  <BulkRowEditor {...editorProps(row)} fields={['id']} />
+                  <BulkRowEditor {...editorProps(row)} fields={boxes(row, (field) => field === 'id')} />
                 </li>
               ))}
             </ul>

@@ -613,3 +613,16 @@ it('keeps the post when the unit is only spelled differently', async () => {
   await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
   expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0]).toMatchObject([{ duty_post: 'البوابة' }])
 })
+
+it('keeps showing a box with typed text after its own problem is gone', async () => {
+  open()
+  const twin = person(3, { id: 'T0002', contact: '12', state: 'fix', issues: [issue('id', 'repeated', { detail: '2' }), issue('contact', 'invalid')] })
+  await review([person(2), twin])
+  const number = screen.getByLabelText('Employee number')
+  await userEvent.clear(number)
+  await userEvent.type(number, 'T0033')
+  vi.mocked(api.checkEmployeeList).mockResolvedValue({ rows: [{ ...twin, issues: [twin.issues[1]] }] })
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Person 2 from the list' }))
+  await waitFor(() => expect(screen.queryByText('Row 2 already has this number.')).not.toBeInTheDocument())
+  expect(screen.getByLabelText('Employee number')).toHaveValue('T0033')
+})

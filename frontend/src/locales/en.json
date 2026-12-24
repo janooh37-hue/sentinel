@@ -533,7 +533,7 @@
       "placeSelected_other": "Set where the {{count}} selected people are based",
       "placeHint": "Tick people below to set only them. Boxes left empty change nothing, but a new unit clears the old post.",
       "placeApply": "Apply",
-      "selectAll": "Select everyone",
+      "selectAll": "Select everyone ready",
       "select": "Select {{name}}",
       "placeOf": "Department, unit and post of {{name}}",
       "discardTitle": "Discard this list?",
