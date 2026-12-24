@@ -1,0 +1,52 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Second opinion on request only: comment `@coderabbitai review` on a PR.
+# Automatic reviews stay off because unresolved threads block the merge gate.
+language: en-US
+early_access: false
+reviews:
+  profile: quiet
+  review_progress: true
+  commit_status: true
+  fail_commit_status: false
+  auto_approvals: {enabled: false, allow_author_approval: true}
+  auto_review: {enabled: false, auto_incremental_review: false, drafts: false}
+  high_level_summary: false
+  auto_apply_labels: false
+  suggested_labels: false
+  suggested_reviewers: false
+  auto_assign_reviewers: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  related_prs: false
+  poem: false
+  in_progress_fortune: false
+  enable_prompt_for_ai_agents: false
+  slop_detection: {enabled: false}
+  pre_merge_checks:
+    docstrings: {mode: "off"}
+    title: {mode: "off"}
+    description: {mode: "off"}
+    issue_assessment: {mode: warning}
+  finishing_touches:
+    docstrings: {enabled: false}
+    unit_tests: {enabled: false}
+    simplify: {enabled: false}
+    autofix: {enabled: false}
+    fix_ci: {enabled: false}
+    resolve_merge_conflict: {enabled: false}
+  path_filters:
+    - "!mockups/**"
+    - "!backend/openapi.json"
+    - "!frontend/src/lib/api.types.ts"
+  path_instructions:
+    - path: "**/*"
+      instructions: >-
+        Advice only. Report only security, data-loss and correctness defects, and weak or
+        missing tests for changed behaviour. No style, naming or formatting comments.
+chat: {art: false, auto_reply: false, allow_non_org_members: false}
+knowledge_base:
+  code_guidelines: {enabled: true}
+  learnings: {scope: local}
+issue_enrichment:
+  auto_enrich: {enabled: false}
+  planning: {enabled: false}
