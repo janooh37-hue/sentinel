@@ -1460,7 +1460,6 @@
       "accessAreasHelp": "Choose each location and zone this permit authorizes.",
       "legacyAccessWarning": "Previously recorded zones: {{zones}}. Select a site below; the previous zones are not assigned to a site.",
       "purpose": "Purpose (optional)",
-      "notes": "Notes (optional)",
       "addRow": "Add another person",
       "addVehicleRow": "Add another vehicle",
       "signingManager": "Signing manager (optional)",
@@ -1565,7 +1564,7 @@
     "roster": {
       "scanMany": "Scan several IDs",
       "paste": "Paste from Excel",
-      "pasteHelp": "Copy the rows in Excel and paste them here: name, UAE ID, job, nationality.",
+      "pasteHelp": "Copy the rows in Excel and paste them here: name, UAE ID, nationality, job.",
       "pasteAdd": "Add these people",
       "removeRow": "Remove this row"
     }

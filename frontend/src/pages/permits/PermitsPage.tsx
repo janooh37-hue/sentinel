@@ -928,6 +928,9 @@ function PermitPrintCard({ permit }: { permit: PermitRead }): React.JSX.Element 
   const { t, i18n } = useTranslation()
   const people = permit.people.filter((p) => p.removed_at === null)
   const vehicles = permit.vehicles.filter((v) => v.removed_at === null)
+  // No longer asked for, so these columns show only where an earlier permit has them.
+  const showType = vehicles.some((v) => v.vehicle_type)
+  const showDriver = vehicles.some((v) => v.driver_name)
   return (
     <section className="break-inside-avoid border border-neutral-400">
       {/* Facts strip */}
@@ -991,10 +994,10 @@ function PermitPrintCard({ permit }: { permit: PermitRead }): React.JSX.Element 
               <PrintTh>{t('permits.vehicle.plateCategory')}</PrintTh>
               <PrintTh>{t('permits.vehicle.trafficNo')}</PrintTh>
               <PrintTh>{t('permits.vehicle.makeModel')}</PrintTh>
-              <PrintTh>{t('permits.vehicle.vehicleType')}</PrintTh>
+              {showType && <PrintTh>{t('permits.vehicle.vehicleType')}</PrintTh>}
               <PrintTh>{t('permits.vehicle.colour')}</PrintTh>
               <PrintTh>{t('permits.vehicle.regExpiry')}</PrintTh>
-              <PrintTh>{t('permits.vehicle.driver')}</PrintTh>
+              {showDriver && <PrintTh>{t('permits.vehicle.driver')}</PrintTh>}
             </tr>
           </thead>
           <tbody>
@@ -1005,10 +1008,10 @@ function PermitPrintCard({ permit }: { permit: PermitRead }): React.JSX.Element 
                 <PrintTd dir="auto">{v.plate_category ?? ''}</PrintTd>
                 <PrintTd className="font-mono">{v.traffic_no ?? ''}</PrintTd>
                 <PrintTd dir="auto">{v.make_model ?? ''}</PrintTd>
-                <PrintTd dir="auto">{v.vehicle_type ?? ''}</PrintTd>
+                {showType && <PrintTd dir="auto">{v.vehicle_type ?? ''}</PrintTd>}
                 <PrintTd dir="auto">{v.colour ?? ''}</PrintTd>
                 <PrintTd className="font-mono">{v.reg_expiry ? fmtDate(v.reg_expiry) : ''}</PrintTd>
-                <PrintTd dir="auto">{v.driver_name ?? ''}</PrintTd>
+                {showDriver && <PrintTd dir="auto">{v.driver_name ?? ''}</PrintTd>}
               </tr>
             ))}
           </tbody>

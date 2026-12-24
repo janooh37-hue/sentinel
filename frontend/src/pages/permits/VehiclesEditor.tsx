@@ -1,4 +1,7 @@
-/** VehiclesEditor — the vehicles being added to a permit, typed or read from the licence. */
+/**
+ * VehiclesEditor — the vehicles being added to a permit, typed or read from the licence.
+ * It asks for the columns of the letter's vehicles table and nothing else, in that order.
+ */
 import { useTranslation } from 'react-i18next'
 import { Plus, Trash2 } from 'lucide-react'
 
@@ -9,13 +12,11 @@ import { rosterInputCls, type RowsUpdate } from './PeopleEditor'
 import { ScanSlot } from './ScanSlot'
 import { isBlankVehicle, newVehicle, withScan, type VehicleRow } from './rosterRows'
 
-const TEXT_FIELDS: { field: 'make_model' | 'colour' | 'driver_name' | 'vehicle_type' | 'plate_category' | 'traffic_no'; label: string }[] = [
-  { field: 'make_model', label: 'permits.vehicle.makeModel' },
-  { field: 'colour', label: 'permits.vehicle.colour' },
-  { field: 'driver_name', label: 'permits.vehicle.driver' },
-  { field: 'vehicle_type', label: 'permits.vehicle.vehicleType' },
+const TEXT_FIELDS: { field: 'plate_category' | 'traffic_no' | 'make_model' | 'colour'; label: string }[] = [
   { field: 'plate_category', label: 'permits.vehicle.plateCategory' },
   { field: 'traffic_no', label: 'permits.vehicle.trafficNo' },
+  { field: 'make_model', label: 'permits.vehicle.makeModel' },
+  { field: 'colour', label: 'permits.vehicle.colour' },
 ]
 const fieldCls = 'flex min-w-0 flex-col gap-1'
 
@@ -31,7 +32,9 @@ export function VehiclesEditor({ rows, onRows }: { rows: VehicleRow[]; onRows: R
     try {
       const result = await api.scanVehicleLicence(file)
       const found = [result.plate_no, result.make_model].filter(Boolean).length
-      patch(key, (row) => ({ ...withScan(row, result), scan: found === 2 ? 'read' : found === 1 ? 'partial' : 'failed' }))
+      const { plate_no, plate_emirate, plate_category, traffic_no, make_model, colour, reg_expiry } = result
+      const read = { plate_no, plate_emirate, plate_category, traffic_no, make_model, colour, reg_expiry }
+      patch(key, (row) => ({ ...withScan(row, read), scan: found === 2 ? 'read' : found === 1 ? 'partial' : 'failed' }))
     } catch {
       patch(key, (row) => ({ ...row, scan: 'failed' }))
     }

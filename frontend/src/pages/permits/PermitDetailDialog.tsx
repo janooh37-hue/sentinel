@@ -112,7 +112,6 @@ export function PermitDetailDialog({
   const [vehiclePlateEmirate, setVehiclePlateEmirate] = useState('')
   const [vehicleMakeModel, setVehicleMakeModel] = useState('')
   const [vehicleColour, setVehicleColour] = useState('')
-  const [vehicleType, setVehicleType] = useState('')
   const [vehiclePlateCategory, setVehiclePlateCategory] = useState('')
   const [vehicleTrafficNo, setVehicleTrafficNo] = useState('')
   const [vehicleRegExpiry, setVehicleRegExpiry] = useState('')
@@ -249,7 +248,6 @@ export function PermitDetailDialog({
         plate_emirate: vehiclePlateEmirate.trim() || null,
         make_model: vehicleMakeModel.trim() || null,
         colour: vehicleColour.trim() || null,
-        vehicle_type: vehicleType.trim() || null,
         plate_category: vehiclePlateCategory.trim() || null,
         traffic_no: vehicleTrafficNo.trim() || null,
         reg_expiry: vehicleRegExpiry.trim() || null,
@@ -270,7 +268,6 @@ export function PermitDetailDialog({
       setVehiclePlateEmirate('')
       setVehicleMakeModel('')
       setVehicleColour('')
-      setVehicleType('')
       setVehiclePlateCategory('')
       setVehicleTrafficNo('')
       setVehicleRegExpiry('')
@@ -331,7 +328,6 @@ export function PermitDetailDialog({
       if (result.plate_emirate) setVehiclePlateEmirate(result.plate_emirate)
       if (result.make_model) setVehicleMakeModel(result.make_model)
       if (result.colour) setVehicleColour(result.colour)
-      if (result.vehicle_type) setVehicleType(result.vehicle_type)
       if (result.plate_category) setVehiclePlateCategory(result.plate_category)
       if (result.traffic_no) setVehicleTrafficNo(result.traffic_no)
       if (result.reg_expiry) setVehicleRegExpiry(result.reg_expiry)
@@ -837,13 +833,6 @@ export function PermitDetailDialog({
                         dir="auto"
                         value={vehicleColour}
                         onChange={(e) => setVehicleColour(e.target.value)}
-                      />
-                      <input
-                        className={inputCls}
-                        placeholder={t('permits.vehicle.vehicleType')}
-                        dir="auto"
-                        value={vehicleType}
-                        onChange={(e) => setVehicleType(e.target.value)}
                       />
                       <input
                         className={inputCls}

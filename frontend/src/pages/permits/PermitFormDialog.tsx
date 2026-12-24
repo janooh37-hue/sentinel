@@ -138,7 +138,6 @@ function PermitForm({
   const [startDate, setStartDate] = useState(() => permit?.start_date.slice(0, 10) ?? todayISO())
   const [validity, setValidity] = useState<PermitValidityPeriod>(permit?.validity ?? { value: 1, unit: 'month' })
   const [purpose, setPurpose] = useState(permit?.purpose ?? '')
-  const [notes, setNotes] = useState(permit?.notes ?? '')
   // The manager who signs is nearly always the same one, so start from the last choice.
   const [lastManager, setLastManager] = useLocalStorage<number | null>('permits.lastManager', null)
   const [pickedManager, setPickedManager] = useState<number | null | undefined>(undefined)
@@ -218,7 +217,6 @@ function PermitForm({
         start_date: startDate,
         validity,
         purpose: purpose.trim() || null,
-        notes: notes.trim() || null,
       }
       if (permit) return api.updatePermit(permit.id, header)
 
@@ -437,16 +435,10 @@ function PermitForm({
 
             {shows('details') && (
               <Section title={t('permits.form.sections.details')}>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="flex flex-col gap-1.5">
-                    <span className="text-xs text-muted-foreground">{t('permits.form.purpose')}</span>
-                    <input className={inputCls} value={purpose} dir="auto" onChange={(e) => setPurpose(e.target.value)} />
-                  </label>
-                  <label className="flex flex-col gap-1.5">
-                    <span className="text-xs text-muted-foreground">{t('permits.form.notes')}</span>
-                    <input className={inputCls} value={notes} dir="auto" onChange={(e) => setNotes(e.target.value)} />
-                  </label>
-                </div>
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs text-muted-foreground">{t('permits.form.purpose')}</span>
+                  <input className={inputCls} value={purpose} dir="auto" onChange={(e) => setPurpose(e.target.value)} />
+                </label>
                 {!isEdit && (
                   <>
                     <label className="flex flex-col gap-1.5">

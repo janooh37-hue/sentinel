@@ -20,11 +20,12 @@ const actionCls = 'h-11 md:h-9'
 
 export type RowsUpdate<T> = (update: (rows: T[]) => T[]) => void
 
+/** The columns of the letter's people table, in its order. */
 const FIELDS: { field: 'name' | 'uae_id' | 'role' | 'nationality'; label: string; required?: PersonField }[] = [
   { field: 'name', label: 'permits.person.name', required: 'name' },
   { field: 'uae_id', label: 'permits.person.uaeId', required: 'uaeId' },
-  { field: 'role', label: 'permits.person.role', required: 'role' },
   { field: 'nationality', label: 'permits.person.nationality' },
+  { field: 'role', label: 'permits.person.role', required: 'role' },
 ]
 
 export function PeopleEditor({ rows, onRows }: { rows: PersonRow[]; onRows: RowsUpdate<PersonRow> }): React.JSX.Element {

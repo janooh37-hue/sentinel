@@ -468,7 +468,7 @@ describe('PermitFormDialog', () => {
       renderForm()
       await userEvent.click(screen.getByRole('button', { name: /paste from excel/i }))
       await userEvent.click(screen.getByLabelText(/copy the rows in excel/i))
-      await userEvent.paste('الاسم\tالهوية\tالمهنة\n1\tسالم خلفان\t784-1990-1234567-1\tفني\tالإمارات')
+      await userEvent.paste('الاسم\tالهوية\tالجنسية\tالمهنة\n1\tسالم خلفان\t784-1990-1234567-1\tالإمارات\tفني')
       await userEvent.click(screen.getByRole('button', { name: /add these people/i }))
       expect(screen.getByLabelText('Full name')).toHaveValue('سالم خلفان')
       expect(screen.getByLabelText('UAE ID')).toHaveValue('784-1990-1234567-1')
@@ -499,7 +499,7 @@ describe('PermitFormDialog', () => {
       await waitFor(() => expect(upload).toHaveBeenCalledWith(7, 70, expect.objectContaining({ name: 'ali.pdf' })))
     })
 
-    it('shows the last valid day and sends the notes', async () => {
+    it('shows the last valid day', async () => {
       const createSpy = vi.spyOn(api, 'createPermit').mockResolvedValue({ id: 7, people: [], vehicles: [] } as never)
       renderForm()
       await userEvent.type(screen.getByLabelText(/company/i), 'ACME')
@@ -510,9 +510,22 @@ describe('PermitFormDialog', () => {
       await userEvent.clear(screen.getByLabelText(/start date/i))
       await userEvent.type(screen.getByLabelText(/start date/i), '2026-12-24')
       expect(screen.getAllByText('23 Jan 2027').length).toBeGreaterThan(0)
-      await userEvent.type(screen.getByLabelText(/notes/i), 'Main gate')
       await userEvent.click(screen.getByRole('button', { name: /issue permit/i }))
-      await waitFor(() => expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ notes: 'Main gate' })))
+      await waitFor(() => expect(createSpy).toHaveBeenCalled())
+    })
+
+    it("asks only for the columns of the letter's two tables", async () => {
+      vi.spyOn(api, 'createPermit').mockResolvedValue({ id: 7, people: [], vehicles: [] } as never)
+      renderForm()
+      await userEvent.click(screen.getByRole('button', { name: /add another vehicle/i }))
+      const labels = (list: HTMLElement): (string | null)[] =>
+        [...list.querySelectorAll('.grid label > span')].map((label) => label.textContent)
+      const [people, vehicles] = screen.getAllByRole('list').filter((list) => list.querySelector('.grid'))
+      expect(labels(people)).toEqual(['Full name', 'UAE ID', 'Nationality', 'Job / trade'])
+      expect(labels(vehicles)).toEqual([
+        'Plate no.', 'Emirate', 'Category', 'Traffic no.', 'Make / model', 'Colour', 'Reg. expiry',
+      ])
+      expect(screen.queryByLabelText(/notes/i)).not.toBeInTheDocument()
     })
 
     it('asks before closing with unsaved details, but not when nothing was entered', async () => {

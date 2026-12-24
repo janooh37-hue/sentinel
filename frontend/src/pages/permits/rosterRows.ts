@@ -24,9 +24,7 @@ export interface VehicleRow {
   plate_no: string
   plate_emirate: string
   make_model: string
-  driver_name: string
   colour: string
-  vehicle_type: string
   plate_category: string
   traffic_no: string
   reg_expiry: string
@@ -42,8 +40,8 @@ export function newPerson(values: Partial<PersonRow> = {}): PersonRow {
 
 export function newVehicle(values: Partial<VehicleRow> = {}): VehicleRow {
   return {
-    plate_no: '', plate_emirate: '', make_model: '', driver_name: '', colour: '', vehicle_type: '',
-    plate_category: '', traffic_no: '', reg_expiry: '', file: null, scan: 'idle', ...values, key: `v${sequence++}`,
+    plate_no: '', plate_emirate: '', make_model: '', colour: '', plate_category: '',
+    traffic_no: '', reg_expiry: '', file: null, scan: 'idle', ...values, key: `v${sequence++}`,
   }
 }
 
@@ -82,9 +80,7 @@ export const vehiclePayload = (row: VehicleRow): PermitVehicleCreate => ({
   plate_no: row.plate_no.trim() || null,
   plate_emirate: row.plate_emirate.trim() || null,
   make_model: row.make_model.trim() || null,
-  driver_name: row.driver_name.trim() || null,
   colour: row.colour.trim() || null,
-  vehicle_type: row.vehicle_type.trim() || null,
   plate_category: row.plate_category.trim() || null,
   traffic_no: row.traffic_no.trim() || null,
   reg_expiry: row.reg_expiry || null,
@@ -96,7 +92,7 @@ const latinDigits = (text: string): string =>
 
 /**
  * People pasted from a spreadsheet: one per line, cells separated by tabs. The ID number
- * is found by its shape; the other cells are name, job, nationality in that order.
+ * is found by its shape; the other cells are name, nationality, job, as in the letter's table.
  */
 export function parsePastedPeople(text: string): PersonRow[] {
   return text
@@ -108,7 +104,7 @@ export function parsePastedPeople(text: string): PersonRow[] {
       const uaeId = at < 0 ? '' : latinDigits(cells[at])
       // A leading row number is not a name.
       const rest = cells.filter((cell, index) => index !== at && !(index === 0 && /^[\d٠-٩]{1,3}$/.test(cell)))
-      return newPerson({ name: rest[0] ?? '', uae_id: uaeId, role: rest[1] ?? '', nationality: rest[2] ?? '' })
+      return newPerson({ name: rest[0] ?? '', uae_id: uaeId, nationality: rest[1] ?? '', role: rest[2] ?? '' })
     })
     // A header line has no ID number and names its columns.
     .filter((row, index) => !(index === 0 && !row.uae_id && /^(name|full name|الاسم|الاسم الكامل)$/i.test(row.name)))
