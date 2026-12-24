@@ -25,6 +25,7 @@ beforeEach(() => {
 
 const summary: DashboardSummary = {
   totals: {
+    sites: [],
     employees_active: 0, our_staff: 0, loaned: 0, on_leave_today: 0,
     present_today: 0, forms_this_month: 0, open_violations_count: 0,
     book_draft_count: 0,

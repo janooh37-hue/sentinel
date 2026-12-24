@@ -16,6 +16,7 @@
 import i18n from 'i18next'
 
 import type { components, paths } from './api.types'
+import type { EmployeeSite } from './employeeSite'
 import type { ExtractedFieldOut } from './extraction'
 // Employee-file statements (Activity statement view, Activity / Attendance prints).
 export type ActivityStatement = components['schemas']['ActivityStatementRead']
@@ -223,6 +224,10 @@ export type EmployeeLookupItem = components['schemas']['EmployeeLookupItem']
 export type EmployeeLookupRead = components['schemas']['EmployeeLookupRead']
 export type EmployeeLookupResponse = components['schemas']['EmployeeLookupResponse']
 export type EmployeeCreate = components['schemas']['EmployeeCreate']
+export type EmployeeBulkRow = components['schemas']['EmployeeBulkRow']
+export type EmployeeBulkCheck = components['schemas']['EmployeeBulkCheck']
+export type EmployeeBulkRead = components['schemas']['EmployeeBulkRead']
+export type EmployeeBulkResult = components['schemas']['EmployeeBulkResult']
 export type EmployeeNationality = components['schemas']['EmployeeNationalityOut']
 export type EmployeeUpdate = components['schemas']['EmployeeUpdate'] & {
   // Duty-location columns — accepted by PATCH ahead of `gen:api`.
@@ -1619,6 +1624,7 @@ export interface ListEmployeesParams {
   include_matches?: boolean
   status?: EmployeeStatus
   department?: string
+  site?: EmployeeSite
   /** Only scheduled departures — Active or Loaned employees with a pending_status. */
   pending?: boolean
   open_violations?: boolean
@@ -1758,6 +1764,19 @@ export const api = {
     request<EmployeeNationality[]>('GET', '/employees/nationalities'),
   createEmployee: (payload: EmployeeCreate) =>
     request<EmployeeRead>('POST', '/employees', payload),
+  downloadEmployeeListTemplate: (): Promise<Blob> =>
+    fetchAttachment('/employees/bulk/template', 'employee-list-template.xlsx').then((file) => file.blob),
+  readEmployeeList: (text: string) =>
+    request<EmployeeBulkRead>('POST', '/employees/bulk/read', { text }),
+  uploadEmployeeList: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return multipart<EmployeeBulkRead>('/employees/bulk/upload', form)
+  },
+  checkEmployeeList: (rows: readonly EmployeeBulkRow[]) =>
+    request<EmployeeBulkCheck>('POST', '/employees/bulk/check', { rows }),
+  addEmployeeList: (rows: readonly EmployeeBulkRow[]) =>
+    request<EmployeeBulkResult>('POST', '/employees/bulk', { rows }),
   updateEmployee: (id: string, payload: EmployeeUpdate) =>
     request<EmployeeRead>('PATCH', `/employees/${encodeURIComponent(id)}`, payload),
   getEmployeeIdChangePreview: (id: string, newId: string) =>

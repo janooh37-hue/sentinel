@@ -13,6 +13,7 @@ import { EmployeeLookupPage } from './EmployeeLookupPage'
 const scrollIntoView = vi.fn()
 const dashboardSummary = vi.hoisted(() => ({
   totals: {
+    sites: [],
     employees_active: 5,
     our_staff: 5,
     loaned: 0,

@@ -284,3 +284,10 @@ it('rescans a changed record without automatically approving the replacement det
   await user.click(screen.getByRole('button', confirm))
   expect(save).toHaveBeenLastCalledWith(passport, pp, '2030-12-14', 'new-review', 'B123456')
 })
+
+it('reads a T number, and never a T passport number, from a file name', () => {
+  const rows = matchFiles({ passport: ['G0123 T1234567.pdf', 'T-0123.pdf'].map(file), uae_id: [] }, [passport, { ...passport, employee_id: 'T0123' }])
+  expect(rows.map((row) => [row.file.name, row.item?.employee_id, row.issue])).toEqual([
+    ['G0123 T1234567.pdf', 'G0123', undefined], ['T-0123.pdf', 'T0123', undefined],
+  ])
+})

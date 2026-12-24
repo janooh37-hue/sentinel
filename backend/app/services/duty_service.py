@@ -141,6 +141,22 @@ def _enqueue_assignment_reevaluation(
     )
 
 
+def record_new_employee_placement(db: Session, *, employee: Employee, actor_user_id: int) -> None:
+    """Journal the home unit someone is added with, as a first placement does."""
+    if (employee.duty_unit or "").strip():
+        _record_assignment_event(
+            db,
+            employee=employee,
+            to_department=employee.department,
+            to_unit=employee.duty_unit,
+            to_post=employee.duty_post,
+            event_type="initial_placement",
+            actor_user_id=actor_user_id,
+            effective_at=datetime.now(UTC).replace(tzinfo=None),
+            previous_duty=(None, None, None),
+        )
+
+
 def record_manual_assignment_change(
     db: Session,
     *,

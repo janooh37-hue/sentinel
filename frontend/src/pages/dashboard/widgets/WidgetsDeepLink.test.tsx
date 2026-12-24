@@ -53,7 +53,7 @@ const BOOK: BookRead = {
 }
 const BOOKS = Array.from({ length: 5 }, (_, i) => ({ ...BOOK, id: 50 + i, subject: `Received ${i}` }))
 const SUMMARY: DashboardSummary = {
-  totals: { employees_active: 10, our_staff: 8, loaned: 2, on_leave_today: 1, present_today: 7, forms_this_month: 99, open_violations_count: 4, book_draft_count: 99 },
+  totals: { sites: [], employees_active: 10, our_staff: 8, loaned: 2, on_leave_today: 1, present_today: 7, forms_this_month: 99, open_violations_count: 4, book_draft_count: 99 },
   on_leave_today: [], upcoming_leave_ends: [], open_violations: null,
   my_records: {
     month: '2026-10', from_date: '2026-10-01', to_date: '2026-10-31', approved: 7, pending: 3,
