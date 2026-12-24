@@ -211,7 +211,11 @@ def update_calendar(
         action="office_holidays_updated",
         entity_type="office_holidays",
         entity_id=str(year),
+        commit=False,
     )
+    db.flush()
     db.info.pop(_key(year), None)
+    # The closure and the absences it changes are saved together, or not at all.
     training_absence.settle_closures(db, days)
+    db.commit()
     return _calendar(year, defaults, decisions)

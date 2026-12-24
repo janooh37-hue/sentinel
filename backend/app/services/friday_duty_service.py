@@ -551,7 +551,13 @@ def week(
     rotation = _Rotation(db, day, day)
     editable = (_open(day) or _recording(day)) and day not in rotation.holidays
     if day in rotation.finals and (not editable or (not revise and day not in rotation.drafts)):
-        return _frozen(db, rotation.finals[day], editable=editable, live=True)
+        result = _frozen(db, rotation.finals[day], editable=editable, live=True)
+        if _open(day) and editable:
+            # A closure withdrawn after an earlier cover brings back a duty on a rest Friday.
+            for row in result.rows:
+                if row.status == "work" and day in rotation.rest[row.employee_id]:
+                    row.changes.append("rest")
+        return result
     if day in rotation.drafts and not editable and not _open(day):
         return _frozen(db, rotation.drafts[day], live=True)
     return rotation.propose(day)

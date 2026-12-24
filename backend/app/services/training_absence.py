@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
-from app.core.attendance_verdict import freshness_covers_end
+from app.core.clock import utcnow
 from app.db.models import Absence, TrainingCourse, TrainingEnrolment, TrainingMissedDay
 from app.db.workforce_models import AttendanceCase, AttendanceEvaluation
 from app.services import absence_service
@@ -134,8 +134,13 @@ def _absent_all_day(db: Session, employee_id: str, missed: TrainingMissedDay) ->
     """True when every duty that day is judged absent, corrections and holidays included."""
     # Local imports: avoid cycles.
     from app.services import attendance_correction_service
+    from app.services.attendance_policy import policy_for_case
     from app.services.office_holidays import HOLIDAY_REASON
-    from app.services.workforce_read_service import case_holiday_name
+    from app.services.workforce_read_service import (
+        case_holiday_name,
+        effective_evaluation_values,
+        verified_punch_sources,
+    )
 
     cases = db.scalars(
         select(AttendanceCase).where(
@@ -159,13 +164,18 @@ def _absent_all_day(db: Session, employee_id: str, missed: TrainingMissedDay) ->
         if verdict is None:
             continue
         states[case.id] = verdict.presence_state
-        # The calendar may have changed since the verdict, as the register allows for.
-        if case_holiday_name(db, case) is not None:
-            states[case.id] = "off"
-        elif verdict.reason_code == HOLIDAY_REASON and freshness_covers_end(
-            case.scheduled_end_at, verdict.sync_fresh_through
-        ):
-            states[case.id] = "absent"
+        if verdict.reason_code == HOLIDAY_REASON or case_holiday_name(db, case) is not None:
+            # The calendar may have changed since the verdict: read it as the register does.
+            effective = effective_evaluation_values(
+                db,
+                verdict,
+                None,
+                case=case,
+                now=utcnow(),
+                policy=policy_for_case(db, case),
+                source=verified_punch_sources(db, {employee_id}).get(employee_id),
+            )
+            states[case.id] = effective["presence_state"] if effective else "unknown"
     for case_id, correction in attendance_correction_service.active_corrections(
         db, case_ids
     ).items():

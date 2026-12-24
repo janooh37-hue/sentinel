@@ -8177,7 +8177,8 @@
       "leave": "Leave changed",
       "returned": "Returned",
       "consecutive": "Scheduled last Friday",
-      "assignment": "Schedule conflict"
+      "assignment": "Schedule conflict",
+      "rest": "Due compensatory rest: revise this roster"
     },
     "flagSeparator": " · ",
     "recentHeading": "Duties in last 8 weeks",

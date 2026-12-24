@@ -78952,7 +78952,8 @@
                 "returned",
                 "consecutive",
                 "override",
-                "assignment"
+                "assignment",
+                "rest"
               ]
             },
             "type": "array",

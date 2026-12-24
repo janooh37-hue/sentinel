@@ -1000,7 +1000,8 @@ def _declare_holiday(db: Session, actor: m.User, day: date, name: OfficeHolidayN
         office_holidays.calendar_etag(office_holidays.calendar_for_year(db, day.year)),
         actor=actor.email,
     )
-    db.commit()
+    # The route commits nothing itself, so neither may this.
+    db.rollback()
 
 
 def test_a_holiday_declared_later_cancels_the_duty_until_it_is_withdrawn(
@@ -1073,6 +1074,11 @@ def test_a_cancelled_later_friday_does_not_block_a_cover(
     edit = _row(draft, OTHER).edit
     edit.working, edit.reason = True, "cover"
     assert _save(db_session, admin_user, draft).state == "final"
+    # Withdrawing the closure returns that duty on a Friday now owed as rest.
+    _declare_holiday(db_session, admin_user, DAY + WEEK, None)
+    issued = service.week(db_session, DAY + WEEK)
+    assert [row.employee_id for row in issued.rows if "rest" in row.changes] == [OTHER]
+    assert _row(service.week(db_session, DAY + WEEK, revise=True), OTHER).status == "rest"
 
 
 def test_a_later_holiday_withdraws_a_missed_course_day(db_session, admin_user, people):
@@ -1104,3 +1110,30 @@ def test_a_later_holiday_withdraws_a_missed_course_day(db_session, admin_user, p
     assert absences() == []
     _declare_holiday(db_session, admin_user, DAY, None)
     assert absences() == [DAY]
+
+
+def test_a_withdrawn_holiday_restores_an_absence_first_judged_before_scans_arrived(
+    db_session, admin_user, people
+):
+    created = training_service.create(
+        db_session,
+        admin_user,
+        TrainingCourseCreate(
+            kind="general", name="First aid", start_date=DAY, end_date=DAY, employee_ids=[ABSENT]
+        ),
+    )
+    row = training_service.read(db_session, created.course_id).enrolments[0]
+    training_service.set_missed_days(db_session, admin_user, row.id, [DAY])
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    _declare_holiday(db_session, admin_user, DAY, OfficeHolidayName(en="Closure", ar="عطلة"))
+    case_id = db_session.scalar(
+        select(AttendanceCase.id).where(AttendanceCase.employee_id == ABSENT)
+    )
+    judged = attendance_evaluation_service.evaluate_case(
+        db_session, case_id, evaluated_at=NOW.replace(tzinfo=UTC)
+    )
+    assert judged is not None and judged.presence_state == "off"
+    judged.sync_fresh_through = _at(DAY, 6, 30).replace(tzinfo=None)
+    db_session.commit()
+    _declare_holiday(db_session, admin_user, DAY, None)
+    assert [item.date for item in absence_service.list_for_employee(db_session, ABSENT)] == [DAY]
