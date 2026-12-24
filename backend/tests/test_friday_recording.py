@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, ValidationFailedError
+from app.config import OfficeHolidayName
 from app.db import models as m
 from app.db.workforce_models import (
     AttendanceCase,
@@ -21,12 +22,17 @@ from app.db.workforce_models import (
 )
 from app.schemas.friday_duty import FridayGroupsWrite, FridayMemberWrite, FridayWeek, FridayWrite
 from app.schemas.training import TrainingCourseCreate
-from app.schemas.workforce import WorkforceConfiguration
+from app.schemas.workforce import (
+    OfficeHolidayCalendarWrite,
+    OfficeHolidayChange,
+    WorkforceConfiguration,
+)
 from app.services import (
     absence_service,
     attendance_correction_service,
     attendance_evaluation_service,
     friday_roster_attendance,
+    office_holidays,
     scheduler_service,
     settings_service,
     training_service,
@@ -984,3 +990,150 @@ def test_a_removal_planned_before_leave_was_entered_still_applies(db_session, ad
 def test_the_week_says_whether_recording_reaches_the_register(db_session, people):
     assert service.week(db_session, DAY).in_register
     assert not service.week(db_session, date(2026, 5, 15)).in_register
+
+
+def _declare_holiday(db: Session, actor: m.User, day: date, name: OfficeHolidayName | None) -> None:
+    office_holidays.update_calendar(
+        db,
+        day.year,
+        OfficeHolidayCalendarWrite(changes=[OfficeHolidayChange(day=day.isoformat(), name=name)]),
+        office_holidays.calendar_etag(office_holidays.calendar_for_year(db, day.year)),
+        actor=actor.email,
+    )
+    # The route commits nothing itself, so neither may this.
+    db.rollback()
+
+
+def test_a_holiday_declared_later_cancels_the_duty_until_it_is_withdrawn(
+    db_session, admin_user, people
+):
+    _scan(db_session, people[OWN], DAY, (9, 0), (10, 0))
+    first = service.week(db_session, DAY)
+    edit = _row(first, OTHER).edit
+    edit.working, edit.reason = True, "cover"
+    _save(db_session, admin_user, first)
+    assert _calendar(db_session, ABSENT, DAY)["days"][0]["presence_state"] == "absent"
+    assert _row(service.week(db_session, DAY + WEEK), OTHER).status == "rest"
+
+    _declare_holiday(db_session, admin_user, DAY, OfficeHolidayName(en="Closure", ar="عطلة"))
+    (day,) = _calendar(db_session, ABSENT, DAY)["days"]
+    assert day["presence_state"] == "off" and day["holiday_name"].en == "Closure"
+    # Whoever came in keeps their scans, without being late or leaving early.
+    (came,) = _calendar(db_session, OWN, DAY)["days"]
+    assert came["presence_state"] == "completed" and came["punch_count"] == 2
+    assert not came["late_minutes"] and not came["early_exit_minutes"]
+    week = service.week(db_session, DAY)
+    assert week.state == "final" and week.holiday and not week.editable
+    seen = service.overview(db_session, DAY, DAY)
+    assert seen.weeks[0].holiday and seen.weeks[0].working == 0
+    assert {(row.status, row.cover) for row in seen.assignments} == {("off", False)}
+    # A cancelled cover earns no Fridays off.
+    assert _row(service.week(db_session, DAY + WEEK), OTHER).status == "work"
+    case_id = db_session.scalar(
+        select(AttendanceCase.id).where(AttendanceCase.employee_id == ABSENT)
+    )
+    judged = attendance_evaluation_service.evaluate_case(
+        db_session, case_id, evaluated_at=NOW.replace(tzinfo=UTC)
+    )
+    assert judged is not None and judged.presence_state == "off"
+    db_session.commit()
+
+    _declare_holiday(db_session, admin_user, DAY, None)
+    assert _calendar(db_session, ABSENT, DAY)["days"][0]["presence_state"] == "absent"
+    assert _row(service.week(db_session, DAY), ABSENT).attendance.state == "missing"
+    assert service.week(db_session, DAY).editable
+
+
+def test_a_lone_scan_out_on_a_holiday_is_not_an_early_exit(db_session, admin_user, people):
+    _scan(db_session, people[OWN], DAY, (10, 30))
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    assert _calendar(db_session, OWN, DAY)["days"][0]["early_exit_minutes"]
+    _declare_holiday(db_session, admin_user, DAY, OfficeHolidayName(en="Closure", ar="عطلة"))
+    (day,) = _calendar(db_session, OWN, DAY)["days"]
+    assert day["presence_state"] == "completed" and not day["early_exit_minutes"]
+    (register,) = workforce_read_service.list_attendance_day(
+        db_session, scope=organization_scope(), operational_date=DAY
+    )
+    assert register["employee_id"] == OWN and not register["early_exit_minutes"]
+
+
+def test_a_cancelled_later_friday_does_not_block_a_cover(
+    db_session, admin_user, people, monkeypatch
+):
+    _set_now(monkeypatch, _at(DAY, 6).replace(tzinfo=None))
+    _save(db_session, admin_user, service.week(db_session, DAY + WEEK))
+    draft = service.week(db_session, DAY)
+    edit = _row(draft, OTHER).edit
+    edit.working, edit.reason = True, "cover"
+    with pytest.raises(ConflictError) as error:
+        _save(db_session, admin_user, draft)
+    assert error.value.code == "FRIDAY_REST_CONFLICT"
+    db_session.rollback()
+    _declare_holiday(db_session, admin_user, DAY + WEEK, OfficeHolidayName(en="Closure", ar="عطلة"))
+    draft = service.week(db_session, DAY)
+    edit = _row(draft, OTHER).edit
+    edit.working, edit.reason = True, "cover"
+    assert _save(db_session, admin_user, draft).state == "final"
+    # Withdrawing the closure returns that duty on a Friday now owed as rest.
+    _declare_holiday(db_session, admin_user, DAY + WEEK, None)
+    issued = service.week(db_session, DAY + WEEK)
+    assert [row.employee_id for row in issued.rows if "rest" in row.changes] == [OTHER]
+    assert _row(service.week(db_session, DAY + WEEK, revise=True), OTHER).status == "rest"
+
+
+def test_a_later_holiday_withdraws_a_missed_course_day(db_session, admin_user, people):
+    created = training_service.create(
+        db_session,
+        admin_user,
+        TrainingCourseCreate(
+            kind="general", name="First aid", start_date=DAY, end_date=DAY, employee_ids=[ABSENT]
+        ),
+    )
+    row = training_service.read(db_session, created.course_id).enrolments[0]
+    training_service.set_missed_days(db_session, admin_user, row.id, [DAY])
+    _save(db_session, admin_user, service.week(db_session, DAY))
+
+    def absences() -> list[date]:
+        return [item.date for item in absence_service.list_for_employee(db_session, ABSENT)]
+
+    assert absences() == [DAY]
+    _declare_holiday(db_session, admin_user, DAY, OfficeHolidayName(en="Closure", ar="عطلة"))
+    assert absences() == []
+    # Judging the duty again during the closure must not lose it for good.
+    case_id = db_session.scalar(
+        select(AttendanceCase.id).where(AttendanceCase.employee_id == ABSENT)
+    )
+    attendance_evaluation_service.evaluate_case(
+        db_session, case_id, evaluated_at=NOW.replace(tzinfo=UTC)
+    )
+    db_session.commit()
+    assert absences() == []
+    _declare_holiday(db_session, admin_user, DAY, None)
+    assert absences() == [DAY]
+
+
+def test_a_withdrawn_holiday_restores_an_absence_first_judged_before_scans_arrived(
+    db_session, admin_user, people
+):
+    created = training_service.create(
+        db_session,
+        admin_user,
+        TrainingCourseCreate(
+            kind="general", name="First aid", start_date=DAY, end_date=DAY, employee_ids=[ABSENT]
+        ),
+    )
+    row = training_service.read(db_session, created.course_id).enrolments[0]
+    training_service.set_missed_days(db_session, admin_user, row.id, [DAY])
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    _declare_holiday(db_session, admin_user, DAY, OfficeHolidayName(en="Closure", ar="عطلة"))
+    case_id = db_session.scalar(
+        select(AttendanceCase.id).where(AttendanceCase.employee_id == ABSENT)
+    )
+    judged = attendance_evaluation_service.evaluate_case(
+        db_session, case_id, evaluated_at=NOW.replace(tzinfo=UTC)
+    )
+    assert judged is not None and judged.presence_state == "off"
+    judged.sync_fresh_through = _at(DAY, 6, 30).replace(tzinfo=None)
+    db_session.commit()
+    _declare_holiday(db_session, admin_user, DAY, None)
+    assert [item.date for item in absence_service.list_for_employee(db_session, ABSENT)] == [DAY]

@@ -57,10 +57,9 @@ from app.services.attendance_roster_query import (
     attendance_roster_rows,
     eligible_attendance_cases,
 )
-from app.services.friday_attendance import SHIFT_FRIDAY_DUTY
 from app.services.office_holidays import is_office_holiday
 from app.services.workforce_scope_service import normalize_scope_value, scope_allows
-from app.services.workforce_seed_service import OFFICE_CREW_CODE, SHIFT_OFFICE
+from app.services.workforce_seed_service import OFFICE_CREW_CODE, SHIFT_FRIDAY_DUTY, SHIFT_OFFICE
 
 _ORGANIZATION_TIMEZONE = ZoneInfo("Asia/Dubai")
 _WORKING_EMPLOYEE_STATUSES = frozenset(s.casefold() for s in WORKING_STATUSES)

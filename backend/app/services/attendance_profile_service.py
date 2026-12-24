@@ -38,8 +38,7 @@ from app.db.workforce_models import (
     WorkAttendancePolicy,
     WorkShiftDefinition,
 )
-from app.services.friday_attendance import SHIFT_FRIDAY_DUTY
-from app.services.workforce_seed_service import SITE_TIMEZONE
+from app.services.workforce_seed_service import SHIFT_FRIDAY_DUTY, SITE_TIMEZONE
 
 #: A duty is at least this long and at most this long. Anything closer together
 #: is one arrival recorded twice at the gate; anything further apart is two

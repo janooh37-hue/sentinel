@@ -80,7 +80,9 @@ class FridayPerson(BaseModel):
     cover: bool
     recent_count: int
     changes: list[
-        Literal["new", "location", "leave", "returned", "consecutive", "override", "assignment"]
+        Literal[
+            "new", "location", "leave", "returned", "consecutive", "override", "assignment", "rest"
+        ]
     ]
     edit: FridayEdit
     #: Scanned on a finished Friday, or already recorded on duty there. Either keeps
