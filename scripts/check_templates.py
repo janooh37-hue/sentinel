@@ -68,30 +68,44 @@ def check(
     approved: dict[str, str],
 ) -> list[str]:
     errors = []
-    # Keep retired Office bytes out of active service, even under a new name
-    # or if someone runs --record on a stale branch. Trust the parent, not
-    # the branch's proposed lock. A rename of a current master remains valid.
-    retired = {
-        digest
-        for path, history in approved.items()
-        if path.lower().endswith((".docx", ".xlsx"))
-        for digest in history.split(" -> ")[:-1]
-    }
-    # A moved file also appears in the history of its former path. Do not
-    # retire that version until its last active copy is replaced or deleted.
     archive = "backend/templates/_originals/"
-    retired.update(digest for path, digest in base.items() if path.startswith(archive))
-    retired.difference_update(
-        digest for path, digest in base.items() if not path.startswith(archive)
-    )
-    retired.discard("-")
+    # The GSSG masters for G staff are the versions that the PROTECT masters
+    # beside them replaced (app/core/stationery.py). Each set keeps its own
+    # retired versions, so a GSSG file still cannot return to the PROTECT set.
+    gssg = "backend/templates/gssg/"
+
+    def retired_versions(in_gssg: bool) -> set[str]:
+        # Keep retired Office bytes out of active service, even under a new name
+        # or if someone runs --record on a stale branch. Trust the parent, not
+        # the branch's proposed lock. A rename of a current master remains valid.
+        retired = {
+            digest
+            for path, history in approved.items()
+            if path.startswith(gssg) == in_gssg and path.lower().endswith((".docx", ".xlsx"))
+            for digest in history.split(" -> ")[:-1]
+        }
+        # A moved file also appears in the history of its former path. Do not
+        # retire that version until its last active copy is replaced or deleted.
+        active = {
+            digest
+            for path, digest in base.items()
+            if path.startswith(gssg) == in_gssg and not path.startswith(archive)
+        }
+        archived = {digest for path, digest in base.items() if path.startswith(archive)}
+        return (retired | archived) - active - {"-"}
+
+    retired = {in_gssg: retired_versions(in_gssg) for in_gssg in (False, True)}
     for path in sorted(base.keys() | current.keys() | lock.keys() | record | approved.keys()):
         old, new = base.get(path, "-"), current.get(path, "-")
         history = approved.get(path, old)
         if history.split(" -> ")[-1] != old:
             errors.append(f"{path}: base does not match its approved template lock")
             continue
-        if new != old and new in retired and path.lower().endswith((".docx", ".xlsx")):
+        if (
+            new != old
+            and new in retired[path.startswith(gssg)]
+            and path.lower().endswith((".docx", ".xlsx"))
+        ):
             errors.append(f"{path}: retired Office template; start from the approved master")
             continue
         transition = f"{history} -> {new}"

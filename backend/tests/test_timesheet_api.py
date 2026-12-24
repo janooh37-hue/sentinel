@@ -1696,10 +1696,10 @@ def test_a_failure_after_step_12_leaves_the_absences_intact(
 
     real_corner = generation_env.aztec_corner_for
 
-    def boom(template_id: str) -> str:
+    def boom(template_id: str, *paper: str) -> str:
         if template_id == "Leave Undertaking":
             raise RuntimeError("post-step-12 failure")
-        return real_corner(template_id)
+        return real_corner(template_id, *paper)
 
     monkeypatch.setattr(generation_env, "aztec_corner_for", boom)
 

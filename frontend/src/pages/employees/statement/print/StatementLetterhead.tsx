@@ -18,6 +18,7 @@ import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 
 import type { EmployeeRead } from '@/lib/api'
+import { stationeryFor } from '@/lib/stationery'
 
 import { formatStatementDate } from '../statementModel'
 import { usePaperT } from './paperBlocks'
@@ -61,16 +62,17 @@ export function Txt({ children }: { children: string | null | undefined }): Reac
 }
 
 /**
- * The one masthead, repeated on every page: letterhead (wordmark at the
+ * The one masthead, repeated on every page: letterhead (company logo at the
  * inline start, office block at the inline end, baselines aligned), the red
  * rule, and one line under the rule naming the document.
  */
 function Masthead({ frame, t }: { frame: PaperFrame; t: TFunction }): React.JSX.Element {
   const e = frame.employee
+  const paper = stationeryFor(e.id)
   return (
     <div className="st-head" data-testid="statement-head">
       <div className="st-lh">
-        <img src="/brand/gssg-wordmark.png" alt="GSSG" />
+        <img {...paper.logo} alt={paper.name} data-stationery={paper.id} />
         <dl className="st-office">
           <div>
             <dt>{t('statementPrint.paper.department')}</dt>
@@ -153,6 +155,7 @@ function Identity({ frame, t }: { frame: PaperFrame; t: TFunction }): React.JSX.
 }
 
 function Foot({ frame, t }: { frame: PaperFrame; t: TFunction }): React.JSX.Element {
+  const paper = stationeryFor(frame.employee.id)
   return (
     <>
       {/* The line total floats beside the first line only, so the source line and its URL get the full width. */}
@@ -172,13 +175,15 @@ function Foot({ frame, t }: { frame: PaperFrame; t: TFunction }): React.JSX.Elem
         </span>
         <span>
           <img src="/brand/icon-email.png" alt="" />
-          <Mono>info@gss-group.net</Mono> · <Mono>www.gss-group.net</Mono>
+          <Mono>{paper.email}</Mono> · <Mono>{paper.website}</Mono>
         </span>
-        <span>
-          <img src="/brand/icon-phone.png" alt="" />
-          {t('statementPrint.paper.phone')} <Mono>+9712 6666898</Mono> · {t('statementPrint.paper.fax')}{' '}
-          <Mono>+971 2 666 8980</Mono>
-        </span>
+        {paper.phone && (
+          <span>
+            <img src="/brand/icon-phone.png" alt="" />
+            {t('statementPrint.paper.phone')} <Mono>{paper.phone}</Mono> · {t('statementPrint.paper.fax')}{' '}
+            <Mono>{paper.fax}</Mono>
+          </span>
+        )}
       </div>
     </>
   )

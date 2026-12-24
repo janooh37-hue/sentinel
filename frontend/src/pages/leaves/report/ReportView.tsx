@@ -280,6 +280,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
       emptyHeading={periodLabel ?? title}
       today={today}
       signatures={withSignatures}
+      employeeId={employeeId}
       lead={
         employeeId
           ? {

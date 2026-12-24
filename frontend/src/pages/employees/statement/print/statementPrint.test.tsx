@@ -945,11 +945,20 @@ describe('fix round 3: say each fact once', () => {
     ['activity', 'ar', '/employees/G3190/activity/print?period=year&lang=ar'],
     ['attendance', 'en', '/employees/G3190/attendance/print?mode=month&y=2026&m=9&lang=en'],
     ['attendance', 'ar', '/employees/G3190/attendance/print?mode=month&y=2026&m=9&lang=ar'],
-  ])('the %s statement (%s) carries its own logo in the repeating head', async (kind, _lang, path) => {
+  ])('the %s statement (%s) prints G staff on GSSG paper', async (_kind, _lang, path) => {
     renderAt(path)
     await waitFor(() => expect(sheet()).toBeInTheDocument())
-    const logo = kind === 'attendance' ? 'protect-logo' : 'gssg-wordmark'
-    expect(sheet().querySelector('thead img')).toHaveAttribute('src', `/brand/${logo}.png`)
+    expect(sheet().querySelector('thead img')).toHaveAttribute('src', '/brand/gssg-wordmark.png')
+    expect(sheet().querySelector('tfoot')).toHaveTextContent('info@gss-group.net')
     expect(sheet().querySelector('tbody img')).toBeNull()
+  })
+
+  it.each(['activity', 'attendance'])('the %s statement prints T staff on PROTECT paper', async (kind) => {
+    getEmployeeDetail.mockResolvedValue({ employee: { ...EMPLOYEE, id: 'T3190' } })
+    renderAt(`/employees/T3190/${kind}/print?lang=en`)
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(sheet().querySelector('thead img')).toHaveAttribute('src', '/brand/protect-logo.png')
+    expect(sheet().querySelector('tfoot')).toHaveTextContent('info@protectsecurity.ae')
+    expect(sheet().querySelector('tfoot')).not.toHaveTextContent('gss-group.net')
   })
 })

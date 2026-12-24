@@ -126,6 +126,24 @@ def test_corrected_draft_merges_against_main_and_keeps_retired_history(tmp_path,
     assert guard("--record", BOOK).returncode == 1
 
 
+def test_gssg_masters_may_reuse_what_protect_replaced_but_never_return_to_its_set():
+    gssg = "backend/templates/gssg/General Book.docx"
+    base = {BOOK: "protect"}
+    approved = {BOOK: "gssg -> protect"}
+    lock = approved.copy()
+    added = {**base, gssg: "gssg"}
+    assert check(base, added, lock.copy(), set(), approved)  # Still needs a recorded review.
+    assert not check(base, added, lock, {gssg}, approved)
+    assert not check(added, added, lock, set(), lock)
+
+    # On later branches the same bytes are live in one set and retired in the other.
+    assert check(added, {**added, BOOK: "gssg"}, lock.copy(), {BOOK}, lock)
+    revised = {**added, gssg: "revised"}
+    revised_lock = lock.copy()
+    assert not check(added, revised, revised_lock, {gssg}, lock)
+    assert check(revised, added, revised_lock.copy(), {gssg}, revised_lock)
+
+
 def test_reviewing_one_file_does_not_accept_an_unrelated_resave():
     old = {BOOK: "approved", SHEET: "original"}
     new = {BOOK: "reviewed", SHEET: "accidental"}

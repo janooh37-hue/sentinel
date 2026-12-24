@@ -50,6 +50,15 @@
   block-size: auto;
 }
 
+/* The GSSG wordmark is wide where the PROTECT mark is tall. */
+.armory-paper-head td.armory-paper-logo[data-stationery='gssg'] {
+  inline-size: 36mm;
+}
+
+.armory-paper-logo[data-stationery='gssg'] img {
+  inline-size: 34mm;
+}
+
 .armory-paper-head th {
   inline-size: 30mm;
   background: #e9e8e6;

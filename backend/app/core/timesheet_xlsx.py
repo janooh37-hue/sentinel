@@ -71,6 +71,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from app.api.errors import NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core.constants import ARABIC_MONTHS, TIMESHEET_DRIVERS
+from app.core.stationery import Stationery, masters_dir, stationery_for
 from app.core.timesheet_codes import (
     CODE_ABSENT,
     CODE_ANNUAL,
@@ -179,18 +180,18 @@ _CODE_LIST: Final[str] = '"P,AL,SL ,AB,TR,NG,-,R,S ,OFF,X"'
 # --------------------------------------------------------------------------- #
 
 
-def _template_path() -> Path:
+def _template_path(stationery: Stationery) -> Path:
     """The committed template, resolved **now**.
 
     Never at import time: the PyInstaller build moves ``templates_dir`` to
     ``sys._MEIPASS/templates/``, and ``GSSG_TEMPLATES_DIR`` may move it again.
     """
 
-    return get_settings().templates_dir / _TEMPLATE_NAME
+    return masters_dir(get_settings().templates_dir, stationery) / _TEMPLATE_NAME
 
 
-def _load() -> tuple[Any, Any, Any]:
-    workbook = load_workbook(_template_path())
+def _load(stationery: Stationery) -> tuple[Any, Any, Any]:
+    workbook = load_workbook(_template_path(stationery))
     return workbook, workbook[_SHEET], workbook[_PARTS]
 
 
@@ -474,10 +475,10 @@ def _fill_single(sheet: Any, parts: Any, month: EmployeeMonth) -> None:
 
 
 def render(grid: MonthGrid, *, variant: str = VARIANT_ATTENDANCE) -> bytes:
-    """One month of one roster as workbook bytes."""
+    """One month of one roster as workbook bytes, ``G`` and ``T`` staff together."""
 
     _require_variant(variant)
-    workbook, sheet, parts = _load()
+    workbook, sheet, parts = _load("protect")
     last_row = _write_band(sheet, parts, grid, statistics=variant == VARIANT_STATISTICS)
     _complete_sheet(sheet, parts, grid, last_row)
     return _finish(workbook)
@@ -492,7 +493,7 @@ def render_single(month: EmployeeMonth, employee_id: str) -> bytes:
     """
 
     _require_row(month, employee_id)
-    workbook, sheet, parts = _load()
+    workbook, sheet, parts = _load(stationery_for([employee_id]))
     _fill_single(sheet, parts, month)
     return _finish(workbook)
 
@@ -515,7 +516,7 @@ def render_single_span(months: Sequence[EmployeeMonth], employee_id: str) -> byt
             employee_id=employee_id,
         )
 
-    workbook, template_sheet, parts = _load()
+    workbook, template_sheet, parts = _load(stationery_for([employee_id]))
     for sheet, month in zip(_sheets(workbook, template_sheet, len(months)), months, strict=True):
         sheet.title = _MONTH_ABBR[month.month - 1]
         _fill_single(sheet, parts, month)

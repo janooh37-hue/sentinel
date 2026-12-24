@@ -72,6 +72,7 @@ from app.core.dateutils import excel_date_to_datetime
 from app.core.docx_render import render
 from app.core.release_list_paper import paginate_release_list
 from app.core.signature_render import DEFAULT_SIG_BOLDNESS, DEFAULT_SIG_SIZE_MM
+from app.core.stationery import Stationery
 
 log = logging.getLogger(__name__)
 
@@ -84,14 +85,21 @@ _TODAY_FMT = "%d/%m/%Y"
 _AZTEC_BOTTOM_RIGHT: frozenset[str] = frozenset(
     {"Resignation Letter", "Resignation Declaration", "Leave Undertaking"}
 )
+# The GSSG forms keep their logo inside the body table, so the top-left margin
+# is free. Only these letters put it in the corner.
+_GSSG_AZTEC_TOP_RIGHT: frozenset[str] = frozenset(
+    {"Warning Form", "Administrative Leave Form", "Leave Permit Form"}
+)
 
 
-def aztec_corner_for(template_id: str) -> str | None:
+def aztec_corner_for(template_id: str, stationery: Stationery = "protect") -> str | None:
     """Page-1 Aztec corner, except papers with a template Code 39 reference."""
     if template_id in {"General Book", "Vehicle Mileage Log"}:
         return None
     if template_id in _AZTEC_BOTTOM_RIGHT:
         return "bottom-right"
+    if stationery == "gssg" and template_id not in _GSSG_AZTEC_TOP_RIGHT:
+        return "top-left"
     return "top-right"
 
 

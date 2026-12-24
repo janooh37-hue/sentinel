@@ -57,6 +57,7 @@ from app.core.inmate_wings import normalize_wing
 from app.core.nationalities import resolve_nationality
 from app.core.roles import INMATE_REPORTER_ROLE
 from app.core.scoped_roles import is_scoped_role, routes_to_line_manager
+from app.core.stationery import form_stationery, issued_stationery, masters_dir
 from app.core.vault_manager import Vault
 from app.db.models import (
     AuditLog,
@@ -2493,10 +2494,14 @@ def generate_document(
             "employee_sig_path": _submitter_sign_path(db, submitter_id),
         }
 
+    # New papers, revisions included, follow the letter of the employee number.
+    stationery = form_stationery(template_id, employee_id, fields)
+    template_root = masters_dir(settings.templates_dir, stationery)
     primary_artifact = artifact_service.produce_from_template(
         template_id=template_id,
         data=primary_data,
         destination=destination,
+        template_root=template_root,
         stamps=artifact_service.StampPlan(
             level=revise_book.confidentiality if revise_book is not None else confidentiality,
             reference=raw_ref if commit else None,
@@ -2504,7 +2509,7 @@ def generate_document(
             and _classification is None
             and template_id not in CLASSIFIED_BOOK_FORMS
             and template_id not in VEHICLE_LETTER_FORMS,
-            aztec_corner=aztec_corner_for(template_id) if commit else None,
+            aztec_corner=aztec_corner_for(template_id, stationery) if commit else None,
             sync_general_book_footer=syncs_general_book_footer(template_id),
         ),
         converter=pdf_converter,
@@ -3009,13 +3014,16 @@ def generate_document(
                 template_id=companion_template_id,
                 data=data,
                 destination=out_dir / comp_filename,
+                template_root=template_root,
                 stamps=artifact_service.StampPlan(
                     level=(
                         revise_book.confidentiality if revise_book is not None else confidentiality
                     ),
                     reference=raw_ref if commit else None,
                     header_reference=commit and _classification is None,
-                    aztec_corner=(aztec_corner_for(companion_template_id) if commit else None),
+                    aztec_corner=(
+                        aztec_corner_for(companion_template_id, stationery) if commit else None
+                    ),
                 ),
                 converter=pdf_converter,
             )
@@ -3477,16 +3485,21 @@ def render_signed_artifact(
     )
     if template_id in CLASSIFIED_BOOK_FORMS or template_id in VEHICLE_LETTER_FORMS:
         data["ref"] = book.ref_number
+    # The signed copy keeps the paper the approver reviewed.
+    stationery = issued_stationery(
+        _authored_docx_of(db, version), template_id, book.employee_id, fields
+    )
     signed_artifact = artifact_service.produce_from_template(
         template_id=template_id,
         data=data,
         destination=out_dir / docx_name.replace(".docx", "_signed.docx"),
+        template_root=masters_dir(get_settings().templates_dir, stationery),
         stamps=artifact_service.StampPlan(
             level=book.confidentiality,
             reference=book.ref_number,
             header_reference=template_id not in CLASSIFIED_BOOK_FORMS
             and template_id not in VEHICLE_LETTER_FORMS,
-            aztec_corner=aztec_corner_for(template_id),
+            aztec_corner=aztec_corner_for(template_id, stationery),
             sync_general_book_footer=syncs_general_book_footer(template_id),
         ),
         converter=converter or convert_docx_to_pdf,
