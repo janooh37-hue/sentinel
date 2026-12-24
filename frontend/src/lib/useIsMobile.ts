@@ -10,7 +10,11 @@ export function useIsMobile(): boolean {
   useEffect(() => {
     if (typeof window === 'undefined') return
     const mql = window.matchMedia(MOBILE_QUERY)
-    const onChange = (): void => setIsMobile(mql.matches)
+    // Printing evaluates the query against the paper width. Following it would
+    // tear down the desktop shell and remount the page behind the print dialog.
+    const onChange = (): void => {
+      if (!window.matchMedia('print').matches) setIsMobile(mql.matches)
+    }
     mql.addEventListener('change', onChange)
     return () => mql.removeEventListener('change', onChange)
   }, [])

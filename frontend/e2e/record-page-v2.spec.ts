@@ -1876,13 +1876,13 @@ test.describe('14: list keys (J / Enter / Ctrl+Enter)', () => {
  * PDF bytes, parsed and painted by the production pdf.js viewer, not canvases
  * injected by the test. Opposite corners catch clipping as well as blank sheets.
  */
-function printFixture(landscape: readonly boolean[]): Buffer {
+function printFixture(landscape: readonly boolean[], portraitHeight = 842): Buffer {
   const objects: string[] = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     `<< /Type /Pages /Count ${landscape.length} /Kids [${landscape.map((_, i) => `${3 + i * 2} 0 R`).join(' ')}] >>`,
   ]
   for (const [i, wide] of landscape.entries()) {
-    const [w, h] = wide ? [842, 595] : [595, 842]
+    const [w, h] = wide ? [842, 595] : [595, portraitHeight]
     const mark = i % 2 === 0 ? '1 0 0' : '0 0.7 0'
     const content = `${mark} rg 20 ${h - 60} 40 40 re f\n0 0 1 rg ${w - 60} 20 40 40 re f\n`
     objects.push(
@@ -2029,6 +2029,26 @@ test.describe('print output: real record PDF pagination', () => {
           }
         })
       }
+    }
+  }
+})
+
+test.describe('print output: one sheet whatever the scan height or margins', () => {
+  const margin = { top: '10mm', bottom: '10mm', left: '10mm', right: '10mm' }
+  for (const lang of LANGS) {
+    for (const { name, height, options } of [
+      { name: 'scan taller than A4', height: 850, options: { preferCSSPageSize: true } },
+      { name: 'A4 with printer margins', height: 842, options: { format: 'A4', margin } },
+    ]) {
+      test(`${lang}: ${name}`, async ({ page, backend }) => {
+        backend.pdfBytes = printFixture([false], height)
+        await boot(page, backend, { lang, cell: DESKTOP, path: '/books/48?paper=generated' })
+        await page.locator('[data-record-paper] canvas').first().waitFor()
+        const marks = await printedMarks(page, await page.pdf({ printBackground: true, ...options }))
+        expect(marks, 'no blank trailing sheet').toHaveLength(1)
+        expect(marks[0]!.red, 'top corner printed').toBeGreaterThan(5)
+        expect(marks[0]!.blue, 'bottom corner printed').toBeGreaterThan(5)
+      })
     }
   }
 })

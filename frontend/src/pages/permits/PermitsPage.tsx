@@ -253,6 +253,8 @@ export function PermitsPage(): React.JSX.Element {
         value={tab}
         onValueChange={(v) => setTab(v === 'items' ? v : null)}
         className="flex min-h-0 flex-1 flex-col"
+        // Even empty, a box ahead of the named-@page register costs a blank first sheet.
+        data-print-hide
       >
         {/* Header + tabs: one band on the raised surface */}
         <header className="border-b border-border bg-surface px-4 pb-3 pt-3 md:px-6 md:pb-4 md:pt-5">
