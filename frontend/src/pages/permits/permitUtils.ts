@@ -5,7 +5,9 @@
  */
 import type { TFunction } from 'i18next'
 
-import { api, type PermitDerivedStatus, type PermitListItem, type PermitZone } from '@/lib/api'
+import { addDays, addMonths, addWeeks, addYears, format, subDays } from 'date-fns'
+
+import { api, type PermitDerivedStatus, type PermitListItem, type PermitValidityPeriod, type PermitZone } from '@/lib/api'
 
 export type Tone = 'neutral' | 'active' | 'warning' | 'danger' | 'info' | 'outline'
 
@@ -99,15 +101,39 @@ export const permitBookQuery = (bookId: number) => ({
   queryFn: () => api.getBook(bookId),
 })
 
-/** Today as YYYY-MM-DD, for date-input `min` bounds. */
+/** Today in the UAE as YYYY-MM-DD. The UTC day is still yesterday until 4 AM here. */
 export function todayISO(): string {
-  return new Date().toISOString().slice(0, 10)
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date())
 }
 
-/** Today + `days` as YYYY-MM-DD. Used for a sensible default permit window so
- * new permits aren't born inside the "expiring" threshold. */
-export function plusDaysISO(days: number): string {
-  const d = new Date()
-  d.setDate(d.getDate() + days)
-  return d.toISOString().slice(0, 10)
+/** Last valid day of a period: the day before the same date N units later, as the server
+ *  computes it (`period_end`). Months are clamped, so Jan 31 plus a month is Feb 28. */
+export function periodEnd(start: string, period: PermitValidityPeriod): string {
+  const from = new Date(`${start}T00:00:00`)
+  const add = { day: addDays, week: addWeeks, month: addMonths, year: addYears }[period.unit]
+  const last = subDays(add(from, period.value), 1)
+  return format(last < from ? from : last, 'yyyy-MM-dd')
 }
+
+/** Status badge of a register row. A permit whose letter is not approved cannot be used
+ *  yet, so its dates alone must not read as "active". */
+export function rowStatus(t: TFunction, row: PermitListItem): { tone: Tone; label: string } {
+  const running = row.derived_status === 'active' || row.derived_status === 'expiring'
+  if (running && row.approval_state && row.approval_state !== 'approved') {
+    return { tone: 'neutral', label: t('permits.notApproved') }
+  }
+  return { tone: statusTone(row.derived_status), label: t(`permits.status.${row.derived_status}`) }
+}
+
+/** What a row is still missing: "2 UAE IDs missing · 1 licence missing". */
+export function missingScans(t: TFunction, row: Pick<PermitListItem, 'missing_ids' | 'missing_licences'>): string | null {
+  const parts = [
+    row.missing_ids ? t('permits.missing.ids', { count: row.missing_ids }) : null,
+    row.missing_licences ? t('permits.missing.licences', { count: row.missing_licences }) : null,
+  ].filter(Boolean)
+  return parts.length ? parts.join(' · ') : null
+}
+
+/** The permit is about to end and nobody has renewed it. */
+export const needsRenewal = (row: PermitListItem): boolean =>
+  row.derived_status === 'expiring' && !row.renewed_by_id

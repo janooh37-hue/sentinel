@@ -12,6 +12,9 @@ vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ capabilities: new Set(['permits.create', 'permits.edit']), isLoading: false, has: () => true }),
 }))
 
+const mobile = vi.hoisted(() => ({ value: false }))
+vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => mobile.value }))
+
 // Silence toast in tests
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }))
 
@@ -425,4 +428,126 @@ describe('PermitFormDialog', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 7 })))
     expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('1 scan could not be attached'), { reference: 'P-7' })
     expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  describe('filling the form', () => {
+    const scan = (name = 'id.jpg'): File => new File(['x'], name, { type: 'image/jpeg' })
+
+    it('keeps what was typed when a scan cannot read the name', async () => {
+      vi.mocked(api.scanEmiratesId).mockResolvedValue({ name: null, uae_id: '784-1990-1234567-1', nationality: null })
+      renderForm()
+      await userEvent.type(screen.getByLabelText('Full name'), 'سالم')
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan())
+      expect(await screen.findByDisplayValue('784-1990-1234567-1')).toBeInTheDocument()
+      expect(screen.getByLabelText('Full name')).toHaveValue('سالم')
+      expect(screen.getByText(/some details could not be read/i)).toBeInTheDocument()
+    })
+
+    it('says so when a scan cannot be read at all, and still attaches it', async () => {
+      vi.mocked(api.scanEmiratesId).mockRejectedValue(new Error('boom'))
+      renderForm()
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan())
+      expect(await screen.findByText(/attached, but it could not be read/i)).toBeInTheDocument()
+    })
+
+    it('reads several IDs into a row each and counts the missing scans', async () => {
+      vi.mocked(api.scanEmiratesId)
+        .mockResolvedValueOnce({ name: 'محمد', uae_id: '784-1', nationality: 'مصر' })
+        .mockResolvedValueOnce({ name: 'راكيش', uae_id: '784-2', nationality: 'الهند' })
+      renderForm()
+      await userEvent.upload(screen.getByLabelText(/scan several ids/i), [scan('a.jpg'), scan('b.jpg')])
+      expect(await screen.findByDisplayValue('راكيش')).toBeInTheDocument()
+      expect(screen.getAllByLabelText('Full name')).toHaveLength(2)
+      await userEvent.click(screen.getByRole('button', { name: /add another person/i }))
+      await userEvent.type(screen.getAllByLabelText('Full name')[2], 'Ali')
+      expect(screen.getByText('1 UAE ID missing')).toBeInTheDocument()
+      expect(screen.getByText('UAE ID number of Ali')).toBeInTheDocument()
+    })
+
+    it('adds people pasted from a spreadsheet', async () => {
+      renderForm()
+      await userEvent.click(screen.getByRole('button', { name: /paste from excel/i }))
+      await userEvent.click(screen.getByLabelText(/copy the rows in excel/i))
+      await userEvent.paste('الاسم\tالهوية\tالمهنة\n1\tسالم خلفان\t784-1990-1234567-1\tفني\tالإمارات')
+      await userEvent.click(screen.getByRole('button', { name: /add these people/i }))
+      expect(screen.getByLabelText('Full name')).toHaveValue('سالم خلفان')
+      expect(screen.getByLabelText('UAE ID')).toHaveValue('784-1990-1234567-1')
+      expect(screen.getByLabelText('Job / trade')).toHaveValue('فني')
+      expect(screen.getByLabelText('Nationality')).toHaveValue('الإمارات')
+    })
+
+    it('copies people, vehicles and scans from the company\'s latest permit', async () => {
+      vi.spyOn(api, 'listPermits').mockResolvedValue({
+        items: [{ id: 3, permit_no: 'PMT-0003', company: 'ACME', people_count: 1, vehicle_count: 1 }],
+        total: 1, limit: 20, offset: 0,
+      } as never)
+      vi.spyOn(api, 'getPermit').mockResolvedValue({
+        ...editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }),
+        people: [{ id: 11, name: 'Ali', uae_id: '784-1', role: 'Electrician', nationality: 'مصر', id_doc_name: 'ali.pdf' }],
+        vehicles: [{ id: 21, plate_no: 'A 1', make_model: 'Hilux', license_doc_name: null }],
+      } as never)
+      vi.spyOn(api, 'fetchPersonDocumentBlob').mockResolvedValue(new Blob(['scan']))
+      vi.spyOn(api, 'createPermit').mockResolvedValue({ id: 7, people: [{ id: 70 }], vehicles: [{ id: 80 }] } as never)
+      const upload = vi.mocked(api.uploadPersonDocument).mockResolvedValue({ id: 7 } as never)
+      renderForm()
+      await userEvent.type(screen.getByLabelText(/company/i), 'ACME')
+      await userEvent.click(await screen.findByRole('button', { name: /copy its details/i }))
+      expect(await screen.findByDisplayValue('Ali')).toBeInTheDocument()
+      expect(screen.getByDisplayValue('Hilux')).toBeInTheDocument()
+      expect(screen.getByText('1 licence missing')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: /issue permit/i }))
+      await waitFor(() => expect(upload).toHaveBeenCalledWith(7, 70, expect.objectContaining({ name: 'ali.pdf' })))
+    })
+
+    it('shows the last valid day and sends the notes', async () => {
+      const createSpy = vi.spyOn(api, 'createPermit').mockResolvedValue({ id: 7, people: [], vehicles: [] } as never)
+      renderForm()
+      await userEvent.type(screen.getByLabelText(/company/i), 'ACME')
+      await userEvent.type(screen.getByLabelText('Full name'), 'Ali')
+      await userEvent.type(screen.getByLabelText('UAE ID'), '784-1')
+      await userEvent.type(screen.getByLabelText('Job / trade'), 'Electrician')
+      await userEvent.click(screen.getByRole('button', { name: /al wathba 1.*green/i }))
+      await userEvent.clear(screen.getByLabelText(/start date/i))
+      await userEvent.type(screen.getByLabelText(/start date/i), '2026-12-24')
+      expect(screen.getAllByText('23 Jan 2027').length).toBeGreaterThan(0)
+      await userEvent.type(screen.getByLabelText(/notes/i), 'Main gate')
+      await userEvent.click(screen.getByRole('button', { name: /issue permit/i }))
+      await waitFor(() => expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ notes: 'Main gate' })))
+    })
+
+    it('asks before closing with unsaved details, but not when nothing was entered', async () => {
+      const onOpenChange = vi.fn()
+      const form = (
+        <QueryClientProvider client={new QueryClient()}>
+          <PermitFormDialog open onOpenChange={onOpenChange} onSaved={vi.fn()} />
+        </QueryClientProvider>
+      )
+      const first = render(form)
+      await userEvent.click(screen.getByRole('button', { name: /^cancel$/i }))
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+      first.unmount()
+      onOpenChange.mockClear()
+
+      render(form)
+      await userEvent.type(screen.getByLabelText(/company/i), 'ACME')
+      await userEvent.keyboard('{Escape}')
+      expect(onOpenChange).not.toHaveBeenCalled()
+      await userEvent.click(await screen.findByRole('button', { name: /close without saving/i }))
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+    })
+
+    it('walks through steps on a phone and leads back to what is missing', async () => {
+      mobile.value = true
+      try {
+        renderForm()
+        expect(screen.getByText('Step 1 of 5: Company')).toBeInTheDocument()
+        expect(screen.queryByLabelText('Full name')).not.toBeInTheDocument()
+        for (let step = 0; step < 4; step += 1) await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+        expect(screen.getByRole('button', { name: /issue permit/i })).toBeDisabled()
+        await userEvent.click(screen.getByRole('button', { name: 'At least one person' }))
+        expect(screen.getByLabelText('Full name')).toBeInTheDocument()
+      } finally {
+        mobile.value = false
+      }
+    })
   })

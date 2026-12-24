@@ -2,8 +2,9 @@
  * PermitDetailDialog — the read + manage surface for one permit.
  *
  * Fetches the permit fresh (so the people list is always current), shows the
- * header facts, and — for users with `permits.edit` — hosts the amendment
- * actions: add / remove person, renew, revoke, delete. Renew and revoke use
+ * header facts and any missing scan, and — for users with `permits.edit` — hosts the
+ * amendment actions: add / remove people, renew, revoke, delete. Renewing issues a new
+ * permit, so the page then opens that one. Renew and revoke use
  * inline panels (not nested modals) to keep the Radix dialog stack shallow;
  * delete uses the AlertDialog-based ConfirmDialog.
  */
@@ -37,23 +38,19 @@ import {
   approvalTone,
   fmtDate,
   fmtLongDate,
+  periodEnd,
   permitBookQuery,
   statusTone,
+  todayISO,
   type PermitApprovalState,
 } from './permitUtils'
 import { EMIRATES } from './emirates'
+import { PeopleEditor } from './PeopleEditor'
+import { ValidityPicker } from './ValidityPicker'
+import { isBlankPerson, missingFields, newPerson, personPayload, type PersonRow } from './rosterRows'
 
 const inputCls =
   'h-9 rounded-md border border-input bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
-
-type Validity = PermitValidityPeriod
-const PRESETS: Array<{ label: string; value: number; unit: Validity['unit'] }> = [
-  { label: 'oneDay', value: 1, unit: 'day' },
-  { label: 'oneWeek', value: 1, unit: 'week' },
-  { label: 'oneMonth', value: 1, unit: 'month' },
-  { label: 'sixMonths', value: 6, unit: 'month' },
-  { label: 'oneYear', value: 1, unit: 'year' },
-]
 
 interface Props {
   permitId: number
@@ -61,9 +58,21 @@ interface Props {
   onOpenChange: (open: boolean) => void
   onEdit: (permit: PermitRead) => void
   onNotFound: () => void
+  /** Open another permit: the renewal just issued, or the one a link names. */
+  onOpenPermit: (id: number) => void
+  /** Start on the renewal panel (the register's Renew button). */
+  startRenewing?: boolean
 }
 
-export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNotFound }: Props): React.JSX.Element {
+export function PermitDetailDialog({
+  permitId,
+  open,
+  onOpenChange,
+  onEdit,
+  onNotFound,
+  onOpenPermit,
+  startRenewing = false,
+}: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const { has } = useCapabilities()
@@ -84,7 +93,7 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
     if (missing) onNotFound()
   }, [onNotFound, query.data, query.error, query.isSuccess])
 
-  const [renewOpen, setRenewOpen] = useState(false)
+  const [renewOpen, setRenewOpen] = useState(startRenewing)
   const [revokeOpen, setRevokeOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   // One confirm for every "remove" icon — they all fire a mutation immediately otherwise.
@@ -94,14 +103,11 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
     | { kind: 'paper' }
     | null
   >(null)
-  const [renewValidity, setRenewValidity] = useState<Validity>({ value: 1, unit: 'month' })
-  const [renewCustomOpen, setRenewCustomOpen] = useState(false)
+  const [renewValidity, setRenewValidity] = useState<PermitValidityPeriod>({ value: 1, unit: 'month' })
   const [renewReason, setRenewReason] = useState('')
   const [revokeReason, setRevokeReason] = useState('')
-  const [personName, setPersonName] = useState('')
-  const [personUae, setPersonUae] = useState('')
-  const [personRole, setPersonRole] = useState('')
-  const [personNationality, setPersonNationality] = useState('')
+  const [newPeople, setNewPeople] = useState<PersonRow[]>(() => [newPerson()])
+  const [vehicleFile, setVehicleFile] = useState<File | null>(null)
   const [vehiclePlate, setVehiclePlate] = useState('')
   const [vehiclePlateEmirate, setVehiclePlateEmirate] = useState('')
   const [vehicleMakeModel, setVehicleMakeModel] = useState('')
@@ -122,20 +128,30 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
   const onErr = (err: unknown): void => {
     toast.error(apiErrorMessage(err))
   }
-  const addPerson = useMutation({
-    mutationFn: () =>
-      api.addPermitPerson(permitId, {
-        name: personName.trim(),
-        uae_id: personUae.trim(),
-        nationality: personNationality.trim() || null,
-        role: personRole.trim(),
-      }),
-    onSuccess: () => {
+  const peopleToAdd = newPeople.filter((row) => !isBlankPerson(row))
+  const canAddPeople =
+    peopleToAdd.length > 0 && peopleToAdd.every((row) => missingFields(row).length === 0 && row.scan !== 'reading')
+  const addPeople = useMutation({
+    mutationFn: async () => {
+      const known = new Set(permit?.people.map((person) => person.id))
+      const saved = await api.addPermitPeople(permitId, peopleToAdd.map(personPayload))
+      // The new people come back in the order they were sent.
+      const added = saved.people.filter((person) => !known.has(person.id))
+      let failed = 0
+      for (const [index, row] of peopleToAdd.entries()) {
+        if (!row.file || !added[index]) continue
+        try {
+          await api.uploadPersonDocument(permitId, added[index].id, row.file)
+        } catch {
+          failed += 1
+        }
+      }
+      return failed
+    },
+    onSuccess: (failed) => {
       invalidate()
-      setPersonName('')
-      setPersonUae('')
-      setPersonRole('')
-      setPersonNationality('')
+      setNewPeople([newPerson()])
+      if (failed) toast.warning(t('permits.attachFailed', { count: failed }), { reference: permit?.permit_no ?? undefined })
     },
     onError: onErr,
   })
@@ -150,11 +166,12 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
       validity: renewValidity,
       reason: renewReason.trim() || undefined,
     }),
-    onSuccess: () => {
+    onSuccess: (renewal) => {
       invalidate()
       setRenewOpen(false)
       setRenewReason('')
-      toast.success(t('common.savedToast'))
+      toast.success(t('permits.renew.issued'), { reference: renewal.permit_no ?? undefined })
+      onOpenPermit(renewal.id)
     },
     onError: onErr,
   })
@@ -225,8 +242,9 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
   })
 
   const addVehicle = useMutation({
-    mutationFn: () =>
-      api.addPermitVehicle(permitId, {
+    mutationFn: async () => {
+      const known = new Set(permit?.vehicles.map((vehicle) => vehicle.id))
+      const saved = await api.addPermitVehicle(permitId, {
         plate_no: vehiclePlate.trim() || null,
         plate_emirate: vehiclePlateEmirate.trim() || null,
         make_model: vehicleMakeModel.trim() || null,
@@ -235,9 +253,19 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
         plate_category: vehiclePlateCategory.trim() || null,
         traffic_no: vehicleTrafficNo.trim() || null,
         reg_expiry: vehicleRegExpiry.trim() || null,
-      }),
+      })
+      const added = saved.vehicles?.find((vehicle) => !known.has(vehicle.id))
+      if (!vehicleFile || !added) return
+      try {
+        await api.uploadVehicleDocument(permitId, added.id, vehicleFile)
+      } catch {
+        // The vehicle is saved, so keep the form clear and say what is left to attach.
+        toast.warning(t('permits.attachFailed', { count: 1 }), { reference: permit?.permit_no ?? undefined })
+      }
+    },
     onSuccess: () => {
       invalidate()
+      setVehicleFile(null)
       setVehiclePlate('')
       setVehiclePlateEmirate('')
       setVehicleMakeModel('')
@@ -295,18 +323,8 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
   const previewVehicleDoc = (vehicleId: number): Promise<void> =>
     openBlob(() => api.fetchVehicleDocumentBlob(permitId, vehicleId), `${permitSlug}-vehicle-${vehicleId}.pdf`)
 
-  const handleScanId = async (file: File): Promise<void> => {
-    try {
-      const result = await api.scanEmiratesId(file)
-      if (result.name) setPersonName(result.name)
-      if (result.uae_id) setPersonUae(result.uae_id)
-      if (result.nationality) setPersonNationality(result.nationality)
-    } catch {
-      // scan failure is non-fatal; user can fill in manually
-    }
-  }
-
   const handleScanLicence = async (file: File): Promise<void> => {
+    setVehicleFile(file)
     try {
       const result = await api.scanVehicleLicence(file)
       if (result.plate_no) setVehiclePlate(result.plate_no)
@@ -317,8 +335,9 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
       if (result.plate_category) setVehiclePlateCategory(result.plate_category)
       if (result.traffic_no) setVehicleTrafficNo(result.traffic_no)
       if (result.reg_expiry) setVehicleRegExpiry(result.reg_expiry)
+      if (!result.plate_no) toast.warning(t('permits.scan.failed', { document: t('permits.vehicle.licence') }))
     } catch {
-      // scan failure is non-fatal
+      toast.warning(t('permits.scan.failed', { document: t('permits.vehicle.licence') }))
     }
   }
 
@@ -347,6 +366,11 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
   const activePeople = permit?.people.filter((p) => p.removed_at === null) ?? []
   const activeVehicles = permit?.vehicles.filter((v) => v.removed_at === null) ?? []
   const isRevoked = permit?.status === 'revoked'
+  const withoutId = activePeople.filter((person) => !person.id_doc_name)
+  const withoutLicence = activeVehicles.filter((vehicle) => !vehicle.license_doc_name)
+  // The renewal follows on from this permit, or starts today once it has expired.
+  const dayAfterEnd = permit ? periodEnd(permit.end_date, { value: 2, unit: 'day' }) : null
+  const renewStart = dayAfterEnd && dayAfterEnd > todayISO() ? dayAfterEnd : todayISO()
   const approvalState = (permit?.approval_state ?? 'none') as PermitApprovalState
   // Only a letter that isn't already in the loop can be (re-)sent.
   const canSend =
@@ -410,6 +434,83 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
                 )}
               </div>
 
+              {/* Renew panel */}
+              {renewOpen && canEdit && !isRevoked && permit.renewed_by_id == null && (
+                <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+                  <h3 className="font-semibold">{t('permits.renew.title')}</h3>
+                  <p className="text-muted-foreground">{t('permits.renew.help')}</p>
+                  <ValidityPicker value={renewValidity} onChange={setRenewValidity} />
+                  {renewStart && renewValidity.value > 0 && Number.isInteger(renewValidity.value) && (
+                    <p aria-live="polite">
+                      {t('permits.renew.window', {
+                        start: fmtLongDate(renewStart, i18n.language),
+                        end: fmtLongDate(periodEnd(renewStart, renewValidity), i18n.language),
+                      })}
+                    </p>
+                  )}
+                  <label className="flex flex-col gap-1">
+                    <span className="text-xs text-muted-foreground">{t('permits.renew.reason')}</span>
+                    <input
+                      className={inputCls}
+                      dir="auto"
+                      placeholder={t('permits.renew.reasonExample')}
+                      value={renewReason}
+                      onChange={(e) => setRenewReason(e.target.value)}
+                    />
+                  </label>
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" variant="ghost" onClick={() => setRenewOpen(false)}>
+                      {t('common.cancel')}
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={!Number.isInteger(renewValidity.value) || renewValidity.value <= 0 || renew.isPending}
+                      onClick={() => renew.mutate()}
+                    >
+                      {t('permits.renew.save')}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {(permit.renewed_from_id != null || permit.renewed_by_id != null) && (
+                <p className="flex flex-wrap items-center gap-x-1.5">
+                  {permit.renewed_from_id != null && (
+                    <PermitLink
+                      text={t('permits.renew.renewalOf')}
+                      no={permit.renewed_from_no}
+                      onClick={() => onOpenPermit(permit.renewed_from_id!)}
+                    />
+                  )}
+                  {permit.renewed_by_id != null && (
+                    <PermitLink
+                      text={t('permits.renew.renewedBy')}
+                      no={permit.renewed_by_no}
+                      onClick={() => onOpenPermit(permit.renewed_by_id!)}
+                    />
+                  )}
+                </p>
+              )}
+
+              {(withoutId.length > 0 || withoutLicence.length > 0) && !isRevoked && (
+                <div className="rounded-lg bg-warning-soft px-3 py-2.5 text-warning">
+                  <p className="font-semibold">{t('permits.missing.title')}</p>
+                  <ul className="mt-1 list-disc ps-4">
+                    {withoutId.length > 0 && (
+                      <li>
+                        {t('permits.missing.ids', { count: withoutId.length })}: <bdi>{withoutId.map((person) => person.name).join('، ')}</bdi>
+                      </li>
+                    )}
+                    {withoutLicence.length > 0 && (
+                      <li>
+                        {t('permits.missing.licences', { count: withoutLicence.length })}:{' '}
+                        <bdi>{withoutLicence.map((vehicle) => vehicle.plate_no ?? t('permits.vehicle.noPlate')).join('، ')}</bdi>
+                      </li>
+                    )}
+                  </ul>
+                </div>
+              )}
+
               {/* Facts grid */}
               <dl className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
                 <Fact label={t('permits.detail.company')} value={permit.company} />
@@ -424,6 +525,9 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
                         {t('permits.detail.permitTime', {
                           period: t(`permits.validityPeriod.${permit.validity.unit}`, { count: permit.validity.value }),
                         })}
+                      </span>
+                      <span className="block">
+                        {t('permits.detail.ends', { date: fmtLongDate(permit.end_date, i18n.language) })}
                       </span>
                     </div>
                   }
@@ -584,80 +688,19 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
                   </ul>
                 )}
 
-                {/* Add person (edit + not revoked) */}
                 {canEdit && !isRevoked && (
-                  <div className="flex flex-col gap-2">
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1.3fr_1fr_1fr_1fr_auto]">
-                      <label className="flex flex-col gap-1">
-                        <span className="text-xs text-muted-foreground sm:sr-only">{t('permits.person.name')}</span>
-                        <input
-                          className={inputCls}
-                          placeholder={t('permits.person.name')}
-                          dir="auto"
-                          value={personName}
-                          onChange={(e) => setPersonName(e.target.value)}
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-xs text-muted-foreground sm:sr-only">{t('permits.person.uaeId')}</span>
-                        <input
-                          className={inputCls}
-                          placeholder={t('permits.person.uaeId')}
-                          value={personUae}
-                          onChange={(e) => setPersonUae(e.target.value)}
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-xs text-muted-foreground sm:sr-only">{t('permits.person.role')}</span>
-                        <input
-                          className={inputCls}
-                          placeholder={t('permits.person.role')}
-                          aria-label={t('permits.person.role')}
-                          dir="auto"
-                          value={personRole}
-                          onChange={(e) => setPersonRole(e.target.value)}
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-xs text-muted-foreground sm:sr-only">{t('permits.person.nationality')}</span>
-                        <input
-                          className={inputCls}
-                          placeholder={t('permits.person.nationality')}
-                          dir="auto"
-                          value={personNationality}
-                          onChange={(e) => setPersonNationality(e.target.value)}
-                        />
-                      </label>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={
-                          personName.trim().length === 0 ||
-                          personUae.trim().length === 0 ||
-                          personRole.trim().length === 0 ||
-                          addPerson.isPending
-                        }
-                        onClick={() => addPerson.mutate()}
-                      >
-                        <UserPlus className="me-1.5 h-4 w-4" aria-hidden />
-                        {t('permits.person.add')}
-                      </Button>
-                    </div>
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground hover:text-primary">
-                      <ScanLine className="h-3.5 w-3.5" aria-hidden />
-                      {t('permits.person.scanId')}
-                      <input
-                        type="file"
-                        accept="image/*,application/pdf"
-                        aria-label={t('permits.person.scanId')}
-                        className="sr-only"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0]
-                          if (file) void handleScanId(file)
-                          e.target.value = ''
-                        }}
-                      />
-                    </label>
+                  <div className="flex flex-col gap-2.5 rounded-lg border border-border p-3">
+                    <h4 className="text-xs font-semibold text-foreground">{t('permits.person.addMany')}</h4>
+                    <PeopleEditor rows={newPeople} onRows={setNewPeople} />
+                    <Button
+                      type="button"
+                      className="self-end max-md:min-h-11"
+                      disabled={!canAddPeople || addPeople.isPending}
+                      onClick={() => addPeople.mutate()}
+                    >
+                      <UserPlus className="me-1.5 h-4 w-4" aria-hidden />
+                      {t('permits.person.addCount', { count: Math.max(1, peopleToAdd.length) })}
+                    </Button>
                   </div>
                 )}
               </section>
@@ -844,105 +887,6 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
                 )}
               </section>
 
-              {/* Renew panel */}
-              {renewOpen && (
-                <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
-                  <p className="text-xs text-muted-foreground">{t('permits.renew.help')}</p>
-                  <fieldset className="flex min-w-0 flex-col gap-2">
-                    <legend className="text-xs text-muted-foreground">{t('permits.form.permitValidity')}</legend>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
-                      {PRESETS.map((preset) => (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          aria-pressed={!renewCustomOpen && renewValidity.value === preset.value && renewValidity.unit === preset.unit}
-                          onClick={() => {
-                            setRenewValidity({ value: preset.value, unit: preset.unit })
-                            setRenewCustomOpen(false)
-                          }}
-                          className={`rounded-lg border px-2 py-2 text-sm font-medium text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                            !renewCustomOpen && renewValidity.value === preset.value && renewValidity.unit === preset.unit
-                              ? 'border-primary bg-primary-soft text-primary'
-                              : 'border-border text-muted-foreground hover:bg-surface-tinted'
-                          }`}
-                        >
-                          {t(`permits.form.${preset.label}`)}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        aria-pressed={renewCustomOpen}
-                        onClick={() => setRenewCustomOpen(true)}
-                        className={`rounded-lg border px-2 py-2 text-sm font-medium text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                          renewCustomOpen
-                            ? 'border-primary bg-primary-soft text-primary'
-                            : 'border-border text-muted-foreground hover:bg-surface-tinted'
-                        }`}
-                      >
-                        {t('permits.form.customPeriod')}
-                      </button>
-                    </div>
-                    {renewCustomOpen && (
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        <label className="flex flex-col gap-1">
-                          <span className="text-xs text-muted-foreground">{t('permits.form.durationValue')}</span>
-                          <input
-                            type="number"
-                            min="1"
-                            step="1"
-                            className={inputCls}
-                            aria-label={t('permits.form.durationValue')}
-                            value={renewValidity.value || ''}
-                            autoFocus
-                            onChange={(e) => setRenewValidity((current) => ({
-                              ...current,
-                              value: Number(e.target.value),
-                            }))}
-                          />
-                        </label>
-                        <label className="flex flex-col gap-1">
-                          <span className="text-xs text-muted-foreground">{t('permits.form.durationUnit')}</span>
-                          <select
-                            className={inputCls}
-                            aria-label={t('permits.form.durationUnit')}
-                            value={renewValidity.unit}
-                            onChange={(e) => setRenewValidity((current) => ({
-                              ...current,
-                              unit: e.target.value as Validity['unit'],
-                            }))}
-                          >
-                            {(['day', 'week', 'month', 'year'] as const).map((unit) => (
-                              <option key={unit} value={unit}>{t(`permits.form.unit${unit[0].toUpperCase()}${unit.slice(1)}`)}</option>
-                            ))}
-                          </select>
-                        </label>
-                      </div>
-                    )}
-                  </fieldset>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-xs text-muted-foreground">{t('permits.renew.reason')}</span>
-                    <input
-                      className={inputCls}
-                      dir="auto"
-                      value={renewReason}
-                      onChange={(e) => setRenewReason(e.target.value)}
-                    />
-                  </label>
-                  <div className="flex justify-end gap-2">
-                    <Button type="button" variant="ghost" onClick={() => setRenewOpen(false)}>
-                      {t('common.cancel')}
-                    </Button>
-                    <Button
-                      type="button"
-                      disabled={!Number.isInteger(renewValidity.value) || renewValidity.value <= 0 || renew.isPending}
-                      onClick={() => renew.mutate()}
-                    >
-                      {t('permits.renew.save')}
-                    </Button>
-                  </div>
-                </div>
-              )}
-
               {/* Revoke panel */}
               {revokeOpen && (
                 <div className="flex flex-col gap-2 rounded-lg border border-destructive/40 p-3">
@@ -1016,13 +960,12 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
                     {t('permits.actions.edit')}
                   </Button>
                 )}
-                {canEdit && (
+                {canEdit && permit.renewed_by_id == null && (
                   <Button
                     type="button"
                     variant="outline"
                     onClick={() => {
                       setRenewValidity({ value: 1, unit: 'month' })
-                      setRenewCustomOpen(false)
                       setRenewReason('')
                       setRenewOpen((v) => !v)
                       setRevokeOpen(false)
@@ -1086,6 +1029,22 @@ export function PermitDetailDialog({ permitId, open, onOpenChange, onEdit, onNot
         />
       </DialogContent>
     </DialogRoot>
+  )
+}
+
+function PermitLink({ text, no, onClick }: { text: string; no?: string | null; onClick: () => void }): React.JSX.Element {
+  return (
+    <span className="inline-flex items-center gap-1">
+      {text}
+      <button
+        type="button"
+        dir="ltr"
+        className="min-h-11 rounded-sm font-mono font-medium text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-0"
+        onClick={onClick}
+      >
+        {no}
+      </button>
+    </span>
   )
 }
 

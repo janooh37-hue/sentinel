@@ -15,7 +15,7 @@ vi.mock('@/lib/useCapabilities', () => ({
   }),
 }))
 
-vi.mock('@/lib/toast', () => ({ toast: { loading: vi.fn(() => 'pending-upload'), dismiss: vi.fn(), success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { loading: vi.fn(() => 'pending-upload'), dismiss: vi.fn(), success: vi.fn(), error: vi.fn(), warning: vi.fn() } }))
 
 const basePermit = {
   id: 99,
@@ -58,12 +58,12 @@ vi.mock('@/lib/api', async (importOriginal) => {
   }
 })
 
-function renderDetail(permitOverrides: object = {}) {
+function renderDetail(permitOverrides: object = {}, onOpenPermit = vi.fn()) {
   vi.spyOn(api, 'getPermit').mockResolvedValue({ ...basePermit, ...permitOverrides } as never)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
-      <PermitDetailDialog permitId={99} open onOpenChange={vi.fn()} onEdit={vi.fn()} onNotFound={vi.fn()} />
+      <PermitDetailDialog permitId={99} open onOpenChange={vi.fn()} onEdit={vi.fn()} onNotFound={vi.fn()} onOpenPermit={onOpenPermit} />
     </QueryClientProvider>,
   )
 }
@@ -276,7 +276,7 @@ describe('PermitDetailDialog', () => {
     expect(screen.queryByRole('button', { name: /send for approval/i })).not.toBeInTheDocument()
   })
 })
-  it('renders start date and validity period without exposing the end date', async () => {
+  it('renders start date and validity period and the last valid day', async () => {
     renderDetail()
     await waitFor(() => expect(screen.getByText('Test Corp')).toBeInTheDocument())
 
@@ -284,8 +284,7 @@ describe('PermitDetailDialog', () => {
     expect(validityFact).toHaveTextContent('Starts 06 Aug 2026')
     expect(validityFact).toHaveTextContent('Permit time: 1 month')
     expect(screen.getByText('Permit time: 1 month')).toBeInTheDocument()
-    expect(screen.queryByText('06 Sep 2026')).not.toBeInTheDocument()
-    expect(screen.queryByText('2026-09-06')).not.toBeInTheDocument()
+    expect(validityFact).toHaveTextContent(/Ends 06 Sept? 2026/)
   })
 
   it('pluralizes a six-month detail period in English', async () => {
@@ -328,35 +327,66 @@ describe('PermitDetailDialog', () => {
     expect(screen.getByRole('group', { name: 'Permit validity' })).toBeInTheDocument()
   })
 
-  it('requires a job role and sends it when adding a person, then resets the form', async () => {
-    const addSpy = vi.spyOn(api, 'addPermitPerson').mockResolvedValue({ ...basePermit } as never)
+  it('adds several people in one request, attaches their scans, then resets the form', async () => {
+    const people = [
+      { id: 1, name: 'Jane Doe', removed_at: null },
+      { id: 2, name: 'Omar', removed_at: null },
+    ]
+    const addSpy = vi.spyOn(api, 'addPermitPeople').mockResolvedValue({ ...basePermit, people } as never)
+    const uploadSpy = vi.spyOn(api, 'uploadPersonDocument').mockResolvedValue({ ...basePermit } as never)
+    vi.spyOn(api, 'scanEmiratesId').mockResolvedValue({ name: 'Omar', uae_id: '784-2', nationality: null })
     renderDetail()
     await waitFor(() => expect(screen.getByText('Test Corp')).toBeInTheDocument())
 
-    const addButton = screen.getByRole('button', { name: /add person/i })
+    const addButton = screen.getByRole('button', { name: /^add person$/i })
     expect(addButton).toBeDisabled()
     await userEvent.type(screen.getByLabelText('Full name'), '  Jane Doe  ')
     await userEvent.type(screen.getByLabelText('UAE ID'), ' 784-123 ')
-    expect(screen.getByLabelText('Nationality')).toHaveValue('')
     expect(addButton).toBeDisabled()
     await userEvent.type(screen.getByLabelText('Job / trade'), '  Electrician  ')
     expect(addButton).toBeEnabled()
-    await userEvent.click(addButton)
 
-    await waitFor(() => expect(addSpy).toHaveBeenCalledWith(99, {
-      name: 'Jane Doe',
-      uae_id: '784-123',
-      nationality: null,
-      role: 'Electrician',
-    }))
-    expect(screen.getByPlaceholderText('Full name')).toHaveValue('')
-    expect(screen.getByPlaceholderText('UAE ID')).toHaveValue('')
-    expect(screen.getByLabelText('Job / trade')).toHaveValue('')
+    const scan = new File(['x'], 'omar.jpg', { type: 'image/jpeg' })
+    await userEvent.upload(screen.getByLabelText(/scan several ids/i), scan)
+    expect(await screen.findByDisplayValue('Omar')).toBeInTheDocument()
+    await userEvent.type(screen.getAllByLabelText('Job / trade')[1], 'Driver')
+    await userEvent.click(screen.getByRole('button', { name: /^add 2 people$/i }))
+
+    await waitFor(() => expect(addSpy).toHaveBeenCalledWith(99, [
+      { name: 'Jane Doe', uae_id: '784-123', nationality: null, role: 'Electrician' },
+      { name: 'Omar', uae_id: '784-2', nationality: null, role: 'Driver' },
+    ]))
+    await waitFor(() => expect(uploadSpy).toHaveBeenCalledWith(99, 2, scan))
+    expect(uploadSpy).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByLabelText('Full name')).toHaveValue(''))
+  })
+
+  it('names the people and vehicles whose scans are missing', async () => {
+    renderDetail({
+      people: [
+        { id: 1, name: 'Salem', id_doc_name: 'id.pdf', removed_at: null },
+        { id: 2, name: 'Yousef', id_doc_name: null, removed_at: null },
+      ],
+      vehicles: [{ id: 5, plate_no: 'A 1', license_doc_name: null, removed_at: null }],
+    })
+    const notice = (await screen.findByText('Missing scans')).parentElement!
+    expect(notice).toHaveTextContent('1 UAE ID missing: Yousef')
+    expect(notice).toHaveTextContent('1 licence missing: A 1')
+    expect(notice).not.toHaveTextContent('Salem')
+  })
+
+  it('links a renewal to its permit and does not offer to renew twice', async () => {
+    const onOpenPermit = vi.fn()
+    renderDetail({ renewed_by_id: 120, renewed_by_no: 'PMT-0120' }, onOpenPermit)
+    await userEvent.click(await screen.findByRole('button', { name: 'PMT-0120' }))
+    expect(onOpenPermit).toHaveBeenCalledWith(120)
+    expect(screen.queryByRole('button', { name: /^renew$/i })).not.toBeInTheDocument()
   })
 
   it('renews with a duration validity payload and exposes the approved presets', async () => {
-    const renewSpy = vi.spyOn(api, 'renewPermit').mockResolvedValue({ ...basePermit } as never)
-    renderDetail()
+    const renewSpy = vi.spyOn(api, 'renewPermit').mockResolvedValue({ ...basePermit, id: 120, permit_no: 'PMT-0120' } as never)
+    const onOpenPermit = vi.fn()
+    renderDetail({}, onOpenPermit)
     await waitFor(() => expect(screen.getByText('Test Corp')).toBeInTheDocument())
 
     await userEvent.click(screen.getByRole('button', { name: /^renew$/i }))
@@ -367,13 +397,15 @@ describe('PermitDetailDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: /custom period/i }))
     await userEvent.clear(screen.getByLabelText('Duration'))
     await userEvent.type(screen.getByLabelText('Duration'), '2')
-    await userEvent.type(screen.getByLabelText(/reason/i), 'Extended works')
-    await userEvent.click(screen.getAllByRole('button', { name: /^renew$/i })[0])
+    await userEvent.type(screen.getByLabelText(/based on/i), 'Extended works')
+    await userEvent.click(screen.getByRole('button', { name: /issue the renewal/i }))
 
     await waitFor(() => expect(renewSpy).toHaveBeenCalledWith(99, {
       validity: { value: 2, unit: 'month' },
       reason: 'Extended works',
     }))
+    // The renewal is a permit of its own, so the page moves on to it.
+    await waitFor(() => expect(onOpenPermit).toHaveBeenCalledWith(120))
   })
 
   it('asks before removing a person and only calls the API after confirm', async () => {
@@ -393,9 +425,7 @@ describe('PermitDetailDialog', () => {
         },
       ],
     })
-    await waitFor(() => expect(screen.getByText('Ali Khan')).toBeInTheDocument())
-
-    await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }))
     const title = await screen.findByText('Remove Ali Khan from this permit?')
     const confirm = title.closest('[role="dialog"]') as HTMLElement
     expect(confirm).not.toBeNull()
@@ -410,7 +440,7 @@ describe('PermitDetailDialog', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={qc}>
-        <PermitDetailDialog permitId={99} open onOpenChange={vi.fn()} onEdit={vi.fn()} onNotFound={vi.fn()} />
+        <PermitDetailDialog permitId={99} open onOpenChange={vi.fn()} onEdit={vi.fn()} onNotFound={vi.fn()} onOpenPermit={vi.fn()} />
       </QueryClientProvider>,
     )
     getSpy.mockResolvedValue({ ...basePermit } as never)

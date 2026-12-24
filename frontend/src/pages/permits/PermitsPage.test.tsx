@@ -72,7 +72,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
       }),
       permitsSummary: vi.fn().mockResolvedValue({
         active: 3, upcoming: 0, expiring: 1, expired: 0, revoked: 0,
-        people_active: 7, people_green: 5, people_red: 4, people_work_residence: 2,
+        people_active: 7, people_green: 5, people_red: 4, people_work_residence: 2, attention: 1, pending: 0,
       }),
       listPermits: vi.fn().mockResolvedValue({
         items: [
@@ -223,12 +223,53 @@ describe('PermitsPage', () => {
     rowCheckbox.click()
     expect(screen.getByRole('button', { name: /print 1/i })).toBeInTheDocument()
   })
-  it('renders start and validity from server fields while retaining server status text', async () => {
+  it('shows when each permit ends and lists the soonest first', async () => {
+    vi.mocked(api.listPermits).mockClear()
     renderPage()
     await waitFor(() => expect(screen.getByText('Acme Contracting')).toBeInTheDocument())
-    expect(screen.getByText('6 months from 22 Jul 2026')).toBeInTheDocument()
+    expect(screen.getByText('30 Jul 2026')).toBeInTheDocument()
     expect(screen.getByText(/9 days left/)).toBeInTheDocument()
-    expect(screen.queryByText(/2026-07-30/)).not.toBeInTheDocument()
+    expect(api.listPermits).toHaveBeenCalledWith(expect.objectContaining({ sort: 'expiry' }))
+  })
+
+  describe('at a glance', () => {
+    const row = {
+      id: 1, permit_no: 'PMT-0001', company: 'Acme Contracting', zones: ['green'], access_areas: null,
+      start_date: '2026-07-01', validity: { value: 1, unit: 'month' }, end_date: '2026-07-30', status: 'active',
+      created_at: '2026-07-01T00:00:00', derived_status: 'expiring', duration_days: 30, days_remaining: 4,
+      people_count: 3, vehicle_count: 1, has_document: false, first_person: 'Salem', first_plate: 'A 1',
+      missing_ids: 2, missing_licences: 0, approval_state: 'approved', renewed_by_id: null,
+    }
+    const listOnce = (over: object): void => {
+      vi.mocked(api.listPermits).mockResolvedValueOnce({ items: [{ ...row, ...over }], total: 1, limit: 500, offset: 0 } as never)
+    }
+
+    it('names who and which plate, counts missing scans, and renews from the row', async () => {
+      const user = userEvent.setup()
+      listOnce({})
+      renderPage()
+      expect(await screen.findByText('Salem')).toBeInTheDocument()
+      expect(screen.getByText('and 2 others')).toBeInTheDocument()
+      expect(screen.getByText('A 1')).toBeInTheDocument()
+      expect(screen.getByText('2 UAE IDs missing')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /^renew$/i }))
+      expect(await screen.findByRole('button', { name: /issue the renewal/i })).toBeInTheDocument()
+      expect(screen.getByTestId('location')).toHaveTextContent('open=1')
+    })
+
+    it('does not call a permit active while its letter awaits approval', async () => {
+      listOnce({ derived_status: 'active', approval_state: 'pending' })
+      renderPage()
+      expect(await screen.findByText('Not approved yet')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^renew$/i })).not.toBeInTheDocument()
+    })
+
+    it('stops offering Renew once a renewal stands', async () => {
+      listOnce({ renewed_by_id: 9 })
+      renderPage()
+      expect(await screen.findByText('Renewed')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^renew$/i })).not.toBeInTheDocument()
+    })
   })
 
   it('explains how to narrow oversized prints without printing a partial register', async () => {
@@ -261,15 +302,15 @@ describe('PermitsPage', () => {
     printSpy.mockRestore()
   })
 
-  it('renders Arabic whole periods, localized dates, and RTL direction', async () => {
+  it('renders Arabic end dates and RTL direction', async () => {
     await i18n.changeLanguage('ar')
     try {
       renderPage()
       await waitFor(() => expect(screen.getByText('Acme Contracting')).toBeInTheDocument())
-      expect(screen.getAllByText(/شهر واحد من/).length).toBeGreaterThan(0)
-      expect(screen.getAllByText(/شهران من/).length).toBeGreaterThan(0)
-      expect(screen.getAllByText(/6 أشهر من/).length).toBeGreaterThan(0)
-      expect(screen.queryByText(/month from/i)).not.toBeInTheDocument()
+      expect(screen.getByRole('columnheader', { name: 'ينتهي في' })).toBeInTheDocument()
+      expect(screen.getByText(/يوليو/)).toBeInTheDocument()
+      expect(screen.getByText('9 أيام متبقية')).toBeInTheDocument()
+      expect(document.documentElement.dir).toBe('rtl')
     } finally {
       await i18n.changeLanguage('en')
     }
@@ -323,13 +364,22 @@ describe('PermitsPage', () => {
     expect(tile).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it('zone tiles bind to ?zone=', async () => {
+  it('the zone filter binds to ?zone=', async () => {
     const user = userEvent.setup()
     renderPage()
     await screen.findByText('Acme Contracting')
-    const group = screen.getByRole('group', { name: /filter permits by zone/i })
-    await user.click(within(group).getByRole('button', { name: /work residence/i }))
+    await user.selectOptions(screen.getByRole('combobox', { name: /filter permits by zone/i }), 'work_residence')
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('zone=work_residence'))
+  })
+
+  it('a letter filter replaces the status filter, since the chips are one choice', async () => {
+    const user = userEvent.setup()
+    renderPage(['/permits?state=expired'])
+    await screen.findByText('Acme Contracting')
+    const group = screen.getByRole('group', { name: /filter permits by status/i })
+    await user.click(within(group).getByRole('button', { name: /needs action/i }))
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/permits\?letter=attention$/))
+    expect(api.listPermits).toHaveBeenLastCalledWith(expect.objectContaining({ letter: 'attention', state: undefined }))
   })
 
   it('Clear filters removes state, zone and q but keeps other params', async () => {
