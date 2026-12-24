@@ -13,8 +13,8 @@ A downgrade restores the schema, stock, preset names and Fleet site links. It
 cannot restore a safe's duty path or the English name of a safe or custom item,
 and it removes the signed paper records and request ids: take a database backup first.
 
-Revision ID: 0146_armory_store
-Revises: 0145_duty_cover
+Revision ID: 0147_armory_store
+Revises: 0146_friday_group_changes
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ from importlib import import_module
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0146_armory_store"
-down_revision: str | Sequence[str] | None = "0145_duty_cover"
+revision: str = "0147_armory_store"
+down_revision: str | Sequence[str] | None = "0146_friday_group_changes"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -94,7 +94,7 @@ OPEN_FIREARMS = (
 
 
 def _refuse_several_firearms() -> None:
-    """Before 0146 a person holds at most one firearm."""
+    """Before 0147 a person holds at most one firearm."""
     holders: Sequence[str] = (
         op.get_bind()
         .execute(
@@ -185,7 +185,7 @@ def downgrade() -> None:
         "UPDATE armory_assignments "
         "SET kit_id = (SELECT id FROM armory_kits WHERE code = 'equipment') WHERE kit_id IS NULL"
     )
-    # Handings after 0146 never maintain the flag, so rebuild it from the open lines.
+    # Handings after 0147 never maintain the flag, so rebuild it from the open lines.
     op.execute(
         "UPDATE armory_assignments SET firearm_open = "
         f"posting_id IN (SELECT line.assignment_id {OPEN_FIREARMS})"
