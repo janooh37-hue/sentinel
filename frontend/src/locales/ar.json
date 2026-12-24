@@ -3770,6 +3770,7 @@
         "number": "م",
         "description": "الوصف",
         "serials": "الرقم التسلسلي / الدفعة",
+        "listedBelow": "مدرجة أدناه",
         "quantity": "الكمية",
         "notReturned": "لم يُرجع",
         "note": "ملاحظة",

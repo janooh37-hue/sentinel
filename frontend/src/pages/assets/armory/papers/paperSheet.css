@@ -104,7 +104,58 @@
 .armory-paper-code {
   display: inline-block;
   font-family: var(--font-mono);
-  font-size: 9pt;
+  font-size: 9.5pt;
+  font-weight: 700;
+}
+
+.armory-paper-qty {
+  font-weight: 700;
+}
+
+/* The items bar repeats on every page, so each page names its paper. */
+.armory-paper-bar-row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.armory-paper .armory-paper-grid td {
+  padding: 0.9mm 2mm;
+  border-block: 0;
+}
+
+.armory-paper .armory-paper-grid:last-child td {
+  border-block-end: 1px solid #111;
+}
+
+.armory-paper .armory-paper-grid:nth-child(even) td {
+  background: #f6f6f6;
+  print-color-adjust: exact;
+}
+
+.armory-paper-grid div {
+  display: grid;
+}
+
+.armory-paper-grid div > span {
+  display: flex;
+  align-items: baseline;
+  gap: 1.5mm;
+  text-align: start;
+}
+
+.armory-paper-grid i {
+  flex: none;
+  inline-size: 6mm;
+  color: #555;
+  font-size: 7.5pt;
+  font-style: normal;
+  text-align: end;
+}
+
+.armory-paper .armory-paper-grid-label td {
+  padding-block: 1mm;
+  font-weight: 700;
+  text-align: start;
 }
 
 .armory-paper-note,
@@ -142,6 +193,11 @@
   @page armory-paper {
     size: A4 portrait;
     margin: 12mm;
+
+    @bottom-right {
+      content: counter(page) ' / ' counter(pages);
+      font: 8pt Arial, sans-serif;
+    }
   }
 
   body:has(.armory-paper) {
@@ -171,9 +227,14 @@
     display: table-header-group;
   }
 
+  /* What is signed and the signatures stay on one page. */
   .armory-paper-items tr,
-  .armory-paper-person,
-  .armory-paper-statement {
+  .armory-paper-signing {
     break-inside: avoid;
+  }
+
+  .armory-paper-lead,
+  .armory-paper-grid-label {
+    break-after: avoid;
   }
 }

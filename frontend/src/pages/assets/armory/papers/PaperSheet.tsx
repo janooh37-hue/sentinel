@@ -33,6 +33,29 @@ function groupRows(lines: ArmoryPaperLineRead[]): Row[] {
   return [...rows.values()]
 }
 
+/** More codes than this leave the narrow cell for a counted grid across the sheet. */
+const INLINE_CODES = 4
+/** Columns of the grid: as many as the longest code leaves room for. */
+const gridColumns = (codes: string[]) => Math.max(1, Math.min(6, Math.floor(98 / (Math.max(...codes.map(code => code.length)) + 7))))
+
+function Codes({ codes }: { codes: string[] }) {
+  return codes.map((code, index) => <Fragment key={code}><span className="armory-paper-code"><Ltr>{code}</Ltr>{index < codes.length - 1 && ','}</span> </Fragment>)
+}
+
+/** One table row per grid line, so a long list breaks between lines and never through one. */
+function CodeGrid({ codes, label }: { codes: string[]; label?: ReactNode }) {
+  const columns = gridColumns(codes)
+  const lines = Array.from({ length: Math.ceil(codes.length / columns) }, (_, line) => codes.slice(line * columns, (line + 1) * columns))
+  return <>
+    {label && <tr className="armory-paper-grid-label"><td colSpan={4}>{label}</td></tr>}
+    {lines.map((line, row) => <tr key={line[0]} className="armory-paper-grid"><td colSpan={4}>
+      <div style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+        {line.map((code, column) => <span key={code}><i>{row * columns + column + 1}</i><span className="armory-paper-code"><Ltr>{code}</Ltr></span></span>)}
+      </div>
+    </td></tr>)}
+  </>
+}
+
 /**
  * The paper to sign, laid out after the Acknowledgment Form (GS 300-003).
  * Labels are bilingual so one sheet serves both languages.
@@ -69,33 +92,41 @@ export function PaperSheet({ paper }: { paper: ArmoryPaperRead }): React.JSX.Ele
       <table className="armory-paper-items">
         <colgroup><col className="armory-paper-narrow" /><col /><col /><col className="armory-paper-narrow" /></colgroup>
         <thead>
-          <tr><th colSpan={4} className="armory-paper-bar">{both('items')}</th></tr>
+          <tr><th colSpan={4} className="armory-paper-bar"><span className="armory-paper-bar-row"><span>{both('items')}</span><Ltr>{paper.record_ref}</Ltr></span></th></tr>
           <tr>{(['number', 'description', 'serials', 'quantity'] as const).map(key => <th key={key} scope="col">{both(key)}</th>)}</tr>
         </thead>
         <tbody>
-          {groupRows(paper.lines).map((row, index) => (
-            <tr key={row.key}>
-              <td>{index + 1}</td>
-              <td><Typed>{row.name}</Typed>{row.notReturned > 0 && <small>{both('notReturned')}: <Ltr>{row.notReturnedCodes.join(', ') || row.notReturned}</Ltr></small>}</td>
-              <td>{row.codes.map((code, position) => <Fragment key={code}><span className="armory-paper-code"><Ltr>{code}</Ltr>{position < row.codes.length - 1 && ','}</span> </Fragment>)}</td>
-              <td>{row.qty}</td>
-            </tr>
-          ))}
+          {groupRows(paper.lines).map((row, index) => {
+            const grid = row.codes.length > INLINE_CODES
+            const lostGrid = row.notReturnedCodes.length > INLINE_CODES
+            return <Fragment key={row.key}>
+              <tr className={grid || lostGrid ? 'armory-paper-lead' : undefined}>
+                <td>{index + 1}</td>
+                <td><Typed>{row.name}</Typed>{row.notReturned > 0 && <small>{both('notReturned')}: {row.notReturnedCodes.length && !lostGrid ? <Codes codes={row.notReturnedCodes} /> : <Ltr>{row.notReturned}</Ltr>}</small>}</td>
+                <td>{grid ? both('listedBelow') : <Codes codes={row.codes} />}</td>
+                <td className="armory-paper-qty">{row.qty}</td>
+              </tr>
+              {grid && <CodeGrid codes={row.codes} />}
+              {lostGrid && <CodeGrid codes={row.notReturnedCodes} label={both('notReturned')} />}
+            </Fragment>
+          })}
         </tbody>
       </table>
 
       {paper.held_at && <p className="armory-paper-note">{both('heldAt')}: <Typed>{safeLabel(paper.held_at)}</Typed></p>}
       {paper.reference && <p className="armory-paper-note">{both('reference')}: <Typed>{paper.reference}</Typed></p>}
       {paper.note && <p className="armory-paper-note">{both('note')}: <Typed>{paper.note}</Typed></p>}
-      <p className="armory-paper-statement">{en(statement)}</p>
-      <p className="armory-paper-statement" lang="ar" dir="rtl">{ar(statement)}</p>
+      <div className="armory-paper-signing">
+        <p className="armory-paper-statement">{en(statement)}</p>
+        <p className="armory-paper-statement" lang="ar" dir="rtl">{ar(statement)}</p>
 
-      {paper.person && <SignatureBlock title={both(handing ? 'recipient' : 'returnedBy')} both={both} person={paper.person}
-        date={<Ltr>{displayDate(paper.paper_date)}</Ltr>} name={<PersonName person={paper.person} />} />}
-      {!paper.person && paper.held_at && <SignatureBlock title={both(handing ? 'recipient' : 'returnedBy')} both={both} name={<Typed>{safeLabel(paper.held_at)}</Typed>} />}
-      {paper.source && <SignatureBlock title={both('deliveredBy')} both={both}
-        name={<>{en(`assets.armory.source.${paper.source}`)} <bdi lang="ar" dir="rtl">{ar(`assets.armory.source.${paper.source}`)}</bdi></>} />}
-      <SignatureBlock title={both(handing ? 'handedBy' : 'receivedBy')} both={both} name={keeper} date={<Ltr>{displayDate(paper.paper_date)}</Ltr>} />
+        {paper.person && <SignatureBlock title={both(handing ? 'recipient' : 'returnedBy')} both={both} person={paper.person}
+          date={<Ltr>{displayDate(paper.paper_date)}</Ltr>} name={<PersonName person={paper.person} />} />}
+        {!paper.person && paper.held_at && <SignatureBlock title={both(handing ? 'recipient' : 'returnedBy')} both={both} name={<Typed>{safeLabel(paper.held_at)}</Typed>} />}
+        {paper.source && <SignatureBlock title={both('deliveredBy')} both={both}
+          name={<>{en(`assets.armory.source.${paper.source}`)} <bdi lang="ar" dir="rtl">{ar(`assets.armory.source.${paper.source}`)}</bdi></>} />}
+        <SignatureBlock title={both(handing ? 'handedBy' : 'receivedBy')} both={both} name={keeper} date={<Ltr>{displayDate(paper.paper_date)}</Ltr>} />
+      </div>
     </article>
   )
 }

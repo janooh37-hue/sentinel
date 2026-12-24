@@ -671,7 +671,7 @@ describe('Papers', () => {
     expect(within(sheet).getByText(/Items marked "Not returned" did not come back\.$/)).toBeInTheDocument()
     expect(within(sheet).queryByText(/above-mentioned items were received/)).not.toBeInTheDocument()
     const rows = within(sheet).getAllByRole('row').map(row => row.textContent)
-    expect(rows).toContainEqual(expect.stringMatching(new RegExp(`^1${rifle.name}Not returned .*: SR-0102SR-0101 1$`)))
+    expect(rows).toContainEqual(expect.stringMatching(new RegExp(`^1${rifle.name}Not returned .*: SR-0102 SR-0101 1$`)))
   })
 
   it('still opens the signed copy of a cancelled paper, but takes no new one', async () => {
@@ -695,7 +695,7 @@ describe('Papers', () => {
     servePaper({ ...handing, kind: 'return', state: 'closed', lines: [batch(81, 'A', 3, 2), batch(82, 'B', 10, 10)] })
     mount(`${open}&print=1`)
     const rows = within(await screen.findByRole('article')).getAllByRole('row').map(row => row.textContent)
-    expect(rows).toContainEqual(expect.stringMatching(/^1SprayNot returned .*: A × 2, B × 10A × 3, B × 10 13$/))
+    expect(rows).toContainEqual(expect.stringMatching(/^1SprayNot returned .*: A × 2, B × 10 A × 3, B × 10 13$/))
   })
 
   it('names the site that holds the items of an old handing', async () => {
@@ -730,6 +730,17 @@ describe('Papers', () => {
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Wrong person' } })
     await user.click(within(dialog).getByRole('button', { name: 'Cancel paper' }))
     expect(cancel).toHaveBeenCalledExactlyOnceWith(40, 'Wrong person')
+  })
+
+  it('prints a long serial list once, counted, under its item', async () => {
+    const codes = Array.from({ length: 25 }, (_, index) => `SR-${1001 + index}`)
+    servePaper({ ...handing, lines: codes.map((serial_code, index) => ({ ...handing.lines[0], id: 100 + index, serial_code })) })
+    mount(`${open}&print=1`)
+    const sheet = await screen.findByRole('article')
+    const rows = within(sheet).getAllByRole('row').map(row => row.textContent)
+    expect(rows).toContainEqual(expect.stringMatching(new RegExp(`^1${rifle.name}Listed below .*25$`)))
+    for (const code of codes) expect(within(sheet).getAllByText(code)).toHaveLength(1)
+    expect(within(sheet).getByText('SR-1025').closest('tr')).toHaveTextContent(/^25SR-1025$/)
   })
 
   it.each(['en', 'ar'])('prints one bilingual sheet with a row per item and every serial (%s)', async language => {
