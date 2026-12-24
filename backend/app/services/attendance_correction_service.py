@@ -17,7 +17,7 @@ from app.db.workforce_models import (
     AttendanceCase,
     AttendanceEvaluation,
 )
-from app.services import workforce_cover_schedule
+from app.services import training_absence, workforce_cover_schedule
 from app.services.attendance_roster_query import attendance_case_duty
 from app.services.office_holidays import HOLIDAY_REASON
 from app.services.workforce_etag import etag_for, require_if_match
@@ -276,6 +276,7 @@ def correct(
         correction=correction,
         superseded_id=current.id if current else None,
     )
+    training_absence.settle_case(db, case_id)
     return correction
 
 
@@ -311,6 +312,8 @@ def revoke(
     correction.revoked_at = _utc_naive(now or datetime.now(UTC))
     correction.revoked_by_user_id = actor.id
     _audit_revoked(db, actor=actor, correction=correction, reason=reason)
+    db.flush()
+    training_absence.settle_case(db, case_id)
     return correction
 
 

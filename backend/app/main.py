@@ -66,6 +66,7 @@ from app.api.v1 import submitters as submitters_v1
 from app.api.v1 import system as system_v1
 from app.api.v1 import templates as templates_v1
 from app.api.v1 import timesheet as timesheet_v1
+from app.api.v1 import training as training_v1
 from app.api.v1 import uniform as uniform_v1
 from app.api.v1 import vehicles as vehicles_v1
 from app.config import get_settings
@@ -404,6 +405,7 @@ def create_app() -> FastAPI:
     app.include_router(employees_v1.violations_router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(absences_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(leaves_v1.router, prefix="/api/v1", dependencies=auth_gate)
+    app.include_router(training_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(timesheet_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(friday_duty_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(inmate_statistics_v1.router, prefix="/api/v1", dependencies=auth_gate)

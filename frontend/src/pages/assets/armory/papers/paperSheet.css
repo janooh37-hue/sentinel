@@ -1,0 +1,240 @@
+/* Always a white sheet with the form's own ink, in either theme. */
+.armory-paper {
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 210mm;
+  min-block-size: 297mm;
+  margin-inline: auto;
+  padding: 12mm;
+  border: 1px solid #d4d1c8;
+  background: #fff;
+  color: #111;
+  color-scheme: light;
+  /* Lenos at rounded advances leaves seams between joined letters, on paper most
+     of all. Use the bundled static faces, never a font of the reader's PC. */
+  --font-arabic: 'Noto Sans Arabic', Arial, sans-serif;
+  font-family: Arial, 'Noto Sans Arabic', sans-serif;
+  font-synthesis: none;
+  letter-spacing: normal;
+  text-rendering: geometricPrecision;
+  font-size: 10pt;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.armory-paper [lang='ar'] {
+  font-family: var(--font-arabic);
+}
+
+.armory-paper table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.armory-paper :is(th, td) {
+  padding: 1.6mm 2mm;
+  border: 1px solid #111;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.armory-paper-head td.armory-paper-logo {
+  inline-size: 18mm;
+  border: 0;
+  padding: 0 2mm 0 0;
+}
+
+.armory-paper-logo img {
+  inline-size: 14mm;
+  block-size: auto;
+}
+
+.armory-paper-head th {
+  inline-size: 30mm;
+  background: #e9e8e6;
+  text-align: start;
+  font-size: 9pt;
+}
+
+.armory-paper-head td:last-child {
+  inline-size: 44mm;
+  text-align: start;
+}
+
+.armory-paper-company,
+.armory-paper-title {
+  font-weight: 700;
+}
+
+.armory-paper-items,
+.armory-paper-person {
+  margin-block-start: 3mm;
+}
+
+.armory-paper th.armory-paper-bar {
+  background: #c00000;
+  color: #fff;
+  text-align: start;
+  font-size: 10.5pt;
+  print-color-adjust: exact;
+}
+
+.armory-paper-items thead tr:last-child th,
+.armory-paper-person tbody th {
+  background: #f1f1f1;
+  font-size: 9pt;
+  print-color-adjust: exact;
+}
+
+/* Fixed layout takes widths from the first row, which is one spanning bar, so columns carry them. */
+.armory-paper-narrow {
+  inline-size: 24mm;
+}
+
+.armory-paper-label {
+  inline-size: 46mm;
+}
+
+.armory-paper-items small {
+  display: block;
+  color: #444;
+}
+
+.armory-paper-code {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 9.5pt;
+  font-weight: 700;
+}
+
+.armory-paper-qty {
+  font-weight: 700;
+}
+
+/* The items bar repeats on every page, so each page names its paper. */
+.armory-paper-bar-row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.armory-paper .armory-paper-grid td {
+  padding: 0.9mm 2mm;
+  border-block: 0;
+}
+
+.armory-paper .armory-paper-grid:last-child td {
+  border-block-end: 1px solid #111;
+}
+
+.armory-paper .armory-paper-grid:nth-child(even) td {
+  background: #f6f6f6;
+  print-color-adjust: exact;
+}
+
+.armory-paper-grid div {
+  display: grid;
+}
+
+.armory-paper-grid div > span {
+  display: flex;
+  align-items: baseline;
+  gap: 1.5mm;
+  text-align: start;
+}
+
+.armory-paper-grid i {
+  flex: none;
+  inline-size: 6mm;
+  color: #555;
+  font-size: 7.5pt;
+  font-style: normal;
+  text-align: end;
+}
+
+.armory-paper .armory-paper-grid-label td {
+  padding-block: 1mm;
+  font-weight: 700;
+  text-align: start;
+}
+
+.armory-paper-note,
+.armory-paper-statement {
+  margin-block: 3mm 0;
+}
+
+.armory-paper-person tbody th {
+  text-align: start;
+}
+
+.armory-paper-names {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 5mm;
+}
+
+.armory-paper-sign :is(th, td) {
+  block-size: 14mm;
+}
+
+/* The sheet keeps its paper proportions on a phone and scrolls sideways. */
+.armory-paper-scroll {
+  overflow-x: auto;
+}
+
+@media screen {
+  .armory-paper {
+    min-inline-size: 170mm;
+  }
+}
+
+@media print {
+  @page armory-paper {
+    size: A4 portrait;
+    margin: 12mm;
+
+    @bottom-right {
+      content: counter(page) ' / ' counter(pages);
+      font: 8pt Arial, sans-serif;
+    }
+  }
+
+  body:has(.armory-paper) {
+    page: armory-paper;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* Isolate the document and release the app's fixed-height scroll containers. */
+  body:has(.armory-paper) :not(.armory-paper, .armory-paper *, :has(.armory-paper)) {
+    display: none !important;
+  }
+
+  body :has(.armory-paper) {
+    display: contents !important;
+  }
+
+  .armory-paper {
+    max-inline-size: none;
+    min-block-size: 0;
+    /* Collapsed borders overhang the table by half a line, which the page edge would cut. */
+    padding: 0 0.5mm;
+    border: 0;
+  }
+
+  .armory-paper-items thead {
+    display: table-header-group;
+  }
+
+  /* What is signed and the signatures stay on one page. */
+  .armory-paper-items tr,
+  .armory-paper-signing {
+    break-inside: avoid;
+  }
+
+  .armory-paper-lead,
+  .armory-paper-grid-label {
+    break-after: avoid;
+  }
+}

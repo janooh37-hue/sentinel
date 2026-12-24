@@ -58,11 +58,12 @@ def employee_reference_columns() -> list[Column[Any]]:
     ]
 
 
-def _count(db: Session, table_name: str, employee_id: str, *, live: bool = False) -> int:
+def _count(db: Session, table_name: str, employee_id: str) -> int:
     table = Base.metadata.tables[table_name]
     query = select(func.count()).select_from(table).where(table.c.employee_id == employee_id)
-    if live:
-        query = query.where(table.c.deleted_at.is_(None))
+    if table_name == "leaves":
+        # What the Leaves page lists: neither deleted rows nor a course's cover.
+        query = query.where(table.c.deleted_at.is_(None), table.c.training_enrolment_id.is_(None))
     return int(db.scalar(query) or 0)
 
 
@@ -72,7 +73,7 @@ def _impact(db: Session, employee_id: str) -> list[EmployeeIdChangeImpactRead]:
     # person, and raw history is fetched externally rather than persisted).
     counts: dict[ImpactKey, int] = {
         "documents": _count(db, "documents", employee_id),
-        "leaves": _count(db, "leaves", employee_id, live=True),
+        "leaves": _count(db, "leaves", employee_id),
         "violations": _count(db, "violations", employee_id),
         "absences": _count(db, "absences", employee_id),
         "attendance": _count(db, "attendance_cases", employee_id),

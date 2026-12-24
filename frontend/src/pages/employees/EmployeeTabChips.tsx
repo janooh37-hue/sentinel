@@ -12,13 +12,13 @@ export type Tab =
   | 'documents'
   | 'profile'
   | 'leaves'
+  | 'training'
   | 'absences'
   | 'violations'
   | 'activity'
   | 'messages'
   | 'attendance'
   | 'uniform'
-  | 'armory'
 
 interface Counts {
   /** Authorized books + eligible filed PDFs; null hides the chip badge while vault data is unavailable. */
@@ -37,36 +37,36 @@ interface Props {
   active: Tab
   counts: Counts
   onChange: (next: Tab) => void
+  /** The Training chip needs `training.view`. */
+  showTraining?: boolean
   /** The Uniform chip is a peer tab only for users holding `uniform.view`. */
   showUniform?: boolean
-  /** The Armory chip also requires access to the employee file. */
-  showArmory?: boolean
 }
 
 const ORDER: Tab[] = [
   'profile',
   'documents',
   'leaves',
+  'training',
   'absences',
   'messages',
   'activity',
   'attendance',
   'violations',
   'uniform',
-  'armory',
 ]
 
 export function EmployeeTabChips({
   active,
   counts,
   onChange,
+  showTraining = false,
   showUniform = false,
-  showArmory = false,
 }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const list = useRef<HTMLDivElement>(null)
   const [focused, setFocused] = useState<Tab | null>(null)
-  const tabs = ORDER.filter((tab) => (tab !== 'uniform' || showUniform) && (tab !== 'armory' || showArmory))
+  const tabs = ORDER.filter((tab) => (tab !== 'training' || showTraining) && (tab !== 'uniform' || showUniform))
   const tabStop = focused && tabs.includes(focused) ? focused : active
 
   useLayoutEffect(() => {
@@ -130,7 +130,6 @@ export function EmployeeTabChips({
           >
             {t(
               tab === 'uniform' ? 'assets.uniform.uniform'
-                : tab === 'armory' ? 'assets.armory.armory'
                 : `employee.tab.${tab}`,
             )}
             {badge !== null && (

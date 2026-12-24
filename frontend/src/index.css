@@ -2275,8 +2275,11 @@ input[type="password"],
     height: auto !important;
     min-height: 0 !important;
   }
+  /* The dock clearance follows the PAPER width here: any page margin takes A4
+     under 768px, and the padding then spills onto a blank sheet. */
   #main-content {
     height: auto !important;
+    padding: 0 !important;
   }
   /* Hide all app chrome. The document region (.print-paper) holds only canvas
      pages — no header/aside/nav — so this never touches the document. */
@@ -2294,7 +2297,7 @@ input[type="password"],
      rather than themed, so it keeps them. `:where` keeps that exemption from
      adding specificity: the documents that give a fill back (`#root .x`)
      must still out-rank this rule. */
-  #root *:not(canvas):where(:not(.print-vehicle-paper, .print-vehicle-paper *)) {
+  #root *:not(canvas):where(:not(.print-vehicle-paper, .print-vehicle-paper *, .armory-paper, .armory-paper *)) {
     background: transparent !important;
   }
   /* Keep paper geometry independent of the viewer's persisted screen zoom:
@@ -2322,6 +2325,12 @@ input[type="password"],
   .print-paper [data-pdf-pages] {
     gap: 0 !important;
   }
+  /* The page box takes its canvas's capped height. Its own aspect ratio makes
+     it outgrow the sheet when a scan is even slightly taller than A4, and the
+     overhang prints as a blank sheet. */
+  .print-paper [data-pdf-page] {
+    aspect-ratio: auto !important;
+  }
   /* Each rendered PDF page: fill the sheet, centered, never split, and start a
      fresh sheet so multi-page records aren't cropped. `max-height: 100vh` is
      the guard that keeps it to ONE sheet — pdf.js floors the raster dimensions,
@@ -2345,6 +2354,14 @@ input[type="password"],
   .print-paper canvas:last-of-type {
     break-after: auto;
     page-break-after: auto;
+  }
+  /* A photo or image scan: whole on one sheet. `#root` out-ranks the uncaging
+     rule above, which clears every max-height. */
+  #root .print-paper > img {
+    width: auto !important;
+    max-width: 100% !important;
+    max-height: 100vh !important;
+    margin: 0 auto !important;
   }
   /* Employee-file statements (activity, attendance): letterhead sheets that
      carry their own 16mm side padding and repeat head and foot through the

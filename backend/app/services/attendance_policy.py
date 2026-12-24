@@ -16,8 +16,7 @@ from app.db.workforce_models import (
     WorkShiftOccurrence,
     WorkShiftOverride,
 )
-from app.services.friday_attendance import SHIFT_FRIDAY_DUTY
-from app.services.workforce_seed_service import SHIFT_OFFICE
+from app.services.workforce_seed_service import SHIFT_FRIDAY_DUTY, SHIFT_OFFICE
 
 
 def _policy_statement(

@@ -86,7 +86,8 @@ def _name_surface(text: str) -> str:
     )
 
 
-def _arabic_fold(text: str) -> str:
+def arabic_fold(text: str) -> str:
+    """Search key: alef, hamza, ta marbuta and vowel-mark spellings count as one."""
     return _fold_arabic_surface(_name_surface(text))
 
 
@@ -726,7 +727,7 @@ def _name_evidence(query: str, name: str) -> list[tuple[int, int]] | None:
     if key is not None:
         stored = _arabic_name_key(name)
         alignment = _arabic_name_alignment(key, stored)
-        words, ranges, _ = _source_words(name, _arabic_fold, arabic=True)
+        words, ranges, _ = _source_words(name, arabic_fold, arabic=True)
         if alignment is None or words != stored.words:
             return None
         return _coalesced_spans(name, [ranges[index] for index in alignment[1]])

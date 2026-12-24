@@ -7,7 +7,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/useCapabilities', () => ({
@@ -18,6 +18,7 @@ vi.mock('@/lib/useCapabilities', () => ({
   }),
 }))
 
+import { api } from '@/lib/api'
 import { LookupHeroCards } from './LookupHeroCards'
 
 // ─── Mock: @/lib/api ─────────────────────────────────────────────────────────
@@ -99,6 +100,25 @@ describe('LookupHeroCards', () => {
     const chip = screen.getByRole('button', { name: /ABDULLA ALABRI/ })
     await userEvent.click(chip)
     expect(onSelectRecent).toHaveBeenCalledWith('G3190')
+    expect(onOpenProfile).not.toHaveBeenCalled()
+  })
+
+  it('opens the course for a training certificate', async () => {
+    vi.mocked(api.getExpiry).mockResolvedValueOnce([{
+      employee_id: 'G3190', name_en: 'ABDULLA ALABRI', name_ar: null, doc_type: 'training_certificate',
+      expiry_date: '2026-08-11', days_remaining: 5, bucket: 'critical', course_id: 7, course_name: 'First aid',
+    }] as unknown as Awaited<ReturnType<typeof api.getExpiry>>)
+    const onOpenProfile = vi.fn()
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <LookupHeroCards onSelectRecent={() => {}} onOpenProfile={onOpenProfile} />
+          <Routes><Route path="/training/7" element={<p>Course page</p>} /><Route path="*" element={null} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await userEvent.click(await screen.findByRole('button', { name: /First aid/ }))
+    expect(screen.getByText('Course page')).toBeVisible()
     expect(onOpenProfile).not.toHaveBeenCalled()
   })
 

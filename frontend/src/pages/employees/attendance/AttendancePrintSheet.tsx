@@ -1,13 +1,14 @@
 /** One filtered company register. Each line represents an assignment, not a person. */
 import {
   Baby, BriefcaseBusiness, CalendarCheck, CalendarDays, Check, CircleX, Clock, Cross, FilePenLine,
-  Fingerprint, Heart, Hourglass, Landmark, LogOut, MoonStar, Radio, Shield, Siren, Sun, Timer, Wallet,
+  Fingerprint, Heart, GraduationCap, Hourglass, Landmark, LogOut, MoonStar, Radio, Shield, Siren, Sun, Timer, Wallet,
 } from 'lucide-react'
 import { Fragment, useContext, useEffect, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { AuthContext } from '@/lib/authContext'
+import { isTrainingLabel } from '@/lib/training'
 import { UNASSIGNED } from '@/lib/dutyUnits'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { classifyLeaveType } from '@/pages/leaves/report/kinds'
@@ -352,7 +353,7 @@ function Stats({ stats }: { stats: SectionStats }): React.JSX.Element {
 const statusIcons = {
   verified: Check, absent: CircleX, late: Clock, early: LogOut, unpaired: Fingerprint,
   pending: Hourglass, national_service: Shield, leave: CalendarDays, corrected: FilePenLine, live: Radio,
-  workedLeave: CalendarCheck,
+  workedLeave: CalendarCheck, training: GraduationCap,
   'Annual Leave': Sun, 'Sick Leave': Cross, 'Administrative Leave': Landmark,
   'Duty Leave': BriefcaseBusiness, 'Emergency Leave': Siren, 'Hajj Leave': MoonStar,
   'Compassionate Leave': Heart, 'Maternity Leave': Baby, 'Unpaid Leave': Wallet,
@@ -392,8 +393,12 @@ function RosterRow({ line, row, post, input }: {
   const leave = state === 'leave' || workedLeave ? printLeave(row) : null
   const holiday = holidayLabel(t, i18n.language, row.holiday_name)
   let mark: keyof typeof statusIcons = state
+  const course = isTrainingLabel(row.leave_label ?? '') ? row.leave_label : null
   let status: string
-  if (state === 'leave' && leave) {
+  if (state === 'leave' && row.leave_kind === 'training') {
+    mark = 'training'
+    status = attendanceStatusLabel(t, state, { leaveLabel: row.leave_label ?? 'Training Course' })
+  } else if (state === 'leave' && leave) {
     mark = leave === 'National Service' ? 'national_service' : leave
     status = t(`leaves.type.${leave}`)
   } else if (state === 'verified' && !workedLeave && early > 0) {
@@ -405,7 +410,7 @@ function RosterRow({ line, row, post, input }: {
   } else {
     if (state === 'verified' && workedLeave) mark = 'workedLeave'
     else if (state === 'verified' && row.corrected) mark = 'corrected'
-    status = attendanceStatusLabel(t, state, { leaveLabel: leave, reasonCode: row.reason_code })
+    status = attendanceStatusLabel(t, state, { leaveLabel: leave ?? course, reasonCode: row.reason_code })
   }
   const Icon = statusIcons[mark]
   return (
@@ -436,7 +441,7 @@ function RosterRow({ line, row, post, input }: {
           <Icon aria-hidden size={15} strokeWidth={2.4} />
           <span>
             {status}
-            {workedLeave && !leave && ` · ${t('attendance.state.leave')}`}
+            {workedLeave && !leave && !course && ` · ${t('attendance.state.leave')}`}
             {state === 'late' && unpaired && ` · ${t('attendance.state.unpaired')}`}
             {row.corrected && ` · ${t('attendance.state.corrected')}`}
             {holiday && ` · ${holiday}`}
