@@ -244,7 +244,7 @@ describe('Friday Duty', () => {
     expect(submitted[1]).toEqual({ path: '/api/v1/friday-duty/week', body: { token: base.token, finalize: false, rows } })
   })
 
-  it('sorts each branch by designation without moving the branches', async () => {
+  it('sorts everyone by designation, on leave or not', async () => {
     const [person] = proposal().rows
     const staff = ([['G9921', 'Second', 11], ['G9922', 'First', 11], ['G9923', 'Second', null], ['G9924', 'First', 4],
       ['G9925', 'Second', 5], ['G9926', 'First', 11],
@@ -263,9 +263,7 @@ describe('Friday Duty', () => {
     await user.click(screen.getByRole('button', { name: t('saveDraft') }))
     await waitFor(() => expect(submitted).toHaveLength(1))
     // Equal designations keep their order, and nobody without one jumps ahead.
-    expect(submitted[0].rows.map((row) => row.employee_id)).toEqual(['G9925', 'G9921', 'G9923', 'G9924', 'G9922', 'G9926',
-      // The paper prints annual leave as one section, whatever the branch.
-      'G9928', 'G9927'])
+    expect(submitted[0].rows.map((row) => row.employee_id)).toEqual(['G9928', 'G9924', 'G9925', 'G9927', 'G9921', 'G9922', 'G9926', 'G9923'])
   })
 
   it('keeps following the roster after a sort that moves nobody', async () => {

@@ -109,18 +109,11 @@ export function employeeDesignation(row: FridayPerson, ar: boolean): string {
 }
 
 /**
- * Highest designation first inside each branch. Branches keep the order the paper prints them in.
- * The paper lists annual leave as one section across branches, so those people are sorted together.
+ * Highest designation first, people without one last. The paper splits this one list into branches
+ * and annual leave, and the group's next roster starts from it, so each part stays in order.
  */
 export function sortByDesignation(rows: readonly FridayPerson[]): FridayPerson[] {
-  const branches = new Map<string, FridayPerson[]>()
-  for (const row of [...rows.filter(({ status }) => status === 'work'), ...rows]) {
-    if (!branches.has(row.branch)) branches.set(row.branch, [])
-  }
-  const annual: FridayPerson[] = []
-  for (const row of rows) (row.status === 'annual' ? annual : branches.get(row.branch)!).push(row)
-  return [...branches.values(), annual].flatMap((people) =>
-    people.sort((a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER)))
+  return [...rows].sort((a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER))
 }
 
 export function sameRosterEdits(week: FridayWeek, edits: readonly FridayEdit[]): boolean {
