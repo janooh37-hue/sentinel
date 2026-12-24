@@ -19,6 +19,7 @@ Layout notes (rendered by ``core.arabic_rtl.html_to_docx``):
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from html import escape
 
@@ -37,6 +38,33 @@ _ZONES: dict[str, tuple[str, str, str]] = {
     "work_residence": ("سكن العمل", "#dbeafe", "#1d4ed8"),
 }
 _NBSP = "\u00a0"
+
+
+@dataclass(frozen=True, slots=True)
+class PermitRenewalReference:
+    """The earlier permit letter a renewal letter cites."""
+
+    letter_ref: str | None
+    letter_date: date | None
+    ended_on: date
+    reason: str | None = None
+
+
+def _renewal_clause(renewal: PermitRenewalReference, *, many: bool) -> str:
+    """«بالإشارة إلى كتابنا …، نود تجديد التصريح …» — what is renewed, and on what basis."""
+    if renewal.letter_ref:
+        cited = f"كتابنا رقم {escape(renewal.letter_ref)}"
+        if renewal.letter_date:
+            cited += f" المؤرخ {_fmt(renewal.letter_date)}"
+    else:
+        cited = "التصريح السابق"
+    holder = "للأفراد المذكورين فيه" if many else "للفرد المذكور فيه"
+    basis = (renewal.reason or "").strip()
+    return (
+        f"وبالإشارة إلى {cited} بشأن التصريح الأمني الذي تنتهي صلاحيته في "
+        f"{_fmt(renewal.ended_on)}، نود إفادتكم برغبتنا في تجديد التصريح {holder}"
+        f"{f' بناءً على {escape(basis)}' if basis else ''}، "
+    )
 
 
 def _zone_chip(zone: object) -> str:
@@ -140,6 +168,7 @@ def build_permit_letter_html(
     people: list[dict[str, str]],
     vehicles: list[dict[str, str]],
     purpose: str | None = None,
+    renewal: PermitRenewalReference | None = None,
 ) -> str:
     many_people = len(people) >= 2
     has_vehicles = len(vehicles) > 0
@@ -166,7 +195,8 @@ def build_permit_letter_html(
     header = f'<p dir="ltr" style="text-align:left; font-size:12pt"><b>الجهة: {company_e}</b></p>'
     para = (
         '<p style="text-align:justify; line-height:1.45">'
-        "يطيب لنا أن نتقدم لسيادتكم بخالص التحية والتقدير، ويرجى من سيادتكم السماح "
+        "يطيب لنا أن نتقدم لسيادتكم بخالص التحية والتقدير، "
+        f"{_renewal_clause(renewal, many=many_people) if renewal else ''}ويرجى من سيادتكم السماح "
         f"{subject_person} بالكشف أدناه بالدخول من البوابة الرئيسية إلى المواقع والمناطق الموضحة أدناه"
         f"{vehicle_clause}، حتى {verb_tail} في الوقت المحدد.</p>"
     )

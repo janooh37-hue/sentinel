@@ -300,21 +300,71 @@ def test_legacy_permit_rejects_changed_over_limit_update(db_session) -> None:
     assert row.validity_value == 3653
 
 
-def test_renew_active_starts_after_current_end(db_session, monkeypatch) -> None:
+def test_renewal_is_a_new_permit_and_the_old_one_stays_valid(db_session, monkeypatch) -> None:
     monkeypatch.setattr(svc, "_today", lambda: date(2026, 8, 6))
     row = _mk(
         db_session,
         start_date=date(2026, 8, 1),
         validity={"value": 31, "unit": "day"},
+        purpose="صيانة",
     )
+    svc.add_vehicle(db_session, row.id, PermitVehicleCreate(plate_no="14/58216"))
+    old_book = row.book_id
+
     renewed = svc.renew_permit(
         db_session, row.id, validity=PermitValidityPeriod(value=1, unit="month")
     )
-    assert renewed.start_date == date(2026, 9, 1)
-    assert renewed.end_date == date(2026, 9, 30)
+
+    assert renewed.id != row.id
+    assert renewed.renewed_from_id == row.id
+    assert (renewed.start_date, renewed.end_date) == (date(2026, 9, 1), date(2026, 9, 30))
+    assert renewed.purpose == "صيانة"
+    assert [p.name for p in renewed.people] == ["Worker"]
+    assert [v.plate_no for v in renewed.vehicles] == ["14/58216"]
+    assert renewed.book_id not in (None, old_book)
+
+    old = svc.get_permit(db_session, row.id)
+    assert (old.start_date, old.end_date) == (date(2026, 8, 1), date(2026, 8, 31))
+    assert old.book_id == old_book
+    assert svc.to_read(old, db=db_session).derived_status == "active"
+    assert svc.to_read(old, db=db_session).renewed_by_no == renewed.permit_no
+    assert svc.to_read(renewed, db=db_session).renewed_from_no == old.permit_no
+    # People can still be let in on the old permit until its last day.
+    visit = PermitVisitCreate(occurred_at=datetime(2026, 8, 6, 8, tzinfo=ORGANIZATION_TIMEZONE))
+    assert svc.record_visit(db_session, row.id, visit).permit_id == row.id
 
 
-def test_renew_audit_records_complete_previous_and_current_windows(db_session, monkeypatch) -> None:
+def test_a_permit_is_renewed_once_while_its_renewal_stands(db_session) -> None:
+    row = _mk(db_session)
+    week = PermitValidityPeriod(value=1, unit="week")
+    first = svc.renew_permit(db_session, row.id, validity=week)
+    with pytest.raises(ValidationFailedError) as caught:
+        svc.renew_permit(db_session, row.id, validity=week)
+    assert caught.value.code == "PERMIT_ALREADY_RENEWED"
+
+    svc.revoke_permit(db_session, first.id)
+    assert svc.renew_permit(db_session, row.id, validity=week).renewed_from_id == row.id
+
+
+def test_renewal_copies_scans_to_its_own_files(db_session, tmp_path, monkeypatch) -> None:
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
+    row = _mk(db_session, people=[_person("With"), _person("Without")])
+    svc.attach_person_document(db_session, row.id, row.people[0].id, "id.jpg", b"scan")
+
+    renewed = svc.renew_permit(
+        db_session, row.id, validity=PermitValidityPeriod(value=1, unit="week")
+    )
+
+    old_path = svc.get_person_document_file(db_session, row.id, row.people[0].id)
+    new_path = svc.get_person_document_file(db_session, renewed.id, renewed.people[0].id)
+    assert new_path.read_bytes() == b"scan"
+    assert new_path != old_path
+    assert renewed.people[1].id_doc_path is None
+
+
+def test_renew_audit_names_the_permit_it_renews(db_session, monkeypatch) -> None:
     monkeypatch.setattr(svc, "_today", lambda: date(2026, 8, 6))
     row = _mk(
         db_session,
@@ -329,30 +379,14 @@ def test_renew_audit_records_complete_previous_and_current_windows(db_session, m
         reason="contract extension",
     )
 
-    audit = (
-        db_session.query(AuditLog)
-        .filter_by(action="permit.renewed", entity_id=str(row.id))
-        .order_by(AuditLog.id.desc())
-        .first()
-    )
-    assert audit is not None
+    audit = db_session.query(AuditLog).filter_by(action="permit.renewed").one()
+    assert audit.entity_id == str(renewed.id)
     assert json.loads(audit.payload) == {
-        "previous": {
-            "start_date": "2026-08-01",
-            "end_date": "2026-08-31",
-            "validity_value": 31,
-            "validity_unit": "day",
-        },
-        "current": {
-            "start_date": "2026-09-01",
-            "end_date": "2026-09-07",
-            "validity_value": 1,
-            "validity_unit": "week",
-        },
+        "renewed_from": row.permit_no,
+        "start_date": "2026-09-01",
+        "end_date": "2026-09-07",
         "reason": "contract extension",
     }
-    assert renewed.start_date == date(2026, 9, 1)
-    assert renewed.end_date == date(2026, 9, 7)
 
 
 def test_renew_expired_starts_today(db_session, monkeypatch) -> None:
@@ -414,6 +448,108 @@ def test_list_filters_by_state_and_zone(db_session):
     assert total == 1 and "red" in rows[0].zones
 
 
+def test_search_finds_people_ids_and_plates(db_session):
+    row = _mk(db_session, people=[_person("سالم خلفان", uae_id="784-1990-1234567-1")])
+    svc.add_vehicle(db_session, row.id, PermitVehicleCreate(plate_no="14/58216"))
+    _mk(db_session, company="Other", people=[_person("Rakesh", uae_id="784-1985-7654321-2")])
+
+    for q in ("خلفان", "784-1990-1234567-1", "784199012345671", "58216", "١٤٥٨٢١٦"):
+        found, total = svc.list_permits(db_session, q=q)
+        assert ([r.id for r in found], total) == ([row.id], 1), q
+
+    svc.remove_person(db_session, row.id, row.people[0].id)
+    assert svc.list_permits(db_session, q="خلفان")[1] == 0
+
+
+def test_expiry_sort_puts_the_soonest_usable_permit_first(db_session):
+    late = _mk(db_session, end_date=TODAY + timedelta(days=60))
+    soon = _mk(db_session, end_date=TODAY + timedelta(days=2))
+    past = _mk(
+        db_session, start_date=TODAY - timedelta(days=20), end_date=TODAY - timedelta(days=5)
+    )
+    revoked = _mk(db_session, end_date=TODAY + timedelta(days=1))
+    svc.revoke_permit(db_session, revoked.id)
+
+    rows, _ = svc.list_permits(db_session, sort="expiry")
+    assert [r.id for r in rows] == [soon.id, late.id, past.id, revoked.id]
+
+
+def test_attention_and_pending_follow_the_letter_and_the_renewal(db_session):
+    from app.db.models import Book
+
+    ending = _mk(db_session, end_date=TODAY + timedelta(days=3))
+    pending = _mk(db_session)
+    returned = _mk(db_session)
+    settled = _mk(db_session)
+    for row, state in (
+        (ending, "approved"),
+        (pending, "pending"),
+        (returned, "returned"),
+        (settled, "approved"),
+    ):
+        db_session.get(Book, row.book_id).approval_state = state
+    db_session.commit()
+
+    def ids(letter: str) -> set[int]:
+        return {row.id for row in svc.list_permits(db_session, letter=letter)[0]}
+
+    assert ids("attention") == {ending.id, returned.id}
+    assert ids("pending") == {pending.id}
+    totals = svc.summary(db_session)
+    assert (totals["attention"], totals["pending"]) == (2, 1)
+
+    renewed = svc.renew_permit(
+        db_session, ending.id, validity=PermitValidityPeriod(value=1, unit="month")
+    )
+    db_session.get(Book, renewed.book_id).approval_state = "pending"
+    db_session.commit()
+    assert ids("attention") == {returned.id}
+
+
+def test_list_hides_the_state_of_a_letter_the_reader_cannot_open(db_session):
+    from app.db.models import Book, User
+
+    row = _mk(db_session, end_date=TODAY + timedelta(days=40))
+    book = db_session.get(Book, row.book_id)
+    book.approval_state = "pending"
+    book.confidentiality = "secret"
+    reader = User(email="r@x.ae", password_hash="x", role="viewer", status="active")
+    db_session.add(reader)
+    db_session.commit()
+
+    assert svc.list_permits(db_session, letter="pending", user=reader)[1] == 0
+    assert svc.summary(db_session, user=reader)["pending"] == 0
+    assert svc.to_list_items(db_session, [row], user=reader)[0].approval_state is None
+
+
+def test_list_items_show_who_which_plate_and_missing_scans(db_session, tmp_path, monkeypatch):
+    from app.config import get_settings
+    from app.db.models import User
+
+    monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
+    row = _mk(db_session, people=[_person("Ali"), _person("Bilal")])
+    svc.add_vehicle(db_session, row.id, PermitVehicleCreate(plate_no="A 1"))
+    svc.attach_person_document(db_session, row.id, row.people[0].id, "id.jpg", b"scan")
+    admin = User(email="adm@x.ae", password_hash="x", role="admin", status="active")
+    db_session.add(admin)
+    db_session.commit()
+
+    item = svc.to_list_items(db_session, [svc.get_permit(db_session, row.id)], user=admin)[0]
+    assert (item.first_person, item.first_plate) == ("Ali", "A 1")
+    assert (item.missing_ids, item.missing_licences) == (1, 1)
+
+
+def test_adding_several_people_writes_one_letter_version(db_session):
+    from app.db.models import BookVersion
+
+    row = _mk(db_session)
+    before = db_session.query(BookVersion).filter_by(book_id=row.book_id).count()
+    row = svc.add_people(db_session, row.id, [_person("A"), _person("B"), _person("C")])
+    assert len(row.people) == 4
+    after = db_session.query(BookVersion).filter_by(book_id=row.book_id).count()
+    assert after - before <= 1
+
+
 def test_soft_delete_hides_from_list(db_session):
     row = _mk(db_session)
     svc.soft_delete_permit(db_session, row.id)
@@ -453,6 +589,9 @@ def test_summary_validity_boundaries_and_people(db_session, count_queries):
         "people_green": 4,
         "people_red": 2,
         "people_work_residence": 2,
+        # Both ending soon plus every unexpired draft letter.
+        "attention": 4,
+        "pending": 0,
     }
     assert svc.summary(db_session, zone="red") == {
         **dict.fromkeys(counts, 0),
@@ -461,6 +600,7 @@ def test_summary_validity_boundaries_and_people(db_session, count_queries):
         "people_green": 2,
         "people_red": 2,
         "people_work_residence": 2,
+        "attention": 1,
     }
 
 

@@ -17,15 +17,17 @@ import re
 from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from pydantic import ValidationError
-from sqlalchemy import ColumnElement, Select, case, func, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import ColumnElement, Select, and_, case, false, func, or_, select
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.api.errors import NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core.clock import ORGANIZATION_TIMEZONE, organization_today
+from app.core.extraction.vehicle_licence import normalize_arabic_digits
+from app.core.permit_letter import PermitRenewalReference
 from app.core.permit_validity import period_end
 from app.core.record_lock import record_lock
 from app.db.models import (
@@ -184,6 +186,12 @@ def to_read(
     book_ref = b.ref_number if b is not None else None
     approval_state = b.approval_state if b is not None else None
     book_id = row.book_id if db is None or user is None or b is not None else None
+    renewed_from = (
+        db.get(Permit, row.renewed_from_id)
+        if db is not None and row.renewed_from_id is not None
+        else None
+    )
+    renewed_by = _renewals(db, [row.id]).get(row.id) if db is not None else None
     return PermitRead.model_validate(
         {
             **row.__dict__,
@@ -201,14 +209,26 @@ def to_read(
             "book_id": book_id,
             "book_ref": book_ref,
             "approval_state": approval_state,
+            "renewed_from_no": renewed_from.permit_no if renewed_from is not None else None,
+            "renewed_by_id": renewed_by.id if renewed_by is not None else None,
+            "renewed_by_no": renewed_by.permit_no if renewed_by is not None else None,
             "people": [_person_read(p) for p in people],
             "vehicles": [_vehicle_read(v) for v in vehicles],
         }
     )
 
 
-def to_list_item(row: Permit, *, today: date | None = None) -> PermitListItem:
+def to_list_item(
+    row: Permit,
+    *,
+    today: date | None = None,
+    letter: Book | None = None,
+    renewed_by: Permit | None = None,
+) -> PermitListItem:
+    """``letter`` is the permit's Record when the reader can open it (see ``to_list_items``)."""
     today = today or _today()
+    people = _active_people(row)
+    vehicles = _active_vehicles(row)
     return PermitListItem.model_validate(
         {
             **row.__dict__,
@@ -219,11 +239,47 @@ def to_list_item(row: Permit, *, today: date | None = None) -> PermitListItem:
             "derived_status": _derived_status(row, today=today),
             "duration_days": _duration_days(row),
             "days_remaining": _days_remaining(row, today=today),
-            "people_count": len(_active_people(row)),
-            "vehicle_count": len(_active_vehicles(row)),
+            "people_count": len(people),
+            "vehicle_count": len(vehicles),
             "has_document": bool(row.document_path),
+            "first_person": people[0].name if people else None,
+            "first_plate": next((v.plate_no for v in vehicles if v.plate_no), None),
+            "missing_ids": sum(1 for p in people if not p.id_doc_path),
+            "missing_licences": sum(1 for v in vehicles if not v.license_doc_path),
+            "approval_state": letter.approval_state if letter is not None else None,
+            "renewed_by_id": renewed_by.id if renewed_by is not None else None,
         }
     )
+
+
+def to_list_items(db: Session, rows: Sequence[Permit], *, user: User) -> list[PermitListItem]:
+    """List rows with their letter state (only letters ``user`` can open) and renewal."""
+    letters = readable_books(db, (row.book_id for row in rows), user)
+    renewals = _renewals(db, [row.id for row in rows])
+    today = _today()
+    return [
+        to_list_item(
+            row,
+            today=today,
+            letter=letters.get(row.book_id) if row.book_id is not None else None,
+            renewed_by=renewals.get(row.id),
+        )
+        for row in rows
+    ]
+
+
+def _renewals(db: Session, permit_ids: Sequence[int]) -> dict[int, Permit]:
+    """The live renewal of each permit, by the id of the permit it renews."""
+    found = db.scalars(
+        select(Permit)
+        .where(
+            Permit.renewed_from_id.in_(permit_ids),
+            Permit.deleted_at.is_(None),
+            Permit.status == "active",
+        )
+        .order_by(Permit.id)
+    )
+    return {row.renewed_from_id: row for row in found if row.renewed_from_id is not None}
 
 
 # ─── queries ───────────────────────────────────────────────────────────────────
@@ -266,6 +322,58 @@ def _in_zone(zone: str) -> ColumnElement[bool]:
     return select(1).select_from(zones).where(zones.c.value == zone).exists()
 
 
+def _digits_match(column: Any, q: str) -> ColumnElement[bool]:
+    """Match a number however it was typed: an ID or plate with or without dashes."""
+    digits = "".join(c for c in normalize_arabic_digits(q) if c.isdigit())
+    if len(digits) < 3 or any(c.isalpha() for c in q):
+        return false()
+    stored = column
+    for mark in ("-", " ", "/", "\\"):
+        stored = func.replace(stored, mark, "")
+    return cast(ColumnElement[bool], stored.like(f"%{digits}%"))
+
+
+# Letters nobody is waiting on: the operator has to send or correct them.
+_UNSENT_STATES = ("none", "returned", "rejected")
+
+
+def _letter_scope(db: Session, letter: str, *, user: User | None, today: date) -> Select[int]:
+    """Ids of unexpired permits by their letter, counting only letters ``user`` can open.
+
+    ``pending`` waits for the manager. ``attention`` is what the operator has to do next:
+    renew a permit about to end, or send a letter that was never sent or came back."""
+    from app.services import book_service
+
+    live = select(Permit.id).where(
+        Permit.deleted_at.is_(None), Permit.status == "active", Permit.end_date >= today
+    )
+    clause = book_service.user_visibility_clause(db, user) if user is not None else None
+    readable = select(Book.id) if clause is None else select(Book.id).where(clause)
+    if letter == "pending":
+        return live.where(Permit.book_id.in_(readable.where(Book.approval_state == "pending")))
+    if letter != "attention":
+        raise ValidationFailedError(
+            "PERMIT_BAD_LETTER", f"Unknown permit letter filter: {letter}", letter=letter
+        )
+    renewal = aliased(Permit)
+    renewed = (
+        select(renewal.id)
+        .where(
+            renewal.renewed_from_id == Permit.id,
+            renewal.deleted_at.is_(None),
+            renewal.status == "active",
+        )
+        .exists()
+    )
+    ending = and_(
+        Permit.start_date <= today,
+        Permit.end_date <= today + timedelta(days=EXPIRING_WITHIN_DAYS),
+        ~renewed,
+    )
+    unsent = Permit.book_id.in_(readable.where(Book.approval_state.in_(_UNSENT_STATES)))
+    return live.where(or_(ending, unsent))
+
+
 def list_permits(
     db: Session,
     *,
@@ -275,6 +383,9 @@ def list_permits(
     q: str | None = None,
     include_deleted: bool = False,
     ids: Sequence[int] | None = None,
+    letter: str | None = None,
+    user: User | None = None,
+    sort: str = "newest",
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[Permit], int]:
@@ -289,12 +400,43 @@ def list_permits(
         stmt = stmt.where(Permit.company.ilike(f"%{company}%"))
     if q:
         like = f"%{q}%"
-        stmt = stmt.where(or_(Permit.company.ilike(like), Permit.permit_no.ilike(like)))
+        stmt = stmt.where(
+            or_(
+                Permit.company.ilike(like),
+                Permit.permit_no.ilike(like),
+                Permit.people.any(
+                    and_(
+                        PermitPerson.removed_at.is_(None),
+                        or_(PermitPerson.name.ilike(like), _digits_match(PermitPerson.uae_id, q)),
+                    )
+                ),
+                Permit.vehicles.any(
+                    and_(
+                        PermitVehicle.removed_at.is_(None),
+                        or_(
+                            PermitVehicle.plate_no.ilike(like),
+                            _digits_match(PermitVehicle.plate_no, q),
+                        ),
+                    )
+                ),
+            )
+        )
+    if letter:
+        stmt = stmt.where(Permit.id.in_(_letter_scope(db, letter, user=user, today=today)))
 
     count_stmt = select(func.count()).select_from(stmt.order_by(None).subquery())
     total = int(db.execute(count_stmt).scalar_one())
 
-    stmt = stmt.order_by(Permit.created_at.desc(), Permit.id.desc()).limit(limit).offset(offset)
+    order: list[Any] = [Permit.created_at.desc(), Permit.id.desc()]
+    if sort == "expiry":
+        # Usable permits first, soonest to end on top; then expired, latest first; then revoked.
+        order = [
+            case((Permit.status == "revoked", 2), (Permit.end_date < today, 1), else_=0),
+            case((Permit.end_date >= today, Permit.end_date)),
+            Permit.end_date.desc(),
+            Permit.id.desc(),
+        ]
+    stmt = stmt.order_by(*order).limit(limit).offset(offset)
     rows = list(db.execute(stmt).scalars().unique().all())
     return rows, total
 
@@ -582,6 +724,7 @@ def regenerate_permit_book(
         people=people,
         vehicles=vehicles,
         purpose=permit.purpose,
+        renewal=_renewal_reference(db, permit),
     )
     # Clean الموضوع line; the company renders as a header line under it (see
     # build_permit_letter_html). The book stays identifiable by its 1/5 ref and
@@ -590,7 +733,9 @@ def regenerate_permit_book(
         db,
         book_id=permit.book_id,
         manager_id=permit.manager_id,
-        subject="التصاريح الأمنية",
+        subject=(
+            "تجديد التصاريح الأمنية" if permit.renewed_from_id is not None else "التصاريح الأمنية"
+        ),
         body=body,
         recipient=PERMIT_RECIPIENT,
         actor=actor,
@@ -601,6 +746,24 @@ def regenerate_permit_book(
     _audit(db, "permit.book_generated", permit.id, actor, {"book_id": permit.book_id})
     if submit or prior_state in ("pending", "approved"):
         _submit_book(db, permit, actor=actor)
+
+
+def _renewal_reference(db: Session, permit: Permit) -> PermitRenewalReference | None:
+    """What a renewal letter says about the permit it renews; ``None`` for a first permit."""
+    old = db.get(Permit, permit.renewed_from_id) if permit.renewed_from_id is not None else None
+    if old is None:
+        return None
+    book = db.get(Book, old.book_id) if old.book_id is not None else None
+    return PermitRenewalReference(
+        letter_ref=book.ref_number if book is not None else None,
+        letter_date=(
+            book.created_at.replace(tzinfo=UTC).astimezone(ORGANIZATION_TIMEZONE).date()
+            if book is not None
+            else None
+        ),
+        ended_on=old.end_date,
+        reason=permit.renewal_reason,
+    )
 
 
 def submit_permit_book(db: Session, permit_id: int, *, actor: str | None = None) -> Permit:
@@ -672,37 +835,94 @@ def renew_permit(
     reason: str | None = None,
     actor: str | None = None,
 ) -> Permit:
-    row = get_permit(db, permit_id)
-    if row.status == "revoked":
+    """Issue the renewal as a new permit with its own 1/5 letter, and return it.
+
+    The renewed permit keeps its dates and its signed letter, so it stays valid until
+    its last day; the new letter cites it. People, vehicles and their scans carry over."""
+    old = get_permit(db, permit_id)
+    if old.status == "revoked":
         raise ValidationFailedError(
             "PERMIT_REVOKED", "A revoked permit cannot be renewed.", id=permit_id
         )
-    old_end = row.end_date
-    previous = {
-        "start_date": row.start_date.isoformat(),
-        "end_date": row.end_date.isoformat(),
-        "validity_value": row.validity_value,
-        "validity_unit": row.validity_unit,
-    }
-    renewal_start = max(_today(), old_end + timedelta(days=1))
-    _set_validity(row, start=renewal_start, validity=validity)
-    current = {
-        "start_date": row.start_date.isoformat(),
-        "end_date": row.end_date.isoformat(),
-        "validity_value": row.validity_value,
-        "validity_unit": row.validity_unit,
-    }
-    row.updated_at = _utcnow()
+    if (existing := _renewals(db, [permit_id]).get(permit_id)) is not None:
+        raise ValidationFailedError(
+            "PERMIT_ALREADY_RENEWED",
+            f"This permit was already renewed as {existing.permit_no}.",
+            id=permit_id,
+            renewed_by=existing.permit_no,
+        )
+    people = _active_people(old)
+    if not people:
+        raise ValidationFailedError(
+            "PERMIT_NO_PEOPLE", "A permit must authorize at least one person."
+        )
+    row = Permit(
+        company=old.company,
+        access_areas=old.access_areas,
+        zones=list(old.zones),
+        purpose=old.purpose,
+        notes=old.notes,
+        status="active",
+        manager_id=old.manager_id,
+        renewed_from_id=old.id,
+        renewal_reason=(reason or "").strip() or None,
+    )
+    _set_validity(row, start=max(_today(), old.end_date + timedelta(days=1)), validity=validity)
+    vehicles = _active_vehicles(old)
+    row.people = [
+        PermitPerson(name=p.name, uae_id=p.uae_id, nationality=p.nationality, role=p.role)
+        for p in people
+    ]
+    row.vehicles = [
+        PermitVehicle(
+            plate_no=v.plate_no,
+            plate_emirate=v.plate_emirate,
+            make_model=v.make_model,
+            driver_name=v.driver_name,
+            colour=v.colour,
+            vehicle_type=v.vehicle_type,
+            plate_category=v.plate_category,
+            traffic_no=v.traffic_no,
+            reg_expiry=v.reg_expiry,
+        )
+        for v in vehicles
+    ]
+    db.add(row)
+    db.flush()
+    row.permit_no = f"PMT-{row.id:04d}"
+    for source, person in zip(people, row.people, strict=True):
+        person.id_doc_path = _copy_scan(source.id_doc_path, row.id, f"person_{person.id}")
+    for vehicle_source, vehicle in zip(vehicles, row.vehicles, strict=True):
+        vehicle.license_doc_path = _copy_scan(
+            vehicle_source.license_doc_path, row.id, f"vehicle_{vehicle.id}"
+        )
     db.commit()
+    db.refresh(row)
     _audit(
         db,
         "permit.renewed",
-        permit_id,
+        row.id,
         actor,
-        {"previous": previous, "current": current, "reason": reason},
+        {
+            "renewed_from": old.permit_no,
+            "start_date": row.start_date.isoformat(),
+            "end_date": row.end_date.isoformat(),
+            "reason": row.renewal_reason,
+        },
     )
-    regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
-    return get_permit(db, permit_id)
+    regenerate_permit_book(db, row, actor=actor, submit=True)
+    return get_permit(db, row.id)
+
+
+def _copy_scan(rel_path: str | None, permit_id: int, subdir: str) -> str | None:
+    """Copy a scan to its own file, so removing it from one permit leaves the other's.
+    A scan whose file is gone counts as missing on the new permit."""
+    if not rel_path:
+        return None
+    path = get_settings().data_dir / rel_path
+    if not path.is_file():
+        return None
+    return _store_entity_file(permit_id, subdir, path.name, path.read_bytes())
 
 
 def revoke_permit(
@@ -746,16 +966,27 @@ def _new_person(payload: PermitPersonCreate) -> PermitPerson:
 def add_person(
     db: Session, permit_id: int, payload: PermitPersonCreate, *, actor: str | None = None
 ) -> Permit:
+    return add_people(db, permit_id, [payload], actor=actor)
+
+
+def add_people(
+    db: Session,
+    permit_id: int,
+    payloads: Sequence[PermitPersonCreate],
+    *,
+    actor: str | None = None,
+) -> Permit:
+    """Add several people with one new letter version, so approval restarts once."""
     row = get_permit(db, permit_id)
     if row.status == "revoked":
         raise ValidationFailedError(
             "PERMIT_REVOKED", "Cannot add people to a revoked permit.", id=permit_id
         )
-    person = _new_person(payload)
-    row.people.append(person)
+    row.people.extend(_new_person(payload) for payload in payloads)
     row.updated_at = _utcnow()
     db.commit()
-    _audit(db, "permit.person_added", permit_id, actor, {"name": payload.name})
+    for payload in payloads:
+        _audit(db, "permit.person_added", permit_id, actor, {"name": payload.name})
     regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
     return get_permit(db, permit_id)
 
@@ -939,7 +1170,7 @@ def record_visit(
 # ─── summary + export ──────────────────────────────────────────────────────────
 
 
-def summary(db: Session, *, zone: str | None = None) -> dict[str, int]:
+def summary(db: Session, *, zone: str | None = None, user: User | None = None) -> dict[str, int]:
     today = _today()
     cutoff = today + timedelta(days=EXPIRING_WITHIN_DAYS)
     status = case(
@@ -952,9 +1183,22 @@ def summary(db: Session, *, zone: str | None = None) -> dict[str, int]:
     scope: list[ColumnElement[bool]] = [Permit.deleted_at.is_(None)]
     if zone:
         scope.append(_in_zone(zone))
-    counts = dict.fromkeys(("active", "upcoming", "expiring", "expired", "revoked"), 0)
-    for row in db.execute(select(status, func.count()).where(*scope).group_by(status)):
+    counts = dict.fromkeys(
+        ("active", "upcoming", "expiring", "expired", "revoked", "attention", "pending"), 0
+    )
+    needs_action = Permit.id.in_(_letter_scope(db, "attention", user=user, today=today))
+    awaiting = Permit.id.in_(_letter_scope(db, "pending", user=user, today=today))
+    by_status = (
+        select(
+            status, func.count(), func.count().filter(needs_action), func.count().filter(awaiting)
+        )
+        .where(*scope)
+        .group_by(status)
+    )
+    for row in db.execute(by_status):
         counts[row[0]] = row[1]
+        counts["attention"] += row[2]
+        counts["pending"] += row[3]
 
     # Count people separately so a permit with multiple people still counts once.
     people = (
@@ -1198,36 +1442,17 @@ def get_person_document_file(db: Session, permit_id: int, person_id: int) -> Pat
 
 
 def scan_vehicle_licence(data: bytes) -> VehicleLicenceScan:
-    """OCR a mulkiya image/PDF and return pre-fill fields."""
-    from app.core.extraction.vehicle_licence import extract_vehicle_licence
+    """OCR a mulkiya image/PDF and return pre-fill fields, in Arabic."""
+    from app.core.extraction.permit_scan import read_vehicle
 
-    text = _ocr_text(data) or ""
-    f = extract_vehicle_licence(text)
-    owner = f.get("owner_name")
-    return VehicleLicenceScan(
-        plate_no=f.get("plate_no"),
-        plate_emirate=f.get("plate_emirate"),
-        plate_category=f.get("plate_category"),
-        traffic_no=f.get("traffic_no"),
-        make_model=f.get("make_model"),
-        vehicle_type=f.get("vehicle_type"),
-        colour=f.get("colour"),
-        reg_expiry=f.get("reg_expiry"),
-        driver_name=owner,
-    )
+    return VehicleLicenceScan.model_validate(read_vehicle(_ocr_text(data) or ""))
 
 
 def scan_emirates_id(data: bytes) -> PersonIdScan:
-    """OCR an Emirates ID image/PDF and return pre-fill fields."""
-    from app.core.extraction.emirates_id import extract_emirates_id
+    """OCR an Emirates ID image/PDF and return pre-fill fields, in Arabic."""
+    from app.core.extraction.permit_scan import read_person
 
-    text = _ocr_text(data) or ""
-    fields = {fl.key: fl.value for fl in extract_emirates_id(text).fields}
-    return PersonIdScan(
-        name=fields.get("name_en") or fields.get("name_ar"),
-        uae_id=fields.get("uae_id_no"),
-        nationality=fields.get("nationality"),
-    )
+    return PersonIdScan.model_validate(read_person(_ocr_text(data) or ""))
 
 
 def attach_vehicle_document(
