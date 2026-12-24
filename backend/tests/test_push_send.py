@@ -258,6 +258,51 @@ def test_push_does_not_follow_a_redirect_and_has_a_time_limit(
     assert seen[0][1] is not None
 
 
+def test_a_slow_push_service_does_not_block_the_other_devices(
+    db_session: Session,
+    vapid_key: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    user = make_user(db_session)
+    _subscribe(db_session, user.id, _WNS)
+    _subscribe(db_session, user.id, _FCM)
+
+    def slow_edge(endpoint: str, **kwargs: object) -> requests.Response:
+        if endpoint == _WNS:
+            raise requests.ReadTimeout(f"timed out: {endpoint}")
+        return _response(201)
+
+    monkeypatch.setattr(push_service._PushSession, "post", staticmethod(slow_edge))
+    with caplog.at_level(logging.WARNING, logger=push_service.log.name):
+        assert push_service.send_to_user(db_session, user.id, _MESSAGES) == 1
+    assert "ReadTimeout" in caplog.text
+    assert _WNS_TOKEN not in caplog.text
+
+
+@pytest.mark.parametrize("fcm_works", [True, False])
+def test_an_outage_is_reported_only_when_no_device_got_the_push(
+    db_session: Session, vapid_key: None, monkeypatch: pytest.MonkeyPatch, fcm_works: bool
+) -> None:
+    """Raising keeps the item unsent, so the notifier tries it again later."""
+    user = make_user(db_session)
+    _subscribe(db_session, user.id, _FCM)
+    _subscribe(db_session, user.id, _WNS)
+
+    def offline(endpoint: str, **kwargs: object) -> requests.Response:
+        if fcm_works and endpoint == _FCM:
+            return _response(201)
+        raise requests.ConnectionError(f"no route: {endpoint}")
+
+    monkeypatch.setattr(push_service._PushSession, "post", staticmethod(offline))
+    if fcm_works:
+        assert push_service.send_to_user(db_session, user.id, _MESSAGES) == 1
+        return
+    with pytest.raises(requests.ConnectionError) as raised:
+        push_service.send_to_user(db_session, user.id, _MESSAGES)
+    assert _WNS_TOKEN not in str(raised.value)
+
+
 def test_inmate_subscription_receives_feedback_but_not_other_pushes(
     db_session: Session, vapid_key: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -211,6 +211,7 @@ function DocPdfCanvasRenderer({
 
   if (state.kind === 'error') {
     const missing = state.error instanceof PdfFetchError && state.error.status === 404
+    const linkedContent = state.error instanceof PdfFetchError && state.error.code === 'WORD_EXTERNAL_CONTENT'
     const errorKind = documentErrorKind(state.error)
     return (
       <div className={cn(frame, 'justify-center')}>
@@ -226,7 +227,7 @@ function DocPdfCanvasRenderer({
                 : t('application.pdfUnavailableNoDocx')
               : undefined
           }
-          body={missing ? '' : undefined}
+          body={missing ? '' : linkedContent ? t('books.word.externalContent') : undefined}
         />
       </div>
     )

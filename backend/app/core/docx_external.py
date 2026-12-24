@@ -12,7 +12,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import urlsplit
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile, ZipFile, ZipInfo
 from zlib import error as ZlibError
 
 from lxml import etree
@@ -44,7 +44,35 @@ _REMOTE_FIELDS = frozenset(
         "RD",
     }
 )
-_XML_STARTS = (b"<", b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff", b"<\x00", b"\x00<")
+_XML_STARTS = (b"<", b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff")
+_BLANKS = b" \t\r\n\x00"  # NUL: the other half of a UTF-16 blank or "<"
+_SVG_ROOT = "{http://www.w3.org/2000/svg}svg"
+_SVG_REMOTE = re.compile(r"""url\(\s*['"]?\s*(?!['"#]|data:)|@import""", re.IGNORECASE)
+
+
+def _starts_like_xml(archive: ZipFile, member: ZipInfo) -> bool:
+    with archive.open(member) as stream:
+        for chunk in iter(lambda: stream.read(64 * 1024), b""):
+            if text := chunk.lstrip(_BLANKS):
+                return text.startswith(_XML_STARTS)
+    return False
+
+
+def _check_svg(root: etree._Element) -> None:
+    """An SVG picture may carry the standard DOCTYPE, but may load nothing."""
+    dtd = root.getroottree().docinfo.internalDTD
+    if dtd is not None and any(True for _ in dtd.iterentities()):
+        raise ValueError("entity declaration")
+    for node in root.iter(etree.Element):
+        tag = etree.QName(node).localname
+        for attr, value in node.attrib.items():
+            if etree.QName(attr).localname in ("href", "src"):
+                if tag != "a" and not value.strip().startswith(("#", "data:")):
+                    raise ValueError("linked SVG content")
+            elif _SVG_REMOTE.search(value):
+                raise ValueError("linked SVG content")
+        if tag == "style" and _SVG_REMOTE.search("".join(node.itertext())):
+            raise ValueError("linked SVG content")
 
 
 def _xml_parts(archive: ZipFile) -> Iterator[tuple[str, etree._Element]]:
@@ -57,16 +85,18 @@ def _xml_parts(archive: ZipFile) -> Iterator[tuple[str, etree._Element]]:
         seen.add(name)
         if member.is_dir():
             continue
-        if not name.endswith((".xml", ".rels", ".vml")):
-            # A part's name does not decide its type, so look at its content.
-            with archive.open(member) as stream:
-                if not stream.read(64).lstrip().startswith(_XML_STARTS):
-                    continue
+        # A part's name does not decide its type, so look at its content.
+        named_xml = name.endswith((".xml", ".rels", ".vml"))
+        if not named_xml and not _starts_like_xml(archive, member):
+            continue
         total += member.file_size
         if total > _MAX_XML:
             raise ValueError("too much XML")
         parser = etree.XMLParser(resolve_entities=False, no_network=True)
         root = etree.fromstring(archive.read(member), parser=parser)
+        if not named_xml and root.tag == _SVG_ROOT:
+            _check_svg(root)
+            continue
         if root.getroottree().docinfo.doctype:
             raise ValueError("document type declaration")
         yield name, root

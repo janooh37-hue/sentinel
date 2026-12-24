@@ -10,6 +10,7 @@ vi.mock('pdfjs-dist', () => ({
   getDocument: getDocumentMock,
 }))
 
+import i18n from '@/lib/i18n'
 import { clearPdfDocCache } from '@/lib/pdfDocCache'
 import DocPdfCanvas from './DocPdfCanvas'
 
@@ -18,6 +19,27 @@ describe('DocPdfCanvas readiness', () => {
     vi.restoreAllMocks()
     getDocumentMock.mockReset()
     clearPdfDocCache()
+  })
+
+  it.each([
+    ['en', 'loads linked content from another location'],
+    ['ar', 'محتوى مرتبطًا من موقع آخر'],
+  ])('tells the user how to fix a Word file with linked content (%s)', async (language, text) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: { code: 'WORD_EXTERNAL_CONTENT', message: 'x' } }), { status: 422 }),
+        ),
+      ),
+    )
+    await i18n.changeLanguage(language)
+    try {
+      const view = render(<DocPdfCanvas pdfUrl={`/linked-${language}.pdf`} />)
+      await waitFor(() => expect(view.container).toHaveTextContent(text))
+    } finally {
+      await i18n.changeLanguage('en')
+    }
   })
 
   it('calls onReady once after every page finishes painting', async () => {

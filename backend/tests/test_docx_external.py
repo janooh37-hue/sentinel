@@ -91,6 +91,47 @@ def test_another_format_named_docx_is_refused(tmp_path: Path, content: bytes) ->
     assert has_external_content(path)
 
 
+def _with_part(tmp_path: Path, name: str, content: bytes) -> Path:
+    path = _saved(tmp_path)
+    with ZipFile(path, "a") as archive:
+        archive.writestr(name, content)
+    return path
+
+
+@pytest.mark.parametrize("blanks", [0, 64, 200_000])
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
+def test_a_document_part_cannot_hide_behind_another_name(
+    tmp_path: Path, blanks: int, encoding: str
+) -> None:
+    body = f"<w:document {nsdecls('w')}><w:altChunk/></w:document>"
+    content = (" " * blanks + body).encode(encoding)
+    assert has_external_content(_with_part(tmp_path, "word/document.bin", content))
+
+
+_DOCTYPE = (
+    '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" '
+    '"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">'
+)
+_SVG = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
+
+
+@pytest.mark.parametrize(
+    ("svg", "external"),
+    [
+        (f'{_DOCTYPE}{_SVG}<rect fill="url(#a)"/><use xlink:href="#a"/></svg>', False),
+        (f'{_SVG}<image href="data:image/png;base64,AA=="/></svg>', False),
+        (f'{_SVG}<image xlink:href="{_WEB}"/></svg>', True),
+        (f'{_SVG}<rect style="fill:url({_WEB})"/></svg>', True),
+        (f'{_SVG}<style>@import "{_WEB}";</style></svg>', True),
+        (f'<!DOCTYPE svg [<!ENTITY e SYSTEM "{_WEB}">]>{_SVG}&e;</svg>', True),
+    ],
+    ids=["doctype", "embedded", "image", "style", "import", "entity"],
+)
+def test_svg_pictures_may_not_load_anything(tmp_path: Path, svg: str, external: bool) -> None:
+    path = _with_part(tmp_path, "word/media/image1.svg", svg.encode())
+    assert has_external_content(path) is external
+
+
 def test_ordinary_documents_are_accepted(tmp_path: Path) -> None:
     html = f'<p>نص <a href="{_WEB}">link</a></p>'
     doc = Document()
