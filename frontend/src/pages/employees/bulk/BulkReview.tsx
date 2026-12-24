@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { api, type EmployeeBulkRow } from '@/lib/api'
 import { BulkPlacePanel, type BulkPlace } from './BulkPlacePanel'
 import { BulkRowEditor } from './BulkRowEditor'
-import { FIX_FIELDS, PLACE_FIELDS, allCorrections, bulkRowName, changesUnit, hasOtherName, isolate, placeInSiteBox, shownValue, type BulkDraft } from './bulkModel'
+import { FIX_FIELDS, PLACE_FIELDS, allCorrections, bulkRowName, changesUnit, isolate, placeInSiteBox, shownValue, type BulkDraft } from './bulkModel'
 import { QuickPlace } from './QuickPlace'
 
 const CELL = 'px-3 py-2 text-start max-md:block max-md:px-0 max-md:py-0.5'
@@ -39,8 +39,10 @@ function RowDetails({ row }: { row: EmployeeBulkRow }): React.JSX.Element {
 }
 
 /** Step 2: fix what is wrong, look over what will be added. */
-export function BulkReview({ rows, unchecked, drafts, place, adding, editing, onEdit, onDraft, onPlace, onChange }: {
+export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, editing, onEdit, onDraft, onPlace, onChange }: {
   rows: readonly EmployeeBulkRow[]
+  /** Already in Sentinel, and still open to correct: perhaps someone else's number. */
+  unsettled: (row: EmployeeBulkRow) => boolean
   /** Rows changed since the last answer: what it said about them no longer holds. */
   unchecked: ReadonlySet<number>
   drafts: ReadonlyMap<number, BulkDraft>
@@ -68,7 +70,7 @@ export function BulkReview({ rows, unchecked, drafts, place, adding, editing, on
   const ready = rows.filter((row) => row.state === 'ready')
   const existing = rows.filter((row) => row.state === 'exists')
   // Most likely a mistyped number: it can be corrected here, or the person removed.
-  const otherName = existing.filter(hasOtherName)
+  const otherName = existing.filter(unsettled)
   // Someone ticked who then needs fixing is still meant, or the change would go to everyone.
   const selected = [...fix, ...ready].filter((row) => ticked.has(row.row))
   const allTicked = ready.every((row) => ticked.has(row.row))
@@ -224,7 +226,7 @@ export function BulkReview({ rows, unchecked, drafts, place, adding, editing, on
       )}
 
       {existing.length > 0 && (
-        <details className="rounded-lg border border-border bg-surface" open={existing.some((row) => row.notes.length > 0) || undefined}>
+        <details className="rounded-lg border border-border bg-surface" open={otherName.length > 0 || undefined}>
           <summary className="min-h-11 cursor-pointer content-center px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">{t('employees.bulk.existingTitle', { count: existing.length })}</summary>
           {otherName.length > 0 && (
             <ul className="divide-y divide-hairline border-t border-hairline">
@@ -240,7 +242,7 @@ export function BulkReview({ rows, unchecked, drafts, place, adding, editing, on
             </ul>
           )}
           <ul className="grid gap-x-6 gap-y-1 border-t border-hairline px-4 py-3 text-sm text-muted-foreground sm:grid-cols-2 lg:grid-cols-3">
-            {existing.filter((row) => !hasOtherName(row)).map((row) => <li key={row.row} className="flex min-w-0 gap-2 wrap-anywhere"><bdi dir="ltr" className="shrink-0 font-mono">{row.id}</bdi><div className="min-w-0"><bdi>{bulkRowName(row, i18n.language)}</bdi><RowNotes row={row} /></div></li>)}
+            {existing.filter((row) => !unsettled(row)).map((row) => <li key={row.row} className="flex min-w-0 gap-2 wrap-anywhere"><bdi dir="ltr" className="shrink-0 font-mono">{row.id}</bdi><div className="min-w-0"><bdi>{bulkRowName(row, i18n.language)}</bdi><RowNotes row={row} /></div></li>)}
           </ul>
         </details>
       )}

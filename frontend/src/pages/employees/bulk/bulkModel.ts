@@ -29,9 +29,14 @@ export function placeInSiteBox(row: EmployeeBulkRow): Partial<Record<BulkField, 
   return issue?.belongs ? { [issue.belongs]: row.site } : {}
 }
 
-/** Someone in one unit goes to another. Naming a missing unit moves nobody. */
+/** One spelling for a place, as the server compares them (`normalize_ar`). */
+const placeKey = (name: string): string => name
+  .replace(/\u0640|[\u064b-\u065f]/g, '').replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0649/g, '\u064a').replace(/\u0629/g, '\u0647')
+  .replace(/\s+/g, ' ').trim().toLowerCase()
+
+/** Someone in one unit goes to another. Naming a missing unit, or respelling it, moves nobody. */
 export function changesUnit(row: EmployeeBulkRow, unit: string | undefined): boolean {
-  return row.duty_unit !== '' && unit !== undefined && unit.trim() !== row.duty_unit
+  return row.duty_unit !== '' && unit !== undefined && placeKey(unit) !== placeKey(row.duty_unit)
 }
 
 /** The post once the unit is changed: it belongs to the old unit, so it is entered again. */
@@ -39,8 +44,8 @@ export function postAfter(row: EmployeeBulkRow, typed: BulkDraft): string {
   return typed.duty_post ?? (changesUnit(row, typed.duty_unit) ? '' : row.duty_post)
 }
 
-/** A row Sentinel already has under another name: most likely a mistyped number. */
-export const hasOtherName = (row: EmployeeBulkRow): boolean => row.state === 'exists' && row.notes.some(({ code }) => code === 'other_name')
+/** A row Sentinel already has, perhaps as someone else: its number may be mistyped. */
+export const mayBeSomeoneElse = (row: EmployeeBulkRow): boolean => row.state === 'exists' && row.notes.some(({ code }) => code === 'other_name' || code === 'names_not_compared')
 
 /** What one suggested correction changes: both boxes of a swap, or the move out of one. */
 export function correction(row: EmployeeBulkRow, issue: EmployeeBulkRow['issues'][number]): Partial<Record<BulkField, string>> | null {

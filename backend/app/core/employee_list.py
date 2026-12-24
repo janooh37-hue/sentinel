@@ -12,7 +12,7 @@ import re
 import zipfile
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, time
 from functools import lru_cache
 from typing import Any, Final
 
@@ -89,20 +89,31 @@ def _expiry_of(english: tuple[str, ...], arabic: tuple[str, ...]) -> tuple[str, 
     )
 
 
+def _names_in(english: tuple[str, ...], arabic: tuple[str, ...]) -> tuple[str, ...]:
+    """Name headings for one language: "Employee Name (English)", "الاسم الكامل بالانجليزيه"."""
+    bases_en = ("name", "full name", "employee name", "staff name")
+    bases_ar = ("الاسم", "الاسم الكامل", "اسم الموظف")
+    return (
+        *(f"{base} {word}" for base in bases_en for word in english),
+        *(f"{word} {base}" for base in bases_en for word in english),
+        *(f"{base} {word}" for base in bases_ar for word in arabic),
+    )
+
+
 _ALIASES: Final[dict[str, tuple[str, ...]]] = {
     "id": (
         "employee number", "employee no", "employee id", "employee code", "emp no", "emp id",
         "emp code", "emp number", "staff no", "staff number", "staff id", "id", "g", "t", "g no",
-        "t no", "g number", "t number", "gt number", "رقم الموظف", "الرقم الوظيفي", "رقم وظيفي",
+        "t no", "g number", "t number", "gt number", "id no", "id number", "رقم الموظف", "الرقم الوظيفي", "رقم وظيفي",
         "الرقم", "رقم g", "رقم t",
     ),
-    "name_ar": (
-        "arabic name", "name arabic", "name in arabic", "name ar", "الاسم بالعربيه",
-        "الاسم بالعربي", "الاسم العربي", "الاسم باللغه العربيه", "الاسم عربي",
+    "name_ar": _names_in(
+        ("arabic", "in arabic", "ar"),
+        ("بالعربيه", "بالعربي", "العربي", "باللغه العربيه", "عربي"),
     ),
-    "name_en": (
-        "english name", "name english", "name in english", "name en", "الاسم بالانجليزيه",
-        "الاسم بالانجليزي", "الاسم الانجليزي", "الاسم باللغه الانجليزيه", "الاسم انجليزي",
+    "name_en": _names_in(
+        ("english", "in english", "en", "eng"),
+        ("بالانجليزيه", "بالانجليزي", "الانجليزي", "باللغه الانجليزيه", "انجليزي"),
     ),
     "name": ("name", "full name", "employee name", "staff name", "الاسم", "اسم الموظف", "الاسم الكامل"),
     "site": (
@@ -162,14 +173,20 @@ _ISSUE_HEADINGS: Final = frozenset({
     "issue date", "date of issue", "issued", "issue", "issue place", "place of issue",
     "تاريخ الاصدار", "الاصدار", "مكان الاصدار", "جهه الاصدار",
 })  # fmt: skip
+#: Other papers with an expiry of their own, which the next "Expiry" is about.
+_OTHER_PAPERS: Final = re.compile(
+    r"visa|labou?r|permit|card|insurance|licen[cs]e|contract|residen|medical|certificate"
+    r"|تاشير|اقام|بطاق|رخص|عقد|تامين|تصريح|شهاد|فحص"
+)
 _FIELD_BY_HEADING: Final = {alias: field for field, names in _ALIASES.items() for alias in names}
 
 #: Read when a list has it. Not in the template: new people are Active, or Loaned by site.
 _EXTRA_FIELDS: Final = ("status",)
 
 #: Also the usual heading of a serial column: a clearer number heading wins.
-_WEAK_NUMBER_HEADINGS: Final = frozenset({"id", "g", "t", "الرقم"})
+_WEAK_NUMBER_HEADINGS: Final = frozenset({"id", "id no", "id number", "g", "t", "الرقم"})
 
+_MARKS = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
 _ARABIC = re.compile(r"[\u0600-\u06ff]")
 _LATIN = re.compile(r"[A-Za-z]")
 _PUNCTUATION = re.compile(r"[^\w\s]|_")
@@ -213,7 +230,8 @@ def has_latin(text: str) -> bool:
 
 
 def _heading(cell: str) -> str:
-    return " ".join(_PUNCTUATION.sub(" ", normalize_ar(cell)).casefold().split())
+    cell = normalize_ar(cell).replace("#", " no ")  # "Emp #"
+    return " ".join(_PUNCTUATION.sub(" ", cell).casefold().split())
 
 
 @lru_cache(maxsize=4096)
@@ -232,7 +250,7 @@ def _heading_columns(row: Sequence[str]) -> dict[int, str] | None:
     document = None
     # "Expiry" ahead of the first document: here it comes before what it belongs to.
     expiry_first = False
-    other = False  # the heading before this one is of something not read, such as a visa
+    other = False  # the heading before this one is of another paper, such as a visa
     for column, cell in enumerate(row):
         field = _heading_field(cell) if cell else None
         if field in ("uae_id_no", "passport_no"):
@@ -244,7 +262,7 @@ def _heading_columns(row: Sequence[str]) -> dict[int, str] | None:
             document = None
         elif cell and _heading(cell) not in _ISSUE_HEADINGS:
             document = None
-            other = field is None
+            other = field is None and _OTHER_PAPERS.search(_heading(cell)) is not None
         if field is None:
             continue
         other = False
@@ -378,6 +396,11 @@ def _read_grid(grid: Sequence[Sequence[str]]) -> EmployeeList:
     )
 
 
+def strip_marks(text: str) -> str:
+    """Drop the invisible direction marks that come along when copying Arabic text."""
+    return _MARKS.sub("", text).replace("\u00a0", " ")
+
+
 def _text(value: Any) -> str:
     if value is None:
         return ""
@@ -385,9 +408,11 @@ def _text(value: Any) -> str:
         return value.date().isoformat()
     if isinstance(value, date):
         return value.isoformat()
+    if value == time():  # a date cell holding 0, as a link to an empty cell gives
+        return ""
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
-    return str(value).strip()[:MAX_CELL]
+    return strip_marks(str(value)).strip()[:MAX_CELL]
 
 
 def read_text(text: str) -> EmployeeList:

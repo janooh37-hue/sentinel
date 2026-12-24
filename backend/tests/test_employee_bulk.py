@@ -1019,6 +1019,8 @@ def test_a_damaged_phone_is_stopped(client, phone):
         "501234567.0",
         "050.123.4567",
         "0501234567 ext 12",
+        "0501234567 0559876543",
+        "050 1234567 - 055 9876543",
         "+971 50 123 4567",
         "00971501234567",
         "02 1234567",
@@ -1077,7 +1079,11 @@ def test_a_hidden_sheet_is_not_read(client):
 
 @pytest.mark.parametrize(
     ("ours", "listed"),
-    [("عبد الله سالم", "عبدالله سالم"), ("أبو بكر علي", "ابوبكر علي")],
+    [
+        ("عبد الله سالم", "عبدالله سالم"),
+        ("أبو بكر علي", "ابوبكر علي"),
+        ("عبدالله سالم", "عبد الله سالم"),
+    ],
 )
 def test_a_name_written_apart_or_together_is_one_person(client, api_db, ours, listed):
     api_db.add(Employee(id="G4001", name_en="Someone", name_ar=ours))
@@ -1100,3 +1106,58 @@ def test_a_vague_site_is_not_saved_as_a_unit(client):
         "rows"
     ]
     assert (row["site"], row["duty_unit"], row["state"]) == ("Al Wathba", "Wathba 1", "fix")
+
+
+def test_a_name_without_al_is_still_the_same_person(client, api_db):
+    api_db.add(Employee(id="G4001", name_en="Salem Al Mansoori"))
+    api_db.commit()
+    text = "Employee no\tName\nG4001\tSalem Mansoori\nG4001\tSalem Al-Mansoori\nT0012\tAhmed Al Balushi\nT0012\tAhmed Balushi\n"
+    rows = _read(client, text)["rows"]
+    assert [(row["state"], row["notes"]) for row in rows[:2]] == [("exists", []), ("exists", [])]
+    assert [row["state"] for row in rows[2:]] == ["ready", "fix"]
+
+
+def test_an_expiry_before_its_document_is_left_out_whatever_stands_before_it(client):
+    text = (
+        "Employee No\tName\tRemarks\tExpiry\tEmirates ID\tExpiry\tPassport No\n"
+        "T0012\tSalem\tok\t01/02/2030\t784-1990-1234567-1\t03/04/2031\tAB1234567\n"
+    )
+    body = _read(client, text)
+    [row] = body["rows"]
+    assert (row["uae_id_expiry"], row["passport_expiry"]) == ("", "")
+    assert body["unused_headings"] == ["Remarks", "Expiry"]
+
+
+def test_a_vague_site_is_not_offered_as_the_unit(client):
+    text = "Employee no\tName\tSite\tUnit\nT0012\tSalem\tAl Wathba\tWathba 1\n"
+    [row] = _read(client, text)["rows"]
+    assert ("duty_unit", "misplaced", "site", None) in _moves(row)
+
+
+def test_dates_from_links_and_exports_are_read(client):
+    book = _sheets(Staff=[("Employee no", "Name", "Joining date", "DOB"), ("T0012", "Salem", 0, 0)])
+    for cell in book["Staff"][2][2:]:
+        cell.number_format = "dd/mm/yyyy"
+    [row] = _upload(client, _saved(book)).json()["rows"]
+    assert (row["doj"], row["dob"], row["state"]) == ("", "", "ready")
+    text = "Employee no\tName\tJoining date\nT0012\tA\t2019-05-17 00:00:00\nT0013\tB\t17/05/2019 00:00\n"
+    assert [row["doj"] for row in _read(client, text)["rows"]] == ["2019-05-17"] * 2
+
+
+def test_invisible_direction_marks_change_nothing(client):
+    text = "Employee no\tName\tJoining date\n\u200eT0012\u200f\tSalem\t17/\u200f05/\u200f2019\n"
+    [row] = _read(client, text)["rows"]
+    assert (row["id"], row["doj"], row["state"]) == ("T0012", "2019-05-17", "ready")
+    [typed] = client.post(f"{BULK}/check", json={"rows": [_row(1, "\u200eT0012")]}).json()["rows"]
+    assert (typed["id"], typed["state"]) == ("T0012", "ready")
+
+
+@pytest.mark.parametrize(
+    ("number", "name"),
+    [("Emp #", "Employee Name (English)"), ("ID No", "Full Name - English"),
+     ("Staff ID", "الاسم الكامل باللغة الإنجليزية")],
+)  # fmt: skip
+def test_usual_office_headings_are_recognised(client, number, name):
+    body = _read(client, f"{number}\t{name}\tDepartment\nT0012\tSalem\tOps\n")
+    [row] = body["rows"]
+    assert (body["headings_found"], row["name_en"], row["department"]) == (True, "Salem", "Ops")

@@ -26,6 +26,7 @@ from app.core.employee_list import (
     has_latin,
     read_text,
     read_workbook,
+    strip_marks,
 )
 from app.core.employee_number import is_employee_number
 from app.core.employee_site import (
@@ -69,8 +70,18 @@ _LIMITS: Final = (
 _DATE_FORMATS: Final = ("%Y-%m-%d", "%d-%m-%Y", "%d-%m-%y", "%d-%b-%Y", "%d-%b-%y", "%d-%B-%Y")
 
 
+#: Exports write a date with a time nobody meant: 2019-05-17 00:00:00.
+_TIME: Final = re.compile(
+    r"(?:T|\s+)\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*[AP]M)?$", re.IGNORECASE
+)
+
+
+def _date_text(text: str) -> str:
+    return _TIME.sub("", text.translate(_DIGITS).strip())
+
+
 def _parse_date(text: str) -> date | None:
-    compact = re.sub(r"[\s/.\-]+", "-", text.translate(_DIGITS).strip())
+    compact = re.sub(r"[\s/.\-]+", "-", _date_text(text))
     for pattern in _DATE_FORMATS:
         try:
             parsed = datetime.strptime(compact, pattern).date()
@@ -94,7 +105,7 @@ def _day_first(rows: Iterable[dict[str, str]]) -> None:
         found = [
             (row, match)
             for row in rows
-            if (match := _NUMERIC_DATE.fullmatch(row[field].translate(_DIGITS).strip()))
+            if (match := _NUMERIC_DATE.fullmatch(_date_text(row[field])))
         ]
         if any(int(match[2]) > 12 for _, match in found) and all(
             int(match[1]) <= 12 for _, match in found
@@ -157,13 +168,18 @@ def _name_key(name: str | None) -> str:
 _NAME_PREFIX: Final = re.compile(r"\b(عبد|ابو|al|el|abu|abd|abdul|abdel) (?=\w)")
 
 
-def _name_words(name: str | None) -> list[str]:
-    words = " ".join(re.findall(r"\w+", _name_key(name)))
-    return _NAME_PREFIX.sub(r"\1", words).split()
-
-
 def _person_key(name: str | None) -> str:
-    return "".join(_name_words(name))
+    return "".join(re.findall(r"\w+", _name_key(name)))
+
+
+def _names_match(ours: str, theirs: str) -> bool:
+    """Whether the words of one name are all in the other, written apart or together."""
+    first, second = (" ".join(re.findall(r"\w+", _name_key(name))) for name in (ours, theirs))
+    joined = [_NAME_PREFIX.sub(r"\1", name) for name in (first, second)]
+    for a, b in ((first, second), joined):
+        if {*a.split()} <= {*b.split()} or {*b.split()} <= {*a.split()}:
+            return True
+    return False
 
 
 def _same_person(row: Mapping[str, str], name_ar: str | None, name_en: str | None) -> bool | None:
@@ -172,11 +188,11 @@ def _same_person(row: Mapping[str, str], name_ar: str | None, name_en: str | Non
     Lists often leave out a middle or family name, so the shorter name decides.
     """
     pairs = [
-        (set(_name_words(ours)), set(_name_words(theirs)))
+        (ours, theirs)
         for ours, theirs in ((row["name_ar"], name_ar), (row["name_en"], name_en))
         if ours and theirs
     ]
-    return any(a <= b or b <= a for a, b in pairs) if pairs else None
+    return any(_names_match(ours, theirs) for ours, theirs in pairs) if pairs else None
 
 
 def _repeated(
@@ -368,7 +384,10 @@ def _phone_ok(text: str) -> bool:
     if re.search(r"\d(?:[a-z]|e\+)\d", text, re.IGNORECASE):  # 05O1234567, 9.71502E+11
         return False
     digits = re.sub(r"[\s().-]", "", text)
-    if re.fullmatch(r"0[1-9]\d*", digits) and len(digits) not in (9, 10):
+    # One full number, or several in the same cell.
+    if re.fullmatch(r"0[1-9]\d*", digits) and not re.fullmatch(
+        r"(?:(?:00)?971\d{8,9}|0\d{8,9})+", digits
+    ):
         return False
     return normalize_phone(text) is not None
 
@@ -496,6 +515,9 @@ def _move(
         return "move"
     if _name_key(values[target]) == _name_key(values[field]):
         return "clear"
+    # What stands in the site box goes to a place box only when it is a known place.
+    if target == "site" and _name_key(values["site"]) not in known.get(field, ()):
+        return None
     # The site is one of three choices, so nothing can be swapped into it.
     if field == "site" or _at_home(target, values[target], known):
         return None
@@ -543,7 +565,7 @@ def _is_blank(text: str) -> bool:
 
 def _clean(row: EmployeeBulkRowWrite, known: _Known) -> dict[str, str]:
     cells = row.model_dump(exclude={"row", "kept"})
-    values = {key: " ".join(text.split()) for key, text in cells.items()}
+    values = {key: " ".join(strip_marks(text).split()) for key, text in cells.items()}
     for field, text in values.items():
         if field == "id":
             continue

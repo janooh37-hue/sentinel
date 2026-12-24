@@ -20,7 +20,7 @@ import { toast } from '@/lib/toast'
 import { BulkListInput } from './BulkListInput'
 import { BulkReview } from './BulkReview'
 import type { BulkPlace } from './BulkPlacePanel'
-import { hasOtherName, isolate, type BulkDraft } from './bulkModel'
+import { isolate, mayBeSomeoneElse, type BulkDraft } from './bulkModel'
 
 const LIST_ERRORS = new Set([
   'EMPLOYEE_LIST_TOO_LONG', 'EMPLOYEE_LIST_EMPTY', 'EMPLOYEE_LIST_UNREADABLE', 'EMPLOYEE_LIST_FILE_TOO_LARGE', 'EMPLOYEE_LIST_NOT_READY',
@@ -40,6 +40,9 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
   // Typed on a row and not sent yet. Held here so that no other change to the list loses it.
   const [drafts, setDrafts] = useState<ReadonlyMap<number, BulkDraft>>(new Map())
   const [unchecked, setUnchecked] = useState<ReadonlySet<number>>(new Set())
+  // They needed fixing, and are now found in Sentinel: perhaps by the very number to correct.
+  const [held, setHeld] = useState<ReadonlySet<number>>(new Set())
+  const unsettled = (row: EmployeeBulkRow): boolean => mayBeSomeoneElse(row) || (row.state === 'exists' && held.has(row.row))
   const heading = useRef<HTMLHeadingElement>(null)
 
   const errorText = (error: unknown): string | null => error == null ? null
@@ -53,6 +56,7 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
     setAdded(total)
     setDrafts(new Map())
     setUnchecked(new Set())
+    setHeld(new Set())
     setPlace({})
     setOpenRow(null)
     setDiscarding(null)
@@ -72,6 +76,8 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
     // Boxes stay open during a check, so an older answer must not undo a newer change.
     onSuccess: ({ rows }, sent) => {
       if (sent !== latest.current) return
+      const fixing = new Set(list?.rows.filter((row) => row.state === 'fix').map(({ row }) => row))
+      setHeld((current) => new Set([...current, ...rows.filter((row) => row.state === 'exists' && fixing.has(row.row)).map(({ row }) => row)]))
       setList((current) => current && { ...current, rows })
       setUnchecked(new Set())
     },
@@ -83,12 +89,12 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
     onSuccess: (result, sent) => {
       setAdded((total) => total + result.added.length)
       if (result.added.length > 0) toast.success(t('employees.bulk.added', { count: result.added.length }))
-      const known = result.skipped.filter((row) => !hasOtherName(row)).length
+      const known = result.skipped.filter((row) => !mayBeSomeoneElse(row)).length
       if (known > 0) toast.info(t('employees.bulk.skipped', { count: known }))
       // Someone else took the number meanwhile: this person was not added and stays.
-      const taken = new Map(result.skipped.filter(hasOtherName).map((row) => [row.row, row]))
+      const taken = new Map(result.skipped.filter(mayBeSomeoneElse).map((row) => [row.row, row]))
       const sentRows = new Set(sent.map(({ row }) => row))
-      const rows = list?.rows.flatMap((row) => taken.get(row.row) ?? ((row.state === 'fix' || hasOtherName(row)) && !sentRows.has(row.row) ? [row] : [])) ?? []
+      const rows = list?.rows.flatMap((row) => taken.get(row.row) ?? ((row.state === 'fix' || unsettled(row)) && !sentRows.has(row.row) ? [row] : [])) ?? []
       setList((current) => current && rows.length > 0 ? { ...current, rows } : null)
       // Their problems may have been about someone who is now in Sentinel.
       latest.current = rows
@@ -109,7 +115,7 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
   useEffect(() => { heading.current?.focus() }, [step])
 
   const placeWaiting = Object.values(place).some((value) => value.trim())
-  const unsaved = list ? ready.length + fixCount > 0 || list.rows.some(hasOtherName) : step === 'input' && text.trim() !== ''
+  const unsaved = list ? ready.length + fixCount > 0 || list.rows.some(unsettled) : step === 'input' && text.trim() !== ''
   const blocker = useBlocker(() => unsaved && !leaving.current)
   useBeforeUnload((event) => { if (unsaved) event.preventDefault() })
 
@@ -184,7 +190,7 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
               {list.other_sheets.length > 0 && <p className="text-warning">{t('employees.bulk.otherSheets', { sheet: isolate(list.sheet ?? '') })} {list.other_sheets.map((name, index) => <span key={name}>{index > 0 && t('employees.bulk.separator')}<bdi>{name}</bdi></span>)}</p>}
               {list.unused_headings.length > 0 && <p>{t('employees.bulk.unused')} {list.unused_headings.map((name, index) => <span key={`${index}-${name}`}>{index > 0 && t('employees.bulk.separator')}<bdi>{name}</bdi></span>)}</p>}
             </div>
-            <BulkReview rows={list.rows} unchecked={unchecked} drafts={drafts} place={place} onPlace={setPlace} adding={save.isPending} editing={editing} onEdit={setOpenRow} onDraft={draft} onChange={change} />
+            <BulkReview rows={list.rows} unsettled={unsettled} unchecked={unchecked} drafts={drafts} place={place} onPlace={setPlace} adding={save.isPending} editing={editing} onEdit={setOpenRow} onDraft={draft} onChange={change} />
           </>
         )}
       </div>
