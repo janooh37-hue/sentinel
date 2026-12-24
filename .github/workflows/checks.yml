@@ -87,16 +87,16 @@ jobs:
       - id: plan
         run: python3 scripts/ci_scope.py
       - uses: actions/setup-python@v5
-        if: steps.plan.outputs.backend != 'none'
+        if: steps.plan.outputs.backend == 'full' || (steps.plan.outputs.backend == 'shared' && matrix.shard == 1)
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        if: steps.plan.outputs.backend != 'none'
+        if: steps.plan.outputs.backend == 'full' || (steps.plan.outputs.backend == 'shared' && matrix.shard == 1)
         with:
           version: "0.12.21"
           enable-cache: false
       - name: Install requirements
-        if: steps.plan.outputs.backend != 'none'
+        if: steps.plan.outputs.backend == 'full' || (steps.plan.outputs.backend == 'shared' && matrix.shard == 1)
         # Compiled here once, not by four pytest workers at the same time.
         run: |
           uv pip install --system --compile-bytecode -r requirements.txt
