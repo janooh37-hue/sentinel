@@ -34,7 +34,7 @@ from app.core.classifications import (
 )
 from app.core.constants import TEMPLATE_FILES
 from app.core.docx_engine import aztec_corner_for
-from app.core.docx_external import require_no_external_content
+from app.core.docx_external import require_safe_docx
 from app.core.scoped_roles import is_scoped_role, scoped_role
 from app.db.models import (
     Book,
@@ -797,7 +797,7 @@ def finish_word_session(
 
     src = Path(session.working_path)
     if src.is_file():
-        require_no_external_content(src)
+        require_safe_docx(src)
 
     # ------------------------------------------------------------------
     # 1. Move working docx → stable output dir
@@ -1229,7 +1229,7 @@ def render_edit_session_preview(
         src_copy = working.parent / "preview-src.docx"
         try:
             shutil.copy2(working, src_copy)
-            require_no_external_content(src_copy)
+            require_safe_docx(src_copy)
             pdf = (converter or convert_docx_to_pdf)(src_copy)
         except AppError:
             raise

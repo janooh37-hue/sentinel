@@ -11,7 +11,8 @@ import posixpath
 import re
 from collections.abc import Iterator
 from pathlib import Path
-from urllib.parse import urlsplit
+from typing import Literal
+from urllib.parse import unquote, urlsplit
 from zipfile import BadZipFile, ZipFile, ZipInfo
 from zlib import error as ZlibError
 
@@ -19,6 +20,20 @@ from lxml import etree
 
 from app.api.errors import AppError
 
+Problem = Literal["WORD_EXTERNAL_CONTENT", "WORD_FILE_UNREADABLE"]
+
+_MESSAGES: dict[Problem, str] = {
+    "WORD_EXTERNAL_CONTENT": (
+        "This Word file loads linked content from another location. Embed or remove linked "
+        "pictures and files, replace a template stored on a network with Normal, save in "
+        "Word, then try again."
+    ),
+    "WORD_FILE_UNREADABLE": (
+        "The server cannot read this Word file. Remove its password if it has one, save it "
+        "again as a Word document (.docx), then try again."
+    ),
+}
+_CONTENT_TYPES = "[content_types].xml"
 _MAX_XML = 200 * 1024 * 1024
 _R_NAMESPACES = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
@@ -50,6 +65,28 @@ _SVG_ROOT = "{http://www.w3.org/2000/svg}svg"
 _SVG_REMOTE = re.compile(r"""url\(\s*['"]?\s*(?!['"#]|data:)|@import""", re.IGNORECASE)
 
 
+class _LinkedSvgError(Exception):
+    pass
+
+
+def _declared_xml(archive: ZipFile) -> tuple[set[str], tuple[str, ...]]:
+    """The part names and the extensions the package declares as XML."""
+    names: set[str] = set()
+    extensions: set[str] = set()
+    listing = next(m for m in archive.infolist() if m.filename.lower() == _CONTENT_TYPES)
+    if listing.file_size > _MAX_XML:
+        raise ValueError("too much XML")
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    for node in etree.fromstring(archive.read(listing), parser=parser).iter(etree.Element):
+        if not node.get("ContentType", "").strip().lower().endswith("xml"):
+            continue
+        if part := node.get("PartName"):
+            names.add(unquote(part).lstrip("/").lower())
+        if extension := node.get("Extension"):
+            extensions.add(f".{extension.lower()}")
+    return names, tuple(extensions)
+
+
 def _starts_like_xml(archive: ZipFile, member: ZipInfo) -> bool:
     with archive.open(member) as stream:
         for chunk in iter(lambda: stream.read(64 * 1024), b""):
@@ -62,20 +99,21 @@ def _check_svg(root: etree._Element) -> None:
     """An SVG picture may carry the standard DOCTYPE, but may load nothing."""
     dtd = root.getroottree().docinfo.internalDTD
     if dtd is not None and any(True for _ in dtd.iterentities()):
-        raise ValueError("entity declaration")
+        raise _LinkedSvgError
     for node in root.iter(etree.Element):
         tag = etree.QName(node).localname
         for attr, value in node.attrib.items():
             if etree.QName(attr).localname in ("href", "src"):
                 if tag != "a" and not value.strip().startswith(("#", "data:")):
-                    raise ValueError("linked SVG content")
+                    raise _LinkedSvgError
             elif _SVG_REMOTE.search(value):
-                raise ValueError("linked SVG content")
+                raise _LinkedSvgError
         if tag == "style" and _SVG_REMOTE.search("".join(node.itertext())):
-            raise ValueError("linked SVG content")
+            raise _LinkedSvgError
 
 
 def _xml_parts(archive: ZipFile) -> Iterator[tuple[str, etree._Element]]:
+    declared, extensions = _declared_xml(archive)
     seen: set[str] = set()
     total = 0
     for member in archive.infolist():
@@ -85,9 +123,14 @@ def _xml_parts(archive: ZipFile) -> Iterator[tuple[str, etree._Element]]:
         seen.add(name)
         if member.is_dir():
             continue
-        # A part's name does not decide its type, so look at its content.
+        # A part's name alone does not decide its type.
         named_xml = name.endswith((".xml", ".rels", ".vml"))
-        if not named_xml and not _starts_like_xml(archive, member):
+        if (
+            not named_xml
+            and name not in declared
+            and not name.endswith(extensions)
+            and not _starts_like_xml(archive, member)
+        ):
             continue
         total += member.file_size
         if total > _MAX_XML:
@@ -108,7 +151,7 @@ def _hyperlink_ids(rels: etree._Element) -> set[str] | None:
     for rel in rels.iter("{*}Relationship"):
         target = rel.get("Target", "").strip()
         kind = rel.get("Type", "")
-        if rel.get("TargetMode", "").lower() == "external":
+        if rel.get("TargetMode", "").strip().lower() == "external":
             if kind in _HYPERLINK_TYPES:
                 links.add(rel.get("Id", ""))
             elif kind not in _TEMPLATE_TYPES or not _LOCAL_TEMPLATE.match(target):
@@ -155,24 +198,34 @@ def _part_is_external(root: etree._Element, links: set[str]) -> bool:
     return any(_is_remote_field(field) for field in fields)
 
 
-def has_external_content(path: Path) -> bool:
-    """Whether Word could connect elsewhere on opening ``path``. A file that is
-    not a readable Word package counts: Word would open it as another format."""
+def _links_out(archive: ZipFile) -> bool:
+    parts = dict(_xml_parts(archive))
+    links: dict[str, set[str]] = {}
+    for name, root in parts.items():
+        if name.endswith(".rels"):
+            ids = _hyperlink_ids(root)
+            if ids is None:
+                return True
+            folder, rels_file = posixpath.split(name)
+            owner = posixpath.join(posixpath.dirname(folder), rels_file.removesuffix(".rels"))
+            links[owner] = ids
+    return any(_part_is_external(root, links.get(name, set())) for name, root in parts.items())
+
+
+def docx_problem(path: Path) -> Problem | None:
+    """Why the server's Word must not open ``path``, or ``None`` if it may."""
     try:
+        # ZipFile accepts a package appended to another file, such as an RTF
+        # document. Word goes by the first bytes and would open that instead.
+        with path.open("rb") as stream:
+            if stream.read(4) != b"PK\x03\x04":
+                return "WORD_FILE_UNREADABLE"
         with ZipFile(path) as archive:
-            parts = dict(_xml_parts(archive))
-        if "[content_types].xml" not in parts:
-            return True
-        links: dict[str, set[str]] = {}
-        for name, root in parts.items():
-            if name.endswith(".rels"):
-                ids = _hyperlink_ids(root)
-                if ids is None:
-                    return True
-                folder, rels_file = posixpath.split(name)
-                owner = posixpath.join(posixpath.dirname(folder), rels_file.removesuffix(".rels"))
-                links[owner] = ids
-        return any(_part_is_external(root, links.get(name, set())) for name, root in parts.items())
+            if min(m.header_offset for m in archive.infolist()) != 0:
+                return "WORD_FILE_UNREADABLE"
+            return "WORD_EXTERNAL_CONTENT" if _links_out(archive) else None
+    except _LinkedSvgError:
+        return "WORD_EXTERNAL_CONTENT"
     except (
         BadZipFile,
         ZlibError,
@@ -180,16 +233,12 @@ def has_external_content(path: Path) -> bool:
         EOFError,
         NotImplementedError,
         RuntimeError,
+        StopIteration,
         ValueError,
     ):
-        return True
+        return "WORD_FILE_UNREADABLE"
 
 
-def require_no_external_content(path: Path) -> None:
-    if has_external_content(path):
-        raise AppError(
-            "WORD_EXTERNAL_CONTENT",
-            "This Word file loads linked content from another location. "
-            "Embed or remove linked pictures and files, save in Word, then try again.",
-            http_status=422,
-        )
+def require_safe_docx(path: Path) -> None:
+    if problem := docx_problem(path):
+        raise AppError(problem, _MESSAGES[problem], http_status=422)

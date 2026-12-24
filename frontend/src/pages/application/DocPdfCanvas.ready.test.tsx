@@ -22,20 +22,22 @@ describe('DocPdfCanvas readiness', () => {
   })
 
   it.each([
-    ['en', 'loads linked content from another location'],
-    ['ar', 'محتوى مرتبطًا من موقع آخر'],
-  ])('tells the user how to fix a Word file with linked content (%s)', async (language, text) => {
+    ['WORD_EXTERNAL_CONTENT', 'en', 'loads linked content from another location'],
+    ['WORD_EXTERNAL_CONTENT', 'ar', 'محتوى مرتبطًا من موقع آخر'],
+    ['WORD_FILE_UNREADABLE', 'en', 'Remove its password'],
+    ['WORD_FILE_UNREADABLE', 'ar', 'أزل كلمة المرور'],
+  ])('tells the user how to fix a refused Word file (%s, %s)', async (code, language, text) => {
     vi.stubGlobal(
       'fetch',
       vi.fn(() =>
         Promise.resolve(
-          new Response(JSON.stringify({ error: { code: 'WORD_EXTERNAL_CONTENT', message: 'x' } }), { status: 422 }),
+          new Response(JSON.stringify({ error: { code, message: 'x' } }), { status: 422 }),
         ),
       ),
     )
     await i18n.changeLanguage(language)
     try {
-      const view = render(<DocPdfCanvas pdfUrl={`/linked-${language}.pdf`} />)
+      const view = render(<DocPdfCanvas pdfUrl={`/${code}-${language}.pdf`} />)
       await waitFor(() => expect(view.container).toHaveTextContent(text))
     } finally {
       await i18n.changeLanguage('en')

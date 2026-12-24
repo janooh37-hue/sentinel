@@ -17,7 +17,7 @@ from PIL import Image
 from app.api.errors import AppError
 from app.core import word_pdf
 from app.core.arabic_rtl import html_to_docx
-from app.core.docx_external import has_external_content, require_no_external_content
+from app.core.docx_external import docx_problem, require_safe_docx
 
 _TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
 _R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -50,7 +50,7 @@ def _field(*parts: str) -> str:
     "kind", [RT.IMAGE, _ATTACHED_TEMPLATE, f"{_R}/oleObject", f"{_R}/subDocument"]
 )
 def test_linked_resources_are_found(tmp_path: Path, kind: str, target: str) -> None:
-    assert has_external_content(_saved(tmp_path, rel=(kind, target)))
+    assert docx_problem(_saved(tmp_path, rel=(kind, target))) == "WORD_EXTERNAL_CONTENT"
 
 
 @pytest.mark.parametrize(
@@ -66,7 +66,7 @@ def test_linked_resources_are_found(tmp_path: Path, kind: str, target: str) -> N
     ids=["field", "split-field", "simple-field", "vml", "alt-chunk"],
 )
 def test_links_written_in_the_body_are_found(tmp_path: Path, xml: str) -> None:
-    assert has_external_content(_saved(tmp_path, xml=xml))
+    assert docx_problem(_saved(tmp_path, xml=xml)) == "WORD_EXTERNAL_CONTENT"
 
 
 def test_a_picture_cannot_borrow_a_hyperlink_address(tmp_path: Path) -> None:
@@ -81,14 +81,44 @@ def test_a_picture_cannot_borrow_a_hyperlink_address(tmp_path: Path) -> None:
     )
     path = tmp_path / "borrowed.docx"
     doc.save(str(path))
-    assert has_external_content(path)
+    assert docx_problem(path) == "WORD_EXTERNAL_CONTENT"
 
 
 @pytest.mark.parametrize("content", [b"{\\rtf1 }", b"<html></html>", b""])
 def test_another_format_named_docx_is_refused(tmp_path: Path, content: bytes) -> None:
     path = tmp_path / "x.docx"
     path.write_bytes(content)
-    assert has_external_content(path)
+    assert docx_problem(path) == "WORD_FILE_UNREADABLE"
+
+
+def test_a_clean_package_cannot_vouch_for_the_file_in_front_of_it(tmp_path: Path) -> None:
+    clean = _saved(tmp_path)
+    assert docx_problem(clean) is None
+    linked = tmp_path / "linked"
+    linked.mkdir()
+    fronts = [b"{\\rtf1 }", b"<html></html>", _saved(linked, rel=(RT.IMAGE, _WEB)).read_bytes()]
+    for front in fronts:
+        path = tmp_path / "joined.docx"
+        path.write_bytes(front + clean.read_bytes())
+        assert docx_problem(path) == "WORD_FILE_UNREADABLE"
+
+
+def test_a_declared_xml_part_is_checked_whatever_its_name_or_encoding(tmp_path: Path) -> None:
+    body = f'<?xml version="1.0" encoding="cp037"?><w:document {nsdecls("w")}><w:altChunk/></w:document>'
+    source = _saved(tmp_path)
+    path = tmp_path / "declared.docx"
+    with ZipFile(source) as old, ZipFile(path, "w") as new:
+        for name in old.namelist():
+            data = old.read(name)
+            if name == "[Content_Types].xml":
+                override = (
+                    b'<Override PartName="/word/other.bin" ContentType="application/vnd.'
+                    b'openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+                )
+                data = data.replace(b"</Types>", override)
+            new.writestr(name, data)
+        new.writestr("word/other.bin", body.encode("cp037"))
+    assert docx_problem(path) is not None
 
 
 def _with_part(tmp_path: Path, name: str, content: bytes) -> Path:
@@ -105,7 +135,9 @@ def test_a_document_part_cannot_hide_behind_another_name(
 ) -> None:
     body = f"<w:document {nsdecls('w')}><w:altChunk/></w:document>"
     content = (" " * blanks + body).encode(encoding)
-    assert has_external_content(_with_part(tmp_path, "word/document.bin", content))
+    assert (
+        docx_problem(_with_part(tmp_path, "word/document.bin", content)) == "WORD_EXTERNAL_CONTENT"
+    )
 
 
 _DOCTYPE = (
@@ -129,7 +161,7 @@ _SVG = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1
 )
 def test_svg_pictures_may_not_load_anything(tmp_path: Path, svg: str, external: bool) -> None:
     path = _with_part(tmp_path, "word/media/image1.svg", svg.encode())
-    assert has_external_content(path) is external
+    assert docx_problem(path) == ("WORD_EXTERNAL_CONTENT" if external else None)
 
 
 def test_ordinary_documents_are_accepted(tmp_path: Path) -> None:
@@ -147,13 +179,13 @@ def test_ordinary_documents_are_accepted(tmp_path: Path) -> None:
     doc.add_paragraph()._p.append(parse_xml(_field(" PAGE ")))
     path = tmp_path / "ordinary.docx"
     doc.save(str(path))
-    assert not has_external_content(path)
+    assert docx_problem(path) is None
 
 
 def test_every_shipped_template_is_accepted() -> None:
     templates = sorted(_TEMPLATES.glob("*.docx"))
     assert templates
-    assert [t.name for t in templates if has_external_content(t)] == []
+    assert [t.name for t in templates if docx_problem(t)] == []
 
 
 def test_word_is_never_started_for_a_linked_file(
@@ -167,7 +199,7 @@ def test_word_is_never_started_for_a_linked_file(
     assert word_pdf.convert(path) is None
     assert opened == []
     with pytest.raises(AppError) as caught:
-        require_no_external_content(path)
+        require_safe_docx(path)
     assert (caught.value.code, caught.value.http_status) == ("WORD_EXTERNAL_CONTENT", 422)
 
 

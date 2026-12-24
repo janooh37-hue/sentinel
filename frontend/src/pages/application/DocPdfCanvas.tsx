@@ -30,6 +30,12 @@ import { documentErrorKind } from '@/components/books/documentError'
 import { leasePdfBase64, leasePdfBlob, leasePdfUrl, PdfFetchError, type PdfDocLease } from '@/lib/pdfDocCache'
 import { cn } from '@/lib/utils'
 
+/** Word files the server will not open: the user has to fix the file itself. */
+const WORD_PROBLEMS: Readonly<Record<string, string>> = {
+  WORD_EXTERNAL_CONTENT: 'books.word.externalContent',
+  WORD_FILE_UNREADABLE: 'books.word.fileUnreadable',
+}
+
 export interface PageBox {
   page: number
   left: number
@@ -211,7 +217,7 @@ function DocPdfCanvasRenderer({
 
   if (state.kind === 'error') {
     const missing = state.error instanceof PdfFetchError && state.error.status === 404
-    const linkedContent = state.error instanceof PdfFetchError && state.error.code === 'WORD_EXTERNAL_CONTENT'
+    const wordProblem = state.error instanceof PdfFetchError && WORD_PROBLEMS[state.error.code ?? '']
     const errorKind = documentErrorKind(state.error)
     return (
       <div className={cn(frame, 'justify-center')}>
@@ -227,7 +233,7 @@ function DocPdfCanvasRenderer({
                 : t('application.pdfUnavailableNoDocx')
               : undefined
           }
-          body={missing ? '' : linkedContent ? t('books.word.externalContent') : undefined}
+          body={missing ? '' : wordProblem ? t(wordProblem) : undefined}
         />
       </div>
     )
