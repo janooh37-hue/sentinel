@@ -31,6 +31,7 @@ const fridayErrorKeys: Record<string, string> = {
   FRIDAY_INVALID: 'fridayDuty.errors.invalid',
   FRIDAY_NOT_ISSUED: 'fridayDuty.errors.notFound',
   FRIDAY_ATTENDANCE_CONFLICT: 'fridayDuty.errors.attendanceConflict',
+  FRIDAY_CORRECTION_CONFLICT: 'fridayDuty.errors.correctionConflict',
 }
 
 export function fridayErrorMessage(error: unknown): string {

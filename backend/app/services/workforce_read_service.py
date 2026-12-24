@@ -57,10 +57,12 @@ from app.db.workforce_models import (
     WorkStaffingRequirement,
 )
 from app.schemas.employee import WORKING_STATUSES
+from app.schemas.friday_duty import EmployeeFridayRead
 from app.services import (
     attendance_correction_service,
     attendance_policy,
     attendance_profile_service,
+    document_service,
     holiday_announcements,
     leave_report,
     workforce_admin_service,
@@ -77,7 +79,7 @@ from app.services.attendance_roster_query import (
     attendance_roster_rows,
     eligible_attendance_cases,
 )
-from app.services.friday_attendance import SHIFT_FRIDAY_DUTY
+from app.services.friday_attendance import SHIFT_FRIDAY_DUTY, cancelled_friday_overrides
 from app.services.office_holidays import (
     HOLIDAY_REASON,
     confirmed_office_holidays,
@@ -1679,7 +1681,11 @@ def list_attendance_punches(
         .where(
             AttendanceProviderPerson.mapping_state == "verified",
             AttendanceProviderPerson.active.is_(True),
-            or_(AttendanceCase.id.is_(None), AttendanceCase.cover_suppressed.is_(False)),
+            or_(
+                AttendanceCase.id.is_(None),
+                AttendanceCase.cover_suppressed.is_(False),
+                AttendanceCase.shift_override_id.in_(cancelled_friday_overrides()),
+            ),
             or_(
                 AttendanceCase.operational_date == operational_date,
                 and_(
@@ -1736,7 +1742,8 @@ def list_attendance_punches(
                     "duty_post": path[2],
                     "device": punch.device_name,
                     "direction": punch.direction,
-                    "case_id": case.id if case is not None else None,
+                    # A scan outlives a Friday duty taken back, without a case to open.
+                    "case_id": case.id if case is not None and not case.cover_suppressed else None,
                 }
             )
             if len(result) >= limit:
@@ -1832,7 +1839,8 @@ def _calendar_leaves(
     end: date,
     visible_dates: set[date] | None,
     print_reader: User | None,
-) -> tuple[dict[date, list[str]], dict[date, list[float | None]]]:
+    paper_reader: User | None,
+) -> tuple[dict[date, list[str]], dict[date, list[float | None]], dict[date, list[int]]]:
     """Leave is a calendar fact, not a duty. A receiving post sees only covered dates."""
     rows = db.scalars(
         select(Leave)
@@ -1845,6 +1853,7 @@ def _calendar_leaves(
         .order_by(Leave.id)
     )
     result: dict[date, list[str]] = {}
+    sources: dict[date, list[Leave]] = {}
     permits: dict[int, date] = {}
     for row in rows:
         # A permit is a dated record, never an excuse or a scheduled shift.
@@ -1866,6 +1875,7 @@ def _calendar_leaves(
             day = first + timedelta(days=offset)
             if visible_dates is not None and day not in visible_dates:
                 continue
+            sources.setdefault(day, []).append(row)
             labels = result.setdefault(day, [])
             if label not in labels:
                 labels.append(label)
@@ -1874,7 +1884,15 @@ def _calendar_leaves(
         hours = leave_report.permit_hours(db, print_reader, list(permits))
         for leave_id, day in permits.items():
             durations.setdefault(day, []).append(hours.get(leave_id))
-    return result, durations
+    papers: dict[date, list[int]] = {}
+    if paper_reader is not None and sources:
+        leave_ids = {row.id for leaves in sources.values() for row in leaves}
+        documents = document_service.documents_for_leaves(db, sorted(leave_ids), user=paper_reader)
+        for day, leaves in sources.items():
+            ids = [row.id for row in leaves if row.certificate_path or documents.get(row.id)]
+            if ids:
+                papers[day] = ids
+    return result, durations, papers
 
 
 def employee_attendance_range(
@@ -1886,6 +1904,7 @@ def employee_attendance_range(
     to_date: date,
     include_calendar_leaves: bool = False,
     print_reader: User | None = None,
+    paper_reader: User | None = None,
 ) -> dict[str, Any]:
     """One employee's attendance days, each with its own punch list."""
     _, home_access = _attendance_employee(db, scope, employee_id)
@@ -2044,6 +2063,7 @@ def employee_attendance_range(
     ]
     calendar_leaves: dict[date, list[str]] = {}
     permits: dict[date, list[float | None]] = {}
+    papers: dict[date, list[int]] = {}
     if include_calendar_leaves:
         visible_dates = None if home_access else {case.operational_date for case in cases}
         sick_nights = [
@@ -2063,8 +2083,8 @@ def employee_attendance_range(
             and any(d["operational_date"] == end for d in sick_nights)
         ):
             end += timedelta(days=1)
-        calendar_leaves, permits = _calendar_leaves(
-            db, employee_id, from_date, end, visible_dates, print_reader
+        calendar_leaves, permits, papers = _calendar_leaves(
+            db, employee_id, from_date, end, visible_dates, print_reader, paper_reader
         )
         for night in sick_nights:
             start = night["operational_date"]
@@ -2083,6 +2103,13 @@ def employee_attendance_range(
         if end != to_date:
             calendar_leaves.pop(end, None)
             permits.pop(end, None)
+            papers.pop(end, None)
+    fridays: dict[date, EmployeeFridayRead] = {}
+    if home_access:
+        # The roster reads verdicts from this module, so it cannot be imported above.
+        from app.services.friday_roster_attendance import employee_fridays
+
+        fridays = employee_fridays(db, scope, employee_id, from_date, to_date)
     return {
         "employee_id": employee_id,
         "from_date": from_date,
@@ -2090,6 +2117,8 @@ def employee_attendance_range(
         "days": days,
         "habits": habits,
         "calendar_leaves": calendar_leaves,
+        "leave_papers": papers,
+        "friday_duty": fridays,
         "print_permits": permits,
         "office_holidays": confirmed_office_holidays(db, from_date, to_date),
         "holiday_announcements": holiday_announcements.for_period(from_date, to_date),

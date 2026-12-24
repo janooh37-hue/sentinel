@@ -1,77 +1,19 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Search } from 'lucide-react'
+import { useId, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { DialogRoot } from '@/components/ui/dialog'
 import type { FridayEdit, FridayPerson, FridayWeek } from '@/lib/fridayDutyApi'
 import { cn } from '@/lib/utils'
-import { canSetWorking, employeeName, employeePosition, matchesEmployee, rosterSearchTerms } from './fridayRosterModel'
-import { RosterDialogBody, rosterButtonClass, rosterFieldClass } from './FridayRosterScaffold'
+import { FridayPersonDialog } from './FridayPersonDialog'
+import { canSetWorking, employeeName, matchesEmployee, rosterSearchTerms } from './fridayRosterModel'
+import { rosterButtonClass, rosterFieldClass } from './FridayRosterScaffold'
+import { RosterAttendance } from './RosterAttendance'
 import { useRosterFormats } from './useRosterFormats'
 
 const filters = ['work', 'off', 'exceptions', 'all'] as const
 type RosterFilter = (typeof filters)[number]
-
-function WeeklyDetails({ row, onApply, onClose, onDirty, returnFocusRef }: {
-  row: FridayPerson
-  onDirty: (dirty: boolean) => void
-  onApply: (edit: FridayEdit) => void
-  onClose: () => void
-  returnFocusRef: React.RefObject<HTMLElement | null>
-}) {
-  const { t, i18n } = useTranslation()
-  const [working, setWorking] = useState(row.edit.working ?? null)
-  const [branch, setBranch] = useState(row.edit.branch ?? '')
-  const [post, setPost] = useState(row.edit.post ?? '')
-  const formId = useId()
-  const canWork = canSetWorking(row)
-  const dirty = working !== (row.edit.working ?? null) || branch !== (row.edit.branch ?? '') || post !== (row.edit.post ?? '')
-  // Register the guard before Back can follow a paste in the same frame.
-  useLayoutEffect(() => {
-    onDirty(dirty)
-    return () => onDirty(false)
-  }, [dirty, onDirty])
-  return (
-    <RosterDialogBody
-      title={t('fridayDuty.personTitle', { name: employeeName(row, i18n.language.startsWith('ar')) })}
-      description={t('fridayDuty.weekOnly')}
-      returnFocusRef={returnFocusRef}
-      footer={<>
-        <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button type="submit" form={formId}>{t('fridayDuty.apply')}</Button>
-      </>}
-    >
-      <form id={formId} className="grid gap-4" onSubmit={(event) => {
-        event.preventDefault()
-        onApply({ employee_id: row.employee_id, working, branch: branch.trim() || null, post: post.trim() || null })
-      }}>
-        {canWork && <label className="grid gap-1 text-sm font-medium">
-          {t('fridayDuty.dutyThisWeek')}
-          <select className={rosterFieldClass} value={working === null ? 'auto' : String(working)} onChange={(event) => {
-            const value = event.target.value
-            setWorking(value === 'auto' ? null : value === 'true')
-          }}>
-            <option value="auto">{t('fridayDuty.useRotation')}</option>
-            <option value="true">{t('fridayDuty.status.work')}</option>
-            <option value="false">{t('fridayDuty.status.off')}</option>
-          </select>
-        </label>}
-        {!canWork && <p className="text-sm text-muted-foreground">{t(`fridayDuty.status.${row.changes.includes('assignment') && row.status === 'off' ? 'conflict' : row.status}`)}</p>}
-        <label className="grid gap-1 text-sm font-medium">
-          {t('fridayDuty.weekBranch')}
-          <input className={rosterFieldClass} dir="auto" maxLength={128} value={branch} onChange={(event) => setBranch(event.target.value)} />
-          <span className="font-normal text-muted-foreground">{t('fridayDuty.branchDefault')}{' '}<bdi>{row.group_branch || row.department || '—'}</bdi></span>
-        </label>
-        <label className="grid gap-1 text-sm font-medium">
-          {t('fridayDuty.weekPost')}
-          <input className={rosterFieldClass} dir="auto" maxLength={128} value={post} onChange={(event) => setPost(event.target.value)} />
-          <span className="font-normal text-muted-foreground">{t('fridayDuty.postDefault')}{' '}<bdi>{row.duty_post || '—'}</bdi></span>
-        </label>
-      </form>
-    </RosterDialogBody>
-  )
-}
 
 export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty, onAssign, onEdit, onMove }: {
   week: FridayWeek
@@ -79,7 +21,7 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
   counts: Record<RosterFilter, number>
   editable: boolean
   onWeeklyDirty: (dirty: boolean) => void
-  onAssign?: (employeeId: string, event: React.MouseEvent<HTMLButtonElement>) => void
+  onAssign?: (employeeId: string, opener: HTMLElement | null) => void
   onEdit: (edit: FridayEdit) => void
   onMove: (employee: string, neighbor: string) => void
 }) {
@@ -91,8 +33,10 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
   const rowOpener = useRef<HTMLElement>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<RosterFilter>(counts.work ? 'work' : 'all')
-  const [reorder, setReorder] = useState(false)
-  const [openRowId, setOpenRowId] = useState<string | null>(null)
+  const [reordering, setReorder] = useState(false)
+  // Issuing makes the table read-only, which also ends reordering.
+  const reorder = editable && reordering
+  const [openRow, setOpenRow] = useState<{ id: string; adding: boolean } | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const groups = useMemo(() => {
     const branches = new Map<string, FridayPerson[]>()
@@ -106,31 +50,37 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
     }
     return branches
   }, [filter, query, rows])
-  const selectedRow = editable && openRowId ? rows.find((row) => row.employee_id === openRowId) : undefined
+  const attended = rows.some((row) => row.attendance)
+  const filterName = (value: RosterFilter) => t(attended && value === 'off' ? 'fridayDuty.filters.offPast' : `fridayDuty.filters.${value}`)
+  const selectedRow = openRow ? rows.find((row) => row.employee_id === openRow.id) : undefined
+  function showDetails(id: string, opener: HTMLElement, adding = false) {
+    rowOpener.current = opener
+    setOpenRow({ id, adding })
+  }
   const move = (row: FridayPerson, neighbor: FridayPerson | undefined, up: boolean) => {
     if (!neighbor) return
     onMove(row.employee_id, neighbor.employee_id)
     setAnnouncement(t(up ? 'fridayDuty.movedUp' : 'fridayDuty.movedDown', { name: employeeName(row, ar) }))
   }
   const columns = cn('grid min-w-0 items-center gap-x-4 gap-y-2 px-3 sm:px-5',
-    editable
-      ? 'lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,0.7fr)_11rem]'
-      : 'lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,0.7fr)]')
+    attended && !reorder ? 'lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.1fr)]'
+      : editable ? 'lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,0.7fr)_9rem]'
+        : 'lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,0.7fr)]')
   return (
     <section aria-labelledby={heading} className="min-w-0 overflow-hidden rounded-lg border bg-surface">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b p-2 sm:px-4 sm:py-3">
         <h2 ref={titleRef} id={heading} tabIndex={-1} className="sr-only focus:not-sr-only">{t('fridayDuty.roster')}</h2>
         <div className="grid min-w-0 grow grid-cols-2 gap-2 sm:flex sm:flex-wrap" role="group" aria-labelledby={heading}>
           {filters.map((value) => (
-            <Button key={value} variant="ghost" aria-pressed={filter === value} aria-label={t(`fridayDuty.filters.${value}`)}
+            <Button key={value} variant="ghost" aria-pressed={filter === value} aria-label={filterName(value)}
               aria-describedby={`${heading}-${value}`} onClick={() => setFilter(value)}
               className={cn(rosterButtonClass, 'min-w-0 justify-between gap-2 px-2 wrap-anywhere sm:px-3',
                 filter === value
                   ? 'bg-primary-soft font-semibold text-primary-on-soft inset-ring-1 inset-ring-primary-on-soft hover:bg-primary-soft hover:text-primary-on-soft'
                   : 'text-foreground')}>
-              {t(`fridayDuty.filters.${value}`)}
+              {filterName(value)}
               <span id={`${heading}-${value}`} className={cn('shrink-0 rounded px-1 py-0.5 text-base font-bold whitespace-nowrap tabular-nums sm:px-1.5',
-                value === 'exceptions' && counts.exceptions > 0 && 'bg-warning-soft text-warning')}>
+                !attended && value === 'exceptions' && counts.exceptions > 0 && 'bg-warning-soft text-warning')}>
                 {number.format(counts[value])}
               </span>
             </Button>
@@ -162,54 +112,45 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
                   <span className="tabular-nums">({number.format(people.length)})</span>
                 </h3>
                 <span aria-hidden className="max-lg:hidden">{t('fridayDuty.weekPost')}</span>
-                <span aria-hidden className="max-lg:hidden">{t('fridayDuty.recentHeading')}</span>
+                <span aria-hidden className="max-lg:hidden">{t(attended ? 'fridayDuty.attendance' : 'fridayDuty.recentHeading')}</span>
               </div>
               <ul className="divide-y">
                 {people.map((row, index) => {
                   const name = employeeName(row, ar)
-                  const position = employeePosition(row, ar)
                   const working = row.status === 'work'
-                  const addCover = !working && row.group !== week.group
-                  const changed = row.edit.working != null || !!row.edit.branch || !!row.edit.post
-                  const flags = changed && !row.changes.includes('override') ? [...row.changes, 'override' as const] : row.changes
-                  const conflict = row.status === 'off' && flags.includes('assignment')
-                  const assign = !reorder && onAssign
-                  const showStatus = (filter === 'all' || filter === 'exceptions') && !(assign && row.status === 'unassigned')
-                  const identity = <>
-                    <span className={cn('block font-semibold max-lg:text-base', assign && 'text-primary-text underline decoration-current/40 underline-offset-4 group-hover:decoration-current')}><bdi>{name}</bdi></span>
-                    <span className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-muted-foreground">
-                      <bdi dir="ltr" className="text-xs tabular-nums">{row.employee_id}</bdi>
-                      {row.group ? <span className="text-xs">{t('fridayDuty.group', { group: row.group })}</span>
-                        : assign && <span className="rounded bg-warning-soft px-2 py-0.5 font-medium text-warning">{t('fridayDuty.status.unassigned')}</span>}
-                      {position && <bdi>{position}</bdi>}
-                    </span>
-                  </>
-                  const notes = flags.filter((flag) => !conflict || flag !== 'assignment')
+                  const otherGroup = row.group !== week.group
+                  const conflict = row.status === 'off' && row.changes.includes('assignment')
+                  const assign = row.status === 'unassigned' && !reorder && onAssign
+                  const showStatus = filter === 'exceptions' || (filter === 'all' && !assign && !(attended && working))
+                  // One-off changes are the manager's own; the rest needs checking before issue.
+                  const notes = attended ? '' : row.changes.filter((flag) => flag !== 'override' && (!conflict || flag !== 'assignment'))
                     .map((flag) => t(`fridayDuty.changes.${flag}`)).join(t('fridayDuty.flagSeparator'))
                   return (
                     <li key={row.employee_id} className={cn(columns, 'relative py-3 text-sm hover:bg-surface-raised focus-within:bg-surface-raised')}>
-                      {assign ? (
-                        <button type="button" aria-haspopup="dialog"
-                          className={cn('group min-h-11 min-w-0 cursor-pointer rounded text-start wrap-anywhere', !row.group && 'after:absolute after:inset-0')}
-                          onClick={(event) => assign(row.employee_id, event)}>
-                          {identity}
-                          <span className="sr-only">{t('fridayDuty.assignGroup')}</span>
-                        </button>
-                      ) : <div className="min-w-0 wrap-anywhere">{identity}</div>}
+                      <button type="button" aria-haspopup="dialog" disabled={reorder}
+                        className="group min-h-11 min-w-0 cursor-pointer rounded text-start wrap-anywhere after:absolute after:inset-0 disabled:cursor-default"
+                        onClick={(event) => assign ? assign(row.employee_id, event.currentTarget) : showDetails(row.employee_id, event.currentTarget)}>
+                        <span className="block font-semibold text-primary-text group-enabled:group-hover:underline max-lg:text-base"><bdi>{name}</bdi></span>
+                        <span className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-muted-foreground">
+                          <bdi dir="ltr" className="text-xs tabular-nums">{row.employee_id}</bdi>
+                          {assign ? <span className="rounded bg-warning-soft px-2 py-0.5 font-medium text-warning">{t('fridayDuty.status.unassigned')}</span>
+                            : filter === 'all' && row.group && <span className="text-xs">{t('fridayDuty.group', { group: row.group })}</span>}
+                        </span>
+                        <span className="sr-only">{t(assign ? 'fridayDuty.assignGroup' : 'fridayDuty.details')}</span>
+                      </button>
                       <div className="min-w-0 wrap-anywhere">
                         <p className="font-medium"><span className="text-muted-foreground lg:sr-only">{t('fridayDuty.postLabel')}{' '}</span><bdi>{row.post || '—'}</bdi></p>
                         {showStatus && <span className={cn('mt-1 inline-block rounded px-2 py-0.5 font-medium', !canSetWorking(row)
                           ? 'bg-warning-soft text-warning' : working ? 'bg-primary-soft text-primary-on-soft' : 'bg-surface-tinted')}>
-                          {t(`fridayDuty.status.${conflict ? 'conflict' : row.status}`)}
+                          {t(attended && row.status === 'off' && !conflict ? 'fridayDuty.duty.off' : `fridayDuty.status.${conflict ? 'conflict' : row.status}`)}
                         </span>}
-                        {row.cover && <p className="mt-1 font-semibold text-primary-on-soft">{t(week.state === 'final' ? 'fridayDuty.coverIssued' : 'fridayDuty.coverPending')}</p>}
                         {notes && <p className="mt-1 text-sm font-medium text-warning">{notes}</p>}
                       </div>
-                      <div className={cn('tabular-nums text-muted-foreground', !row.recent_count && 'max-lg:sr-only')}>
+                      {attended ? <RosterAttendance row={row} recorded={week.state === 'final'} /> : <div className={cn('tabular-nums text-muted-foreground', !row.recent_count && 'max-lg:sr-only')}>
                         <span aria-hidden className="max-lg:hidden">{number.format(row.recent_count)}</span>
                         <span className="lg:sr-only">{t('fridayDuty.recent', { total: number.format(row.recent_count) })}</span>
-                      </div>
-                      {editable && (
+                      </div>}
+                      {editable && (reorder || !attended) && (
                         <div className="flex flex-wrap items-center gap-2 lg:justify-end [&>button]:relative">
                           {reorder ? (
                             <>
@@ -222,19 +163,14 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
                                 <ArrowDown className="size-4" aria-hidden />
                               </Button>
                             </>
-                          ) : (
-                            <>
-                              {canSetWorking(row) && <Button variant="outline" size="sm" className={rosterButtonClass}
-                                aria-label={t(working ? 'fridayDuty.takeOffPerson' : addCover ? 'fridayDuty.addCoverPerson' : 'fridayDuty.putOnPerson', { name })}
-                                onClick={() => onEdit({ ...row.edit, working: !working })}>
-                                {t(working ? 'fridayDuty.takeOff' : addCover ? 'fridayDuty.addCover' : 'fridayDuty.putOn')}
-                              </Button>}
-                              <Button variant="ghost" size="icon-sm" className="max-sm:size-11" aria-label={t('fridayDuty.editPerson', { name })}
-                                onClick={(event) => { rowOpener.current = event.currentTarget; setOpenRowId(row.employee_id) }}>
-                                <Pencil className="size-4" aria-hidden />
-                              </Button>
-                            </>
-                          )}
+                          ) : canSetWorking(row) && <Button variant="outline" size="sm" className={rosterButtonClass}
+                            aria-label={t(working ? 'fridayDuty.takeOffPerson' : 'fridayDuty.putOnPerson', { name })}
+                            onClick={(event) => {
+                              if (!working && otherGroup) showDetails(row.employee_id, event.currentTarget, true)
+                              else onEdit({ ...row.edit, working: !working, reason: null })
+                            }}>
+                            {t(working ? 'fridayDuty.takeOff' : 'fridayDuty.putOn')}
+                          </Button>}
                         </div>
                       )}
                     </li>
@@ -255,14 +191,18 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
           </ul>
         </details>
       )}
-      <DialogRoot open={!!selectedRow} onOpenChange={(open) => { if (!open) setOpenRowId(null) }}>
-        {selectedRow && <WeeklyDetails key={selectedRow.employee_id} row={selectedRow}
+      <DialogRoot open={!!selectedRow} onOpenChange={(open) => { if (!open) setOpenRow(null) }}>
+        {selectedRow && <FridayPersonDialog key={selectedRow.employee_id} row={selectedRow} week={week} editable={editable} adding={!!openRow?.adding}
           onDirty={onWeeklyDirty}
           returnFocusRef={rowOpener}
-          onClose={() => setOpenRowId(null)} onApply={(edit) => {
+          onChangeGroup={onAssign && (() => {
+            setOpenRow(null)
+            onAssign(selectedRow.employee_id, rowOpener.current)
+          })}
+          onClose={() => setOpenRow(null)} onApply={(edit) => {
             if (filter !== 'all' || (edit.branch ?? null) !== (selectedRow.edit.branch ?? null)) rowOpener.current = titleRef.current
             onEdit(edit)
-            setOpenRowId(null)
+            setOpenRow(null)
           }}
         />}
       </DialogRoot>

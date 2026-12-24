@@ -26,15 +26,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import ar from '@/locales/ar.json'
 
-const { getEmployeeAttendance, getEmployeeAttendanceHistory, hasCapability } = vi.hoisted(() => ({
+const { getEmployeeAttendance, getEmployeeAttendanceHistory, getLeave, hasCapability } = vi.hoisted(() => ({
   getEmployeeAttendance: vi.fn(),
   getEmployeeAttendanceHistory: vi.fn(),
+  getLeave: vi.fn(),
   hasCapability: vi.fn<(cap: string) => boolean>(),
 }))
 
 vi.mock('@/lib/api', async (orig) => {
   const real = await orig<typeof import('@/lib/api')>()
-  return { ...real, api: { ...real.api, getEmployeeAttendance, getEmployeeAttendanceHistory } }
+  return { ...real, api: { ...real.api, getEmployeeAttendance, getEmployeeAttendanceHistory, getLeave } }
 })
 
 vi.mock('@/lib/useCapabilities', () => ({
@@ -49,6 +50,10 @@ vi.mock('@/pages/employees/attendance/QuickCorrection', () => ({
 }))
 vi.mock('@/pages/employees/attendance/AttendanceCorrectionDrawer', () => ({
   AttendanceCorrectionDrawer: () => null,
+}))
+
+vi.mock('@/components/ui/document-viewer-dialog', () => ({
+  DocumentViewer: ({ items }: { items: { name: string }[] }) => <div role="img" aria-label={items.map((item) => item.name).join()} />,
 }))
 
 import { AttendanceTab } from './AttendanceTab'
@@ -168,6 +173,39 @@ describe('AttendanceTab', () => {
     const link = screen.getByRole('link', { name: /إعلان عن عطلة/ })
     expect(link).toHaveAttribute('href', `https://www.wam.ae/ar/article/${encodeURIComponent('def-عطلة')}`)
     expect(link).toHaveAttribute('rel', expect.stringContaining('noreferrer'))
+  })
+
+  it('says whether each issued Friday was a duty instead of calling it unscheduled', async () => {
+    const scans = { first_in: '07:10', final_out: '11:31', late_minutes: 0, early_exit_minutes: 0 }
+    getEmployeeAttendance.mockResolvedValue({ days: [], friday_duty: {
+      '2026-08-07': { status: 'work', attendance: { state: 'present', ...scans } },
+      '2026-08-14': { status: 'off' },
+      '2026-08-21': { status: 'work', attendance: { ...scans, state: 'missing' } },
+      '2026-08-28': { status: 'work' },
+    } })
+    getEmployeeAttendanceHistory.mockResolvedValue({ linked: true, days: [sighting('2026-08-07'), sighting('2026-08-14')] })
+    renderTab()
+    const cell = (iso: string) => screen.findByRole('button', { name: new RegExp(iso) })
+    expect(await cell('2026-08-07')).toHaveAttribute('data-outcome', 'verified')
+    expect(await cell('2026-08-07')).toHaveTextContent('07:10 – 11:31')
+    expect(await cell('2026-08-14')).toHaveTextContent(i18n.t('fridayContext.status.off'))
+    expect(await cell('2026-08-21')).toHaveAttribute('data-outcome', 'absent')
+    expect(await cell('2026-08-28')).toHaveTextContent(i18n.t('fridayContext.status.work'))
+    await userEvent.click(await cell('2026-08-14'))
+    expect(screen.getByTestId('attendance-device-day')).not.toHaveTextContent(i18n.t('attendance.tab.seenOnly'))
+  })
+
+  it('opens the paper of the leave covering the selected day', async () => {
+    getEmployeeAttendance.mockResolvedValue({ days: [],
+      calendar_leaves: { '2026-08-12': ['Sick Leave'], '2026-08-13': ['Annual Leave'] }, leave_papers: { '2026-08-12': [77] } })
+    getLeave.mockResolvedValue({ id: 77, linked_documents: [], certificate_path: 'leaves/sample-certificate.pdf' })
+    renderTab()
+    const paper = i18n.t('attendance.tab.leavePaper')
+    await userEvent.click(await screen.findByRole('button', { name: /2026-08-13/ }))
+    expect(getLeave).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: new RegExp(`2026-08-12.*${paper}`) }))
+    expect(await screen.findByRole('img', { name: 'sample-certificate.pdf' })).toBeVisible()
+    expect(getLeave).toHaveBeenCalledExactlyOnceWith(77)
   })
 
   it('keeps a public holiday out of punctuality and absence even after the shift ends', async () => {
