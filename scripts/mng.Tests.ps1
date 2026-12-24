@@ -393,6 +393,7 @@ server.serve_forever()
             Mock Get-MngNssmRegistration { $script:registration }
             Mock Get-MngServiceIdentity { [pscustomobject]@{ State = 'stopped'; ListenerState = 'none' } }
             Mock Set-MngServiceRunning {}
+            Mock Set-MngAutoStart {}
             Mock Invoke-MngPreparation {}
             Mock Invoke-MngSwitch { Invoke-TestGit $script:Root @('merge', '--ff-only', $Receipt.target_sha) }
             Mock Invoke-MngActivation {}
@@ -578,6 +579,7 @@ Describe 'mng canonical release and recovery' {
                 default { throw "unexpected fixture route: $Uri" }
             }
         }
+        Mock Set-MngAutoStart {}
         Mock Invoke-MngPreparation { return @{ index_sha256 = 'candidate proof' } }
         Mock Invoke-MngSwitch {
             Invoke-TestGit $script:gateRepo @('merge', '--ff-only', $Receipt.target_sha)
@@ -844,6 +846,7 @@ Describe 'mng activation proof' {
         }
         Mock Get-MngReleaseConfig { $script:activationConfig }
         Mock Set-MngServiceRunning { if ($Running) { $script:steps.Add('start') } }
+        Mock Set-MngAutoStart { $script:steps.Add("auto-$Enabled") }
         Mock Wait-Healthy {
             $script:steps.Add('readiness')
             return $script:freshListener
@@ -858,7 +861,7 @@ Describe 'mng activation proof' {
     It 'certifies only after a checkpoint, candidate revisions, health and asset proofs' {
         $bundle = @{ index_sha256 = 'candidate proof' }
         Invoke-MngActivation $script:activationReceipt $script:activationConfig $bundle $null
-        ($script:steps -join ',') | Should Be 'inspect,checkpoint,migrate,inspect,start,readiness,static-proof'
+        ($script:steps -join ',') | Should Be 'inspect,checkpoint,migrate,inspect,start,readiness,static-proof,auto-True'
         $receipt = Get-Content -LiteralPath $script:ReceiptPath -Raw | ConvertFrom-Json
         $receipt.checkpoint | Should Be 'verified-checkpoint'
         $receipt.schema_before[0] | Should Be 'old revision'
@@ -904,11 +907,11 @@ Describe 'mng release rehearsal on a scratch checkout' {
         if ($FailAt) { $arguments += '-FailAt', $FailAt }
         if ($CrashAt) { $arguments += '-CrashAt', $CrashAt }
         if ($Sick) { $arguments += '-Sick', $Sick }
-        $output = & $shell @arguments | Out-String
+        $output = (& $shell @arguments) -join ' '
         $service = Get-Content -LiteralPath (Join-Path $fixture 'service.json') -Raw | ConvertFrom-Json
         $receiptFile = Join-Path $live 'data/mng-deploy.json'
         [pscustomobject]@{
-            Code = $LASTEXITCODE; Output = ($output -replace '\r?\n', ' '); Up = $service.running; Pid = $service.pid
+            Code = $LASTEXITCODE; Output = $output; Up = $service.running; Auto = $service.auto; Pid = $service.pid
             Events = @(Get-Content -LiteralPath (Join-Path $fixture 'events.log') -ErrorAction SilentlyContinue)
             Receipt = $(if (Test-Path $receiptFile) { Get-Content -LiteralPath $receiptFile -Raw | ConvertFrom-Json })
         }
@@ -930,6 +933,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         Invoke-TestGit $seed @('checkout', '-q', '-b', 'main')
         Invoke-TestGit $seed @('config', 'user.email', 'sentinel-test@example.invalid')
         Invoke-TestGit $seed @('config', 'user.name', 'Sentinel Test')
+        Invoke-TestGit $seed @('config', 'core.safecrlf', 'false') # No CRLF warnings on Windows.
         Invoke-TestGit $seed @('remote', 'add', 'origin', (Join-Path $fixture 'origin.git'))
         Set-RehearsalFile (Join-Path $seed '.gitignore') "data/`nvenv/`n.worktrees/`nfrontend/dist/`nbackend/app/static/assets/`nbackend/app/static/index.html`n"
         Set-RehearsalFile (Join-Path $seed 'backend/serve.py') 'serve'
@@ -952,7 +956,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
             listener_pid = 40; listener_started_utc = '2026-01-01T00:00:40.0000000Z'
             checkpoint = 'gssg-backup-old'; port = 8765; data_dir = (Join-Path $live 'data')
         } | ConvertTo-Json)
-        Set-RehearsalFile (Join-Path $fixture 'service.json') '{"running":true,"pid":40}'
+        Set-RehearsalFile (Join-Path $fixture 'service.json') '{"running":true,"auto":true,"pid":40}'
         Set-RehearsalFile (Join-Path $seed 'added.txt') 'new in v2'
     }
 
@@ -969,6 +973,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $run.Receipt.result | Should Be 'verified'
         $run.Receipt.last_verified_sha | Should Be $v2
         $run.Receipt.listener_pid | Should Be 41
+        $run.Auto | Should Be $true
         (Test-Path (Join-Path $live 'data/backups/rehearsal')) | Should Be $false
 
         $null = New-RehearsalVersion 'v3' 's2'
@@ -1026,6 +1031,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $run.Code | Should Be 1
         $run.Output | Should Match "$Reason.*The previous version $v1 is running again"
         $run.Up | Should Be $true
+        $run.Auto | Should Be $true
         Get-RehearsalLive | Should Be 'v1 v1 v1 s1'
         $run.Receipt.result | Should Be 'failed'
         $run.Receipt.stage | Should Be 'rolled-back'
@@ -1052,6 +1058,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $run.Output | Should Match 'did not go back by itself and the service stays stopped'
         $run.Output | Should Match "backups/deploy-checkpoints/$($run.Receipt.checkpoint).*mng deploy.*mng update.*mng rollback.*docs/mng\.md"
         $run.Up | Should Be $false
+        $run.Auto | Should Be $false # A reboot must not start the unverified version.
         Get-RehearsalLive | Should Be 'v2 v2 v2 s2'
         $run.Receipt.last_verified_sha | Should Be $v1
         (Invoke-Rehearsal start).Output | Should Match 'unfinished deployment'
@@ -1059,9 +1066,33 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $back = Invoke-Rehearsal rollback
         $back.Code | Should Be 0
         $back.Up | Should Be $true
+        $back.Auto | Should Be $true
         Get-RehearsalLive | Should Be 'v1 v1 v1 s1'
         @(Get-ChildItem (Join-Path $live 'data/backups') -Filter 'failed-migration-*').Count | Should Be 1
         (Invoke-Rehearsal rollback).Output | Should Match 'Nothing to roll back'
+    }
+
+    It 'only continues a rollback that was killed while replacing the database' {
+        $null = New-RehearsalVersion 'v2' 's2'
+        $null = Invoke-Rehearsal update -Sick v2
+        $null = Invoke-Rehearsal rollback -CrashAt restore-database
+        [IO.File]::ReadAllText((Join-Path $live 'data/gssg.db')) | Should Be 's2'
+        (Invoke-Rehearsal deploy).Output | Should Match "Run 'mng rollback' first"
+        (Invoke-Rehearsal rollback).Code | Should Be 0
+        Get-RehearsalLive | Should Be 'v1 v1 v1 s1'
+    }
+
+    It 'says that the service stays blocked when a retry after a migration fails early' {
+        $null = New-RehearsalVersion 'v2' 's2'
+        $null = Invoke-Rehearsal update -Sick v2
+        $retry = Invoke-Rehearsal deploy -FailAt pip
+        $retry.Up | Should Be $false
+        $retry.Output | Should Match "'mng start' stays blocked until 'mng deploy' or 'mng update' succeeds"
+        $retry.Output | Should Not Match 'running version was not stopped'
+        (Invoke-Rehearsal rollback).Output | Should Match 'migrated by an earlier deployment'
+        $done = Invoke-Rehearsal deploy
+        $done.Code | Should Be 0
+        $done.Auto | Should Be $true
     }
 
     It 'ships a fix after a failed migration and never returns to the version before it' {
@@ -1092,10 +1123,12 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $v2 = New-RehearsalVersion 'v2' 's2'
         $dead = Invoke-Rehearsal update -CrashAt $CrashAt
         $dead.Receipt.result | Should Be 'running'
+        $dead.Auto | Should Be ($CrashAt -eq 'build')
         $run = Invoke-Rehearsal update
         $run.Output | Should Not Match 'ERROR'
         $run.Code | Should Be 0
         $run.Up | Should Be $true
+        $run.Auto | Should Be $true
         Get-RehearsalLive | Should Be 'v2 v2 v2 s2'
         $run.Receipt.last_verified_sha | Should Be $v2
         # Before the migration the old version serves again while the new one is prepared.
@@ -1112,7 +1145,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $first.Up | Should Be $false
         if ($FailAt) { $first.Output | Should Match "Next: 'mng rollback'" }
         $again = Invoke-Rehearsal update
-        $again.Output | Should Match "stopped inside a database migration. Run 'mng rollback' first"
+        $again.Output | Should Match "stopped inside a database migration.*Run 'mng rollback' first"
         $again.Events.Count | Should Be 0
         (Invoke-Rehearsal rollback).Code | Should Be 0
         Get-RehearsalLive | Should Be 'v1 v1 v1 s1'

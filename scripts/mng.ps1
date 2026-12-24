@@ -491,6 +491,14 @@ function Set-MngServiceRunning([bool] $Running) {
     }
 }
 
+function Set-MngAutoStart([bool] $Enabled) {
+    # install-service.ps1 registers an automatic start. While the files or the
+    # schema are unverified, a reboot must not start them.
+    $type = if ($Enabled) { 'Automatic' } else { 'Manual' }
+    try { Set-Service -Name $Service -StartupType $type }
+    catch { throw "Could not set the start type of $Service to $type." }
+}
+
 function Wait-Healthy([int] $Port, [datetime] $NotBefore, $Previous, [int] $TimeoutMilliseconds = 30000) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $reason = 'the expected service has not opened its listener'
@@ -551,7 +559,8 @@ function Invoke-ReleaseTool([string] $Program, [string[]] $Arguments, [string] $
 
 function Copy-MngTree([string] $Source, [string] $Destination) {
     # /MIR copies only differences and robocopy accepts paths over 260 characters.
-    & robocopy.exe $Source $Destination /MIR /XJ /R:2 /W:1 /MT:8 /NFL /NDL /NJH /NJS /NP | Out-Null
+    # GetFullPath: robocopy reads a forward slash as the start of an option.
+    & robocopy.exe ([IO.Path]::GetFullPath($Source)) ([IO.Path]::GetFullPath($Destination)) /MIR /XJ /R:2 /W:1 /MT:8 /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Copying $Source failed (robocopy exit $LASTEXITCODE)." }
 }
 
@@ -841,7 +850,6 @@ function Invoke-MngMigrationRehearsal([string] $DataDir, [string] $Snapshot) {
     # Personal data: keep the copy inside the private data directory and delete it.
     $rehearsal = Join-Path $DataDir 'backups/rehearsal'
     try {
-        if (Test-Path -LiteralPath $rehearsal) { Remove-Item -LiteralPath $rehearsal -Recurse -Force }
         [IO.Directory]::CreateDirectory($rehearsal) | Out-Null
         [IO.File]::Copy((Join-Path $DataDir "backups/pre-switch/$Snapshot/gssg.db"), (Join-Path $rehearsal 'gssg.db'))
         Invoke-Migrate $rehearsal -Staged
@@ -1095,6 +1103,7 @@ function Invoke-MngReturn($Receipt, $Config, [string] $Reason) {
     $candidate = Get-MngServiceIdentity -Service $Service -Port $Config.Port
     Set-MngServiceRunning $false
     Restore-MngPrevious $Receipt
+    Set-MngAutoStart $true
     $bundle = Read-MngBundleState
     if ($bundle -and -not (Test-MngBundleEvidence $StaticDir $bundle)) { $bundle = $null }
     $listener = Start-MngVersion $Config $bundle $candidate
@@ -1107,13 +1116,14 @@ function Invoke-MngReturn($Receipt, $Config, [string] $Reason) {
 }
 
 function Test-MngUnfinishedMigration($Receipt) {
-    # The schema can be between two revisions, and no version has run on it yet.
-    return ($Receipt.migration_started -and -not $Receipt.migration_carried -and $Receipt.stage -cin @('migrate', 'schema-proof'))
+    # The database can be between two revisions, or a rollback stopped while replacing it.
+    return ($Receipt.migration_started -and -not $Receipt.migration_carried -and
+        $Receipt.stage -cin @('migrate', 'schema-proof', 'restore-database'))
 }
 
 function Resume-MngInterrupted($Receipt, $Config) {
     if ($Receipt.result -cne 'verified' -and (Test-MngUnfinishedMigration $Receipt)) {
-        throw "The last deployment stopped inside a database migration. Run 'mng rollback' first: it restores the database copy from just before it and the previous version. Then rerun this command."
+        throw "The last deployment stopped inside a database migration or its rollback. Run 'mng rollback' first: it restores the database copy from just before it and the previous version. Then rerun this command."
     }
     # 'candidate' files with a started migration are complete: continue from them.
     $offline = $Receipt.result -ceq 'running' -and $Receipt.stage -cin @('stop', 'rollback') # Files intact, service maybe not.
@@ -1144,11 +1154,14 @@ function Restore-MngDatabase($Receipt, $Config) {
     [IO.File]::Copy($source, $temporary, $true)
     $aside = Join-Path $Config.DataDir ('backups/failed-migration-{0:yyyyMMdd-HHmmss-fff}' -f [datetime]::UtcNow)
     [IO.Directory]::CreateDirectory($aside) | Out-Null
-    # The old -wal/-shm files must never be applied to the restored database.
     foreach ($suffix in '', '-wal', '-shm') {
-        if ([IO.File]::Exists("$database$suffix")) { [IO.File]::Move("$database$suffix", (Join-Path $aside "gssg.db$suffix")) }
+        if ([IO.File]::Exists("$database$suffix")) { [IO.File]::Copy("$database$suffix", (Join-Path $aside "gssg.db$suffix")) }
     }
-    [IO.File]::Move($temporary, $database)
+    # From here only another rollback may continue. The old -wal/-shm files must
+    # never be applied to the restored database, and gssg.db is never missing.
+    Set-MngStage $Receipt 'restore-database' "Restoring $($Receipt.checkpoint)."
+    foreach ($suffix in '-wal', '-shm') { [IO.File]::Delete("$database$suffix") }
+    Move-MngFile $temporary $database
     Write-Host "  Database restored. The migrated one is kept in $aside."
 }
 
@@ -1158,11 +1171,11 @@ function Invoke-MngRollback {
         Push-Location $Root
         try {
             $receipt = Read-MngState $ReceiptPath
+            if ($receipt.result -cne 'verified' -and $receipt.migration_carried) {
+                throw 'The database was migrated by an earlier deployment, so the previous version cannot use its copy. See docs/mng.md.'
+            }
             if (-not $receipt -or $receipt.result -ceq 'verified' -or $receipt.files -cnotin @('switching', 'candidate')) {
                 throw 'Nothing to roll back: the last deployment is verified or already back on the previous version.'
-            }
-            if ($receipt.migration_carried) {
-                throw 'The database was migrated by an earlier deployment, so the previous version cannot use its copy. See docs/mng.md.'
             }
             $config = Get-MngReleaseConfig -AllowMissingRuntime
             if ($receipt.port -ne $config.Port -or $receipt.data_dir -ne $config.DataDir) {
@@ -1252,6 +1265,7 @@ function Invoke-Update([switch] $Force, [switch] $Deploy) {
                 $stopping = $true
                 $offline = [Diagnostics.Stopwatch]::StartNew()
                 Set-MngStage $receipt 'stop' "The new version $target is ready. Stopping the service for the switch."
+                Set-MngAutoStart $false
                 Set-MngServiceRunning $false
                 $stopped = Get-MngServiceIdentity -Service $Service -Port $config.Port
                 if ($stopped.State -ne 'stopped' -or $stopped.ListenerState -ne 'none') {
@@ -1264,7 +1278,9 @@ function Invoke-Update([switch] $Force, [switch] $Deploy) {
                 $failure = $_.Exception.Message
                 $failedStage = $receipt.stage
                 $receipt.last_verified_sha = $previous.last_verified_sha
-                if (-not $stopping) {
+                if (-not $stopping -and $receipt.migration_carried) {
+                    $failure += " Nothing was switched. An earlier deployment migrated the database and was never verified, so 'mng start' stays blocked until 'mng deploy' or 'mng update' succeeds. Read the recovery steps in docs/mng.md."
+                } elseif (-not $stopping) {
                     $failure += ' The running version was not stopped or changed.'
                 } elseif ($receipt.migration_started) {
                     # Older code must not meet a newer schema, and the unverified
@@ -1304,6 +1320,8 @@ function Invoke-Update([switch] $Force, [switch] $Deploy) {
 function Invoke-MngPreparation($Receipt, $Config, [string] $Before, [switch] $ReuseBundle) {
     # Nothing here changes a file that the running version reads.
     Set-MngStage $Receipt 'prepare' "Preparing $($Receipt.target_sha) beside the running version."
+    $rehearsal = Join-Path $Config.DataDir 'backups/rehearsal' # Left behind only by a killed run.
+    if (Test-Path -LiteralPath $rehearsal) { Remove-Item -LiteralPath $rehearsal -Recurse -Force }
     Assert-MngSwitchPaths $Before $Receipt.target_sha
     Initialize-MngStage $Receipt.target_sha
     Set-MngStage $Receipt 'dependencies' 'Syncing backend dependencies in a copy of the venv.'
@@ -1318,6 +1336,9 @@ function Invoke-MngPreparation($Receipt, $Config, [string] $Before, [switch] $Re
     Invoke-SmokeCheck
     Set-MngStage $Receipt 'backup' 'Copying and checking the database while the service runs.'
     $state = Get-MngMigrationState $Config.DataDir -Snapshot -Staged
+    if (-not $state.database_exists -and $Receipt.last_verified_sha) {
+        throw 'gssg.db is missing, but an earlier release was verified with it. Restore it before deploying.'
+    }
     if ($state.database_exists -and -not $state.checkpoint) { throw 'The database copy could not be verified.' }
     $Receipt.snapshot = $state.checkpoint
     if ($state.database_exists -and $state.migration_needed) {
@@ -1386,6 +1407,7 @@ function Invoke-MngActivation($Receipt, $Config, $Bundle, $PreviousListener, [sw
         throw 'The service configuration changed during release verification.'
     }
     $null = Assert-MngCheckout $Receipt.target_sha
+    Set-MngAutoStart $true
     $Receipt.listener_pid = $after.ListenerPid
     $Receipt.listener_started_utc = $after.ListenerStartedUtc
     $Receipt.last_verified_sha = $Receipt.target_sha

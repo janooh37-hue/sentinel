@@ -5,7 +5,7 @@
 param(
     [Parameter(Mandatory)] [string] $Fixture,
     [Parameter(Mandatory)] [ValidateSet('update', 'deploy', 'rollback', 'start')] [string] $Command,
-    [string] $FailAt,      # build, pip, import, rehearsal, backup, checkout, checkpoint, migrate
+    [string] $FailAt,      # build, pip, import, rehearsal, backup, checkout, checkpoint, migrate, restore-database
     [string] $CrashAt,     # exit without running any finally or catch block
     [string] $Sick         # comma-separated versions that never become healthy
 )
@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 
 $tokens = $null; $parseErrors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'mng.ps1'), [ref]$tokens, [ref]$parseErrors)
-$fakes = 'Assert-Admin', 'Set-MngServiceRunning', 'Wait-Healthy', 'Assert-BuildMemory', 'Assert-CanonicalOrigin',
+$fakes = 'Assert-Admin', 'Set-MngServiceRunning', 'Set-MngAutoStart', 'Wait-Healthy', 'Assert-BuildMemory', 'Assert-CanonicalOrigin',
     'Assert-CommitGreen', 'Get-MngNssmRegistration', 'Assert-MngWebEvidence'
 $onWindows = $env:OS -eq 'Windows_NT'
 if (-not $onWindows) { $fakes += 'Copy-MngTree' } # robocopy
@@ -23,6 +23,7 @@ $definitions = $ast.FindAll({ param($node) $node -is [Management.Automation.Lang
 . ([scriptblock]::Create($definitions -join "`n"))
 Rename-Item function:Invoke-ReleaseTool Invoke-RealReleaseTool
 Rename-Item function:Move-MngDirectory Move-RealMngDirectory
+Rename-Item function:Move-MngFile Move-RealMngFile
 
 $Service = 'GSSGManager-rehearsal'
 $Root = Join-Path $Fixture 'checkout'
@@ -82,6 +83,11 @@ function Set-MngServiceRunning([bool] $Running) {
     [IO.File]::WriteAllText($servicePath, ($fake | ConvertTo-Json))
     Step $(if ($Running) { 'start' } else { 'stop' })
 }
+function Set-MngAutoStart([bool] $Enabled) {
+    $fake = Get-FakeService
+    $fake.auto = $Enabled
+    [IO.File]::WriteAllText($servicePath, ($fake | ConvertTo-Json))
+}
 function Wait-Healthy([int] $Port, [datetime] $NotBefore, $Previous) {
     $listener = Get-MngServiceIdentity
     if (($Sick -split ',') -contains (Read-Text (Join-Path $Root 'version.txt'))) { throw 'Readiness failed: synthetic health failure.' }
@@ -100,6 +106,10 @@ if (-not $onWindows) {
 function Move-MngDirectory([string] $Source, [string] $Destination) {
     Move-RealMngDirectory $Source $Destination
     Step ('moved-' + (Split-Path -Leaf $Source))
+}
+function Move-MngFile([string] $Temporary, [string] $Destination) {
+    if ((Split-Path -Leaf $Destination) -eq 'gssg.db') { Step 'restore-database' }
+    Move-RealMngFile $Temporary $Destination
 }
 function Invoke-ReleaseTool([string] $Program, [string[]] $Arguments, [string] $Operation, [switch] $Capture) {
     $line = $Arguments -join ' '

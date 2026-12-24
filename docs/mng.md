@@ -52,7 +52,7 @@ The service always runs `venv` and `backend\serve.py` from the main checkout. `m
 
 While the old version serves, `mng` installs, builds, imports the new app with the service's `.env` and empty data, writes a checked database copy to `data\backups\pre-switch` (the newest three stay) and rehearses pending migrations on a temporary copy. A failure in any of these steps leaves the service running. The build needs about 1,800 MB of free commit memory next to the running app. If there is less, `mng` refuses and the old version stays up.
 
-Then the service stops for the switch, a final database checkpoint if a migration is pending, the migration, and the start. `mng` prints how long the service was unavailable.
+Then the service stops for the switch, a final database checkpoint if a migration is pending, the migration, and the start. `mng` prints how long the service was unavailable. From the stop until the release is verified or the previous version is back, the Windows start type is `Manual`, so a reboot cannot start half-switched files or an unverified schema. `mng` then sets it to `Automatic` again.
 
 | What happened | What `mng` does |
 | --- | --- |
@@ -69,7 +69,7 @@ The service is stopped. The receipt (`data\mng-deploy.json`) names the database 
 
 1. **Stage `migrate` or `schema-proof`**: the migration did not finish. Check that no `python.exe` still runs Alembic, then run `mng rollback`. No version ran on the unfinished schema, so nothing entered by users is lost.
 2. **The migration finished but the new version is unhealthy, and a fix can wait a few minutes**: merge the fix and run `mng update`, or run `mng deploy` to retry the same version. Starting either one gives up option 3.
-3. **Go back**: run `mng rollback`. It restores the database copy and the previous version, then starts it. It moves the migrated database to `data\backups\failed-migration-<time>`. Entries saved while the new version was running exist only there. Files that users uploaded are not changed.
+3. **Go back**: run `mng rollback`. It restores the database copy and the previous version, then starts it. It keeps a copy of the migrated database in `data\backups\failed-migration-<time>`. If the rollback itself is interrupted, run `mng rollback` again. Entries saved while the new version was running exist only there. Files that users uploaded are not changed.
 
 `mng rollback` works only after an unverified deployment. It refuses when an earlier unverified deployment already migrated the database. In that case ship a fix with `mng update`. If the rehearsal of that fix fails because the schema is damaged, keep a copy of the current database and restore the newest `deploy-checkpoints` copy by hand while the service is stopped (`gssg.db`, without the old `-wal` and `-shm` files), then run `mng update` again. To undo a verified release, revert it through a PR.
 
