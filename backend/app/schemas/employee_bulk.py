@@ -58,6 +58,8 @@ class EmployeeBulkRowWrite(BaseModel):
     dob: str = Field(default="", max_length=MAX_CELL)
     #: What the list says, kept only while it needs attention: left, or not understood.
     status: str = Field(default="", max_length=MAX_CELL)
+    #: Loaned by status while the list also gives a site: the site they come from.
+    home_site: str = Field(default="", max_length=MAX_CELL)
     #: Texts the reviewer confirmed are in the right box though they look misplaced.
     #: Holding the text itself means a later edit is checked again.
     kept: list[Annotated[str, Field(max_length=MAX_CELL)]] = Field(
@@ -109,11 +111,13 @@ class EmployeeBulkNote(BaseModel):
         "new_position",
         "unknown_nationality",
         "unknown_status",
+        "loaned_from",
     ]
     #: ``same_name``, ``same_document``: the number of the existing employee.
     #: ``unknown_status``: the text. ``other_name``: this number is in
     #: Sentinel, and the names do not match. ``names_not_compared``: it is, and
-    #: Sentinel has no name in the language of the list.
+    #: Sentinel has no name in the language of the list. ``loaned_from``: the site the
+    #: list also gives.
     detail: str | None = None
 
 

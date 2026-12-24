@@ -1161,3 +1161,21 @@ def test_usual_office_headings_are_recognised(client, number, name):
     body = _read(client, f"{number}\t{name}\tDepartment\nT0012\tSalem\tOps\n")
     [row] = body["rows"]
     assert (body["headings_found"], row["name_en"], row["department"]) == (True, "Salem", "Ops")
+
+
+def test_the_site_of_someone_loaned_by_status_is_kept_and_said(client, api_db):
+    text = "Employee no\tName\tSite\tDepartment\tStatus\nT0012\tSalem\t1\tOps\tLoaned\nT0013\tAli\t\tOps\tLoaned\n"
+    written, blank = _read(client, text)["rows"]
+    note = {"code": "loaned_from", "detail": "al_wathba_1"}
+    assert (written["site"], written["state"]) == ("loaned", "ready")
+    assert note in written["notes"]
+    assert "loaned_from" not in [n["code"] for n in blank["notes"]]
+    # A later check still knows it, and choosing a site ends it.
+    [again] = client.post(f"{BULK}/check", json={"rows": [written]}).json()["rows"]
+    assert note in again["notes"]
+    chosen = written | {"site": "al_wathba_2"}
+    [chosen] = client.post(f"{BULK}/check", json={"rows": [chosen]}).json()["rows"]
+    assert (chosen["site"], chosen["home_site"]) == ("al_wathba_2", "")
+    assert client.post(BULK, json={"rows": [again, blank]}).status_code == 201
+    saved = {person.id: (person.status, person.site) for person in api_db.query(Employee)}
+    assert saved == {"T0012": ("Loaned", "al_wathba_1"), "T0013": ("Loaned", "al_wathba_2")}

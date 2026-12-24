@@ -575,8 +575,17 @@ def _clean(row: EmployeeBulkRowWrite, known: _Known) -> dict[str, str]:
     values["id"] = re.sub(r"[\s_-]+", "", values["id"].translate(_DIGITS)).upper()
     _place(values, known)
     status = _read_status(values["status"])
+    if values["home_site"] not in EMPLOYEE_SITES:
+        values["home_site"] = ""
     if status == "loaned":
+        # Loaned wins over a site in the list; that site is kept as where they come from.
+        if values["site"] in EMPLOYEE_SITES and (
+            row.site.strip() or values["site"] != DEFAULT_SITE
+        ):
+            values["home_site"] = values["site"]
         values["site"] = LOANED
+    if values["site"] != LOANED:
+        values["home_site"] = ""
     if status in ("loaned", "active"):
         values["status"] = ""
     contact = re.sub(r"\.0$", "", values["contact"].translate(_DIGITS))
@@ -757,6 +766,8 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
                 and resolve_country(values["nationality"]) is None
             ):
                 notes.append(EmployeeBulkNote(code="unknown_nationality"))
+            if values["home_site"]:
+                notes.append(EmployeeBulkNote(code="loaned_from", detail=values["home_site"]))
             if values["status"] and _read_status(values["status"]) is None:
                 notes.append(EmployeeBulkNote(code="unknown_status", detail=values["status"]))
         checked.append(
@@ -801,13 +812,14 @@ def _date(text: str) -> date | None:
 def _payload(row: EmployeeBulkRow) -> EmployeeCreate:
     arabic_title = has_arabic(row.position)
     loaned = row.site == LOANED
+    implied = _implied_site(row.department, row.duty_unit, row.duty_post)
     return EmployeeCreate(
         id=row.id,
         name_en=row.name_en,
         name_ar=row.name_ar or None,
         status=EMPLOYEE_STATUS_LOANED if loaned else EMPLOYEE_STATUS_ACTIVE,
         # The site a loaned person would come back to; not shown while loaned.
-        site=_implied_site(row.department, row.duty_unit, row.duty_post) if loaned else row.site,
+        site=(row.home_site or implied) if loaned else row.site,
         department=row.department or None,
         duty_unit=row.duty_unit or None,
         duty_post=row.duty_post or None,

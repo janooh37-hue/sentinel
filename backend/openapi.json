@@ -72083,7 +72083,8 @@
               "new_post",
               "new_position",
               "unknown_nationality",
-              "unknown_status"
+              "unknown_status",
+              "loaned_from"
             ],
             "title": "Code"
           },
@@ -72288,6 +72289,12 @@
             "title": "Status",
             "default": ""
           },
+          "home_site": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Home Site",
+            "default": ""
+          },
           "kept": {
             "items": {
               "type": "string",
@@ -72437,6 +72444,12 @@
             "type": "string",
             "maxLength": 512,
             "title": "Status",
+            "default": ""
+          },
+          "home_site": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Home Site",
             "default": ""
           },
           "kept": {

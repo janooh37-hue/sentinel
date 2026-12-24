@@ -16,7 +16,7 @@ vi.mock('@/lib/api', async (original) => ({
 function person(row: number, extra: Partial<EmployeeBulkRow> = {}): EmployeeBulkRow {
   return {
     row, id: `T000${row}`, name_en: `Person ${row}`, name_ar: '', department: '', duty_unit: '', duty_post: '', position: '', contact: '', nationality: '', doj: '', uae_id_no: '', uae_id_expiry: '', passport_no: '', passport_expiry: '', dob: '', status: '',
-    state: 'ready', site: 'al_wathba_2', kept: [], issues: [], notes: [], ...extra,
+    state: 'ready', site: 'al_wathba_2', home_site: '', kept: [], issues: [], notes: [], ...extra,
   }
 }
 type Issue = EmployeeBulkRow['issues'][number]
@@ -625,4 +625,10 @@ it('keeps showing a box with typed text after its own problem is gone', async ()
   await userEvent.click(screen.getByRole('button', { name: 'Remove Person 2 from the list' }))
   await waitFor(() => expect(screen.queryByText('Row 2 already has this number.')).not.toBeInTheDocument())
   expect(screen.getByLabelText('Employee number')).toHaveValue('T0033')
+})
+
+it('says that Loaned replaced the site the list gave', async () => {
+  open()
+  await review([person(1, { site: 'loaned', home_site: 'al_wathba_1', notes: [{ code: 'loaned_from', detail: 'al_wathba_1' }] })])
+  expect(screen.getByText('The list also gives Al Wathba 1. This person is added as Loaned, and Al Wathba 1 is kept as their home site.')).toBeInTheDocument()
 })

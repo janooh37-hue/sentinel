@@ -16,7 +16,7 @@ function RowNotes({ row }: { row: EmployeeBulkRow }): React.JSX.Element | null {
   if (row.notes.length === 0) return null
   return (
     <ul className="mt-1 text-xs text-warning">
-      {row.notes.map((note) => <li key={note.code}>{t(`employees.bulk.note.${note.code}`, { id: note.detail, status: isolate(note.detail ?? '') })}</li>)}
+      {row.notes.map((note) => <li key={note.code}>{t(`employees.bulk.note.${note.code}`, { id: note.detail, status: isolate(note.detail ?? ''), site: note.code === 'loaned_from' ? t(`employees.site.${note.detail}`) : undefined })}</li>)}
     </ul>
   )
 }

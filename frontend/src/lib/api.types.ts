@@ -17586,7 +17586,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "same_name" | "same_document" | "other_name" | "names_not_compared" | "new_department" | "new_unit" | "new_post" | "new_position" | "unknown_nationality" | "unknown_status";
+            code: "same_name" | "same_document" | "other_name" | "names_not_compared" | "new_department" | "new_unit" | "new_post" | "new_position" | "unknown_nationality" | "unknown_status" | "loaned_from";
             /** Detail */
             detail?: string | null;
         };
@@ -17699,6 +17699,11 @@ export interface components {
              * @default
              */
             status: string;
+            /**
+             * Home Site
+             * @default
+             */
+            home_site: string;
             /** Kept */
             kept?: string[];
             /**
@@ -17803,6 +17808,11 @@ export interface components {
              * @default
              */
             status: string;
+            /**
+             * Home Site
+             * @default
+             */
+            home_site: string;
             /** Kept */
             kept?: string[];
         };
