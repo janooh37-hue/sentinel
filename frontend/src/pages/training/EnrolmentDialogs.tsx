@@ -143,7 +143,7 @@ export function CertificateDialog({ row, onClose }: Omit<RowDialogProps, 'course
           // The old expiry date belongs to the old certificate.
           if (expires === row.certificate_expires_on) setExpires('')
         }}
-        onClear={() => { setFile(null); setExpires(expires || (row.certificate_expires_on ?? '')) }}
+        onClear={() => { setFile(null); setExpires(row.certificate_expires_on ?? '') }}
         clearLabel={t('common.remove')}
       />
       <Field id={id} label={t('training.certificate.expires')}>
