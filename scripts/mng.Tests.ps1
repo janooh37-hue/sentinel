@@ -55,7 +55,10 @@ function Set-TestReleasePaths([string] $Checkout) {
     $script:FrontendDir = Join-Path $Checkout 'frontend'
     $script:DistDir = Join-Path $script:FrontendDir 'dist'
     $script:StaticDir = Join-Path $Checkout 'backend/app/static'
-    $script:Python = Join-Path $Checkout 'venv/Scripts/python.exe'
+    $script:VenvDir = Join-Path $Checkout 'venv'
+    $script:Python = Join-Path $script:VenvDir 'Scripts/python.exe'
+    $script:StageRoot = Join-Path $Checkout '.worktrees/mng'
+    $script:StageCheckout = Join-Path $script:StageRoot 'next'
 }
 function New-TestRegistration {
     $serve = Join-Path $script:Root 'backend/serve.py'
@@ -390,6 +393,8 @@ server.serve_forever()
             Mock Get-MngNssmRegistration { $script:registration }
             Mock Get-MngServiceIdentity { [pscustomobject]@{ State = 'stopped'; ListenerState = 'none' } }
             Mock Set-MngServiceRunning {}
+            Mock Invoke-MngPreparation {}
+            Mock Invoke-MngSwitch { Invoke-TestGit $script:Root @('merge', '--ff-only', $Receipt.target_sha) }
             Mock Invoke-MngActivation {}
 
             $pullOutput = & {
@@ -573,9 +578,15 @@ Describe 'mng canonical release and recovery' {
                 default { throw "unexpected fixture route: $Uri" }
             }
         }
+        Mock Invoke-MngPreparation { return @{ index_sha256 = 'candidate proof' } }
+        Mock Invoke-MngSwitch {
+            Invoke-TestGit $script:gateRepo @('merge', '--ff-only', $Receipt.target_sha)
+            $Receipt.files = 'candidate'
+        }
         Mock Invoke-MngActivation {
             $script:intent = Get-ReleaseReceipt
             if ($script:activationFails) {
+                $Receipt.migration_started = $true # Keeps the candidate checkout in place.
                 Set-MngStage $Receipt 'readiness' 'Waiting for listener.'
                 throw 'Synthetic readiness failed'
             }
@@ -815,12 +826,7 @@ Describe 'mng activation proof' {
         $script:freshListener = [pscustomobject]@{
             State = 'running'; Owned = $true; ListenerPid = 95; ListenerStartedUtc = [datetime]::UtcNow.ToString('o')
         }
-        Mock Sync-BackendDependencies { $script:steps.Add('deps') }
-        Mock Build-Frontend {
-            $script:steps.Add('build')
-            return @{ index_sha256 = 'candidate proof' }
-        }
-        Mock Invoke-SmokeCheck { $script:steps.Add('import') }
+        Write-MngState $script:BundlePath @{ index_sha256 = 'candidate proof' }
         Mock Assert-MngCheckout {}
         Mock Get-MngMigrationState {
             $mode = if ($Checkpoint) { 'checkpoint' } else { 'inspect' }
@@ -836,10 +842,6 @@ Describe 'mng activation proof' {
             $script:steps.Add('migrate')
             $script:revised = $true
         }
-        Mock Publish-Frontend {
-            $script:steps.Add('publish')
-            Write-MngState $script:BundlePath $Bundle
-        }
         Mock Get-MngReleaseConfig { $script:activationConfig }
         Mock Set-MngServiceRunning { if ($Running) { $script:steps.Add('start') } }
         Mock Wait-Healthy {
@@ -853,9 +855,10 @@ Describe 'mng activation proof' {
         Mock Get-MngServiceIdentity { $script:freshListener }
     }
 
-    It 'imports before migration and certifies only after candidate revisions, health and asset proofs' {
-        Invoke-MngActivation $script:activationReceipt $script:activationConfig $null $null
-        ($script:steps -join ',') | Should Be 'deps,build,import,inspect,checkpoint,migrate,inspect,publish,start,readiness,static-proof'
+    It 'certifies only after a checkpoint, candidate revisions, health and asset proofs' {
+        $bundle = @{ index_sha256 = 'candidate proof' }
+        Invoke-MngActivation $script:activationReceipt $script:activationConfig $bundle $null
+        ($script:steps -join ',') | Should Be 'inspect,checkpoint,migrate,inspect,start,readiness,static-proof'
         $receipt = Get-Content -LiteralPath $script:ReceiptPath -Raw | ConvertFrom-Json
         $receipt.checkpoint | Should Be 'verified-checkpoint'
         $receipt.schema_before[0] | Should Be 'old revision'
@@ -867,13 +870,262 @@ Describe 'mng activation proof' {
 
     It 'never substitutes a healthy probe for correct static bytes' {
         $script:servedWrongAsset = $true
-        { Invoke-MngActivation $script:activationReceipt $script:activationConfig $null $null } |
+        $bundle = @{ index_sha256 = 'candidate proof' }
+        { Invoke-MngActivation $script:activationReceipt $script:activationConfig $bundle $null } |
             Should Throw 'unexpected bundle bytes'
         $receipt = Get-Content -LiteralPath $script:ReceiptPath -Raw | ConvertFrom-Json
-        $receipt.stage | Should Be 'static-proof'
+        $receipt.stage | Should Be 'readiness'
         $receipt.result | Should Be 'running'
         $receipt.listener_pid | Should BeNullOrEmpty
         $receipt.last_verified_sha | Should Be ('a' * 40)
+    }
+}
+
+Describe 'mng release rehearsal on a scratch checkout' {
+    # Each run is a separate process, so an interrupted one really dies.
+    function Set-RehearsalFile([string] $Path, [string] $Value) {
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path)) | Out-Null
+        [IO.File]::WriteAllText($Path, $Value)
+    }
+    function New-RehearsalVersion([string] $Version, [string] $Schema) {
+        Set-RehearsalFile (Join-Path $seed 'version.txt') $Version
+        Set-RehearsalFile (Join-Path $seed 'requirements.txt') $Version
+        Set-RehearsalFile (Join-Path $seed 'backend/schema.txt') $Schema
+        Invoke-TestGit $seed @('add', '-A')
+        Invoke-TestGit $seed @('commit', '-qm', $Version)
+        Invoke-TestGit $seed @('push', '-q', 'origin', 'main')
+        return (& git -C $seed rev-parse HEAD).Trim()
+    }
+    function Invoke-Rehearsal([string] $Command, [string] $FailAt, [string] $CrashAt, [string] $Sick) {
+        Remove-Item -LiteralPath (Join-Path $fixture 'events.log') -ErrorAction SilentlyContinue
+        $shell = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+        $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'mng-rehearsal.ps1'), '-Fixture', $fixture, '-Command', $Command)
+        if ($env:OS -eq 'Windows_NT') { $arguments = @('-ExecutionPolicy', 'Bypass') + $arguments }
+        if ($FailAt) { $arguments += '-FailAt', $FailAt }
+        if ($CrashAt) { $arguments += '-CrashAt', $CrashAt }
+        if ($Sick) { $arguments += '-Sick', $Sick }
+        $output = & $shell @arguments | Out-String
+        $service = Get-Content -LiteralPath (Join-Path $fixture 'service.json') -Raw | ConvertFrom-Json
+        $receiptFile = Join-Path $live 'data/mng-deploy.json'
+        [pscustomobject]@{
+            Code = $LASTEXITCODE; Output = ($output -replace '\r?\n', ' '); Up = $service.running; Pid = $service.pid
+            Events = @(Get-Content -LiteralPath (Join-Path $fixture 'events.log') -ErrorAction SilentlyContinue)
+            Receipt = $(if (Test-Path $receiptFile) { Get-Content -LiteralPath $receiptFile -Raw | ConvertFrom-Json })
+        }
+    }
+    function Get-RehearsalLive {
+        $files = 'version.txt', 'venv/packages.txt', 'backend/app/static/assets/app.js', 'data/gssg.db' |
+            ForEach-Object { [IO.File]::ReadAllText((Join-Path $live $_)).Trim() }
+        $dirty = & git -C $live status --porcelain
+        return ($files -join ' ') + $(if ($dirty) { ' DIRTY ' + ($dirty -join ',') })
+    }
+
+    BeforeEach {
+        $fixture = Join-Path $TestDrive ('r' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+        $seed = Join-Path $fixture 'seed'
+        $live = Join-Path $fixture 'checkout'
+        New-Item -ItemType Directory -Path $seed -Force | Out-Null
+        Invoke-TestGit $fixture @('init', '--bare', '-q', 'origin.git')
+        Invoke-TestGit $seed @('init', '-q')
+        Invoke-TestGit $seed @('checkout', '-q', '-b', 'main')
+        Invoke-TestGit $seed @('config', 'user.email', 'sentinel-test@example.invalid')
+        Invoke-TestGit $seed @('config', 'user.name', 'Sentinel Test')
+        Invoke-TestGit $seed @('remote', 'add', 'origin', (Join-Path $fixture 'origin.git'))
+        Set-RehearsalFile (Join-Path $seed '.gitignore') "data/`nvenv/`n.worktrees/`nfrontend/dist/`nbackend/app/static/assets/`nbackend/app/static/index.html`n"
+        Set-RehearsalFile (Join-Path $seed 'backend/serve.py') 'serve'
+        Set-RehearsalFile (Join-Path $seed 'backend/app/static/sw.js') 'worker'
+        Set-RehearsalFile (Join-Path $seed 'frontend/public-sw.js') 'worker'
+        Set-RehearsalFile (Join-Path $seed 'frontend/package.json') '{"packageManager":"pnpm@1.0.0"}'
+        $v1 = New-RehearsalVersion 'v1' 's1'
+        Invoke-TestGit $fixture @('clone', '-q', '--branch', 'main', 'origin.git', 'checkout')
+        # The layout and receipt that the previous mng leaves behind.
+        Set-RehearsalFile (Join-Path $live 'venv/Scripts/python.exe') 'fixture only'
+        Set-RehearsalFile (Join-Path $live 'venv/packages.txt') 'v1'
+        Set-RehearsalFile (Join-Path $live 'backend/app/static/assets/app.js') 'v1'
+        Set-RehearsalFile (Join-Path $live 'backend/app/static/index.html') '<script src="/assets/app.js"></script><!-- v1 -->'
+        Set-RehearsalFile (Join-Path $live 'data/gssg.db') 's1'
+        Set-RehearsalFile (Join-Path $live 'data/mng-frontend.json') (
+            Get-MngBundleEvidence (Join-Path $live 'backend/app/static') | ConvertTo-Json -Depth 9)
+        Set-RehearsalFile (Join-Path $live 'data/mng-deploy.json') (@{
+            target_sha = $v1; last_verified_sha = $v1; stage = 'complete'; result = 'verified'
+            started_utc = '2026-01-01T00:00:00Z'; updated_utc = '2026-01-01T00:00:00Z'; detail = ''
+            listener_pid = 40; listener_started_utc = '2026-01-01T00:00:40.0000000Z'
+            checkpoint = 'gssg-backup-old'; port = 8765; data_dir = (Join-Path $live 'data')
+        } | ConvertTo-Json)
+        Set-RehearsalFile (Join-Path $fixture 'service.json') '{"running":true,"pid":40}'
+        Set-RehearsalFile (Join-Path $seed 'added.txt') 'new in v2'
+    }
+
+    It 'prepares beside the running version and stops only for the switch, starting from the old layout' {
+        $v2 = New-RehearsalVersion 'v2' 's2'
+        $run = Invoke-Rehearsal update
+        $run.Output | Should Not Match 'ERROR'
+        $run.Code | Should Be 0
+        ($run.Events -join '|') | Should Be (@(
+            'pip up v1/v1/v1', 'build up v1/v1/v1', 'import up v1/v1/v1', 'backup up v1/v1/v1', 'rehearsal up v1/v1/v1',
+            'stop down v1/v1/v1', 'moved-venv down v1/missing/v1', 'moved-venv-next down v1/v2/v1',
+            'checkpoint down v2/v2/v2', 'migrate down v2/v2/v2', 'start up v2/v2/v2') -join '|')
+        Get-RehearsalLive | Should Be 'v2 v2 v2 s2'
+        $run.Receipt.result | Should Be 'verified'
+        $run.Receipt.last_verified_sha | Should Be $v2
+        $run.Receipt.listener_pid | Should Be 41
+        (Test-Path (Join-Path $live 'data/backups/rehearsal')) | Should Be $false
+
+        $null = New-RehearsalVersion 'v3' 's2'
+        $again = Invoke-Rehearsal update
+        $again.Code | Should Be 0
+        # No frontend input changed, so the verified v2 bundle stays.
+        Get-RehearsalLive | Should Be 'v3 v3 v2 s2'
+    }
+
+    It 'never stops the old version when <FailAt> fails' -TestCases @(
+        @{ FailAt = 'pip' }, @{ FailAt = 'build' }, @{ FailAt = 'import' }, @{ FailAt = 'backup' }, @{ FailAt = 'rehearsal' }
+    ) {
+        param($FailAt)
+        $v2 = New-RehearsalVersion 'v2' 's2'
+        $run = Invoke-Rehearsal update -FailAt $FailAt
+        $run.Code | Should Be 1
+        $run.Output | Should Match 'The running version was not stopped or changed'
+        $run.Pid | Should Be 40
+        ($run.Events -join '|') | Should Not Match '(^|\|)stop '
+        Get-RehearsalLive | Should Be 'v1 v1 v1 s1'
+        # mng status can still attribute the running listener to v1.
+        $run.Receipt.result | Should Be 'failed'
+        $run.Receipt.target_sha | Should Be $v2
+        $run.Receipt.last_verified_sha | Should Be $v1
+        $run.Receipt.listener_pid | Should Be 40
+        (Invoke-Rehearsal update).Code | Should Be 0
+        Get-RehearsalLive | Should Be 'v2 v2 v2 s2'
+    }
+
+    It 'refuses before the stop when an untracked file blocks the new version' {
+        $null = New-RehearsalVersion 'v2' 's1'
+        Set-RehearsalFile (Join-Path $live 'added.txt') 'local'
+        $run = Invoke-Rehearsal update
+        $run.Output | Should Match 'already exist untracked in the live checkout: added\.txt'
+        $run.Pid | Should Be 40
+        [IO.File]::ReadAllText((Join-Path $live 'added.txt')) | Should Be 'local'
+    }
+
+    It 'refuses before the stop when the build differs from a tracked static copy' {
+        Set-RehearsalFile (Join-Path $seed 'frontend/public-sw.js') 'newer worker'
+        $null = New-RehearsalVersion 'v2' 's1'
+        $run = Invoke-Rehearsal update
+        $run.Output | Should Match 'changed tracked files.*sw\.js'
+        $run.Pid | Should Be 40
+    }
+
+    It 'returns to the old version by itself when <Case> and no migration ran' -TestCases @(
+        @{ Case = 'health fails'; Schema = 's1'; FailAt = ''; Sick = 'v2'; Reason = 'synthetic health failure' }
+        @{ Case = 'the fast-forward stops halfway'; Schema = 's1'; FailAt = 'checkout'; Sick = ''; Reason = 'Synthetic checkout failure' }
+        @{ Case = 'the final checkpoint fails'; Schema = 's2'; FailAt = 'checkpoint'; Sick = ''; Reason = 'Synthetic checkpoint failure' }
+    ) {
+        param($Case, $Schema, $FailAt, $Sick, $Reason)
+        $v2 = New-RehearsalVersion 'v2' $Schema
+        $run = Invoke-Rehearsal update -FailAt $FailAt -Sick $Sick
+        $run.Code | Should Be 1
+        $run.Output | Should Match "$Reason.*The previous version $v1 is running again"
+        $run.Up | Should Be $true
+        Get-RehearsalLive | Should Be 'v1 v1 v1 s1'
+        $run.Receipt.result | Should Be 'failed'
+        $run.Receipt.stage | Should Be 'rolled-back'
+        $run.Receipt.target_sha | Should Be $v2
+        $run.Receipt.last_verified_sha | Should Be $v1
+        $run.Receipt.listener_pid | Should Be $run.Pid
+        (Invoke-Rehearsal update).Code | Should Be 0
+        Get-RehearsalLive | Should Be "v2 v2 v2 $Schema"
+    }
+
+    It 'reports when the old version does not come back either' {
+        $null = New-RehearsalVersion 'v2' 's1'
+        $run = Invoke-Rehearsal update -Sick 'v2,v1'
+        $run.Output | Should Match 'Going back also failed'
+        $run.Receipt.result | Should Be 'failed'
+        $run.Receipt.stage | Should Be 'rollback'
+        Get-RehearsalLive | Should Be 'v1 v1 v1 s1'
+    }
+
+    It 'stops with instructions when health fails after a migration, then rolls back only on request' {
+        $v2 = New-RehearsalVersion 'v2' 's2'
+        $run = Invoke-Rehearsal update -Sick v2
+        $run.Code | Should Be 1
+        $run.Output | Should Match 'did not go back by itself and the service stays stopped'
+        $run.Output | Should Match "backups/deploy-checkpoints/$($run.Receipt.checkpoint).*mng deploy.*mng update.*mng rollback.*docs/mng\.md"
+        $run.Up | Should Be $false
+        Get-RehearsalLive | Should Be 'v2 v2 v2 s2'
+        $run.Receipt.last_verified_sha | Should Be $v1
+        (Invoke-Rehearsal start).Output | Should Match 'unfinished deployment'
+
+        $back = Invoke-Rehearsal rollback
+        $back.Code | Should Be 0
+        $back.Up | Should Be $true
+        Get-RehearsalLive | Should Be 'v1 v1 v1 s1'
+        @(Get-ChildItem (Join-Path $live 'data/backups') -Filter 'failed-migration-*').Count | Should Be 1
+        (Invoke-Rehearsal rollback).Output | Should Match 'Nothing to roll back'
+    }
+
+    It 'ships a fix after a failed migration and never returns to the version before it' {
+        $null = New-RehearsalVersion 'v2' 's2'
+        $first = Invoke-Rehearsal update -Sick v2
+        $null = New-RehearsalVersion 'v3' 's2'
+        $second = Invoke-Rehearsal update -Sick v3
+        $second.Output | Should Match 'did not go back by itself'
+        $second.Output | Should Not Match 'mng rollback'
+        $second.Receipt.checkpoint | Should Be $first.Receipt.checkpoint
+        $second.Up | Should Be $false
+        (Invoke-Rehearsal rollback).Output | Should Match 'migrated by an earlier deployment'
+        $null = New-RehearsalVersion 'v4' 's2'
+        $third = Invoke-Rehearsal update
+        $third.Code | Should Be 0
+        Get-RehearsalLive | Should Be 'v4 v4 v4 s2'
+        # A verified release closes the migration: the next failure goes back by itself.
+        $null = New-RehearsalVersion 'v5' 's2'
+        (Invoke-Rehearsal update -Sick v5).Receipt.stage | Should Be 'rolled-back'
+        Get-RehearsalLive | Should Be 'v4 v4 v4 s2'
+    }
+
+    It 'completes on the next run after it was killed at <CrashAt>' -TestCases @(
+        @{ CrashAt = 'build' }, @{ CrashAt = 'stop' }, @{ CrashAt = 'moved-venv' }, @{ CrashAt = 'moved-venv-next' }
+        @{ CrashAt = 'checkout' }, @{ CrashAt = 'checkpoint' }, @{ CrashAt = 'start' }
+    ) {
+        param($CrashAt)
+        $v2 = New-RehearsalVersion 'v2' 's2'
+        $dead = Invoke-Rehearsal update -CrashAt $CrashAt
+        $dead.Receipt.result | Should Be 'running'
+        $run = Invoke-Rehearsal update
+        $run.Output | Should Not Match 'ERROR'
+        $run.Code | Should Be 0
+        $run.Up | Should Be $true
+        Get-RehearsalLive | Should Be 'v2 v2 v2 s2'
+        $run.Receipt.last_verified_sha | Should Be $v2
+        # Before the migration the old version serves again while the new one is prepared.
+        $build = @($run.Events | Where-Object { $_ -like 'build *' })[0]
+        $build | Should Be $(if ($CrashAt -eq 'start') { 'build up v2/v2/v2' } else { 'build up v1/v1/v1' })
+    }
+
+    It 'asks for a rollback before the next run when the migration itself <Case>' -TestCases @(
+        @{ Case = 'fails'; FailAt = 'migrate'; CrashAt = '' }, @{ Case = 'is killed'; FailAt = ''; CrashAt = 'migrate' }
+    ) {
+        param($Case, $FailAt, $CrashAt)
+        $null = New-RehearsalVersion 'v2' 's2'
+        $first = Invoke-Rehearsal update -FailAt $FailAt -CrashAt $CrashAt
+        $first.Up | Should Be $false
+        if ($FailAt) { $first.Output | Should Match "Next: 'mng rollback'" }
+        $again = Invoke-Rehearsal update
+        $again.Output | Should Match "stopped inside a database migration. Run 'mng rollback' first"
+        $again.Events.Count | Should Be 0
+        (Invoke-Rehearsal rollback).Code | Should Be 0
+        Get-RehearsalLive | Should Be 'v1 v1 v1 s1'
+        (Invoke-Rehearsal update).Code | Should Be 0
+        Get-RehearsalLive | Should Be 'v2 v2 v2 s2'
+    }
+
+    It 'does not reset local edits that an interrupted switch cannot explain' {
+        $null = New-RehearsalVersion 'v2' 's1'
+        $null = Invoke-Rehearsal update -CrashAt moved-venv
+        Set-RehearsalFile (Join-Path $live 'backend/serve.py') 'local edit'
+        (Invoke-Rehearsal update).Output | Should Match 'dirty beyond the interrupted deployment'
+        [IO.File]::ReadAllText((Join-Path $live 'backend/serve.py')) | Should Be 'local edit'
     }
 }
 

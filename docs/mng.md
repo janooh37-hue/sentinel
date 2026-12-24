@@ -40,6 +40,39 @@ For a release warning, compare the checkout, live SHA and receipt with `mng stat
 
 `-Json` writes one object with `schema_version: 1`, `status`, `exit_code`, `service`, `health_url`, and `checks` (stable `id`, `state`, `detail`, and nullable `next_command`). Doctor is diagnostic only: no elevation, repairs, service control, Git fetches, builds, migrations, database access, Word automation, external requests, or changes to release metadata. It does not certify authenticated workflows or the public HTTPS route.
 
+## How an update switches versions
+
+The service always runs `venv` and `backend\serve.py` from the main checkout. `mng update` prepares the next version beside it, in `.worktrees\mng` (ignored by Git, on the same volume):
+
+| Part | Prepared in | Switched by |
+| --- | --- | --- |
+| Code | `next`, a Git worktree at the approved SHA | fast-forward of the main checkout |
+| Python packages | `venv-next`, a copy of `venv` that gets the new requirements | two directory renames; the old one stays as `venv-previous` |
+| `node_modules`, frontend build | `next\frontend` | copy of the build into `backend\app\static`, `index.html` last; the old files stay in `static-previous` |
+
+While the old version serves, `mng` installs, builds, imports the new app with the service's `.env` and empty data, writes a checked database copy to `data\backups\pre-switch` (the newest three stay) and rehearses pending migrations on a temporary copy. A failure in any of these steps leaves the service running. The build needs about 1,800 MB of free commit memory next to the running app. If there is less, `mng` refuses and the old version stays up.
+
+Then the service stops for the switch, a final database checkpoint if a migration is pending, the migration, and the start. `mng` prints how long the service was unavailable.
+
+| What happened | What `mng` does |
+| --- | --- |
+| Preparation failed | Nothing stopped. The receipt says `failed` with the stage. Fix the cause and rerun. |
+| The switch or the health check failed, no migration started | Returns to the previous version by itself. The receipt says `failed`, stage `rolled-back`; `live_sha` is the previous release if that one was verified. |
+| A migration started and something failed after that | Stops the service and prints the options below. |
+| The run was interrupted (power, closed session) | Rerun the same command. Before a migration it restores the previous version, starts it and begins again. |
+
+A console script such as `venv\Scripts\pip.exe` can point to `venv-next` after an update. Use `venv\Scripts\python.exe -m pip`.
+
+### Recovery after a migration
+
+The service is stopped. The receipt (`data\mng-deploy.json`) names the database copy from just before the migration, in `data\backups\deploy-checkpoints`. Read the reported stage and `mng logs -Source stderr -Tail 60` first, then choose one:
+
+1. **Stage `migrate` or `schema-proof`**: the migration did not finish. Check that no `python.exe` still runs Alembic, then run `mng rollback`. No version ran on the unfinished schema, so nothing entered by users is lost.
+2. **The migration finished but the new version is unhealthy, and a fix can wait a few minutes**: merge the fix and run `mng update`, or run `mng deploy` to retry the same version. Starting either one gives up option 3.
+3. **Go back**: run `mng rollback`. It restores the database copy and the previous version, then starts it. It moves the migrated database to `data\backups\failed-migration-<time>`. Entries saved while the new version was running exist only there. Files that users uploaded are not changed.
+
+`mng rollback` works only after an unverified deployment. It refuses when an earlier unverified deployment already migrated the database. In that case ship a fix with `mng update`. If the rehearsal of that fix fails because the schema is damaged, keep a copy of the current database and restore the newest `deploy-checkpoints` copy by hand while the service is stopped (`gssg.db`, without the old `-wal` and `-shm` files), then run `mng update` again. To undo a verified release, revert it through a PR.
+
 ## Logs and configuration
 
 The default source is the UTF-8 JSON-lines application log (`gssg.log`, including up to five numbered rotations), under `GSSG_DATA_DIR\logs` or the checkout's `data\logs`. Use `-Level` as a minimum severity (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`); `mng warnings` and `mng errors` select warning-or-higher and error-or-higher app records. `-Since` accepts an offset-bearing ISO timestamp or durations such as `30m`, `2h`, or `1d`. Filters apply before `-Tail`. A log tail reads at most 512 KiB of history; older matches can exist beyond that sample. `-Follow` emits new complete lines, including after rotation, and warns if its trailing read budget skips a rotation backlog. Use `-Tail 0 -Follow` to skip history and Ctrl+C to stop.

@@ -36,6 +36,7 @@ def scope(event: str, paths: Iterable[str]) -> tuple[str, bool, bool]:
         elif path in {
             "scripts/mng.ps1",
             "scripts/mng.Tests.ps1",
+            "scripts/mng-rehearsal.ps1",
             "scripts/mng-observability.ps1",
             "scripts/mng-observability.Tests.ps1",
         }:

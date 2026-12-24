@@ -117,7 +117,7 @@ def _migration_state(data_dir: Path, project_root: Path) -> MigrationState:
     }
 
 
-def _create_migration_checkpoint(state: MigrationState, dest: Path) -> Path:
+def _create_verified_copy(state: MigrationState, dest: Path) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     pending = Path(tempfile.mkdtemp(prefix=".pending-", dir=dest))
     name = (
@@ -142,7 +142,7 @@ def _create_migration_checkpoint(state: MigrationState, dest: Path) -> Path:
     finally:
         if pending.exists():
             shutil.rmtree(pending)
-    # Retain old migration recovery points until the new copy is complete.
+    # Retain old recovery points until the new copy is complete.
     prune_backups(dest, keep=3)
     return root
 
@@ -246,6 +246,11 @@ def run_cli(argv: list[str] | None = None) -> int:
         action="store_true",
         help="checkpoint SQLite if migration is pending",
     )
+    mode.add_argument(
+        "--deploy-snapshot",
+        action="store_true",
+        help="always copy and check SQLite, apart from the migration checkpoints",
+    )
     args = parser.parse_args(argv)
     if args.keep <= 0:
         parser.error("--keep must be positive")
@@ -257,14 +262,18 @@ def run_cli(argv: list[str] | None = None) -> int:
     # service's data directory, not backend/data.
     configured_data_dir = args.data_dir if args.data_dir is not None else Settings().data_dir
     data_dir = (PROJECT_ROOT / configured_data_dir).resolve()
-    if args.migration_state or args.migration_checkpoint:
+    if args.migration_state or args.migration_checkpoint or args.deploy_snapshot:
         if args.dest is not None:
             parser.error("deployment modes use their own checkpoint destination")
         try:
             state = _migration_state(data_dir, PROJECT_ROOT)
             checkpoint = None
-            if args.migration_checkpoint and state["database_exists"] and state["migration_needed"]:
-                checkpoint = _create_migration_checkpoint(
+            if args.deploy_snapshot and state["database_exists"]:
+                checkpoint = _create_verified_copy(state, data_dir / "backups" / "pre-switch").name
+            elif (
+                args.migration_checkpoint and state["database_exists"] and state["migration_needed"]
+            ):
+                checkpoint = _create_verified_copy(
                     state, data_dir / "backups" / "deploy-checkpoints"
                 ).name
         except (ValueError, OSError, sqlite3.Error) as exc:

@@ -203,6 +203,35 @@ def test_migration_checkpoint_keeps_scheduled_history_even_on_failure(
     assert _backup_names(scheduled) == history
 
 
+def test_deploy_snapshot_copies_without_a_pending_migration_or_pruning_checkpoints(
+    tmp_path, capsys
+):
+    checkpoints = tmp_path / "backups" / "deploy-checkpoints"
+    for day in range(10, 13):
+        _completed_backup(checkpoints, f"202609{day}-020000")
+    history = _backup_names(checkpoints)
+    arguments = ["--data-dir", str(tmp_path)]
+    with sqlite3.connect(tmp_path / "gssg.db") as db:
+        db.execute("CREATE TABLE alembic_version (version_num TEXT NOT NULL)")
+        db.execute("INSERT INTO alembic_version VALUES ('0001')")
+        db.commit()
+        assert backup_service.run_cli(["--migration-state", *arguments]) == 0
+        head = json.loads(capsys.readouterr().out)["candidate_revisions"][0]
+        db.execute("UPDATE alembic_version SET version_num = ?", (head,))
+    db.close()
+
+    for _ in range(4):
+        assert backup_service.run_cli(["--deploy-snapshot", *arguments]) == 0
+        result = json.loads(capsys.readouterr().out)
+    assert result["migration_needed"] is False
+    snapshots = tmp_path / "backups" / "pre-switch"
+    assert len(_backup_names(snapshots)) == 3
+    with sqlite3.connect(snapshots / result["checkpoint"] / "gssg.db") as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(head,)]
+    db.close()
+    assert _backup_names(checkpoints) == history
+
+
 def test_migration_state_fails_closed_on_unrecognized_schema(tmp_path, capsys):
     with sqlite3.connect(tmp_path / "gssg.db") as db:
         db.execute("CREATE TABLE alembic_version (version_num TEXT NOT NULL)")
