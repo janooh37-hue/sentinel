@@ -62,7 +62,7 @@ _REMOTE_FIELDS = frozenset(
 _XML_STARTS = (b"<", b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff")
 _BLANKS = b" \t\r\n\x00"  # NUL: the other half of a UTF-16 blank or "<"
 _SVG_ROOT = "{http://www.w3.org/2000/svg}svg"
-_SVG_REMOTE = re.compile(r"""url\(\s*['"]?\s*(?!['"#]|data:)|@import""", re.IGNORECASE)
+_SVG_REMOTE = re.compile(r"""url\(\s*+['"]?+\s*+(?!#|data:)|@import""", re.IGNORECASE)
 
 
 class _LinkedSvgError(Exception):
@@ -129,7 +129,8 @@ def _xml_parts(archive: ZipFile) -> Iterator[tuple[str, etree._Element]]:
             not named_xml
             and name not in declared
             and not name.endswith(extensions)
-            and not _starts_like_xml(archive, member)
+            # An embedded font is scrambled and can start with "<" by chance.
+            and (name.endswith(".odttf") or not _starts_like_xml(archive, member))
         ):
             continue
         total += member.file_size
@@ -145,11 +146,18 @@ def _xml_parts(archive: ZipFile) -> Iterator[tuple[str, etree._Element]]:
         yield name, root
 
 
+def _decoded(target: str) -> str:
+    """``target`` with every layer of %-escapes removed (``%5C`` hides ``\\``)."""
+    while (plain := unquote(target)) != target:
+        target = plain
+    return target.strip()
+
+
 def _hyperlink_ids(rels: etree._Element) -> set[str] | None:
     """Ids of the part's web links; ``None`` if anything else is external."""
     links: set[str] = set()
     for rel in rels.iter("{*}Relationship"):
-        target = rel.get("Target", "").strip()
+        target = _decoded(rel.get("Target", ""))
         kind = rel.get("Type", "")
         if rel.get("TargetMode", "").strip().lower() == "external":
             if kind in _HYPERLINK_TYPES:

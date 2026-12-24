@@ -174,7 +174,7 @@ def send_to_user(
         )
     subs = db.execute(query).all()
     delivered = 0
-    unreachable = False
+    unreachable = uncertain = False
     for index, s in enumerate(subs):
         # Logout and re-registration can replace this row during delivery.
         # SQLite can reuse its integer id; only touch the subscription we sent.
@@ -220,7 +220,10 @@ def send_to_user(
             # One slow service must not cost the user's other devices the push.
             # The exception text holds the device's channel token: log its type.
             log.warning("push: send failed for sub %s: %s", s.id, type(e).__name__)
-            unreachable = unreachable or isinstance(e, requests.ConnectionError)
+            if isinstance(e, requests.ConnectionError):
+                unreachable = True
+            else:
+                uncertain = True  # e.g. no answer in time: it may have been accepted
         except WebPushException as e:
             resp = getattr(e, "response", None)
             code = getattr(resp, "status_code", None)
@@ -242,7 +245,7 @@ def send_to_user(
                     (resp.text or "")[:200],
                     resp.headers.get("X-WNS-Error-Description"),
                 )
-    if unreachable and not delivered:
+    if unreachable and not delivered and not uncertain:
         # Likely our own outage and nobody got it: callers must not mark it sent.
         raise requests.ConnectionError("push: no push service could be reached")
     return delivered

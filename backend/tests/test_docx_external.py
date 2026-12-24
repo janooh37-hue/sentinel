@@ -123,6 +123,20 @@ def test_a_declared_xml_part_is_checked_whatever_its_name_or_encoding(tmp_path: 
     assert docx_problem(path) is not None
 
 
+@pytest.mark.parametrize(
+    "target",
+    ["%5C%5Chost%5Cshare%5Cx.dotm", "%255C%255Chost%255Cshare%255Cx.dotm", "%2F%2Fhost/x.dotm"],
+)
+def test_an_encoded_network_template_is_found(tmp_path: Path, target: str) -> None:
+    path = _saved(tmp_path, rel=(_ATTACHED_TEMPLATE, target))
+    assert docx_problem(path) == "WORD_EXTERNAL_CONTENT"
+
+
+def test_an_embedded_font_may_start_with_any_byte(tmp_path: Path) -> None:
+    path = _with_part(tmp_path, "word/fonts/font1.odttf", b"<\x81\x02 scrambled")
+    assert docx_problem(path) is None
+
+
 def _with_part(tmp_path: Path, name: str, content: bytes) -> Path:
     path = _saved(tmp_path)
     with ZipFile(path, "a") as archive:
@@ -154,12 +168,14 @@ _SVG = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1
     [
         (f'{_DOCTYPE}{_SVG}<rect fill="url(#a)"/><use xlink:href="#a"/></svg>', False),
         (f'{_SVG}<image href="data:image/png;base64,AA=="/></svg>', False),
+        (f'{_SVG}<rect fill="url( #a)" style="fill:url( \'data:,x\')"/></svg>', False),
+        (f"{_SVG}<rect style=\"fill:url( '{_WEB}')\"/></svg>", True),
         (f'{_SVG}<image xlink:href="{_WEB}"/></svg>', True),
         (f'{_SVG}<rect style="fill:url({_WEB})"/></svg>', True),
         (f'{_SVG}<style>@import "{_WEB}";</style></svg>', True),
         (f'<!DOCTYPE svg [<!ENTITY e SYSTEM "{_WEB}">]>{_SVG}&e;</svg>', True),
     ],
-    ids=["doctype", "embedded", "image", "style", "import", "entity"],
+    ids=["doctype", "embedded", "spaced", "spaced-url", "image", "style", "import", "entity"],
 )
 def test_svg_pictures_may_not_load_anything(tmp_path: Path, svg: str, external: bool) -> None:
     path = _with_part(tmp_path, "word/media/image1.svg", svg.encode())

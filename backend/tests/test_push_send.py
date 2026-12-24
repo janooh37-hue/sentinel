@@ -303,6 +303,21 @@ def test_an_outage_is_reported_only_when_no_device_got_the_push(
     assert _WNS_TOKEN not in str(raised.value)
 
 
+def test_a_push_that_may_have_arrived_is_not_sent_again(
+    db_session: Session, vapid_key: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = make_user(db_session)
+    _subscribe(db_session, user.id, _FCM)
+    _subscribe(db_session, user.id, _WNS)
+
+    def fail(endpoint: str, **kwargs: object) -> requests.Response:
+        raise requests.ReadTimeout if endpoint == _FCM else requests.ConnectionError
+
+    monkeypatch.setattr(push_service._PushSession, "post", staticmethod(fail))
+    # Returning, not raising, lets the notifier mark the item as sent.
+    assert push_service.send_to_user(db_session, user.id, _MESSAGES) == 0
+
+
 def test_inmate_subscription_receives_feedback_but_not_other_pushes(
     db_session: Session, vapid_key: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
