@@ -115,6 +115,22 @@ describe('CoursePage', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('keeps the form while a save runs instead of offering to discard it', async () => {
+    let finish = (): void => {}
+    vi.spyOn(trainingApi, 'update').mockReturnValue(new Promise((resolve) => { finish = () => resolve(course) }))
+    const router = show(['training.view', 'training.manage'])
+    await act(() => router.navigate('/training/4?action=edit', { state: { overlay: true } }))
+    const dialog = within(await screen.findByRole('dialog'))
+    fireEvent.click(dialog.getByRole('radio', { name: 'New guard course' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    await act(() => router.navigate(-1))
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull()
+    expect(screen.getByRole('dialog')).toBeVisible()
+    await act(async () => finish())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(router.state.location.pathname + router.state.location.search).toBe('/training/4')
+  })
+
   it('renames a course that still has the suggested name when its type changes', async () => {
     const update = vi.spyOn(trainingApi, 'update').mockResolvedValue(course)
     show(['training.view', 'training.manage'], { ...course, name: 'دورة أسلحة' }, '/training/4?action=edit')

@@ -50,7 +50,6 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
 
   const entered = JSON.stringify([kind, name, start, end, notes, certificate, employees])
   const [initial] = useState(entered)
-  const guard = useDiscardGuard(entered !== initial, onClose)
 
   const save = useTrainingMutation(async () => {
     if (course) {
@@ -67,6 +66,7 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
       notes: service ? notes.trim() || null : null,
     })
   })
+  const guard = useDiscardGuard(entered !== initial, save.isPending, onClose)
   const ready = Boolean(kind && (service || name.trim()) && days > 0 && (course || employees.length > 0))
 
   function submit(event: React.FormEvent): void {

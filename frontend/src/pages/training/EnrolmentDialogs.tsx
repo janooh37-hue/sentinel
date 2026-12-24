@@ -34,7 +34,7 @@ function SmallForm({ title, description, ready, changed, action, onClose, childr
   const { t } = useTranslation()
   const id = useId()
   const save = useTrainingMutation(action)
-  const guard = useDiscardGuard(changed, onClose)
+  const guard = useDiscardGuard(changed, save.isPending, onClose)
   return (
     <DialogShell open size="md" busy={save.isPending} onOpenChange={(open) => { if (!open) guard.requestClose() }} title={title} description={description}>
       <form
