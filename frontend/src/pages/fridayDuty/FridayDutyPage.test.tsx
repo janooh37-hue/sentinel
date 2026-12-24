@@ -39,6 +39,11 @@ const day = '2026-12-18'
 const next = '2026-12-25'
 const ids = { working: 'G9901', cover: 'G9902', conflict: 'G9903', annual: 'G9904', rest: 'G9905' }
 const t = (key: string, args?: Record<string, unknown>) => i18n.t(`fridayDuty.${key}`, args)
+// By content: a Blob that fetch returns is not an instance of jsdom's Blob class.
+const xlsxFile = expect.objectContaining({
+  type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  size: 22,
+})
 
 function person(employee_id: string, name_en: string, extra: Partial<FridayPerson> = {}): FridayPerson {
   return {
@@ -393,7 +398,7 @@ describe('Friday Duty', () => {
     await user.click(screen.getByRole('button', { name: /revision 2/i }))
     await user.click(await screen.findByRole('menuitem', { name: /revision 1/i }))
     await user.click(await screen.findByRole('button', { name: t('downloadExcel') }))
-    await waitFor(() => expect(saveOrShareBlob).toHaveBeenCalledWith(expect.any(Blob), 'fixture.xlsx'))
+    await waitFor(() => expect(saveOrShareBlob).toHaveBeenCalledWith(xlsxFile, 'fixture.xlsx'))
     expect(exports).toEqual([`/api/v1/friday-duty/export/xlsx?day=${day}&revision=1`])
     expect(screen.queryByRole('button', { name: t('revise') })).not.toBeInTheDocument()
   })
@@ -587,7 +592,7 @@ describe('Friday Duty', () => {
     await waitFor(() => expect(router.state.location.search).toBe(`?day=${day}&revision=1`))
     expect(await screen.findByText(t('revision', { revision: '1' }))).toBeVisible()
     await user.click(screen.getByRole('button', { name: t('downloadExcel') }))
-    await waitFor(() => expect(saveOrShareBlob).toHaveBeenCalledWith(expect.any(Blob), 'fixture.xlsx'))
+    await waitFor(() => expect(saveOrShareBlob).toHaveBeenCalledWith(xlsxFile, 'fixture.xlsx'))
     expect(exports).toEqual([`/api/v1/friday-duty/export/xlsx?day=${day}&revision=1`])
 
     await user.click(screen.getByRole('button', { name: t('openCurrent') }))
