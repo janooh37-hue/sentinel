@@ -1305,7 +1305,7 @@ function Invoke-Update([switch] $Force, [switch] $Deploy) {
                 } elseif (Test-MngUnsafeVersion $receipt) {
                     # Older code must not meet a newer schema, and the unverified
                     # version must not write to it either.
-                    try { Set-MngServiceRunning $false } catch { $failure += " $($_.Exception.Message)" }
+                    try { Set-MngAutoStart $false; Set-MngServiceRunning $false } catch { $failure += " $($_.Exception.Message)" }
                     try { $receipt.schema_after = (Get-MngMigrationState $config.DataDir).current_revisions }
                     catch { $receipt.schema_after = $null }
                     $failure += if ($receipt.migration_started) { ' A database migration had started' }

@@ -1153,6 +1153,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $run = Invoke-Rehearsal update -FailAt verified
         $run.Output | Should Match 'did not go back by itself'
         $run.Up | Should Be $false
+        $run.Auto | Should Be $false
         $run.Receipt.result | Should Be 'failed'
         Get-RehearsalLive | Should Be 'v2 v2 v2 s2'
         (Invoke-Rehearsal deploy).Code | Should Be 0
