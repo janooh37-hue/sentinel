@@ -47,6 +47,8 @@
       "finished": "انتهت"
     },
     "form": {
+      "discardTitle": "هل تريد تجاهل ما أدخلته؟",
+      "discard": "تجاهل",
       "notes": "ملاحظات (اختياري)",
       "editTitle": "تعديل الدورة",
       "description": "أيام الدورة لا تُحتسب غيابًا.",
@@ -108,6 +110,7 @@
     "errors": {
       "TRAINING_OVERLAP": "مسجل في دورة أخرى في هذه التواريخ: {{employees}}",
       "LEAVE_DUPLICATE": "الخدمة الوطنية مسجلة مسبقًا في هذه التواريخ: {{employees}}",
+      "TRAINING_RETURN_BEFORE_START": "عادوا إلى العمل قبل تاريخ البداية الجديد: {{employees}}. عدّل تاريخ العودة أو أزلهم من الدورة أولًا.",
       "TRAINING_NOT_ATTENDED": "لم يحضر الموظف أي يوم من هذه الدورة.",
       "TRAINING_DATES_INVALID": "تاريخ نهاية الدورة يسبق تاريخ بدايتها.",
       "TRAINING_TOO_LONG": "لا يمكن أن تتجاوز الدورة سنتين.",

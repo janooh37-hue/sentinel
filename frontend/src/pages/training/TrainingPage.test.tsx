@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -60,6 +60,28 @@ describe('TrainingPage', () => {
     expect(screen.getByRole('dialog')).toBeVisible()
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it.each(['Cancel', 'Back'])('asks before %s discards what was entered', async (way) => {
+    vi.spyOn(api, 'lookupEmployees').mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 })
+    const router = show()
+    await userEvent.click(screen.getByRole('button', { name: 'New course' }))
+    const name = within(await screen.findByRole('dialog')).getByLabelText(/name/i)
+    await userEvent.type(name, 'First aid')
+    const leave = async (): Promise<void> => {
+      if (way === 'Back') await act(() => router.navigate(-1))
+      else fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    }
+    await leave()
+    let ask = within(await screen.findByRole('dialog', { name: 'Discard what you entered?' }))
+    fireEvent.click(ask.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard what you entered?' })).toBeNull())
+    expect(name).toHaveValue('First aid')
+    await leave()
+    ask = within(await screen.findByRole('dialog', { name: 'Discard what you entered?' }))
+    fireEvent.click(ask.getByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(router.state.location.pathname + router.state.location.search).toBe('/training')
   })
 
   it('opens the new course, and Back returns to the list', async () => {

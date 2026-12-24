@@ -319,6 +319,40 @@ def test_an_absence_a_person_removes_stays_removed(db_session, day, through):
     assert MIDDLE not in _absent_days(db_session, away.id)
 
 
+def test_a_removed_absence_stays_removed_after_a_correction_is_revoked(db_session, day):
+    away = day.employees[0]
+    _missed_and_absent(db_session, day, away)
+    absence_service.delete_range(db_session, away.id, MIDDLE, MIDDLE)
+    case = next(c for c in day.cases if c.employee_id == away.id)
+    correction = attendance_correction_service.correct(
+        db_session,
+        scope=organization_scope(),
+        case_id=case.id,
+        snapshot={
+            "replacement_presence_state": "completed",
+            "replacement_first_in_at": None,
+            "replacement_latest_in_at": None,
+            "replacement_final_out_at": None,
+            "replacement_late_minutes": 0,
+            "replacement_early_exit_minutes": 0,
+            "replacement_missing_checkout": False,
+            "reason": "Seen on site",
+        },
+        if_match=attendance_correction_service.case_etag(db_session, case.id),
+        actor=day.admin,
+    )
+    attendance_correction_service.revoke(
+        db_session,
+        scope=organization_scope(),
+        case_id=case.id,
+        adjustment_id=correction.id,
+        reason="Wrong person",
+        if_match=attendance_correction_service.case_etag(db_session, case.id),
+        actor=day.admin,
+    )
+    assert _absent_days(db_session, away.id) == []
+
+
 def test_a_rejected_permit_does_not_bring_back_a_removed_absence(db_session, day):
     away = day.employees[0]
     _missed_and_absent(db_session, day, away)
@@ -541,6 +575,26 @@ def test_moving_the_course_moves_cover_and_drops_days_outside_it(db_session, sta
     )
     assert read.enrolments[0].missed_days == []
     assert _cover(db_session, "G100") == [(MIDDLE, LAST + timedelta(days=1))]
+
+
+def test_a_later_start_does_not_excuse_somebody_already_back(db_session, staff):
+    course = _course(db_session, staff, ["G100", "G200"])
+    training_service.update_enrolment(
+        db_session, staff, course.enrolments[0].id, TrainingEnrolmentUpdate(returned_on=MIDDLE)
+    )
+    moved = TrainingCourseUpdate(
+        kind="weapons",
+        name="Weapons workshop",
+        start_date=MIDDLE,
+        end_date=LAST,
+        certificate_expected=True,
+    )
+    with pytest.raises(ConflictError) as refused:
+        training_service.update(db_session, staff, course.id, moved)
+    assert refused.value.code == "TRAINING_RETURN_BEFORE_START"
+    assert refused.value.details["employees"] == "G100"
+    db_session.rollback()
+    assert _cover(db_session, "G100") == [(FIRST, FIRST)]
 
 
 def test_one_person_cannot_be_on_two_courses_at_once(db_session, staff):

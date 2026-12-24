@@ -11,6 +11,7 @@ import { courseName, trainingApi, trainingErrorMessage, useTrainingMutation, typ
 import { cn } from '@/lib/utils'
 
 import { CourseEmployees } from './CourseEmployees'
+import { useDiscardGuard } from './useDiscardGuard'
 import { organizationToday, useCourseDates } from './trainingFormat'
 
 interface RowDialogProps {
@@ -20,10 +21,12 @@ interface RowDialogProps {
 }
 
 /** One small form: a title naming the person, its fields, Cancel and Save. */
-function SmallForm({ title, description, ready, action, onClose, children }: {
+function SmallForm({ title, description, ready, changed, action, onClose, children }: {
   title: string
   description: string
   ready: boolean
+  /** Something would be lost by closing. */
+  changed: boolean
   action: () => Promise<unknown>
   onClose: () => void
   children: React.ReactNode
@@ -31,14 +34,15 @@ function SmallForm({ title, description, ready, action, onClose, children }: {
   const { t } = useTranslation()
   const id = useId()
   const save = useTrainingMutation(action)
+  const guard = useDiscardGuard(changed, onClose)
   return (
-    <DialogShell open size="md" busy={save.isPending} onOpenChange={(open) => { if (!open) onClose() }} title={title} description={description}>
+    <DialogShell open size="md" busy={save.isPending} onOpenChange={(open) => { if (!open) guard.requestClose() }} title={title} description={description}>
       <form
         className="flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => {
           event.preventDefault()
           if (!ready || save.isPending) return
-          save.mutate(undefined, { onSuccess: () => { toast.success(t('training.saved')); onClose() } })
+          save.mutate(undefined, { onSuccess: () => { toast.success(t('training.saved')); guard.release(); onClose() } })
         }}
       >
         <DialogBody>
@@ -46,10 +50,11 @@ function SmallForm({ title, description, ready, action, onClose, children }: {
           <FormAlert id={id} message={save.isError ? trainingErrorMessage(save.error) : null} />
         </DialogBody>
         <DialogFooter>
-          <Button type="button" variant="ghost" disabled={save.isPending} onClick={onClose}>{t('common.cancel')}</Button>
+          <Button type="button" variant="ghost" disabled={save.isPending} onClick={guard.requestClose}>{t('common.cancel')}</Button>
           <Button type="submit" disabled={!ready || save.isPending}>{t(save.isPending ? 'common.saving' : 'common.save')}</Button>
         </DialogFooter>
       </form>
+      {guard.confirm}
     </DialogShell>
   )
 }
@@ -68,11 +73,13 @@ export function MissedDaysDialog({ course, row, onClose }: RowDialogProps): Reac
     (_, index) => computeEndDate(course.start_date, index + 1),
   ).filter((day) => !row.returned_on || day < row.returned_on)
   const [missed, setMissed] = useState(() => new Set(days.length === 1 ? days : row.missed_days))
+  const [initial] = useState(missed)
   const all = days.every((day) => missed.has(day))
   return (
     <SmallForm
       title={t('training.missed.title', { name: useName(row) })}
       description={t('training.missed.description')}
+      changed={missed.size !== initial.size || [...missed].some((day) => !initial.has(day))}
       ready={missed.size > 0 || row.missed_days.length > 0}
       action={() => trainingApi.setMissedDays(row.id, [...missed].sort())}
       onClose={onClose}
@@ -119,6 +126,7 @@ export function CertificateDialog({ row, onClose }: Omit<RowDialogProps, 'course
     <SmallForm
       title={t('training.certificate.title', { name: useName(row) })}
       description={t('training.certificate.description')}
+      changed={file !== null || expires !== (row.certificate_expires_on ?? '')}
       ready={file !== null || (row.has_certificate && expires !== (row.certificate_expires_on ?? ''))}
       action={() => file
         ? trainingApi.uploadCertificate(row.id, file, expires)
@@ -156,6 +164,7 @@ export function ReturnDialog({ course, row, onClose }: RowDialogProps): React.JS
       title={t('training.return.title', { name: useName(row) })}
       description={t('training.return.description')}
       ready={valid}
+      changed={date !== (row.returned_on ?? '')}
       action={() => trainingApi.updateEnrolment(row.id, { returned_on: date || null })}
       onClose={onClose}
     >
@@ -174,6 +183,7 @@ export function AddEmployeesDialog({ course, onClose }: Omit<RowDialogProps, 'ro
       title={t('training.addEmployees')}
       description={courseName(t, course.name)}
       ready={ids.length > 0}
+      changed={ids.length > 0}
       action={() => trainingApi.addEmployees(course.id, ids)}
       onClose={onClose}
     >

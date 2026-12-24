@@ -36,6 +36,14 @@ function show(granted: string[], data = course, path = '/training/4') {
   return router
 }
 
+function renderDialog(dialog: React.JSX.Element): void {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RouterProvider router={createMemoryRouter([{ path: '/', element: dialog }])} />
+    </QueryClientProvider>,
+  )
+}
+
 afterEach(() => vi.restoreAllMocks())
 
 describe('CoursePage', () => {
@@ -97,6 +105,11 @@ describe('CoursePage', () => {
     expect(screen.getByRole('heading', { name: 'Weapons workshop' })).toBeVisible()
   })
 
+  it('names people without a link for a reader who cannot open employee files', () => {
+    show(['training.view'])
+    expect(screen.queryByRole('link', { name: 'Hamad Saif' })).toBeNull()
+  })
+
   it('ignores a management dialog in the URL for a viewer', () => {
     show(['training.view'], course, '/training/4?action=missed&person=11')
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -121,11 +134,7 @@ describe('CoursePage', () => {
 })
 
 it('does not give a new certificate the old expiry date', () => {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <CertificateDialog row={{ ...person, has_certificate: true, certificate_expires_on: '2026-02-01' }} onClose={() => {}} />
-    </QueryClientProvider>,
-  )
+  renderDialog(<CertificateDialog row={{ ...person, has_certificate: true, certificate_expires_on: '2026-02-01' }} onClose={() => {}} />)
   expect(screen.getByLabelText(/expir/i)).toHaveValue('2026-02-01')
   fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'new.pdf')] } })
   expect(screen.getByLabelText(/expir/i)).toHaveValue('')
@@ -142,11 +151,7 @@ describe('MissedDaysDialog', () => {
   beforeEach(() => { set = vi.spyOn(trainingApi, 'setMissedDays').mockResolvedValue(course) })
 
   function open(row = person): HTMLElement {
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <MissedDaysDialog course={course} row={row} onClose={() => {}} />
-      </QueryClientProvider>,
-    )
+    renderDialog(<MissedDaysDialog course={course} row={row} onClose={() => {}} />)
     return screen.getByRole('dialog')
   }
 

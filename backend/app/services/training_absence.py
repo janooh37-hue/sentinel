@@ -26,9 +26,10 @@ def withdraw(db: Session, missed: TrainingMissedDay, employee_id: str) -> None:
     absence = db.scalar(
         select(Absence).where(Absence.employee_id == employee_id, Absence.date == missed.day)
     )
+    # No row means a person removed it: remember that, whatever attendance says next.
     if absence is not None:
         db.delete(absence)
-    missed.absence_added = False
+        missed.absence_added = False
 
 
 def settle_case(db: Session, case_id: int) -> None:

@@ -107,6 +107,9 @@ export function accessLost(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 401 || error.status === 403)
 }
 
+/** These name the employees who block the save. */
+const NAMED_ERRORS = new Set(['TRAINING_OVERLAP', 'LEAVE_DUPLICATE', 'TRAINING_RETURN_BEFORE_START'])
+
 const ERROR_CODES = new Set([
   'TRAINING_DATES_INVALID', 'TRAINING_TOO_LONG', 'TRAINING_NOT_FOUND',
   'TRAINING_ENROLMENT_NOT_FOUND', 'TRAINING_LAST_EMPLOYEE', 'TRAINING_MISSED_DAY_INVALID', 'TRAINING_NOT_STARTED',
@@ -115,7 +118,7 @@ const ERROR_CODES = new Set([
 ])
 
 export function trainingErrorMessage(error: unknown): string {
-  if (error instanceof ApiError && (error.code === 'TRAINING_OVERLAP' || error.code === 'LEAVE_DUPLICATE')) {
+  if (error instanceof ApiError && NAMED_ERRORS.has(error.code)) {
     // Name who blocks the save: among thirty people nobody can guess.
     return i18n.t(`training.errors.${error.code}`, { employees: bidi(String(error.details.employees ?? '')) })
   }

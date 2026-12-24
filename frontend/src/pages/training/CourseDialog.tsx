@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 
 import { organizationToday } from './trainingFormat'
 import { CourseEmployees } from './CourseEmployees'
+import { useDiscardGuard } from './useDiscardGuard'
 
 /** Days suggested until somebody sets the last day: two weeks of service, else one day. */
 const defaultDays = (kind: TrainingKind | null): number => kind === 'national_service' ? 14 : 1
@@ -47,6 +48,10 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
   const end = pickedEnd ?? computeEndDate(start, defaultDays(kind))
   const days = start && end ? computeDaysBetween(start, end) : 0
 
+  const entered = JSON.stringify([kind, name, start, end, notes, certificate, employees])
+  const [initial] = useState(entered)
+  const guard = useDiscardGuard(entered !== initial, onClose)
+
   const save = useTrainingMutation(async () => {
     if (course) {
       await trainingApi.update(course.id, { kind: kind as TrainingCourse['kind'], name: name.trim(), start_date: start, end_date: end, certificate_expected: certificate })
@@ -70,6 +75,7 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
     save.mutate(undefined, {
       onSuccess: (created) => {
         toast.success(t('training.saved'))
+        guard.release()
         // One navigation only: closing goes back, and would undo the move to the course.
         if (created?.course_id != null && onCreated) onCreated(created.course_id)
         else onClose()
@@ -82,7 +88,7 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
       open
       size="md"
       busy={save.isPending}
-      onOpenChange={(open) => { if (!open) onClose() }}
+      onOpenChange={(open) => { if (!open) guard.requestClose() }}
       title={t(course ? 'training.form.editTitle' : 'training.new')}
       description={t('training.form.description')}
       onOpenAutoFocus={(event) => {
@@ -151,10 +157,11 @@ export function CourseDialog({ onClose, course, employeeId, onCreated }: Props):
           <FormAlert id={`${id}-error`} message={save.isError ? trainingErrorMessage(save.error) : null} />
         </DialogBody>
         <DialogFooter>
-          <Button type="button" variant="ghost" disabled={save.isPending} onClick={onClose}>{t('common.cancel')}</Button>
+          <Button type="button" variant="ghost" disabled={save.isPending} onClick={guard.requestClose}>{t('common.cancel')}</Button>
           <Button type="submit" disabled={!ready || save.isPending}>{t(save.isPending ? 'common.saving' : 'common.save')}</Button>
         </DialogFooter>
       </form>
+      {guard.confirm}
     </DialogShell>
   )
 }

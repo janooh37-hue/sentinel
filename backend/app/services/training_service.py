@@ -304,6 +304,17 @@ def update(
     course = _course(db, course_id)
     _check_dates(payload.start_date, payload.end_date)
     rows = _live(course)
+    if left := sorted(
+        row.employee_id
+        for row in rows
+        if row.returned_on and row.returned_on <= payload.start_date != course.start_date
+    ):
+        # They had already gone back to work; a later start must not excuse them again.
+        raise ConflictError(
+            "TRAINING_RETURN_BEFORE_START",
+            f"Already back at work before the new start: {', '.join(left)}.",
+            employees=", ".join(left),
+        )
     course.name = payload.name
     course.certificate_expected = payload.certificate_expected
     replaced: dict[str, list[date]] = {}
@@ -316,7 +327,7 @@ def update(
         course.kind = payload.kind
         course.start_date, course.end_date = payload.start_date, payload.end_date
         for row in rows:
-            if row.returned_on and not course.start_date < row.returned_on <= course.end_date:
+            if row.returned_on and row.returned_on > course.end_date:
                 row.returned_on = None
         _reject_overlap(
             db,

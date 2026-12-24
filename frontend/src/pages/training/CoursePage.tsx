@@ -144,7 +144,9 @@ function Person({ course, row, canManage, openPerson, run }: {
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
       <span className="min-w-0 flex-1 basis-52 max-md:basis-[calc(100%-4rem)]">
-        <Link to={`/employees/${encodeURIComponent(row.employee_id)}`} className="block truncate text-sm font-semibold hover:underline"><bdi>{name}</bdi></Link>
+        {has('employees.view')
+          ? <Link to={`/employees/${encodeURIComponent(row.employee_id)}`} className="block truncate text-sm font-semibold hover:underline"><bdi>{name}</bdi></Link>
+          : <span className="block truncate text-sm font-semibold"><bdi>{name}</bdi></span>}
         <bdi dir="ltr" className="font-mono text-xs text-muted-foreground">{row.employee_id}</bdi>
       </span>
       <span className={`text-sm max-md:order-1 md:w-44 ${missed ? 'font-medium text-destructive-text' : 'text-muted-foreground'}`}>{attendance}
