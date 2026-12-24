@@ -348,6 +348,9 @@ def _place(values: dict[str, str], known: _Known) -> None:
             # Only a place already in use is surely one: "Al Wathba" alone is a vague site.
             if not written or _name_key(written) in known[field]:
                 values["site"], values[field] = site, written
+                for other in _PLACES:
+                    if _site_in(other, values[other]) == site:
+                        values[other] = ""
             return
     values["site"] = written or _implied_site(*(values[field] for field in _PLACES))
 

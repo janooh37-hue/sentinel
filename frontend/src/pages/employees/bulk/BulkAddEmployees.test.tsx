@@ -563,6 +563,10 @@ it('keeps a unit typed on the row while a check moves that row to be fixed', asy
   answer()
   await screen.findByRole('heading', { name: '1 person needs fixing' })
   await waitFor(() => expect(within(screen.getByRole('list')).getByLabelText('Home unit')).toHaveValue('First'))
+  const unit = within(screen.getByRole('list')).getByLabelText('Home unit')
+  await waitFor(() => expect(unit).toHaveFocus())
+  await userEvent.keyboard(' company')
+  expect(unit).toHaveValue('First company')
 })
 
 it('checks the people left after adding, since their problem may be gone', async () => {
@@ -630,7 +634,7 @@ it('keeps showing a box with typed text after its own problem is gone', async ()
 it('says that Loaned replaced the site the list gave', async () => {
   open()
   await review([person(1, { site: 'loaned', home_site: 'al_wathba_1', notes: [{ code: 'loaned_from', detail: 'al_wathba_1' }] })])
-  expect(screen.getByText('The list also gives Al Wathba 1. This person is added as Loaned, and Al Wathba 1 is kept as their home site.')).toBeInTheDocument()
+  expect(screen.getByText('Added as Loaned. Al Wathba 1 is kept as their home site.')).toBeInTheDocument()
 })
 
 it('leaves the cursor in the box being typed in when a check makes the row ready', async () => {
@@ -647,4 +651,30 @@ it('leaves the cursor in the box being typed in when a check makes the row ready
   await userEvent.keyboard('em')
   expect(screen.getByLabelText('English name')).toHaveValue('Salem')
   expect(screen.getByLabelText('Employee number')).toHaveValue('T0002')
+})
+
+it('keeps the site someone comes from when the panel or the row editor sets them as loaned', async () => {
+  open()
+  await review([person(1, { site: 'al_wathba_1' }), person(2, { site: 'al_wathba_1' })])
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select Person 1' }))
+  const panel = within(screen.getByRole('form', { name: 'Set where the selected person is based' }))
+  await userEvent.click(panel.getByRole('button', { name: 'Loaned' }))
+  await userEvent.click(panel.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalledTimes(1))
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit Person 2' }))
+  await userEvent.click(within(screen.getByRole('table')).getByRole('button', { name: 'Loaned' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save and check' }))
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalledTimes(2))
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[1][0].map((row) => [row.site, row.home_site])).toEqual([['loaned', 'al_wathba_1'], ['loaned', 'al_wathba_1']])
+})
+
+it('can untick someone who moved to the people to fix', async () => {
+  open()
+  await review([person(1), person(2)])
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select Person 1' }))
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: rows.map((row) => row.row === 1 ? { ...row, state: 'fix', issues: [issue('duty_unit', 'missing')] } : row) }))
+  await userEvent.type(within(screen.getByRole('group', { name: 'Department, unit and post of Person 1' })).getByLabelText('Home post'), 'Gate{Enter}')
+  await screen.findByRole('heading', { name: '1 person needs fixing' })
+  await userEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
+  expect(screen.getByRole('form', { name: 'Set where all 2 people are based' })).toBeInTheDocument()
 })

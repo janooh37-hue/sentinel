@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { api, type EmployeeBulkRow } from '@/lib/api'
 import { BulkPlacePanel, type BulkPlace } from './BulkPlacePanel'
 import { BulkRowEditor } from './BulkRowEditor'
-import { FIX_FIELDS, PLACE_FIELDS, allCorrections, bulkRowName, changesUnit, isolate, placeInSiteBox, shownValue, type BulkDraft, type BulkField } from './bulkModel'
+import { FIX_FIELDS, PLACE_FIELDS, allCorrections, bulkRowName, changesUnit, isolate, keepHomeSite, placeInSiteBox, shownValue, type BulkDraft, type BulkField } from './bulkModel'
 import { QuickPlace } from './QuickPlace'
 
 const CELL = 'px-3 py-2 text-start max-md:block max-md:px-0 max-md:py-0.5'
@@ -101,14 +101,14 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
 
   function save(next: EmployeeBulkRow): void {
     if (next.row === editing) onEdit(null)
-    onChange(rows.map((row) => row.row === next.row ? next : row), [next.row])
+    onChange(rows.map((row) => row.row === next.row ? keepHomeSite(row, next) : row), [next.row])
   }
   /** A place in the site box, unless a change already moved it. */
   const carried = (row: EmployeeBulkRow): BulkDraft => unchecked.has(row.row) ? {} : placeInSiteBox(row)
   /** The row with what was typed in its boxes, so that a change to many people keeps it. */
   function withDraft(row: EmployeeBulkRow, site?: string): EmployeeBulkRow {
     const draft = drafts.get(row.row)
-    return { ...row, ...((site || draft?.site) && carried(row)), ...draft }
+    return keepHomeSite(row, { ...row, ...((site || draft?.site) && carried(row)), ...draft })
   }
   /** The boxes to show: those needed, and any with typed text, which is sent with the row. */
   const boxes = (row: EmployeeBulkRow, needed: (field: BulkField) => boolean): readonly BulkField[] =>
@@ -127,7 +127,7 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
       if (!targets.has(item)) return item
       const row = withDraft(item, chosen.site)
       // A post belongs to its unit: someone moved to another unit leaves the old post.
-      return { ...row, ...(changesUnit(row, chosen.duty_unit) && { duty_post: '' }), ...chosen }
+      return keepHomeSite(row, { ...row, ...(changesUnit(row, chosen.duty_unit) && { duty_post: '' }), ...chosen })
     }), [...targets].map(({ row }) => row))
   }
   function tick(row: number, on: boolean): void {
@@ -153,7 +153,7 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
       onBlur={(event) => { if (document.activeElement !== event.target) typingIn.current = null }}
     >
       {fix.length + ready.length + otherName.length > 0 && (
-        <BulkPlacePanel place={place} onPlace={onPlace} selected={selected.length} total={fix.length + ready.length + otherName.length} roster={roster} disabled={adding || editing !== null} onApply={applyPlace} />
+        <BulkPlacePanel place={place} onPlace={onPlace} selected={selected.length} total={fix.length + ready.length + otherName.length} roster={roster} disabled={adding || editing !== null} onApply={applyPlace} onClear={() => setTicked(new Set())} />
       )}
       {fix.length > 0 && (
         <section aria-labelledby="bulk-fix-heading">

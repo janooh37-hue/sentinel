@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.core.employee_list import MAX_CELL, MAX_ROWS
 
@@ -69,6 +69,14 @@ class EmployeeBulkRowWrite(BaseModel):
 
 class EmployeeBulkRows(BaseModel):
     rows: list[EmployeeBulkRowWrite] = Field(min_length=1, max_length=MAX_ROWS)
+
+    @field_validator("rows")
+    @classmethod
+    def _one_of_each(cls, rows: list[EmployeeBulkRowWrite]) -> list[EmployeeBulkRowWrite]:
+        """People are told apart by row, also when a number is in the list twice."""
+        if len({row.row for row in rows}) < len(rows):
+            raise ValueError("Each row number may be used once.")
+        return rows
 
 
 class EmployeeBulkIssue(BaseModel):

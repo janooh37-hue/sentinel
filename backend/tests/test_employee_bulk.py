@@ -595,10 +595,10 @@ def test_an_expiry_with_no_document_before_it_is_not_guessed(client):
         ({"dob": "2026-12-05", "doj": "1990-05-06"}, [("dob", "misplaced", "doj", "swap")]),
         # Swapping these would have someone joining at 14.
         ({"dob": "2019-01-01", "doj": "2005-01-01"}, [("dob", "wrong_date", None, None)]),
-        ({"doj": "2031-01-01", "uae_id_expiry": "2026-12-05", "passport_expiry": ""},
+        ({"doj": "2099-01-01", "uae_id_expiry": "2026-12-05", "passport_expiry": ""},
          [("doj", "misplaced", "uae_id_expiry", "swap")]),
         # Either expiry could be the joining date: say so without guessing.
-        ({"doj": "2031-01-01"}, [("doj", "wrong_date", None, None)]),
+        ({"doj": "2099-01-01"}, [("doj", "wrong_date", None, None)]),
         ({"contact": "784199012345671", "uae_id_no": ""},
          [("contact", "misplaced", "uae_id_no", "move")]),
         ({"contact": "AB1234567", "passport_no": ""},
@@ -1179,3 +1179,23 @@ def test_the_site_of_someone_loaned_by_status_is_kept_and_said(client, api_db):
     assert client.post(BULK, json={"rows": [again, blank]}).status_code == 201
     saved = {person.id: (person.status, person.site) for person in api_db.query(Employee)}
     assert saved == {"T0012": ("Loaned", "al_wathba_1"), "T0013": ("Loaned", "al_wathba_2")}
+
+
+def test_the_same_site_in_two_place_columns_is_read_once(client):
+    text = "Employee no\tName\tDepartment\tUnit\nT0012\tSalem\tالوثبة 1\tالوثبة 1\n"
+    [row] = _read(client, text)["rows"]
+    assert (row["site"], row["department"], row["duty_unit"]) == ("al_wathba_1", "", "")
+    assert row["state"] == "ready"
+
+
+def test_one_row_number_for_two_people_is_refused(client, api_db):
+    rows = [_row(1, "T0012"), _row(1, "T0012")]
+    assert client.post(BULK, json={"rows": rows}).status_code == 422
+    assert api_db.get(Employee, "T0012") is None
+
+
+def test_a_home_site_kept_by_the_reviewer_is_saved(client, api_db):
+    rows = [_row(1, "T0012", site="loaned", home_site="al_wathba_1")]
+    assert client.post(BULK, json={"rows": rows}).status_code < 300
+    saved = api_db.get(Employee, "T0012")
+    assert (saved.status, saved.site) == ("Loaned", "al_wathba_1")

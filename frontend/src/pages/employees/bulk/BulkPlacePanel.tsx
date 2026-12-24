@@ -10,7 +10,7 @@ import { SitePicker } from './SitePicker'
 export type BulkPlace = Partial<Pick<EmployeeBulkRow, 'site' | (typeof PLACE_FIELDS)[number]>>
 
 /** Sets the site and home duty location for many people at once. Blank boxes change nothing. */
-export function BulkPlacePanel({ place, onPlace, selected, total, roster, disabled, onApply }: {
+export function BulkPlacePanel({ place, onPlace, selected, total, roster, disabled, onApply, onClear }: {
   /** What is chosen and not applied yet; the page waits for it before adding. */
   place: BulkPlace
   onPlace: (place: BulkPlace) => void
@@ -20,6 +20,8 @@ export function BulkPlacePanel({ place, onPlace, selected, total, roster, disabl
   roster: readonly EmployeeLookupItem[]
   disabled: boolean
   onApply: () => void
+  /** Unticks everyone, also someone who moved to the people to fix, where there is no tick box. */
+  onClear: () => void
 }): React.JSX.Element {
   const { t } = useTranslation()
   const id = useId()
@@ -33,7 +35,10 @@ export function BulkPlacePanel({ place, onPlace, selected, total, roster, disabl
         onApply()
       }}
     >
-      <h3 id={`${id}-title`} className="font-bold">{selected > 0 ? t('employees.bulk.placeSelected', { count: selected }) : t('employees.bulk.placeAll', { count: total })}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <h3 id={`${id}-title`} className="font-bold">{selected > 0 ? t('employees.bulk.placeSelected', { count: selected }) : t('employees.bulk.placeAll', { count: total })}</h3>
+        {selected > 0 && <Button type="button" variant="ghost" className="min-h-11" disabled={disabled} onClick={onClear}>{t('employees.bulk.clearSelection')}</Button>}
+      </div>
       <p className="mb-3 mt-0.5 text-xs text-muted-foreground">{t('employees.bulk.placeHint')}</p>
       <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(19rem,1.6fr)_repeat(3,minmax(0,1fr))_auto]">
         <div className="flex min-w-0 flex-col gap-1.5 sm:max-lg:col-span-2">

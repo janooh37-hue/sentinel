@@ -85,7 +85,7 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
   const save = useMutation({
     mutationFn: api.addEmployeeList,
     // Also after an error: the people may have been saved before the answer was lost.
-    onSettled: () => qc.invalidateQueries({ predicate: ({ queryKey }) => queryKey.some((part) => typeof part === 'string' && /employee|dashboard|timesheet/.test(part)) }),
+    onSettled: () => qc.invalidateQueries({ predicate: ({ queryKey }) => queryKey.some((part) => typeof part === 'string' && /employee|dashboard|timesheet|expiry/.test(part)) }),
     onSuccess: (result, sent) => {
       setAdded((total) => total + result.added.length)
       if (result.added.length > 0) toast.success(t('employees.bulk.added', { count: result.added.length }))

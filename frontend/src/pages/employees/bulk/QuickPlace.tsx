@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Input } from '@/components/ui/input'
 import type { EmployeeBulkRow, EmployeeLookupItem } from '@/lib/api'
@@ -21,7 +21,8 @@ export function QuickPlace({ row, roster, disabled, onSave, onLeft }: {
   onLeft: (typed: BulkDraft) => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const id = useId()
+  // The ids of the row's editor, so that the cursor follows a row that a check moves there.
+  const id = `bulk-${row.row}`
   const [typed, setTyped] = useState<Place>({})
   // One set of suggestions, for the row being edited: a long list has hundreds of rows.
   const [active, setActive] = useState(false)

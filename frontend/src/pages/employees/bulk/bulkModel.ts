@@ -29,6 +29,11 @@ export function placeInSiteBox(row: EmployeeBulkRow): Partial<Record<BulkField, 
   return issue?.belongs ? { [issue.belongs]: row.site } : {}
 }
 
+/** Someone set as loaned keeps the site they come from. */
+export function keepHomeSite(from: EmployeeBulkRow, next: EmployeeBulkRow): EmployeeBulkRow {
+  return next.site === 'loaned' && (from.site === 'al_wathba_1' || from.site === 'al_wathba_2') ? { ...next, home_site: from.site } : next
+}
+
 /** One spelling for a place, as the server compares them (`normalize_ar`). */
 const placeKey = (name: string): string => name
   .replace(/\u0640|[\u064b-\u065f]/g, '').replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627').replace(/\u0649/g, '\u064a').replace(/\u0629/g, '\u0647')

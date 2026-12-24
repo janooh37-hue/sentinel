@@ -33,7 +33,7 @@ export function WorkforceWidget({ tier }: WidgetProps): React.JSX.Element {
 
   function countLink(value: number | null | undefined, to: string, label: string): React.JSX.Element {
     return value == null ? unavailable : (
-      <Link to={to} aria-label={`${label}: ${value}`} className={`${PEOPLE_LINK} ${ROW} flex items-center font-semibold tabular-nums`}>
+      <Link to={to} aria-label={`${label}: ${value}`} className={`${PEOPLE_LINK} ${ROW} flex min-w-11 items-center font-semibold tabular-nums`}>
         <bdi dir="ltr">{value}</bdi>
       </Link>
     )
