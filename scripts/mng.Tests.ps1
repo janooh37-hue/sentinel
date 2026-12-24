@@ -1156,6 +1156,9 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $run.Auto | Should Be $false
         $run.Receipt.result | Should Be 'failed'
         Get-RehearsalLive | Should Be 'v2 v2 v2 s2'
+        $retry = Invoke-Rehearsal deploy -FailAt verified-manual
+        $retry.Output | Should Match 'Synthetic start type failure'
+        $retry.Up | Should Be $false
         (Invoke-Rehearsal deploy).Code | Should Be 0
     }
 

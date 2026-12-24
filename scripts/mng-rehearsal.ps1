@@ -5,7 +5,7 @@
 param(
     [Parameter(Mandatory)] [string] $Fixture,
     [Parameter(Mandatory)] [ValidateSet('update', 'deploy', 'rollback', 'start')] [string] $Command,
-    [string] $FailAt,      # build, pip, import, rehearsal, backup, checkout, checkpoint, migrate, restore-database, service-stop, manual, verified
+    [string] $FailAt,      # build, pip, import, rehearsal, backup, checkout, checkpoint, migrate, restore-database, service-stop, manual, verified, verified-manual
     [string] $CrashAt,     # exit without running any finally or catch block
     [string] $Sick         # comma-separated versions that never become healthy
 )
@@ -86,6 +86,7 @@ function Set-MngServiceRunning([bool] $Running) {
     Step $(if ($Running) { 'start' } else { 'stop' })
 }
 function Set-MngAutoStart([bool] $Enabled) {
+    if (-not $Enabled -and $script:receiptFailed -and $FailAt -eq 'verified-manual') { throw 'Synthetic start type failure.' }
     $fake = Get-FakeService
     $fake.auto = $Enabled
     [IO.File]::WriteAllText($servicePath, ($fake | ConvertTo-Json))
@@ -115,7 +116,10 @@ function Move-MngFile([string] $Temporary, [string] $Destination) {
     Move-RealMngFile $Temporary $Destination
 }
 function Write-MngState([string] $Path, $Value) {
-    if ($FailAt -eq 'verified' -and $Value.result -ceq 'verified') { throw 'Synthetic receipt write failure.' }
+    if ($FailAt -like 'verified*' -and $Value.result -ceq 'verified') {
+        $script:receiptFailed = $true
+        throw 'Synthetic receipt write failure.'
+    }
     Write-RealMngState $Path $Value
 }
 function Invoke-ReleaseTool([string] $Program, [string[]] $Arguments, [string] $Operation, [switch] $Capture) {
