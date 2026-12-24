@@ -192,8 +192,10 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
   const dialogOpener = useRef<HTMLElement>(null)
   const finalizeOpener = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
-  const basis = editing?.basis ?? week
-  const edits = editing?.edits ?? null
+  // A holiday added meanwhile cancels the Friday, so an open edit no longer applies.
+  const active = week.holiday ? null : editing
+  const basis = active?.basis ?? week
+  const edits = active?.edits ?? null
   const dirty = edits !== null
   const payload = (finalize: boolean): FridayWrite => ({ token: basis.token, rows: edits ?? basis.rows.map((row) => row.edit), finalize })
   const save = useMutation({
@@ -227,7 +229,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
     }
   })
   const error = save.error ?? revise.error ?? download.error ?? loadError
-  const stale = (editing !== null && editing.observedToken !== week.token) || (error instanceof ApiError && error.code === 'FRIDAY_STALE')
+  const stale = (active !== null && active.observedToken !== week.token) || (error instanceof ApiError && error.code === 'FRIDAY_STALE')
   const editable = canManage && !stale && !week.holiday && week.editable && basis.editable && basis.state !== 'final' && selection.revision === undefined
   const rows = useMemo(() => applyRosterEdits(basis, edits), [basis, edits])
   useEffect(() => {
@@ -372,7 +374,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
             </div>
           </div>
         )}
-        {notice && <p role="status" className="border-t px-4 py-2 text-sm font-medium text-primary-on-soft">{t(notice)}</p>}
+        {notice && !week.holiday && <p role="status" className="border-t px-4 py-2 text-sm font-medium text-primary-on-soft">{t(notice)}</p>}
       </section>
       {error ? <RosterError error={error} onRetry={stale || error === loadError ? () => { if (dirty) setConfirmation('reload'); else refresh() } : undefined} />
         : stale ? <RosterError error={new ApiError(409, 'FRIDAY_STALE', '')} onRetry={() => { if (dirty) setConfirmation('reload'); else refresh() }} /> : null}

@@ -698,11 +698,13 @@ def _check_rest(db: Session, result: FridayWeek) -> None:
     covers = {row.employee_id for row in result.rows if row.cover}
     if not covers:
         return
-    # Rest can only be promised on Fridays that have not started.
+    # Rest can only be promised on Fridays that have not started. A closure already gives it.
+    first, last = result.day + _WEEK, result.day + 2 * _WEEK
+    holidays = confirmed_office_holidays(db, first, last)
     later = [
         roster.id
-        for day, roster in _latest(db, result.day + _WEEK, result.day + 2 * _WEEK).items()
-        if _open(day)
+        for day, roster in _latest(db, first, last).items()
+        if _open(day) and day not in holidays
     ]
     if (
         later

@@ -119,7 +119,8 @@ def office_holiday_name(
 
 
 def closure_applies(shift_occurrence_id: int | None, shift: str) -> bool:
-    """A closure ends rostered office duty. Other explicit duty overrides still stand."""
+    """A closure ends rostered office duty. Friday duty exists only as
+    overrides from an issued roster; other explicit overrides still stand."""
     return shift_occurrence_id is not None or shift == SHIFT_FRIDAY_DUTY
 
 

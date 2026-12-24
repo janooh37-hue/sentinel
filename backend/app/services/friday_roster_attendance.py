@@ -37,10 +37,14 @@ from app.services.friday_attendance import (
     friday_window,
     replaced_fridays,
 )
-from app.services.office_holidays import confirmed_office_holidays
+from app.services.office_holidays import HOLIDAY_REASON, confirmed_office_holidays
 from app.services.workforce_cover_schedule import path_in_scope
 from app.services.workforce_leave import excusing_span
-from app.services.workforce_read_service import latest_evaluations
+from app.services.workforce_read_service import (
+    effective_evaluation_values,
+    latest_evaluations,
+    verified_punch_sources,
+)
 from app.services.workforce_schedule_service import FRIDAY_ROSTER_CORRELATION_PREFIX
 from app.services.workforce_scope_service import WorkforceScope
 from app.services.workforce_seed_service import SHIFT_FRIDAY_DUTY
@@ -236,6 +240,18 @@ def roster_attendance(
             values["late_minutes"] = max(
                 0, values["late_minutes"] - (policy.grace_minutes if policy else 0)
             )
+        if correction is None and evaluation.reason_code == HOLIDAY_REASON:
+            # Judged during a closure since withdrawn: read it as the register does.
+            withdrawn = effective_evaluation_values(
+                db,
+                evaluation,
+                None,
+                case=case,
+                now=utcnow(),
+                policy=policy_for_case(db, case),
+                source=verified_punch_sources(db, {case.employee_id}).get(case.employee_id),
+            )
+            values = withdrawn or values
         result[case.employee_id] = _from_verdict(values)
     # Someone posted elsewhere was not expected here, so scans cannot make them absent.
     replaced = replaced_fridays(db, employee_ids, [day])

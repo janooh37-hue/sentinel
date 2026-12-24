@@ -1010,4 +1010,37 @@ def test_a_holiday_declared_later_cancels_the_duty_until_it_is_withdrawn(
 
     _declare_holiday(db_session, admin_user, DAY, None)
     assert _calendar(db_session, ABSENT, DAY)["days"][0]["presence_state"] == "absent"
+    assert _row(service.week(db_session, DAY), ABSENT).attendance.state == "missing"
     assert service.week(db_session, DAY).editable
+
+
+def test_a_lone_scan_out_on_a_holiday_is_not_an_early_exit(db_session, admin_user, people):
+    _scan(db_session, people[OWN], DAY, (10, 30))
+    _save(db_session, admin_user, service.week(db_session, DAY))
+    assert _calendar(db_session, OWN, DAY)["days"][0]["early_exit_minutes"]
+    _declare_holiday(db_session, admin_user, DAY, OfficeHolidayName(en="Closure", ar="عطلة"))
+    (day,) = _calendar(db_session, OWN, DAY)["days"]
+    assert day["presence_state"] == "completed" and not day["early_exit_minutes"]
+    (register,) = workforce_read_service.list_attendance_day(
+        db_session, scope=organization_scope(), operational_date=DAY
+    )
+    assert register["employee_id"] == OWN and not register["early_exit_minutes"]
+
+
+def test_a_cancelled_later_friday_does_not_block_a_cover(
+    db_session, admin_user, people, monkeypatch
+):
+    _set_now(monkeypatch, _at(DAY, 6).replace(tzinfo=None))
+    _save(db_session, admin_user, service.week(db_session, DAY + WEEK))
+    draft = service.week(db_session, DAY)
+    edit = _row(draft, OTHER).edit
+    edit.working, edit.reason = True, "cover"
+    with pytest.raises(ConflictError) as error:
+        _save(db_session, admin_user, draft)
+    assert error.value.code == "FRIDAY_REST_CONFLICT"
+    db_session.rollback()
+    _declare_holiday(db_session, admin_user, DAY + WEEK, OfficeHolidayName(en="Closure", ar="عطلة"))
+    draft = service.week(db_session, DAY)
+    edit = _row(draft, OTHER).edit
+    edit.working, edit.reason = True, "cover"
+    assert _save(db_session, admin_user, draft).state == "final"

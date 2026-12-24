@@ -303,6 +303,23 @@ describe('Friday Duty', () => {
     expect(screen.queryByRole('button', { name: t('revise') })).not.toBeInTheDocument()
   })
 
+  it('drops an open revision when a holiday cancels the Friday', async () => {
+    let holiday = false
+    const { user, client } = testPage((url, request) => {
+      if (!url.pathname.endsWith('/week')) return noUnexpectedRequest(url, request)
+      return Response.json(url.searchParams.has('revise') ? proposal({ revision: 2 })
+        : proposal({ state: 'final', editable: !holiday, holiday }))
+    })
+    await user.click(await screen.findByRole('button', { name: t('revise') }))
+    expect(await screen.findByText(t('revisionReady'))).toBeVisible()
+    holiday = true
+    await act(() => client.invalidateQueries({ queryKey: ['friday-duty'] }))
+    expect(await screen.findByText(t('holidayIssued'))).toBeVisible()
+    expect(screen.queryByText(t('revisionReady'))).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('saveDraft') })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('downloadPdf') })).toBeEnabled()
+  })
+
   it('revises against the proposal token and downloads the exact immutable version chosen from the version list', async () => {
     const issued = proposal({ state: 'final', token: 'issued-token' })
     const revision = proposal({ revision: 2, token: 'revise-token' })

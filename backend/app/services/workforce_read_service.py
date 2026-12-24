@@ -155,9 +155,9 @@ def _worked_holiday(
     """Preserve the hours, not the normal shift's timekeeping penalties."""
     return (
         name is not None
-        and arrival is not None
+        and (arrival is not None or reason == "PUNCH_OUT_ONLY_INFERRED")
         and status != "excused_leave"
-        and reason not in ("PUNCH_OUT_ONLY_INFERRED", "PUNCH_SEQUENCE_INVALID")
+        and reason != "PUNCH_SEQUENCE_INVALID"
     )
 
 
