@@ -65,17 +65,18 @@ function ArmoryStore({ canEdit }: { canEdit: boolean }): React.JSX.Element {
   }
   /** A saved paper opens itself: the next step is to print it and upload the signed copy. */
   function openPaper(paper: ArmoryPaperRead) {
-    saved(paper.kind === 'handing' ? 'savedHanding' : 'savedReceipt', { q: null, tab: 'papers', paper: paper.id })
+    // The form can save in another safe than the open one: follow it, or the list would miss the paper.
+    saved(paper.kind === 'handing' ? 'savedHanding' : 'savedReceipt', { q: null, tab: 'papers', paper: paper.id, ...(safeId === null ? {} : { safe: paper.safe.id }) })
   }
 
   const addSafe = <Button type="button" variant={safes.length ? 'ghost' : 'default'} className="min-h-11" onClick={start('addSafe')}><Plus className="size-4" aria-hidden />{t('assets.armory.addSafe')}</Button>
   let pane: ReactNode
-  if (query.isError && !query.data) {
+  if (tab === 'licences' && !denied) {
+    pane = <GuardsPane />
+  } else if (query.isError && !query.data) {
     pane = <ArmoryReadFailure query={query} className="rounded-lg border border-border bg-surface p-4" />
   } else if (!query.data) {
     pane = <p role="status" className="rounded-lg border border-border bg-surface p-4 text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>
-  } else if (tab === 'licences') {
-    pane = <GuardsPane />
   } else if (safes.length === 0) {
     pane = <div className="flex flex-col items-center rounded-lg border border-border bg-surface pb-8">
       <EmptyState message={t('assets.armory.noSafes')} description={t(editable ? 'assets.armory.noSafesEditor' : 'assets.armory.noSafesViewer')} className="px-4 py-8" />
@@ -100,6 +101,6 @@ function ArmoryStore({ canEdit }: { canEdit: boolean }): React.JSX.Element {
     {editable && task?.kind === 'receive' && <ReceiveStockDialog safes={safes} safeId={safeId} itemId={task.itemId} returnFocusRef={focusRef} onClose={close} onSaved={openPaper} />}
     {editable && task?.kind === 'item' && <ItemDialog item={null} returnFocusRef={focusRef} onClose={close} onSaved={item => saved('savedItem', { item: item.id })} />}
     {editable && (task?.kind === 'addSafe' || task?.kind === 'editSafe') && <ArmorySafeDialog safe={task.kind === 'editSafe' ? task.safe : null} live={safes.find(row => row.id === task.safe?.id)} returnFocusRef={focusRef} onClose={close}
-      onSaved={row => saved('savedSafe', { safe: row.id })} />}
+      onSaved={row => saved('savedSafe', { safe: row.id, item: row.id === safeId ? readArmoryId(params, 'item') : null })} />}
   </ArmoryShell>
 }

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError, type ArmoryItemDetailRead, type ArmoryPaperRead } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import * as files from '@/lib/pwaFileTransfer'
+import { toast } from '@/lib/toast'
 
 import { candidate, cuffs, handing, holder, rifle, rounds, safeOne, safeTwo } from './armoryFixtures'
 import { orgToday } from './armoryFormat'
@@ -90,6 +91,24 @@ describe('Armory store', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(update).toHaveBeenCalledExactlyOnceWith(1, { name: 'New name', work_site: 'Wathbah 1', seen: { name: safeOne.name, work_site: 'Wathbah 1' } })
     expect(await screen.findByText('Safe saved.')).toBeVisible()
+  })
+
+  it('keeps the open item when its safe is renamed', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'updateArmorySafe').mockResolvedValue({ ...safeOne, name: 'New name' })
+    const page = mount('/holdings/armory?safe=1&item=11')
+    await user.click(await screen.findByRole('button', { name: 'Edit safe' }))
+    fireEvent.change(screen.getByLabelText(/^Safe name/), { target: { value: 'New name' } })
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Safe saved.')).toBeVisible()
+    expect(page.search().get('item')).toBe('11')
+  })
+
+  it('shows licences when the safes do not load', async () => {
+    vi.mocked(api.listArmorySafes).mockRejectedValue(down())
+    const guards = vi.spyOn(api, 'listArmoryGuards').mockRejectedValue(down())
+    mount('/holdings/armory?tab=licences')
+    await waitFor(() => expect(guards).toHaveBeenCalled())
   })
 
   it('offers a viewer no way to change stock', async () => {
@@ -407,6 +426,20 @@ describe('Handing out', () => {
     expect(screen.queryByText('Items handed out. Print the paper, sign it, then upload it.')).not.toBeInTheDocument()
   })
 
+  it('follows a paper that was saved in another safe', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'createArmoryHanding').mockResolvedValue({ ...handing, id: 41, record_ref: 'HO-0041', safe: { ...handing.safe, id: 2 } })
+    const page = mount('/holdings/armory?safe=1')
+    await user.click(await screen.findByRole('button', { name: 'Hand out' }))
+    const dialog = screen.getByRole('dialog', { name: 'Hand out' })
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Safe' }), { target: { value: '2' } })
+    await choosePerson(user, dialog)
+    fireEvent.change(await within(dialog).findByRole('textbox', { name: 'Quantity: Rounds' }), { target: { value: '3' } })
+    await user.click(within(dialog).getByRole('button', { name: 'Hand out' }))
+    await waitFor(() => expect(page.search().get('paper')).toBe('41'))
+    expect(page.search().get('safe')).toBe('2')
+  })
+
   it('keeps the form and names what left the safe after a conflict', async () => {
     const user = userEvent.setup()
     vi.spyOn(api, 'createArmoryHanding').mockRejectedValue(new ApiError(409, 'armory_serial_unavailable', 'Untranslated', { serial_id: 101 }))
@@ -718,6 +751,37 @@ describe('Papers', () => {
     expect(upload).toHaveBeenCalledExactlyOnceWith(40, scan, null)
     await user.click(await screen.findByRole('button', { name: 'View signed paper' }))
     await waitFor(() => expect(show).toHaveBeenCalledWith(expect.any(Blob), 'signed.pdf', { openInTab: true }))
+  })
+
+  it('reports a failed upload after another paper was opened', async () => {
+    const user = userEvent.setup()
+    const other: ArmoryPaperRead = { ...handing, id: 41, record_ref: 'HO-0041' }
+    vi.mocked(api.getArmoryPaper).mockImplementation(async id => id === 41 ? other : handing)
+    vi.mocked(api.listArmoryPapers).mockResolvedValue({ items: [other, handing], page: 1, page_size: 50, total: 2 })
+    let fail: (reason: Error) => void = () => {}
+    vi.spyOn(api, 'uploadArmoryPaperFile').mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    const notice = vi.spyOn(toast, 'error').mockReturnValue('id')
+    const page = mount(open)
+    await user.upload(await screen.findByLabelText('Upload signed paper', { selector: 'input' }), new File(['%PDF-1.4'], 'signed.pdf', { type: 'application/pdf' }))
+    await user.click(screen.getByRole('button', { name: /HO-0041/ }))
+    await waitFor(() => expect(page.search().get('paper')).toBe('41'))
+    await screen.findByRole('button', { name: 'Upload signed paper' })
+    await act(async () => { fail(new ApiError(409, 'armory_scan_changed', 'Untranslated')) })
+    expect(notice).toHaveBeenCalledExactlyOnceWith(`The signed paper for ${handing.record_ref} was not uploaded. Another keeper uploaded a signed paper meanwhile. View it before you replace it.`)
+  })
+
+  it('replaces only the scan that was on screen when the keeper chose to', async () => {
+    const user = userEvent.setup()
+    const scanned = (uploaded_at: string): ArmoryPaperRead => ({ ...handing, file: { name: 'signed.pdf', media_type: 'application/pdf', size: 8, uploaded_at } })
+    servePaper(scanned('2026-01-05T09:00:00Z'))
+    const upload = vi.spyOn(api, 'uploadArmoryPaperFile').mockResolvedValue(handing)
+    const page = mount(open)
+    await user.click(await screen.findByRole('button', { name: 'Replace' }))
+    servePaper(scanned('2026-01-06T09:00:00Z'))
+    await page.refresh()
+    const scan = new File(['%PDF-1.4'], 'new.pdf', { type: 'application/pdf' })
+    fireEvent.change(screen.getByLabelText('Upload signed paper', { selector: 'input' }), { target: { files: [scan] } })
+    await waitFor(() => expect(upload).toHaveBeenCalledExactlyOnceWith(40, scan, '2026-01-05T09:00:00Z'))
   })
 
   it('needs a reason to cancel a paper', async () => {

@@ -2263,7 +2263,9 @@ export const api = {
     form.append('file', file)
     return multipart<ArmoryPaperRead>(`/armory/papers/${paperId}/file${qs({ seen: seen ?? undefined })}`, form, 'PUT')
   },
-  getArmoryPaperFile: (paperId: number) => fetchPermitBlob(`/armory/papers/${paperId}/file`),
+  // Keeps the server error code, so a missing scan is named as such.
+  getArmoryPaperFile: async (paperId: number) =>
+    base64ToBlob(await (await fetchAttachmentResponse(`/armory/papers/${paperId}/file?encoding=base64`)).text()),
   listArmoryPeople: (params: ArmoryPeopleFilters) =>
     request<ArmoryPersonCandidateRead[]>('GET', `/armory/people${qs({ ...params })}`),
   listArmoryGuards: (params: ArmoryGuardFilters = {}) =>

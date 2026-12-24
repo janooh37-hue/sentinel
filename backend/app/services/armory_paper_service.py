@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Collection, Sequence
 from pathlib import Path
 
-from sqlalchemy import Integer, case, func, or_, select, type_coerce
+from sqlalchemy import Integer, case, func, or_, select, type_coerce, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -32,6 +32,7 @@ from app.db.models import (
     ArmoryPostingLine,
     ArmorySafe,
     ArmorySerial,
+    ArmoryStock,
     Employee,
     User,
 )
@@ -605,6 +606,16 @@ def _reverse_stock(db: Session, posting_id: int, safe_id: int) -> None:
             raise _dependency(posting_id)
 
 
+def _forget_opening(db: Session, posting_id: int, safe_id: int) -> None:
+    """A cancelled opening count no longer attests its stock."""
+    items = select(ArmoryPostingLine.item_id).where(ArmoryPostingLine.posting_id == posting_id)
+    db.execute(
+        update(ArmoryStock)
+        .where(ArmoryStock.safe_id == safe_id, ArmoryStock.item_id.in_(items))
+        .values(opening_qty=None)
+    )
+
+
 def _previous_serial_postings(
     db: Session, posting_id: int, serial_ids: Collection[int]
 ) -> dict[int, tuple[int, dt.datetime]]:
@@ -768,6 +779,8 @@ def cancel(db: Session, user: User, paper_id: int, payload: s.ArmoryCancel) -> s
         _reverse_serials(db, paper_id)
         if kind == "return":
             _reopen_handing(db, paper_id)
+        elif kind == "opening":
+            _forget_opening(db, paper_id, safe_id)
         armory_repo.bump_revisions(db, [safe_id])
         posting.voided_at = core.naive_utc(now)
         posting.voided_by_id = user.id

@@ -3361,7 +3361,8 @@
         "requestChanged": "This form already saved a paper. Check Papers before you enter it again.",
         "unsure": "No answer came back, so this may already be saved. Press the button again to check. It will not be saved twice.",
         "recordChanged": "Another keeper changed this meanwhile. Review the current values.",
-        "scanChanged": "Another keeper uploaded a signed paper meanwhile. View it before you replace it."
+        "scanChanged": "Another keeper uploaded a signed paper meanwhile. View it before you replace it.",
+        "scanNotUploaded": "The signed paper for {{ref}} was not uploaded. {{error}}"
       },
       "category": "Category",
       "intake": {

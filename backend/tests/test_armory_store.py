@@ -701,6 +701,22 @@ def test_opening_stock_without_serials_is_numbered_before_it_is_handed_out(store
     assert totals() == (5, 0, 5)
 
 
+def test_cancelling_an_old_opening_count_clears_its_attested_quantity(store: Store) -> None:
+    rounds = store.item("rifle-rounds")
+    stock = ArmoryStock(safe_id=store.first, item_id=rounds, on_hand=5, opening_qty=5)
+    store.db.add(stock)
+    store.db.commit()
+    opening = _old_posting(store, "opening")
+    store.db.add(
+        ArmoryPostingLine(posting_id=opening.id, position=1, item_id=rounds, qty=5, stock_delta=5)
+    )
+    store.db.commit()
+
+    store.call("POST", f"/papers/{opening.id}/cancel", {"reason": "Counted wrong"})
+    store.db.refresh(stock)
+    assert (stock.on_hand, stock.opening_qty) == (0, None)
+
+
 def test_a_paper_settled_by_an_old_decision_cannot_be_cancelled(store: Store) -> None:
     rounds = store.item("rifle-rounds")
     receipt = store.receive(("rifle-rounds", _qty(60)))

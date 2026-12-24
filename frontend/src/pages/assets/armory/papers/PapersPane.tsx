@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { api, type ArmoryPaperFilters, type ArmoryPaperRead } from '@/lib/api'
 import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
+import { toast } from '@/lib/toast'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
@@ -250,11 +251,27 @@ function SignedPaper({ paper, editable, onStart }: { paper: ArmoryPaperRead; edi
   const input = useRef<HTMLInputElement>(null)
   const client = useQueryClient()
   const upload = useUploadArmoryPaperFile()
+  /** The scan on screen when the keeper chose to replace it, not one that arrives while the picker is open. */
+  const seen = useRef<string | null>(null)
+  const onScreen = useRef(false)
+  useEffect(() => {
+    onScreen.current = true
+    return () => { onScreen.current = false }
+  }, [])
   const [viewError, setViewError] = useState<unknown>(null)
   const [opening, setOpening] = useState(false)
   const { file } = paper
   const error = upload.error ?? viewError
   if (!file && !editable) return <p className="text-sm text-warning">{t('assets.armory.unsigned')}</p>
+
+  async function send(chosen: File) {
+    try {
+      await upload.mutateAsync({ paperId: paper.id, file: chosen, seen: seen.current })
+    } catch (failure) {
+      // The message below is gone once the keeper opens another paper.
+      if (!onScreen.current) toast.error(t('assets.armory.errors.scanNotUploaded', { ref: paper.record_ref, error: armoryErrorMessage(failure) }))
+    }
+  }
 
   async function view(name: string) {
     setViewError(null)
@@ -282,9 +299,9 @@ function SignedPaper({ paper, editable, onStart }: { paper: ArmoryPaperRead; edi
         <input ref={input} type="file" hidden accept={FILE_TYPES} aria-label={t('assets.armory.uploadSigned')} onChange={event => {
           const chosen = event.target.files?.[0]
           event.target.value = ''
-          if (chosen) upload.mutate({ paperId: paper.id, file: chosen, seen: file?.uploaded_at ?? null })
+          if (chosen) void send(chosen)
         }} />
-        <Button type="button" variant={file ? 'ghost' : 'default'} className="min-h-11" disabled={upload.isPending} onClick={() => { onStart(); input.current?.click() }}>
+        <Button type="button" variant={file ? 'ghost' : 'default'} className="min-h-11" disabled={upload.isPending} onClick={() => { onStart(); seen.current = file?.uploaded_at ?? null; input.current?.click() }}>
           <Upload aria-hidden className="size-4" />{t(upload.isPending ? 'common.saving' : file ? 'assets.armory.replaceSigned' : 'assets.armory.uploadSigned')}
         </Button>
       </>}
