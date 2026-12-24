@@ -25,7 +25,9 @@ _NAME = r"(?:(?:al\W*)?wathba|(?:ال)?وثبه)\W*(?:(?:رقم|no|number)\W*)?"
 _FIRST = r"(?:1(?!\d)|الاولي\b|one\b)"
 _SECOND = r"(?:2(?!\d)|الثانيه\b|two\b)"
 _WHOLE = re.compile(rf"(?P<name>{_NAME})?(?:(?P<first>{_FIRST})|{_SECOND})")
-_LOANED_WORDS: Final = frozenset({"on", "loan", "loaned", "ملحق", "الملحق", "معار", "المعار"})
+_LOANED_WORDS: Final = frozenset(
+    {"on", "loan", "loaned", "ملحق", "ملحقه", "الملحق", "معار", "معاره", "المعار"}
+)
 _NAMES_FIRST = re.compile(_NAME + _FIRST)
 
 

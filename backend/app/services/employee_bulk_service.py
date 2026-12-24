@@ -292,13 +292,19 @@ _LEFT_WORDS: Final = frozenset(
         "سابقا",
     ]
 )
-_LOANED_WORDS: Final = frozenset(["loan", "loaned", "ملحق", "الملحق", "معار", "المعار"])
+_LOANED_WORDS: Final = frozenset(
+    ["loan", "loaned", "ملحق", "ملحقه", "الملحق", "معار", "معاره", "المعار", "اعاره", "الاعاره"]
+)
 #: Active only when the cell says nothing else, "على رأس عمله" included.
 _ACTIVE_WORDS: Final = frozenset(
     ["active", "working", "on", "duty", "employed", "نشط", "نشطه", "علي", "راس", "عمله", "العمل", "عملها"]
 )  # fmt: skip
 _LEFT_FORMS: Final = re.compile(
-    r"\b(?:(?:in|de|un)\W+activ|resign|retir|terminat|transfer|dismiss|deceas|abscond|cancel|quit)"
+    r"\b(?:(?:in|de|un)\W*activ|resign|retir|terminat|transfer|dismiss|deceas|abscond|cancel|quit"
+    r"|leaver|fired|releas|reliev|discharg|separat|exit|offboard|withdraw|remov|laid off|redundan"
+    r"|struck off|r[ua]n\W*away|demobili|vacat(?:ed|ing)|finished|gone\b|eos\b|last working day"
+    r"|(?:ال)?(?:مستقيل|استقال|متقاعد|تقاعد|مفصول|منقول|متوف|هارب|هروب|غادر|مغادر|انهيت|انتهي"
+    r"|الغاء|الغي|خرج|خروج|تسريح|اعفاء|معفي|مستبعد|استبعاد|مبعد|خارج الخدمه|عدم تجديد|توقف عن))"
 )
 
 
@@ -535,8 +541,8 @@ def _misplaced(
         target = _belongs(field, values, known)
         if target is None:
             continue
-        # A loaned person's department may name the site they came from.
-        if target == "site" and values["site"] == LOANED:
+        # A loaned person's department may name the site they came from; a unit or post may not.
+        if field == "department" and values["site"] == LOANED and read_site(values[field]):
             continue
         # A post or a department may have a code, such as B12345, shaped like a passport.
         coded = target == "passport_no" and field in (*_PLACES, "position")

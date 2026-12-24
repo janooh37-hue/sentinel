@@ -701,7 +701,9 @@ def test_a_month_first_date_column_is_turned_round(client, written, read):
     "status",
     ["Retired", "متقاعد", "Dismissed", "Deceased", "متوفى", "Absconded", "End of service",
      "Contract ended", "ترك العمل", "فصل", "مستقيلة", "نهاية الخدمة", "In-Active", "inactive", "No longer active",
-     "ليس على رأس عمله", "Not working", "انتهاء الخدمة", "Quit", "تم نقله", "وفاة"],
+     "ليس على رأس عمله", "Not working", "انتهاء الخدمة", "Quit", "تم نقله", "وفاة",
+     "Deactivated", "Fired", "Final exit", "Contract finished", "Laid off", "Released", "Offboarded",
+     "الاستقالة", "المتقاعد", "المنقول", "المفصول", "الهروب", "مغادرة نهائية", "انتهى العقد", "إلغاء"],
 )  # fmt: skip
 def test_every_way_of_saying_someone_left_is_stopped(client, status):
     [row] = _read(client, f"Employee no\tName\tStatus\nT0012\tSalem\t{status}\n")["rows"]
@@ -1214,3 +1216,20 @@ def test_text_in_the_site_box_of_someone_loaned_is_not_dropped(client, roster, s
     row = _check(client, site="al_wathba_1", department=DEPT, status=row["status"])
     assert (row["state"], row["site"], row["home_site"]) == ("ready", "loaned", "al_wathba_1")
     assert row["department"] == DEPT
+
+
+@pytest.mark.parametrize("field", ["duty_unit", "duty_post"])
+def test_a_site_in_the_unit_or_post_of_someone_loaned_is_stopped(client, roster, field):
+    row = _check(client, site="loaned", **{field: "الوثبة 1"})
+    assert (row["state"], [(i["field"], i["belongs"]) for i in row["issues"]]) == (
+        "fix",
+        [(field, "site")],
+    )
+
+
+@pytest.mark.parametrize(
+    "status", ["Probation", "On leave", "تحت التجربة", "في إجازة", "Outdoor", "Permanent"]
+)
+def test_other_statuses_are_only_noted(client, status):
+    [row] = _read(client, f"Employee no\tName\tStatus\nT0012\tSalem\t{status}\n")["rows"]
+    assert (row["state"], [note["code"] for note in row["notes"]]) == ("ready", ["unknown_status"])
