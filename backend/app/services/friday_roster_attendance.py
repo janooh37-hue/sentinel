@@ -34,7 +34,6 @@ from app.services import (
 from app.services.attendance_policy import policy_for_case
 from app.services.friday_attendance import (
     OFFICE_UNIT,
-    SHIFT_FRIDAY_DUTY,
     friday_window,
     replaced_fridays,
 )
@@ -44,6 +43,7 @@ from app.services.workforce_leave import excusing_span
 from app.services.workforce_read_service import latest_evaluations
 from app.services.workforce_schedule_service import FRIDAY_ROSTER_CORRELATION_PREFIX
 from app.services.workforce_scope_service import WorkforceScope
+from app.services.workforce_seed_service import SHIFT_FRIDAY_DUTY
 
 #: Fridays before the first approved policy still need a window to find scans in.
 _DEFAULT_MATCH = timedelta(hours=2)

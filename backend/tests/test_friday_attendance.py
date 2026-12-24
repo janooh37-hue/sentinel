@@ -31,7 +31,7 @@ from app.services import (
     settings_service,
     workforce_read_service,
 )
-from app.services.friday_attendance import SHIFT_FRIDAY_DUTY, sync_friday
+from app.services.friday_attendance import sync_friday
 from app.services.office_holidays import is_office_holiday
 from app.services.workforce_access_service import organization_scope
 from app.services.workforce_etag import row_etag
@@ -42,13 +42,14 @@ from app.services.workforce_schedule_service import (
 )
 from app.services.workforce_seed_service import (
     OFFICE_CREW_CODE,
+    SHIFT_FRIDAY_DUTY,
     SHIFT_OFFICE,
     seed_workforce_roster,
 )
 from tests.factories.attendance import add_punch
 
-# Jan 1, 2027 is a Friday and a statutory office closure. Issued exceptional
-# duty still applies; ordinary office holidays are unchanged by the roster.
+# Jan 1, 2027 is a Friday and a statutory office closure. The closure
+# cancels issued duty, but its case still holds the scans of anyone who came in.
 _DAY = date(2027, 1, 1)
 _START = datetime(2027, 1, 1, 3, tzinfo=UTC)
 _END = datetime(2027, 1, 1, 7, 30, tzinfo=UTC)
@@ -223,13 +224,13 @@ def test_issued_work_only_starts_at_seven_without_an_office_seed(
     assert case.duty_post_snapshot == "Friday post"
     assert case.department_snapshot == "Test Operations"
     assert scheduler_service._materialize_scheduled_cases(workforce, now=_START) == 0
-    assert case.evaluations[-1].presence_state == "scheduled"
+    assert case.evaluations[-1].presence_state == "off"
     assert case.evaluations[-1].policy_id == policy.id
 
     assert is_office_holiday(workforce, _DAY, SHIFT_OFFICE, OFFICE_CREW_CODE)
     overdue = attendance_evaluation_service.evaluate_case(workforce, case.id, evaluated_at=_END)
     assert overdue is not None
-    assert overdue.presence_state == "absent"
+    assert overdue.presence_state == "off"
 
 
 def test_pre_shift_revision_replaces_selected_workers_and_preserves_attendance_evidence(
@@ -381,7 +382,7 @@ def test_short_fridays_do_not_retrain_weekday_office_checkout_habits(
     assert scheduler_service._materialize_scheduled_cases(workforce, now=now) == 5
     assert {row.policy_id for row in workforce.scalars(select(AttendanceEvaluation))} == {policy.id}
     (register_row,) = workforce_read_service.list_attendance_day(
-        workforce, scope=organization_scope(), operational_date=_DAY
+        workforce, scope=organization_scope(), operational_date=_DAY + timedelta(weeks=1)
     )
     assert (register_row["punch_count"], register_row["grace_minutes"]) == (2, policy.grace_minutes)
     attendance_profile_service.rebuild_profiles(workforce, now=now)

@@ -185,6 +185,7 @@ def _frozen(
         rows=rows,
         removed_ids=[],
         recording=_recording(roster.day) and not holiday,
+        holiday=holiday,
     )
 
 
@@ -224,7 +225,8 @@ class _Rotation:
             if not issued_only
             else {}
         )
-        self.holidays = confirmed_office_holidays(db, start, end)
+        # Earlier closures matter too: a duty they cancelled earns no rest.
+        self.holidays = confirmed_office_holidays(db, start - 8 * _WEEK, end)
         self.saved: dict[int, dict[str, m.FridayEntry]] = defaultdict(dict)
         self.work: dict[str, set[date]] = defaultdict(set)
         self.rest: dict[str, set[date]] = defaultdict(set)
@@ -238,7 +240,7 @@ class _Rotation:
             ):
                 self.saved[entry.roster_id][entry.employee_id] = entry
                 issued_day = dates.get(entry.roster_id)
-                if issued_only or issued_day is None:
+                if issued_only or issued_day is None or issued_day in self.holidays:
                     continue
                 if entry.status == "work":
                     self.work[entry.employee_id].add(issued_day)
@@ -853,8 +855,8 @@ def overview(
                 FridaySchedule(
                     employee_id=e.employee_id,
                     day=day,
-                    status=e.status,
-                    cover=e.cover,
+                    status="off" if day in rotation.holidays else e.status,
+                    cover=e.cover and day not in rotation.holidays,
                     post=e.snapshot["post"],
                     finalized=saved.finalized,
                 )

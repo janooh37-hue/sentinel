@@ -27,14 +27,17 @@ from app.services import workforce_schedule_service as schedules
 from app.services.attendance_correction_service import active_corrections
 from app.services.workforce_access_service import organization_scope
 from app.services.workforce_etag import row_etag
-from app.services.workforce_seed_service import DUTY_UNIT_TO_CREW, OFFICE_CREW_CODE
+from app.services.workforce_seed_service import (
+    DUTY_UNIT_TO_CREW,
+    OFFICE_CREW_CODE,
+    SHIFT_FRIDAY_DUTY,
+)
 
 if TYPE_CHECKING:
     from app.schemas.friday_duty import FridayPerson
 
 FRIDAY_START = time(7)
 FRIDAY_END = time(11, 30)
-SHIFT_FRIDAY_DUTY = "friday_duty"
 OFFICE_UNIT = next(unit for unit, code in DUTY_UNIT_TO_CREW.items() if code == OFFICE_CREW_CODE)
 _WORKING_STATUSES = frozenset(status.lower() for status in WORKING_STATUSES)
 

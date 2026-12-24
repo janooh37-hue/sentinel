@@ -295,6 +295,14 @@ describe('Friday Duty', () => {
     expect(router.state.location.search).toBe(`?day=${next}`)
   })
 
+  it('says a holiday cancelled an issued Friday instead of listing its duty', async () => {
+    testPage((url, request) => url.pathname.endsWith('/week')
+      ? Response.json(proposal({ state: 'final', editable: false, holiday: true })) : noUnexpectedRequest(url, request))
+    expect(await screen.findByText(t('holidayIssued'))).toBeVisible()
+    expect(screen.queryByText(t('state.final'))).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('revise') })).not.toBeInTheDocument()
+  })
+
   it('revises against the proposal token and downloads the exact immutable version chosen from the version list', async () => {
     const issued = proposal({ state: 'final', token: 'issued-token' })
     const revision = proposal({ revision: 2, token: 'revise-token' })

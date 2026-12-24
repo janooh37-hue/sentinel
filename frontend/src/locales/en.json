@@ -8025,6 +8025,7 @@
     "noIssuedWeeks": "No rosters were issued for this month.",
     "openCurrent": "Open current version",
     "holiday": "The office is closed for a holiday. No Friday roster can be prepared for this date. Choose another Friday to edit the rotation groups.",
+    "holidayIssued": "The office is closed for a holiday, so this Friday duty is cancelled. Nobody counts as absent. Scans from anyone who came in are kept in the attendance register.",
     "holidayShort": "Office holiday",
     "reviewHint": "Check duty posts and changes, then preview the PDF before issuing.",
     "coverHint": "Check who’s on leave. If you need cover, choose someone from Available.",

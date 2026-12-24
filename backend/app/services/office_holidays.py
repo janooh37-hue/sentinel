@@ -18,7 +18,11 @@ from app.schemas.workforce import (
 )
 from app.services import holiday_announcements, settings_service, uae_almanac
 from app.services.workforce_etag import etag_for, require_if_match
-from app.services.workforce_seed_service import OFFICE_CREW_CODE, SHIFT_OFFICE
+from app.services.workforce_seed_service import (
+    OFFICE_CREW_CODE,
+    SHIFT_FRIDAY_DUTY,
+    SHIFT_OFFICE,
+)
 
 HOLIDAY_REASON = "OFFICE_PUBLIC_HOLIDAY"
 _NEW_YEAR = OfficeHolidayName(en="New Year's Day", ar="رأس السنة الميلادية")
@@ -102,7 +106,7 @@ def confirmed_office_holidays(db: Session, start: date, end: date) -> dict[date,
 def office_holiday_name(
     db: Session, day: date, shift: str, crew: str | None
 ) -> OfficeHolidayName | None:
-    if shift != SHIFT_OFFICE or crew != OFFICE_CREW_CODE:
+    if shift not in (SHIFT_OFFICE, SHIFT_FRIDAY_DUTY) or crew != OFFICE_CREW_CODE:
         return None
     changes = _decisions(db, day.year)
     if day in changes:
@@ -112,6 +116,11 @@ def office_holiday_name(
         or get_settings().extra_office_holidays.get(day)
         or _statutory(day.year).get(day)
     )
+
+
+def closure_applies(shift_occurrence_id: int | None, shift: str) -> bool:
+    """A closure ends rostered office duty. Other explicit duty overrides still stand."""
+    return shift_occurrence_id is not None or shift == SHIFT_FRIDAY_DUTY
 
 
 def is_office_holiday(db: Session, day: date, shift: str, crew: str | None) -> bool:
