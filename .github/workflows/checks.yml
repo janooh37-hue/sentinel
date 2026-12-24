@@ -79,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -97,13 +97,16 @@ jobs:
           enable-cache: false
       - name: Install requirements
         if: steps.plan.outputs.backend != 'none'
-        run: uv pip install --system --compile-bytecode -r requirements.txt
+        # Compiled here once, not by four pytest workers at the same time.
+        run: |
+          uv pip install --system --compile-bytecode -r requirements.txt
+          python -m compileall -q -j 0 backend/app
       - name: pytest
         if: steps.plan.outputs.backend == 'full'
         env:
           GSSG_DATA_DIR: ${{ runner.temp }}/gssg-data
         # worksteal: an idle worker takes tests that a busy one has not started.
-        run: pytest -n auto --dist worksteal --shard=${{ matrix.shard }}/6 --junitxml=${{ runner.temp }}/times.xml
+        run: pytest -n auto --dist worksteal --shard=${{ matrix.shard }}/5 --junitxml=${{ runner.temp }}/times.xml
       - uses: actions/upload-artifact@v4
         with:
           name: be-${{ matrix.shard }}
@@ -162,7 +165,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: frontend
@@ -188,7 +191,7 @@ jobs:
       # Vitest leaves one CPU idle by default.
       - name: vitest
         if: steps.plan.outputs.frontend == 'true'
-        run: pnpm test --shard=${{ matrix.shard }}/5 --maxWorkers=4 --reporter=default --reporter=json --outputFile=${{ runner.temp }}/times.json
+        run: pnpm test --shard=${{ matrix.shard }}/4 --maxWorkers=4 --reporter=default --reporter=json --outputFile=${{ runner.temp }}/times.json
       - uses: actions/upload-artifact@v4
         with:
           name: fe-${{ matrix.shard }}
