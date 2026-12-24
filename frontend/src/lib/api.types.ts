@@ -19658,6 +19658,8 @@ export interface components {
             position_ar: string;
             /** Position En */
             position_en: string;
+            /** Rank */
+            rank?: number | null;
             /** Department */
             department: string;
             /** Duty Post */

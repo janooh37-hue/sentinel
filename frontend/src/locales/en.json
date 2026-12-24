@@ -8201,6 +8201,8 @@
     "takeOff": "Take off duty",
     "takeOffPerson": "Take {{name}} off duty",
     "reorder": "Reorder rows",
+    "sortByRank": "Sort by designation",
+    "sorted": "Sorted: highest designation first in each branch",
     "moveUp": "Move {{name}} up",
     "moveDown": "Move {{name}} down",
     "movedUp": "Moved {{name}} up",

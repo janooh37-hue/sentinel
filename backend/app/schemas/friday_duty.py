@@ -70,6 +70,8 @@ class FridayPerson(BaseModel):
     name_en: str
     position_ar: str
     position_en: str
+    #: Place in the timesheet's designation order, highest first. Only editable rosters have it.
+    rank: int | None = None
     department: str
     duty_post: str
     group: Group | None

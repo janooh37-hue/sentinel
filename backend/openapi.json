@@ -78880,6 +78880,17 @@
             "type": "string",
             "title": "Position En"
           },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
           "department": {
             "type": "string",
             "title": "Department"

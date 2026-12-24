@@ -244,6 +244,25 @@ describe('Friday Duty', () => {
     expect(submitted[1]).toEqual({ path: '/api/v1/friday-duty/week', body: { token: base.token, finalize: false, rows } })
   })
 
+  it('sorts each branch by designation without moving the branches', async () => {
+    const [person] = proposal().rows
+    const staff = ([['G9921', 'Second', 11], ['G9922', 'First', 11], ['G9923', 'Second', null], ['G9924', 'First', 4],
+      ['G9925', 'Second', 5], ['G9926', 'First', 11]] as const).map(([employee_id, branch, rank]) =>
+      ({ ...person, employee_id, branch, rank, edit: { ...person.edit, employee_id } }))
+    const submitted: FridayWrite[] = []
+    const { user } = testPage((url, request) => {
+      if (!url.pathname.endsWith('/week')) return noUnexpectedRequest(url, request)
+      if (request.method === 'PUT') submitted.push(JSON.parse(String(request.body)))
+      return Response.json(proposal({ rows: staff }))
+    })
+    await user.click(await screen.findByRole('button', { name: t('reorder') }))
+    await user.click(screen.getByRole('button', { name: t('sortByRank') }))
+    await user.click(screen.getByRole('button', { name: t('saveDraft') }))
+    await waitFor(() => expect(submitted).toHaveLength(1))
+    // Equal designations keep their order, and nobody without one jumps ahead.
+    expect(submitted[0].rows.map((row) => row.employee_id)).toEqual(['G9925', 'G9921', 'G9923', 'G9924', 'G9922', 'G9926'])
+  })
+
   it('guards Back and unload before weekly edits are applied, then allows explicit discard', async () => {
     const { user, router } = testPage((url, request) => {
       if (url.pathname.endsWith('/week')) return Response.json(proposal({ day: url.searchParams.get('day')! }))

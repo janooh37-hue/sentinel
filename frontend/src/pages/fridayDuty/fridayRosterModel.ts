@@ -103,6 +103,17 @@ export function applyRosterEdits(week: FridayWeek, edits: FridayEdit[] | null): 
   })
 }
 
+/** Highest designation first inside each branch. Branches keep the order the paper prints them in. */
+export function sortByDesignation(rows: readonly FridayPerson[]): FridayPerson[] {
+  const branches = new Map<string, FridayPerson[]>()
+  for (const row of [...rows.filter(({ status }) => status === 'work'), ...rows]) {
+    if (!branches.has(row.branch)) branches.set(row.branch, [])
+  }
+  for (const row of rows) branches.get(row.branch)!.push(row)
+  return [...branches.values()].flatMap((people) =>
+    people.sort((a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER)))
+}
+
 export function sameRosterEdits(week: FridayWeek, edits: readonly FridayEdit[]): boolean {
   return week.rows.length === edits.length && week.rows.every(({ edit }, index) => {
     const next = edits[index]

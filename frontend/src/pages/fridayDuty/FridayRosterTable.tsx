@@ -7,7 +7,7 @@ import { DialogRoot } from '@/components/ui/dialog'
 import type { FridayEdit, FridayPerson, FridayWeek } from '@/lib/fridayDutyApi'
 import { cn } from '@/lib/utils'
 import { FridayPersonDialog } from './FridayPersonDialog'
-import { canSetWorking, employeeName, matchesEmployee, rosterSearchTerms } from './fridayRosterModel'
+import { canSetWorking, employeeName, employeePosition, matchesEmployee, rosterSearchTerms } from './fridayRosterModel'
 import { rosterButtonClass, rosterFieldClass } from './FridayRosterScaffold'
 import { RosterAttendance } from './RosterAttendance'
 import { useRosterFormats } from './useRosterFormats'
@@ -15,7 +15,7 @@ import { useRosterFormats } from './useRosterFormats'
 const filters = ['work', 'off', 'exceptions', 'all'] as const
 type RosterFilter = (typeof filters)[number]
 
-export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty, onAssign, onEdit, onMove }: {
+export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty, onAssign, onEdit, onMove, onSort }: {
   week: FridayWeek
   rows: readonly FridayPerson[]
   counts: Record<RosterFilter, number>
@@ -24,6 +24,7 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
   onAssign?: (employeeId: string, opener: HTMLElement | null) => void
   onEdit: (edit: FridayEdit) => void
   onMove: (employee: string, neighbor: string) => void
+  onSort: () => void
 }) {
   const { t, i18n } = useTranslation()
   const { number } = useRosterFormats()
@@ -86,7 +87,7 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
             </Button>
           ))}
         </div>
-        <div className="flex min-w-0 grow items-center gap-2 sm:grow-0">
+        <div className="flex min-w-0 grow flex-wrap items-center gap-2 sm:grow-0">
           <label className="relative min-w-0 grow sm:w-72">
             <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
@@ -95,6 +96,10 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
               placeholder={t('fridayDuty.searchPeople')} aria-label={t('fridayDuty.searchPeople')}
             />
           </label>
+          {reorder && <Button variant="outline" className={cn(rosterButtonClass, 'shrink-0')} onClick={() => {
+            onSort()
+            setAnnouncement(t('fridayDuty.sorted'))
+          }}>{t('fridayDuty.sortByRank')}</Button>}
           {editable && rows.length > 1 && <Button variant={reorder ? 'secondary' : 'ghost'}
             className={cn(rosterButtonClass, 'shrink-0 px-2 text-foreground max-sm:min-w-11')} aria-pressed={reorder} onClick={() => setReorder(!reorder)}>
             <ArrowUpDown className="size-4 shrink-0" aria-hidden /><span className="max-sm:sr-only">{t('fridayDuty.reorder')}</span>
@@ -136,6 +141,7 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
                           {assign ? <span className="rounded bg-warning-soft px-2 py-0.5 font-medium text-warning">{t('fridayDuty.status.unassigned')}</span>
                             : filter === 'all' && row.group && <span className="text-xs">{t('fridayDuty.group', { group: row.group })}</span>}
                         </span>
+                        {reorder && employeePosition(row, ar) && <span className="mt-0.5 block text-muted-foreground"><bdi>{employeePosition(row, ar)}</bdi></span>}
                         <span className="sr-only">{t(assign ? 'fridayDuty.assignGroup' : 'fridayDuty.details')}</span>
                       </button>
                       <div className="min-w-0 wrap-anywhere">
