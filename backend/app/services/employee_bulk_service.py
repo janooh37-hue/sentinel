@@ -153,13 +153,26 @@ def _name_key(name: str | None) -> str:
     return normalize_ar(name or "").casefold()
 
 
+#: Written apart or together: عبد الله, Abdul Rahman, Al-Mansoori.
+_NAME_PREFIX: Final = re.compile(r"\b(عبد|ابو|al|el|abu|abd|abdul|abdel) (?=\w)")
+
+
+def _name_words(name: str | None) -> list[str]:
+    words = " ".join(re.findall(r"\w+", _name_key(name)))
+    return _NAME_PREFIX.sub(r"\1", words).split()
+
+
+def _person_key(name: str | None) -> str:
+    return "".join(_name_words(name))
+
+
 def _same_person(row: Mapping[str, str], name_ar: str | None, name_en: str | None) -> bool | None:
     """Whether a list and Sentinel name the same person; ``None`` when neither name compares.
 
     Lists often leave out a middle or family name, so the shorter name decides.
     """
     pairs = [
-        (set(_name_key(ours).split()), set(_name_key(theirs).split()))
+        (set(_name_words(ours)), set(_name_words(theirs)))
         for ours, theirs in ((row["name_ar"], name_ar), (row["name_en"], name_en))
         if ours and theirs
     ]
@@ -288,6 +301,10 @@ def _implied_site(*places: str) -> EmployeeSite:
     return "al_wathba_1" if any(map(names_wathba_1, places)) else DEFAULT_SITE
 
 
+#: Folded names already used for each place and for job titles.
+_Known = Mapping[str, Collection[str]]
+
+
 _PLACES: Final = ("department", "duty_unit", "duty_post")
 
 
@@ -298,7 +315,7 @@ def _site_in(field: str, text: str, *, named: bool = True) -> str | None:
     return read_site(text, named=named)
 
 
-def _place(values: dict[str, str]) -> None:
+def _place(values: dict[str, str], known: _Known) -> None:
     """Settle the site: its own column, else whichever place cell says which one."""
     written = values["site"]
     if own := _site_in("site", written, named=False):
@@ -312,7 +329,9 @@ def _place(values: dict[str, str]) -> None:
         # Lists often put only the site under "location" or "department". Whatever stood
         # in the site column instead trades places with it.
         if site := _site_in(field, values[field], named=field != "department"):
-            values["site"], values[field] = site, written
+            # Only a place already in use is surely one: "Al Wathba" alone is a vague site.
+            if not written or _name_key(written) in known[field]:
+                values["site"], values[field] = site, written
             return
     values["site"] = written or _implied_site(*(values[field] for field in _PLACES))
 
@@ -342,15 +361,13 @@ _EXPIRY_OF: Final[dict[str, EmployeeBulkField]] = {
 }
 _NAMES: Final[tuple[EmployeeBulkField, ...]] = ("name_ar", "name_en")
 
-#: Folded names already used for each place and for job titles.
-_Known = Mapping[str, Collection[str]]
-
 
 def _phone_ok(text: str) -> bool:
     """A usable phone, not one that Excel or a typing slip has damaged."""
-    digits = re.sub(r"[\s()-]", "", text.translate(_DIGITS))
-    if re.search(r"\d[a-z.]+\+?\d", digits, re.IGNORECASE):  # 9.71502E+11, 05O1234567
+    text = text.translate(_DIGITS)
+    if re.search(r"\d(?:[a-z]|e\+)\d", text, re.IGNORECASE):  # 05O1234567, 9.71502E+11
         return False
+    digits = re.sub(r"[\s().-]", "", text)
     if re.fullmatch(r"0[1-9]\d*", digits) and len(digits) not in (9, 10):
         return False
     return normalize_phone(text) is not None
@@ -524,7 +541,7 @@ def _is_blank(text: str) -> bool:
     return re.search(r"\w", text) is None or text.casefold() in _BLANKS
 
 
-def _clean(row: EmployeeBulkRowWrite) -> dict[str, str]:
+def _clean(row: EmployeeBulkRowWrite, known: _Known) -> dict[str, str]:
     cells = row.model_dump(exclude={"row", "kept"})
     values = {key: " ".join(text.split()) for key, text in cells.items()}
     for field, text in values.items():
@@ -534,7 +551,7 @@ def _clean(row: EmployeeBulkRowWrite) -> dict[str, str]:
         if _is_blank(text) or (field in _NAMES and text.startswith("#")):
             values[field] = ""
     values["id"] = re.sub(r"[\s_-]+", "", values["id"].translate(_DIGITS)).upper()
-    _place(values)
+    _place(values, known)
     status = _read_status(values["status"])
     if status == "loaned":
         values["site"] = LOANED
@@ -646,7 +663,7 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
     }
     by_name: defaultdict[str, list[str]] = defaultdict(list)
     for person in known:
-        for key in {_name_key(person.name_ar), _name_key(person.name_en)} - {""}:
+        for key in {_person_key(person.name_ar), _person_key(person.name_en)} - {""}:
             by_name[key].append(person.id)
     by_document: dict[str, str] = {}
     for person in known:
@@ -666,7 +683,7 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
         - {""}
     }
 
-    cleaned = [(row, _clean(row)) for row in rows]
+    cleaned = [(row, _clean(row, names)) for row in rows]
     same_number: defaultdict[str, list[tuple[int, dict[str, str]]]] = defaultdict(list)
     for row, values in cleaned:
         same_number[values["id"]].append((row.row, values))
@@ -687,12 +704,13 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
             state = "fix" if issues else "ready"
         notes: list[EmployeeBulkNote] = []
         if state == "exists":
-            # A mistyped number, or a new person given a used one.
-            if not same_person and (values["name_ar"] or values["name_en"]):
+            if same_person is False:  # a mistyped number, or a new person given a used one
                 notes.append(EmployeeBulkNote(code="other_name"))
+            elif same_person is None and (values["name_ar"] or values["name_en"]):
+                notes.append(EmployeeBulkNote(code="names_not_compared"))
         else:
             moving = {issue.field for issue in issues if issue.code == "misplaced"}
-            keys = {_name_key(values["name_ar"]), _name_key(values["name_en"])} - {""}
+            keys = {_person_key(values["name_ar"]), _person_key(values["name_en"])} - {""}
             same = [other for key in keys for other in by_name[key] if other != number]
             for key in keys if number else ():  # the next person in this list with the name
                 by_name[key].append(number)

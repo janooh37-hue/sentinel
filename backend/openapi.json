@@ -72077,6 +72077,7 @@
               "same_name",
               "same_document",
               "other_name",
+              "names_not_compared",
               "new_department",
               "new_unit",
               "new_post",

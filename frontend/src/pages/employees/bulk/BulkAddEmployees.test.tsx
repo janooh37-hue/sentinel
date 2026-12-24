@@ -38,6 +38,7 @@ async function review(rows: EmployeeBulkRow[]) {
 
 beforeEach(async () => {
   vi.resetAllMocks()
+  vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: [...rows] }))
   vi.mocked(api.lookupEmployees).mockResolvedValue({ items: [], total: 0, limit: 500, offset: 0 })
   await i18n.changeLanguage('en')
 })
@@ -59,7 +60,7 @@ it('adds only the ready people and keeps the ones that still need fixing', async
   await userEvent.type(field, 'T0002')
   await userEvent.click(screen.getByRole('button', { name: 'Save and check' }))
   expect(await screen.findByRole('button', { name: 'Add 1 employee' })).toBeEnabled()
-  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0]).toMatchObject([{ id: 'T0002' }])
+  expect(vi.mocked(api.checkEmployeeList).mock.lastCall?.[0]).toMatchObject([{ id: 'T0002' }])
 })
 
 it('bases only the ticked people at Al Wathba 1, then everyone left in one unit', async () => {
@@ -479,7 +480,7 @@ it('lets a mistyped number of someone new be corrected, also after the others we
   await userEvent.type(number, 'T0033')
   await userEvent.click(screen.getByRole('button', { name: 'Save and check' }))
   expect(await screen.findByRole('button', { name: 'Add 1 employee' })).toBeEnabled()
-  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0]).toMatchObject([{ row: 3, id: 'T0033' }])
+  expect(vi.mocked(api.checkEmployeeList).mock.lastCall?.[0]).toMatchObject([{ row: 3, id: 'T0033' }])
 })
 
 it('empties the old post as soon as the row is moved to another unit', async () => {
@@ -562,4 +563,24 @@ it('keeps a unit typed on the row while a check moves that row to be fixed', asy
   answer()
   await screen.findByRole('heading', { name: '1 person needs fixing' })
   await waitFor(() => expect(within(screen.getByRole('list')).getByLabelText('Home unit')).toHaveValue('First'))
+})
+
+it('checks the people left after adding, since their problem may be gone', async () => {
+  open()
+  await review([person(2), person(3, { id: 'T0002', state: 'fix', issues: [issue('id', 'repeated', { detail: '2' })] })])
+  vi.mocked(api.addEmployeeList).mockResolvedValue({ added: ['T0002'], skipped: [] })
+  vi.mocked(api.checkEmployeeList).mockResolvedValue({ rows: [person(3, { id: 'T0002', state: 'exists' })] })
+  await userEvent.click(screen.getByRole('button', { name: 'Add 1 employee' }))
+  expect(await screen.findByText('1 person already in Sentinel, left unchanged')).toBeInTheDocument()
+  expect(screen.queryByText('Row 2 already has this number.')).not.toBeInTheDocument()
+})
+
+it('includes someone listed under a used number when setting everyone', async () => {
+  open()
+  await review([person(1), person(3, { state: 'exists', notes: [{ code: 'other_name', detail: null }] }), person(4, { state: 'exists' })])
+  const panel = within(screen.getByRole('form', { name: 'Set where all 2 people are based' }))
+  await userEvent.click(panel.getByRole('button', { name: 'Loaned' }))
+  await userEvent.click(panel.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(api.checkEmployeeList).toHaveBeenCalled())
+  expect(vi.mocked(api.checkEmployeeList).mock.calls[0][0].map((row) => row.site)).toEqual(['loaned', 'loaned', 'al_wathba_2'])
 })

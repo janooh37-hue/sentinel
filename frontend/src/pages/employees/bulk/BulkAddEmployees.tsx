@@ -88,10 +88,11 @@ export function BulkAddEmployees({ onClose }: { onClose: () => void }): React.JS
       // Someone else took the number meanwhile: this person was not added and stays.
       const taken = new Map(result.skipped.filter(hasOtherName).map((row) => [row.row, row]))
       const sentRows = new Set(sent.map(({ row }) => row))
-      setList((current) => {
-        const rows = current?.rows.flatMap((row) => taken.get(row.row) ?? ((row.state === 'fix' || hasOtherName(row)) && !sentRows.has(row.row) ? [row] : [])) ?? []
-        return current && rows.length > 0 ? { ...current, rows } : null
-      })
+      const rows = list?.rows.flatMap((row) => taken.get(row.row) ?? ((row.state === 'fix' || hasOtherName(row)) && !sentRows.has(row.row) ? [row] : [])) ?? []
+      setList((current) => current && rows.length > 0 ? { ...current, rows } : null)
+      // Their problems may have been about someone who is now in Sentinel.
+      latest.current = rows
+      if (rows.length > 0) check.mutate(rows)
     },
   })
   const busy = check.isPending || save.isPending

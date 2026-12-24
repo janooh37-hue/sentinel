@@ -106,7 +106,7 @@ export function BulkReview({ rows, unchecked, drafts, place, adding, editing, on
   /** Ticked people, else everyone not in Sentinel yet, those still to fix included. */
   function applyPlace(): void {
     const chosen: BulkPlace = Object.fromEntries(Object.entries(place).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value))
-    const targets = new Set(selected.length > 0 ? selected : [...fix, ...ready])
+    const targets = new Set(selected.length > 0 ? selected : [...fix, ...ready, ...otherName])
     setTicked(new Set())
     onPlace({})
     onChange(rows.map((item) => {
@@ -135,8 +135,8 @@ export function BulkReview({ rows, unchecked, drafts, place, adding, editing, on
 
   return (
     <div className="space-y-6">
-      {fix.length + ready.length > 0 && (
-        <BulkPlacePanel place={place} onPlace={onPlace} selected={selected.length} total={fix.length + ready.length} roster={roster} disabled={adding || editing !== null} onApply={applyPlace} />
+      {fix.length + ready.length + otherName.length > 0 && (
+        <BulkPlacePanel place={place} onPlace={onPlace} selected={selected.length} total={fix.length + ready.length + otherName.length} roster={roster} disabled={adding || editing !== null} onApply={applyPlace} />
       )}
       {fix.length > 0 && (
         <section aria-labelledby="bulk-fix-heading">
@@ -224,7 +224,7 @@ export function BulkReview({ rows, unchecked, drafts, place, adding, editing, on
       )}
 
       {existing.length > 0 && (
-        <details className="rounded-lg border border-border bg-surface" open={otherName.length > 0 || undefined}>
+        <details className="rounded-lg border border-border bg-surface" open={existing.some((row) => row.notes.length > 0) || undefined}>
           <summary className="min-h-11 cursor-pointer content-center px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">{t('employees.bulk.existingTitle', { count: existing.length })}</summary>
           {otherName.length > 0 && (
             <ul className="divide-y divide-hairline border-t border-hairline">
@@ -240,7 +240,7 @@ export function BulkReview({ rows, unchecked, drafts, place, adding, editing, on
             </ul>
           )}
           <ul className="grid gap-x-6 gap-y-1 border-t border-hairline px-4 py-3 text-sm text-muted-foreground sm:grid-cols-2 lg:grid-cols-3">
-            {existing.filter((row) => !hasOtherName(row)).map((row) => <li key={row.row} className="flex min-w-0 gap-2 wrap-anywhere"><bdi dir="ltr" className="shrink-0 font-mono">{row.id}</bdi><bdi>{bulkRowName(row, i18n.language)}</bdi></li>)}
+            {existing.filter((row) => !hasOtherName(row)).map((row) => <li key={row.row} className="flex min-w-0 gap-2 wrap-anywhere"><bdi dir="ltr" className="shrink-0 font-mono">{row.id}</bdi><div className="min-w-0"><bdi>{bulkRowName(row, i18n.language)}</bdi><RowNotes row={row} /></div></li>)}
           </ul>
         </details>
       )}

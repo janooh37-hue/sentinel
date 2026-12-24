@@ -1014,7 +1014,15 @@ def test_a_damaged_phone_is_stopped(client, phone):
 
 
 @pytest.mark.parametrize(
-    "phone", ["501234567.0", "+971 50 123 4567", "00971501234567", "02 1234567"]
+    "phone",
+    [
+        "501234567.0",
+        "050.123.4567",
+        "0501234567 ext 12",
+        "+971 50 123 4567",
+        "00971501234567",
+        "02 1234567",
+    ],
 )
 def test_usual_phone_spellings_are_accepted(client, phone):
     [row] = _read(client, f"Employee no\tName\tPhone\nT0012\tSalem\t{phone}\n")["rows"]
@@ -1046,3 +1054,49 @@ def test_a_long_paste_with_a_stray_quote_is_still_read(client):
         "rows"
     ]
     assert len(rows) == 480
+
+
+def test_an_expiry_of_something_else_does_not_hide_the_passport_expiry(client):
+    text = (
+        "Employee No\tName\tVisa No\tExpiry\tPassport No\tExpiry\n"
+        "T0012\tSalem\t1\t1/1/2028\tAB1234567\t4/3/2031\n"
+    )
+    body = _read(client, text)
+    assert body["rows"][0]["passport_expiry"] == "2031-03-04"
+    assert body["unused_headings"] == ["Visa No", "Expiry"]
+
+
+def test_a_hidden_sheet_is_not_read(client):
+    heads = ("Employee no", "Name")
+    book = _sheets(Old=[heads, ("T0011", "Last Year")], Now=[heads, ("T0012", "Salem")])
+    book["Old"].sheet_state = "hidden"
+    book.active = 1
+    body = _upload(client, _saved(book)).json()
+    assert ([row["id"] for row in body["rows"]], body["other_sheets"]) == (["T0012"], [])
+
+
+@pytest.mark.parametrize(
+    ("ours", "listed"),
+    [("عبد الله سالم", "عبدالله سالم"), ("أبو بكر علي", "ابوبكر علي")],
+)
+def test_a_name_written_apart_or_together_is_one_person(client, api_db, ours, listed):
+    api_db.add(Employee(id="G4001", name_en="Someone", name_ar=ours))
+    api_db.commit()
+    text = f"Employee no\tالاسم بالعربية\nG4001\t{listed}\nT0012\t{listed}\n"
+    known, new = _read(client, text)["rows"]
+    assert (known["state"], known["notes"]) == ("exists", [])
+    assert {"code": "same_name", "detail": "G4001"} in new["notes"]
+
+
+def test_a_known_number_without_a_comparable_name_is_worth_a_look(client, api_db):
+    api_db.add(Employee(id="G4001", name_en="Omar Saleh"))
+    api_db.commit()
+    [row] = _read(client, "Employee no\tالاسم بالعربية\nG4001\tسالم راشد\n")["rows"]
+    assert [note["code"] for note in row["notes"]] == ["names_not_compared"]
+
+
+def test_a_vague_site_is_not_saved_as_a_unit(client):
+    [row] = _read(client, "Employee no\tName\tSite\tUnit\nT0012\tSalem\tAl Wathba\tWathba 1\n")[
+        "rows"
+    ]
+    assert (row["site"], row["duty_unit"], row["state"]) == ("Al Wathba", "Wathba 1", "fix")

@@ -591,6 +591,7 @@
         "same_name": "Same name as {{id}}. Check that this is a different person.",
         "same_document": "{{id}} has the same UAE ID or passport number. Check that this is a different person.",
         "other_name": "This number is already in Sentinel and the names do not match. Check the number.",
+        "names_not_compared": "This number is already in Sentinel, but the names could not be compared. Check that it is the same person.",
         "new_unit": "New unit: no one is in it yet.",
         "new_post": "New post: no one is at it yet.",
         "new_position": "New job title: no one has it yet.",

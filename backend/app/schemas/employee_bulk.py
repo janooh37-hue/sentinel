@@ -102,6 +102,7 @@ class EmployeeBulkNote(BaseModel):
         "same_name",
         "same_document",
         "other_name",
+        "names_not_compared",
         "new_department",
         "new_unit",
         "new_post",
@@ -111,7 +112,8 @@ class EmployeeBulkNote(BaseModel):
     ]
     #: ``same_name``, ``same_document``: the number of the existing employee.
     #: ``unknown_status``: the text. ``other_name``: this number is in
-    #: Sentinel, and the names do not match.
+    #: Sentinel, and the names do not match. ``names_not_compared``: it is, and
+    #: Sentinel has no name in the language of the list.
     detail: str | None = None
 
 

@@ -232,18 +232,22 @@ def _heading_columns(row: Sequence[str]) -> dict[int, str] | None:
     document = None
     # "Expiry" ahead of the first document: here it comes before what it belongs to.
     expiry_first = False
+    other = False  # the heading before this one is of something not read, such as a visa
     for column, cell in enumerate(row):
         field = _heading_field(cell) if cell else None
         if field in ("uae_id_no", "passport_no"):
             document = None if expiry_first else field
         elif field == "expiry":
-            expiry_first = expiry_first or not {"uae_id_no", "passport_no"} & {*columns.values()}
+            if not other and not {"uae_id_no", "passport_no"} & {*columns.values()}:
+                expiry_first = True
             field = document and document.replace("_no", "_expiry")
             document = None
         elif cell and _heading(cell) not in _ISSUE_HEADINGS:
             document = None
+            other = field is None
         if field is None:
             continue
+        other = False
         if field == "name" and "name" in columns.values():
             field = "name_2"  # "الاسم" and "Name" side by side
         taken = next((at for at, name in columns.items() if name == field), None)
@@ -485,6 +489,8 @@ def read_workbook(data: bytes) -> EmployeeList:
                 best: _Sheet | None = None
                 with_people: list[str] = []
                 for worksheet in workbook.worksheets:
+                    if worksheet.sheet_state != "visible":  # often last year's list
+                        continue
                     # Some exporters record a wrong used range; read what is there.
                     worksheet.reset_dimensions()
                     sheet = _read_sheet(
