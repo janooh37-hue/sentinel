@@ -19,8 +19,6 @@ jobs:
   scope:
     runs-on: ubuntu-latest
     outputs:
-      backend: ${{ steps.plan.outputs.backend }}
-      frontend: ${{ steps.plan.outputs.frontend }}
       windows: ${{ steps.plan.outputs.windows }}
     steps:
       - uses: actions/checkout@v4
@@ -73,40 +71,45 @@ jobs:
           python -X utf8 scripts/dump_openapi.py
           git diff --exit-code -- backend/openapi.json
 
+  # Each test machine works out the scope itself. Waiting for a scope job costs every
+  # full run 15 to 30 seconds; a machine without work ends after about 10.
   # Shared mode tests the Python consumers of frontend sources and fixtures once.
   backend-tests-shard:
-    needs: scope
-    if: needs.scope.outputs.backend != 'none'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.scope.outputs.backend == 'shared' && '[0]' || '[0,1,2,3]') }}
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: plan
+        run: python3 scripts/ci_scope.py
       - uses: actions/setup-python@v5
+        if: steps.plan.outputs.backend != 'none'
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: requirements.txt
-      - run: pip install -r requirements.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.plan.outputs.backend != 'none'
+        with:
+          version: "0.12.21"
+          enable-cache: false
+      - name: Install requirements
+        if: steps.plan.outputs.backend != 'none'
+        run: uv pip install --system --compile-bytecode -r requirements.txt
       - name: pytest
-        if: needs.scope.outputs.backend == 'full'
-        shell: bash
+        if: steps.plan.outputs.backend == 'full'
         env:
           GSSG_DATA_DIR: ${{ runner.temp }}/gssg-data
-        # The same files a local `pytest` collects: testpaths is backend/tests,
-        # searched recursively for pytest's default test_*.py and *_test.py.
-        run: |
-          find backend/tests -type f \( -name 'test_*.py' -o -name '*_test.py' \) -print0 | sort -z > "$RUNNER_TEMP/pytest-files"
-          mapfile -d '' -t files < "$RUNNER_TEMP/pytest-files"
-          selected=()
-          for ((i=${{ matrix.shard }}; i<${#files[@]}; i+=4)); do selected+=("${files[i]}"); done
-          (( ${#selected[@]} > 0 ))
-          # worksteal: an idle worker takes tests that a busy one has not started.
-          pytest -n auto --dist worksteal "${selected[@]}"
+        # worksteal: an idle worker takes tests that a busy one has not started.
+        run: pytest -n auto --dist worksteal --shard=${{ matrix.shard }}/6 --junitxml=${{ runner.temp }}/times.xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: be-${{ matrix.shard }}
+          path: ${{ runner.temp }}/times.xml
       - name: Python checks of frontend inputs
-        if: needs.scope.outputs.backend == 'shared'
+        if: steps.plan.outputs.backend == 'shared' && matrix.shard == 1
         env:
           GSSG_DATA_DIR: ${{ runner.temp }}/gssg-data
         run: pytest backend/tests/test_capability_references.py backend/tests/test_attendance_verdict_contract.py backend/tests/test_feedback_push_labels.py
@@ -115,16 +118,11 @@ jobs:
 
   backend-tests:
     if: always()
-    needs: [scope, backend-tests-shard]
+    needs: backend-tests-shard
     runs-on: ubuntu-latest
     steps:
-      - name: Require the scheduled test result
-        run: |
-          test "${{ needs.scope.result }}" = success
-          case "${{ needs.scope.outputs.backend }}:${{ needs.backend-tests-shard.result }}" in
-            full:success|shared:success|none:skipped) ;;
-            *) exit 1 ;;
-          esac
+      - name: Require every shard
+        run: test "${{ needs.backend-tests-shard.result }}" = success
 
   # The deploy runs `tsc -b && vite build`; type-check here so a broken
   # frontend fails the PR instead of aborting `mng deploy`.
@@ -160,42 +158,49 @@ jobs:
 
   # Let Vitest partition discovery, so new files are covered without a path list.
   frontend-tests-shard:
-    needs: scope
-    if: needs.scope.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     defaults:
       run:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: plan
+        working-directory: .
+        run: python3 scripts/ci_scope.py
       - uses: pnpm/action-setup@v4
+        if: steps.plan.outputs.frontend == 'true'
         with:
           package_json_file: frontend/package.json
       - uses: actions/setup-node@v4
+        if: steps.plan.outputs.frontend == 'true'
         with:
           node-version: "24"
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+        if: steps.plan.outputs.frontend == 'true'
+      # Vitest leaves one CPU idle by default.
       - name: vitest
-        run: pnpm test --shard=${{ matrix.shard }}/4
+        if: steps.plan.outputs.frontend == 'true'
+        run: pnpm test --shard=${{ matrix.shard }}/5 --maxWorkers=4 --reporter=default --reporter=json --outputFile=${{ runner.temp }}/times.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fe-${{ matrix.shard }}
+          path: ${{ runner.temp }}/times.json
 
   frontend-tests:
     if: always()
-    needs: [scope, frontend-tests-shard]
+    needs: frontend-tests-shard
     runs-on: ubuntu-latest
     steps:
-      - name: Require the scheduled test result
-        run: |
-          test "${{ needs.scope.result }}" = success
-          case "${{ needs.scope.outputs.frontend }}:${{ needs.frontend-tests-shard.result }}" in
-            true:success|false:skipped) ;;
-            *) exit 1 ;;
-          esac
+      - name: Require every shard
+        run: test "${{ needs.frontend-tests-shard.result }}" = success
 
   # Each generator compares to its committed artifact in the job that already
   # has its dependencies. Preserve the required deploy/branch-protection context.
@@ -226,7 +231,14 @@ jobs:
       - name: Install Pester 4.10.1
         run: |
           $ErrorActionPreference = 'Stop'
-          Install-Module -Name Pester -RequiredVersion 4.10.1 -Scope CurrentUser -Force -SkipPublisherCheck
+          $ProgressPreference = 'SilentlyContinue'
+          # Install-Module spends over a minute on setting up its package provider.
+          $package = Join-Path $env:RUNNER_TEMP 'pester.zip'
+          Invoke-WebRequest -UseBasicParsing https://www.powershellgallery.com/api/v2/package/Pester/4.10.1 -OutFile $package
+          if ((Get-FileHash $package -Algorithm SHA256).Hash -ne '898210E1A30C52CD46BA317C2278A9324345214213AA2F7D6B7DFA7B98F37AC9') {
+              throw 'The Pester package does not match its pinned hash.'
+          }
+          Expand-Archive $package (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules\Pester\4.10.1')
       - name: Test mng in Windows PowerShell 5.1
         run: |
           $ErrorActionPreference = 'Stop'
