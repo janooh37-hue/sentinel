@@ -111,6 +111,7 @@ def test_backup_restores_referenced_durable_files_without_keys(tmp_path):
         "book_templates/custom.docx": b"synthetic custom template",
         "vehicle_files/evidence.jpg": b"synthetic vehicle attachment",
         "armory_files/signed.pdf": b"synthetic signed paper",
+        "training_certificates/certificate.pdf": b"synthetic training certificate",
     }
     for name, payload in payloads.items():
         file = data / name

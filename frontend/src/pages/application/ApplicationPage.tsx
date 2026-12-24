@@ -92,6 +92,7 @@ import { addToBasket, basketLabel, countByFormKind, type EmailBasketItem } from 
 import { violationDetailsAr } from '@/lib/violationTypes'
 import { useEmailBasket } from '@/hooks/useEmailBasket'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
+import { TRAINING_PATH, TRAINING_VIEW_CAP } from '@/lib/training'
 import { canViewDutyCover, DUTY_COVER_SERVICE_PATH } from '@/lib/dutyCover'
 import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -117,7 +118,7 @@ import {
   FRIDAY_DUTY_ID,
   INMATE_IMPORT_SIGNED_ID,
   INMATE_MONTHLY_STATS_ID,
-  NATIONAL_SERVICE_ID,
+  TRAINING_ID,
   OTHER_GROUP_ICON,
   OTHER_GROUP_ID,
   SERVICE_GROUPS,
@@ -160,7 +161,7 @@ const taskTerms: Record<string, string> = {
   'Material Request Form (Arabic)': 'supplies stock store طلب مواد مخزن مستلزمات',
   'UAE ID Release List': 'emirates identity بطاقة الهوية الإماراتية',
   [EMPLOYEE_ABSENCE_ID]: 'absent absence no show غياب موظف',
-  [NATIONAL_SERVICE_ID]: 'national service خدمة وطنية',
+  [TRAINING_ID]: 'course training program workshop weapons new guard national service دورة تدريب ورشة أسلحة حراس خدمة وطنية',
   [FRIDAY_DUTY_ID]: 'friday duty weekly office roster rotation schedule دوام الجمعة جدول دوام المكتب التناوب',
   [DUTY_LOCATIONS_ID]: 'post transfer duty location نقل تغيير موقع العمل',
   [INMATE_IMPORT_SIGNED_ID]: 'upload import approved signed paper violation scan رفع إدراج مخالفة موقعة معتمدة',
@@ -1174,7 +1175,6 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   // Inmate Conduct Violations entry modes) show only when their destination would
   // let the user act. Insertion order is the flat search-result order.
   const tileMap = new Map<string, GalleryTile>()
-  const nsTitle = t('leaves.type.National Service')
   const dlTitle = t('dutyLocations.tile.name')
   const absTitle = t('absences.tile.name')
   if (canViewFridayDuty(has)) {
@@ -1187,15 +1187,15 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       onSelect: () => navigate(fridayDutyHref()),
     })
   }
-  if (has('leaves.view') && has('leaves.create')) {
-    tileMap.set(NATIONAL_SERVICE_ID, {
-      id: NATIONAL_SERVICE_ID,
-      name: nsTitle,
-      searchText: nsTitle,
-      category: t('application.nsCategory'),
+  if (has(TRAINING_VIEW_CAP)) {
+    tileMap.set(TRAINING_ID, {
+      id: TRAINING_ID,
+      name: t('training.title'),
+      searchText: t('training.title'),
+      category: t('application.serviceGroups.leave'),
       emoji: '🎖️',
       artwork: 'national-service',
-      onSelect: () => navigate('/leaves?action=ns-new'),
+      onSelect: () => navigate(TRAINING_PATH),
     })
   }
   if (isQuickActionAllowed('General Book', has) && has('documents.duty_transfer')) {

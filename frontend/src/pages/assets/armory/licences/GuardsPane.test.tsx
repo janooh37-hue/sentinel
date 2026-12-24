@@ -123,7 +123,7 @@ describe('GuardsPane', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Next' }))
     await waitFor(() => expect(api.listArmoryGuards).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })))
-    const search = screen.getByRole('searchbox', { name: 'Search by name or G-number' })
+    const search = screen.getByRole('searchbox', { name: 'Search by name or employee number' })
     fireEvent.change(search, { target: { value: 'T-0001' } })
     await waitFor(() => expect(api.listArmoryGuards).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'T-0001', page: 1 })))
     await user.click(screen.getByRole('button', { name: 'Clear search filter' }))
@@ -159,7 +159,7 @@ describe('GuardsPane', () => {
     const opener = screen.getByRole('button', { name: 'Add guard' })
     await user.click(opener)
     const dialog = screen.getByRole('dialog', { name: 'Add guard' })
-    const search = within(dialog).getByRole('searchbox', { name: 'Search by name or G-number' })
+    const search = within(dialog).getByRole('searchbox', { name: 'Search by name or employee number' })
     expect(within(dialog).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
     expect(api.getArmoryGuard).not.toHaveBeenCalled()
     await user.type(search, 'T-0002')

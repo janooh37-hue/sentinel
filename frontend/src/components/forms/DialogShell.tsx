@@ -84,6 +84,10 @@ export function DialogShell({
         returnFocusRef={returnFocusRef}
         onOpenAutoFocus={onOpenAutoFocus}
         onPointerDownOutside={onPointerDownOutside}
+        onEscapeKeyDown={(event) => {
+          // An open suggestion list takes the first Escape; the form keeps its input.
+          if (document.activeElement?.matches('[data-employee-picker-input][aria-expanded="true"]')) event.preventDefault()
+        }}
         hideClose={busy}
         className={cn(
           'bottom-sheet w-full inset-x-0 bottom-0 top-auto max-h-[92dvh] max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-2xl transition-none',

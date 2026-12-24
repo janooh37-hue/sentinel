@@ -16,7 +16,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.core import leave_lifecycle
-from app.db.models import Leave
+from app.db.models import Leave, TrainingCourse, TrainingEnrolment
 from app.db.workforce_models import (
     AttendanceCase,
     AttendanceEvaluation,
@@ -24,6 +24,15 @@ from app.db.workforce_models import (
 )
 
 _DUBAI = ZoneInfo("Asia/Dubai")
+
+#: The course behind a training-cover ``Leave`` in the enclosing query, else NULL.
+COURSE_NAME = (
+    select(TrainingCourse.name)
+    .join(TrainingEnrolment, TrainingEnrolment.course_id == TrainingCourse.id)
+    .where(TrainingEnrolment.id == Leave.training_enrolment_id)
+    .correlate(Leave)
+    .scalar_subquery()
+)
 
 
 @dataclass(frozen=True)
@@ -57,14 +66,16 @@ _REASON_PRIORITY = {
     "LEAVE_NATIONAL_SERVICE": 0,
     "LEAVE_SICK": 1,
     "LEAVE_ANNUAL": 2,
-    "LEAVE_DUTY": 3,
-    "LEAVE_OTHER": 4,
+    "LEAVE_TRAINING": 3,
+    "LEAVE_DUTY": 4,
+    "LEAVE_OTHER": 5,
 }
 
 REASON_BY_LEAVE_KIND: dict[leave_lifecycle.LeaveKind, str] = {
     "national_service": "LEAVE_NATIONAL_SERVICE",
     "sick": "LEAVE_SICK",
     "annual": "LEAVE_ANNUAL",
+    "training": "LEAVE_TRAINING",
     "duty": "LEAVE_DUTY",
     "other": "LEAVE_OTHER",
 }
@@ -377,6 +388,7 @@ def enqueue_unreflected_leave_excusals(
 
 
 __all__ = [
+    "COURSE_NAME",
     "LEAVE_KIND_BY_REASON",
     "REASON_BY_LEAVE_KIND",
     "ExcusingLeaveResolution",

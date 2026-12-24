@@ -192,8 +192,10 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
   const dialogOpener = useRef<HTMLElement>(null)
   const finalizeOpener = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
-  const basis = editing?.basis ?? week
-  const edits = editing?.edits ?? null
+  // A holiday added meanwhile cancels the Friday, so an open edit no longer applies.
+  const active = week.holiday ? null : editing
+  const basis = active?.basis ?? week
+  const edits = active?.edits ?? null
   const dirty = edits !== null
   const payload = (finalize: boolean): FridayWrite => ({ token: basis.token, rows: edits ?? basis.rows.map((row) => row.edit), finalize })
   const save = useMutation({
@@ -227,7 +229,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
     }
   })
   const error = save.error ?? revise.error ?? download.error ?? loadError
-  const stale = (editing !== null && editing.observedToken !== week.token) || (error instanceof ApiError && error.code === 'FRIDAY_STALE')
+  const stale = (active !== null && active.observedToken !== week.token) || (error instanceof ApiError && error.code === 'FRIDAY_STALE')
   const editable = canManage && !stale && !week.holiday && week.editable && basis.editable && basis.state !== 'final' && selection.revision === undefined
   const rows = useMemo(() => applyRosterEdits(basis, edits), [basis, edits])
   useEffect(() => {
@@ -305,21 +307,21 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
           status={<>
             <span className="font-semibold text-primary-text">{t('fridayDuty.group', { group: basis.group })}</span>
             <span className={cn('inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold',
-              basis.state === 'final' ? 'bg-primary-soft text-primary-on-soft' : 'bg-surface-tinted text-foreground')}>
-              {basis.state === 'final' && <Check aria-hidden className="size-3.5" />}
-              {t(week.holiday && basis.state === 'proposal' ? 'fridayDuty.holidayShort' : recording && basis.state !== 'draft' ? `fridayDuty.recordState.${basis.state === 'proposal' && basis.revision > 1 ? 'correction' : basis.state}` : `fridayDuty.state.${basis.state}`)}
+              basis.state === 'final' && !week.holiday ? 'bg-primary-soft text-primary-on-soft' : 'bg-surface-tinted text-foreground')}>
+              {basis.state === 'final' && !week.holiday && <Check aria-hidden className="size-3.5" />}
+              {t(week.holiday ? 'fridayDuty.holidayShort' : recording && basis.state !== 'draft' ? `fridayDuty.recordState.${basis.state === 'proposal' && basis.revision > 1 ? 'correction' : basis.state}` : `fridayDuty.state.${basis.state}`)}
             </span>
             {(basis.revision > 1 || selection.revision !== undefined) && <FridayVersions day={day} revision={basis.revision} access={access} busy={busy} onOpenWeek={onOpenWeek} />}
           </>}
           actions={editable && <Button variant={needsSetup ? 'default' : 'ghost'} className={cn(rosterButtonClass, 'px-2 max-sm:w-full max-sm:justify-center', !needsSetup && 'text-foreground')} disabled={dirty || busy} onClick={(event) => showDialog('groups', event)}>
             <UsersRound aria-hidden className="size-4 shrink-0" />{t('fridayDuty.groupsTitle')}
           </Button>} />
-        {week.holiday && <p role="status" className="border-t px-4 py-3 text-sm font-medium">{t('fridayDuty.holiday')}</p>}
+        {week.holiday && <p role="status" className="border-t px-4 py-3 text-sm font-medium">{t(basis.state === 'final' ? 'fridayDuty.holidayIssued' : 'fridayDuty.holiday')}</p>}
         {(!week.holiday || savedAt || basis.state === 'final' || selection.revision !== undefined) && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 sm:px-5 sm:py-3">
             <div className="min-w-0 grow basis-64 text-sm leading-relaxed wrap-anywhere">
               {editable && dirty && <p className="font-medium text-warning">{t('fridayDuty.unsaved')}</p>}
-              {unassigned > 0 && <p className="font-medium text-warning">
+              {unassigned > 0 && !week.holiday && <p className="font-medium text-warning">
                 {t('fridayDuty.countUnassigned', { total: number.format(unassigned) })}
                 {editable && !dirty && <> · {t('fridayDuty.unassignedHelp')}</>}
               </p>}
@@ -337,7 +339,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
                 </span>
                 {attendance.pending > 0 && <span>{t('fridayDuty.countPending', { total: number.format(attendance.pending) })}</span>}
               </p>}
-              {annual > 0 && !attended && <p className="text-foreground">{t('fridayDuty.countAnnual', { total: number.format(annual) })}</p>}
+              {annual > 0 && !attended && !week.holiday && <p className="text-foreground">{t('fridayDuty.countAnnual', { total: number.format(annual) })}</p>}
               {savedAt && !Number.isNaN(savedAt.getTime()) && <p className="text-xs text-muted-foreground">
                 <time dateTime={savedAt.toISOString()}>{stamp.format(savedAt)}</time>{basis.saved_by && <> · <bdi>{basis.saved_by}</bdi></>}
               </p>}
@@ -372,7 +374,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
             </div>
           </div>
         )}
-        {notice && <p role="status" className="border-t px-4 py-2 text-sm font-medium text-primary-on-soft">{t(notice)}</p>}
+        {notice && !week.holiday && <p role="status" className="border-t px-4 py-2 text-sm font-medium text-primary-on-soft">{t(notice)}</p>}
       </section>
       {error ? <RosterError error={error} onRetry={stale || error === loadError ? () => { if (dirty) setConfirmation('reload'); else refresh() } : undefined} />
         : stale ? <RosterError error={new ApiError(409, 'FRIDAY_STALE', '')} onRetry={() => { if (dirty) setConfirmation('reload'); else refresh() }} /> : null}

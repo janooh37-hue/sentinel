@@ -651,7 +651,7 @@ def test_a_wrong_receipt_is_cancelled_once_its_serial_is_put_back(store: Store) 
     assert store.serials("rifle") == {}
 
 
-# ── Records made before 0147 ─────────────────────────────────────────────────
+# ── Records made before 0149 ─────────────────────────────────────────────────
 
 
 def _old_posting(store: Store, kind: str, **values: Any) -> ArmoryPosting:
@@ -790,7 +790,7 @@ def test_old_handings_keep_their_printed_reference_and_name_who_answers(store: S
     back = store.give_back(old.id, _back(paper["lines"][0], 1))
     assert back["record_ref"] == f"RT-{back['id']:04d}"
 
-    # Before 0147 a damaged weapon came back straight into repair.
+    # Before 0149 a damaged weapon came back straight into repair.
     line = store.db.query(ArmoryPostingLine).filter_by(posting_id=back["id"]).one()
     serial = store.db.get(ArmorySerial, serial.id)
     assert serial is not None

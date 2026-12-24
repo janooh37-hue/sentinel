@@ -1,13 +1,13 @@
 /**
- * ExpiryPage — filterable list of Emirates ID and passport expiry across
- * active employees. Gated on `expiry.view`.
+ * ExpiryPage — filterable list of Emirates ID, passport and training
+ * certificate expiry across active employees. Gated on `expiry.view`.
  *
  * Filters:
- *  - type: all / uae_id / passport
+ *  - type: all / uae_id / passport / training
  *  - window: ≤30d / ≤90d / expired-only / all (3650d)
  *  - search: client-side name/id filter
  *
- * Row click → /employees/:id
+ * Row click → /employees/:id, or the course for a training certificate
  */
 
 import { useMemo, useState } from 'react'
@@ -29,12 +29,13 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import { courseName, TRAINING_VIEW_CAP, trainingHref } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { BulkRenewal } from './BulkRenewal'
 
 // ─── types ───────────────────────────────────────────────────────────────────
 
-type DocTypeFilter = 'all' | 'uae_id' | 'passport'
+type DocTypeFilter = 'all' | 'uae_id' | 'passport' | 'training'
 
 /** Maps the UI window key to the `within` query arg and whether to apply a
  * client-side "expired only" filter. */
@@ -90,7 +91,7 @@ function ExpiryRow({ item, language, onClick }: ExpiryRowProps): React.JSX.Eleme
         <bdi dir="ltr" className="block w-fit font-mono text-xs text-muted-foreground">{item.employee_id}</bdi>
       </span>
       <span className="col-start-2 row-start-2 text-xs text-muted-foreground md:col-auto md:row-auto md:text-sm">
-        {t(`expiry.docType.${item.doc_type}`)}
+        {t(`expiry.docType.${item.doc_type}`)}{item.course_name && <> · <bdi>{courseName(t, item.course_name)}</bdi></>}
       </span>
       <time
         dateTime={item.expiry_date}
@@ -185,6 +186,7 @@ export function ExpiryPage(): React.JSX.Element {
               <SelectItem value="all">{t('expiry.filters.typeAll')}</SelectItem>
               <SelectItem value="uae_id">{t('expiry.filters.typeUaeId')}</SelectItem>
               <SelectItem value="passport">{t('expiry.filters.typePassport')}</SelectItem>
+              {has(TRAINING_VIEW_CAP) && <SelectItem value="training">{t('expiry.filters.typeTraining')}</SelectItem>}
             </SelectContent>
           </Select>
 
@@ -242,10 +244,10 @@ export function ExpiryPage(): React.JSX.Element {
             <div className="divide-y divide-hairline">
               {rows.map((item) => (
                 <ExpiryRow
-                  key={`${item.employee_id}-${item.doc_type}`}
+                  key={`${item.employee_id}-${item.doc_type}-${item.course_id ?? ''}`}
                   item={item}
                   language={i18n.language}
-                  onClick={() => navigate(`/employees/${encodeURIComponent(item.employee_id)}`)}
+                  onClick={() => navigate(item.course_id != null ? trainingHref(item) : `/employees/${encodeURIComponent(item.employee_id)}`)}
                 />
               ))}
             </div>

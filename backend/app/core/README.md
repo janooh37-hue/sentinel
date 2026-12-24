@@ -70,7 +70,7 @@ SQLAlchemy; Phase 01 keeps it in-memory.
 
 ```python
 Vault(root_dir: Path | str)
-    .normalize_g_number(g: str) -> str        # uppercase, strip, ensure 'G' prefix
+    .normalize_g_number(g: str) -> str        # uppercase, strip; no letter means 'G'
     .emp_root(g: str) -> Path
     .ensure_folder(g: str) -> Path             # creates full subfolder skeleton
     .path(g: str, kind: str) -> Path           # uae_id|passport|other|leaves|violations
@@ -260,7 +260,6 @@ ink signature on print.
 ### `submitter`
 
 ```python
-submitter.normalize_g(g_number: str) -> str
 submitter.label(record) -> str                # "Name (G1234)"
 submitter.resolve(text, records) -> record | None
 submitter.combo_values(records) -> list[str]

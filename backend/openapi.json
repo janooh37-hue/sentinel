@@ -2523,6 +2523,26 @@
             }
           },
           {
+            "name": "site",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "al_wathba_1",
+                    "al_wathba_2"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Site"
+            }
+          },
+          {
             "name": "duty_unit",
             "in": "query",
             "required": false,
@@ -2840,6 +2860,292 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EmployeeLookupRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/employees/bulk/template": {
+      "get": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "Download Employee List Template",
+        "operationId": "download_employee_list_template_api_v1_employees_bulk_template_get",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/employees/bulk/read": {
+      "post": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "Read Employee List",
+        "description": "Read and check cells pasted from a sheet. Saves nothing.",
+        "operationId": "read_employee_list_api_v1_employees_bulk_read_post",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmployeeBulkText"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeBulkRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/employees/bulk/upload": {
+      "post": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "Upload Employee List",
+        "description": "Read and check an ``.xlsx`` list. Neither the file nor its rows are saved.",
+        "operationId": "upload_employee_list_api_v1_employees_bulk_upload_post",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_employee_list_api_v1_employees_bulk_upload_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeBulkRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/employees/bulk/check": {
+      "post": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "Check Employee List",
+        "description": "Check the list again after the reviewer changed it. Saves nothing.",
+        "operationId": "check_employee_list_api_v1_employees_bulk_check_post",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmployeeBulkRows"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeBulkCheck"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/employees/bulk": {
+      "post": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "Add Employee List",
+        "operationId": "add_employee_list_api_v1_employees_bulk_post",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmployeeBulkRows"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeBulkResult"
                 }
               }
             }
@@ -6061,6 +6367,750 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LeaveRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/training/courses": {
+      "get": {
+        "tags": [
+          "training"
+        ],
+        "summary": "List Courses",
+        "operationId": "list_courses_api_v1_training_courses_get",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TrainingListItem"
+                  },
+                  "title": "Response List Courses Api V1 Training Courses Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "training"
+        ],
+        "summary": "Create Course",
+        "operationId": "create_course_api_v1_training_courses_post",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainingCourseCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingCreated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/training/courses/{course_id}": {
+      "get": {
+        "tags": [
+          "training"
+        ],
+        "summary": "Get Course",
+        "operationId": "get_course_api_v1_training_courses__course_id__get",
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingCourseRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "training"
+        ],
+        "summary": "Update Course",
+        "operationId": "update_course_api_v1_training_courses__course_id__put",
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainingCourseUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingCourseRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "training"
+        ],
+        "summary": "Delete Course",
+        "operationId": "delete_course_api_v1_training_courses__course_id__delete",
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/training/courses/{course_id}/employees": {
+      "post": {
+        "tags": [
+          "training"
+        ],
+        "summary": "Add Employees",
+        "operationId": "add_employees_api_v1_training_courses__course_id__employees_post",
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Course Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainingEmployeesAdd"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingCourseRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/training/enrolments/{enrolment_id}": {
+      "delete": {
+        "tags": [
+          "training"
+        ],
+        "summary": "Remove Employee",
+        "operationId": "remove_employee_api_v1_training_enrolments__enrolment_id__delete",
+        "parameters": [
+          {
+            "name": "enrolment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Enrolment Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingCourseRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "training"
+        ],
+        "summary": "Update Enrolment",
+        "operationId": "update_enrolment_api_v1_training_enrolments__enrolment_id__patch",
+        "parameters": [
+          {
+            "name": "enrolment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Enrolment Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainingEnrolmentUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingCourseRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/training/enrolments/{enrolment_id}/missed-days": {
+      "put": {
+        "tags": [
+          "training"
+        ],
+        "summary": "Set Missed Days",
+        "operationId": "set_missed_days_api_v1_training_enrolments__enrolment_id__missed_days_put",
+        "parameters": [
+          {
+            "name": "enrolment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Enrolment Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainingMissedDays"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingCourseRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/training/enrolments/{enrolment_id}/certificate": {
+      "post": {
+        "tags": [
+          "training"
+        ],
+        "summary": "Upload Certificate",
+        "operationId": "upload_certificate_api_v1_training_enrolments__enrolment_id__certificate_post",
+        "parameters": [
+          {
+            "name": "enrolment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Enrolment Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_certificate_api_v1_training_enrolments__enrolment_id__certificate_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingCourseRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "training"
+        ],
+        "summary": "Get Certificate",
+        "operationId": "get_certificate_api_v1_training_enrolments__enrolment_id__certificate_get",
+        "parameters": [
+          {
+            "name": "enrolment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Enrolment Id"
+            }
+          },
+          {
+            "name": "encoding",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^base64$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Encoding"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/training/employees/{employee_id}": {
+      "get": {
+        "tags": [
+          "training"
+        ],
+        "summary": "Employee Training",
+        "operationId": "employee_training_api_v1_training_employees__employee_id__get",
+        "parameters": [
+          {
+            "name": "employee_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Employee Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EmployeeTrainingItem"
+                  },
+                  "title": "Response Employee Training Api V1 Training Employees  Employee Id  Get"
                 }
               }
             }
@@ -29349,7 +30399,8 @@
               "enum": [
                 "all",
                 "uae_id",
-                "passport"
+                "passport",
+                "training"
               ],
               "type": "string",
               "default": "all",
@@ -55423,6 +56474,7 @@
                   "national_service",
                   "sick",
                   "annual",
+                  "training",
                   "duty",
                   "other"
                 ]
@@ -56726,7 +57778,7 @@
         "properties": {
           "employee_id": {
             "type": "string",
-            "pattern": "^G[0-9]+$",
+            "pattern": "^[GT][0-9]+$",
             "title": "Employee Id"
           },
           "kind": {
@@ -56812,7 +57864,7 @@
         "properties": {
           "employee_id": {
             "type": "string",
-            "pattern": "^G[0-9]+$",
+            "pattern": "^[GT][0-9]+$",
             "title": "Employee Id"
           },
           "kind": {
@@ -57069,6 +58121,46 @@
           "file"
         ],
         "title": "Body_upload_armory_paper_file_api_v1_armory_papers__paper_id__file_put"
+      },
+      "Body_upload_certificate_api_v1_training_enrolments__enrolment_id__certificate_post": {
+        "properties": {
+          "upload": {
+            "type": "string",
+            "format": "binary",
+            "title": "Upload"
+          },
+          "expires_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "upload"
+        ],
+        "title": "Body_upload_certificate_api_v1_training_enrolments__enrolment_id__certificate_post"
+      },
+      "Body_upload_employee_list_api_v1_employees_bulk_upload_post": {
+        "properties": {
+          "upload": {
+            "type": "string",
+            "format": "binary",
+            "title": "Upload"
+          }
+        },
+        "type": "object",
+        "required": [
+          "upload"
+        ],
+        "title": "Body_upload_employee_list_api_v1_employees_bulk_upload_post"
       },
       "Body_upload_employee_photo_api_v1_employees__employee_id__photo_post": {
         "properties": {
@@ -63087,6 +64179,28 @@
             "type": "integer",
             "title": "Leave Id"
           },
+          "training_course_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Course Id"
+          },
+          "training_course_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Course Name"
+          },
           "leave_type": {
             "type": "string",
             "title": "Leave Type"
@@ -63295,6 +64409,60 @@
         ],
         "title": "DashboardQuickActionConfig"
       },
+      "DashboardSiteTotals": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "al_wathba_1",
+              "al_wathba_2"
+            ],
+            "title": "Site"
+          },
+          "our_staff": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Our Staff"
+          },
+          "on_leave_today": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Leave Today"
+          },
+          "present_today": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Present Today"
+          }
+        },
+        "type": "object",
+        "required": [
+          "site",
+          "our_staff",
+          "on_leave_today",
+          "present_today"
+        ],
+        "title": "DashboardSiteTotals",
+        "description": "Our staff at one Al Wathba site. Loaned staff work outside both."
+      },
       "DashboardSummary": {
         "properties": {
           "totals": {
@@ -63454,6 +64622,13 @@
             ],
             "title": "Present Today"
           },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardSiteTotals"
+            },
+            "type": "array",
+            "title": "Sites"
+          },
           "forms_this_month": {
             "type": "integer",
             "title": "Forms This Month"
@@ -63482,6 +64657,7 @@
           "loaned",
           "on_leave_today",
           "present_today",
+          "sites",
           "forms_this_month",
           "open_violations_count"
         ],
@@ -63567,6 +64743,28 @@
           "leave_id": {
             "type": "integer",
             "title": "Leave Id"
+          },
+          "training_course_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Course Id"
+          },
+          "training_course_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Course Name"
           },
           "leave_type": {
             "type": "string",
@@ -66572,6 +67770,7 @@
                   "national_service",
                   "sick",
                   "annual",
+                  "training",
                   "duty",
                   "other"
                 ]
@@ -66986,6 +68185,566 @@
         ],
         "title": "EmployeeAttendanceRangeRead"
       },
+      "EmployeeBulkCheck": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/EmployeeBulkRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rows"
+        ],
+        "title": "EmployeeBulkCheck"
+      },
+      "EmployeeBulkIssue": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "enum": [
+              "id",
+              "name_ar",
+              "name_en",
+              "site",
+              "department",
+              "duty_unit",
+              "duty_post",
+              "position",
+              "contact",
+              "nationality",
+              "doj",
+              "uae_id_no",
+              "uae_id_expiry",
+              "passport_no",
+              "passport_expiry",
+              "dob",
+              "status"
+            ],
+            "title": "Field"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "missing",
+              "invalid",
+              "repeated",
+              "taken",
+              "too_long",
+              "wrong_language",
+              "wrong_date",
+              "left",
+              "misplaced"
+            ],
+            "title": "Code"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "belongs": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "id",
+                  "name_ar",
+                  "name_en",
+                  "site",
+                  "department",
+                  "duty_unit",
+                  "duty_post",
+                  "position",
+                  "contact",
+                  "nationality",
+                  "doj",
+                  "uae_id_no",
+                  "uae_id_expiry",
+                  "passport_no",
+                  "passport_expiry",
+                  "dob",
+                  "status"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Belongs"
+          },
+          "move": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "move",
+                  "swap",
+                  "clear"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Move"
+          },
+          "can_keep": {
+            "type": "boolean",
+            "title": "Can Keep",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "code"
+        ],
+        "title": "EmployeeBulkIssue",
+        "description": "A problem that stops the row from being added."
+      },
+      "EmployeeBulkNote": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "same_name",
+              "same_document",
+              "other_name",
+              "names_not_compared",
+              "new_department",
+              "new_unit",
+              "new_post",
+              "new_position",
+              "unknown_nationality",
+              "unknown_status",
+              "loaned_from"
+            ],
+            "title": "Code"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "EmployeeBulkNote",
+        "description": "Worth a look; the row can still be added."
+      },
+      "EmployeeBulkRead": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/EmployeeBulkRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "headings_found": {
+            "type": "boolean",
+            "title": "Headings Found"
+          },
+          "unused_headings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unused Headings"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          },
+          "other_sheets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Other Sheets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rows",
+          "headings_found",
+          "unused_headings",
+          "sheet",
+          "other_sheets"
+        ],
+        "title": "EmployeeBulkRead"
+      },
+      "EmployeeBulkResult": {
+        "properties": {
+          "added": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Added"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/EmployeeBulkRow"
+            },
+            "type": "array",
+            "title": "Skipped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "added",
+          "skipped"
+        ],
+        "title": "EmployeeBulkResult"
+      },
+      "EmployeeBulkRow": {
+        "properties": {
+          "row": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Row"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Id",
+            "default": ""
+          },
+          "name_ar": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Name Ar",
+            "default": ""
+          },
+          "name_en": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Name En",
+            "default": ""
+          },
+          "site": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Site",
+            "default": ""
+          },
+          "department": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Department",
+            "default": ""
+          },
+          "duty_unit": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Duty Unit",
+            "default": ""
+          },
+          "duty_post": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Duty Post",
+            "default": ""
+          },
+          "position": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Position",
+            "default": ""
+          },
+          "contact": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Contact",
+            "default": ""
+          },
+          "nationality": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Nationality",
+            "default": ""
+          },
+          "doj": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Doj",
+            "default": ""
+          },
+          "uae_id_no": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Uae Id No",
+            "default": ""
+          },
+          "uae_id_expiry": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Uae Id Expiry",
+            "default": ""
+          },
+          "passport_no": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Passport No",
+            "default": ""
+          },
+          "passport_expiry": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Passport Expiry",
+            "default": ""
+          },
+          "dob": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Dob",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Status",
+            "default": ""
+          },
+          "home_site": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Home Site",
+            "default": ""
+          },
+          "kept": {
+            "items": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Kept"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "exists",
+              "fix"
+            ],
+            "title": "State"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/EmployeeBulkIssue"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/EmployeeBulkNote"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "row",
+          "state",
+          "issues",
+          "notes"
+        ],
+        "title": "EmployeeBulkRow"
+      },
+      "EmployeeBulkRowWrite": {
+        "properties": {
+          "row": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Row"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Id",
+            "default": ""
+          },
+          "name_ar": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Name Ar",
+            "default": ""
+          },
+          "name_en": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Name En",
+            "default": ""
+          },
+          "site": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Site",
+            "default": ""
+          },
+          "department": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Department",
+            "default": ""
+          },
+          "duty_unit": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Duty Unit",
+            "default": ""
+          },
+          "duty_post": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Duty Post",
+            "default": ""
+          },
+          "position": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Position",
+            "default": ""
+          },
+          "contact": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Contact",
+            "default": ""
+          },
+          "nationality": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Nationality",
+            "default": ""
+          },
+          "doj": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Doj",
+            "default": ""
+          },
+          "uae_id_no": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Uae Id No",
+            "default": ""
+          },
+          "uae_id_expiry": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Uae Id Expiry",
+            "default": ""
+          },
+          "passport_no": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Passport No",
+            "default": ""
+          },
+          "passport_expiry": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Passport Expiry",
+            "default": ""
+          },
+          "dob": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Dob",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Status",
+            "default": ""
+          },
+          "home_site": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Home Site",
+            "default": ""
+          },
+          "kept": {
+            "items": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Kept"
+          }
+        },
+        "type": "object",
+        "required": [
+          "row"
+        ],
+        "title": "EmployeeBulkRowWrite",
+        "description": "One person as text, exactly as the list or the reviewer wrote it."
+      },
+      "EmployeeBulkRows": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/EmployeeBulkRowWrite"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rows"
+        ],
+        "title": "EmployeeBulkRows"
+      },
+      "EmployeeBulkText": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 1000000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "EmployeeBulkText"
+      },
       "EmployeeCandidate": {
         "properties": {
           "employee_id": {
@@ -67129,6 +68888,15 @@
               }
             ],
             "title": "Transfer Return Date"
+          },
+          "site": {
+            "type": "string",
+            "enum": [
+              "al_wathba_1",
+              "al_wathba_2"
+            ],
+            "title": "Site",
+            "default": "al_wathba_2"
           },
           "department": {
             "anyOf": [
@@ -68232,6 +70000,14 @@
             ],
             "title": "Transfer Return Date"
           },
+          "site": {
+            "type": "string",
+            "enum": [
+              "al_wathba_1",
+              "al_wathba_2"
+            ],
+            "title": "Site"
+          },
           "department": {
             "anyOf": [
               {
@@ -68447,6 +70223,7 @@
           "status",
           "end_date",
           "pending_status",
+          "site",
           "department",
           "position",
           "position_ar",
@@ -68561,6 +70338,96 @@
           "tenure_years"
         ],
         "title": "EmployeeStatsRead"
+      },
+      "EmployeeTrainingItem": {
+        "properties": {
+          "course_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Id"
+          },
+          "leave_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leave Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "weapons",
+              "new_guard",
+              "general",
+              "national_service"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "certificate_expected": {
+            "type": "boolean",
+            "title": "Certificate Expected"
+          },
+          "enrolment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingEnrolmentRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_certificate": {
+            "type": "boolean",
+            "title": "Has Certificate"
+          },
+          "waiting": {
+            "type": "boolean",
+            "title": "Waiting"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "start_date",
+          "end_date",
+          "certificate_expected",
+          "has_certificate",
+          "waiting"
+        ],
+        "title": "EmployeeTrainingItem",
+        "description": "One course on an employee's file. National Service carries its leave id."
       },
       "EmployeeUpdate": {
         "properties": {
@@ -68690,6 +70557,21 @@
               }
             ],
             "title": "Effective Date"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "al_wathba_1",
+                  "al_wathba_2"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site"
           },
           "department": {
             "anyOf": [
@@ -69441,6 +71323,28 @@
           "bucket": {
             "type": "string",
             "title": "Bucket"
+          },
+          "course_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Id"
+          },
+          "course_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Name"
           }
         },
         "type": "object",
@@ -72474,7 +74378,8 @@
                 "returned",
                 "consecutive",
                 "override",
-                "assignment"
+                "assignment",
+                "rest"
               ]
             },
             "type": "array",
@@ -85722,6 +87627,7 @@
                   "national_service",
                   "sick",
                   "annual",
+                  "training",
                   "duty",
                   "other"
                 ]
@@ -85731,6 +87637,17 @@
               }
             ],
             "title": "Leave Kind"
+          },
+          "leave_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leave Label"
           },
           "duty_segments": {
             "items": {
@@ -92791,6 +94708,496 @@
         ],
         "title": "TimesheetStartAckRequest",
         "description": "Accept a mid-month joiner's starting point. Changes no cell."
+      },
+      "TrainingCourseCreate": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "weapons",
+              "new_guard",
+              "general",
+              "national_service"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "certificate_expected": {
+            "type": "boolean",
+            "title": "Certificate Expected",
+            "default": false
+          },
+          "employee_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Employee Ids"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "start_date",
+          "end_date",
+          "employee_ids"
+        ],
+        "title": "TrainingCourseCreate"
+      },
+      "TrainingCourseRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "weapons",
+              "new_guard",
+              "general"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "certificate_expected": {
+            "type": "boolean",
+            "title": "Certificate Expected"
+          },
+          "enrolments": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingEnrolmentRead"
+            },
+            "type": "array",
+            "title": "Enrolments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "start_date",
+          "end_date",
+          "certificate_expected",
+          "enrolments"
+        ],
+        "title": "TrainingCourseRead"
+      },
+      "TrainingCourseUpdate": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "weapons",
+              "new_guard",
+              "general"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "certificate_expected": {
+            "type": "boolean",
+            "title": "Certificate Expected"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "start_date",
+          "end_date",
+          "certificate_expected"
+        ],
+        "title": "TrainingCourseUpdate"
+      },
+      "TrainingCreated": {
+        "properties": {
+          "course_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Id"
+          },
+          "leave_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Leave Ids"
+          }
+        },
+        "type": "object",
+        "title": "TrainingCreated",
+        "description": "A new course, or the National Service records created instead of one."
+      },
+      "TrainingEmployeesAdd": {
+        "properties": {
+          "employee_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Employee Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "employee_ids"
+        ],
+        "title": "TrainingEmployeesAdd"
+      },
+      "TrainingEnrolmentRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "name_en": {
+            "type": "string",
+            "title": "Name En"
+          },
+          "name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ar"
+          },
+          "missed_days": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Missed Days"
+          },
+          "missed_all": {
+            "type": "boolean",
+            "title": "Missed All"
+          },
+          "returned_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned On"
+          },
+          "has_certificate": {
+            "type": "boolean",
+            "title": "Has Certificate"
+          },
+          "certificate_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certificate Name"
+          },
+          "certificate_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certificate Version"
+          },
+          "certificate_expires_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certificate Expires On"
+          },
+          "waiting": {
+            "type": "boolean",
+            "title": "Waiting"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "employee_id",
+          "name_en",
+          "missed_days",
+          "missed_all",
+          "has_certificate",
+          "waiting",
+          "passed"
+        ],
+        "title": "TrainingEnrolmentRead"
+      },
+      "TrainingEnrolmentUpdate": {
+        "properties": {
+          "passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passed"
+          },
+          "returned_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned On"
+          },
+          "certificate_expires_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certificate Expires On"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "TrainingEnrolmentUpdate",
+        "description": "Only the fields sent are changed."
+      },
+      "TrainingListItem": {
+        "properties": {
+          "course_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Course Id"
+          },
+          "leave_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leave Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "weapons",
+              "new_guard",
+              "general",
+              "national_service"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "employees": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingPerson"
+            },
+            "type": "array",
+            "title": "Employees"
+          },
+          "waiting_count": {
+            "type": "integer",
+            "title": "Waiting Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "start_date",
+          "end_date",
+          "employees",
+          "waiting_count"
+        ],
+        "title": "TrainingListItem"
+      },
+      "TrainingMissedDays": {
+        "properties": {
+          "days": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "maxItems": 731,
+            "title": "Days"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "days"
+        ],
+        "title": "TrainingMissedDays",
+        "description": "The full set of missed days; an empty list means the person attended."
+      },
+      "TrainingPerson": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "name_en": {
+            "type": "string",
+            "title": "Name En"
+          },
+          "name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "employee_id",
+          "name_en"
+        ],
+        "title": "TrainingPerson"
       },
       "UncountedRecordOut": {
         "properties": {

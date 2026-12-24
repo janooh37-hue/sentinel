@@ -5,6 +5,7 @@ import { WidgetEmpty, WidgetFrame, WIDGET_SUPPORT } from '@/components/dashboard
 import { useFitCount } from '@/components/dashboard/useFitCount'
 import { api } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { courseName, trainingHref } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
 import type { WidgetProps } from './types'
 import { MorePeople, PEOPLE_BIG, PEOPLE_LINK, PEOPLE_META, PEOPLE_NAME, PEOPLE_ROW, PeopleAvatar, PeopleFeedback } from './peopleWidgetParts'
@@ -28,8 +29,8 @@ export function ExpiringSoonWidget({ tier, rows }: WidgetProps): React.JSX.Eleme
         <>
           <ul ref={listRef} className="min-h-0 flex-1 overflow-hidden">{visible.map((item) => {
             const name = pickEmployeeName(item, i18n.language)
-            const content = <><PeopleAvatar name={name} /><span className="min-w-0 flex-1"><bdi className={PEOPLE_NAME}>{name}</bdi><span className={`${PEOPLE_META} block truncate`}><bdi className="font-mono">{item.employee_id}</bdi> · {t(`expiry.docType.${item.doc_type}`)}</span></span><span className={`${WIDGET_SUPPORT} max-w-[40%] text-end ${item.days_remaining < 0 ? 'text-accent' : item.days_remaining <= 30 ? 'text-warning' : 'text-muted-foreground'}`}>{t(`expiry.urgency.${item.days_remaining < 0 ? 'expired' : item.days_remaining <= 30 ? 'critical' : 'soon'}`, { days: Math.abs(item.days_remaining) })}</span></>
-            return <li key={`${item.employee_id}-${item.doc_type}`}>{has('employees.view') ? <Link to={`/employees/${encodeURIComponent(item.employee_id)}?tab=documents`} className={PEOPLE_ROW}>{content}</Link> : <div className={PEOPLE_ROW}>{content}</div>}</li>
+            const content = <><PeopleAvatar name={name} /><span className="min-w-0 flex-1"><bdi className={PEOPLE_NAME}>{name}</bdi><span className={`${PEOPLE_META} block truncate`}><bdi className="font-mono">{item.employee_id}</bdi> · {t(`expiry.docType.${item.doc_type}`)}{item.course_name && <> · <bdi>{courseName(t, item.course_name)}</bdi></>}</span></span><span className={`${WIDGET_SUPPORT} max-w-[40%] text-end ${item.days_remaining < 0 ? 'text-accent' : item.days_remaining <= 30 ? 'text-warning' : 'text-muted-foreground'}`}>{t(`expiry.urgency.${item.days_remaining < 0 ? 'expired' : item.days_remaining <= 30 ? 'critical' : 'soon'}`, { days: Math.abs(item.days_remaining) })}</span></>
+            return <li key={`${item.employee_id}-${item.doc_type}-${item.course_id ?? ''}`}>{item.course_id != null || has('employees.view') ? <Link to={item.course_id != null ? trainingHref(item) : `/employees/${encodeURIComponent(item.employee_id)}?tab=documents`} className={PEOPLE_ROW}>{content}</Link> : <div className={PEOPLE_ROW}>{content}</div>}</li>
           })}</ul>
           <MorePeople count={more} to="/expiry" label={t('dashboard.widgets.expiring_soon.more', { count: more })} />
         </>

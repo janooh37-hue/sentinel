@@ -60,6 +60,8 @@ SHIFT_MORNING = "morning"
 SHIFT_NOON = "noon"
 SHIFT_NIGHT = "night"
 SHIFT_OFFICE = "office_day"
+#: Created by the first issued roster, never seeded into a rotation.
+SHIFT_FRIDAY_DUTY = "friday_duty"
 
 PATTERN_GUARD = "guard_5crew"
 PATTERN_OFFICE = "office_week"

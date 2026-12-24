@@ -10,9 +10,10 @@
  *      localized top-missing field labels; CTA opens the first incomplete profile.
  */
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
+import { courseName, trainingHref } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { getRecentEmployees } from '@/lib/employeeRecents'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -177,6 +178,7 @@ interface Props {
 export function LookupHeroCards({ onSelectRecent, onOpenProfile, extraCard }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const lang = i18n.language
+  const navigate = useNavigate()
   const { has } = useCapabilities()
   const canViewExpiry = has('expiry.view')
 
@@ -257,11 +259,11 @@ export function LookupHeroCards({ onSelectRecent, onOpenProfile, extraCard }: Pr
                   { name_en: item.name_en, name_ar: item.name_ar },
                   lang,
                 )
-                const docLabel = t(`expiry.docType.${item.doc_type}`)
+                const docLabel = item.course_name ? courseName(t, item.course_name) : t(`expiry.docType.${item.doc_type}`)
                 return (
                   <Chip
-                    key={`${item.employee_id}-${item.doc_type}`}
-                    onClick={() => onOpenProfile(item.employee_id)}
+                    key={`${item.employee_id}-${item.doc_type}-${item.course_id ?? ''}`}
+                    onClick={() => item.course_id == null ? onOpenProfile(item.employee_id) : void navigate(trainingHref({ course_id: item.course_id }))}
                     avatar={twoChars(name)}
                     label={`${name} — ${docLabel}`}
                     meta={t('employees.lookup.daysLeft', { count: item.days_remaining })}

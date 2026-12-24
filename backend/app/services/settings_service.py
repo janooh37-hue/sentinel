@@ -144,9 +144,10 @@ def set_audited_setting(
     action: str,
     entity_type: str,
     entity_id: str,
+    commit: bool = True,
 ) -> None:
     """Upsert (or delete, when ``value`` is None) one setting and write an AuditLog
-    row with before/after, then commit. No row is written when nothing changes."""
+    row with before/after, then commit unless the caller has more to save with it. No row is written when nothing changes."""
     row = db.execute(select(AppSetting).where(AppSetting.key == key)).scalar_one_or_none()
     before = json.loads(row.value) if row is not None else None
     if before == value:
@@ -164,7 +165,8 @@ def set_audited_setting(
             payload=json.dumps({"before": before, "after": value}, ensure_ascii=False),
         )
     )
-    db.commit()
+    if commit:
+        db.commit()
 
 
 def _set_workforce_configuration_value(db: Session, key: str, value: object) -> None:

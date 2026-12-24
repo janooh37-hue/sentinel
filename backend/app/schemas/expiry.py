@@ -20,6 +20,9 @@ class ExpiryItemOut(BaseModel):
     expiry_date: str
     days_remaining: int
     bucket: str
+    #: Set for a training certificate, which opens its course.
+    course_id: int | None = None
+    course_name: str | None = None
 
 
 class ExpirySummaryOut(BaseModel):

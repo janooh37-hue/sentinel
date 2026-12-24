@@ -23,6 +23,7 @@ import {
 import { statusDetailText } from '@/components/employees/statusDetail'
 import { ApiError, api } from '@/lib/api'
 import type { EmployeeStatus } from '@/lib/api'
+import { TRAINING_VIEW_CAP } from '@/lib/training'
 import { AuthContext } from '@/lib/authContext'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { NotFoundPage } from '@/pages/NotFoundPage'
@@ -49,6 +50,7 @@ import { LeavesTab } from './tabs/LeavesTab'
 import { sendingPoll } from '@/lib/smsDelivery'
 import { MessagesTab } from './tabs/MessagesTab'
 import { ProfileTab } from './tabs/ProfileTab'
+import { TrainingTab } from './tabs/TrainingTab'
 import { ViolationsTab } from './tabs/ViolationsTab'
 import { UniformTab } from './tabs/UniformTab'
 
@@ -56,6 +58,7 @@ const VALID_TABS = new Set<Tab>([
   'profile',
   'documents',
   'leaves',
+  'training',
   'absences',
   'messages',
   'activity',
@@ -132,9 +135,12 @@ export function EmployeeDetailPage(): React.JSX.Element {
   const editOverlay = useUrlOverlay('action')
   const docOverlay = useUrlOverlay('doc')
   const canViewUniform = has('uniform.view')
-  // A shared link to a hidden holdings tab opens the profile instead.
+  const canViewTraining = has(TRAINING_VIEW_CAP)
+  // A shared link to a hidden tab opens the profile instead.
   const requestedTab = tabFromSearch(searchParams)
-  const tab = requestedTab === 'uniform' && !canViewUniform ? 'profile' : requestedTab
+  const tab = (requestedTab === 'uniform' && !canViewUniform) || (requestedTab === 'training' && !canViewTraining)
+    ? 'profile'
+    : requestedTab
   const rawOpenId = searchParams.get('open')
   const parsedOpenId = rawOpenId && /^\d+$/.test(rawOpenId) ? Number(rawOpenId) : null
   const violationOpenId =
@@ -499,6 +505,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
                 profileGaps: data.missing_fields.length,
               }}
               onChange={handleTabChange}
+              showTraining={canViewTraining}
               showUniform={canViewUniform}
             />
             <div id="employee-tab-panel" role="tabpanel" aria-labelledby={`employee-tab-${tab}`} tabIndex={0}>
@@ -533,6 +540,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
                 onPreviewDocs={openDocPreview}
               />
             )}
+            {tab === 'training' && <TrainingTab employeeId={data.employee.id} />}
             {tab === 'absences' && <AbsencesTab employeeId={data.employee.id} />}
             {tab === 'violations' && (
               <ViolationsTab

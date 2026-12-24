@@ -1,4 +1,4 @@
-"""Migrations 0126 and 0147: seed, schema parity, kept stock and reversible upgrades."""
+"""Migrations 0126 and 0149: seed, schema parity, kept stock and reversible upgrades."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -15,8 +15,8 @@ from app.db.models import Base
 ROOT = Path(__file__).resolve().parents[2]
 REVISION = "0126_armory"
 PARENT = "0125_employee_added_source"
-STORE_PARENT = "0146_friday_group_changes"
-STORE = "0147_armory_store"
+STORE_PARENT = "0148_training"
+STORE = "0149_armory_store"
 TABLES = {
     "armory_safes",
     "armory_shift_policies",

@@ -8,6 +8,9 @@ from typing import Literal, Protocol
 from app.schemas.employee import WORKING_STATUSES
 
 DocType = Literal["uae_id", "passport"]
+#: What the board lists. A course certificate is renewed by another course, never
+#: by scanning, so the renewal routes keep accepting ``DocType`` only.
+ItemType = Literal["uae_id", "passport", "training"]
 Bucket = Literal["expired", "critical", "soon"]
 
 
@@ -25,13 +28,15 @@ class ExpiryItem:
     employee_id: str
     name_en: str
     name_ar: str | None
-    doc_type: DocType
+    doc_type: ItemType
     expiry_date: date
     days_remaining: int
     bucket: Bucket
+    course_id: int | None = None
+    course_name: str | None = None
 
 
-def _bucket(days: int) -> Bucket:
+def bucket_for(days: int) -> Bucket:
     if days < 0:
         return "expired"
     if days <= 30:
@@ -65,6 +70,8 @@ def compute_expiry(
             days = (exp - today).days
             if days > within:
                 continue
-            out.append(ExpiryItem(emp.id, emp.name_en, emp.name_ar, dt, exp, days, _bucket(days)))
+            out.append(
+                ExpiryItem(emp.id, emp.name_en, emp.name_ar, dt, exp, days, bucket_for(days))
+            )
     out.sort(key=lambda i: i.days_remaining)
     return out

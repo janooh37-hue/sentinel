@@ -813,6 +813,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/employees/bulk/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Employee List Template */
+        get: operations["download_employee_list_template_api_v1_employees_bulk_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/bulk/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Employee List
+         * @description Read and check cells pasted from a sheet. Saves nothing.
+         */
+        post: operations["read_employee_list_api_v1_employees_bulk_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/bulk/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Employee List
+         * @description Read and check an ``.xlsx`` list. Neither the file nor its rows are saved.
+         */
+        post: operations["upload_employee_list_api_v1_employees_bulk_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/bulk/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Employee List
+         * @description Check the list again after the reviewer changed it. Saves nothing.
+         */
+        post: operations["check_employee_list_api_v1_employees_bulk_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Employee List */
+        post: operations["add_employee_list_api_v1_employees_bulk_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/employees/nationalities": {
         parameters: {
             query?: never;
@@ -1448,6 +1542,130 @@ export interface paths {
          * @description File the Duty Resumption (return) form and complete the leave.
          */
         post: operations["file_leave_return_api_v1_leaves__leave_id__return_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/training/courses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Courses */
+        get: operations["list_courses_api_v1_training_courses_get"];
+        put?: never;
+        /** Create Course */
+        post: operations["create_course_api_v1_training_courses_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/training/courses/{course_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Course */
+        get: operations["get_course_api_v1_training_courses__course_id__get"];
+        /** Update Course */
+        put: operations["update_course_api_v1_training_courses__course_id__put"];
+        post?: never;
+        /** Delete Course */
+        delete: operations["delete_course_api_v1_training_courses__course_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/training/courses/{course_id}/employees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Employees */
+        post: operations["add_employees_api_v1_training_courses__course_id__employees_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/training/enrolments/{enrolment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Employee */
+        delete: operations["remove_employee_api_v1_training_enrolments__enrolment_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Enrolment */
+        patch: operations["update_enrolment_api_v1_training_enrolments__enrolment_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/training/enrolments/{enrolment_id}/missed-days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Missed Days */
+        put: operations["set_missed_days_api_v1_training_enrolments__enrolment_id__missed_days_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/training/enrolments/{enrolment_id}/certificate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Certificate */
+        get: operations["get_certificate_api_v1_training_enrolments__enrolment_id__certificate_get"];
+        put?: never;
+        /** Upload Certificate */
+        post: operations["upload_certificate_api_v1_training_enrolments__enrolment_id__certificate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/training/employees/{employee_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Employee Training */
+        get: operations["employee_training_api_v1_training_employees__employee_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12469,7 +12687,7 @@ export interface components {
             /** Early Exit Minutes */
             early_exit_minutes?: number | null;
             /** Leave Kind */
-            leave_kind?: ("national_service" | "sick" | "annual" | "duty" | "other") | null;
+            leave_kind?: ("national_service" | "sick" | "annual" | "training" | "duty" | "other") | null;
             /** Leave Label */
             leave_label?: string | null;
             /** First In At */
@@ -13027,6 +13245,24 @@ export interface components {
              * Format: binary
              */
             file: string;
+        };
+        /** Body_upload_certificate_api_v1_training_enrolments__enrolment_id__certificate_post */
+        Body_upload_certificate_api_v1_training_enrolments__enrolment_id__certificate_post: {
+            /**
+             * Upload
+             * Format: binary
+             */
+            upload: string;
+            /** Expires On */
+            expires_on?: string | null;
+        };
+        /** Body_upload_employee_list_api_v1_employees_bulk_upload_post */
+        Body_upload_employee_list_api_v1_employees_bulk_upload_post: {
+            /**
+             * Upload
+             * Format: binary
+             */
+            upload: string;
         };
         /** Body_upload_employee_photo_api_v1_employees__employee_id__photo_post */
         Body_upload_employee_photo_api_v1_employees__employee_id__photo_post: {
@@ -14987,6 +15223,10 @@ export interface components {
             employee_name_ar: string | null;
             /** Leave Id */
             leave_id: number;
+            /** Training Course Id */
+            training_course_id?: number | null;
+            /** Training Course Name */
+            training_course_name?: string | null;
             /** Leave Type */
             leave_type: string;
             /**
@@ -15074,6 +15314,23 @@ export interface components {
             /** Order */
             order: number;
         };
+        /**
+         * DashboardSiteTotals
+         * @description Our staff at one Al Wathba site. Loaned staff work outside both.
+         */
+        DashboardSiteTotals: {
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
+            /** Our Staff */
+            our_staff: number | null;
+            /** On Leave Today */
+            on_leave_today: number | null;
+            /** Present Today */
+            present_today: number | null;
+        };
         /** DashboardSummary */
         DashboardSummary: {
             totals: components["schemas"]["DashboardTotals"];
@@ -15116,6 +15373,8 @@ export interface components {
             on_leave_today: number | null;
             /** Present Today */
             present_today: number | null;
+            /** Sites */
+            sites: components["schemas"]["DashboardSiteTotals"][];
             /** Forms This Month */
             forms_this_month: number;
             /** Open Violations Count */
@@ -15162,6 +15421,10 @@ export interface components {
             employee_name_ar: string | null;
             /** Leave Id */
             leave_id: number;
+            /** Training Course Id */
+            training_course_id?: number | null;
+            /** Training Course Name */
+            training_course_name?: string | null;
             /** Leave Type */
             leave_type: string;
             /**
@@ -16150,7 +16413,7 @@ export interface components {
             /** Punches */
             punches?: components["schemas"]["EmployeeAttendancePunchRead"][];
             /** Leave Kind */
-            leave_kind?: ("national_service" | "sick" | "annual" | "duty" | "other") | null;
+            leave_kind?: ("national_service" | "sick" | "annual" | "training" | "duty" | "other") | null;
             /** Leave Label */
             leave_label?: string | null;
             /** First In At */
@@ -16312,6 +16575,287 @@ export interface components {
             /** Holiday Announcements */
             holiday_announcements?: components["schemas"]["HolidayAnnouncementRead"][];
         };
+        /** EmployeeBulkCheck */
+        EmployeeBulkCheck: {
+            /** Rows */
+            rows: components["schemas"]["EmployeeBulkRow"][];
+        };
+        /**
+         * EmployeeBulkIssue
+         * @description A problem that stops the row from being added.
+         */
+        EmployeeBulkIssue: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "id" | "name_ar" | "name_en" | "site" | "department" | "duty_unit" | "duty_post" | "position" | "contact" | "nationality" | "doj" | "uae_id_no" | "uae_id_expiry" | "passport_no" | "passport_expiry" | "dob" | "status";
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "missing" | "invalid" | "repeated" | "taken" | "too_long" | "wrong_language" | "wrong_date" | "left" | "misplaced";
+            /** Detail */
+            detail?: string | null;
+            /** Belongs */
+            belongs?: ("id" | "name_ar" | "name_en" | "site" | "department" | "duty_unit" | "duty_post" | "position" | "contact" | "nationality" | "doj" | "uae_id_no" | "uae_id_expiry" | "passport_no" | "passport_expiry" | "dob" | "status") | null;
+            /** Move */
+            move?: ("move" | "swap" | "clear") | null;
+            /**
+             * Can Keep
+             * @default false
+             */
+            can_keep: boolean;
+        };
+        /**
+         * EmployeeBulkNote
+         * @description Worth a look; the row can still be added.
+         */
+        EmployeeBulkNote: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "same_name" | "same_document" | "other_name" | "names_not_compared" | "new_department" | "new_unit" | "new_post" | "new_position" | "unknown_nationality" | "unknown_status" | "loaned_from";
+            /** Detail */
+            detail?: string | null;
+        };
+        /** EmployeeBulkRead */
+        EmployeeBulkRead: {
+            /** Rows */
+            rows: components["schemas"]["EmployeeBulkRow"][];
+            /** Headings Found */
+            headings_found: boolean;
+            /** Unused Headings */
+            unused_headings: string[];
+            /** Sheet */
+            sheet: string | null;
+            /** Other Sheets */
+            other_sheets: string[];
+        };
+        /** EmployeeBulkResult */
+        EmployeeBulkResult: {
+            /** Added */
+            added: string[];
+            /** Skipped */
+            skipped: components["schemas"]["EmployeeBulkRow"][];
+        };
+        /** EmployeeBulkRow */
+        EmployeeBulkRow: {
+            /** Row */
+            row: number;
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Name Ar
+             * @default
+             */
+            name_ar: string;
+            /**
+             * Name En
+             * @default
+             */
+            name_en: string;
+            /**
+             * Site
+             * @default
+             */
+            site: string;
+            /**
+             * Department
+             * @default
+             */
+            department: string;
+            /**
+             * Duty Unit
+             * @default
+             */
+            duty_unit: string;
+            /**
+             * Duty Post
+             * @default
+             */
+            duty_post: string;
+            /**
+             * Position
+             * @default
+             */
+            position: string;
+            /**
+             * Contact
+             * @default
+             */
+            contact: string;
+            /**
+             * Nationality
+             * @default
+             */
+            nationality: string;
+            /**
+             * Doj
+             * @default
+             */
+            doj: string;
+            /**
+             * Uae Id No
+             * @default
+             */
+            uae_id_no: string;
+            /**
+             * Uae Id Expiry
+             * @default
+             */
+            uae_id_expiry: string;
+            /**
+             * Passport No
+             * @default
+             */
+            passport_no: string;
+            /**
+             * Passport Expiry
+             * @default
+             */
+            passport_expiry: string;
+            /**
+             * Dob
+             * @default
+             */
+            dob: string;
+            /**
+             * Status
+             * @default
+             */
+            status: string;
+            /**
+             * Home Site
+             * @default
+             */
+            home_site: string;
+            /** Kept */
+            kept?: string[];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "exists" | "fix";
+            /** Issues */
+            issues: components["schemas"]["EmployeeBulkIssue"][];
+            /** Notes */
+            notes: components["schemas"]["EmployeeBulkNote"][];
+        };
+        /**
+         * EmployeeBulkRowWrite
+         * @description One person as text, exactly as the list or the reviewer wrote it.
+         */
+        EmployeeBulkRowWrite: {
+            /** Row */
+            row: number;
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Name Ar
+             * @default
+             */
+            name_ar: string;
+            /**
+             * Name En
+             * @default
+             */
+            name_en: string;
+            /**
+             * Site
+             * @default
+             */
+            site: string;
+            /**
+             * Department
+             * @default
+             */
+            department: string;
+            /**
+             * Duty Unit
+             * @default
+             */
+            duty_unit: string;
+            /**
+             * Duty Post
+             * @default
+             */
+            duty_post: string;
+            /**
+             * Position
+             * @default
+             */
+            position: string;
+            /**
+             * Contact
+             * @default
+             */
+            contact: string;
+            /**
+             * Nationality
+             * @default
+             */
+            nationality: string;
+            /**
+             * Doj
+             * @default
+             */
+            doj: string;
+            /**
+             * Uae Id No
+             * @default
+             */
+            uae_id_no: string;
+            /**
+             * Uae Id Expiry
+             * @default
+             */
+            uae_id_expiry: string;
+            /**
+             * Passport No
+             * @default
+             */
+            passport_no: string;
+            /**
+             * Passport Expiry
+             * @default
+             */
+            passport_expiry: string;
+            /**
+             * Dob
+             * @default
+             */
+            dob: string;
+            /**
+             * Status
+             * @default
+             */
+            status: string;
+            /**
+             * Home Site
+             * @default
+             */
+            home_site: string;
+            /** Kept */
+            kept?: string[];
+        };
+        /** EmployeeBulkRows */
+        EmployeeBulkRows: {
+            /** Rows */
+            rows: components["schemas"]["EmployeeBulkRowWrite"][];
+        };
+        /** EmployeeBulkText */
+        EmployeeBulkText: {
+            /** Text */
+            text: string;
+        };
         /** EmployeeCandidate */
         EmployeeCandidate: {
             /** Employee Id */
@@ -16349,6 +16893,12 @@ export interface components {
             transfer_site?: string | null;
             /** Transfer Return Date */
             transfer_return_date?: string | null;
+            /**
+             * Site
+             * @default al_wathba_2
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
             /** Department */
             department?: string | null;
             /** Position */
@@ -16645,6 +17195,11 @@ export interface components {
             transfer_site?: string | null;
             /** Transfer Return Date */
             transfer_return_date?: string | null;
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
             /** Department */
             department: string | null;
             /** Position */
@@ -16740,6 +17295,40 @@ export interface components {
             /** Tenure Years */
             tenure_years: number;
         };
+        /**
+         * EmployeeTrainingItem
+         * @description One course on an employee's file. National Service carries its leave id.
+         */
+        EmployeeTrainingItem: {
+            /** Course Id */
+            course_id?: number | null;
+            /** Leave Id */
+            leave_id?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "weapons" | "new_guard" | "general" | "national_service";
+            /** Name */
+            name?: string | null;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Certificate Expected */
+            certificate_expected: boolean;
+            enrolment?: components["schemas"]["TrainingEnrolmentRead"] | null;
+            /** Has Certificate */
+            has_certificate: boolean;
+            /** Waiting */
+            waiting: boolean;
+        };
         /** EmployeeUpdate */
         EmployeeUpdate: {
             /** Name En */
@@ -16762,6 +17351,8 @@ export interface components {
             transfer_return_date?: string | null;
             /** Effective Date */
             effective_date?: string | null;
+            /** Site */
+            site?: ("al_wathba_1" | "al_wathba_2") | null;
             /** Department */
             department?: string | null;
             /** Position */
@@ -16984,6 +17575,10 @@ export interface components {
             days_remaining: number;
             /** Bucket */
             bucket: string;
+            /** Course Id */
+            course_id?: number | null;
+            /** Course Name */
+            course_name?: string | null;
         };
         /** ExpiryReview */
         ExpiryReview: {
@@ -17973,7 +18568,7 @@ export interface components {
             /** Recent Count */
             recent_count: number;
             /** Changes */
-            changes: ("new" | "location" | "leave" | "returned" | "consecutive" | "override" | "assignment")[];
+            changes: ("new" | "location" | "leave" | "returned" | "consecutive" | "override" | "assignment" | "rest")[];
             edit: components["schemas"]["FridayEdit"];
             /**
              * On Record
@@ -22318,7 +22913,9 @@ export interface components {
              */
             corrected: boolean;
             /** Leave Kind */
-            leave_kind?: ("national_service" | "sick" | "annual" | "duty" | "other") | null;
+            leave_kind?: ("national_service" | "sick" | "annual" | "training" | "duty" | "other") | null;
+            /** Leave Label */
+            leave_label?: string | null;
             /** Duty Segments */
             duty_segments?: components["schemas"]["DutySegmentRead"][];
         };
@@ -24391,6 +24988,184 @@ export interface components {
         TimesheetStartAckRequest: {
             /** Employee Id */
             employee_id: string;
+        };
+        /** TrainingCourseCreate */
+        TrainingCourseCreate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "weapons" | "new_guard" | "general" | "national_service";
+            /** Name */
+            name?: string | null;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /**
+             * Certificate Expected
+             * @default false
+             */
+            certificate_expected: boolean;
+            /** Employee Ids */
+            employee_ids: string[];
+            /** Notes */
+            notes?: string | null;
+        };
+        /** TrainingCourseRead */
+        TrainingCourseRead: {
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "weapons" | "new_guard" | "general";
+            /** Name */
+            name: string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Certificate Expected */
+            certificate_expected: boolean;
+            /** Enrolments */
+            enrolments: components["schemas"]["TrainingEnrolmentRead"][];
+        };
+        /** TrainingCourseUpdate */
+        TrainingCourseUpdate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "weapons" | "new_guard" | "general";
+            /** Name */
+            name: string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Certificate Expected */
+            certificate_expected: boolean;
+        };
+        /**
+         * TrainingCreated
+         * @description A new course, or the National Service records created instead of one.
+         */
+        TrainingCreated: {
+            /** Course Id */
+            course_id?: number | null;
+            /** Leave Ids */
+            leave_ids?: number[];
+        };
+        /** TrainingEmployeesAdd */
+        TrainingEmployeesAdd: {
+            /** Employee Ids */
+            employee_ids: string[];
+        };
+        /** TrainingEnrolmentRead */
+        TrainingEnrolmentRead: {
+            /** Id */
+            id: number;
+            /** Employee Id */
+            employee_id: string;
+            /** Name En */
+            name_en: string;
+            /** Name Ar */
+            name_ar?: string | null;
+            /** Missed Days */
+            missed_days: string[];
+            /** Missed All */
+            missed_all: boolean;
+            /** Returned On */
+            returned_on?: string | null;
+            /** Has Certificate */
+            has_certificate: boolean;
+            /** Certificate Name */
+            certificate_name?: string | null;
+            /** Certificate Version */
+            certificate_version?: string | null;
+            /** Certificate Expires On */
+            certificate_expires_on?: string | null;
+            /** Waiting */
+            waiting: boolean;
+            /** Passed */
+            passed: boolean;
+        };
+        /**
+         * TrainingEnrolmentUpdate
+         * @description Only the fields sent are changed.
+         */
+        TrainingEnrolmentUpdate: {
+            /** Passed */
+            passed?: boolean | null;
+            /** Returned On */
+            returned_on?: string | null;
+            /** Certificate Expires On */
+            certificate_expires_on?: string | null;
+        };
+        /** TrainingListItem */
+        TrainingListItem: {
+            /** Course Id */
+            course_id?: number | null;
+            /** Leave Id */
+            leave_id?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "weapons" | "new_guard" | "general" | "national_service";
+            /** Name */
+            name?: string | null;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Employees */
+            employees: components["schemas"]["TrainingPerson"][];
+            /** Waiting Count */
+            waiting_count: number;
+        };
+        /**
+         * TrainingMissedDays
+         * @description The full set of missed days; an empty list means the person attended.
+         */
+        TrainingMissedDays: {
+            /** Days */
+            days: string[];
+        };
+        /** TrainingPerson */
+        TrainingPerson: {
+            /** Employee Id */
+            employee_id: string;
+            /** Name En */
+            name_en: string;
+            /** Name Ar */
+            name_ar?: string | null;
         };
         /**
          * UncountedRecordOut
@@ -28533,6 +29308,7 @@ export interface operations {
                 include_matches?: boolean;
                 status?: string | null;
                 department?: string | null;
+                site?: ("al_wathba_1" | "al_wathba_2") | null;
                 duty_unit?: string | null;
                 pending?: boolean;
                 open_violations?: boolean;
@@ -28660,6 +29436,177 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeLookupRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_employee_list_template_api_v1_employees_bulk_template_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_employee_list_api_v1_employees_bulk_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeBulkText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBulkRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_employee_list_api_v1_employees_bulk_upload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_employee_list_api_v1_employees_bulk_upload_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBulkRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_employee_list_api_v1_employees_bulk_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeBulkRows"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBulkCheck"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_employee_list_api_v1_employees_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeBulkRows"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBulkResult"];
                 };
             };
             /** @description Validation Error */
@@ -30295,6 +31242,422 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeaveRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_courses_api_v1_training_courses_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingListItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_course_api_v1_training_courses_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingCourseCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_course_api_v1_training_courses__course_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_course_api_v1_training_courses__course_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingCourseUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_course_api_v1_training_courses__course_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_employees_api_v1_training_courses__course_id__employees_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingEmployeesAdd"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_employee_api_v1_training_enrolments__enrolment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolment_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_enrolment_api_v1_training_enrolments__enrolment_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolment_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingEnrolmentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_missed_days_api_v1_training_enrolments__enrolment_id__missed_days_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolment_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingMissedDays"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_certificate_api_v1_training_enrolments__enrolment_id__certificate_get: {
+        parameters: {
+            query?: {
+                encoding?: string | null;
+            };
+            header?: never;
+            path: {
+                enrolment_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_certificate_api_v1_training_enrolments__enrolment_id__certificate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolment_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_certificate_api_v1_training_enrolments__enrolment_id__certificate_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    employee_training_api_v1_training_employees__employee_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeTrainingItem"][];
                 };
             };
             /** @description Validation Error */
@@ -42005,7 +43368,7 @@ export interface operations {
         parameters: {
             query?: {
                 within?: number;
-                type?: "all" | "uae_id" | "passport";
+                type?: "all" | "uae_id" | "passport" | "training";
             };
             header?: never;
             path?: never;

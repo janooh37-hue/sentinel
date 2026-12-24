@@ -1,7 +1,8 @@
 import { ApiError, type ExpiryItem } from '@/lib/api'
 import { normalizeDigits } from '@/lib/utils'
 
-export type Kind = ExpiryItem['doc_type']
+/** Scanned papers only: a training certificate is renewed by another course. */
+export type Kind = Exclude<ExpiryItem['doc_type'], 'training'>
 export type Folders = Record<Kind, File[]>
 export const kinds = ['passport', 'uae_id'] as const
 
@@ -31,10 +32,10 @@ export function matchFiles(folders: Folders, expired: ExpiryItem[]): RenewalRow[
         row.issue = 'invalid'
         continue
       }
-      // Keep leading zeros. A folder and filename may repeat the same ID, never two different IDs.
+      // T with more digits is a passport number. Keep leading zeros. A folder and filename may repeat the same ID, never two different IDs.
       const path = normalizeDigits(file.webkitRelativePath || file.name)
-      const ids = new Set(Array.from(path.matchAll(/(?:^|[^\p{L}\p{N}])G[ _-]?(\d+)(?![\p{L}\p{N}])/giu), m => `G${m[1]}`))
-      // Only the entire filename stem can omit G. A conflicting folder ID still blocks filing.
+      const ids = new Set(Array.from(path.matchAll(/(?:^|[^\p{L}\p{N}])(G[ _-]?\d+|T[ _-]?\d{3,4})(?![\p{L}\p{N}])/giu), m => m[1].toUpperCase().replace(/[ _-]/g, '')))
+      // Only the entire filename stem can omit the letter, and then it means G. A conflicting folder ID still blocks filing.
       const numericName = /(?:^|\/)(\d+)\.[a-z]+$/i.exec(path)
       if (numericName) ids.add(`G${numericName[1]}`)
       const [id] = ids

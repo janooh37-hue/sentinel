@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.core.employee_site import EmployeeSite
 from app.schemas._base import ORMBase
 
 # Stable widget and service ids, mirrored in frontend/lib/dashboardLayout.ts.
@@ -165,6 +166,15 @@ class DashboardLayout(BaseModel):
         return self
 
 
+class DashboardSiteTotals(BaseModel):
+    """Our staff at one Al Wathba site. Loaned staff work outside both."""
+
+    site: EmployeeSite
+    our_staff: int | None
+    on_leave_today: int | None
+    present_today: int | None
+
+
 class DashboardTotals(BaseModel):
     # Total working (our staff + loaned). on_leave_today / present_today are our staff only.
     employees_active: int | None
@@ -172,6 +182,8 @@ class DashboardTotals(BaseModel):
     loaned: int | None
     on_leave_today: int | None
     present_today: int | None
+    # Wathba 2 first; the sites and ``loaned`` always add up to the counts above.
+    sites: list[DashboardSiteTotals]
     forms_this_month: int
     open_violations_count: int | None
     book_draft_count: int = 0
@@ -182,6 +194,9 @@ class DashboardLeaveItem(BaseModel):
     employee_name_en: str
     employee_name_ar: str | None
     leave_id: int
+    #: Set when the days are training cover: the row opens its course.
+    training_course_id: int | None = None
+    training_course_name: str | None = None
     leave_type: str
     start_date: date
     end_date: date
@@ -280,6 +295,7 @@ __all__ = [
     "DashboardOpenViolations",
     "DashboardQuickActionConfig",
     "DashboardQuickActionId",
+    "DashboardSiteTotals",
     "DashboardSummary",
     "DashboardSyncStatus",
     "DashboardTotals",
