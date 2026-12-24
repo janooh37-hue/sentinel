@@ -1,7 +1,8 @@
 import { ApiError, type ExpiryItem } from '@/lib/api'
 import { normalizeDigits } from '@/lib/utils'
 
-export type Kind = ExpiryItem['doc_type']
+/** Scanned papers only: a training certificate is renewed by another course. */
+export type Kind = Exclude<ExpiryItem['doc_type'], 'training'>
 export type Folders = Record<Kind, File[]>
 export const kinds = ['passport', 'uae_id'] as const
 

@@ -21,18 +21,21 @@ from app.db.workforce_models import (
     WorkCrew,
 )
 from app.schemas.friday_duty import FridayGroupsWrite, FridayMemberWrite, FridayWeek, FridayWrite
+from app.schemas.training import TrainingCourseCreate
 from app.schemas.workforce import (
     OfficeHolidayCalendarWrite,
     OfficeHolidayChange,
     WorkforceConfiguration,
 )
 from app.services import (
+    absence_service,
     attendance_correction_service,
     attendance_evaluation_service,
     friday_roster_attendance,
     office_holidays,
     scheduler_service,
     settings_service,
+    training_service,
     workforce_read_service,
 )
 from app.services import friday_duty_service as service
@@ -273,6 +276,32 @@ def test_taking_someone_off_a_recorded_friday_hides_their_case_until_restored(
     assert before == db_session.scalar(
         select(AttendanceCase.id).where(AttendanceCase.employee_id == ABSENT)
     )
+
+
+def test_taking_someone_off_a_friday_withdraws_their_missed_course_day(
+    db_session, admin_user, people
+):
+    created = training_service.create(
+        db_session,
+        admin_user,
+        TrainingCourseCreate(
+            kind="general", name="First aid", start_date=DAY, end_date=DAY, employee_ids=[ABSENT]
+        ),
+    )
+    row = training_service.read(db_session, created.course_id).enrolments[0]
+    training_service.set_missed_days(db_session, admin_user, row.id, [DAY])
+    _scan(db_session, people[OWN], DAY, (6, 55), (11, 32))
+    _save(db_session, admin_user, service.week(db_session, DAY))
+
+    def absences() -> list[date]:
+        return [item.date for item in absence_service.list_for_employee(db_session, ABSENT)]
+
+    assert absences() == [DAY]
+    for working, expected in ((False, []), (None, [DAY])):
+        revision = service.week(db_session, DAY, revise=True)
+        _row(revision, ABSENT).edit.working = working
+        _save(db_session, admin_user, revision)
+        assert absences() == expected
 
 
 def test_correcting_a_recorded_friday_keeps_people_who_moved_or_left(
@@ -1044,3 +1073,34 @@ def test_a_cancelled_later_friday_does_not_block_a_cover(
     edit = _row(draft, OTHER).edit
     edit.working, edit.reason = True, "cover"
     assert _save(db_session, admin_user, draft).state == "final"
+
+
+def test_a_later_holiday_withdraws_a_missed_course_day(db_session, admin_user, people):
+    created = training_service.create(
+        db_session,
+        admin_user,
+        TrainingCourseCreate(
+            kind="general", name="First aid", start_date=DAY, end_date=DAY, employee_ids=[ABSENT]
+        ),
+    )
+    row = training_service.read(db_session, created.course_id).enrolments[0]
+    training_service.set_missed_days(db_session, admin_user, row.id, [DAY])
+    _save(db_session, admin_user, service.week(db_session, DAY))
+
+    def absences() -> list[date]:
+        return [item.date for item in absence_service.list_for_employee(db_session, ABSENT)]
+
+    assert absences() == [DAY]
+    _declare_holiday(db_session, admin_user, DAY, OfficeHolidayName(en="Closure", ar="عطلة"))
+    assert absences() == []
+    # Judging the duty again during the closure must not lose it for good.
+    case_id = db_session.scalar(
+        select(AttendanceCase.id).where(AttendanceCase.employee_id == ABSENT)
+    )
+    attendance_evaluation_service.evaluate_case(
+        db_session, case_id, evaluated_at=NOW.replace(tzinfo=UTC)
+    )
+    db_session.commit()
+    assert absences() == []
+    _declare_holiday(db_session, admin_user, DAY, None)
+    assert absences() == [DAY]

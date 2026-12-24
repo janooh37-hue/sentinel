@@ -18,7 +18,7 @@ import leaveIcon from '@/assets/service-icons/groups/leave.webp'
 import logisticsIcon from '@/assets/service-icons/groups/logistics.webp'
 import payrollIcon from '@/assets/service-icons/groups/payroll.webp'
 
-export const NATIONAL_SERVICE_ID = '@national-service'
+export const TRAINING_ID = '@training'
 export const DUTY_LOCATIONS_ID = '@duty-locations'
 export const DUTY_COVER_SERVICE_ID = '@temporary-duty-cover'
 export const EMPLOYEE_ABSENCE_ID = '@absence'
@@ -60,7 +60,7 @@ export const SERVICE_GROUPS: readonly ServiceGroup[] = [
       'Leave Encashment Form',
       EMPLOYEE_ABSENCE_ID,
       DUTY_COVER_SERVICE_ID,
-      NATIONAL_SERVICE_ID,
+      TRAINING_ID,
       FRIDAY_DUTY_ID,
     ],
   },

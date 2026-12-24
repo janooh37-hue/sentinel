@@ -196,6 +196,9 @@ class DashboardLeaveItem(BaseModel):
     employee_name_en: str
     employee_name_ar: str | None
     leave_id: int
+    #: Set when the days are training cover: the row opens its course.
+    training_course_id: int | None = None
+    training_course_name: str | None = None
     leave_type: str
     start_date: date
     end_date: date

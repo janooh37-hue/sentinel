@@ -125,7 +125,14 @@ def _is_active_employee(status: str | None) -> bool:
 
 def _live_leaves(db: Session, *, operational_date: date) -> dict[str, leave_lifecycle.LeaveKind]:
     """Return the strongest excusing leave kind per employee on the local date."""
-    priority = {"national_service": 4, "sick": 3, "annual": 2, "duty": 1, "other": 0}
+    priority = {
+        "national_service": 5,
+        "sick": 4,
+        "annual": 3,
+        "training": 2,
+        "duty": 1,
+        "other": 0,
+    }
     result: dict[str, leave_lifecycle.LeaveKind] = {}
     rows = db.scalars(
         select(Leave).where(
@@ -143,6 +150,20 @@ def _live_leaves(db: Session, *, operational_date: date) -> dict[str, leave_life
         if previous is None or priority[kind] > priority[previous]:
             result[row.employee_id] = kind
     return result
+
+
+def _training_label(db: Session, *, employee_id: str, day: date) -> str | None:
+    """The course covering this person's day, named; other kinds need no name."""
+    row = db.execute(
+        select(Leave.leave_type, workforce_leave.COURSE_NAME).where(
+            Leave.employee_id == employee_id,
+            Leave.training_enrolment_id.is_not(None),
+            Leave.deleted_at.is_(None),
+            Leave.start_date <= day,
+            Leave.end_date >= day,
+        )
+    ).first()
+    return leave_lifecycle.leave_label(row[0], row[1]) if row else None
 
 
 def _case_in_scope(case: AttendanceCase, scope: Any, duty: AttendanceDuty) -> bool:
@@ -486,12 +507,12 @@ def _leave_composition(db: Session, *, scope: Any, operational_date: date) -> di
     leave_by_employee = _live_leaves(db, operational_date=operational_date)
     employees = db.scalars(select(Employee).where(Employee.id.in_(list(leave_by_employee)))).all()
     # The composition keeps its four published buckets; Duty Leave (official
-    # mission) counts under "other" there, and keeps its own kind elsewhere.
+    # mission) and training count under "other" there, and keep their kind elsewhere.
     result = {"annual": 0, "sick": 0, "national_service": 0, "other": 0}
     for employee in employees:
         if _employee_in_scope(employee, scope):
             kind = leave_by_employee[employee.id]
-            result["other" if kind == "duty" else kind] += 1
+            result["other" if kind in ("duty", "training") else kind] += 1
     return result
 
 
@@ -554,6 +575,7 @@ def _self_block(
         max(cases, key=lambda item: item.scheduled_start_at, default=None),
     )
     if case is None:
+        live_kind = _live_leaves(db, operational_date=operational_date).get(employee_id)
         return {
             "employee_id": employee_id,
             "shift_code": None,
@@ -566,7 +588,10 @@ def _self_block(
             "final_out_at": None,
             "first_in_at": None,
             "corrected": False,
-            "leave_kind": _live_leaves(db, operational_date=operational_date).get(employee_id),
+            "leave_kind": live_kind,
+            "leave_label": _training_label(db, employee_id=employee_id, day=operational_date)
+            if live_kind == "training"
+            else None,
         }
     latest = workforce_read_service.latest_evaluations(db, [case.id]).get(case.id)
     adjustment = attendance_correction_service.active_corrections(db, [case.id]).get(case.id)
@@ -608,6 +633,9 @@ def _self_block(
         if cover_schedule.affected_case(case, covers)
         else []
     )
+    leave_kind = (
+        workforce_leave.LEAVE_KIND_BY_REASON.get(effective["reason_code"]) if effective else None
+    )
     return {
         "employee_id": employee_id,
         "shift_code": case.shift_code_snapshot or None,
@@ -624,8 +652,9 @@ def _self_block(
         "final_out_at": effective["final_out_at"] if effective else None,
         "first_in_at": effective["first_in_at"] if effective else None,
         "corrected": adjustment is not None,
-        "leave_kind": workforce_leave.LEAVE_KIND_BY_REASON.get(effective["reason_code"])
-        if effective
+        "leave_kind": leave_kind,
+        "leave_label": _training_label(db, employee_id=employee_id, day=case.operational_date)
+        if leave_kind == "training"
         else None,
         **({"duty_segments": parts} if parts else {}),
     }

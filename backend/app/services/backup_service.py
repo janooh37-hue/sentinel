@@ -48,6 +48,7 @@ _FILE_SUBDIRS: tuple[str, ...] = (
     "signatures",
     "output",
     "leave_certificates",
+    "training_certificates",
     "book_packages",
     "signature_artifacts",
     "book_templates",

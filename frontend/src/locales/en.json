@@ -1,4 +1,115 @@
 {
+  "training": {
+    "title": "Training",
+    "new": "New course",
+    "saved": "Saved",
+    "all": "All",
+    "waiting": "Waiting for certificate",
+    "search": "Search courses or employees",
+    "empty": "No courses yet.",
+    "emptyEmployee": "No courses on this file.",
+    "noneWaiting": "No certificates are due.",
+    "addEmployees": "Add employees",
+    "courseActions": "Course actions",
+    "personActions": "Actions for {{name}}",
+    "people_one": "{{count}} employee",
+    "people_other": "{{count}} employees",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "waitingCount_one": "{{count}} certificate due",
+    "waitingCount_other": "{{count}} certificates due",
+    "passed": "Passed",
+    "pass": "Mark as passed",
+    "unpass": "Remove passed mark",
+    "armory": "Record in Armory",
+    "armoryHint": "To issue a firearm, the course round must be in the Armory.",
+    "kind": {
+      "weapons": "Weapons course",
+      "new_guard": "New guard course",
+      "general": "General course",
+      "national_service": "National Service"
+    },
+    "state": {
+      "upcoming": "Upcoming",
+      "running": "Now",
+      "finished": "Finished"
+    },
+    "form": {
+      "discardTitle": "Discard what you entered?",
+      "discard": "Discard",
+      "notes": "Notes (optional)",
+      "editTitle": "Edit course",
+      "description": "Course days are not counted as absence.",
+      "kind": "Type",
+      "name": "Course name",
+      "namePlaceholder": "For example, First aid",
+      "start": "Course start date",
+      "end": "Course end date",
+      "employees": "Employees",
+      "removeEmployee": "Remove {{name}}",
+      "certificate": "Employees must provide a completion certificate"
+    },
+    "attendance": {
+      "attended": "Attended",
+      "missedAll": "Did not attend",
+      "missedOn": "Missed {{date}}",
+      "missedCount_one": "Missed {{count}} day",
+      "missedCount_other": "Missed {{count}} days",
+      "returned": "Back at work {{date}}"
+    },
+    "missed": {
+      "mark": "Did not attend…",
+      "change": "Change missed days…",
+      "undo": "Attended after all",
+      "title": "{{name}}: days missed",
+      "description": "A day with no punch becomes an absence. If they punched in at work, they stay present.",
+      "all": "Select the whole course",
+      "clear": "Clear all"
+    },
+    "certificate": {
+      "title": "{{name}}: certificate",
+      "description": "It can be added at any time. It does not change attendance.",
+      "upload": "Upload certificate",
+      "change": "Change certificate…",
+      "view": "View certificate",
+      "choose": "Choose the certificate",
+      "replace": "Choose a new file",
+      "hint": "PDF or image, up to 25 MB",
+      "expires": "Expiry date (optional)"
+    },
+    "return": {
+      "action": "Returned to work early…",
+      "title": "{{name}}: return to work",
+      "description": "The course stops covering them from this day. Clear the date to undo.",
+      "date": "First day back at work"
+    },
+    "remove": {
+      "title": "Remove from course",
+      "description": "Their course days will be judged as normal work days."
+    },
+    "delete": {
+      "title": "Delete course",
+      "description": "Every employee's course days will be judged as normal work days."
+    },
+    "errors": {
+      "TRAINING_OVERLAP": "Already on another course on these dates: {{employees}}",
+      "LEAVE_DUPLICATE": "National Service is already recorded on these dates for: {{employees}}",
+      "TRAINING_RETURN_BEFORE_START": "Already back at work before the new start date: {{employees}}. Change their return date or remove them first.",
+      "TRAINING_NOT_ATTENDED": "They did not attend any day of this course.",
+      "TRAINING_DATES_INVALID": "The course end date is before its start date.",
+      "TRAINING_TOO_LONG": "A course cannot be longer than two years.",
+      "TRAINING_NOT_FOUND": "This course no longer exists.",
+      "TRAINING_ENROLMENT_NOT_FOUND": "This employee is no longer on the course.",
+      "TRAINING_LAST_EMPLOYEE": "Delete the course instead of removing its last employee.",
+      "TRAINING_MISSED_DAY_INVALID": "Only course days up to today can be marked as missed.",
+      "TRAINING_NOT_STARTED": "The course has not started yet.",
+      "TRAINING_RETURN_INVALID": "Choose a date after the course starts, no later than its end date.",
+      "TRAINING_CERTIFICATE_EMPTY": "The file is empty.",
+      "TRAINING_CERTIFICATE_TOO_LARGE": "The file is larger than 25 MB.",
+      "TRAINING_CERTIFICATE_BAD_FORMAT": "Choose a PDF or an image.",
+      "TRAINING_CERTIFICATE_MISSING": "Upload the certificate first."
+    }
+  },
   "fridayContext": {
     "title": "Friday duty schedule",
     "reminder": "Prepare the Friday duty roster",
@@ -4396,6 +4507,9 @@
       "Unknown": "—"
     },
     "type": {
+      "Weapons Course": "Weapons course",
+      "New Guard Course": "New guard course",
+      "Training Course": "Training course",
       "Annual Leave": "Annual Leave",
       "Sick Leave": "Sick Leave",
       "Emergency Leave": "Emergency Leave",
@@ -4648,15 +4762,6 @@
       "extendCustom": "Custom end date",
       "uploadCertificate": "Add certificate",
       "awaitingCertificate": "Service ended — add the completion certificate to close this record"
-    },
-    "ns": {
-      "dialogTitle": "New National Service record",
-      "description": "Two weeks by default — delay or extend on the record afterwards.",
-      "start": "Start",
-      "end": "End",
-      "notes": "Notes",
-      "create": "Create record",
-      "created": "National Service record created"
     },
     "return": {
       "title": "File return form",
@@ -7448,7 +7553,7 @@
   },
   "expiry": {
     "title": "Document Expiry",
-    "subtitle": "Emirates ID and passport expiry across active employees",
+    "subtitle": "Emirates ID, passport and training certificate expiry across active employees",
     "bulk": {
       "title": "Bulk update",
       "instructions": "Choose one or both folders. Use one PDF, JPG or PNG per document, up to 25 MB. Include the employee number in the file or folder name, or name the file with digits alone for a G number (1234.pdf). File and folder numbers must agree.",
@@ -7502,6 +7607,7 @@
     },
     "eyebrow": "HR · Expiry",
     "filters": {
+      "typeTraining": "Training certificates",
       "type": "Document type",
       "typeAll": "All documents",
       "typeUaeId": "Emirates ID",
@@ -7515,6 +7621,7 @@
       "searchPlaceholder": "Search by name or ID…"
     },
     "docType": {
+      "training": "Training certificate",
       "uae_id": "Emirates ID",
       "passport": "Passport"
     },
@@ -7717,6 +7824,7 @@
     "notFound": "Employee not found.",
     "joined": "Joined {{date}}",
     "tab": {
+      "training": "Training",
       "documents": "Documents",
       "profile": "Profile",
       "leaves": "Leaves",
@@ -8209,7 +8317,6 @@
       "logistics": "Logistics & Supplies",
       "other": "Other"
     },
-    "nsCategory": "Record",
     "fleetReporter": {
       "reportDescription": "Create a report in Word and send it to your line manager.",
       "desktopHandoff": "To create a report, open Services on a PC with Microsoft Word and choose Report.",
@@ -10007,6 +10114,7 @@
         "expiry": "Expiry"
       },
       "domains": {
+        "training": "Training",
         "uniform": "Uniform",
         "app": "Application",
         "employees": "Employees",
@@ -10380,7 +10488,7 @@
       "annual": "Annual leave",
       "sick": "Sick leave",
       "absence": "Absence",
-      "national": "National service",
+      "national": "Training or National Service",
       "newGuard": "Not yet joined",
       "offRoster": "Off roster",
       "notBilled": "Red block — not billed"
@@ -11229,6 +11337,7 @@
         "punch_out_only_inferred": "Exit-only punch inferred",
         "punch_order_inferred": "Punch order inferred",
         "attendance_adjustment_changed": "Attendance adjustment changed",
+        "leave_training": "Training course",
         "leave_national_service": "National service leave",
         "leave_sick": "Sick leave",
         "leave_annual": "Annual leave",

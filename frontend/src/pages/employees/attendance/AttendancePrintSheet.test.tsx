@@ -412,6 +412,7 @@ describe('AttendancePrintSheet', () => {
           row({ employee_id: 'G9101', name_en: 'Hamad Saif', on_leave: true, presence_state: 'excused_leave', leave_kind: 'national_service', punch_count: 0, first_punch_at: null, last_punch_at: null }),
           row({ employee_id: 'G9102', name_en: 'Ali Obaid', on_leave: true, presence_state: 'excused_leave', leave_kind: 'other', leave_label: 'Hajj Leave', punch_count: 0, first_punch_at: null, last_punch_at: null }),
           row({ employee_id: 'G9103', name_en: 'Salem Ali', reason_code: 'PUNCH_ON_DAY_OFF', leave_label: 'Sick', first_in_at: MORNING_START, final_out_at: MORNING_END }),
+          row({ employee_id: 'G9104', name_en: 'Omar Khalid', reason_code: 'PUNCH_ON_DAY_OFF', leave_label: 'Weapons Course: Range day', first_in_at: MORNING_START, final_out_at: MORNING_END }),
         ],
       })
       const person = (name: string): HTMLElement =>
@@ -421,6 +422,7 @@ describe('AttendancePrintSheet', () => {
       expect(person('Ali Obaid')).not.toHaveTextContent('On leave ·')
       expect(person('Salem Ali')).toHaveTextContent('Present · Sick Leave')
       expect(person('Salem Ali')).toHaveTextContent('08:00')
+      expect(person('Omar Khalid').textContent).toMatch(/Present · Weapons course · \u2068Range day\u2069$/)
     },
   )
 

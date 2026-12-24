@@ -54,6 +54,7 @@ from app.schemas.employee import WORKING_STATUSES
 from app.services import (
     attendance_policy,
     attendance_profile_service,
+    training_absence,
     workforce_cover_schedule,
     workforce_schedule_service,
 )
@@ -489,7 +490,28 @@ def evaluate_case(
 
     The function intentionally does not commit. Callers can therefore persist
     their source mutation, queue row, decision, and evidence in one transaction.
+    A missed course day follows the verdict: absent there is an absence on the file.
     """
+    evaluation = _evaluate_case(
+        db,
+        case_id,
+        evaluated_at=evaluated_at,
+        evaluation_start_at=evaluation_start_at,
+        algorithm_version=algorithm_version,
+    )
+    if evaluation is not None:
+        training_absence.settle_case(db, case_id)
+    return evaluation
+
+
+def _evaluate_case(
+    db: Session,
+    case_id: int,
+    *,
+    evaluated_at: datetime,
+    evaluation_start_at: datetime | None,
+    algorithm_version: str,
+) -> AttendanceEvaluation | None:
     case = db.scalar(select(AttendanceCase).where(AttendanceCase.id == case_id).with_for_update())
     if case is None:
         raise NotFoundError(
@@ -1064,6 +1086,11 @@ def _sync_case_window(
     changed_ids = {case.id for case in changed}
     for case_id in sorted(affected - changed_ids):
         evaluate_case(db, case_id, evaluated_at=now)
+    if suppressed := [case.id for case in changed if case.cover_suppressed]:
+        # These are never evaluated, but an absence they caused must not outlive them.
+        db.flush()
+        for case_id in suppressed:
+            training_absence.settle_case(db, case_id)
     return [case for case in changed if not case.cover_suppressed]
 
 

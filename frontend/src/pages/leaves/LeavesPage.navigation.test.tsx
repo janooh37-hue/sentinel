@@ -40,10 +40,6 @@ vi.mock('@/components/ledger/PdfViewer', () => ({
 }))
 vi.mock('@/components/notify/SendButton', () => ({ SendButton: () => null }))
 vi.mock('@/components/notify/NotifyEmployeeToggle', () => ({ NotifyEmployeeToggle: () => null }))
-vi.mock('./NationalServiceDialog', () => ({
-  NationalServiceDialog: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
-    open ? <div role="dialog" aria-label="National Service"><button onClick={onClose}>Close service</button></div> : null,
-}))
 vi.mock('@/components/templates/ServiceNotificationTab', () => ({
   ServiceNotificationTab: ({ service }: { service: string }) =>
     <div data-testid="notification-templates" data-service={service} />,
@@ -419,13 +415,6 @@ describe('Desktop leave details during register refreshes', () => {
 })
 
 describe('Leaves URL state', () => {
-  it('opens the National Service dialog from action and closes without leaving Leaves', async () => {
-    renderLeaves('/leaves?action=ns-new')
-    expect(await screen.findByRole('dialog', { name: 'National Service' })).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: 'Close service' }))
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/leaves$/))
-  })
-
   it('only shows a filtered empty result after a successful retry', async () => {
     vi.mocked(api.listLeaves).mockRejectedValueOnce(new Error('offline'))
     renderLeaves('/leaves?status=Approved&q=care')

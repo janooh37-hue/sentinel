@@ -262,6 +262,8 @@ class SelfShiftRead(ORMBase):
     #: True while an active (unrevoked) human correction overlays this case.
     corrected: bool = False
     leave_kind: LeaveKind | None = None
+    #: Names the course on a training day; other kinds need only ``leave_kind``.
+    leave_label: str | None = None
     duty_segments: list[DutySegmentRead] = Field(default_factory=list)
 
 

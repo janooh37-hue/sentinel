@@ -16,7 +16,7 @@ from app.schemas.workforce import (
     OfficeHolidayCalendarWrite,
     OfficeHolidayEntry,
 )
-from app.services import holiday_announcements, settings_service, uae_almanac
+from app.services import holiday_announcements, settings_service, training_absence, uae_almanac
 from app.services.workforce_etag import etag_for, require_if_match
 from app.services.workforce_seed_service import (
     OFFICE_CREW_CODE,
@@ -212,4 +212,6 @@ def update_calendar(
         entity_type="office_holidays",
         entity_id=str(year),
     )
+    db.info.pop(_key(year), None)
+    training_absence.settle_closures(db, days)
     return _calendar(year, defaults, decisions)
