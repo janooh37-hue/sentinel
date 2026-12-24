@@ -118,11 +118,17 @@ def _live(course: TrainingCourse) -> list[TrainingEnrolment]:
 
 
 def _last_day(row: TrainingEnrolment) -> date:
-    return row.returned_on - _DAY if row.returned_on else row.course.end_date
+    end = row.course.end_date
+    return min(end, row.returned_on - _DAY) if row.returned_on else end
 
 
 def _missed_days(row: TrainingEnrolment) -> list[TrainingMissedDay]:
-    """The missed days inside the course; see ``_keep_missed_in_range`` for others."""
+    """The missed days the course still includes.
+
+    An early return or a shorter course puts others outside it. Their marks
+    stay, so undoing the change brings them back and a late punch on such a day
+    can still withdraw the absence it was given.
+    """
     return [item for item in row.missed_days if row.course.start_date <= item.day <= _last_day(row)]
 
 
@@ -142,9 +148,6 @@ def attended_stretches(row: TrainingEnrolment) -> list[tuple[date, date]]:
 def _sync_cover(db: Session, row: TrainingEnrolment) -> None:
     db.flush()
     gone = row.removed_at is not None or row.course.deleted_at is not None
-    if not gone and (row.course.start_date > organization_today() or not attended_stretches(row)):
-        # Nobody passes a course they were never at, or one that has not begun.
-        row.passed_at = row.passed_by_id = None
     leave_service.set_training_cover(
         db,
         enrolment_id=row.id,
@@ -291,7 +294,7 @@ def create(db: Session, user: User, payload: TrainingCourseCreate) -> TrainingCr
         user,
         "training.created",
         course.id,
-        {"employees": payload.employee_ids, "absences_replaced": replaced},
+        {**payload.model_dump(exclude={"notes"}), "absences_replaced": replaced},
     )
     db.commit()
     return TrainingCreated(course_id=course.id)
@@ -315,6 +318,7 @@ def update(
             f"Already back at work before the new start: {', '.join(left)}.",
             employees=", ".join(left),
         )
+    before_edit = TrainingCourseUpdate.model_validate(course, from_attributes=True)
     course.name = payload.name
     course.certificate_expected = payload.certificate_expected
     replaced: dict[str, list[date]] = {}
@@ -326,16 +330,12 @@ def update(
         before = {row.id: _attended_days(row) for row in rows}
         course.kind = payload.kind
         course.start_date, course.end_date = payload.start_date, payload.end_date
-        for row in rows:
-            if row.returned_on and row.returned_on > course.end_date:
-                row.returned_on = None
         _reject_overlap(
             db,
             {row.employee_id: (course.start_date, _last_day(row)) for row in rows},
             course_id=course.id,
         )
         for row in rows:
-            _keep_missed_in_range(row)
             if days := _explain_absences(db, row, before[row.id]):
                 replaced[row.employee_id] = days
             _sync_cover(db, row)
@@ -344,20 +344,14 @@ def update(
         user,
         "training.updated",
         course.id,
-        {**payload.model_dump(), "absences_replaced": replaced},
+        {
+            "from": before_edit.model_dump(),
+            "to": payload.model_dump(),
+            "absences_replaced": replaced,
+        },
     )
     db.commit()
     return read(db, course.id)
-
-
-def _keep_missed_in_range(row: TrainingEnrolment) -> None:
-    """A day the course no longer includes is an ordinary day again.
-
-    Its absence stays, because the person was away; the mark stays with it so a
-    late punch can still withdraw it. Other marks outside the course go.
-    """
-    inside = _missed_days(row)
-    row.missed_days = [item for item in row.missed_days if item in inside or item.absence_added]
 
 
 def _leave_course(db: Session, row: TrainingEnrolment) -> None:
@@ -375,7 +369,7 @@ def delete(db: Session, user: User, course_id: int) -> None:
     _begin_write(db)
     course = _course(db, course_id)
     course.deleted_at = utcnow()
-    # As if it had never been: what the course added goes, what people recorded stays.
+    # The absences the course added go with it; those it replaced are in the audit log.
     for row in _live(course):
         _leave_course(db, row)
     _audit(db, user, "training.deleted", course.id, {})
@@ -445,7 +439,7 @@ def update_enrolment(
     row = _enrolment(db, enrolment_id)
     sent = payload.model_fields_set
     replaced: list[date] = []
-    if "passed" in sent and bool(payload.passed) != (row.passed_at is not None):
+    if "passed" in sent:
         if payload.passed and row.course.start_date > organization_today():
             raise ValidationFailedError(
                 "TRAINING_NOT_STARTED", "The course has not started, so nobody has passed it."
@@ -454,8 +448,9 @@ def update_enrolment(
             raise ValidationFailedError(
                 "TRAINING_NOT_ATTENDED", "This person did not attend any day of the course."
             )
-        row.passed_at = utcnow() if payload.passed else None
-        row.passed_by_id = user.id if payload.passed else None
+        if bool(payload.passed) != (row.passed_at is not None):
+            row.passed_at = utcnow() if payload.passed else None
+            row.passed_by_id = user.id if payload.passed else None
     if "certificate_expires_on" in sent:
         if payload.certificate_expires_on is not None and row.certificate_path is None:
             raise ValidationFailedError(
@@ -476,7 +471,6 @@ def update_enrolment(
             {row.employee_id: (row.course.start_date, _last_day(row))},
             course_id=row.course_id,
         )
-        _keep_missed_in_range(row)
         replaced = _explain_absences(db, row, before)
         _sync_cover(db, row)
     _audit(
@@ -592,7 +586,8 @@ def _enrolment_read(row: TrainingEnrolment, today: date) -> TrainingEnrolmentRea
             and row.course.end_date < today
             and not missed_all
         ),
-        passed=row.passed_at is not None,
+        # Nobody passes a course they were never at, or one that has not begun.
+        passed=row.passed_at is not None and not missed_all and row.course.start_date <= today,
     )
 
 

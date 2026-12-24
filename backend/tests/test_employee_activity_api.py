@@ -628,7 +628,10 @@ def test_employee_view_alone_allows_lookup(api_db: Session):
     assert client.get("/api/v1/employees/lookup/G100").status_code == 200
 
 
-def test_uniform_editor_can_lookup_without_employee_profile_access(api_db: Session):
+@pytest.mark.parametrize("capability", ["uniform.edit", "training.manage"])
+def test_picker_capability_allows_lookup_without_employee_profile_access(
+    api_db: Session, capability: str
+):
     user = User(email="uniform-picker@x.ae", password_hash="x", role="operator", status="active")
     api_db.add(user)
     api_db.flush()
@@ -637,7 +640,7 @@ def test_uniform_editor_can_lookup_without_employee_profile_access(api_db: Sessi
             UserPermission(user_id=user.id, capability=cap, effect="deny")
             for cap in ("employees.view", "documents.generate")
         ]
-        + [UserPermission(user_id=user.id, capability="uniform.edit", effect="grant")]
+        + [UserPermission(user_id=user.id, capability=capability, effect="grant")]
     )
     api_db.commit()
     client = _client(api_db, user)

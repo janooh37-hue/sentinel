@@ -14,15 +14,20 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.api.deps import get_current_user
 from app.api.errors import ConflictError, ValidationFailedError
 from app.config import get_settings
 from app.core.clock import organization_today
 from app.db import session as session_mod
-from app.db.models import Absence, Employee, Leave, User, UserPermission
-from app.db.workforce_models import AttendanceEvaluation, AttendanceSyncState, DutyCover
+from app.db.models import Absence, AuditLog, Employee, Leave, User, UserPermission
+from app.db.workforce_models import (
+    AttendanceCase,
+    AttendanceEvaluation,
+    AttendanceSyncState,
+    DutyCover,
+)
 from app.main import create_app
 from app.schemas.leave import LeaveUpdate
 from app.schemas.training import (
@@ -575,6 +580,79 @@ def test_moving_the_course_moves_cover_and_drops_days_outside_it(db_session, sta
     )
     assert read.enrolments[0].missed_days == []
     assert _cover(db_session, "G100") == [(MIDDLE, LAST + timedelta(days=1))]
+
+
+def _edit(db, user, course, **changes):
+    values = {
+        "kind": course.kind,
+        "name": course.name,
+        "start_date": course.start_date,
+        "end_date": course.end_date,
+        "certificate_expected": course.certificate_expected,
+    } | changes
+    return training_service.update(db, user, course.id, TrainingCourseUpdate(**values))
+
+
+@pytest.mark.parametrize("through", ["return", "dates"])
+def test_undoing_an_edit_brings_back_the_missed_day_and_keeps_a_persons_absence(
+    db_session, staff, through
+):
+    course = _course(db_session, staff, ["G100"])
+    row = course.enrolments[0].id
+    training_service.set_missed_days(db_session, staff, row, [LAST])
+    absence_service.add_range(db_session, "G100", start=LAST, end=LAST, note="Called")
+    if through == "return":
+        for returned in (LAST, None):
+            read = training_service.update_enrolment(
+                db_session, staff, row, TrainingEnrolmentUpdate(returned_on=returned)
+            )
+    else:
+        assert _edit(db_session, staff, course, end_date=MIDDLE).enrolments[0].missed_days == []
+        read = _edit(db_session, staff, course)
+    assert read.enrolments[0].missed_days == [LAST]
+    assert _cover(db_session, "G100") == [(FIRST, MIDDLE)]
+    assert _absent_days(db_session, "G100") == [LAST]
+
+
+def test_shortening_and_restoring_a_course_keeps_an_early_return(db_session, staff):
+    course = _course(db_session, staff, ["G100"])
+    training_service.update_enrolment(
+        db_session, staff, course.enrolments[0].id, TrainingEnrolmentUpdate(returned_on=LAST)
+    )
+    _edit(db_session, staff, course, end_date=FIRST)
+    assert _cover(db_session, "G100") == [(FIRST, FIRST)]
+    assert _edit(db_session, staff, course).enrolments[0].returned_on == LAST
+    assert _cover(db_session, "G100") == [(FIRST, MIDDLE)]
+
+
+def test_an_edit_is_audited_with_what_it_replaced(db_session, staff):
+    course = _course(db_session, staff, ["G100"])
+    _edit(db_session, staff, course, name="Renamed")
+    entry = db_session.scalars(select(AuditLog).where(AuditLog.action == "training.updated")).one()
+    assert "Weapons workshop" in str(entry.payload) and "Renamed" in str(entry.payload)
+
+
+def test_a_judged_absence_outlives_purged_attendance(db_session, day):
+    away = day.employees[0]
+    _missed_and_absent(db_session, day, away)
+    leave = Leave(
+        employee_id=away.id,
+        leave_type="Duty Leave",
+        start_date=MIDDLE,
+        end_date=MIDDLE,
+        days=1,
+        status="Approved",
+    )
+    db_session.add(leave)
+    # Stands in for the retention purge.
+    db_session.execute(
+        update(AttendanceCase)
+        .where(AttendanceCase.employee_id == away.id, AttendanceCase.operational_date == MIDDLE)
+        .values(operational_date=date(2020, 1, 1))
+    )
+    db_session.commit()
+    leave_service.soft_delete_leave(db_session, leave.id)
+    assert _absent_days(db_session, away.id) == [MIDDLE]
 
 
 def test_a_later_start_does_not_excuse_somebody_already_back(db_session, staff):

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Absence, TrainingCourse, TrainingEnrolment, TrainingMissedDay
@@ -76,6 +76,17 @@ def settle_days(db: Session, employee_id: str, start: date, end: date) -> None:
 
 def _settle(db: Session, missed: TrainingMissedDay) -> None:
     enrolment = db.get_one(TrainingEnrolment, missed.enrolment_id)
+    if not db.scalar(
+        select(
+            exists().where(
+                AttendanceCase.employee_id == enrolment.employee_id,
+                AttendanceCase.operational_date == missed.day,
+            )
+        )
+    ):
+        # Attendance has no view: the day is not judged yet, or its records were
+        # purged after the retention period. What was decided stands.
+        return
     if not _absent_all_day(db, enrolment.employee_id, missed):
         withdraw(db, missed, enrolment.employee_id)
     elif not missed.absence_added:
