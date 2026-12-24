@@ -3356,6 +3356,7 @@
         "expiredBatch": "This batch has expired and cannot be handed out.",
         "fileFormat": "Upload a PDF, PNG, JPEG or WebP file.",
         "fileTooLarge": "The file is larger than 10 MB.",
+        "fileEmpty": "This file is empty. Choose another file.",
         "settled": "An earlier stock count or decision already settled these items, so this paper can no longer be cancelled.",
         "serialMoved": "A serial on this paper is no longer in its safe. Put it back in the safe of this paper, then cancel the paper.",
         "requestChanged": "This form already saved a paper. Check Papers before you enter it again.",

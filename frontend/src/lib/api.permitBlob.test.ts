@@ -32,6 +32,12 @@ describe('permit attachment preview blob typing', () => {
     expect(blob.type).toBe('image/webp')
   })
 
+  it('names a missing signed Armory paper by the server code', async () => {
+    const error = { code: 'armory_not_found', message: 'Not found', details: { resource: 'paper_file' } }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error }), { status: 404 })))
+    await expect(api.getArmoryPaperFile(1)).rejects.toMatchObject({ code: 'armory_not_found', details: { resource: 'paper_file' } })
+  })
+
   it('leaves an unrecognised body typeless (non-regressing)', async () => {
     mockBase64Response('plain nonsense bytes')
     const blob = await api.fetchVehicleDocumentBlob(1, 2)

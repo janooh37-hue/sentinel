@@ -242,7 +242,8 @@ export function armoryErrorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return apiErrorMessage(error)
   const { code, status } = error
   if (code.startsWith('ARMORY_PAPER_FILE_')) {
-    return i18n.t(code.endsWith('TOO_LARGE') ? 'assets.armory.errors.fileTooLarge' : 'assets.armory.errors.fileFormat')
+    const reason = code.endsWith('TOO_LARGE') ? 'fileTooLarge' : code.endsWith('EMPTY') ? 'fileEmpty' : 'fileFormat'
+    return i18n.t(`assets.armory.errors.${reason}`)
   }
   if (!code.startsWith('armory_')) return i18n.t('errors.generic')
   if (code === 'armory_not_found') {

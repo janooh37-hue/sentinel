@@ -103,9 +103,9 @@ export function ReceiveStockDialog({ safes, safeId: initialSafe, itemId, returnF
       {catalogue.isPending && <p role="status" className="text-sm text-muted-foreground">{t('assets.armory.loadingText')}</p>}
       <ul className="space-y-3">
         {rows.map(({ key, item, draft }, index) => <li key={key} className="rounded-lg border border-border p-3">
-          <div className={cn('flex gap-2', item ? 'mb-3 items-center' : 'items-start')}>
+          <div className={cn('flex items-start gap-2', item && 'mb-3')}>
             <ItemPicker value={item} items={items.filter(option => !lines.some(line => line.itemId === option.id))}
-              onChange={next => patchLine(key, { itemId: next?.id ?? null, draft: BLANK_ENTRY })} />
+              onChange={next => patchLine(key, { itemId: next.id, draft: BLANK_ENTRY })} />
             {rows.length > 1 && <Button type="button" variant="ghost" size="icon" className="min-h-11 min-w-11" aria-label={t('assets.armory.removeLine')}
               onClick={() => setLines(previous => previous.filter(line => line.key !== key))}><X aria-hidden className="size-4" /></Button>}
           </div>

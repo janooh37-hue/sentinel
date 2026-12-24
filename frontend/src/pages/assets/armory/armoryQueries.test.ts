@@ -140,6 +140,7 @@ describe('Armory error copy and recovery', () => {
     [409, 'armory_unknown_conflict', {}, 'This record changed. Review the current data.'],
     [422, 'ARMORY_PAPER_FILE_TOO_LARGE', {}, 'The file is larger than 10 MB.'],
     [422, 'ARMORY_PAPER_FILE_BAD_FORMAT', {}, 'Upload a PDF, PNG, JPEG or WebP file.'],
+    [422, 'ARMORY_PAPER_FILE_EMPTY', {}, 'This file is empty. Choose another file.'],
   ])('localizes status %i and code %s', (status, code, details, expected) => {
     expect(armoryErrorMessage(new ApiError(status, code, SERVER_DETAIL, details))).toBe(expected)
   })

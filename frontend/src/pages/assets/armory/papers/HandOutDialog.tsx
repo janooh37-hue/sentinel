@@ -156,7 +156,7 @@ export function HandOutDialog({ safes, safeId: initialSafe, returnFocusRef, onCl
               <ArmoryArt drawing={item.drawing} className="h-9 w-11 shrink-0" />
               <span className="min-w-0 flex-1">
                 <span className="block font-medium wrap-anywhere"><bdi>{item.name}</bdi></span>
-                <span className="text-xs text-muted-foreground">{t('assets.armory.inSafe')}: <Ltr className="tabular-nums">{item.totals.available_qty}</Ltr></span>
+                <span className="text-xs text-muted-foreground">{t('assets.armory.inSafe')}: <Ltr className="tabular-nums">{item.kind === 'expiry' && handedOn < today ? item.totals.in_safe : item.totals.available_qty}</Ltr></span>
               </span>
               {listed ? <Button type="button" variant={units > 0 ? 'default' : 'secondary'} className="min-h-11" aria-expanded={open} onClick={() => toggle(item.id)}>
                 {units > 0 ? <Ltr className="tabular-nums">{units}</Ltr> : t('assets.armory.choose')}
@@ -208,7 +208,7 @@ function PickList({ item, detail, pick, handedOn, onChange }: { item: ArmoryItem
   const all = serials.length > 0 && serials.every(serial => pick.serials.includes(serial.id))
   return <fieldset className="py-2">
     <legend className="sr-only">{t('assets.armory.serialNumber')}: {item.name}</legend>
-    {serials.length > 8 && <Input type="search" autoComplete="off" className="mb-2 min-h-11 sm:max-w-64" aria-label={t('assets.armory.filterSerials')} placeholder={t('assets.armory.filterSerials')}
+    {(serials.length > 8 || find !== '') && <Input type="search" autoComplete="off" className="mb-2 min-h-11 sm:max-w-64" aria-label={t('assets.armory.filterSerials')} placeholder={t('assets.armory.filterSerials')}
       value={find} onChange={event => setFind(event.target.value)} />}
     <div className="flex max-h-56 flex-wrap gap-2 overflow-y-auto p-0.5">
       {needle === '' && serials.length > 1 && <Button type="button" variant="ghost" className="min-h-11" onClick={() => onChange({ serials: all ? [] : serials.map(serial => serial.id) })}>

@@ -13,10 +13,10 @@ interface Props {
   /** The items still free to choose. */
   items: readonly ArmoryItemRef[]
   value: ArmoryItemRef | null
-  onChange(item: ArmoryItemRef | null): void
+  onChange(item: ArmoryItemRef): void
 }
 
-/** Choose one item: type part of its name, or scroll the whole list. */
+/** Choose one item: type part of its name, or scroll the whole list. The chosen item stays until another replaces it. */
 export function ItemPicker({ items, value, onChange }: Props): React.JSX.Element {
   const { t } = useArmoryLocale()
   const id = useId()
@@ -24,11 +24,13 @@ export function ItemPicker({ items, value, onChange }: Props): React.JSX.Element
   const changeRef = useRef<HTMLButtonElement>(null)
   const resultRefs = useRef<Array<HTMLButtonElement | null>>([])
   const [query, setQuery] = useState('')
+  const [changing, setChanging] = useState(false)
   const needle = nameKey(query)
   const shown = needle ? items.filter(item => nameKey(item.name).includes(needle)) : items
 
   function choose(item: ArmoryItemRef) {
     setQuery('')
+    setChanging(false)
     onChange(item)
     requestAnimationFrame(() => changeRef.current?.focus())
   }
@@ -36,16 +38,20 @@ export function ItemPicker({ items, value, onChange }: Props): React.JSX.Element
     resultRefs.current[Math.min(shown.length - 1, index)]?.focus()
   }
 
-  if (value) {
-    return <div className="flex min-w-0 flex-1 items-center gap-3">
-      <ArmoryArt drawing={value.drawing} className="h-9 w-11 shrink-0" />
-      <p className="min-w-0 flex-1 font-semibold wrap-anywhere"><bdi>{value.name}</bdi></p>
-      <Button ref={changeRef} type="button" variant="secondary" className="min-h-11" aria-label={`${t('assets.armory.change')}: ${value.name}`}
-        onClick={() => { onChange(null); requestAnimationFrame(() => inputRef.current?.focus()) }}>{t('assets.armory.change')}</Button>
-    </div>
-  }
+  const chosen = value && <div className="flex min-w-0 items-center gap-3">
+    <ArmoryArt drawing={value.drawing} className="h-9 w-11 shrink-0" />
+    <p className="min-w-0 flex-1 font-semibold wrap-anywhere"><bdi>{value.name}</bdi></p>
+    <Button ref={changeRef} type="button" variant="secondary" className="min-h-11" aria-label={`${t('assets.armory.change')}: ${value.name}`} aria-expanded={changing}
+      onClick={() => {
+        setQuery('')
+        setChanging(!changing)
+        if (!changing) requestAnimationFrame(() => inputRef.current?.focus())
+      }}>{t('assets.armory.change')}</Button>
+  </div>
+  if (chosen && !changing) return <div className="min-w-0 flex-1">{chosen}</div>
 
   return <div className="min-w-0 flex-1 space-y-2">
+    {chosen}
     <Label htmlFor={id}>{t('assets.armory.item')}</Label>
     <div className="relative">
       <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />

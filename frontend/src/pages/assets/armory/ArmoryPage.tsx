@@ -36,7 +36,11 @@ function ArmoryStore({ canEdit }: { canEdit: boolean }): React.JSX.Element {
   const { t } = useArmoryLocale()
   const [params, setParams] = useSearchParams()
   const query = useArmorySafes()
-  const denied = isArmoryAccessError(query.error)
+  // A denied read is evicted and would then look unread, so the denial stays until the safes load again.
+  const [refused, setRefused] = useState(false)
+  if (!refused && isArmoryAccessError(query.error)) setRefused(true)
+  else if (refused && query.isSuccess) setRefused(false)
+  const denied = refused || isArmoryAccessError(query.error)
   const safes: ArmorySafeRead[] = query.data ?? []
   const tab = readArmoryTab(params)
   const safe = safes.find(row => row.id === readArmoryId(params, 'safe')) ?? null

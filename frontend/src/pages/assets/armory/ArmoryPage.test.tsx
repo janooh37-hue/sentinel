@@ -12,6 +12,7 @@ import { toast } from '@/lib/toast'
 
 import { candidate, cuffs, handing, holder, rifle, rounds, safeOne, safeTwo } from './armoryFixtures'
 import { orgToday } from './armoryFormat'
+import { testGuard } from './licences/guardsFixtures'
 import { ArmoryPage } from './ArmoryPage'
 
 const access = vi.hoisted(() => ({ edit: true }))
@@ -104,11 +105,32 @@ describe('Armory store', () => {
     expect(page.search().get('item')).toBe('11')
   })
 
+  const guardPage = { items: [testGuard], page: 1, page_size: 50, total: 1, filter_counts: { missing: 0, expired: 0, expiring: 1, valid: 0 } }
+
   it('shows licences when the safes do not load', async () => {
+    const user = userEvent.setup()
     vi.mocked(api.listArmorySafes).mockRejectedValue(down())
-    const guards = vi.spyOn(api, 'listArmoryGuards').mockRejectedValue(down())
-    mount('/holdings/armory?tab=licences')
-    await waitFor(() => expect(guards).toHaveBeenCalled())
+    vi.spyOn(api, 'listArmoryGuards').mockResolvedValue(guardPage)
+    mount()
+    expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toBeVisible()
+    await user.click(screen.getByRole('link', { name: 'Licences' }))
+    expect((await screen.findAllByText('Test Guard One'))[0]).toBeVisible()
+  })
+
+  it('keeps licences closed after a denied read until the safes load again', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(api, 'listArmoryGuards').mockResolvedValue(guardPage)
+    const page = mount('/holdings/armory?tab=licences')
+    expect((await screen.findAllByText('Test Guard One'))[0]).toBeVisible()
+    vi.mocked(api.listArmorySafes).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Untranslated'))
+    await page.refresh()
+    expect(screen.queryByText('Test Guard One')).not.toBeInTheDocument()
+
+    vi.mocked(api.listArmorySafes).mockReturnValue(new Promise(() => {}))
+    const pages = within(screen.getByRole('navigation', { name: 'Armory pages' }))
+    await user.click(pages.getByRole('link', { name: 'Store' }))
+    await user.click(pages.getByRole('link', { name: 'Licences' }))
+    expect(screen.queryByText('Test Guard One')).not.toBeInTheDocument()
   })
 
   it('offers a viewer no way to change stock', async () => {
@@ -155,6 +177,24 @@ describe('Armory store', () => {
 })
 
 describe('Forms while the page changes', () => {
+  it('keeps the entered stock until another item is chosen', async () => {
+    const user = userEvent.setup()
+    mount('/holdings/armory?safe=1')
+    await user.click(await screen.findByRole('button', { name: 'Receive stock' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Receive stock' }))
+    await user.click(await dialog.findByRole('button', { name: rifle.name }))
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Serials to record' }), { target: { value: 'SR-9' } })
+    const change = dialog.getByRole('button', { name: `Change: ${rifle.name}` })
+    await user.click(change)
+    expect(dialog.getByRole('button', { name: 'Rounds' })).toBeVisible()
+    await user.click(change)
+    expect(dialog.queryByRole('button', { name: 'Rounds' })).not.toBeInTheDocument()
+    expect(dialog.getByRole('textbox', { name: 'Serials to record' })).toHaveValue('SR-9')
+    await user.click(change)
+    await user.click(dialog.getByRole('button', { name: 'Rounds' }))
+    expect(dialog.getByRole('textbox', { name: 'Quantity' })).toHaveValue('')
+  })
+
   it('keeps the edited safe when Back is pressed, and asks before it drops the entries', async () => {
     const user = userEvent.setup()
     const update = vi.spyOn(api, 'updateArmorySafe').mockResolvedValue(safeOne)
@@ -519,6 +559,21 @@ describe('Handing out', () => {
     expect(create).not.toHaveBeenCalled()
   })
 
+  it('never hides serials behind a search that is out of reach', async () => {
+    const user = userEvent.setup()
+    const stocked = (count: number) => ({ ...rifle, serials: Array.from({ length: count }, (_, index) => ({ ...rifle.serials[0], id: 300 + index, serial_code: `SR-030${index}` })) })
+    vi.mocked(api.getArmoryItem).mockResolvedValue(stocked(9))
+    const page = mount('/holdings/armory?safe=1')
+    await user.click(await screen.findByRole('button', { name: 'Hand out' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Hand out' }))
+    await user.click(await dialog.findByRole('button', { name: 'Choose' }))
+    await user.type(await dialog.findByRole('searchbox', { name: 'Search serials' }), '0301')
+    vi.mocked(api.getArmoryItem).mockResolvedValue(stocked(8))
+    await page.refresh()
+    await user.clear(dialog.getByRole('searchbox', { name: 'Search serials' }))
+    expect(dialog.getAllByRole('checkbox', { name: /^SR-/ })).toHaveLength(8)
+  })
+
   it('never hides items behind a filter that is out of reach', async () => {
     const user = userEvent.setup()
     const many = Array.from({ length: 9 }, (_, index) => ({ ...rounds, id: 200 + index, name: `Item ${'ABCDEFGHI'[index]}` }))
@@ -550,6 +605,7 @@ describe('Handing out', () => {
     expect(within(dialog).queryByText('Spray')).not.toBeInTheDocument()
     fireEvent.change(within(dialog).getByLabelText(/^Handed out on/), { target: { value: '2026-01-09' } })
     expect(within(dialog).getByText(/^Licence status/)).toHaveTextContent('Expiring')
+    expect(within(dialog).getByText('Spray').closest('li')).toHaveTextContent('In safe: 5')
     await user.click(within(dialog).getByRole('button', { name: 'Choose' }))
     expect(await within(dialog).findByRole('textbox', { name: 'Quantity: Spray B1' })).toBeVisible()
   })
