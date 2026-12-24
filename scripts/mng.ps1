@@ -1173,8 +1173,8 @@ function Invoke-MngRollback {
         Push-Location $Root
         try {
             $receipt = Read-MngState $ReceiptPath
-            if ($receipt.result -cne 'verified' -and $receipt.previous_unsafe -and -not $receipt.migration_started) {
-                throw 'The version before this one was never verified, so mng does not go back to it. Ship a fix with mng update. See docs/mng.md.'
+            if ((Test-MngUnsafeVersion $receipt) -and -not $receipt.migration_started -and $receipt.files -cne 'switching') {
+                throw 'There is no verified version before this one, so mng does not go back. Ship a fix with mng update. See docs/mng.md.'
             }
             # Stage 'rollback' with previous files: restored, but not confirmed running.
             if (-not $receipt -or $receipt.result -ceq 'verified' -or
@@ -1198,7 +1198,7 @@ function Invoke-MngRollback {
                 if ($receipt.previous_unsafe) {
                     Restore-MngPrevious $receipt
                     $receipt.result = 'failed'
-                    Set-MngStage $receipt 'rolled-back' "Restored the database and files from before this migration. The service stays stopped: $($receipt.previous_sha) was never verified. Ship a fix with mng update."
+                    Set-MngStage $receipt 'rolled-back' "Restored the state from before this deployment. The service stays stopped: $($receipt.previous_sha) was never verified. Ship a fix with mng update."
                 } else {
                     Invoke-MngReturn $receipt $config 'An operator rolled back the deployment.'
                 }
@@ -1295,7 +1295,9 @@ function Invoke-Update([switch] $Force, [switch] $Deploy) {
             } catch {
                 $failure = $_.Exception.Message
                 $failedStage = $receipt.stage
+                $receipt.result = 'running' # 'verified' counts only once it is written.
                 $receipt.last_verified_sha = $previous.last_verified_sha
+                if ($stopping) { $receipt.listener_pid = $null; $receipt.listener_started_utc = $null }
                 if (-not $stopping -and $receipt.previous_unsafe) {
                     $failure += " Nothing was switched. The installed version comes from an earlier deployment that was never verified, so 'mng start' stays blocked until 'mng update' succeeds. Read the recovery steps in docs/mng.md."
                 } elseif (-not $stopping) {
@@ -1325,7 +1327,7 @@ function Invoke-Update([switch] $Force, [switch] $Deploy) {
                         Invoke-MngReturn $receipt $config "Deploy failed at ${failedStage}: $failure"
                     } catch {
                         $receipt.result = 'failed'
-                        Set-MngStage $receipt 'rollback' "Deploy failed at ${failedStage}: $failure Going back also failed: $($_.Exception.Message)"
+                        Set-MngStage $receipt 'rollback' "Deploy failed at ${failedStage}: $failure Going back also failed: $($_.Exception.Message) Fix the cause and run 'mng rollback'."
                     }
                     Show-MngStatus -Root $Root -Service $Service
                     throw $receipt.detail

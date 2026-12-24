@@ -5,7 +5,7 @@
 param(
     [Parameter(Mandatory)] [string] $Fixture,
     [Parameter(Mandatory)] [ValidateSet('update', 'deploy', 'rollback', 'start')] [string] $Command,
-    [string] $FailAt,      # build, pip, import, rehearsal, backup, checkout, checkpoint, migrate, restore-database, service-stop, manual
+    [string] $FailAt,      # build, pip, import, rehearsal, backup, checkout, checkpoint, migrate, restore-database, service-stop, manual, verified
     [string] $CrashAt,     # exit without running any finally or catch block
     [string] $Sick         # comma-separated versions that never become healthy
 )
@@ -24,6 +24,7 @@ $definitions = $ast.FindAll({ param($node) $node -is [Management.Automation.Lang
 Rename-Item function:Invoke-ReleaseTool Invoke-RealReleaseTool
 Rename-Item function:Move-MngDirectory Move-RealMngDirectory
 Rename-Item function:Move-MngFile Move-RealMngFile
+Rename-Item function:Write-MngState Write-RealMngState
 
 $Service = 'GSSGManager-rehearsal'
 $Root = Join-Path $Fixture 'checkout'
@@ -112,6 +113,10 @@ function Move-MngDirectory([string] $Source, [string] $Destination) {
 function Move-MngFile([string] $Temporary, [string] $Destination) {
     if ((Split-Path -Leaf $Destination) -eq 'gssg.db') { Step 'restore-database' }
     Move-RealMngFile $Temporary $Destination
+}
+function Write-MngState([string] $Path, $Value) {
+    if ($FailAt -eq 'verified' -and $Value.result -ceq 'verified') { throw 'Synthetic receipt write failure.' }
+    Write-RealMngState $Path $Value
 }
 function Invoke-ReleaseTool([string] $Program, [string[]] $Arguments, [string] $Operation, [switch] $Capture) {
     $line = $Arguments -join ' '

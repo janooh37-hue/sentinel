@@ -1025,6 +1025,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $old.result = 'failed'; $old.stage = 'dependencies'; $old.checkpoint = $null
         Set-RehearsalFile (Join-Path $live 'data/mng-deploy.json') ($old | ConvertTo-Json)
         Set-RehearsalFile (Join-Path $fixture 'service.json') '{"running":false,"auto":true,"pid":40}'
+        (Invoke-Rehearsal rollback).Output | Should Match 'no verified version before this one'
         (Invoke-Rehearsal deploy -FailAt pip).Output | Should Match "'mng start' stays blocked"
         (Invoke-Rehearsal start).Output | Should Match 'unfinished deployment'
         $null = New-RehearsalVersion 'v2' 's1'
@@ -1081,6 +1082,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $run.Receipt.result | Should Be 'failed'
         $run.Receipt.stage | Should Be 'rollback'
         Get-RehearsalLive | Should Be 'v1 v1 v1 s1'
+        (Invoke-Rehearsal rollback).Receipt.stage | Should Be 'rolled-back'
     }
 
     It 'stops with instructions when health fails after a migration, then rolls back only on request' {
@@ -1135,6 +1137,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $second.Receipt.checkpoint | Should Not Be $first.Receipt.checkpoint
         $second.Output | Should Match "Next: 'mng rollback'.*$($second.Receipt.checkpoint)"
         (Invoke-Rehearsal update).Output | Should Match "Run 'mng rollback' first"
+        $null = Invoke-Rehearsal rollback -CrashAt moved-venv
         $back = Invoke-Rehearsal rollback
         $back.Code | Should Be 0
         $back.Up | Should Be $false
@@ -1145,6 +1148,16 @@ Describe 'mng release rehearsal on a scratch checkout' {
         Get-RehearsalLive | Should Be 'v3 v3 v3 s3'
     }
 
+    It 'does not return to old code when only the final receipt cannot be written after a migration' {
+        $null = New-RehearsalVersion 'v2' 's2'
+        $run = Invoke-Rehearsal update -FailAt verified
+        $run.Output | Should Match 'did not go back by itself'
+        $run.Up | Should Be $false
+        $run.Receipt.result | Should Be 'failed'
+        Get-RehearsalLive | Should Be 'v2 v2 v2 s2'
+        (Invoke-Rehearsal deploy).Code | Should Be 0
+    }
+
     It 'says that the service stays blocked when a retry after a migration fails early' {
         $null = New-RehearsalVersion 'v2' 's2'
         $null = Invoke-Rehearsal update -Sick v2
@@ -1152,7 +1165,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $retry.Up | Should Be $false
         $retry.Output | Should Match "'mng start' stays blocked until 'mng update' succeeds"
         $retry.Output | Should Not Match 'running version was not stopped'
-        (Invoke-Rehearsal rollback).Output | Should Match 'before this one was never verified'
+        (Invoke-Rehearsal rollback).Output | Should Match 'no verified version before this one'
         $done = Invoke-Rehearsal deploy
         $done.Code | Should Be 0
         $done.Auto | Should Be $true
@@ -1166,7 +1179,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $second.Output | Should Match 'did not go back by itself'
         $second.Output | Should Not Match 'mng rollback'
         $second.Up | Should Be $false
-        (Invoke-Rehearsal rollback).Output | Should Match 'before this one was never verified'
+        (Invoke-Rehearsal rollback).Output | Should Match 'no verified version before this one'
         $null = New-RehearsalVersion 'v4' 's2'
         $third = Invoke-Rehearsal update
         $third.Code | Should Be 0
