@@ -104,9 +104,11 @@ jobs:
       - name: pytest
         if: steps.plan.outputs.backend == 'full'
         env:
-          GSSG_DATA_DIR: ${{ runner.temp }}/gssg-data
+          GSSG_DATA_DIR: /dev/shm/gssg-data
         # worksteal: an idle worker takes tests that a busy one has not started.
-        run: pytest -n auto --dist worksteal --shard=${{ matrix.shard }}/5 --junitxml=${{ runner.temp }}/times.xml
+        # /dev/shm is memory: on disk, SQLite waits for every commit of the test databases.
+        run: pytest -n auto --dist worksteal --basetemp=/dev/shm/pytest --shard=${{ matrix.shard }}/5 --junitxml=${{ runner.temp }}/times.xml
+      - run: du -sh /dev/shm; df -h /dev/shm; free -m
       - uses: actions/upload-artifact@v4
         with:
           name: be-${{ matrix.shard }}
