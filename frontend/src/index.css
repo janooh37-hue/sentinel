@@ -2297,7 +2297,7 @@ input[type="password"],
      rather than themed, so it keeps them. `:where` keeps that exemption from
      adding specificity: the documents that give a fill back (`#root .x`)
      must still out-rank this rule. */
-  #root *:not(canvas):where(:not(.print-vehicle-paper, .print-vehicle-paper *)) {
+  #root *:not(canvas):where(:not(.print-vehicle-paper, .print-vehicle-paper *, .armory-paper, .armory-paper *)) {
     background: transparent !important;
   }
   /* Keep paper geometry independent of the viewer's persisted screen zoom:

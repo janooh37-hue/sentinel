@@ -276,21 +276,6 @@ def test_partial_cover_keeps_single_duty_and_credits_actual_hours_at_each_post(
         now=at(0, 11).replace(tzinfo=UTC),
     )
     assert [(row["duty_unit"], row["scheduled"]) for row in coverage] == [("Host", 1)]
-    assert dashboard.on_site_employee_ids_at_duty_path(
-        db_session, duty_unit="Home", duty_post="Gate A", now=at(0, 9, 30)
-    ) == {pilot.employee.id}
-    assert (
-        dashboard.on_site_employee_ids_at_duty_path(
-            db_session, duty_unit="Home", duty_post="Gate A", now=at(0, 11)
-        )
-        == set()
-    )
-    assert (
-        dashboard.on_site_employee_ids_at_duty_path(
-            db_session, duty_unit="Host", duty_post="Gate B", now=at(0, 11)
-        )
-        == set()
-    )
 
     pilot.punch(at(0, 16, 20))
     evaluation.evaluate_case(db_session, case.id, evaluated_at=at(0, 17))
@@ -563,12 +548,6 @@ def test_replacement_suppresses_disjoint_home_duty_and_receiving_rest_preserves_
         )
         assert assignment is not None and assignment.attendance_case_id == night["case_id"]
     assert pilot.register(0)[0]["duty_segments"][0]["credited_hours"] == 8
-    assert (
-        dashboard.on_site_employee_ids_at_duty_path(
-            db_session, duty_unit="Host", duty_post="Gate B", now=at(0, 23)
-        )
-        == set()
-    )
     with pytest.raises(AppError) as error:
         reads.get_attendance_case(db_session, scope=HOME, case_id=night["case_id"])
     assert error.value.http_status == 403

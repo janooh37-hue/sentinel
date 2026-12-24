@@ -18,6 +18,7 @@
         mng deploy          # recover or rebuild the checked-out canonical main release
         mng update          # fetch and verify canonical main, then deploy that exact SHA
         mng update -Force   # CI gate exception only (also accepted by deploy)
+        mng rollback        # after a failed migration: restore its database copy and the previous version
         mng logs            # app logs (-Source, -Level, -Since, -Tail, -Follow)
         mng open            # open the app in the default browser
         mng help            # this help
@@ -33,7 +34,7 @@
 param(
     [Parameter(Position = 0)]
     [ValidateSet('status', 'doctor', 'docter', 'health', 'start', 'stop', 'restart', 'build',
-        'deploy', 'update', 'logs', 'warnings', 'errors', 'open', 'help')]
+        'deploy', 'update', 'rollback', 'logs', 'warnings', 'errors', 'open', 'help')]
     [string] $Command = 'status',
 
     [ValidateRange(0, 5000)]
@@ -62,8 +63,18 @@ $DistDir     = Join-Path $FrontendDir 'dist'
 $ReleaseDir  = Join-Path $Root 'data'
 $ReceiptPath = Join-Path $ReleaseDir 'mng-deploy.json'
 $BundlePath  = Join-Path $ReleaseDir 'mng-frontend.json'
-$Python      = Join-Path $Root 'venv\Scripts\python.exe'
+$VenvDir     = Join-Path $Root 'venv'
+$Python      = Join-Path $VenvDir 'Scripts\python.exe'
 $GitHubRepo  = 'janooh37-hue/sentinel'
+
+# The next version is prepared here while the live checkout keeps serving. It is
+# ignored by Git and on the live volume, so switching a venv is a rename.
+$StageRoot      = Join-Path $Root '.worktrees\mng'
+$StageCheckout  = Join-Path $StageRoot 'next'            # Git worktree with its own node_modules
+$VenvNext       = Join-Path $StageRoot 'venv-next'
+$VenvPrevious   = Join-Path $StageRoot 'venv-previous'
+$StaticPrevious = Join-Path $StageRoot 'static-previous'
+$BundlePrevious = Join-Path $StageRoot 'bundle-previous.json'
 
 # Free commit (MB) the frontend build needs. `tsc -b` peaks a few hundred MB and
 # `vite build` ~1 GB on this project; 1800 leaves margin for the service and OS.
@@ -160,7 +171,7 @@ function Assert-BuildMemory {
 
 
     $msg = 'not enough memory to build: {0:N0} MB commit available, need ~{1:N0} MB. ' -f $m.AvailableMB, $MinBuildMB
-    $msg += 'Close what you can, then rerun: mng deploy. Largest consumers: '
+    $msg += 'Close what you can, then rerun the same mng command. Largest consumers: '
     $msg += (Get-TopCommitters) -join '; '
     throw $msg
 }
@@ -216,7 +227,7 @@ function Get-MngRegisteredEntrypoint($Registration) {
     if ($arguments -match '^[^\s"]+$') { return $arguments }
 }
 
-function Get-MngReleaseConfig {
+function Get-MngReleaseConfig([switch] $AllowMissingRuntime) {
     $registration = Get-MngNssmRegistration
     $entrypoint = Get-MngRegisteredEntrypoint $registration
     $serve = Join-Path $Root 'backend/serve.py'
@@ -225,7 +236,8 @@ function Get-MngReleaseConfig {
         -not (Test-MngLaunchPath $entrypoint $serve)) {
         throw 'NSSM does not launch this checkout with its venv and backend/serve.py. Verify Application, AppParameters and AppDirectory.'
     }
-    if (-not (Test-Path -LiteralPath $Python -PathType Leaf) -or -not (Test-Path -LiteralPath $serve -PathType Leaf)) {
+    if (-not $AllowMissingRuntime -and
+        (-not (Test-Path -LiteralPath $Python -PathType Leaf) -or -not (Test-Path -LiteralPath $serve -PathType Leaf))) {
         throw 'The registered venv Python or backend/serve.py is missing.'
     }
     $config = Get-MngConfig -Root $Root -Service $Service
@@ -441,8 +453,12 @@ function Invoke-MngServiceCommand([string] $Verb) {
         }
 
         $config = Get-MngReleaseConfig
-        if ((Read-MngState $ReceiptPath).result -in @('running', 'failed')) {
-            throw 'An unfinished deployment may have left an unsafe checkout. Recover it with mng deploy or mng update before starting the service.'
+        $receipt = Read-MngState $ReceiptPath
+        if ($receipt.result -in @('running', 'failed')) {
+            if ($receipt.files -cne 'previous' -or (Test-MngUnsafeVersion $receipt)) {
+                throw 'An unfinished deployment may have left an unsafe checkout. Recover it with mng deploy or mng update, or go back with mng rollback, before starting the service.'
+            }
+            Set-MngAutoStart $true # An attempt that died after its stop leaves a manual start.
         }
         $before = Get-MngServiceIdentity -Service $Service -Port $config.Port
         Invalidate-MngReceipt "$Verb does not verify a release; run mng update to verify it."
@@ -475,6 +491,14 @@ function Set-MngServiceRunning([bool] $Running) {
     } finally {
         $controller.Dispose()
     }
+}
+
+function Set-MngAutoStart([bool] $Enabled) {
+    # install-service.ps1 registers an automatic start. While the files or the
+    # schema are unverified, a reboot must not start them.
+    $type = if ($Enabled) { 'Automatic' } else { 'Manual' }
+    try { Set-Service -Name $Service -StartupType $type }
+    catch { throw "Could not set the start type of $Service to $type." }
 }
 
 function Wait-Healthy([int] $Port, [datetime] $NotBefore, $Previous, [int] $TimeoutMilliseconds = 30000) {
@@ -535,16 +559,110 @@ function Invoke-ReleaseTool([string] $Program, [string[]] $Arguments, [string] $
     if ($Capture) { return $output -join "`n" }
 }
 
-function Sync-BackendDependencies {
-    if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw 'The backend venv Python is missing.' }
-    Invoke-ReleaseTool $Python @('-m', 'pip', 'install', '--no-input', '--disable-pip-version-check',
-        '-r', (Join-Path $Root 'requirements.txt')) 'Backend dependency sync'
+function Copy-MngTree([string] $Source, [string] $Destination) {
+    # /MIR copies only differences and robocopy accepts paths over 260 characters.
+    # GetFullPath: robocopy reads a forward slash as the start of an option.
+    & robocopy.exe ([IO.Path]::GetFullPath($Source)) ([IO.Path]::GetFullPath($Destination)) /MIR /XJ /R:2 /W:1 /MT:8 /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "Copying $Source failed (robocopy exit $LASTEXITCODE)." }
 }
 
-function Build-Frontend {
+function Move-MngDirectory([string] $Source, [string] $Destination) {
+    # Windows refuses the rename while a scanner or an exiting process has a file open.
+    for ($attempt = 1; ; $attempt++) {
+        try { [IO.Directory]::Move($Source, $Destination); return }
+        catch {
+            if ($attempt -ge 20) { throw "Could not move $Source to ${Destination}; another process may be using it." }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+}
+
+function Clear-MngGitLock([string] $Checkout) {
+    # Only called for a checkout that an interrupted mng run was changing.
+    $lock = Invoke-ReleaseTool git @('-C', $Checkout, 'rev-parse', '--git-path', 'index.lock') 'Locate the Git index lock' -Capture
+    if (-not [IO.Path]::IsPathRooted($lock)) { $lock = Join-Path $Checkout $lock }
+    for ($attempt = 0; [IO.File]::Exists($lock) -and (Get-Process -Name git -ErrorAction SilentlyContinue); $attempt++) {
+        if ($attempt -ge 30) { throw "Git is still running and holds $lock." }
+        Start-Sleep -Seconds 1
+    }
+    if ([IO.File]::Exists($lock)) { [IO.File]::Delete($lock) }
+}
+
+function Get-MngAddedPaths([string] $From, [string] $To) {
+    $list = {
+        param($filter)
+        $names = Invoke-ReleaseTool git @('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames',
+            "--diff-filter=$filter", $From, $To) 'Compare release files' -Capture
+        $names -split "`n" | Where-Object { $_ }
+    }
+    # A rename that only changes case is not a new file on Windows.
+    $deleted = @(& $list 'D')
+    & $list 'A' | Where-Object { $deleted -notcontains $_ }
+}
+
+function Assert-MngSwitchPaths([string] $Before, [string] $Target) {
+    $blocked = @(Get-MngAddedPaths $Before $Target |
+        Where-Object { Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf })
+    if ($blocked.Count) {
+        throw ('The new version adds {0} file(s) that already exist untracked in the live checkout: {1}. ' -f
+            $blocked.Count, (($blocked | Select-Object -First 5) -join ', ')) +
+            'Compare them with the new version, move them away and rerun.'
+    }
+}
+
+function Initialize-MngStage([string] $Target) {
+    [IO.Directory]::CreateDirectory($StageRoot) | Out-Null
+    if (Test-Path -LiteralPath (Join-Path $StageCheckout '.git') -PathType Leaf) {
+        # Keep node_modules from the last deploy; the frozen install corrects it.
+        Clear-MngGitLock $StageCheckout
+        Invoke-ReleaseTool git @('-C', $StageCheckout, 'checkout', '--detach', '--force', '--quiet', $Target) 'Update the staging checkout'
+        Invoke-ReleaseTool git @('-C', $StageCheckout, 'clean', '-ffdq') 'Clean the staging checkout'
+    } else {
+        Invoke-ReleaseTool git @('worktree', 'prune') 'Prune stale Git worktrees'
+        Invoke-ReleaseTool git @('worktree', 'add', '--detach', '--force', $StageCheckout, $Target) 'Create the staging checkout'
+    }
+    # Local Vite settings are untracked, so the staged build needs its own copy.
+    foreach ($name in '.env', '.env.local', '.env.production', '.env.production.local') {
+        $live = Join-Path $FrontendDir $name
+        $staged = Join-Path $StageCheckout "frontend/$name"
+        if (Test-Path -LiteralPath $live -PathType Leaf) { Copy-Item -LiteralPath $live -Destination $staged -Force }
+        elseif (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Force }
+    }
+}
+
+function Assert-MngStage([string] $Target, $Bundle) {
+    # The build carries tracked files (icons, sw.js). Publishing one that differs
+    # from its committed copy would make the live checkout dirty.
+    if ($Bundle) {
+        $static = Join-Path $StageCheckout 'backend/app/static'
+        foreach ($file in $Bundle.files) {
+            $tracked = Join-Path $static $file.path
+            if (Test-Path -LiteralPath $tracked -PathType Leaf) {
+                Copy-Item -LiteralPath (Join-Path $StageCheckout "frontend/dist/$($file.path)") -Destination $tracked -Force
+            }
+        }
+    }
+    $head = Invoke-ReleaseTool git @('-C', $StageCheckout, 'rev-parse', '--verify', 'HEAD^{commit}') 'Resolve the staged commit' -Capture
+    if ($head -cne $Target) { throw 'The staging checkout does not match the selected release SHA.' }
+    $dirty = Invoke-ReleaseTool git @('-C', $StageCheckout, 'status', '--porcelain=v1', '-uno') 'Check the staged Git paths' -Capture
+    if ($dirty) { throw "Preparing the new version changed tracked files: $($dirty -replace "`n", ', ')" }
+}
+
+function Sync-BackendDependencies {
+    # Work on a copy: Windows locks loaded packages, and the running app must not
+    # import a half-updated one. `python -m` finds its venv next to the executable,
+    # so the copy also works after it is renamed to the live path.
+    if (Test-Path -LiteralPath $VenvPrevious) { Move-MngDirectory $VenvPrevious $VenvNext }
+    Copy-MngTree $VenvDir $VenvNext
+    Invoke-ReleaseTool (Join-Path $VenvNext 'Scripts/python.exe') @('-m', 'pip', 'install', '--no-input',
+        '--disable-pip-version-check', '-r', (Join-Path $StageCheckout 'requirements.txt')) 'Backend dependency sync'
+}
+
+function Build-Frontend([string] $Directory = $FrontendDir) {
     Assert-BuildMemory
+    $DistDir = Join-Path $Directory 'dist'
     $oldCi = $env:CI
-    Push-Location $FrontendDir
+    Push-Location $Directory
     try {
         $env:CI = 'true'
         $package = Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json
@@ -603,29 +721,29 @@ function Test-MngBundleEvidence([string] $Directory, $Bundle) {
     return $true
 }
 
-function Copy-MngBundleFile([string] $RelativePath) {
+function Copy-MngBundleFile([string] $Source, [string] $RelativePath) {
     $destination = Join-Path $StaticDir $RelativePath
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)) | Out-Null
     $temporary = "$destination.$([Guid]::NewGuid().ToString('N')).tmp"
     try {
-        [IO.File]::Copy((Join-Path $DistDir $RelativePath), $temporary)
+        [IO.File]::Copy((Join-Path $Source $RelativePath), $temporary)
         Move-MngFile $temporary $destination
     } finally {
         if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
     }
 }
 
-function Publish-Frontend($Bundle) {
+function Publish-Frontend($Bundle, [string] $Source = $DistDir) {
     $previous = Read-MngBundleState
     $index = Join-Path $StaticDir 'index.html'
     $knownPrevious = $previous -and (Test-Path -LiteralPath $index -PathType Leaf) -and
         $previous.index_sha256 -eq (Get-FileHash -LiteralPath $index).Hash
     foreach ($file in $Bundle.files) {
-        if ($file.path -ne 'index.html') { Copy-MngBundleFile $file.path }
+        if ($file.path -ne 'index.html') { Copy-MngBundleFile $Source $file.path }
     }
     # All new files are in place before the entry switches. Individual
     # replacements are atomic on NTFS; never delete the live static tree.
-    Copy-MngBundleFile 'index.html'
+    Copy-MngBundleFile $Source 'index.html'
     Write-MngState $BundlePath $Bundle
 
     # Unrecognized or interrupted publication: keep older hashed chunks once
@@ -704,36 +822,58 @@ function Invoke-Build {
     }
 }
 
-function Get-MngMigrationState([string] $DataDir, [switch] $Checkpoint) {
-    $mode = if ($Checkpoint) { '--migration-checkpoint' } else { '--migration-state' }
-    Push-Location (Join-Path $Root 'backend')
+function Get-MngMigrationState([string] $DataDir, [switch] $Checkpoint, [switch] $Snapshot, [switch] $Staged) {
+    $mode = if ($Checkpoint) { '--migration-checkpoint' } elseif ($Snapshot) { '--deploy-snapshot' } else { '--migration-state' }
+    $checkout = if ($Staged) { $StageCheckout } else { $Root }
+    $runtime = if ($Staged) { Join-Path $VenvNext 'Scripts/python.exe' } else { $Python }
+    Push-Location (Join-Path $checkout 'backend')
     try {
-        $payload = Invoke-ReleaseTool $Python @('-X', 'utf8', '-m', 'app.services.backup_service',
+        $payload = Invoke-ReleaseTool $runtime @('-X', 'utf8', '-m', 'app.services.backup_service',
             $mode, '--data-dir', $DataDir) 'Migration state or checkpoint (database state unknown)' -Capture
         return $payload | ConvertFrom-Json
     } finally { Pop-Location }
 }
 
-function Invoke-Migrate([string] $DataDir) {
+function Invoke-Migrate([string] $DataDir, [switch] $Staged) {
+    $checkout = if ($Staged) { $StageCheckout } else { $Root }
+    $runtime = if ($Staged) { Join-Path $VenvNext 'Scripts/python.exe' } else { $Python }
     $old = $env:GSSG_DATA_DIR
-    Push-Location $Root
+    Push-Location $checkout
     try {
         $env:GSSG_DATA_DIR = $DataDir
-        Invoke-ReleaseTool $Python @('-m', 'alembic', 'upgrade', 'head') 'Alembic upgrade; database state is unknown'
+        Invoke-ReleaseTool $runtime @('-m', 'alembic', 'upgrade', 'head') 'Alembic upgrade'
     } finally {
         $env:GSSG_DATA_DIR = $old
         Pop-Location
     }
 }
+
+function Invoke-MngMigrationRehearsal([string] $DataDir, [string] $Snapshot) {
+    # Personal data: keep the copy inside the private data directory and delete it.
+    $rehearsal = Join-Path $DataDir 'backups/rehearsal'
+    try {
+        [IO.Directory]::CreateDirectory($rehearsal) | Out-Null
+        [IO.File]::Copy((Join-Path $DataDir "backups/pre-switch/$Snapshot/gssg.db"), (Join-Path $rehearsal 'gssg.db'))
+        Invoke-Migrate $rehearsal -Staged
+        if ((Get-MngMigrationState $rehearsal -Staged).migration_needed -ne $false) {
+            throw 'The rehearsed migration did not reach the candidate Alembic head.'
+        }
+    } finally {
+        if (Test-Path -LiteralPath $rehearsal) { Remove-Item -LiteralPath $rehearsal -Recurse -Force }
+    }
+}
+
 function Invoke-SmokeCheck {
-    # Import in isolated data before running Alembic.
+    # Import the staged app with the service's own .env but isolated data.
     # It exercises imports/router registration, not lifespan or real data.
     $scratch = Join-Path ([IO.Path]::GetTempPath()) ('mng-import-' + [Guid]::NewGuid().ToString('N'))
     $old = $env:GSSG_DATA_DIR
-    Push-Location $Root
+    Push-Location $StageCheckout
     try {
         $env:GSSG_DATA_DIR = $scratch
-        Invoke-ReleaseTool $Python @('-c', "import sys; sys.path.insert(0, 'backend'); import app.main") 'Backend import smoke check'
+        Invoke-ReleaseTool (Join-Path $VenvNext 'Scripts/python.exe') @('-c',
+            "import sys; from dotenv import load_dotenv; load_dotenv(sys.argv[1]); sys.path.insert(0, 'backend'); import app.main",
+            (Join-Path $Root '.env')) 'Backend import smoke check'
     } finally {
         $env:GSSG_DATA_DIR = $old
         Pop-Location
@@ -902,12 +1042,185 @@ function Test-MngAlreadyVerified($Receipt, [string] $Target, $Config, $Bundle) {
 }
 
 
+function Test-MngUnsafeVersion($Receipt) {
+    # True when no version may start or be returned to until a release is verified.
+    # `migration_started`: this deployment migrated the database; `checkpoint` is the copy from just before.
+    # `previous_unsafe`: an earlier deployment left the version before this one unverified.
+    if (-not $Receipt -or $Receipt.result -ceq 'verified') { return $false }
+    # A receipt without `files` is from the old flow, which changed the live files in place.
+    return [bool](-not $Receipt.files -or $Receipt.migration_started -or $Receipt.previous_unsafe)
+}
+
+function Assert-MngInterruptedCheckout($Receipt) {
+    # An interrupted switch leaves tracked files half replaced. Refuse to reset
+    # anything that the recorded switch cannot explain.
+    Clear-MngGitLock $Root
+    $branch = Invoke-ReleaseTool git @('symbolic-ref', '--quiet', 'HEAD') 'Read local Git branch' -Capture
+    $head = Invoke-ReleaseTool git @('rev-parse', '--verify', 'HEAD^{commit}') 'Resolve checkout commit' -Capture
+    if ($branch -cne 'refs/heads/main' -or $head -notin @($Receipt.previous_sha, $Receipt.target_sha)) {
+        throw 'The checkout moved after the interrupted deployment. Inspect it before retrying.'
+    }
+    $changed = @((Invoke-ReleaseTool git @('diff', '--name-only', '--no-renames', $Receipt.previous_sha,
+        $Receipt.target_sha) 'Compare release files' -Capture) -split "`n")
+    $dirty = @((Invoke-ReleaseTool git @('diff', '--name-only', '--no-renames', 'HEAD') 'Check tracked Git paths' -Capture) -split "`n")
+    if ($dirty | Where-Object { $_ -and $changed -cnotcontains $_ }) {
+        throw 'Tracked checkout paths are dirty beyond the interrupted deployment. Review git status before retrying.'
+    }
+}
+
+function Restore-MngPrevious($Receipt) {
+    # The service is stopped. Every step can run again after an interruption.
+    if (Test-Path -LiteralPath $VenvPrevious) {
+        if (Test-Path -LiteralPath $VenvDir) { Move-MngDirectory $VenvDir $VenvNext }
+        Move-MngDirectory $VenvPrevious $VenvDir
+    }
+    Invoke-ReleaseTool git @('reset', '--hard', '--quiet', $Receipt.previous_sha) 'Return to the previous commit'
+    # A fast-forward that stopped halfway can leave new files Git does not track yet.
+    # Assert-MngSwitchPaths proved that none of them existed before the switch.
+    foreach ($path in Get-MngAddedPaths $Receipt.previous_sha $Receipt.target_sha) {
+        $file = Join-Path $Root $path
+        if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file -Force }
+    }
+    Copy-MngTree $StaticPrevious $StaticDir
+    if ([IO.File]::Exists($BundlePrevious)) { [IO.File]::Copy($BundlePrevious, $BundlePath, $true) }
+    elseif ([IO.File]::Exists($BundlePath)) { [IO.File]::Delete($BundlePath) }
+    $null = Assert-MngCheckout $Receipt.previous_sha
+    $Receipt.files = 'previous'
+    Write-MngState $ReceiptPath $Receipt
+}
+
+function Start-MngVersion($Config, $Bundle, $PreviousListener) {
+    $notBefore = [datetime]::UtcNow
+    Set-MngServiceRunning $true
+    $listener = Wait-Healthy $Config.Port $notBefore $PreviousListener
+    if ($Bundle) { Assert-MngWebEvidence $Config.Port $Bundle }
+    $after = Get-MngServiceIdentity -Service $Service -Port $Config.Port
+    if ($after.Owned -ne $true -or $after.State -ne 'Running' -or -not (Test-MngSameListener $listener $after)) {
+        throw 'The listener changed during release verification.'
+    }
+    return $after
+}
+
+function Invoke-MngReturn($Receipt, $Config, [string] $Reason) {
+    Set-MngStage $Receipt 'rollback' "$Reason Returning to $($Receipt.previous_sha)."
+    $candidate = Get-MngServiceIdentity -Service $Service -Port $Config.Port
+    Set-MngServiceRunning $false
+    Restore-MngPrevious $Receipt
+    Set-MngAutoStart $true
+    $bundle = Read-MngBundleState
+    if ($bundle -and -not (Test-MngBundleEvidence $StaticDir $bundle)) { $bundle = $null }
+    $listener = Start-MngVersion $Config $bundle $candidate
+    if ($Receipt.last_verified_sha -ceq $Receipt.previous_sha) {
+        $Receipt.listener_pid = $listener.ListenerPid
+        $Receipt.listener_started_utc = $listener.ListenerStartedUtc
+    }
+    $Receipt.result = 'failed'
+    Set-MngStage $Receipt 'rolled-back' "$Reason The previous version $($Receipt.previous_sha) is running again."
+}
+
+function Test-MngUnfinishedMigration($Receipt) {
+    # The database can be between two revisions, or a rollback stopped while replacing it.
+    return ($Receipt.migration_started -and $Receipt.stage -cin @('migrate', 'schema-proof', 'restore-database'))
+}
+
+function Resume-MngInterrupted($Receipt, $Config) {
+    if ($Receipt.result -cne 'verified' -and (Test-MngUnfinishedMigration $Receipt)) {
+        throw "The last deployment stopped inside a database migration or its rollback. Run 'mng rollback' first: it restores the database copy from just before it and the previous version. Then rerun this command."
+    }
+    # 'candidate' files are complete. If the previous version may not start, continue from them.
+    $unsafe = Test-MngUnsafeVersion $Receipt
+    $offline = $Receipt.result -ceq 'running' -and $Receipt.stage -cin @('stop', 'rollback') # Files intact, service maybe not.
+    if ($Receipt.result -ceq 'verified' -or
+        ($Receipt.files -cnotin @('switching', 'candidate') -and -not ($Receipt.files -and $offline)) -or
+        ($Receipt.files -ceq 'candidate' -and $unsafe)) { return }
+    Write-Host "  The last deployment stopped at $($Receipt.stage). Restoring the previous version first ..." -ForegroundColor Yellow
+    Assert-MngInterruptedCheckout $Receipt
+    if ($unsafe) {
+        Set-MngServiceRunning $false
+        Restore-MngPrevious $Receipt
+        return
+    }
+    try { Invoke-MngReturn $Receipt $Config 'The deployment was interrupted.' }
+    catch {
+        if ($Receipt.files -cne 'previous') { throw }
+        Write-Warning "The previous version is restored but not healthy: $($_.Exception.Message)"
+    }
+}
+
+function Restore-MngDatabase($Receipt, $Config) {
+    if ([string]$Receipt.checkpoint -notmatch '^gssg-backup-[A-Za-z0-9_-]+$') { throw 'The receipt names no database copy.' }
+    $source = Join-Path $Config.DataDir "backups/deploy-checkpoints/$($Receipt.checkpoint)/gssg.db"
+    if (-not [IO.File]::Exists($source)) { throw "The database copy $($Receipt.checkpoint) is missing." }
+    $database = Join-Path $Config.DataDir 'gssg.db'
+    $temporary = "$database.restore"
+    [IO.File]::Copy($source, $temporary, $true)
+    $aside = Join-Path $Config.DataDir ('backups/failed-migration-{0:yyyyMMdd-HHmmss-fff}' -f [datetime]::UtcNow)
+    [IO.Directory]::CreateDirectory($aside) | Out-Null
+    foreach ($suffix in '', '-wal', '-shm') {
+        if ([IO.File]::Exists("$database$suffix")) { [IO.File]::Copy("$database$suffix", (Join-Path $aside "gssg.db$suffix")) }
+    }
+    # From here only another rollback may continue. The old -wal/-shm files must
+    # never be applied to the restored database, and gssg.db is never missing.
+    Set-MngStage $Receipt 'restore-database' "Restoring $($Receipt.checkpoint)."
+    foreach ($suffix in '-wal', '-shm') { [IO.File]::Delete("$database$suffix") }
+    Move-MngFile $temporary $database
+    Write-Host "  Database restored. The migrated one is kept in $aside."
+}
+
+function Invoke-MngRollback {
+    Assert-Admin 'rollback'
+    Use-MngMutation {
+        Push-Location $Root
+        try {
+            $receipt = Read-MngState $ReceiptPath
+            if ((Test-MngUnsafeVersion $receipt) -and -not $receipt.migration_started -and $receipt.files -cne 'switching') {
+                throw 'There is no verified version before this one, so mng does not go back. Ship a fix with mng update. See docs/mng.md.'
+            }
+            # Stage 'rollback' with previous files: restored, but not confirmed running.
+            if (-not $receipt -or $receipt.result -ceq 'verified' -or
+                ($receipt.files -cnotin @('switching', 'candidate') -and $receipt.stage -cne 'rollback')) {
+                throw 'Nothing to roll back: the last deployment is verified or already back on the previous version.'
+            }
+            $config = Get-MngReleaseConfig -AllowMissingRuntime
+            if ($receipt.port -ne $config.Port -or $receipt.data_dir -ne $config.DataDir) {
+                throw 'The service configuration changed after the failed deployment.'
+            }
+            Assert-MngInterruptedCheckout $receipt
+            $receipt.result = 'running' # A killed rollback is resumed like a killed deployment.
+            try {
+                Set-MngServiceRunning $false
+                if ($receipt.migration_started) {
+                    Restore-MngDatabase $receipt $config
+                    $receipt.migration_started = $false
+                    $receipt.files = 'switching'
+                    Write-MngState $ReceiptPath $receipt
+                }
+                if ($receipt.previous_unsafe) {
+                    Restore-MngPrevious $receipt
+                    $receipt.result = 'failed'
+                    Set-MngStage $receipt 'rolled-back' "Restored the state from before this deployment. The service stays stopped: $($receipt.previous_sha) was never verified. Ship a fix with mng update."
+                } else {
+                    Invoke-MngReturn $receipt $config 'An operator rolled back the deployment.'
+                }
+            } catch {
+                $failure = "Rollback failed: $($_.Exception.Message) Fix the cause and run 'mng rollback' again."
+                $receipt.result = 'failed'
+                Set-MngStage $receipt $receipt.stage $failure
+                throw $failure
+            }
+            Show-MngStatus -Root $Root -Service $Service
+        } finally { Pop-Location }
+    }
+}
+
 function Invoke-Update([switch] $Force, [switch] $Deploy) {
     $verb = if ($Deploy) { 'deploy' } else { 'update' }
     Assert-Admin $verb
     Use-MngMutation {
         Push-Location $Root
         try {
+            $previous = Read-MngState $ReceiptPath
+            if ($previous) { Resume-MngInterrupted $previous (Get-MngReleaseConfig -AllowMissingRuntime) }
             $before = Assert-MngCheckout
             $config = Get-MngReleaseConfig
             $remote = Invoke-ReleaseTool git @('config', '--get-all', 'remote.origin.url') 'Read Git origin' -Capture
@@ -930,7 +1243,6 @@ function Invoke-Update([switch] $Force, [switch] $Deploy) {
             $target = if ($Deploy) { $before } else { $main }
             $approval = Assert-CommitGreen $target $before -Force:$Force
             $null = Assert-MngCheckout $before
-            $previous = Read-MngState $ReceiptPath
             $bundle = Read-MngBundleState
             $reuse = -not $Deploy -and (Test-MngReuseBundle $previous $target $bundle)
             if ($reuse -and $before -ceq $target -and -not $Force -and
@@ -940,61 +1252,151 @@ function Invoke-Update([switch] $Force, [switch] $Deploy) {
                 return
             }
             $receipt = [ordered]@{
-                target_sha = $target; last_verified_sha = $previous.last_verified_sha
-                stage = 'checkout'; result = 'running'; started_utc = [datetime]::UtcNow.ToString('o')
+                target_sha = $target; previous_sha = $before; last_verified_sha = $previous.last_verified_sha
+                stage = 'prepare'; result = 'running'; started_utc = [datetime]::UtcNow.ToString('o')
                 updated_utc = $null; detail = $null
-                listener_pid = $null; listener_started_utc = $null
+                # Until the stop, the last verified listener is still the one serving.
+                listener_pid = $previous.listener_pid; listener_started_utc = $previous.listener_started_utc
                 ci_forced = [bool]$Force; ci_run = $approval
-                checkpoint = $null; schema_before = $null; schema_after = $null; bundle_manifest_sha256 = $null
+                # Which version the live checkout, venv and bundle hold: previous, switching or candidate.
+                files = 'previous'
+                migration_started = $false; previous_unsafe = Test-MngUnsafeVersion $previous
+                snapshot = $null; checkpoint = $null
+                schema_before = $null; schema_after = $null; bundle_manifest_sha256 = $null
                 bundle_reusable = $false
                 port = $config.Port; data_dir = $config.DataDir
             }
-            $previousListener = Get-MngServiceIdentity -Service $Service -Port $config.Port
-            Set-MngStage $receipt 'stop' "Intent recorded for $target. Stopping the service before modifying its checkout or venv."
+            $stopping = $false
             try {
+                $candidate = Invoke-MngPreparation $receipt $config $before -ReuseBundle:$reuse
+                if (-not $reuse) { $bundle = $candidate }
+
+                $null = Assert-MngCheckout $before
+                Assert-MngSwitchPaths $before $target
+                $current = Get-MngReleaseConfig
+                if ($current.Port -ne $config.Port -or $current.DataDir -ne $config.DataDir) {
+                    throw 'The service configuration changed during preparation.'
+                }
+                $previousListener = Get-MngServiceIdentity -Service $Service -Port $config.Port
+                $receipt.listener_pid = $null
+                $receipt.listener_started_utc = $null
+                $stopping = $true
+                $offline = [Diagnostics.Stopwatch]::StartNew()
+                Set-MngStage $receipt 'stop' "The new version $target is ready. Stopping the service for the switch."
                 Set-MngServiceRunning $false
                 $stopped = Get-MngServiceIdentity -Service $Service -Port $config.Port
                 if ($stopped.State -ne 'stopped' -or $stopped.ListenerState -ne 'none') {
                     throw 'SCM or loopback could not confirm that the old service is stopped and its port is free.'
                 }
-                Set-MngStage $receipt 'checkout' 'Using the approved, pinned main SHA.'
-                if ($before -cne $target) {
-                    Invoke-ReleaseTool git @('merge', '--ff-only', '--no-edit', '--', $target) 'Fast-forward to the approved SHA'
-                }
-                $null = Assert-MngCheckout $target
+                Set-MngAutoStart $false
+                Invoke-MngSwitch $receipt $bundle -ReuseBundle:$reuse
                 Invoke-MngActivation $receipt $config $bundle $previousListener -ReuseBundle:$reuse
+                Write-Host ('  The service was unavailable for {0:N0} s.' -f $offline.Elapsed.TotalSeconds)
             } catch {
                 $failure = $_.Exception.Message
-                if ($receipt.stage -eq 'migrate') {
+                $failedStage = $receipt.stage
+                $receipt.result = 'running' # 'verified' counts only once it is written.
+                $receipt.last_verified_sha = $previous.last_verified_sha
+                if ($stopping) { $receipt.listener_pid = $null; $receipt.listener_started_utc = $null }
+                if (-not $stopping -and $receipt.previous_unsafe) {
+                    $failure += " Nothing was switched. The installed version comes from an earlier deployment that was never verified, so 'mng start' stays blocked until 'mng update' succeeds. Read the recovery steps in docs/mng.md."
+                } elseif (-not $stopping) {
+                    $failure += ' The running version was not stopped or changed.'
+                } elseif (Test-MngUnsafeVersion $receipt) {
+                    # Older code must not meet a newer schema, and the unverified
+                    # version must not write to it either.
+                    try { Set-MngServiceRunning $false } catch { $failure += " $($_.Exception.Message)" }
+                    try { Set-MngAutoStart $false } catch { $failure += " $($_.Exception.Message)" }
                     try { $receipt.schema_after = (Get-MngMigrationState $config.DataDir).current_revisions }
                     catch { $receipt.schema_after = $null }
-                    $failure += ' Database state is unknown; inspect the recorded revisions and checkpoint before retrying.'
+                    $failure += if ($receipt.migration_started) { ' A database migration had started' }
+                        else { ' The version before this one was never verified' }
+                    $failure += ', so mng did not go back by itself and the service stays stopped.'
+                    $goBack = "'mng rollback' restores the database copy from before it (backups/deploy-checkpoints/$($receipt.checkpoint)) and the previous version"
+                    $failure += if (Test-MngUnfinishedMigration $receipt) {
+                        " Next: $goBack; no version ran on the unfinished schema."
+                    } elseif ($receipt.migration_started) {
+                        " Next: 'mng deploy' retries this version, 'mng update' ships a fix from main, $goBack."
+                    } elseif ($receipt.files -ceq 'candidate') {
+                        " Next: 'mng deploy' retries this version, 'mng update' ships a fix from main."
+                    } else {
+                        " Next: 'mng update'. 'mng deploy' would retry the earlier version."
+                    }
+                    $failure += ' Read the recovery steps in docs/mng.md first.'
+                } else {
+                    try {
+                        Invoke-MngReturn $receipt $config "Deploy failed at ${failedStage}: $failure"
+                    } catch {
+                        $receipt.result = 'failed'
+                        Set-MngStage $receipt 'rollback' "Deploy failed at ${failedStage}: $failure Going back also failed: $($_.Exception.Message) Fix the cause and run 'mng rollback'."
+                    }
+                    Show-MngStatus -Root $Root -Service $Service
+                    throw $receipt.detail
                 }
-                $receipt.last_verified_sha = $previous.last_verified_sha
-                $receipt.listener_pid = $null
-                $receipt.listener_started_utc = $null
                 $receipt.result = 'failed'
-                Set-MngStage $receipt $receipt.stage $failure
-                throw "Deploy failed at $($receipt.stage): $failure"
+                Set-MngStage $receipt $failedStage $failure
+                throw "Deploy failed at ${failedStage}: $failure"
             }
             Show-MngStatus -Root $Root -Service $Service
         } finally { Pop-Location }
     }
 }
 
-function Invoke-MngActivation($Receipt, $Config, $Bundle, $PreviousListener, [switch] $ReuseBundle) {
-    Set-MngStage $Receipt 'dependencies' 'Syncing candidate backend dependencies.'
+function Invoke-MngPreparation($Receipt, $Config, [string] $Before, [switch] $ReuseBundle) {
+    # Nothing here changes a file that the running version reads.
+    Set-MngStage $Receipt 'prepare' "Preparing $($Receipt.target_sha) beside the running version."
+    $rehearsal = Join-Path $Config.DataDir 'backups/rehearsal' # Left behind only by a killed run.
+    if (Test-Path -LiteralPath $rehearsal) { Remove-Item -LiteralPath $rehearsal -Recurse -Force }
+    Assert-MngSwitchPaths $Before $Receipt.target_sha
+    Initialize-MngStage $Receipt.target_sha
+    Set-MngStage $Receipt 'dependencies' 'Syncing backend dependencies in a copy of the venv.'
     Sync-BackendDependencies
+    $bundle = $null
     if (-not $ReuseBundle) {
-        Set-MngStage $Receipt 'frontend' 'Building the candidate frontend into staging.'
-        $Bundle = Build-Frontend
+        Set-MngStage $Receipt 'frontend' 'Building the candidate frontend in the staging checkout.'
+        $bundle = Build-Frontend (Join-Path $StageCheckout 'frontend')
     }
-    Set-MngStage $Receipt 'import' 'Checking the candidate app import before migration.'
+    Assert-MngStage $Receipt.target_sha $bundle
+    Set-MngStage $Receipt 'import' 'Checking the candidate app import.'
     Invoke-SmokeCheck
+    Set-MngStage $Receipt 'backup' 'Copying and checking the database while the service runs.'
+    $state = Get-MngMigrationState $Config.DataDir -Snapshot -Staged
+    if (-not $state.database_exists -and $Receipt.last_verified_sha) {
+        throw 'gssg.db is missing, but an earlier release was verified with it. Restore it before deploying.'
+    }
+    if ($state.database_exists -and -not $state.checkpoint) { throw 'The database copy could not be verified.' }
+    $Receipt.snapshot = $state.checkpoint
+    if ($state.database_exists -and $state.migration_needed) {
+        Set-MngStage $Receipt 'rehearsal' 'Rehearsing the pending migrations on that copy.'
+        Invoke-MngMigrationRehearsal $Config.DataDir $state.checkpoint
+    }
+    Set-MngStage $Receipt 'keep-previous' 'Keeping the current frontend bundle for a return.'
+    Copy-MngTree $StaticDir $StaticPrevious
+    if ([IO.File]::Exists($BundlePath)) { [IO.File]::Copy($BundlePath, $BundlePrevious, $true) }
+    elseif ([IO.File]::Exists($BundlePrevious)) { [IO.File]::Delete($BundlePrevious) }
+    return $bundle
+}
+
+function Invoke-MngSwitch($Receipt, $Bundle, [switch] $ReuseBundle) {
+    $Receipt.files = 'switching'
+    Set-MngStage $Receipt 'checkout' 'Switching the venv, code and frontend to the prepared version.'
+    Move-MngDirectory $VenvDir $VenvPrevious
+    Move-MngDirectory $VenvNext $VenvDir
+    if ($Receipt.previous_sha -cne $Receipt.target_sha) {
+        Invoke-ReleaseTool git @('merge', '--ff-only', '--no-edit', '--', $Receipt.target_sha) 'Fast-forward to the approved SHA'
+    }
+    if (-not $ReuseBundle) {
+        Set-MngStage $Receipt 'publish' 'Activating the staged bundle.'
+        Publish-Frontend $Bundle (Join-Path $StageCheckout 'frontend/dist')
+    }
+    $null = Assert-MngCheckout $Receipt.target_sha
+    $Receipt.files = 'candidate'
+}
+
+function Invoke-MngActivation($Receipt, $Config, $Bundle, $PreviousListener, [switch] $ReuseBundle) {
     Set-MngStage $Receipt 'schema-check' 'Inspecting active SQLite revisions read-only.'
     $schema = Get-MngMigrationState $Config.DataDir
     $Receipt.schema_before = $schema.current_revisions
-    $null = Assert-MngCheckout $Receipt.target_sha
 
     if ($schema.migration_needed) {
         Set-MngStage $Receipt 'checkpoint' 'Preparing a DB-only recovery point for pending migrations.'
@@ -1006,39 +1408,30 @@ function Invoke-MngActivation($Receipt, $Config, $Bundle, $PreviousListener, [sw
             throw 'SQLite changed before the migration checkpoint could be verified.'
         }
         $Receipt.checkpoint = $checkpoint.checkpoint
+        $Receipt.migration_started = $true
         Set-MngStage $Receipt 'migrate' 'Applying pending Alembic migrations; never auto-rolling back.'
         Invoke-Migrate $Config.DataDir
+        Set-MngStage $Receipt 'schema-proof' 'Confirming SQLite is at the candidate Alembic head.'
+        $schema = Get-MngMigrationState $Config.DataDir
     }
-    Set-MngStage $Receipt 'schema-proof' 'Confirming SQLite is at the candidate Alembic head.'
-    $schema = Get-MngMigrationState $Config.DataDir
     $Receipt.schema_after = $schema.current_revisions
     if (-not $schema.database_exists -or $schema.migration_needed -ne $false) {
         throw 'Candidate Alembic head could not be verified.'
     }
-    if (-not $ReuseBundle) {
-        Set-MngStage $Receipt 'publish' 'Activating the staged bundle.'
-        Publish-Frontend $Bundle
-        $Receipt.bundle_reusable = -not (Test-MngBuildOverrides)
-    }
     $Receipt.bundle_manifest_sha256 = (Get-FileHash -LiteralPath $BundlePath).Hash
-    if ($ReuseBundle) { $Receipt.bundle_reusable = $true }
+    $Receipt.bundle_reusable = [bool]$ReuseBundle -or -not (Test-MngBuildOverrides)
     $currentConfig = Get-MngReleaseConfig
     if ($currentConfig.Port -ne $Config.Port -or $currentConfig.DataDir -ne $Config.DataDir) {
         throw 'The service configuration changed before startup.'
     }
-    Set-MngStage $Receipt 'readiness' 'Starting the service and waiting for a fresh, owned HTTP listener.'
-    $notBefore = [datetime]::UtcNow
-    Set-MngServiceRunning $true
-    $listener = Wait-Healthy $Config.Port $notBefore $PreviousListener
-    Set-MngStage $Receipt 'static-proof' 'Comparing served HTML and entry assets to the expected bundle.'
-    Assert-MngWebEvidence $Config.Port $Bundle
-    $after = Get-MngServiceIdentity -Service $Service -Port $Config.Port
+    Set-MngStage $Receipt 'readiness' 'Starting the service; checking its fresh HTTP listener and the served bundle.'
+    $after = Start-MngVersion $Config $Bundle $PreviousListener
     $finalConfig = Get-MngReleaseConfig
-    if ($after.Owned -ne $true -or $after.State -ne 'Running' -or -not (Test-MngSameListener $listener $after) -or
-        $finalConfig.Port -ne $Config.Port -or $finalConfig.DataDir -ne $Config.DataDir) {
-        throw 'The listener or service configuration changed during release verification.'
+    if ($finalConfig.Port -ne $Config.Port -or $finalConfig.DataDir -ne $Config.DataDir) {
+        throw 'The service configuration changed during release verification.'
     }
     $null = Assert-MngCheckout $Receipt.target_sha
+    Set-MngAutoStart $true
     $Receipt.listener_pid = $after.ListenerPid
     $Receipt.listener_started_utc = $after.ListenerStartedUtc
     $Receipt.last_verified_sha = $Receipt.target_sha
@@ -1062,9 +1455,10 @@ function Show-Help {
     Write-Host '    mng deploy      recover or rebuild the checked-out main ancestor, with the same CI gate'
     Write-Host '    mng update      fetch and approve canonical origin/main; deploy and verify that exact SHA'
     Write-Host '    mng update -Force   bypass CI only (also accepted by deploy)'
+    Write-Host '    mng rollback    after a failed migration: restore its database copy and the previous version'
     Write-Host '    mng logs        app logs; -Source app|stdout|stderr|events, -Level, -Since, -Tail, -Follow'
     Write-Host '    mng warnings / errors   shortcuts for app warnings and errors; -Stderr selects raw service stderr'
-    Write-Host '  start/stop/restart/deploy/update require an administrator; interactive shells can use UAC.' -ForegroundColor Gray
+    Write-Host '  start/stop/restart/deploy/update/rollback require an administrator; interactive shells can use UAC.' -ForegroundColor Gray
     Write-Host '  HTTPS fetches use MNG_GIT_USERNAME and MNG_GIT_TOKEN from .env.' -ForegroundColor Gray
     Write-Host ''
 }
@@ -1080,6 +1474,7 @@ try {
         'build'  { Invoke-Build }
         'deploy' { Invoke-Update -Force:$Force -Deploy }
         'update' { Invoke-Update -Force:$Force }
+        'rollback' { Invoke-MngRollback }
         { $_ -in @('logs', 'warnings', 'errors') } {
             if ($Stderr) {
                 if ($Command -ne 'logs' -or ($PSBoundParameters.ContainsKey('Source') -and $Source -ne 'stderr')) {

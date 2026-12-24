@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 
 from app.db.models import (
     ARMORY_MAX_QTY,
-    ArmoryAssignment,
     ArmoryAssignmentLine,
     ArmorySafe,
     ArmorySerial,
@@ -78,23 +77,6 @@ def apply_stock_delta(db: Session, stock_id: int, delta: int) -> tuple[int, int]
     assert after is not None
     db.expire_all()
     return after - delta, after
-
-
-def set_opening(db: Session, stock_id: int, qty: int | None, *, expected: int | None) -> bool:
-    """Set the attested opening on an unbatched bucket if it still equals ``expected``."""
-    guard = (
-        ArmoryStock.opening_qty.is_(None)
-        if expected is None
-        else ArmoryStock.opening_qty == expected
-    )
-    result = db.execute(
-        update(ArmoryStock)
-        .where(ArmoryStock.id == stock_id, ArmoryStock.batch_id.is_(None), guard)
-        .values(opening_qty=qty)
-        .execution_options(synchronize_session=False)
-    )
-    db.expire_all()
-    return int(result.rowcount) == 1  # type: ignore[attr-defined]
 
 
 def bump_revisions(db: Session, safe_ids: Iterable[int]) -> None:
@@ -159,20 +141,6 @@ def set_remaining(db: Session, line_id: int, *, expected: int, remaining: int) -
             ArmoryAssignmentLine.remaining_qty == expected,
         )
         .values(remaining_qty=remaining)
-        .execution_options(synchronize_session=False)
-    )
-    db.expire_all()
-    return int(result.rowcount) == 1  # type: ignore[attr-defined]
-
-
-def set_firearm_open(db: Session, assignment_id: int, *, expected: bool, value: bool) -> bool:
-    result = db.execute(
-        update(ArmoryAssignment)
-        .where(
-            ArmoryAssignment.posting_id == assignment_id,
-            ArmoryAssignment.firearm_open == expected,
-        )
-        .values(firearm_open=value)
         .execution_options(synchronize_session=False)
     )
     db.expire_all()

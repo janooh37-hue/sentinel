@@ -1,9 +1,8 @@
 import type { ArmoryBatchIntake, ArmoryIntakeLineInput, ArmoryItemCreate } from '@/lib/api'
 
-import { orgDateIso } from '../armoryFormat'
 import { normalizeArmoryCode, parseSerialEntry, type ParsedSerialEntry } from './serialCodes'
 
-export const MAX_STOCK_QUANTITY = 2_147_483_647
+const MAX_STOCK_QUANTITY = 2_147_483_647
 
 type ItemKind = ArmoryItemCreate['kind']
 type IntakeEntry = ArmoryIntakeLineInput['entry']
@@ -14,11 +13,7 @@ export const KIND_DEFAULTS = {
   serial: { category: 'comms', drawing: 'radio', entry: 'serial' },
   quantity: { category: 'accessories', drawing: 'case', entry: 'quantity' },
   expiry: { category: 'nonlethal', drawing: 'spray', entry: 'expiry' },
-} as const satisfies Record<ItemKind, Pick<ArmoryItemCreate, 'category' | 'drawing'> & { entry: IntakeEntry['type'] }>
-
-export function isControlled(kind: ItemKind): boolean {
-  return kind === 'firearm' || kind === 'ammunition'
-}
+} as const satisfies Record<ItemKind, { category: ArmoryItemCreate['category']; drawing: ArmoryItemCreate['drawing']; entry: IntakeEntry['type'] }>
 
 export interface BatchDraft {
   key: number
@@ -30,9 +25,7 @@ export interface BatchDraft {
 export interface IntakeEntryDraft {
   quantity: string
   serialText: string
-  unrecordedQty: string
   batches: readonly BatchDraft[]
-  countedZero: boolean
 }
 
 export function blankBatch(key: number): BatchDraft {
@@ -40,7 +33,7 @@ export function blankBatch(key: number): BatchDraft {
 }
 
 export const BLANK_ENTRY: IntakeEntryDraft = {
-  quantity: '', serialText: '', unrecordedQty: '', batches: [blankBatch(0)], countedZero: false,
+  quantity: '', serialText: '', batches: [blankBatch(0)],
 }
 
 function daysInMonth(year: number, month: number): number {
@@ -63,14 +56,6 @@ export function parseStockDate(raw: string, allowMonth = false): string | null {
   return `${yearMonth}-${day.padStart(2, '0')}`
 }
 
-export function stockToday(): string {
-  return orgDateIso(new Date().toISOString())
-}
-
-export function validStockDate(value: string, today: string): boolean {
-  return value !== '' && value <= today && parseStockDate(value) === value
-}
-
 function readQuantity(raw: string): number | null {
   const { code } = normalizeArmoryCode(raw)
   if (!/^\d+$/.test(code)) return null
@@ -78,7 +63,7 @@ function readQuantity(raw: string): number | null {
   return quantity <= MAX_STOCK_QUANTITY ? quantity : null
 }
 
-type EntryError = 'needStockQuantity' | 'needSerialEntry' | 'fixSerials' | 'needBatchDetails' | 'zeroOrBatches' | 'batchRepeated' | 'batchExpiryConflict' | 'enterStock'
+type EntryError = 'needStockQuantity' | 'needSerialEntry' | 'fixSerials' | 'needBatchDetails' | 'batchRepeated' | 'batchExpiryConflict' | 'enterStock'
 
 export interface IntakeInspection {
   entry: IntakeEntry | null
@@ -89,34 +74,26 @@ export interface IntakeInspection {
 
 const EMPTY: IntakeInspection = { entry: null, quantity: 0, error: null, serials: [] }
 
-function readEntry(draft: IntakeEntryDraft, type: IntakeEntry['type'], opening: boolean, serials: ParsedSerialEntry[]): IntakeInspection {
+function readEntry(draft: IntakeEntryDraft, type: IntakeEntry['type'], serials: ParsedSerialEntry[]): IntakeInspection {
   if (type === 'quantity') {
     if (!draft.quantity.trim()) return EMPTY
     const qty = readQuantity(draft.quantity)
     if (qty === null) return { ...EMPTY, error: 'needStockQuantity' }
-    if (qty === 0 && !opening) return { ...EMPTY, error: 'enterStock' }
+    if (qty === 0) return { ...EMPTY, error: 'enterStock' }
     return { ...EMPTY, entry: { type, qty }, quantity: qty }
   }
   if (type === 'serial') {
     if (serials.some(({ valid, duplicate }) => !valid || duplicate)) return { ...EMPTY, serials, error: 'fixSerials' }
     if (!serials.length && draft.serialText.trim()) return { ...EMPTY, error: 'needSerialEntry' }
-    const hasUnrecorded = opening && !!draft.unrecordedQty.trim()
-    const unrecorded = hasUnrecorded ? readQuantity(draft.unrecordedQty) : undefined
-    if (unrecorded === null || (unrecorded ?? 0) + serials.length > MAX_STOCK_QUANTITY) {
-      return { ...EMPTY, serials, error: 'needStockQuantity' }
-    }
-    if (!serials.length && unrecorded === undefined) return EMPTY
-    return { ...EMPTY, serials, quantity: serials.length + (unrecorded ?? 0),
-      entry: { type, serial_codes: serials.map(({ code }) => code), ...(unrecorded === undefined ? {} : { unrecorded_qty: unrecorded }) } }
+    if (!serials.length) return EMPTY
+    return { ...EMPTY, serials, quantity: serials.length, entry: { type, serial_codes: serials.map(({ code }) => code) } }
   }
 
   const batches: ArmoryBatchIntake[] = []
   const seen = new Set<string>()
-  const zero = opening && draft.countedZero
   let quantity = 0
   for (const row of draft.batches) {
     if (!row.reference.trim() && !row.expiry.trim() && !row.quantity.trim()) continue
-    if (zero) return { ...EMPTY, error: 'zeroOrBatches' }
     const { code, valid } = normalizeArmoryCode(row.reference)
     const expires_on = parseStockDate(row.expiry, true)
     const qty = readQuantity(row.quantity)
@@ -126,9 +103,7 @@ function readEntry(draft: IntakeEntryDraft, type: IntakeEntry['type'], opening: 
     batches.push({ batch_ref: code, expires_on, qty })
     quantity += qty
   }
-  if (!batches.length && !zero) return EMPTY
-  if (opening && quantity > MAX_STOCK_QUANTITY) return { ...EMPTY, error: 'needStockQuantity' }
-  return { ...EMPTY, quantity, entry: { type, batches, counted_zero: zero } }
+  return batches.length ? { ...EMPTY, quantity, entry: { type, batches } } : EMPTY
 }
 
 function effectiveExpiry(value: string): string {
@@ -136,8 +111,8 @@ function effectiveExpiry(value: string): string {
   return `${value}-${daysInMonth(Number(value.slice(0, 4)), Number(value.slice(5, 7)))}`
 }
 
-/** Validate each draft and check serial uniqueness across rows and batch expiry across safes. */
-export function inspectIntakeEntries(rows: readonly { itemId: number | null; kind: ItemKind | null; draft: IntakeEntryDraft }[], opening: boolean): IntakeInspection[] {
+/** Validate each draft and check serial uniqueness across rows and batch expiry across lines. */
+export function inspectIntakeEntries(rows: readonly { itemId: number | null; kind: ItemKind | null; draft: IntakeEntryDraft }[]): IntakeInspection[] {
   const seenSerials = new Set<string>()
   const repeatedSerials = new Set<string>()
   const reviews = rows.map(({ kind, draft }) => {
@@ -156,7 +131,7 @@ export function inspectIntakeEntries(rows: readonly { itemId: number | null; kin
     const review = repeatedSerials.size ? reviews[index].map(serial =>
       serial.valid && repeatedSerials.has(serial.code) && !serial.duplicate ? { ...serial, duplicate: true } : serial,
     ) : reviews[index]
-    const result = readEntry(draft, KIND_DEFAULTS[kind].entry, opening, review)
+    const result = readEntry(draft, KIND_DEFAULTS[kind].entry, review)
     if (result.entry?.type !== 'expiry') return result
     let dates = batchDates.get(itemId)
     if (!dates) batchDates.set(itemId, dates = new Map())
