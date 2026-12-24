@@ -455,7 +455,7 @@ function Invoke-MngServiceCommand([string] $Verb) {
         $config = Get-MngReleaseConfig
         $receipt = Read-MngState $ReceiptPath
         if ($receipt.result -in @('running', 'failed')) {
-            if ($receipt.files -cne 'previous' -or (Test-MngOpenMigration $receipt)) {
+            if ($receipt.files -cne 'previous' -or (Test-MngUnsafeVersion $receipt)) {
                 throw 'An unfinished deployment may have left an unsafe checkout. Recover it with mng deploy or mng update, or go back with mng rollback, before starting the service.'
             }
             Set-MngAutoStart $true # An attempt that died after its stop leaves a manual start.
@@ -1042,14 +1042,13 @@ function Test-MngAlreadyVerified($Receipt, [string] $Target, $Config, $Bundle) {
 }
 
 
-function Test-MngOpenMigration($Receipt) {
-    # True until a release is verified after a migration started. Receipts written
-    # before the `files` field recorded a checkpoint just before migrating.
+function Test-MngUnsafeVersion($Receipt) {
+    # True when no version may start or be returned to until a release is verified.
+    # `migration_started`: this deployment migrated the database; `checkpoint` is the copy from just before.
+    # `previous_unsafe`: an earlier deployment left the version before this one unverified.
     if (-not $Receipt -or $Receipt.result -ceq 'verified') { return $false }
-    # `migration_carried`: an earlier unverified deployment migrated the database.
-    # `migration_started`: this one did, and `checkpoint` is the copy from just before.
-    if ($Receipt.files) { return [bool]($Receipt.migration_started -or $Receipt.migration_carried) }
-    return [bool]($Receipt.checkpoint -or $Receipt.stage -ceq 'migrate')
+    # A receipt without `files` is from the old flow, which changed the live files in place.
+    return [bool](-not $Receipt.files -or $Receipt.migration_started -or $Receipt.previous_unsafe)
 }
 
 function Assert-MngInterruptedCheckout($Receipt) {
@@ -1128,16 +1127,15 @@ function Resume-MngInterrupted($Receipt, $Config) {
     if ($Receipt.result -cne 'verified' -and (Test-MngUnfinishedMigration $Receipt)) {
         throw "The last deployment stopped inside a database migration or its rollback. Run 'mng rollback' first: it restores the database copy from just before it and the previous version. Then rerun this command."
     }
-    # 'candidate' files on a migrated database are complete: continue from them.
-    $openMigration = Test-MngOpenMigration $Receipt
+    # 'candidate' files are complete. If the previous version may not start, continue from them.
+    $unsafe = Test-MngUnsafeVersion $Receipt
     $offline = $Receipt.result -ceq 'running' -and $Receipt.stage -cin @('stop', 'rollback') # Files intact, service maybe not.
     if ($Receipt.result -ceq 'verified' -or
         ($Receipt.files -cnotin @('switching', 'candidate') -and -not ($Receipt.files -and $offline)) -or
-        ($Receipt.files -ceq 'candidate' -and $openMigration)) { return }
+        ($Receipt.files -ceq 'candidate' -and $unsafe)) { return }
     Write-Host "  The last deployment stopped at $($Receipt.stage). Restoring the previous version first ..." -ForegroundColor Yellow
     Assert-MngInterruptedCheckout $Receipt
-    if ($openMigration) {
-        # The previous version migrated the database but was never verified: do not start it.
+    if ($unsafe) {
         Set-MngServiceRunning $false
         Restore-MngPrevious $Receipt
         return
@@ -1175,8 +1173,8 @@ function Invoke-MngRollback {
         Push-Location $Root
         try {
             $receipt = Read-MngState $ReceiptPath
-            if ($receipt.result -cne 'verified' -and $receipt.migration_carried -and -not $receipt.migration_started) {
-                throw 'An earlier deployment migrated the database, and the version before this one was never verified on it. Ship a fix with mng update. See docs/mng.md.'
+            if ($receipt.result -cne 'verified' -and $receipt.previous_unsafe -and -not $receipt.migration_started) {
+                throw 'The version before this one was never verified, so mng does not go back to it. Ship a fix with mng update. See docs/mng.md.'
             }
             # Stage 'rollback' with previous files: restored, but not confirmed running.
             if (-not $receipt -or $receipt.result -ceq 'verified' -or
@@ -1197,7 +1195,7 @@ function Invoke-MngRollback {
                     $receipt.files = 'switching'
                     Write-MngState $ReceiptPath $receipt
                 }
-                if ($receipt.migration_carried) {
+                if ($receipt.previous_unsafe) {
                     Restore-MngPrevious $receipt
                     $receipt.result = 'failed'
                     Set-MngStage $receipt 'rolled-back' "Restored the database and files from before this migration. The service stays stopped: $($receipt.previous_sha) was never verified. Ship a fix with mng update."
@@ -1262,7 +1260,7 @@ function Invoke-Update([switch] $Force, [switch] $Deploy) {
                 ci_forced = [bool]$Force; ci_run = $approval
                 # Which version the live checkout, venv and bundle hold: previous, switching or candidate.
                 files = 'previous'
-                migration_started = $false; migration_carried = Test-MngOpenMigration $previous
+                migration_started = $false; previous_unsafe = Test-MngUnsafeVersion $previous
                 snapshot = $null; checkpoint = $null
                 schema_before = $null; schema_after = $null; bundle_manifest_sha256 = $null
                 bundle_reusable = $false
@@ -1285,12 +1283,12 @@ function Invoke-Update([switch] $Force, [switch] $Deploy) {
                 $stopping = $true
                 $offline = [Diagnostics.Stopwatch]::StartNew()
                 Set-MngStage $receipt 'stop' "The new version $target is ready. Stopping the service for the switch."
-                Set-MngAutoStart $false
                 Set-MngServiceRunning $false
                 $stopped = Get-MngServiceIdentity -Service $Service -Port $config.Port
                 if ($stopped.State -ne 'stopped' -or $stopped.ListenerState -ne 'none') {
                     throw 'SCM or loopback could not confirm that the old service is stopped and its port is free.'
                 }
+                Set-MngAutoStart $false
                 Invoke-MngSwitch $receipt $bundle -ReuseBundle:$reuse
                 Invoke-MngActivation $receipt $config $bundle $previousListener -ReuseBundle:$reuse
                 Write-Host ('  The service was unavailable for {0:N0} s.' -f $offline.Elapsed.TotalSeconds)
@@ -1298,24 +1296,28 @@ function Invoke-Update([switch] $Force, [switch] $Deploy) {
                 $failure = $_.Exception.Message
                 $failedStage = $receipt.stage
                 $receipt.last_verified_sha = $previous.last_verified_sha
-                if (-not $stopping -and $receipt.migration_carried) {
-                    $failure += " Nothing was switched. An earlier deployment migrated the database and was never verified, so 'mng start' stays blocked until 'mng deploy' or 'mng update' succeeds. Read the recovery steps in docs/mng.md."
+                if (-not $stopping -and $receipt.previous_unsafe) {
+                    $failure += " Nothing was switched. The installed version comes from an earlier deployment that was never verified, so 'mng start' stays blocked until 'mng update' succeeds. Read the recovery steps in docs/mng.md."
                 } elseif (-not $stopping) {
                     $failure += ' The running version was not stopped or changed.'
-                } elseif (Test-MngOpenMigration $receipt) {
+                } elseif (Test-MngUnsafeVersion $receipt) {
                     # Older code must not meet a newer schema, and the unverified
                     # version must not write to it either.
                     try { Set-MngServiceRunning $false } catch { $failure += " $($_.Exception.Message)" }
                     try { $receipt.schema_after = (Get-MngMigrationState $config.DataDir).current_revisions }
                     catch { $receipt.schema_after = $null }
-                    $failure += ' A database migration had started, so mng did not go back by itself and the service stays stopped.'
+                    $failure += if ($receipt.migration_started) { ' A database migration had started' }
+                        else { ' The version before this one was never verified' }
+                    $failure += ', so mng did not go back by itself and the service stays stopped.'
                     $goBack = "'mng rollback' restores the database copy from before it (backups/deploy-checkpoints/$($receipt.checkpoint)) and the previous version"
                     $failure += if (Test-MngUnfinishedMigration $receipt) {
                         " Next: $goBack; no version ran on the unfinished schema."
                     } elseif ($receipt.migration_started) {
                         " Next: 'mng deploy' retries this version, 'mng update' ships a fix from main, $goBack."
-                    } else {
+                    } elseif ($receipt.files -ceq 'candidate') {
                         " Next: 'mng deploy' retries this version, 'mng update' ships a fix from main."
+                    } else {
+                        " Next: 'mng update'. 'mng deploy' would retry the earlier version."
                     }
                     $failure += ' Read the recovery steps in docs/mng.md first.'
                 } else {

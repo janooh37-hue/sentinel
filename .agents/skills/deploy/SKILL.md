@@ -51,7 +51,7 @@ The old version serves while the server installs, builds, checks and rehearses t
 
 If approval fails or the selected SHA differs from the preview, report the actual SHA and outcome. Only when the user explicitly asks for a CI exception, use `mng update -Force`; it cannot bypass checkout, service, schema, or readiness checks. On activation failure, report the recorded stage and fix its cause. `mng update` retries even when `HEAD` is already at the target. If `main` advanced, use `mng deploy` to recover the same checked-out SHA: it verifies that `HEAD` is in canonical `main` history and rechecks that SHA's original main-push CI without advancing Git. After a `rolled-back` result the checkout is the previous version again, so retry the new one with `mng update`. If `migrate` failed, treat schema state as unknown: `mng rollback` restores the DB-only checkpoint, and only a person decides to run it. The checkpoint directories do not replace or prune scheduled backups.
 
-`mng update` runs the script of the version that is already installed. The update that first ships the staged switch therefore still stops the service before it installs and builds, and does not go back by itself. Use a maintenance window for that one; the next update uses the new flow without any conversion step.
+`mng update` runs the script of the version that is already installed. The update that first ships the staged switch therefore still stops the service before it installs and builds, and does not go back by itself. Use a maintenance window for that one; the next update uses the new flow without any conversion step. If that one fails, the new `mng` treats the installed version as unverified: fix the cause and run `mng update` until a release is verified.
 
 ## 5. Verify
 

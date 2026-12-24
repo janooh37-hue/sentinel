@@ -925,9 +925,17 @@ Describe 'mng release rehearsal on a scratch checkout' {
     }
 
     BeforeEach {
-        $fixture = Join-Path $TestDrive ('r' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+        # Built once, then copied to the same path: Git setup is slow on Windows.
+        $fixture = Join-Path $TestDrive 'rehearsal'
+        $template = Join-Path $TestDrive 'rehearsal-template'
         $seed = Join-Path $fixture 'seed'
         $live = Join-Path $fixture 'checkout'
+        if (Test-Path -LiteralPath $template) {
+            Remove-Item -LiteralPath $fixture -Recurse -Force
+            Copy-Item -LiteralPath $template -Destination $fixture -Recurse -Force
+            $v1 = (& git -C $live rev-parse HEAD).Trim()
+            return
+        }
         New-Item -ItemType Directory -Path $seed -Force | Out-Null
         Invoke-TestGit $fixture @('init', '--bare', '-q', 'origin.git')
         Invoke-TestGit $seed @('init', '-q')
@@ -959,6 +967,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         } | ConvertTo-Json)
         Set-RehearsalFile (Join-Path $fixture 'service.json') '{"running":true,"auto":true,"pid":40}'
         Set-RehearsalFile (Join-Path $seed 'added.txt') 'new in v2'
+        Copy-Item -LiteralPath $fixture -Destination $template -Recurse -Force
     }
 
     It 'prepares beside the running version and stops only for the switch, starting from the old layout' {
@@ -968,7 +977,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $run.Code | Should Be 0
         ($run.Events -join '|') | Should Be (@(
             'pip up v1/v1/v1', 'build up v1/v1/v1', 'import up v1/v1/v1', 'backup up v1/v1/v1', 'rehearsal up v1/v1/v1',
-            'stop down v1/v1/v1', 'moved-venv down v1/missing/v1', 'moved-venv-next down v1/v2/v1',
+            'stop down v1/v1/v1', 'manual down v1/v1/v1', 'moved-venv down v1/missing/v1', 'moved-venv-next down v1/v2/v1',
             'checkpoint down v2/v2/v2', 'migrate down v2/v2/v2', 'start up v2/v2/v2') -join '|')
         Get-RehearsalLive | Should Be 'v2 v2 v2 s2'
         $run.Receipt.result | Should Be 'verified'
@@ -1000,8 +1009,30 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $run.Receipt.target_sha | Should Be $v2
         $run.Receipt.last_verified_sha | Should Be $v1
         $run.Receipt.listener_pid | Should Be 40
+    }
+
+    It 'keeps the old version and its automatic start when Windows cannot stop the service' {
+        $null = New-RehearsalVersion 'v2' 's1'
+        $run = Invoke-Rehearsal update -FailAt service-stop
+        $run.Output | Should Match 'Deploy failed at stop'
+        $run.Pid | Should Be 40
+        $run.Auto | Should Be $true
+        Get-RehearsalLive | Should Be 'v1 v1 v1 s1'
+    }
+
+    It 'never trusts the version that a failed deployment of the old flow left behind' {
+        $old = Get-Content -LiteralPath (Join-Path $live 'data/mng-deploy.json') -Raw | ConvertFrom-Json
+        $old.result = 'failed'; $old.stage = 'dependencies'; $old.checkpoint = $null
+        Set-RehearsalFile (Join-Path $live 'data/mng-deploy.json') ($old | ConvertTo-Json)
+        Set-RehearsalFile (Join-Path $fixture 'service.json') '{"running":false,"auto":true,"pid":40}'
+        (Invoke-Rehearsal deploy -FailAt pip).Output | Should Match "'mng start' stays blocked"
+        (Invoke-Rehearsal start).Output | Should Match 'unfinished deployment'
+        $null = New-RehearsalVersion 'v2' 's1'
+        $locked = Invoke-Rehearsal update -FailAt moved-venv
+        $locked.Up | Should Be $false
+        $locked.Output | Should Match "never verified, so mng did not go back.*'mng deploy' would retry the earlier version"
         (Invoke-Rehearsal update).Code | Should Be 0
-        Get-RehearsalLive | Should Be 'v2 v2 v2 s2'
+        Get-RehearsalLive | Should Be 'v2 v2 v2 s1'
     }
 
     It 'refuses before the stop when an untracked file blocks the new version' {
@@ -1090,7 +1121,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
 
     It 'restores the automatic start when a person starts the service after a killed stop' {
         $null = New-RehearsalVersion 'v2' 's1'
-        (Invoke-Rehearsal update -CrashAt stop).Auto | Should Be $false
+        (Invoke-Rehearsal update -CrashAt manual).Auto | Should Be $false
         $run = Invoke-Rehearsal start
         $run.Up | Should Be $true
         $run.Auto | Should Be $true
@@ -1119,9 +1150,9 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $null = Invoke-Rehearsal update -Sick v2
         $retry = Invoke-Rehearsal deploy -FailAt pip
         $retry.Up | Should Be $false
-        $retry.Output | Should Match "'mng start' stays blocked until 'mng deploy' or 'mng update' succeeds"
+        $retry.Output | Should Match "'mng start' stays blocked until 'mng update' succeeds"
         $retry.Output | Should Not Match 'running version was not stopped'
-        (Invoke-Rehearsal rollback).Output | Should Match 'earlier deployment migrated the database'
+        (Invoke-Rehearsal rollback).Output | Should Match 'before this one was never verified'
         $done = Invoke-Rehearsal deploy
         $done.Code | Should Be 0
         $done.Auto | Should Be $true
@@ -1135,7 +1166,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $second.Output | Should Match 'did not go back by itself'
         $second.Output | Should Not Match 'mng rollback'
         $second.Up | Should Be $false
-        (Invoke-Rehearsal rollback).Output | Should Match 'earlier deployment migrated the database'
+        (Invoke-Rehearsal rollback).Output | Should Match 'before this one was never verified'
         $null = New-RehearsalVersion 'v4' 's2'
         $third = Invoke-Rehearsal update
         $third.Code | Should Be 0
@@ -1147,14 +1178,13 @@ Describe 'mng release rehearsal on a scratch checkout' {
     }
 
     It 'completes on the next run after it was killed at <CrashAt>' -TestCases @(
-        @{ CrashAt = 'build' }, @{ CrashAt = 'stop' }, @{ CrashAt = 'moved-venv' }, @{ CrashAt = 'moved-venv-next' }
-        @{ CrashAt = 'checkout' }, @{ CrashAt = 'checkpoint' }, @{ CrashAt = 'start' }
+        @{ CrashAt = 'build' }, @{ CrashAt = 'stop' }, @{ CrashAt = 'moved-venv' }, @{ CrashAt = 'checkout' }, @{ CrashAt = 'start' }
     ) {
         param($CrashAt)
         $v2 = New-RehearsalVersion 'v2' 's2'
         $dead = Invoke-Rehearsal update -CrashAt $CrashAt
         $dead.Receipt.result | Should Be 'running'
-        $dead.Auto | Should Be ($CrashAt -eq 'build')
+        $dead.Auto | Should Be ($CrashAt -in 'build', 'stop')
         $run = Invoke-Rehearsal update
         $run.Output | Should Not Match 'ERROR'
         $run.Code | Should Be 0

@@ -5,7 +5,7 @@
 param(
     [Parameter(Mandatory)] [string] $Fixture,
     [Parameter(Mandatory)] [ValidateSet('update', 'deploy', 'rollback', 'start')] [string] $Command,
-    [string] $FailAt,      # build, pip, import, rehearsal, backup, checkout, checkpoint, migrate, restore-database
+    [string] $FailAt,      # build, pip, import, rehearsal, backup, checkout, checkpoint, migrate, restore-database, service-stop, manual
     [string] $CrashAt,     # exit without running any finally or catch block
     [string] $Sick         # comma-separated versions that never become healthy
 )
@@ -78,6 +78,7 @@ function Get-MngServiceIdentity([string] $Service, [int] $Port) {
 function Set-MngServiceRunning([bool] $Running) {
     $fake = Get-FakeService
     if ($fake.running -eq $Running) { return }
+    if (-not $Running -and $FailAt -eq 'service-stop') { throw 'Synthetic service-stop failure.' }
     $fake.running = $Running
     if ($Running) { $fake.pid++ }
     [IO.File]::WriteAllText($servicePath, ($fake | ConvertTo-Json))
@@ -87,6 +88,7 @@ function Set-MngAutoStart([bool] $Enabled) {
     $fake = Get-FakeService
     $fake.auto = $Enabled
     [IO.File]::WriteAllText($servicePath, ($fake | ConvertTo-Json))
+    if (-not $Enabled) { Step 'manual' }
 }
 function Wait-Healthy([int] $Port, [datetime] $NotBefore, $Previous) {
     $listener = Get-MngServiceIdentity

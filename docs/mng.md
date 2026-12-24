@@ -71,7 +71,7 @@ The service is stopped. The receipt (`data\mng-deploy.json`) names the database 
 2. **The migration finished but the new version is unhealthy, and a fix can wait a few minutes**: merge the fix and run `mng update`, or run `mng deploy` to retry the same version. Starting either one gives up option 3.
 3. **Go back**: run `mng rollback`. It restores the database copy and the previous version, then starts it. It keeps a copy of the migrated database in `data\backups\failed-migration-<time>`. If the rollback itself is interrupted, run `mng rollback` again. Entries saved while the new version was running exist only there. Files that users uploaded are not changed.
 
-`mng rollback` works only after an unverified deployment, and goes back one deployment. If the version before that was itself never verified on its migrated database, `mng` does not start it: the service stays stopped until a fix from `mng update` is verified. To undo a verified release, revert it through a PR.
+`mng rollback` works only after an unverified deployment, and goes back one deployment. If the version before that was itself never verified, `mng` does not start it: the service stays stopped until a fix from `mng update` is verified. To undo a verified release, revert it through a PR.
 
 ## Logs and configuration
 
