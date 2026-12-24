@@ -60,6 +60,7 @@ const FINANCE_TRACKED = ['iban']
 
 const WORK_LABELS: Readonly<Record<string, string>> = {
   status: 'dutyLocations.cover.employmentStatus',
+  site: 'employees.fields.site',
   department: 'dutyLocations.cover.homeDepartment',
   duty_unit: 'dutyLocations.cover.homeUnit',
   duty_post: 'dutyLocations.cover.homePost',
@@ -122,6 +123,8 @@ function getFieldValue(
       return pickPosition(employee, language)
     case 'status':
       return t(`employees.status.${employee.status}`, { defaultValue: employee.status })
+    case 'site':
+      return t(`employees.site.${employee.site}`)
     case 'department':
       return employee.department
     case 'duty_unit':
@@ -495,7 +498,8 @@ export function ProfileTab({
         <SectionCard
           sectionKey="work"
           trackedFields={WORK_TRACKED}
-          fields={['position', 'status', 'department', 'duty_unit', 'duty_post', 'doj', 'doj_company']}
+          // Loaned people work at neither site; their status says so.
+          fields={['position', 'status', ...(employee.status === 'Loaned' ? [] : ['site']), 'department', 'duty_unit', 'duty_post', 'doj', 'doj_company']}
           employee={employee}
           missingSet={missingSet}
           uaeExpiryDays={uaeExpiryDays}

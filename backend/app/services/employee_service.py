@@ -28,10 +28,13 @@ from sqlalchemy.orm import Session
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.book_text import normalize_ar
 from app.core.clock import organization_today, utcnow
+from app.core.employee_number import EMPLOYEE_LETTERS
+from app.core.employee_site import EmployeeSite
 from app.db.models import Employee, EmployeeFormerId, Leave, Violation
 from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee import (
     EMPLOYEE_STATUS_ACTIVE,
+    EMPLOYEE_STATUS_LOANED,
     EMPLOYEE_STATUS_RESIGNED,
     EMPLOYEE_STATUS_TERMINATED,
     EMPLOYEE_STATUS_TRANSFERRED,
@@ -283,10 +286,10 @@ def _name_words(text: str) -> tuple[str, ...]:
 
 def _is_name_query(text: str, normalized_words: tuple[str, ...]) -> bool:
     # Digits (including Arabic digits) and ID punctuation stay on the SQL path.
-    # A bare G is the employee-number prefix, not an English name.
+    # A bare G or T is the employee-number prefix, not an English name.
     return (
         bool(normalized_words)
-        and text.casefold() != "g"
+        and text.upper() not in EMPLOYEE_LETTERS
         and all(
             category(char)[0] in {"L", "M"} or char.isspace() or char in "'\u2019-.،,"
             for char in text
@@ -486,6 +489,7 @@ def list_employees(
     q: str | None = None,
     status: str | None = None,
     department: str | None = None,
+    site: EmployeeSite | None = None,
     duty_unit: str | None = None,
     pending: bool = False,
     open_violations: bool = False,
@@ -572,6 +576,12 @@ def list_employees(
         non_q_clauses.append(clause)
     if department:
         clause = Employee.department == department
+        stmt = stmt.where(clause)
+        count_stmt = count_stmt.where(clause)
+        non_q_clauses.append(clause)
+    if site:
+        # Loaned staff work outside both sites, whatever site they came from.
+        clause = and_(Employee.site == site, Employee.status != EMPLOYEE_STATUS_LOANED)
         stmt = stmt.where(clause)
         count_stmt = count_stmt.where(clause)
         non_q_clauses.append(clause)
@@ -928,6 +938,15 @@ def create_employee(db: Session, payload: EmployeeCreate, *, actor_user_id: int)
             owner_name_en=former_owner.name_en,
             owner_name_ar=former_owner.name_ar,
         )
+    row = add_employee(db, payload, actor_user_id=actor_user_id)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def add_employee(db: Session, payload: EmployeeCreate, *, actor_user_id: int) -> Employee:
+    """Add one new employee to the open transaction. The caller holds the write
+    lock, has checked that the number is free, and commits."""
     data = payload.model_dump()
     target: str = payload.status
     end = payload.end_date
@@ -951,6 +970,7 @@ def create_employee(db: Session, payload: EmployeeCreate, *, actor_user_id: int)
     duty_service.apply_status_change(
         db, employee=row, from_status=EMPLOYEE_STATUS_ACTIVE, actor_user_id=actor_user_id
     )
+    duty_service.record_new_employee_placement(db, employee=row, actor_user_id=actor_user_id)
     if target not in WORKING_STATUSES:
         history.record_status_event(
             db,
@@ -964,8 +984,6 @@ def create_employee(db: Session, payload: EmployeeCreate, *, actor_user_id: int)
             site=site,
             return_date=return_date,
         )
-    db.commit()
-    db.refresh(row)
     return row
 
 
@@ -999,6 +1017,9 @@ def update_employee(
     row = get_employee(db, employee_id)
     data: dict[str, Any] = payload.model_dump(exclude_unset=True)
     effective_date_in: date | None = data.pop("effective_date", None)
+
+    if data.get("site", "") is None:
+        del data["site"]
 
     # A human-entered/confirmed passport number is provenance 'manual'.
     if "passport_no" in data:

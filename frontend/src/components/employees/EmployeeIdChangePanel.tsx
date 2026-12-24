@@ -9,11 +9,12 @@ import { Button } from '@/components/ui/button'
 import { api, apiErrorMessage } from '@/lib/api'
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { EMPLOYEE_NUMBER } from '@/lib/gnumber'
 import { toast } from '@/lib/toast'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 
 const correctionSchema = z.object({
-  new_id: z.string().trim().toUpperCase().regex(/^G\d{3,4}$/),
+  new_id: z.string().trim().toUpperCase().regex(EMPLOYEE_NUMBER),
   reason: z.string().trim().min(5).max(500),
   confirmation: z.string().trim().toUpperCase(),
 }).refine((value) => value.confirmation === value.new_id, { path: ['confirmation'] })

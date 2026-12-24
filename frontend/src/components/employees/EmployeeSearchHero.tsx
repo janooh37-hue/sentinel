@@ -3,7 +3,7 @@
  * employee's activity. The caller supplies creation only when authorized.
  */
 import { useId, useRef, useState } from 'react'
-import { Plus, Search } from 'lucide-react'
+import { ListPlus, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { Trans, useTranslation } from 'react-i18next'
@@ -51,6 +51,8 @@ interface Props {
   onSelect: (id: string) => void
   /** Called when the user clicks the "new employee" CTA (either location). */
   onCreate?: () => void
+  /** Opens adding many employees from one list. */
+  onCreateList?: () => void
   focusOnMount?: boolean
   /** Employee ids that are currently on approved leave — drives warning pill. */
   onLeaveIds: ReadonlySet<string>
@@ -68,6 +70,7 @@ interface Props {
 export function EmployeeSearchHero({
   onSelect,
   onCreate,
+  onCreateList,
   focusOnMount,
   onLeaveIds,
   filters = {},
@@ -154,15 +157,20 @@ export function EmployeeSearchHero({
         <h1 className={compact ? 'sr-only' : 'text-xl font-semibold md:text-2xl lookup-phone:min-w-0 lookup-phone:grow lookup-phone:text-lg/normal lookup-phone:wrap-anywhere'}>
           {t('employees.lookup.title')}
         </h1>
-        {!compact && onCreate && (
-          <button
-            type="button"
-            onClick={onCreate}
-            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-white/10 px-3 text-sm font-semibold text-white hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white md:col-start-3 md:row-start-1 lookup-phone:min-h-[44px] lookup-phone:py-1.5 lookup-phone:wrap-anywhere"
-          >
-            <Plus className="size-4 shrink-0" aria-hidden />
-            {t('employees.lookup.newEmployee')}
-          </button>
+        {!compact && (onCreate || onCreateList) && (
+          <div className="flex flex-wrap gap-2 md:col-start-3 md:row-start-1">
+            {([[onCreate, Plus, 'newEmployee'], [onCreateList, ListPlus, 'addList']] as const).map(([action, Icon, key]) => action && (
+              <button
+                key={key}
+                type="button"
+                onClick={action}
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md bg-white/10 px-3 text-sm font-semibold text-white hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white lookup-phone:min-h-[44px] lookup-phone:py-1.5 lookup-phone:wrap-anywhere"
+              >
+                <Icon className="size-4 shrink-0" aria-hidden />
+                {t(`employees.lookup.${key}`)}
+              </button>
+            ))}
+          </div>
         )}
         <form
           role="search"
@@ -270,8 +278,8 @@ export function EmployeeSearchHero({
                       pillLabel = statusDetailText(t, row)
                     }
 
-                    // Avatar initials: first 2 chars after 'G-' / 'G'
-                    const initials = row.id.replace(/^G-?/, '').slice(0, 2)
+                    // Avatar initials: first 2 digits after the letter
+                    const initials = row.id.replace(/^[GT]-?/, '').slice(0, 2)
                     const pos = pickPosition(row, lang)
                     const matches = data?.matches?.[row.id]
                     const name = pickEmployeeName(row, lang)

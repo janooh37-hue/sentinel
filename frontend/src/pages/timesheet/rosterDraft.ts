@@ -7,7 +7,7 @@
  * server's own rows, is what keeps the preview and the saved result the same
  * document: this ordering deliberately mirrors `timesheet_service`, which prints
  * by `rank_order` and then by the numeric part of the G-number (`_row_sort_key`,
- * `_id_sort_key`) and lists a man with no designation on the main sheet only
+ * `employee_number.sort_key`) and lists a man with no designation on the main sheet only
  * (`_designation_sheet`). Sorting ids as strings, or keeping a drivers row among the
  * guards, would show an order that Save silently rewrites.
  *
@@ -30,13 +30,14 @@ export type RosterDraft = Map<string, number | null>
 /** Sorts a row with no rank, or an id with no number, behind every other one. */
 const LAST = 1e9
 
-const G_PREFIX = /^[Gg]+/
-const BARE_NUMBER = /^\d+$/
+const EMPLOYEE_ID = /^([GT]?)(\d+)$/i
+/** Puts every `T` number behind the `G` numbers and ahead of `LAST`. */
+const T_OFFSET = 1e8
 
-/** The tie-break inside a designation: `G712` comes before `G7014`, as it prints. */
+/** The tie-break inside a designation: `G712` comes before `G7014`, then the `T` numbers, as it prints. */
 function numberOf(employeeId: string): number {
-  const digits = employeeId.replace(G_PREFIX, '')
-  return BARE_NUMBER.test(digits) ? Number(digits) : LAST
+  const [, letter, digits] = EMPLOYEE_ID.exec(employeeId) ?? []
+  return digits ? Number(digits) + (letter.toUpperCase() === 'T' ? T_OFFSET : 0) : LAST
 }
 
 /**
@@ -94,7 +95,7 @@ export function applyRosterDraft(
     staged.push({ row, next, rank: next?.rank_order ?? LAST, tie })
   }
 
-  // `_id_sort_key`: rank first, then the number inside the id. The raw id is the
+  // `sort_key`: rank first, then the number inside the id. The raw id is the
   // last resort only because the server falls back to it too, for the ids that
   // have no number to compare — equal on all three is the same id twice.
   staged.sort(
