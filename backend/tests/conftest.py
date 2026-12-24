@@ -1,8 +1,10 @@
 # backend/tests/conftest.py
 from __future__ import annotations
 
+import gc
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 import httpx
 import pytest
@@ -13,9 +15,33 @@ from app.db import session as session_mod
 from app.db.models import Base, User
 from app.db.session import attach_sqlite_pragmas
 from app.services import evg_client, notify_dispatch, openwa_client, perm_service
-from tests import app_factory
+from tests import app_factory, sharding
 
 app_factory.install()
+
+_shard = pytest.StashKey[set[str]]()
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--shard", metavar="INDEX/COUNT", help="run one part of the test files")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    if value := config.getoption("--shard"):
+        config.stash[_shard] = sharding.parse(value)
+
+
+def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
+    selected = config.stash.get(_shard, None)
+    if selected is None or collection_path.is_dir():
+        return None
+    return collection_path.relative_to(sharding.ROOT).as_posix() not in selected or None
+
+
+def pytest_collection_finish() -> None:
+    gc.collect()
+    gc.freeze()
+    gc.enable()
 
 
 @pytest.fixture(autouse=True)
