@@ -7584,6 +7584,7 @@
     "reorder": "Reorder rows",
     "sortByRank": "Sort by designation",
     "sorted": "Sorted: highest designation first in each branch",
+    "noDesignation": "No timesheet designation, sorted last",
     "moveUp": "Move {{name}} up",
     "moveDown": "Move {{name}} down",
     "movedUp": "Moved {{name}} up",

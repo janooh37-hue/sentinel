@@ -7,7 +7,7 @@ import { DialogRoot } from '@/components/ui/dialog'
 import type { FridayEdit, FridayPerson, FridayWeek } from '@/lib/fridayDutyApi'
 import { cn } from '@/lib/utils'
 import { FridayPersonDialog } from './FridayPersonDialog'
-import { canSetWorking, employeeName, employeePosition, matchesEmployee, rosterSearchTerms } from './fridayRosterModel'
+import { canSetWorking, employeeDesignation, employeeName, matchesEmployee, rosterSearchTerms } from './fridayRosterModel'
 import { rosterButtonClass, rosterFieldClass } from './FridayRosterScaffold'
 import { RosterAttendance } from './RosterAttendance'
 import { useRosterFormats } from './useRosterFormats'
@@ -51,6 +51,7 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
     }
     return branches
   }, [filter, query, rows])
+  const ranked = rows.some((row) => row.rank != null)
   const attended = rows.some((row) => row.attendance)
   const filterName = (value: RosterFilter) => t(attended && value === 'off' ? 'fridayDuty.filters.offPast' : `fridayDuty.filters.${value}`)
   const selectedRow = openRow ? rows.find((row) => row.employee_id === openRow.id) : undefined
@@ -88,7 +89,7 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
           ))}
         </div>
         <div className="flex min-w-0 grow flex-wrap items-center gap-2 sm:grow-0">
-          <label className="relative min-w-0 grow sm:w-72">
+          <label className="relative min-w-0 grow basis-40 sm:w-72 sm:basis-auto">
             <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
               className={cn(rosterFieldClass, 'ps-9 max-sm:text-base')}
@@ -96,14 +97,14 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
               placeholder={t('fridayDuty.searchPeople')} aria-label={t('fridayDuty.searchPeople')}
             />
           </label>
-          {reorder && <Button variant="outline" className={cn(rosterButtonClass, 'shrink-0')} onClick={() => {
-            onSort()
-            setAnnouncement(t('fridayDuty.sorted'))
-          }}>{t('fridayDuty.sortByRank')}</Button>}
           {editable && rows.length > 1 && <Button variant={reorder ? 'secondary' : 'ghost'}
             className={cn(rosterButtonClass, 'shrink-0 px-2 text-foreground max-sm:min-w-11')} aria-pressed={reorder} onClick={() => setReorder(!reorder)}>
             <ArrowUpDown className="size-4 shrink-0" aria-hidden /><span className="max-sm:sr-only">{t('fridayDuty.reorder')}</span>
           </Button>}
+          {reorder && ranked && <Button variant="outline" className={cn(rosterButtonClass, 'shrink-0')} onClick={() => {
+            onSort()
+            setAnnouncement(t('fridayDuty.sorted'))
+          }}>{t('fridayDuty.sortByRank')}</Button>}
         </div>
       </header>
       <p role="status" className="sr-only">{announcement}</p>
@@ -141,7 +142,7 @@ export function FridayRosterTable({ week, rows, counts, editable, onWeeklyDirty,
                           {assign ? <span className="rounded bg-warning-soft px-2 py-0.5 font-medium text-warning">{t('fridayDuty.status.unassigned')}</span>
                             : filter === 'all' && row.group && <span className="text-xs">{t('fridayDuty.group', { group: row.group })}</span>}
                         </span>
-                        {reorder && employeePosition(row, ar) && <span className="mt-0.5 block text-muted-foreground"><bdi>{employeePosition(row, ar)}</bdi></span>}
+                        {reorder && ranked && <span className="mt-0.5 block text-muted-foreground"><bdi>{employeeDesignation(row, ar) || t('fridayDuty.noDesignation')}</bdi></span>}
                         <span className="sr-only">{t(assign ? 'fridayDuty.assignGroup' : 'fridayDuty.details')}</span>
                       </button>
                       <div className="min-w-0 wrap-anywhere">

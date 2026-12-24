@@ -52,7 +52,7 @@ _WEEK = timedelta(weeks=1)
 #: The first Friday with regular scans from both groups. Older ones cannot be recorded.
 FIRST_RECORDED = date(2026, 5, 15)
 #: Live readings and history are not part of an issued copy or its version token.
-_LIVE = {"attendance", "group_history", "rank"}
+_LIVE = {"attendance", "group_history", "rank", "designation_ar", "designation_en"}
 
 
 def upcoming(today: date | None = None) -> date:
@@ -205,18 +205,18 @@ def issued(
     return _frozen(db, roster, live=live)
 
 
-def _ranks(db: Session, day: date) -> dict[str, int]:
-    """Each person's place in the timesheet's designation order that month; 1 is highest."""
+def _designations(db: Session, day: date) -> dict[str, m.TimesheetDesignation]:
+    """Each person's timesheet designation that month."""
     assignment, designation = m.TimesheetRosterAssignment, m.TimesheetDesignation
-    latest: dict[str, int | None] = {}
-    for employee_id, rank in db.execute(
-        select(assignment.employee_id, designation.rank_order)
+    latest: dict[str, m.TimesheetDesignation | None] = {}
+    for employee_id, held in db.execute(
+        select(assignment.employee_id, designation)
         .outerjoin(designation, designation.id == assignment.designation_id)
         .where(assignment.effective_from <= day.replace(day=1))
         .order_by(assignment.effective_from)
     ):
-        latest[employee_id] = rank
-    return {employee_id: rank for employee_id, rank in latest.items() if rank is not None}
+        latest[employee_id] = held
+    return {employee_id: held for employee_id, held in latest.items() if held is not None}
 
 
 class _Rotation:
@@ -389,10 +389,11 @@ class _Rotation:
             if holiday or calendar
             else roster_attendance(self.db, day, [emp.id for emp, _ in self.staff])
         )
-        ranks = {} if calendar else _ranks(self.db, day)
+        designations = {} if calendar else _designations(self.db, day)
         rows: dict[str, FridayPerson] = {}
         for emp, member in self.staff:
             eid = emp.id
+            held = designations.get(eid)
             old = saved.get(eid)
             reading = readings.get(eid)
             came = recording and reading is not None and reading.state == "present"
@@ -457,7 +458,9 @@ class _Rotation:
                 name_en=emp.name_en,
                 position_ar=emp.position_ar or emp.position or "",
                 position_en=emp.position or "",
-                rank=ranks.get(eid),
+                rank=held.rank_order if held else None,
+                designation_ar=held.name_ar if held else None,
+                designation_en=held.name_en if held else None,
                 department=department,
                 duty_post=duty_post,
                 group=assigned,

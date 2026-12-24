@@ -395,6 +395,7 @@ function FridayWeekWorkspace({ week, selection, access, seed, onOpenWeek, onCopy
         })}
         onSort={() => {
           const order = sortByDesignation(rows).map((row) => row.employee_id)
+          if (order.every((id, index) => id === rows[index].employee_id)) return
           changeEdits((old) => {
             const byId = new Map(old.map((edit) => [edit.employee_id, edit]))
             return order.map((id) => byId.get(id)!)

@@ -558,6 +558,7 @@ def test_designation_rank_can_order_the_paper_and_the_next_roster(client, api_db
         "G9102": None,
         "G9103": None,
     }
+    assert [row["designation_en"] for row in week["rows"]] == ["Guard X", "Manager X", None, None]
     week["rows"].sort(key=lambda row: row["rank"] or 999)
     issued = _save(client, week)
     assert all(row["rank"] is None for row in issued["rows"])
