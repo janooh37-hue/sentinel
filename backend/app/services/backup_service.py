@@ -53,6 +53,7 @@ _FILE_SUBDIRS: tuple[str, ...] = (
     "signature_artifacts",
     "book_templates",
     "vehicle_files",
+    "armory_files",
 )
 
 _BACKUP_PREFIX = "gssg-backup-"

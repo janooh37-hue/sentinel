@@ -294,57 +294,6 @@ def _case_is_on_site(
     )
 
 
-def on_site_employee_ids_at_duty_path(
-    db: Session, *, duty_unit: str, duty_post: str, now: datetime
-) -> set[str]:
-    """Employees present now at exactly this (duty_unit, duty_post) per local Workforce data."""
-    now = _naive_utc(now)
-    unit, post = normalize_scope_value(duty_unit), normalize_scope_value(duty_post)
-    if unit is None or post is None or not _attendance_is_trustworthy(_stream_health(db, now=now)):
-        return set()
-    rows = list(
-        attendance_roster_rows(
-            db,
-            select(AttendanceCase).where(
-                AttendanceCase.cover_suppressed.is_(False),
-                AttendanceCase.duty_cover_id.is_(None),
-                AttendanceCase.scheduled_start_at <= now,
-                AttendanceCase.scheduled_end_at > now,
-            ),
-        )
-    )
-    covers = cover_schedule.covers_between(
-        db, starts_at=now, ends_at=now + timedelta(microseconds=1), mode="partial"
-    )
-    cases = [
-        case
-        for case, duty in rows
-        if normalize_scope_value(duty.unit) == unit
-        and normalize_scope_value(duty.post) == post
-        # A temporary posting is not physical evidence for Armory handovers,
-        # even if arrival/departure evidence exists for the duty.
-        and not any(
-            segment.cover_id is not None and segment.starts_at <= now < segment.ends_at
-            for segment in cover_schedule.duty_segments(
-                case,
-                covers.get(case.employee_id, ()),
-                base_path=(duty.department, duty.unit, duty.post),
-            )
-        )
-    ]
-    queued = _queued_case_ids(db, cases)
-    latest = workforce_read_service.latest_evaluations(
-        db, (case.id for case in cases if case.id not in queued)
-    )
-    adjustments = attendance_correction_service.active_corrections(db, latest)
-    return {
-        case.employee_id
-        for case in cases
-        if (evaluation := latest.get(case.id)) is not None
-        and _case_is_on_site(evaluation, adjustments.get(case.id), now=now)
-    }
-
-
 def _case_metrics(
     db: Session,
     *,
@@ -1399,5 +1348,4 @@ __all__ = [
     "get_coverage_children",
     "get_workforce_analytics",
     "get_workforce_snapshot",
-    "on_site_employee_ids_at_duty_path",
 ]

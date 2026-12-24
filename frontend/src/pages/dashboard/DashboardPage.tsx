@@ -71,7 +71,7 @@ const HOME_GROUP: Record<WidgetSource, HomeGroup> = {
   services: 'services',
   approvals: 'work', records: 'work', ledger: 'work',
   employees: 'people', leaves: 'people', workforce: 'people',
-  permits: 'operations', store: 'operations', armory: 'operations',
+  permits: 'operations', store: 'operations',
 }
 const homeGroupOf = (id: WidgetId): HomeGroup => HOME_GROUP[widgetRegistry[id].source]
 function groupHome<T extends { id: WidgetId }>(widgets: readonly T[]) {

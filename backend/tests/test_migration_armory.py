@@ -1,4 +1,4 @@
-"""Migration 0126: catalogue seed, SQLite schema parity, and reversible upgrade."""
+"""Migrations 0126 and 0149: seed, schema parity, kept stock and reversible upgrades."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -15,6 +15,8 @@ from app.db.models import Base
 ROOT = Path(__file__).resolve().parents[2]
 REVISION = "0126_armory"
 PARENT = "0125_employee_added_source"
+STORE_PARENT = "0148_training"
+STORE = "0149_armory_store"
 TABLES = {
     "armory_safes",
     "armory_shift_policies",
@@ -160,15 +162,34 @@ def _assert_seed(connection: Connection) -> None:
         assert connection.exec_driver_sql(f"SELECT count(*) FROM {table}").scalar_one() == 0, table
 
 
-def _sqlite_ddl(connection: Connection, table: str) -> dict[str, list[str]]:
-    # SQLite reflection skips expression indexes. Compare their stored SQL along
-    # with table DDL; only the generation order of table constraints may differ.
+def _schema(connection: Connection, table: str) -> dict[str, object]:
+    """Columns, keys and named rules, independent of how a table was rebuilt."""
+    view = inspect(connection)
+    indexes = connection.exec_driver_sql(
+        "SELECT sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL",
+        (table,),
+    ).scalars()
+    table_sql = connection.exec_driver_sql(
+        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?", (table,)
+    ).scalar_one()
     return {
-        name: sorted(line.strip().removesuffix(",") for line in sql.splitlines())
-        for name, sql in connection.exec_driver_sql(
-            "SELECT name, sql FROM sqlite_schema WHERE tbl_name = ? AND sql IS NOT NULL",
-            (table,),
-        )
+        "autoincrement": "AUTOINCREMENT" in table_sql.upper(),
+        "columns": {
+            (row[1], row[2], row[3], row[4], row[5])
+            for row in connection.exec_driver_sql(f"PRAGMA table_info({table})")
+        },
+        "indexes": {sql.replace('"', "") for sql in indexes},
+        "checks": {
+            (row["name"], row["sqltext"].replace('"', ""))
+            for row in view.get_check_constraints(table)
+        },
+        "uniques": {
+            (row["name"], tuple(row["column_names"])) for row in view.get_unique_constraints(table)
+        },
+        "foreign_keys": {
+            (tuple(row["constrained_columns"]), row["referred_table"])
+            for row in view.get_foreign_keys(table)
+        },
     }
 
 
@@ -179,23 +200,10 @@ def test_armory_schema_seed_and_round_trip(at_parent: tuple[Config, Engine]) -> 
         legacy_rows = _legacy_rows(connection)
 
     command.upgrade(config, REVISION)
-    orm = create_engine("sqlite://")
-    try:
-        assert {name for name in Base.metadata.tables if name.startswith("armory_")} == TABLES
-        armory_models = [table for table in Base.metadata.tables.values() if table.name in TABLES]
-        Base.metadata.create_all(orm, tables=armory_models)
-        with engine.connect() as migrated, orm.connect() as expected:
-            assert set(inspect(migrated).get_table_names()) == legacy_tables | TABLES
-            assert _legacy_rows(migrated) == legacy_rows
-            _assert_seed(migrated)
-            for table in TABLES:
-                pragma = f"PRAGMA table_info({table})"
-                assert (
-                    migrated.exec_driver_sql(pragma).all() == expected.exec_driver_sql(pragma).all()
-                )
-                assert _sqlite_ddl(migrated, table) == _sqlite_ddl(expected, table), table
-    finally:
-        orm.dispose()
+    with engine.connect() as migrated:
+        assert set(inspect(migrated).get_table_names()) == legacy_tables | TABLES
+        assert _legacy_rows(migrated) == legacy_rows
+        _assert_seed(migrated)
 
     command.downgrade(config, PARENT)
     with engine.connect() as connection:
@@ -261,4 +269,175 @@ def test_armory_constraints_enforced_by_sqlite(at_parent: tuple[Config, Engine])
                 "void_reason = 'Synthetic correction' WHERE id = 1"
             ).rowcount
             == 1
+        )
+
+
+# Reflection cannot read expression indexes; ``_schema`` compares their stored SQL instead.
+@pytest.mark.filterwarnings("ignore:Skipped unsupported reflection")
+def test_store_migration_keeps_office_stock_and_matches_the_models(
+    at_parent: tuple[Config, Engine],
+) -> None:
+    config, engine = at_parent
+    command.upgrade(config, STORE_PARENT)
+    # The shape of the office database: a site-linked safe, a second safe and one receipt.
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "INSERT INTO armory_safes (id, name_en, name_ar, vehicle_site_id, duty_unit, duty_post, "
+            "created_at, created_by_id) VALUES "
+            "(1, 'first', 'قطعة سلاح', 9001, 'Unit', 'Post', '2026-12-23', 9001), "
+            "(2, 'مستودع السلاح', 'مستودع السلاح', NULL, NULL, NULL, '2026-12-23', 9001)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_postings (id, kind, safe_id, occurred_on, created_at, created_by_id) "
+            "VALUES (1, 'receipt', 2, '2026-12-23', '2026-12-23', 9001), "
+            "(2, 'custody', 2, '2026-12-23', '2026-12-23', 9001)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_stock (safe_id, item_id, on_hand) "
+            "SELECT 2, id, 60 FROM armory_items WHERE preset_key = 'rifle-mag'"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_serials "
+            "(item_id, serial_code, safe_id, state, state_at, last_posting_id) "
+            "SELECT id, 'SR-1', 2, 'in_safe', '2026-12-23', 1 FROM armory_items "
+            "WHERE preset_key = 'rifle'"
+        )
+        before = {
+            table: connection.exec_driver_sql(f"SELECT * FROM {table} ORDER BY id").mappings().all()
+            for table in ("armory_safes", "armory_items", "armory_stock", "armory_serials")
+        }
+
+    command.upgrade(config, STORE)
+    orm = create_engine("sqlite://")
+    try:
+        tables = [
+            table for name, table in Base.metadata.tables.items() if name.startswith("armory_")
+        ]
+        assert {table.name for table in tables} == TABLES | {"armory_paper_files"}
+        Base.metadata.create_all(orm, tables=tables)
+        with engine.connect() as migrated, orm.connect() as expected:
+            for table in tables:
+                assert _schema(migrated, table.name) == _schema(expected, table.name), table.name
+            assert migrated.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+    finally:
+        orm.dispose()
+    with engine.begin() as connection:
+        assert connection.exec_driver_sql(
+            "SELECT id, name, work_site FROM armory_safes ORDER BY id"
+        ).all() == [(1, "قطعة سلاح", "موقع اختباري"), (2, "مستودع السلاح", "Al-Wathbah-1")]
+        assert connection.exec_driver_sql(
+            "SELECT i.name, k.on_hand FROM armory_stock k JOIN armory_items i ON i.id = k.item_id"
+        ).all() == [("مخزن بندقية سلطان", 60)]
+        # Two open firearm Handings to one person, neither with a kit.
+        connection.exec_driver_sql(
+            "INSERT INTO armory_assignments (posting_id, holder_kind, holder_employee_id) "
+            "VALUES (2, 'person', 'TEST-ARMORY')"
+        )
+
+    command.downgrade(config, STORE_PARENT)
+    with engine.connect() as connection:
+        after = {
+            table: connection.exec_driver_sql(f"SELECT * FROM {table} ORDER BY id").mappings().all()
+            for table in ("armory_items", "armory_stock", "armory_serials")
+        }
+        assert after == {table: before[table] for table in after}
+        assert connection.exec_driver_sql(
+            "SELECT name_ar, vehicle_site_id FROM armory_safes ORDER BY id"
+        ).all() == [("قطعة سلاح", 9001), ("مستودع السلاح", None)]
+        assert (
+            connection.exec_driver_sql(
+                "SELECT k.code FROM armory_assignments a JOIN armory_kits k ON k.id = a.kit_id"
+            ).scalar_one()
+            == "equipment"
+        )
+    command.upgrade(config, STORE)
+
+
+@pytest.mark.filterwarnings("ignore:Skipped unsupported reflection")
+@pytest.mark.parametrize("table", ["armory_items", "armory_safes"])
+def test_store_upgrade_refuses_repeated_names_before_any_change(
+    at_parent: tuple[Config, Engine], table: str
+) -> None:
+    config, engine = at_parent
+    command.upgrade(config, STORE_PARENT)
+    extra, values = (
+        ("kind, category, drawing", "'quantity', 'accessories', 'tool'")
+        if table == "armory_items"
+        else ("created_at, created_by_id", "'2026-12-23', 9001")
+    )
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            f"INSERT INTO {table} (id, name_en, name_ar, {extra}) "
+            f"VALUES (901, 'one', 'Glock', {values}), (902, 'two', 'glock', {values})"
+        )
+
+    with pytest.raises(RuntimeError, match="901: Glock"):
+        command.upgrade(config, STORE)
+
+    with engine.begin() as connection:
+        connection.exec_driver_sql(f"UPDATE {table} SET name_ar = 'Glock 2' WHERE id = 902")
+    command.upgrade(config, STORE)
+
+
+@pytest.mark.filterwarnings("ignore:Skipped unsupported reflection")
+def test_store_downgrade_restores_open_firearms_and_survives_a_reused_name(
+    at_parent: tuple[Config, Engine],
+) -> None:
+    config, engine = at_parent
+    command.upgrade(config, STORE)
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "INSERT INTO armory_items (name, kind, category, drawing) "
+            "VALUES ('Taser', 'quantity', 'nonlethal', 'taser')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_safes (id, name, created_at, created_by_id) "
+            "VALUES (1, 'Safe', '2026-12-23', 9001)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_postings (id, kind, safe_id, occurred_on, created_at, created_by_id) "
+            "VALUES (1, 'custody', 1, '2026-12-23', '2026-12-23', 9001)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_serials (id, item_id, serial_code, safe_id, state, state_at, "
+            "last_posting_id) SELECT 1, id, 'SR-1', NULL, NULL, NULL, 1 FROM armory_items "
+            "WHERE preset_key = 'rifle' UNION ALL SELECT 2, id, 'SR-2', NULL, NULL, NULL, 1 "
+            "FROM armory_items WHERE preset_key = 'rifle'"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_assignments (posting_id, holder_kind, holder_employee_id) "
+            "VALUES (1, 'person', 'TEST-ARMORY')"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_assignment_lines "
+            "(assignment_id, position, item_id, serial_id, qty, remaining_qty) "
+            "SELECT 1, id, item_id, id, 1, 1 FROM armory_serials"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO armory_paper_files "
+            "(posting_id, path, name, media_type, size, uploaded_at, uploaded_by_id) "
+            "VALUES (1, 'x', 'x.pdf', 'application/pdf', 1, '2026-12-23', 9001)"
+        )
+
+    with pytest.raises(RuntimeError, match="TEST-ARMORY"):
+        command.downgrade(config, STORE_PARENT)
+
+    with engine.begin() as connection:
+        assert (
+            connection.exec_driver_sql("SELECT count(*) FROM armory_paper_files").scalar_one() == 1
+        )
+        connection.exec_driver_sql(
+            "UPDATE armory_assignment_lines SET remaining_qty = 0 WHERE serial_id = 2"
+        )
+    command.downgrade(config, STORE_PARENT)
+    with engine.connect() as connection:
+        assert (
+            connection.exec_driver_sql("SELECT firearm_open FROM armory_assignments").scalar_one()
+            == 1
+        )
+        assert (
+            connection.exec_driver_sql(
+                "SELECT name_en FROM armory_items WHERE preset_key = 'taser'"
+            ).scalar_one()
+            == "مسدس كهربائي"
         )
