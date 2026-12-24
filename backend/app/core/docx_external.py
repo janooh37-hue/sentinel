@@ -41,7 +41,10 @@ _R_NAMESPACES = (
 )
 _HYPERLINK_TYPES = frozenset(f"{ns}/hyperlink" for ns in _R_NAMESPACES)
 _TEMPLATE_TYPES = frozenset(f"{ns}/attachedTemplate" for ns in _R_NAMESPACES)
-_HYPERLINK_TAGS = frozenset({"hyperlink", "hlinkClick", "hlinkHover", "hlinkMouseOver"})
+# picAttrSrcUrl credits the web page of an embedded "Online Pictures" image.
+_HYPERLINK_TAGS = frozenset(
+    {"hyperlink", "hlinkClick", "hlinkHover", "hlinkMouseOver", "picAttrSrcUrl"}
+)
 # Word records the author's own template path; a drive path names no other host.
 _LOCAL_TEMPLATE = re.compile(r"(?:file:///)?[A-Za-z]:[\\/](?![\\/])|[^\\/:]+$")
 _VML = "urn:schemas-microsoft-com:vml"

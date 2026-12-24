@@ -209,8 +209,21 @@ _NOT_PUSH_SERVICES = [
     "https://fcm.googleapis.com:8443/x",
     "https://fcm.googleapis.com.evil.example/x",
     "https://user@fcm.googleapis.com/x",
+    "https://jmt17.google.com.evil.example/fcm/send/x",
+    "https://evil.google.com/fcm/send/x",
     "https://evil.example\\.push.apple.com/x",
 ]
+
+
+def test_every_address_browsers_hand_out_is_accepted() -> None:
+    addresses = [
+        _FCM,
+        _WNS,
+        "https://jmt17.google.com/fcm/send/x",
+        "https://web.push.apple.com/x",
+        "https://updates.push.services.mozilla.com/wpush/v2/x",
+    ]
+    assert [a for a in addresses if not push_service.is_browser_push_endpoint(a)] == []
 
 
 @pytest.mark.parametrize("endpoint", _NOT_PUSH_SERVICES)

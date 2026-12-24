@@ -46,6 +46,8 @@ _PUSH_TTL_SECONDS = 24 * 60 * 60
 _PUSH_TIMEOUT_SECONDS = 10
 
 _HOSTNAME = re.compile(r"[a-z0-9.-]+")
+# Chrome also hands out Google push addresses on these, e.g. jmt17.google.com.
+_GOOGLE_PUSH = re.compile(r"jmt[0-9]+\.google\.com")
 
 
 def is_browser_push_endpoint(endpoint: str) -> bool:
@@ -68,6 +70,7 @@ def is_browser_push_endpoint(endpoint: str) -> bool:
             and _HOSTNAME.fullmatch(host) is not None
             and (
                 host in {"fcm.googleapis.com", "updates.push.services.mozilla.com"}
+                or _GOOGLE_PUSH.fullmatch(host) is not None
                 or host.endswith((".push.apple.com", ".notify.windows.com"))
             )
         )

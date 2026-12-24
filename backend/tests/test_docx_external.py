@@ -182,6 +182,31 @@ def test_svg_pictures_may_not_load_anything(tmp_path: Path, svg: str, external: 
     assert docx_problem(path) == ("WORD_EXTERNAL_CONTENT" if external else None)
 
 
+def test_a_picture_may_credit_the_page_it_came_from(tmp_path: Path) -> None:
+    # What Word saves for Insert > Online Pictures: the picture itself is embedded.
+    doc = Document()
+    picture = io.BytesIO()
+    Image.new("RGB", (4, 4)).save(picture, "PNG")
+    picture.seek(0)
+    doc.add_picture(picture)
+    rel_id = doc.part.relate_to(_WEB, RT.HYPERLINK, is_external=True)
+    blip = next(doc.element.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}blip"))
+    blip.append(
+        parse_xml(
+            "<a1611:picAttrSrcUrl xmlns:a1611="
+            f'"http://schemas.microsoft.com/office/drawing/2016/11/main" xmlns:r="{_R}" '
+            f'r:id="{rel_id}"/>'
+        )
+    )
+    path = tmp_path / "credited.docx"
+    doc.save(str(path))
+    assert docx_problem(path) is None
+
+    blip.set(f"{{{_R}}}link", rel_id)
+    doc.save(str(path))
+    assert docx_problem(path) == "WORD_EXTERNAL_CONTENT"
+
+
 def test_ordinary_documents_are_accepted(tmp_path: Path) -> None:
     html = f'<p>نص <a href="{_WEB}">link</a></p>'
     doc = Document()
