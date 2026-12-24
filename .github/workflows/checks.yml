@@ -79,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -107,12 +107,7 @@ jobs:
           GSSG_DATA_DIR: /dev/shm/gssg-data
         # worksteal: an idle worker takes tests that a busy one has not started.
         # /dev/shm is memory: on disk, SQLite waits for every commit of the test databases.
-        run: pytest -n auto --dist worksteal --basetemp=/dev/shm/pytest --shard=${{ matrix.shard }}/5 --junitxml=${{ runner.temp }}/times.xml
-      - run: du -sh /dev/shm; df -h /dev/shm; free -m
-      - uses: actions/upload-artifact@v4
-        with:
-          name: be-${{ matrix.shard }}
-          path: ${{ runner.temp }}/times.xml
+        run: pytest -n auto --dist worksteal --basetemp=/dev/shm/pytest --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - name: Python checks of frontend inputs
         if: steps.plan.outputs.backend == 'shared' && matrix.shard == 1
         env:
@@ -167,7 +162,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     defaults:
       run:
         working-directory: frontend
@@ -193,11 +188,7 @@ jobs:
       # Vitest leaves one CPU idle by default.
       - name: vitest
         if: steps.plan.outputs.frontend == 'true'
-        run: pnpm test --shard=${{ matrix.shard }}/4 --maxWorkers=4 --reporter=default --reporter=json --outputFile=${{ runner.temp }}/times.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: fe-${{ matrix.shard }}
-          path: ${{ runner.temp }}/times.json
+        run: pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }} --maxWorkers=4
 
   frontend-tests:
     if: always()

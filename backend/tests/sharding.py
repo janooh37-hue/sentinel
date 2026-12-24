@@ -1,4 +1,4 @@
-"""Split the test files over CI machines: ``pytest --shard=2/6``.
+"""Split the test files over CI machines: ``pytest --shard=2/4``.
 
 Every machine computes the same split from the whole list of files, so each file runs on
 exactly one of them, and a new file needs no registration. The option selects files while
