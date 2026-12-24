@@ -162,8 +162,9 @@ def _hyperlink_ids(rels: etree._Element) -> set[str] | None:
 
 
 def _is_remote_field(parts: list[str]) -> bool:
-    words = "".join(parts).split(None, 1)
-    return bool(words) and words[0].upper() in _REMOTE_FIELDS
+    # The field name may run straight into its argument: INCLUDEPICTURE"http://…".
+    name = re.match(r"\W*([A-Za-z]+)", "".join(parts))
+    return name is not None and name[1].upper() in _REMOTE_FIELDS
 
 
 def _part_is_external(root: etree._Element, links: set[str]) -> bool:

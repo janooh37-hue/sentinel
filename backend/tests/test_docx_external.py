@@ -58,12 +58,14 @@ def test_linked_resources_are_found(tmp_path: Path, kind: str, target: str) -> N
     [
         _field(f' INCLUDEPICTURE "{_WEB}" \\d '),
         _field(" INCLUDE", f'TEXT "{_WEB}"'),
+        _field(f'INCLUDEPICTURE"{_WEB}"'),
+        _field(f'includepicture\\d "{_WEB}"'),
         f'<w:fldSimple {nsdecls("w")} w:instr="LINK Excel.Sheet.8 x"/>',
         f'<w:r {nsdecls("w")}><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml">'
         f'<v:imagedata src="{_WEB}"/></v:shape></w:pict></w:r>',
         f"<w:altChunk {nsdecls('w')}/>",
     ],
-    ids=["field", "split-field", "simple-field", "vml", "alt-chunk"],
+    ids=["field", "split-field", "no-space", "switch", "simple-field", "vml", "alt-chunk"],
 )
 def test_links_written_in_the_body_are_found(tmp_path: Path, xml: str) -> None:
     assert docx_problem(_saved(tmp_path, xml=xml)) == "WORD_EXTERNAL_CONTENT"
