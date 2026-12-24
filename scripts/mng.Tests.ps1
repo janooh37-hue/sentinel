@@ -587,6 +587,7 @@ Describe 'mng canonical release and recovery' {
         }
         Mock Invoke-MngActivation {
             $script:intent = Get-ReleaseReceipt
+            $Receipt.migration_started = $false
             if ($script:activationFails) {
                 $Receipt.migration_started = $true # Keeps the candidate checkout in place.
                 Set-MngStage $Receipt 'readiness' 'Waiting for listener.'
@@ -1056,7 +1057,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $run = Invoke-Rehearsal update -Sick v2
         $run.Code | Should Be 1
         $run.Output | Should Match 'did not go back by itself and the service stays stopped'
-        $run.Output | Should Match "backups/deploy-checkpoints/$($run.Receipt.checkpoint).*mng deploy.*mng update.*mng rollback.*docs/mng\.md"
+        $run.Output | Should Match "mng deploy.*mng update.*mng rollback.*backups/deploy-checkpoints/$($run.Receipt.checkpoint).*docs/mng\.md"
         $run.Up | Should Be $false
         $run.Auto | Should Be $false # A reboot must not start the unverified version.
         Get-RehearsalLive | Should Be 'v2 v2 v2 s2'
@@ -1078,8 +1079,39 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $null = Invoke-Rehearsal rollback -CrashAt restore-database
         [IO.File]::ReadAllText((Join-Path $live 'data/gssg.db')) | Should Be 's2'
         (Invoke-Rehearsal deploy).Output | Should Match "Run 'mng rollback' first"
-        (Invoke-Rehearsal rollback).Code | Should Be 0
+        # Killed again, after the files are back but before the old version starts.
+        $null = Invoke-Rehearsal rollback -CrashAt start
+        $again = Invoke-Rehearsal rollback
+        $again.Code | Should Be 0
+        $again.Receipt.stage | Should Be 'rolled-back'
+        $again.Up | Should Be $true
         Get-RehearsalLive | Should Be 'v1 v1 v1 s1'
+    }
+
+    It 'restores the automatic start when a person starts the service after a killed stop' {
+        $null = New-RehearsalVersion 'v2' 's1'
+        (Invoke-Rehearsal update -CrashAt stop).Auto | Should Be $false
+        $run = Invoke-Rehearsal start
+        $run.Up | Should Be $true
+        $run.Auto | Should Be $true
+    }
+
+    It 'goes back one step when a second migration stops halfway, and keeps the unverified version stopped' {
+        $null = New-RehearsalVersion 'v2' 's2'
+        $first = Invoke-Rehearsal update -Sick v2
+        $null = New-RehearsalVersion 'v3' 's3'
+        $second = Invoke-Rehearsal update -FailAt migrate
+        $second.Receipt.checkpoint | Should Not Be $first.Receipt.checkpoint
+        $second.Output | Should Match "Next: 'mng rollback'.*$($second.Receipt.checkpoint)"
+        (Invoke-Rehearsal update).Output | Should Match "Run 'mng rollback' first"
+        $back = Invoke-Rehearsal rollback
+        $back.Code | Should Be 0
+        $back.Up | Should Be $false
+        $back.Auto | Should Be $false
+        Get-RehearsalLive | Should Be 'v2 v2 v2 s2'
+        (Invoke-Rehearsal start).Output | Should Match 'unfinished deployment'
+        (Invoke-Rehearsal update).Code | Should Be 0
+        Get-RehearsalLive | Should Be 'v3 v3 v3 s3'
     }
 
     It 'says that the service stays blocked when a retry after a migration fails early' {
@@ -1089,7 +1121,7 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $retry.Up | Should Be $false
         $retry.Output | Should Match "'mng start' stays blocked until 'mng deploy' or 'mng update' succeeds"
         $retry.Output | Should Not Match 'running version was not stopped'
-        (Invoke-Rehearsal rollback).Output | Should Match 'migrated by an earlier deployment'
+        (Invoke-Rehearsal rollback).Output | Should Match 'earlier deployment migrated the database'
         $done = Invoke-Rehearsal deploy
         $done.Code | Should Be 0
         $done.Auto | Should Be $true
@@ -1097,14 +1129,13 @@ Describe 'mng release rehearsal on a scratch checkout' {
 
     It 'ships a fix after a failed migration and never returns to the version before it' {
         $null = New-RehearsalVersion 'v2' 's2'
-        $first = Invoke-Rehearsal update -Sick v2
+        $null = Invoke-Rehearsal update -Sick v2
         $null = New-RehearsalVersion 'v3' 's2'
         $second = Invoke-Rehearsal update -Sick v3
         $second.Output | Should Match 'did not go back by itself'
         $second.Output | Should Not Match 'mng rollback'
-        $second.Receipt.checkpoint | Should Be $first.Receipt.checkpoint
         $second.Up | Should Be $false
-        (Invoke-Rehearsal rollback).Output | Should Match 'migrated by an earlier deployment'
+        (Invoke-Rehearsal rollback).Output | Should Match 'earlier deployment migrated the database'
         $null = New-RehearsalVersion 'v4' 's2'
         $third = Invoke-Rehearsal update
         $third.Code | Should Be 0
@@ -1174,6 +1205,7 @@ Describe 'mng active checkout safeguards' {
             return $script:registration
         }
         Mock Get-MngServiceIdentity { [pscustomobject]@{ State = 'stopped'; ListenerState = 'none' } }
+        Mock Set-MngAutoStart {}
         Mock Build-Frontend { return @{ index_sha256 = 'development fixture' } }
         Mock Publish-Frontend {}
         Mock Set-MngServiceRunning {}
