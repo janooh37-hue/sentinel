@@ -4,6 +4,7 @@
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from app.db.models import GroupAnnouncement, GroupAnnouncementSend
 from app.services import announce_service as a
@@ -101,3 +102,57 @@ def test_disabled_raises(db_session, monkeypatch):
             book_id=None,
             sent_by=None,
         )
+
+
+def test_no_open_write_while_the_gateway_answers(db_session, monkeypatch):
+    """Another user's save must not wait for WhatsApp."""
+    _enabled(monkeypatch)
+    writing = []
+
+    def send(cid, txt, mentions=None):
+        writing.append(db_session.connection().connection.driver_connection.in_transaction)
+        return SimpleNamespace(ok=True, message_id="m", error=None)
+
+    monkeypatch.setattr(a.openwa_client, "send_to_chat", send)
+    a.send_announcement(
+        db_session,
+        groups=[("1@g.us", "Alpha"), ("2@g.us", "Bravo")],
+        text="notice",
+        attachment=None,
+        book_id=None,
+        sent_by=1,
+    )
+    assert writing == [False, False]
+
+
+@pytest.mark.parametrize("busy_times", [1, 99])
+def test_busy_database_after_the_send_is_not_a_failed_send(db_session, monkeypatch, busy_times):
+    """An error here would make the operator send the message a second time."""
+    _enabled(monkeypatch)
+    commit, calls, sent = db_session.commit, [], []
+
+    def busy_commit():
+        calls.append(1)
+        if 1 < len(calls) <= 1 + busy_times:  # the first commit saves the announcement
+            raise OperationalError("COMMIT", {}, Exception("database is locked"))
+        commit()
+
+    monkeypatch.setattr(db_session, "commit", busy_commit)
+    monkeypatch.setattr(
+        a.openwa_client,
+        "send_to_chat",
+        lambda cid, txt, mentions=None: (
+            sent.append(cid) or SimpleNamespace(ok=True, message_id="m", error=None)
+        ),
+    )
+    res = a.send_announcement(
+        db_session,
+        groups=[("1@g.us", "Alpha"), ("2@g.us", "Bravo")],
+        text="notice",
+        attachment=None,
+        book_id=None,
+        sent_by=1,
+    )
+    assert (res.sent, res.failed, sent) == (2, 0, ["1@g.us", "2@g.us"])
+    saved = db_session.query(GroupAnnouncementSend).count()
+    assert saved == (2 if busy_times == 1 else 0)

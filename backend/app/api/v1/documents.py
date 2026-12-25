@@ -277,6 +277,29 @@ def _run_generation(
         notify_employee: nf.NotifyChoice = (
             "silent" if actor is not None and is_scoped_role(actor) else request.notify_employee
         )
+        message: notify_dispatch.Outbox | None = None
+
+        def announce(book_id: int) -> None:
+            # Best-effort automatic employee message for generated service forms.
+            # Must never break generation.
+            nonlocal message
+            if _should_autosend(
+                commit=request.commit,
+                revise_of_book_id=request.revise_of_book_id,
+                book_id=book_id,
+                notify_employee=notify_employee,
+            ):
+                message = notify_dispatch.Outbox(
+                    db,
+                    lambda: notify_dispatch.auto_send_for_book(
+                        db,
+                        book_id,
+                        sent_by=actor.id if actor is not None else None,
+                        choice=notify_employee,
+                    ),
+                )
+                message.save()
+
         result = document_service.generate_document(
             db,
             employee_id=request.employee_id,
@@ -293,24 +316,10 @@ def _run_generation(
             classification_code=request.classification_code,
             confidentiality=request.confidentiality,
             notify_employee=notify_employee,
+            before_commit=announce,
         )
-        # Best-effort automatic employee SMS for generated service forms.
-        # Must never break generation — the document is already committed.
-        if _should_autosend(
-            commit=request.commit,
-            revise_of_book_id=request.revise_of_book_id,
-            book_id=result.book_id,
-            notify_employee=notify_employee,
-        ):
-            try:
-                notify_dispatch.auto_send_for_book(
-                    db,
-                    result.book_id,  # type: ignore[arg-type]
-                    sent_by=actor.id if actor is not None else None,
-                    choice=notify_employee,
-                )
-            except Exception:
-                log.exception("auto SMS failed for book %s", result.book_id)
+        if message is not None:
+            message.deliver()
         registry_docs = [
             RegistryDocItem(
                 document_id=doc.document_id,
@@ -425,7 +434,7 @@ def generate_document(
 
 
 @documents_router.post("/attachments/stage", response_model=StagedAttachmentRead)
-async def stage_attachment(
+def stage_attachment(
     upload: Annotated[UploadFile, File(alias="file")],
     _user: Annotated[User, Depends(require_capability("documents.generate"))],
 ) -> StagedAttachmentRead:
@@ -436,7 +445,7 @@ async def stage_attachment(
     extension + size; staged files older than 24 h are purged opportunistically
     on each call (see ``services.staging_service``).
     """
-    data = await upload.read()
+    data = upload.file.read()
     staged = staging_service.stage(data, upload.filename or "")
     return StagedAttachmentRead(token=staged.token, filename=staged.filename, size=staged.size)
 

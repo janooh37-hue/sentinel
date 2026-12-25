@@ -36,9 +36,11 @@ import { ExtractionReviewPanel } from '@/components/extraction/ExtractionReviewP
 import type { ExtractionResponse } from '@/lib/extraction'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { formatDmy } from '@/lib/formatDmy'
+import { EMPLOYEE_SITES } from '@/lib/employeeSite'
 
 import {
   EMPLOYEE_STATUSES,
+  employeeCreateSchema,
   employeeFormSchema,
   isWorkingStatus,
   type EmployeeFormOutput,
@@ -117,6 +119,7 @@ function blankDefaults(): EmployeeFormValues {
     transfer_site: '',
     transfer_return_date: '',
     effective_date: todayIso(),
+    site: 'al_wathba_2',
     department: '',
     position: '',
     position_ar: '',
@@ -147,6 +150,7 @@ function fromInitial(initial: Partial<EmployeeRead>): EmployeeFormValues {
     transfer_site: initial.transfer_site ?? '',
     transfer_return_date: initial.transfer_return_date ?? '',
     effective_date: todayIso(),
+    site: initial.site ?? 'al_wathba_2',
     department: initial.department ?? '',
     position: initial.position ?? '',
     position_ar: initial.position_ar ?? '',
@@ -184,7 +188,7 @@ export function EmployeeForm({
   const reviewHeading = useRef<HTMLHeadingElement>(null)
   const saveButton = useRef<HTMLButtonElement>(null)
   const form = useForm<EmployeeFormValues, unknown, EmployeeFormOutput>({
-    resolver: zodResolver(employeeFormSchema),
+    resolver: zodResolver(mode === 'create' ? employeeCreateSchema : employeeFormSchema),
     defaultValues: defaults,
     mode: 'onBlur',
   })
@@ -232,6 +236,7 @@ export function EmployeeForm({
   function shown(key: string, value: unknown): string {
     const text = normalized(value)
     if (!text) return t('employees.editForm.empty')
+    if (key === 'site') return t(`employees.site.${text}`)
     if (key === 'status') return t(`employees.status.${text}`)
     if (key === 'msg_language') return fld(text === 'ar' ? 'msgLanguageAr' : 'msgLanguageEn')
     if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return formatDmy(text)
@@ -359,7 +364,8 @@ export function EmployeeForm({
         <div className="grid grid-cols-1 gap-4">
           {mode === 'create' && (
             <Field id="id" label={fld('id')} error={errFor('id')}>
-              <Input id="id" {...register('id')} placeholder="G0000" className="font-mono" />
+              <Input id="id" dir="ltr" {...register('id')} placeholder="G0000 / T0000" aria-describedby="id-hint" className="font-mono rtl:text-end" />
+              <p id="id-hint" hidden={Boolean(errors.id)} className="text-xs text-muted-foreground">{t('employees.fields.idHint')}</p>
             </Field>
           )}
           <Field id="name_en" label={fld('name_en')} error={errFor('name_en')}>
@@ -400,6 +406,25 @@ export function EmployeeForm({
               )}
             />
           </Field>
+          {/* Loaned people work outside both sites; the site they came from is kept. */}
+          {status !== 'Loaned' && (
+            <Field id="site" label={fld('site')}>
+              <Controller
+                control={control}
+                name="site"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={(value) => { field.onChange(value); setReview(null) }}>
+                    <SelectTrigger id="site">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {EMPLOYEE_SITES.map((site) => <SelectItem key={site} value={site}>{t(`employees.site.${site}`)}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+          )}
           <Field id="department" label={fld('department')}>
             <Input id="department" {...register('department')} />
           </Field>

@@ -22,7 +22,13 @@ const leaves = [
   { employee_id: 'G2', employee_name_en: 'Sara Ali', employee_name_ar: 'سارة علي', leave_id: 11, leave_type: 'Sick Leave', start_date: today, end_date: tomorrow, days_remaining: 1 },
 ]
 const summary = {
-  totals: { employees_active: 12, our_staff: 10, present_today: 8, on_leave_today: 2, loaned: 2 },
+  totals: {
+    employees_active: 12, our_staff: 10, present_today: 8, on_leave_today: 2, loaned: 2,
+    sites: [
+      { site: 'al_wathba_2', our_staff: 8, present_today: 7, on_leave_today: 1 },
+      { site: 'al_wathba_1', our_staff: 2, present_today: 1, on_leave_today: 1 },
+    ],
+  },
   on_leave_today: leaves, upcoming_leave_ends: leaves,
   open_violations: { count: 4, latest: [
     { id: 50, employee_id: 'G1', employee_name_en: 'Aisha Noor', employee_name_ar: 'عائشة نور', title: 'Late arrival', date: today },
@@ -36,26 +42,24 @@ function setup(widget: React.ReactElement, data = summary) {
 }
 beforeEach(() => { capabilities.denied.clear(); void i18n.changeLanguage('en') })
 
-it.each<WidgetTier>(['glance', 'summary'])('renders Workforce at %s without My and keeps each count in its own scope', (tier) => {
+it.each<WidgetTier>(['glance', 'summary', 'tall'])('counts each Al Wathba site apart at %s and opens exactly those people', (tier) => {
   setup(<WorkforceWidget tier={tier} rows={1} />)
   expect(screen.getByRole('region', { name: 'Workforce' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: /12.*active and loaned/ })).toHaveAttribute('href', '/employees?working=true')
-  expect(screen.getByRole('link', { name: /8.*without approved leave/ })).toHaveAttribute('href', '/employees?present=true')
-  expect(screen.getByRole('link', { name: /^2.*on approved leave/ })).toHaveAttribute('href', '/employees?on_leave=true')
-  if (tier !== 'glance') {
-    expect(screen.getByRole('link', { name: /10.*active staff/ })).toHaveAttribute('href', '/employees?status=Active')
-    expect(screen.getByRole('link', { name: /^2.*loaned/ })).toHaveAttribute('href', '/employees?status=Loaned')
-  }
+  expect(screen.getByRole('link', { name: /Al Wathba 2 · active staff.*: 8$/ })).toHaveAttribute('href', '/employees?status=Active&site=al_wathba_2')
+  expect(screen.getByRole('link', { name: /Al Wathba 1 · active staff.*: 2$/ })).toHaveAttribute('href', '/employees?status=Active&site=al_wathba_1')
+  expect(screen.getByRole('link', { name: 'loaned: 2' })).toHaveAttribute('href', '/employees?status=Loaned')
+  if (tier === 'glance') return
+  expect(screen.getByRole('link', { name: /Al Wathba 2 · .*without approved leave.*: 7$/ })).toHaveAttribute('href', '/employees?present=true&site=al_wathba_2')
+  expect(screen.getByRole('link', { name: /Al Wathba 1 · .*on approved leave.*: 1$/ })).toHaveAttribute('href', '/employees?on_leave=true&site=al_wathba_1')
 })
 
 it('withholds even cached leave-derived counts without leaves.view', () => {
   capabilities.denied.add('leaves.view')
   setup(<WorkforceWidget tier="summary" rows={1} />)
-  expect(screen.queryByText(/approved leave/)).not.toBeInTheDocument()
-  expect(screen.queryByText('8')).not.toBeInTheDocument()
-  expect(screen.getByRole('link', { name: /12.*active and loaned/ })).toHaveAttribute('href', '/employees?working=true')
-  expect(screen.getByRole('link', { name: /10.*active staff/ })).toHaveAttribute('href', '/employees?status=Active')
-  expect(screen.getByRole('link', { name: /^2.*loaned/ })).toHaveAttribute('href', '/employees?status=Loaned')
+  expect(screen.queryByRole('link', { name: /approved leave/ })).not.toBeInTheDocument()
+  expect(screen.queryByText('7')).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /Al Wathba 2 · active staff.*: 8$/ })).toBeInTheDocument()
 })
 
 it('does not expose the roster through leave-only access', () => {

@@ -7,7 +7,7 @@
     "App {ApiKey}" auth header. Prints each template's name / language / status
     / category so you can confirm the six GSSG templates are APPROVED before
     flipping GSSG_WHATSAPP_ENABLED=true. Read-only — it does not create anything
-    (create templates in the Infobip web portal; see deploy/WHATSAPP-SETUP.md).
+    (create templates in the Infobip web portal).
 
 .PARAMETER BaseUrl
     Your Infobip base URL, e.g. https://xxxxx.api.infobip.com (no trailing slash).

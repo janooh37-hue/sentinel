@@ -21,14 +21,20 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, contains_eager, joinedload
 
-from app.api.errors import NotFoundError, ValidationFailedError
+from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core import leave_lifecycle
 from app.core.leave_calc import TOTAL_AVAILABLE_CAP, LeaveBalance
 from app.db.models import AuditLog, Book, BookVersion, Document, Employee, Leave, Manager, User
 from app.schemas.book import GenerateAttachmentSpec
 from app.schemas.leave import LeaveBalanceRead, LeaveCreate, LeaveStatus, LeaveUpdate
-from app.services import book_service, document_service, leave_record_sync, user_signature_service
+from app.services import (
+    book_service,
+    document_service,
+    leave_record_sync,
+    training_absence,
+    user_signature_service,
+)
 
 # ---------------------------------------------------------------------------
 _WORKFORCE_TIMEZONE = ZoneInfo("Asia/Dubai")
@@ -176,7 +182,11 @@ def list_for_employee(db: Session, employee_id: str) -> list[Leave]:
         )
     stmt = (
         select(Leave)
-        .where(Leave.employee_id == employee_id, Leave.deleted_at.is_(None))
+        .where(
+            Leave.employee_id == employee_id,
+            Leave.deleted_at.is_(None),
+            Leave.training_enrolment_id.is_(None),
+        )
         .order_by(Leave.start_date.desc(), Leave.id.desc())
     )
     return list(db.execute(stmt).scalars().all())
@@ -203,8 +213,11 @@ def list_leaves(
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[Leave], int]:
-    """Paginated list: from/to filter start day; on_date overlaps; end bounds inclusive."""
-    base = select(Leave)
+    """Paginated list: from/to filter start day; on_date overlaps; end bounds inclusive.
+
+    Training cover is left out: a course is read under Training, as one record.
+    """
+    base = select(Leave).where(Leave.training_enrolment_id.is_(None))
     if not include_deleted:
         base = base.where(Leave.deleted_at.is_(None))
     if employee_id is not None:
@@ -470,20 +483,25 @@ def update_leave(
         leave_record_sync.sync_leave_record(
             db, row, old_start=old_start, old_end=old_end, old_days=old_days, actor=actor
         )
-    db.commit()
-    db.refresh(row)
-    _cache_invalidate_employee(row.employee_id)
     # Notify the employee of the new step (approved / rejected / cancelled).
     # Best-effort — a gateway hiccup must never fail the status change.
     # notify_employee: True/False is the operator's explicit choice; None follows
     # the event default. A suppressed send logs a skipped row.
-    if status_changed:
-        try:
-            from app.services import notify_dispatch
+    from app.services import notify_dispatch
 
+    message = notify_dispatch.Outbox(
+        db,
+        lambda: (
             notify_dispatch.auto_send_leave_status(db, leave_id, choice=payload.notify_employee)
-        except Exception:
-            log.exception("auto leave-status SMS failed for leave %s", leave_id)
+            if status_changed
+            else None
+        ),
+    )
+    message.save()
+    db.commit()
+    db.refresh(row)
+    _cache_invalidate_employee(row.employee_id)
+    message.deliver()
     return row
 
 
@@ -544,16 +562,20 @@ def amend_approved_leave(
         leave_record_sync.sync_leave_record(
             db, row, old_start=old_start, old_end=old_end, old_days=old_days, actor=actor
         )
+    # Best-effort — a gateway hiccup must never fail the amendment.
+    from app.services import notify_dispatch
+
+    message = notify_dispatch.Outbox(
+        db,
+        lambda: notify_dispatch.auto_send_leave_amended(
+            db, leave_id, old_days=old_days, reason=reason
+        ),
+    )
+    message.save()
     db.commit()
     db.refresh(row)
     _cache_invalidate_employee(row.employee_id)
-    # Best-effort — a gateway hiccup must never fail the amendment.
-    try:
-        from app.services import notify_dispatch
-
-        notify_dispatch.auto_send_leave_amended(db, leave_id, old_days=old_days, reason=reason)
-    except Exception:
-        log.exception("auto leave-amended notification failed for leave %s", leave_id)
+    message.deliver()
     return row
 
 
@@ -566,6 +588,50 @@ def create_leave(
 ) -> Leave:
     """Manual record creation. v1 is National-Service-only — every other kind
     is born from form generation (document_service)."""
+    row = _add_national_service(db, payload, actor=actor, actor_user_id=actor_user_id)
+    db.commit()
+    db.refresh(row)
+    _cache_invalidate_employee(row.employee_id)
+    return row
+
+
+def create_national_service(
+    db: Session, payloads: Sequence[LeaveCreate], *, actor: str, actor_user_id: int
+) -> list[int]:
+    """One record per person, all or none."""
+    clash = sorted(
+        payload.employee_id
+        for payload in payloads
+        if db.scalar(
+            select(Leave.id).where(
+                Leave.employee_id == payload.employee_id,
+                Leave.leave_type == payload.leave_type,
+                Leave.start_date == payload.start_date,
+                Leave.end_date == payload.end_date,
+                Leave.deleted_at.is_(None),
+            )
+        )
+        is not None
+    )
+    if clash:
+        raise ConflictError(
+            "LEAVE_DUPLICATE",
+            f"These dates are already recorded for: {', '.join(clash)}.",
+            employees=", ".join(clash),
+        )
+    rows = [
+        _add_national_service(db, payload, actor=actor, actor_user_id=actor_user_id)
+        for payload in payloads
+    ]
+    db.commit()
+    for row in rows:
+        _cache_invalidate_employee(row.employee_id)
+    return [row.id for row in rows]
+
+
+def _add_national_service(
+    db: Session, payload: LeaveCreate, *, actor: str | None, actor_user_id: int | None
+) -> Leave:
     if leave_lifecycle.classify_group(payload.leave_type) != "national_service":
         raise ValidationFailedError(
             "LEAVE_TYPE_UNSUPPORTED",
@@ -608,10 +674,54 @@ def create_leave(
         after=row,
         reason_code="LEAVE_CREATED",
     )
-    db.commit()
-    db.refresh(row)
-    _cache_invalidate_employee(row.employee_id)
     return row
+
+
+def set_training_cover(
+    db: Session,
+    *,
+    enrolment_id: int,
+    employee_id: str,
+    leave_type: str,
+    stretches: Sequence[tuple[date, date]],
+) -> None:
+    """Make an enrolment's cover exactly ``stretches``; flushes, never commits.
+
+    A leave row is one unbroken range, so a missed middle day needs two rows.
+    Every changed range, old and new, is queued for attendance.
+    """
+    wanted = dict.fromkeys(stretches)
+    now = _utcnow()
+    for row in db.scalars(
+        select(Leave).where(Leave.training_enrolment_id == enrolment_id, Leave.deleted_at.is_(None))
+    ).all():
+        span = (row.start_date, row.end_date)
+        if span in wanted and row.leave_type == leave_type:
+            del wanted[span]
+            continue
+        before = _workforce_leave_snapshot(row)
+        row.deleted_at = row.updated_at = now
+        _enqueue_leave_reevaluation(
+            db, before=before, after=row, reason_code="TRAINING_COVER_CHANGED"
+        )
+    db.flush()
+    for start, end in wanted:
+        row = Leave(
+            employee_id=employee_id,
+            leave_type=leave_type,
+            start_date=start,
+            end_date=end,
+            days=(end - start).days + 1,
+            status=leave_lifecycle.birth_status(leave_type),
+            request_date=now.date(),
+            training_enrolment_id=enrolment_id,
+        )
+        db.add(row)
+        _enqueue_leave_reevaluation(
+            db, before=None, after=row, reason_code="TRAINING_COVER_CHANGED"
+        )
+    db.flush()
+    _cache_invalidate_employee(employee_id)
 
 
 # Path separators / control chars PLUS unicode bidi-control, zero-width and BOM
@@ -798,6 +908,10 @@ def get_certificate_file(db: Session, leave_id: int) -> Path:
 
 def soft_delete_leave(db: Session, leave_id: int, *, actor: str | None = None) -> None:
     row = get_leave(db, leave_id)
+    if row.training_enrolment_id is not None:
+        raise ValidationFailedError(
+            "LEAVE_BELONGS_TO_TRAINING", "Change this record from its training course."
+        )
     before = _workforce_leave_snapshot(row)
     row.deleted_at = _utcnow()
     row.updated_at = _utcnow()
@@ -901,6 +1015,9 @@ def _enqueue_leave_reevaluation(
     from app.services.attendance_queue_service import enqueue_evaluation
     from app.services.workforce_leave import affected_reevaluation_windows
 
+    # Training cover is settled by its own course.
+    if before is not None and not leave_lifecycle.is_training(before.leave_type):
+        training_absence.settle_days(db, before.employee_id, before.start_date, before.end_date)
     now = datetime.now(UTC)
     for window in affected_reevaluation_windows(before=before, after=after):
         enqueue_evaluation(

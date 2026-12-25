@@ -5,9 +5,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from 'i18next'
 import { api } from '@/lib/api'
-import type { DashboardLayout, DashboardSummary, WorkforceAccess, WorkforceSnapshot } from '@/lib/api'
+import type { DashboardSummary, WorkforceAccess, WorkforceSnapshot } from '@/lib/api'
 import type * as ApiModule from '@/lib/api'
-import { ARMORY_VIEW_CAP } from '@/lib/armory'
 import * as weather from '@/lib/lockWeather'
 import { DashboardWeatherControl } from '@/components/shell/DashboardWeatherControl'
 import { DEFAULT_LAYOUT, type WidgetId } from '@/lib/dashboardLayout'
@@ -32,7 +31,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
     ...actual,
     api: {
       getDashboardSummary: vi.fn().mockResolvedValue({
-        totals: { employees_active: 0, our_staff: 0, loaned: 0, present_today: 0, on_leave_today: 0, forms_this_month: 0, open_violations_count: 0, book_draft_count: 0 },
+        totals: { sites: [], employees_active: 0, our_staff: 0, loaned: 0, present_today: 0, on_leave_today: 0, forms_this_month: 0, open_violations_count: 0, book_draft_count: 0 },
         on_leave_today: [], upcoming_leave_ends: [], my_records: null, unread_mail: null, open_violations: null,
         email_sync: { enabled: false, interval_minutes: 0, last_synced_at: null, incoming_today: 0 },
       } satisfies DashboardSummary),
@@ -40,7 +39,6 @@ vi.mock('@/lib/api', async (importOriginal) => {
       updateDashboardLayout: vi.fn(),
       getWorkforceAccess: vi.fn(),
       getWorkforceSnapshot: vi.fn(),
-      getArmorySummary: vi.fn(),
     },
   }
 })
@@ -141,15 +139,6 @@ describe('packed per-user dashboard', () => {
       scopes: [],
     })
     mockedApi.getWorkforceSnapshot.mockResolvedValue(CURRENT_COMPANIES)
-    mockedApi.getArmorySummary.mockResolvedValue({
-      now_at: '2026-01-01T00:00:00Z',
-      missing_firearm_count: 0, missing_firearms: [],
-      overdue_count: 0, overdue: [],
-      decision_count: 0, due_check_count: 0,
-      expired_batch_count: 0, expiring_batch_count: 0,
-      licences: { missing: 0, expired: 0, expiring: 0, valid: 0 },
-      former_open_count: 0,
-    })
   })
   it('links actionable queues separately and respects hidden widgets on a saved Home', async () => {
     state.received = ['approver', 'reviewer']
@@ -179,7 +168,6 @@ describe('packed per-user dashboard', () => {
     expect(Array.from(work.querySelectorAll('[data-widget-id]'), (node) => node.getAttribute('data-widget-id')))
       .toEqual(['waiting_approvals', 'pending', 'sent_approvals', 'inbox', 'ledger', 'drafts', 'violation_months'])
     expect(within(screen.getByRole('region', { name: 'People and attendance' })).getByRole('article', { name: i18n.t('dashboard.widgets.workspace.title') })).toBeInTheDocument()
-    expect(boardIds().indexOf('armory_exceptions')).toBe(boardIds().length - 1)
 
     await customize()
     expect(screen.queryByRole('region', { name: 'Your work' })).not.toBeInTheDocument()
@@ -421,7 +409,6 @@ describe('packed per-user dashboard', () => {
   it('removes unavailable entries before packing and from the add catalog', async () => {
     state.denied.add('books.view')
     state.denied.add('leaves.view')
-    state.denied.add(ARMORY_VIEW_CAP)
     state.received = []
     renderPage()
     await customize()
@@ -431,41 +418,6 @@ describe('packed per-user dashboard', () => {
     expect(within(panel).queryByText('Needs your signature')).not.toBeInTheDocument()
     expect(within(panel).queryByText('On leave today')).not.toBeInTheDocument()
     expect(within(panel).getByText('Open violations')).toBeInTheDocument()
-  })
-  it('does not mount, offer or fetch Armory exceptions without view access', async () => {
-    state.denied.add(ARMORY_VIEW_CAP)
-    renderPage()
-    await customize()
-
-    expect(boardIds()).not.toContain('armory_exceptions')
-    const panel = screen.getByRole('complementary', { name: 'Add widgets' })
-    expect(within(panel).queryByText('Armory exceptions')).not.toBeInTheDocument()
-    expect(within(panel).queryByRole('region', { name: 'Armory' })).not.toBeInTheDocument()
-    expect(mockedApi.getArmorySummary).not.toHaveBeenCalled()
-  })
-
-  it('offers Armory exceptions under the Armory source on an older layout with view access', async () => {
-    let resolveSaved!: (layout: DashboardLayout) => void
-    mockedApi.getDashboardLayout.mockReturnValue(new Promise((resolve) => { resolveSaved = resolve }))
-    renderPage()
-    await waitFor(() => expect(mockedApi.getDashboardLayout).toHaveBeenCalledTimes(1))
-    expect(boardIds()).not.toContain('armory_exceptions')
-    expect(mockedApi.getArmorySummary).not.toHaveBeenCalled()
-    await act(async () => {
-      resolveSaved({
-        ...DEFAULT_LAYOUT,
-        widgets: DEFAULT_LAYOUT.widgets.filter(({ id }) => id !== 'armory_exceptions'),
-      })
-    })
-    await customize()
-
-    const panel = screen.getByRole('complementary', { name: 'Add widgets' })
-    const source = within(panel).getByRole('region', { name: 'Armory' })
-    expect(boardIds()).not.toContain('armory_exceptions')
-    expect(mockedApi.getArmorySummary).not.toHaveBeenCalled()
-    await userEvent.click(within(source).getByRole('button', { name: 'Add Armory exceptions' }))
-    expect(boardIds()).toContain('armory_exceptions')
-    await waitFor(() => expect(mockedApi.getArmorySummary).toHaveBeenCalledWith(undefined))
   })
   it('shows the localised name visibly in every edited widget header', async () => {
     renderPage()
@@ -574,7 +526,7 @@ describe('packed per-user dashboard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
     expect(boardIds()).toEqual([
       'quick_actions', 'waiting_approvals', 'pending', 'sent_approvals', 'inbox', 'ledger', 'drafts', 'violation_months',
-      'workspace', 'on_leave_today', 'upcoming_leave', 'expiring_soon', 'armory_exceptions',
+      'workspace', 'on_leave_today', 'upcoming_leave', 'expiring_soon',
     ])
     expect(screen.getByTestId('widget-grid')).toHaveAttribute('data-columns', '4')
     fireEvent.click(screen.getByRole('button', { name: 'Save layout' }))

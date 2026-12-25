@@ -123,7 +123,7 @@ def put_inmate_violation_group(
 
 
 @router.post("/send", response_model=AnnouncementOut)
-async def send_announcement(
+def send_announcement(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("messages.broadcast"))],
     group_ids: Annotated[list[str] | None, Form()] = None,
@@ -143,7 +143,7 @@ async def send_announcement(
     if file is not None:
         attachment = announce_service.Attachment(
             filename=file.filename or "file",
-            data=await file.read(),
+            data=file.file.read(),
         )
     elif book_id is not None:
         # Only a Record the sender can open; hidden or missing → the same 404.

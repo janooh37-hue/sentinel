@@ -13,6 +13,8 @@ gives each kind its own lifecycle:
                     Resumption. Born Approved outside form generation, no Leaves
                     actions. Generated Leave Permit / Administrative Leave rows
                     instead start Pending and follow the record's signing chain.
+                    Training-course cover is also born Approved and is written
+                    only by the training service.
 - national_service: Born Pending ("Scheduled"); dates editable while Pending
                     (delay/extend); PATCH may only Cancel; Completed is set
                     exclusively by the certificate upload endpoint.
@@ -24,9 +26,12 @@ Approved (old facts) so an unmigrated DB can't 500.
 
 from __future__ import annotations
 
+import math
 import re
+from collections.abc import Mapping
 from datetime import date
-from typing import Literal
+from decimal import Decimal
+from typing import Final, Literal
 
 LifecycleGroup = Literal["sick", "request", "record", "national_service"]
 
@@ -35,8 +40,17 @@ _NS = "national service"
 # The only request-group kind that closes out with a Duty Resumption. v3 rows
 # sometimes stored the bare word "annual".
 _ANNUAL = frozenset({"annual leave", "annual"})
-_RECORD_TYPES = frozenset(
-    {"administrative leave", "leave permit", "passport release", "duty resumption"}
+#: Stored leave type of each course kind's attendance cover. The English half is
+#: the label attendance shows; the enrolment owns the record (training_service).
+TRAINING_LEAVE_TYPES: Final[Mapping[str, str]] = {
+    "weapons": "Weapons Course - دورة أسلحة",
+    "new_guard": "New Guard Course - دورة الحراس الجدد",
+    "general": "Training Course - دورة تدريبية",
+}
+_TRAINING = frozenset({"weapons course", "new guard course", "training course"})
+_RECORD_TYPES = (
+    frozenset({"administrative leave", "leave permit", "passport release", "duty resumption"})
+    | _TRAINING
 )
 
 ENDING_SOON_DAYS = 3  # heads-up window before a returnable leave's end date
@@ -132,8 +146,9 @@ def is_annual(leave_type: str) -> bool:
 
 
 #: Workforce attendance classes, strongest first: National Service > Sick >
-#: Annual > Duty Leave (official mission) > every other excusing kind.
-LeaveKind = Literal["national_service", "sick", "annual", "duty", "other"]
+#: Annual > training course > Duty Leave (official mission) > every other
+#: excusing kind.
+LeaveKind = Literal["national_service", "sick", "annual", "training", "duty", "other"]
 
 _DUTY = frozenset({"duty leave", "duty"})
 # Approved kinds that excuse attendance without a class of their own. Leave
@@ -156,6 +171,11 @@ _OTHER_EXCUSING = frozenset(
 )
 
 
+def is_training(leave_type: str) -> bool:
+    """True for the attendance cover of a course."""
+    return english_part(leave_type).lower() in _TRAINING
+
+
 def excusing_kind(leave_type: str, status: str, *, deleted: bool) -> LeaveKind | None:
     """Classify a leave row that excuses workforce attendance, or None.
 
@@ -175,6 +195,8 @@ def excusing_kind(leave_type: str, status: str, *, deleted: bool) -> LeaveKind |
         return None
     if group == "sick":
         return "sick"
+    if english in _TRAINING:
+        return "training"
     if english in _DUTY:
         return "duty"
     if english in _OTHER_EXCUSING:
@@ -182,9 +204,33 @@ def excusing_kind(leave_type: str, status: str, *, deleted: bool) -> LeaveKind |
     return None
 
 
-def leave_label(leave_type: str) -> str | None:
-    """English half of a stored leave type, for display; None when blank."""
-    return english_part(leave_type) or None
+def leave_label(leave_type: str, course_name: str | None = None) -> str | None:
+    """English half of a stored leave type, for display; None when blank.
+
+    Training cover also names its course: ``Training Course: First aid``. The
+    type alone cannot tell two courses apart; the client translates the type.
+    Whoever may see this person's attendance may see why the day is excused, so
+    the name needs no ``training.view``; opening the course does.
+    """
+    label = english_part(leave_type) or None
+    return f"{label}: {course_name}" if label and course_name else label
+
+
+_HOURS = re.compile(r"(?:\d+(?:\.\d*)?|\.\d+)")
+
+
+def parse_permit_hours(value: object) -> Decimal | None:
+    """Only a numeric duration is hours, never an interval or free-text note."""
+    if isinstance(value, str):
+        text = value.strip().replace("\N{ARABIC DECIMAL SEPARATOR}", ".")
+        if not _HOURS.fullmatch(text):
+            return None
+        parsed = Decimal(text)
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        parsed = Decimal(str(value))
+    else:
+        return None
+    return parsed if math.isfinite(float(parsed)) and parsed >= 0 else None
 
 
 def is_returnable(leave_type: str) -> bool:
@@ -263,6 +309,7 @@ def ending_soon(leave_type: str, status: str, end_date: str, today_iso: str) -> 
 
 __all__ = [
     "ENDING_SOON_DAYS",
+    "TRAINING_LEAVE_TYPES",
     "LeaveKind",
     "LifecycleGroup",
     "accepts_certificate",
@@ -280,4 +327,5 @@ __all__ = [
     "is_returnable",
     "leave_label",
     "needs_action",
+    "parse_permit_hours",
 ]

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import userEvent, { type UserEvent } from '@testing-library/user-event'
 import i18n from 'i18next'
 import React from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
@@ -39,19 +39,24 @@ const day = '2026-12-18'
 const next = '2026-12-25'
 const ids = { working: 'G9901', cover: 'G9902', conflict: 'G9903', annual: 'G9904', rest: 'G9905' }
 const t = (key: string, args?: Record<string, unknown>) => i18n.t(`fridayDuty.${key}`, args)
+// By content: a Blob that fetch returns is not an instance of jsdom's Blob class.
+const xlsxFile = expect.objectContaining({
+  type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  size: 22,
+})
 
 function person(employee_id: string, name_en: string, extra: Partial<FridayPerson> = {}): FridayPerson {
   return {
     employee_id, name_en, name_ar: 'موظف تجريبي', position_en: 'Fixture clerk', position_ar: 'كاتب تجريبي',
     department: 'Fixture branch', duty_post: 'Fixture office', group: 'B', group_branch: null,
-    branch: 'Fixture branch', post: 'Fixture office', status: 'work', cover: false, recent_count: 2,
+    branch: 'Fixture branch', post: 'Fixture office', status: 'work', cover: false, on_record: false, recent_count: 2,
     changes: [], edit: { employee_id, working: null, branch: null, post: null }, ...extra,
   }
 }
 
 function proposal(extra: Partial<FridayWeek> = {}): FridayWeek {
   return {
-    day, group: 'B', state: 'proposal', revision: 1, editable: true, holiday: false, token: 'source-token',
+    day, group: 'B', state: 'proposal', revision: 1, editable: true, holiday: false, recording: false, in_register: false, token: 'source-token',
     saved_at: null, saved_by: null, removed_ids: ['G9998'],
     rows: [
       person(ids.working, 'Fixture North', { name_ar: 'موظف شمال', changes: ['location'] }),
@@ -83,6 +88,21 @@ function xlsxResponse() {
     'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'content-disposition': 'attachment; filename=fixture.xlsx',
   } })
+}
+
+const chooseFriday = () => screen.getByRole('button', { name: /choose another Friday/ })
+
+async function choose(user: UserEvent, field: HTMLElement, option: string) {
+  await user.click(field)
+  await user.click(await screen.findByRole('option', { name: option }))
+}
+
+/** Someone from the other group is added with a reason, not straight from the list. */
+async function putOnDuty(user: UserEvent, name: string, reason: 'cover' | 'penalty' = 'cover') {
+  await user.click(screen.getByRole('button', { name: t('putOnPerson', { name }) }))
+  const details = within(screen.getByRole('dialog'))
+  await choose(user, details.getByLabelText(t('reasonLabel')), t(`duty.${reason}`))
+  await user.click(details.getByRole('button', { name: t('apply') }))
 }
 
 function noUnexpectedRequest(url: URL, request: RequestInit): never {
@@ -129,7 +149,7 @@ describe('Friday Duty', () => {
     await user.paste('g ٩٩٠٢، G-9902; G9999')
     await user.click(within(modal).getByRole('button', { name: t('assignPasted') }))
     expect(within(modal).getByText('G9999')).toBeVisible()
-    await user.selectOptions(within(modal).getByLabelText(t('assignTo')), 'B')
+    await choose(user, within(modal).getByLabelText(t('assignTo')), t('group', { group: 'B' }))
     await user.type(within(modal).getByRole('searchbox'), 'Fixture North')
     await user.click(within(modal).getByRole('button', { name: t('selectVisible') }))
     await user.click(within(modal).getByRole('button', { name: t('assignSelected', { total: '1' }) }))
@@ -161,7 +181,7 @@ describe('Friday Duty', () => {
     const editor = within(screen.getByRole('dialog'))
     expect(editor.getByText(ids.working)).toBeVisible()
     expect(editor.queryByText(ids.cover)).not.toBeInTheDocument()
-    await user.selectOptions(editor.getByRole('combobox'), 'B')
+    await choose(user, editor.getByRole('combobox'), t('group', { group: 'B' }))
     await user.type(editor.getByRole('textbox'), 'East')
     await user.click(editor.getByRole('button', { name: i18n.t('common.save') }))
     await screen.findByText(t('assignmentSaved'))
@@ -170,10 +190,11 @@ describe('Friday Duty', () => {
       { employee_id: ids.working, group: 'B', branch: 'East' },
     ] }])
     await user.click(screen.getByText(ids.working))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('changeGroup') }))
     const reopened = within(screen.getByRole('dialog'))
-    expect(reopened.getByRole('combobox')).toHaveValue('B')
+    expect(reopened.getByRole('combobox')).toHaveTextContent(t('group', { group: 'B' }))
     expect(reopened.getByRole('textbox')).toHaveValue('East')
-    await user.selectOptions(reopened.getByRole('combobox'), 'A')
+    await choose(user, reopened.getByRole('combobox'), t('group', { group: 'A' }))
     await user.keyboard('{Escape}')
     await user.click(reopened.getByRole('button', { name: t('discard') }))
     expect(writes).toHaveLength(1)
@@ -204,12 +225,12 @@ describe('Friday Duty', () => {
     expect(screen.getByText(t('status.conflict'))).toBeVisible()
     expect(screen.getByText(t('status.rest'))).toBeVisible()
     expect(screen.getByText(t('status.annual'))).toBeVisible()
-    expect(screen.queryByRole('button', { name: /add .* as cover/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^put .* on duty/i })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: t('filters.all') }))
-    await user.click(screen.getByRole('button', { name: t('addCoverPerson', { name: 'Fixture South' }) }))
-    expect(screen.getByText(t('coverPending'))).toBeVisible()
-    await user.click(screen.getByRole('button', { name: t('editPerson', { name: 'Fixture South' }) }))
+    await putOnDuty(user, 'Fixture South')
+    await user.click(screen.getByText('Fixture South'))
     const modal = screen.getByRole('dialog')
+    expect(within(modal).getByLabelText(t('reasonLabel'))).toHaveTextContent(t('duty.cover'))
     await user.type(within(modal).getByLabelText(t('weekPost'), { exact: false }), 'Coverage desk')
     await user.type(within(modal).getByLabelText(t('weekBranch'), { exact: false }), 'Coverage branch')
     await user.click(within(modal).getByRole('button', { name: t('apply') }))
@@ -221,11 +242,49 @@ describe('Friday Duty', () => {
     expect(submitted).toHaveLength(1)
     const rows = submitted[0].body.rows
     expect(rows.map((row) => row.employee_id)).toEqual([ids.working, ids.cover, ids.conflict, ids.rest, ids.annual])
-    expect(rows[1]).toEqual({ employee_id: ids.cover, working: true, post: 'Coverage desk', branch: 'Coverage branch' })
+    expect(rows[1]).toEqual({ employee_id: ids.cover, working: true, reason: 'cover', post: 'Coverage desk', branch: 'Coverage branch' })
     await user.click(within(paper).getByRole('button', { name: i18n.t('common.close') }))
     await user.click(screen.getByRole('button', { name: t('saveDraft') }))
     await screen.findByText(t('draftSaved'))
     expect(submitted[1]).toEqual({ path: '/api/v1/friday-duty/week', body: { token: base.token, finalize: false, rows } })
+  })
+
+  it('sorts everyone by job title, on leave or not', async () => {
+    const [person] = proposal().rows
+    const staff = ([['G9921', 'Second', 11], ['G9922', 'First', 11], ['G9923', 'Second', null], ['G9924', 'First', 4],
+      ['G9925', 'Second', 5], ['G9926', 'First', 11],
+      ['G9927', 'Second', 9, 'annual'], ['G9928', 'First', 2, 'annual']] as const).map(([employee_id, branch, rank, status]) =>
+      ({ ...person, employee_id, branch, rank, status: status ?? 'work' as const, position_ar: rank ? `Rank ${rank}` : 'Unlisted', edit: { ...person.edit, employee_id } }))
+    const submitted: FridayWrite[] = []
+    const { user } = testPage((url, request) => {
+      if (!url.pathname.endsWith('/week')) return noUnexpectedRequest(url, request)
+      if (request.method === 'PUT') submitted.push(JSON.parse(String(request.body)))
+      return Response.json(proposal({ rows: staff }))
+    })
+    await user.click(await screen.findByRole('button', { name: t('reorder') }))
+    expect(screen.getByText(t('unlistedTitle'), { exact: false })).toBeVisible()
+    expect(screen.getByText('Rank 4')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: t('sortByRank') }))
+    await user.click(screen.getByRole('button', { name: t('saveDraft') }))
+    await waitFor(() => expect(submitted).toHaveLength(1))
+    // Equal titles keep their order, and nobody unlisted jumps ahead.
+    expect(submitted[0].rows.map((row) => row.employee_id)).toEqual(['G9928', 'G9924', 'G9925', 'G9927', 'G9921', 'G9922', 'G9926', 'G9923'])
+  })
+
+  it('keeps following the roster after a sort that moves nobody', async () => {
+    const [person] = proposal().rows
+    const ranks = [1, 9]
+    const { user, client } = testPage((url, request) => url.pathname.endsWith('/week')
+      ? Response.json(proposal({ rows: ranks.map((rank, index) => ({ ...person, employee_id: `G993${index}`, rank,
+        name_en: `Sample ${rank}`, edit: { ...person.edit, employee_id: `G993${index}` } })) }))
+      : noUnexpectedRequest(url, request))
+    await user.click(await screen.findByRole('button', { name: t('reorder') }))
+    await user.click(screen.getByRole('button', { name: t('sortByRank') }))
+    ranks.reverse()
+    await act(() => client.invalidateQueries({ queryKey: ['friday-duty'] }))
+    await waitFor(() => expect(screen.getAllByText(/^Sample/).map((item) => item.textContent)).toEqual(['Sample 9', 'Sample 1']))
+    await user.click(screen.getByRole('button', { name: t('sortByRank') }))
+    expect(screen.getAllByText(/^Sample/).map((item) => item.textContent)).toEqual(['Sample 1', 'Sample 9'])
   })
 
   it('guards Back and unload before weekly edits are applied, then allows explicit discard', async () => {
@@ -235,7 +294,7 @@ describe('Friday Duty', () => {
     })
     await user.click(await screen.findByRole('button', { name: t('nextFriday') }))
     await waitFor(() => expect(screen.getByRole('time')).toHaveAttribute('datetime', next))
-    await user.click(screen.getByRole('button', { name: t('editPerson', { name: 'Fixture North' }) }))
+    await user.click(screen.getByText('Fixture North'))
     const post = screen.getByLabelText(t('weekPost'), { exact: false })
     await user.type(post, 'Coverage desk')
     await act(async () => { await router.navigate(-1) })
@@ -255,8 +314,8 @@ describe('Friday Duty', () => {
 
   it('guards unsaved navigation and labels a closed office Friday in the calendar and roster', async () => {
     const weeks: FridaySummary[] = [
-      { day, group: 'B', state: 'proposal', revision: 1, holiday: false, working: 1, annual: 1, saved_by: null, saved_at: null },
-      { day: next, group: 'A', state: 'proposal', revision: 1, holiday: true, working: 0, annual: 0, saved_by: null, saved_at: null },
+      { day, group: 'B', state: 'proposal', revision: 1, holiday: false, recording: false, working: 1, annual: 1, saved_by: null, saved_at: null },
+      { day: next, group: 'A', state: 'proposal', revision: 1, holiday: true, recording: false, working: 0, annual: 0, saved_by: null, saved_at: null },
     ]
     const { user, router } = testPage((url, request) => {
       if (url.pathname.endsWith('/week')) return Response.json(url.searchParams.get('day') === next
@@ -265,12 +324,12 @@ describe('Friday Duty', () => {
       return noUnexpectedRequest(url, request)
     })
     await user.click(await screen.findByRole('button', { name: t('filters.all') }))
-    await user.click(screen.getByRole('button', { name: t('addCoverPerson', { name: 'Fixture South' }) }))
+    await putOnDuty(user, 'Fixture South')
     await user.click(screen.getByRole('button', { name: t('nextFriday') }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: t('keepEditing') }))
     expect(router.state.location.search).toBe(`?day=${day}`)
-    expect(screen.getByText(t('coverPending'))).toBeVisible()
-    await user.click(screen.getByRole('button', { name: t('calendar') }))
+    expect(screen.getByText(t('unsaved'))).toBeVisible()
+    await user.click(chooseFriday())
     const calendar = await screen.findByRole('dialog')
     await user.click(await within(calendar).findByRole('button', { name: /office holiday/i }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: t('discard') }))
@@ -279,10 +338,35 @@ describe('Friday Duty', () => {
     expect(router.state.location.search).toBe(`?day=${next}`)
   })
 
-  it('revises against the proposal token and downloads the exact immutable version chosen in Archive', async () => {
+  it('says a holiday cancelled an issued Friday instead of listing its duty', async () => {
+    testPage((url, request) => url.pathname.endsWith('/week')
+      ? Response.json(proposal({ state: 'final', editable: false, holiday: true })) : noUnexpectedRequest(url, request))
+    expect(await screen.findByText(t('holidayIssued'))).toBeVisible()
+    expect(screen.queryByText(t('state.final'))).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('revise') })).not.toBeInTheDocument()
+  })
+
+  it('drops an open revision when a holiday cancels the Friday', async () => {
+    let holiday = false
+    const { user, client } = testPage((url, request) => {
+      if (!url.pathname.endsWith('/week')) return noUnexpectedRequest(url, request)
+      return Response.json(url.searchParams.has('revise') ? proposal({ revision: 2 })
+        : proposal({ state: 'final', editable: !holiday, holiday }))
+    })
+    await user.click(await screen.findByRole('button', { name: t('revise') }))
+    expect(await screen.findByText(t('revisionReady'))).toBeVisible()
+    holiday = true
+    await act(() => client.invalidateQueries({ queryKey: ['friday-duty'] }))
+    expect(await screen.findByText(t('holidayIssued'))).toBeVisible()
+    expect(screen.queryByText(t('revisionReady'))).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t('saveDraft') })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('downloadPdf') })).toBeEnabled()
+  })
+
+  it('revises against the proposal token and downloads the exact immutable version chosen from the version list', async () => {
     const issued = proposal({ state: 'final', token: 'issued-token' })
     const revision = proposal({ revision: 2, token: 'revise-token' })
-    const archive: FridaySummary = { day, group: 'B', state: 'final', revision: 1, holiday: false, working: 1, annual: 1, saved_by: null, saved_at: null }
+    const archive: FridaySummary = { day, group: 'B', state: 'final', revision: 1, holiday: false, recording: false, working: 1, annual: 1, saved_by: null, saved_at: null }
     const writePayloads: FridayWrite[] = []
     const exports: string[] = []
     const { user } = testPage((url, request) => {
@@ -311,10 +395,10 @@ describe('Friday Duty', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('finalize') }))
     await screen.findByText(t('finalized'))
     expect(writePayloads).toMatchObject([{ token: revision.token, finalize: true }])
-    await user.click(screen.getByRole('button', { name: t('archive') }))
-    await user.click(await within(screen.getByRole('dialog')).findByRole('button', { name: /revision 1/i }))
+    await user.click(screen.getByRole('button', { name: /revision 2/i }))
+    await user.click(await screen.findByRole('menuitem', { name: /revision 1/i }))
     await user.click(await screen.findByRole('button', { name: t('downloadExcel') }))
-    await waitFor(() => expect(saveOrShareBlob).toHaveBeenCalledWith(expect.any(Blob), 'fixture.xlsx'))
+    await waitFor(() => expect(saveOrShareBlob).toHaveBeenCalledWith(xlsxFile, 'fixture.xlsx'))
     expect(exports).toEqual([`/api/v1/friday-duty/export/xlsx?day=${day}&revision=1`])
     expect(screen.queryByRole('button', { name: t('revise') })).not.toBeInTheDocument()
   })
@@ -332,15 +416,15 @@ describe('Friday Duty', () => {
       return noUnexpectedRequest(url, request)
     })
     await user.click(await screen.findByRole('button', { name: t('filters.all') }))
-    await user.click(screen.getByRole('button', { name: t('addCoverPerson', { name: 'Fixture South' }) }))
+    await putOnDuty(user, 'Fixture South')
     await user.click(screen.getByRole('button', { name: t('saveDraft') }))
     expect(await screen.findByText(t('errors.stale'))).toBeVisible()
-    expect(screen.getByText(t('coverPending'))).toBeVisible()
+    expect(screen.getByRole('button', { name: t('filters.work') })).toHaveAccessibleDescription('2')
     expect(screen.queryByRole('button', { name: t('saveDraft') })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: t('reload') }))
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('discard') }))
-    expect(await screen.findByRole('button', { name: t('addCoverPerson', { name: 'Fixture South' }) })).toBeVisible()
-    expect(screen.queryByText(t('coverPending'))).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: t('putOnPerson', { name: 'Fixture South' }) })).toBeVisible()
+    expect(screen.getByRole('button', { name: t('filters.work') })).toHaveAccessibleDescription('1')
   })
 
   it('keeps a revision open across a group save and a background fetch of the issued week', async () => {
@@ -358,11 +442,33 @@ describe('Friday Duty', () => {
     await user.click(within(modal).getByRole('button', { name: t('saveGroups') }))
     await screen.findByText(t('groupsSaved'))
     await user.click(screen.getByRole('button', { name: t('filters.all') }))
-    await user.click(screen.getByRole('button', { name: t('addCoverPerson', { name: 'Fixture South' }) }))
+    await putOnDuty(user, 'Fixture South')
     await client.refetchQueries({ queryKey: ['friday-duty', 'week'] })
     await user.click(screen.getByRole('button', { name: t('filters.work') }))
-    expect(screen.getByText(t('coverPending'))).toBeVisible()
+    expect(screen.getByText('Fixture South')).toBeVisible()
     expect(screen.getByRole('button', { name: t('saveDraft') })).toBeEnabled()
+  })
+
+  it('keeps a penalty a penalty when the roster is copied', async () => {
+    const penalty = { employee_id: ids.cover, working: true, reason: 'penalty' as const }
+    const issued = proposal({ state: 'final', rows: [person(ids.cover, 'Fixture South', { group: 'A', edit: penalty })] })
+    const destination = proposal({ day: '2027-01-08', rows: [person(ids.cover, 'Fixture South', { group: 'A', status: 'off' })] })
+    const writes: FridayWrite[] = []
+    const { user } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week') && request.method === 'PUT') {
+        writes.push(JSON.parse(String(request.body)))
+        return Response.json({ ...destination, state: 'draft' })
+      }
+      if (url.pathname.endsWith('/week')) return Response.json(url.searchParams.get('day') === destination.day ? destination : issued)
+      return noUnexpectedRequest(url, request)
+    })
+    await user.click(await screen.findByRole('button', { name: t('duplicate') }))
+    const copy = within(screen.getByRole('dialog'))
+    fireEvent.change(copy.getByLabelText(t('destinationFriday')), { target: { value: destination.day } })
+    await user.click(copy.getByRole('checkbox', { name: t('copyOverrides') }))
+    await user.click(copy.getByRole('button', { name: t('reviewCopy') }))
+    await user.click(await screen.findByRole('button', { name: t('saveDraft') }))
+    await waitFor(() => expect(writes[0]?.rows[0]).toMatchObject(penalty))
   })
 
   it('duplicates into editable rows without writing first or carrying cover onto protected staff', async () => {
@@ -408,6 +514,24 @@ describe('Friday Duty', () => {
     }
   })
 
+  it('counts everyone who scanned as present and gives the reason only in the details', async () => {
+    const scan = { state: 'present' as const, first_in: '06:58', final_out: '11:35', late_minutes: 0, early_exit_minutes: 0 }
+    const { user } = testPage((url, request) => {
+      if (url.pathname.endsWith('/week')) return Response.json(proposal({ recording: true, state: 'final', editable: false, rows: [
+        person(ids.working, 'Fixture North', { attendance: scan }),
+        person(ids.cover, 'Fixture South', { group: 'A', on_record: true, attendance: scan, edit: { employee_id: ids.cover, working: true, reason: 'penalty' } }),
+        person(ids.annual, 'Fixture Absent', { attendance: { state: 'missing', late_minutes: 0, early_exit_minutes: 0 } }),
+      ] }))
+      return noUnexpectedRequest(url, request)
+    })
+    expect(await screen.findByText(t('countSeen', { total: '2', of: '3' }))).toBeVisible()
+    expect(screen.getAllByText(i18n.t('attendance.state.verified'))).toHaveLength(2)
+    expect(screen.getByText(i18n.t('attendance.state.absent'))).toBeVisible()
+    expect(screen.queryByText(t('duty.penalty'))).not.toBeInTheDocument()
+    await user.click(screen.getByText('Fixture South'))
+    expect(within(screen.getByRole('dialog')).getByText(t('duty.penalty'))).toBeVisible()
+  })
+
   it('waits for capabilities before requesting a roster', () => {
     setCapabilities([FRIDAY_DUTY_VIEW_CAP], true)
     testPage(() => noUnexpectedRequest(new URL('http://fixture.test'), {}))
@@ -428,10 +552,8 @@ describe('Friday Duty', () => {
     for (const label of ['saveDraft', 'revise', 'duplicate', 'preview', 'finalize', 'groupsTitle', 'reorder', 'guide.label']) {
       expect(screen.queryByRole('button', { name: t(label) })).not.toBeInTheDocument()
     }
-    expect(screen.queryByRole('button', { name: t('editPerson', { name: 'Fixture North' }) })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: t('addCoverPerson', { name: 'Fixture South' }) })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: t('calendar') })).toBeVisible()
-    expect(screen.getByRole('button', { name: t('archive') })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^(put|take) .* duty/i })).not.toBeInTheDocument()
+    expect(chooseFriday()).toBeVisible()
     expect(screen.getByRole('button', { name: t('downloadExcel') })).toBeVisible()
     expect(screen.getByRole('button', { name: t('downloadPdf') })).toBeVisible()
   })
@@ -442,9 +564,9 @@ describe('Friday Duty', () => {
     const revisionTwo = proposal({ state: 'final', editable: false, revision: 2, token: 'revision-2' })
     const issuedNext = proposal({ day: next, group: 'A', state: 'final', editable: false, token: 'next-issued' })
     const history: FridaySummary[] = [
-      { day, group: 'B', state: 'final', revision: 2, holiday: false, working: 1, annual: 1, saved_by: null, saved_at: null },
-      { day, group: 'B', state: 'final', revision: 1, holiday: false, working: 1, annual: 1, saved_by: null, saved_at: null },
-      { day: next, group: 'A', state: 'draft', revision: 1, holiday: false, working: 1, annual: 0, saved_by: null, saved_at: null },
+      { day, group: 'B', state: 'final', revision: 2, holiday: false, recording: false, working: 1, annual: 1, saved_by: null, saved_at: null },
+      { day, group: 'B', state: 'final', revision: 1, holiday: false, recording: false, working: 1, annual: 1, saved_by: null, saved_at: null },
+      { day: next, group: 'A', state: 'draft', revision: 1, holiday: false, recording: false, working: 1, annual: 0, saved_by: null, saved_at: null },
     ]
     const exports: string[] = []
     const { user, router } = testPage((url, request) => {
@@ -465,14 +587,12 @@ describe('Friday Duty', () => {
     await user.click(screen.getByRole('button', { name: t('previousFriday') }))
     await waitFor(() => expect(screen.getByRole('time')).toHaveAttribute('datetime', day))
 
-    await user.click(screen.getByRole('button', { name: t('archive') }))
-    const archive = await screen.findByRole('dialog')
-    expect(within(archive).queryByText(t('state.draft'))).not.toBeInTheDocument()
-    await user.click(within(archive).getByRole('button', { name: /revision 1/i }))
+    await user.click(screen.getByRole('button', { name: /revision 2/i }))
+    await user.click(await screen.findByRole('menuitem', { name: /revision 1/i }))
     await waitFor(() => expect(router.state.location.search).toBe(`?day=${day}&revision=1`))
     expect(await screen.findByText(t('revision', { revision: '1' }))).toBeVisible()
     await user.click(screen.getByRole('button', { name: t('downloadExcel') }))
-    await waitFor(() => expect(saveOrShareBlob).toHaveBeenCalledWith(expect.any(Blob), 'fixture.xlsx'))
+    await waitFor(() => expect(saveOrShareBlob).toHaveBeenCalledWith(xlsxFile, 'fixture.xlsx'))
     expect(exports).toEqual([`/api/v1/friday-duty/export/xlsx?day=${day}&revision=1`])
 
     await user.click(screen.getByRole('button', { name: t('openCurrent') }))
@@ -488,7 +608,7 @@ describe('Friday Duty', () => {
     expect(upcomingRosterDay(new Date(now))).toBe(expected)
   })
 
-  it('shows a graceful no-issued state for view-only users while keeping date, calendar, and archive navigation', async () => {
+  it('shows a graceful no-issued state for view-only users while keeping date navigation', async () => {
     setCapabilities([FRIDAY_DUTY_VIEW_CAP])
     const issuedNext = proposal({ day: next, group: 'A', state: 'final', editable: false, token: 'next-issued' })
     const { user, router } = testPage((url, request) => {
@@ -498,12 +618,9 @@ describe('Friday Duty', () => {
       }
       if (url.pathname.endsWith('/overview')) return Response.json({
         today: day, upcoming: day, weeks: [
-          { day, group: 'B', state: 'draft', revision: 1, holiday: false, working: 1, annual: 0, saved_by: null, saved_at: null },
+          { day, group: 'B', state: 'draft', revision: 1, holiday: false, recording: false, working: 1, annual: 0, saved_by: null, saved_at: null },
         ], assignments: [],
       })
-      if (url.pathname.endsWith('/history')) return Response.json([
-        { day, group: 'B', state: 'draft', revision: 1, holiday: false, working: 1, annual: 0, saved_by: null, saved_at: null },
-      ])
       return noUnexpectedRequest(url, request)
     })
     expect(await screen.findByText(t('noIssued'))).toBeVisible()
@@ -511,15 +628,10 @@ describe('Friday Duty', () => {
     expect(screen.queryByRole('button', { name: t('saveDraft') })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: t('reload') })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: t('calendar') }))
+    await user.click(chooseFriday())
     const calendar = await screen.findByRole('dialog')
     expect(await within(calendar).findByText(t('noIssuedWeeks'))).toBeVisible()
     await user.click(within(calendar).getByRole('button', { name: i18n.t('common.close') }))
-
-    await user.click(screen.getByRole('button', { name: t('archive') }))
-    const archive = await screen.findByRole('dialog')
-    expect(await within(archive).findByText(t('noIssuedHistory'))).toBeVisible()
-    await user.click(within(archive).getByRole('button', { name: i18n.t('common.close') }))
 
     await user.click(screen.getByRole('button', { name: t('nextFriday') }))
     await waitFor(() => expect(screen.getByRole('time')).toHaveAttribute('datetime', next))

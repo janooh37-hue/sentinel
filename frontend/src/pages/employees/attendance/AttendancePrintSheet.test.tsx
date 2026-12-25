@@ -1,22 +1,3 @@
-/**
- * AttendancePrintSheet — the duty register on paper.
- *
- * The original defect was a printout that carried names but neither the shift
- * nor its working window, because the only place they were rendered was a
- * `<header>` and the print stylesheet deletes every header. These are the facts
- * that must reach the paper, so they are pinned here:
- *
- *   1. Both layouts name the shift AND print its window, per section.
- *   2. The unit ("السرية …") prints at bold weight — it is the line a
- *      supervisor finds the sheet by.
- *   3. The wordmark is on every sheet, at the inline-start edge.
- *   4. The provenance line carries the link back to the screen and the instant
- *      the paper was produced, and re-stamps when the dialog opens.
- *   5. A filtered register says so, so paper can never look like a whole day.
- *   6. `shift` emits one sheet per shift; `sheet` emits one for the day.
- *   7. Every state reads as words, not colour alone, and arrivals within the
- *      allowance print as Present.
- */
 import { act, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from 'i18next'
@@ -149,7 +130,6 @@ function sheet(props: Partial<React.ComponentProps<typeof AttendancePrintSheet>>
       }}
     >
       <AttendancePrintSheet
-        layout="sheet"
         rows={ROWS}
         now={new Date('2026-08-19T12:00:00Z')}
         operationalDate="2026-08-19"
@@ -180,31 +160,70 @@ afterEach(async () => {
 })
 
 describe('AttendancePrintSheet', () => {
-  it('prints the shift name and its working window for every shift', () => {
+  it.each(['en', 'ar'])('prints office duty as a workplace with hours, not a second shift label in %s', async (language) => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await act(() => i18n.changeLanguage(language))
+    const office = 'الدوام الرسمي'
+    renderSheet({
+      company: office,
+      shiftCode: 'office_day',
+      rows: [row({
+        duty_unit: office, shift_code: 'office_day',
+        scheduled_start_at: '2026-08-19T03:00:00Z', scheduled_end_at: '2026-08-19T11:00:00Z',
+      })],
+    })
+    const band = screen.getByText('07:00 – 15:00').closest('tr')
+    expect(band?.textContent?.match(/الدوام الرسمي/g)).toHaveLength(1)
+    expect(band).not.toHaveTextContent('Office')
+    expect(screen.getByTestId('attendance-print-declaration')).toHaveTextContent(i18n.t('attendance.print.officeHours'))
+  })
+
+  it.each(['en', 'ar'])('keeps the Friday duty label and shorter office hours in %s', async (language) => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await act(() => i18n.changeLanguage(language))
+    renderSheet({
+      operationalDate: '2026-08-21',
+      shiftCode: 'friday_duty',
+      rows: [row({
+        duty_unit: 'الدوام الرسمي', shift_code: 'friday_duty', crew_code: 'office',
+        scheduled_start_at: '2026-08-21T03:00:00', scheduled_end_at: '2026-08-21T07:30:00',
+      })],
+    })
+    const band = screen.getByText('07:00 – 11:30').closest('tr')
+    expect(band).toHaveTextContent('الدوام الرسمي')
+    expect(band).toHaveTextContent(i18n.t('attendance.shift.friday_duty'))
+    expect(screen.getByRole('table')).toHaveTextContent(i18n.t('attendance.print.officeAssigned'))
+  })
+
+  it('prints the shift name and its working window for each rotation', () => {
     renderSheet()
 
     // The defect: names printed, shift and window did not.
-    expect(screen.getByText('Morning')).toBeInTheDocument()
-    expect(screen.getByText('Night')).toBeInTheDocument()
-    // Asia/Dubai (UTC+4): 01:00Z is 05:00 local, 17:00Z is 21:00.
-    expect(screen.getByText('05:00 – 13:00')).toBeInTheDocument()
-    expect(screen.getByText('21:00 – 05:00')).toBeInTheDocument()
-    const unit = screen.getAllByText('السرية الثانية')[0]
-    expect(unit.className).toContain('isolate-bidi')
+    expect(screen.getByText('05:00 – 13:00').closest('tr')).toHaveTextContent('Morning')
+    expect(screen.getByText('21:00 – 05:00').closest('tr')).toHaveTextContent('Night')
+    const unit = screen.getAllByTestId('attendance-print-unit')[0]
+    const morning = screen.getByText('05:00 – 13:00').closest('table')
+    const night = screen.getByText('21:00 – 05:00').closest('table')
+    expect(morning).toContainElement(unit)
+    expect(morning).not.toBe(night)
+    expect(morning).toHaveTextContent('Ahmed Al Mansoori')
+    expect(night).not.toHaveTextContent('Ahmed Al Mansoori')
   })
 
-  it('carries the wordmark and the provenance line on the sheet', () => {
+  it('carries the PROTECT logo and the provenance line on the sheet', () => {
     const { container } = renderSheet()
 
     const logo = container.querySelector('img')
-    expect(logo).toHaveAttribute('src', '/brand/gssg-wordmark.png')
-    expect(logo).toHaveAttribute('alt', 'GSSG')
+    expect(logo).toHaveAttribute('src', '/brand/protect-logo.png')
+    expect(logo).toHaveAttribute('alt', 'PROTECT')
 
-    expect(screen.getByText(/\/employees\/attendance\?date=2026-08-19/)).toBeInTheDocument()
-    expect(screen.getByTestId('attendance-print-stamp')).toHaveTextContent('19 Aug 2026, 16:00')
+    for (const link of screen.getAllByRole('link')) {
+      expect(link.getAttribute('href')).toContain('/employees/attendance?date=2026-08-19')
+    }
+    expect(screen.getAllByTestId('attendance-print-stamp')[0]).toHaveTextContent('19 Aug 2026, 16:00')
     // The G-number, not the name: it is what a query about the printout is filed
     // under, and two men on this roster can share a name.
-    expect(screen.getByText('G9100')).toBeInTheDocument()
+    expect(screen.getAllByText('G9100')[0]).toBeInTheDocument()
   })
 
   it('still prints the register when no operator is signed in', () => {
@@ -213,7 +232,6 @@ describe('AttendancePrintSheet', () => {
     // register unmountable for it — the line goes, the sheet stays.
     render(
       <AttendancePrintSheet
-        layout="sheet"
         rows={ROWS}
         now={new Date('2026-08-19T12:00:00Z')}
         operationalDate="2026-08-19"
@@ -225,28 +243,25 @@ describe('AttendancePrintSheet', () => {
       />,
     )
 
-    expect(screen.getByText('Morning')).toBeInTheDocument()
-    expect(screen.getByText('05:00 – 13:00')).toBeInTheDocument()
+    expect(screen.getByText('05:00 – 13:00').closest('tr')).toHaveTextContent('Morning')
     expect(screen.queryByText('By')).not.toBeInTheDocument()
   })
-
   it('re-stamps the printed time when the dialog opens', () => {
     renderSheet()
-    expect(screen.getByTestId('attendance-print-stamp')).toHaveTextContent('16:00')
+    expect(screen.getAllByTestId('attendance-print-stamp')[0]).toHaveTextContent('16:00')
 
     // The page is a wall-mounted dashboard on some desks: a stamp captured at
     // mount would put the wrong hour on paper printed later.
     vi.setSystemTime(new Date('2026-08-19T15:30:00Z'))
     act(() => window.dispatchEvent(new Event('beforeprint')))
 
-    expect(screen.getByTestId('attendance-print-stamp')).toHaveTextContent('19:30')
+    expect(screen.getAllByTestId('attendance-print-stamp')[0]).toHaveTextContent('19:30')
   })
 
-  it.each(['roster', 'shift'] as const)(
-    'declares both tiers, scopes, row coverage and the snapshot time in the %s layout',
-    (layout) => {
+  it(
+    'declares both tiers, scopes, row coverage and the snapshot time',
+    () => {
       renderSheet({
-        layout,
         filter: { who: 'left', states: ['late', 'unpaired'], corrected: true },
         company: 'Alpha',
         shiftCode: 'morning',
@@ -260,20 +275,20 @@ describe('AttendancePrintSheet', () => {
       expect(declaration).toHaveTextContent('1 of 6 rows · as of 16:00')
       expect(declaration.querySelectorAll('bdi[dir="ltr"]')).toHaveLength(3)
       expect(within(declaration).getByText('rashid')).toHaveAttribute('dir', 'auto')
-      const source = screen.getByText(/\/employees\/attendance\?date=/)
-      expect(source).toHaveTextContent('who=left')
-      expect(source).toHaveTextContent('state=late%2Cunpaired')
-      expect(source).toHaveTextContent('corrected=1')
-      expect(source).toHaveTextContent('company=Alpha')
-      expect(source).toHaveTextContent('shift=morning')
+      const source = screen.getByRole('link').getAttribute('href')
+      expect(source).toContain('who=left')
+      expect(source).toContain('state=late%2Cunpaired')
+      expect(source).toContain('corrected=1')
+      expect(source).toContain('company=Alpha')
+      expect(source).toContain('shift=morning')
     },
   )
 
-  it('declares All rows on both unfiltered shift sheets', () => {
-    renderSheet({ layout: 'shift' })
+  it('declares All rows on an unfiltered register', () => {
+    renderSheet()
 
     const declarations = screen.getAllByTestId('attendance-print-declaration')
-    expect(declarations).toHaveLength(2)
+    expect(declarations).toHaveLength(screen.getAllByRole('table').length)
     for (const declaration of declarations) {
       expect(declaration).toHaveTextContent('All rows · Company: All companies · 6 of 6 rows · as of 16:00')
       expect(declaration.querySelectorAll('bdi[dir="ltr"]')).toHaveLength(3)
@@ -288,7 +303,7 @@ describe('AttendancePrintSheet', () => {
     renderSheet({ company, rows: [row({ duty_unit: company === '__unassigned__' ? null : company })] })
 
     const declaration = screen.getByTestId('attendance-print-declaration')
-    expect(declaration).toHaveTextContent(new RegExp(`^Filtered · Company: ${label} · 1 of 6 rows · as of 16:00$`))
+    expect(declaration).toHaveTextContent(`Filtered · Company: ${label} · 1 of 6 rows`)
     expect(declaration).not.toHaveTextContent('People:')
     expect(declaration).not.toHaveTextContent('Row status:')
   })
@@ -309,7 +324,7 @@ describe('AttendancePrintSheet', () => {
     renderSheet({ rows: [row()] })
 
     expect(screen.getByTestId('attendance-print-declaration')).toHaveTextContent(
-      /^Filtered · Company: All companies · 1 of 6 rows · as of 16:00$/,
+      'Filtered · Company: All companies · 1 of 6 rows',
     )
   })
 
@@ -319,7 +334,7 @@ describe('AttendancePrintSheet', () => {
     renderSheet({ company: 'السرية الثانية', rows: [row()] })
 
     expect(screen.getByTestId('attendance-print-declaration')).toHaveTextContent(
-      /^مُرشَّح · السرية: السرية الثانية · الصفوف: 1 من 6 · حتى 16:00$/,
+      'مُرشَّح · السرية: السرية الثانية · الصفوف: 1 من 6',
     )
   })
 
@@ -343,65 +358,101 @@ describe('AttendancePrintSheet', () => {
     expect(within(declaration).getByText('Salem')).toHaveAttribute('dir', 'auto')
   })
 
-  it('emits one sheet per shift in the shift layout and one for the day otherwise', () => {
-    const { container, unmount } = renderSheet({ layout: 'shift' })
-    // One masthead per sheet, one sign-off strip per sheet.
-    expect(container.querySelectorAll('img').length).toBe(2)
-    expect(screen.getAllByText('Shift supervisor').length).toBe(2)
-    expect(screen.getByText('Sheet 1 / 2')).toBeInTheDocument()
-    expect(screen.getByText('Sheet 2 / 2')).toBeInTheDocument()
-    unmount()
+  it('dates the overnight snapshot and prints the applicable grace for each late arrival', () => {
+    renderSheet({
+      now: new Date('2026-08-19T22:00:00Z'),
+      rows: [15, 30].map((grace) => row({
+        employee_id: `G${grace}`, grace_minutes: grace, late_minutes: 42,
+        first_punch_at: '2026-08-19T01:42:00Z',
+      })),
+    })
+    const snapshot = screen.getByTestId('attendance-print-declaration')
+    expect(snapshot).toHaveTextContent('02:00')
+    expect(snapshot).toHaveTextContent('20 Aug 2026')
+    for (const grace of [15, 30]) {
+      const line = screen.getByText(`G${grace}`).closest('tr')
+      expect(line).toHaveTextContent(`+${42 - grace}`)
+      expect(line).toHaveTextContent(i18n.t('attendance.tab.grace', { minutes: grace }))
+    }
+  })
 
-    const day = renderSheet().container
-    expect(day.querySelectorAll('img').length).toBe(1)
-    expect(screen.getByText('Sheet 1 / 1')).toBeInTheDocument()
+  it('counts only review cases on each printed section, including early exits', () => {
+    renderSheet({
+      decisionIds: new Set([42, 99]),
+      rows: [
+        row({ case_id: 42, early_exit_minutes: 30, final_out_at: '2026-08-19T08:30:00Z' }),
+        row({ case_id: 43, shift_code: 'night', scheduled_start_at: NIGHT_START, scheduled_end_at: NIGHT_END }),
+      ],
+    })
+    const counts = screen.getAllByText(i18n.t('attendance.print.exceptions'))
+    expect(counts.map((label) => label.nextElementSibling?.textContent)).toEqual(['1', '0'])
   })
 
   it('prints each verdict in words beside explicit In, Out and Total fields', () => {
     renderSheet()
 
-    const text = screen.getAllByTestId('attendance-print-post').map((post) => post.textContent).join(' ')
+    const people = screen.getAllByTestId('attendance-print-person')
+    const text = people.map((person) => person.textContent).join(' ')
     expect(text).toContain('04:52')
-    const withinAllowance = screen.getByText('Salem Obaid').closest('[data-testid="attendance-print-person"]')
-    expect(withinAllowance).toHaveTextContent('Present')
-    expect(text).toContain('Late +17')
+    expect(screen.getByText('Salem Obaid').closest('tr')).toHaveTextContent('Present')
+    expect(text).toContain('+17')
     expect(text).toContain('Absent')
-    expect(text).toContain('No exit')
-    expect(text).toContain(i18n.t('attendance.print.verdict.pending'))
-    for (const person of screen.getAllByTestId('attendance-print-person')) {
-      expect(within(person).getByText('In')).toBeInTheDocument()
-      expect(within(person).getByText('Out')).toBeInTheDocument()
-      expect(within(person).getByText('Total')).toBeInTheDocument()
+    expect(text).toContain(i18n.t('attendance.state.unpaired'))
+    expect(text).toContain(i18n.t('attendance.state.pending'))
+    for (const name of ['In', 'Out', 'Total']) {
+      expect(screen.getAllByRole('columnheader', { name })).toHaveLength(screen.getAllByRole('table').length)
     }
   })
 
-  it.each(['roster', 'sheet'] as const)(
-    'prints National Service and leave subtype in the %s layout',
-    (layout) => {
+  it(
+    'prints National Service and leave subtype',
+    () => {
       renderSheet({
-        layout,
         rows: [
           row({ employee_id: 'G9101', name_en: 'Hamad Saif', on_leave: true, presence_state: 'excused_leave', leave_kind: 'national_service', punch_count: 0, first_punch_at: null, last_punch_at: null }),
           row({ employee_id: 'G9102', name_en: 'Ali Obaid', on_leave: true, presence_state: 'excused_leave', leave_kind: 'other', leave_label: 'Hajj Leave', punch_count: 0, first_punch_at: null, last_punch_at: null }),
           row({ employee_id: 'G9103', name_en: 'Salem Ali', reason_code: 'PUNCH_ON_DAY_OFF', leave_label: 'Sick', first_in_at: MORNING_START, final_out_at: MORNING_END }),
+          row({ employee_id: 'G9104', name_en: 'Omar Khalid', reason_code: 'PUNCH_ON_DAY_OFF', leave_label: 'Weapons Course: Range day', first_in_at: MORNING_START, final_out_at: MORNING_END }),
         ],
       })
       const person = (name: string): HTMLElement =>
-        screen.getByText(name).closest(layout === 'roster' ? 'tr' : '[data-testid="attendance-print-person"]') as HTMLElement
+        screen.getByText(name).closest('tr') as HTMLElement
       expect(person('Hamad Saif')).toHaveTextContent('National Service')
-      expect(person('Ali Obaid')).toHaveTextContent('On leave · Hajj Leave')
+      expect(person('Ali Obaid')).toHaveTextContent('Hajj Leave')
+      expect(person('Ali Obaid')).not.toHaveTextContent('On leave ·')
       expect(person('Salem Ali')).toHaveTextContent('Present · Sick Leave')
       expect(person('Salem Ali')).toHaveTextContent('08:00')
-      // One label on the row and one on the print-safe legend.
-      expect(screen.getAllByText('National Service')).toHaveLength(2)
+      expect(person('Omar Khalid').textContent).toMatch(/Present · Weapons course · \u2068Range day\u2069$/)
     },
   )
 
-  it.each(['roster', 'sheet', 'shift'] as const)(
-    'prints completed overnight hours and distinguishes live and unknown totals in %s',
-    (layout) => {
+  it.each(['en', 'ar'])('keeps generic leave types identifiable as leave in %s', async (language) => {
+    i18n.addResourceBundle('ar', 'translation', ar, true, true)
+    await act(() => i18n.changeLanguage(language))
+    const excused = { on_leave: true, punch_count: 0, first_punch_at: null, last_punch_at: null }
+    renderSheet({
+      rows: [
+        row({ ...excused, employee_id: 'G9104', leave_label: ' Others ' }),
+        row({ ...excused, employee_id: 'G9105', leave_label: 'Unknown' }),
+        row({ ...excused, employee_id: 'G9106', leave_label: null, leave_kind: 'annual' }),
+        row({ ...excused, employee_id: 'G9107', leave_label: 'Administrative Leave', leave_kind: 'other' }),
+        row({ employee_id: 'G9108', leave_label: 'Others', reason_code: 'PUNCH_ON_DAY_OFF', first_in_at: MORNING_START, final_out_at: MORNING_END }),
+      ],
+    })
+    for (const id of ['G9104', 'G9105', 'G9108']) {
+      const line = screen.getByText(id).closest('tr')
+      expect(line).toHaveTextContent(i18n.t('attendance.state.leave'))
+      expect(line).not.toHaveTextContent(/other|أخرى/i)
+    }
+    expect(screen.getByText('G9106').closest('tr')).toHaveTextContent(i18n.t('leaves.type.Annual Leave'))
+    expect(screen.getByText('G9107').closest('tr')).toHaveTextContent(i18n.t('leaves.type.Administrative Leave'))
+    expect(screen.getByText('G9108').closest('tr')).toHaveTextContent('08:00')
+  })
+
+  it(
+    'prints completed overnight hours and distinguishes live and unknown totals',
+    () => {
       renderSheet({
-        layout,
         now: new Date('2026-08-20T01:30:00Z'),
         rows: [
           row({
@@ -423,10 +474,11 @@ describe('AttendancePrintSheet', () => {
         ],
       })
       const person = (name: string): HTMLElement =>
-        screen.getByText(name).closest(layout === 'roster' ? 'tr' : '[data-testid="attendance-print-person"]') as HTMLElement
+        screen.getByText(name).closest('tr') as HTMLElement
       const complete = within(person('Khalid Hamad'))
       expect(complete.getByText('20:50')).toHaveAttribute('dir', 'ltr')
       expect(complete.getByText('04:42')).toBeInTheDocument()
+      expect(complete.getByText('20 Aug')).toBeInTheDocument()
       expect(complete.getByText('07:52')).toHaveAttribute('dir', 'ltr')
       expect(complete.getByText('Early by 18 min')).toBeInTheDocument()
       expect(complete.queryByText('05:10')).not.toBeInTheDocument()
@@ -434,37 +486,24 @@ describe('AttendancePrintSheet', () => {
 
       const active = within(person('Salem Saif'))
       expect(active.getByText('04:56')).toBeInTheDocument()
-      expect(active.getAllByText('—')).toHaveLength(layout === 'roster' ? 2 : 1)
+      expect(active.getByText('—')).toBeInTheDocument()
       expect(active.getByText('00:34')).toHaveAttribute('dir', 'ltr')
       expect(active.getByText('Live')).toBeInTheDocument()
       expect(active.queryByText('05:10')).not.toBeInTheDocument()
 
       const missing = within(person('Obaid Saif'))
-      expect(missing.getAllByText('—')).toHaveLength(layout === 'roster' ? 3 : 2)
+      expect(missing.getAllByText('—')).toHaveLength(2)
       expect(missing.queryByText('Live')).not.toBeInTheDocument()
     },
   )
 
   describe('roster layout', () => {
     it('carries total time worked instead of the scheduled window column', () => {
-      renderSheet({ layout: 'roster' })
+      renderSheet()
 
-      const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent)
-      expect(headers).toEqual([
-        '#',
-        'Name',
-        'G-No',
-        'Unit',
-        'Post',
-        'Shift',
-        'In',
-        'Out',
-        'Total',
-        'Late',
-        'State',
-      ])
-      // The window was the column this replaced; it lives on the shift band now.
-      expect(headers).not.toContain('Window')
+      const table = within(screen.getByText('Ahmed Al Mansoori').closest('table') as HTMLElement)
+      expect(table.getByRole('columnheader', { name: 'Total' })).toBeInTheDocument()
+      expect(table.getByText('05:00 – 13:00')).toBeInTheDocument()
 
       // Directionless punches are evidence, not a worked span: only an
       // evaluated/corrected departure can establish Out and total time.
@@ -473,26 +512,25 @@ describe('AttendancePrintSheet', () => {
       expect(line).toHaveTextContent('04:52')
       expect(line).not.toHaveTextContent('13:06')
       const cells = within(line as HTMLElement).getAllByRole('cell')
-      expect(cells[7]).toHaveTextContent(/^—$/)
-      expect(cells[8]).toHaveTextContent(/^—$/)
+      expect(cells[5]).toHaveTextContent(/^—$/)
+      expect(cells[6]).toHaveTextContent(/^—$/)
     })
 
-    it('repeats the wordmark and the stamp on every sheet, and counts its lines', () => {
-      const { container } = renderSheet({ layout: 'roster' })
+    it('repeats the PROTECT logo and the stamp on every sheet, and counts its lines', () => {
+      const { container } = renderSheet()
 
       // thead/tfoot groups are the only thing a browser repeats across the
       // fragments of a broken table, so the masthead and provenance live there.
-      expect(container.querySelector('thead img')).toHaveAttribute('src', '/brand/gssg-wordmark.png')
+      expect(container.querySelector('thead img')).toHaveAttribute('src', '/brand/protect-logo.png')
       expect(container.querySelector('tfoot [data-testid="attendance-print-stamp"]')).not.toBeNull()
-      // A repeated foot cannot number its own page — Chrome implements no
-      // `@page` margin boxes — so it asserts the figure that proves the run is
-      // complete instead.
-      expect(screen.getByText('6 lines in this printout')).toBeInTheDocument()
-      expect(screen.getByTestId('attendance-print-declaration')).toHaveTextContent('All rows · Company: All companies · 6 of 6 rows · as of 16:00')
+      for (const table of screen.getAllByRole('table')) {
+        expect(table).toHaveTextContent('6 lines in this printout')
+        expect(table).toHaveTextContent('All rows · Company: All companies · 6 of 6 rows · as of 16:00')
+      }
     })
 
     it('names the shift and its window once per band, above the lines', () => {
-      renderSheet({ layout: 'roster' })
+      renderSheet()
 
       const band = screen.getByText('05:00 – 13:00').closest('tr')
       expect(band).toHaveTextContent('Morning')
@@ -506,12 +544,12 @@ describe('AttendancePrintSheet', () => {
     it('suggests the Arabic register name while the dialog is open', () => {
       const original = document.title
       const morning = ROWS.filter((r) => r.shift_code === 'morning')
-      renderSheet({ layout: 'roster', rows: morning, shiftCode: 'morning' })
+      renderSheet({ rows: morning, shiftCode: 'morning' })
 
       expect(document.title).toBe(original)
 
       act(() => window.dispatchEvent(new Event('beforeprint')))
-      expect(document.title).toBe('كشف تدقيق الحضور_السرية الثانية_الأربعاء_صباحية_19-08-2026')
+      expect(document.title).toBe('سجل الحضور والانصراف بالبصمة_السرية الثانية_الأربعاء_صباحية_19-08-2026')
 
       act(() => window.dispatchEvent(new Event('afterprint')))
       expect(document.title).toBe(original)
@@ -543,11 +581,11 @@ describe('AttendancePrintSheet', () => {
       const day = [...morning, ...ROWS.filter((r) => r.shift_code === 'night')]
       act(() => rerender(sheet({ rows: day, shiftCode: null })))
 
-      expect(document.title).toBe('كشف البصمة العام_السرية الثانية_الأربعاء_صباحية_19-08-2026')
+      expect(document.title).toBe('سجل الحضور والانصراف بالبصمة_السرية الثانية_الأربعاء_صباحية_19-08-2026')
       expect(document.title).not.toBe(original)
 
       act(() => window.dispatchEvent(new Event('beforeprint')))
-      expect(document.title).toBe('كشف البصمة العام_كل السرايا_الأربعاء_كل الورديات_19-08-2026')
+      expect(document.title).toBe('سجل الحضور والانصراف بالبصمة_كل السرايا_الأربعاء_كل الورديات_19-08-2026')
 
       act(() => window.dispatchEvent(new Event('afterprint')))
       expect(document.title).toBe(original)

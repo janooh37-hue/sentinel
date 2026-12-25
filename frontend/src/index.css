@@ -984,7 +984,9 @@ input[type="password"],
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
-/* The Employee hero and the employee picker expose focus on their whole field. */
+/* The Employee hero and the employee picker expose focus on their whole field.
+   A step heading takes focus only so screen readers follow the page. */
+[data-step-heading]:focus-visible,
 [data-employee-hero-search-input]:focus-visible,
 [data-employee-picker-input]:focus-visible {
   outline: none;
@@ -2010,6 +2012,11 @@ input[type="password"],
   @page attendance {
     size: A4 landscape;
     margin: 10mm 0;
+    @bottom-center {
+      direction: ltr;
+      content: '\2066' counter(page) ' / ' counter(pages) '\2069';
+      font-size: 8pt;
+    }
   }
   /* `contain: inline-size`: the page around the sheet is a flex item of
      <main>, and the `overflow: visible` uncaging below revives its
@@ -2062,6 +2069,142 @@ input[type="password"],
   .print-attendance thead {
     display: table-header-group;
   }
+  .print-attendance {
+    --rule: #bac7d2;
+    /* Lenos at rounded advances leaves seams in Arabic PDF joins. Keep the
+       register on the embedded static faces, including nested :lang(ar) runs. */
+    --font-arabic: 'Noto Sans Arabic', 'Inter Variable', sans-serif;
+    font-family: 'Inter Variable', 'Noto Sans Arabic', sans-serif;
+    font-feature-settings: normal;
+    font-variant-numeric: tabular-nums;
+    text-rendering: geometricPrecision;
+    letter-spacing: normal;
+    line-height: 1.36;
+    print-color-adjust: exact;
+  }
+  .print-attendance[dir='rtl'] { font-family: var(--font-arabic); }
+  .company-register {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    color: var(--primary);
+  }
+  .company-register + .company-register { break-before: page; }
+  .print-attendance .company-mast {
+    display: grid;
+    grid-template-columns: 1fr 2fr 1fr;
+    align-items: center;
+    padding-block: .6mm .7mm;
+  }
+  .company-mast img { width: auto; height: 26.5mm; }
+  .company-mast h2 { font-size: 19pt; font-weight: 700; line-height: 1.4; }
+  .company-mast time { font-size: 13pt; font-weight: 500; }
+  .company-mast dl { display: flex; justify-self: end; align-self: end; padding-bottom: 1.5mm; }
+  .company-mast dl div { padding-inline: 3mm; display: grid; justify-items: center; }
+  .company-mast dl div + div { border-inline-start: .3mm solid var(--rule); padding-inline-end: 0; }
+  .company-mast dt { font-size: 10pt; font-weight: 500; }
+  .company-mast dd { font-size: 19pt; font-weight: 700; grid-row: 1; }
+  .company-mast dl div:last-child dd { color: var(--destructive-text); }
+  .company-rule { border-top: .3mm solid #b92027; direction: ltr; }
+  .company-rule::before { content: ''; display: block; width: 35%; border-top: 1.5mm solid #b92027; }
+  /* Chromium stops repeating a thead taller than 25% of the printable area.
+     Keep the shift and counts on one line (47.5 mm total header budget). */
+  #root .company-register .company-shift {
+    margin-top: .6mm;
+    padding: .65mm 2mm;
+    display: flex;
+    align-items: center;
+    gap: 3mm;
+    font-weight: 700;
+    font-size: 12pt;
+    background: var(--shift-fill, #eff3f6) !important;
+    color: var(--shift-ink, var(--primary));
+    border-inline-start: 1mm solid currentColor;
+  }
+  .company-shift[data-shift='morning'] { --shift-fill: #c5e1fa; }
+  .company-shift[data-shift='noon'] { --shift-fill: #d0efe0; --shift-ink: #094f42; }
+  .company-shift[data-shift='night'] { --shift-fill: #e5dff9; --shift-ink: #342a61; }
+  .company-shift[data-shift='office_day'],
+  .company-shift[data-shift='friday_duty'] { --shift-fill: #f9e7c7; --shift-ink: #653907; }
+  .company-shift b {
+    font: 700 13pt/1.25 'Noto Sans Arabic', var(--font-sans);
+    overflow-wrap: anywhere;
+    border-inline-end: .3mm solid currentColor;
+    padding-inline-end: 4mm;
+  }
+  .company-shift bdi { white-space: nowrap; }
+  .company-stats { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: 4mm; }
+  .company-stats div { display: flex; align-items: baseline; gap: 1.5mm; }
+  .company-stats dt { font-size: 9pt; font-weight: 500; }
+  .company-stats dd { font-size: 11pt; font-weight: 700; }
+  #root .company-register th {
+    color: white;
+    background: var(--primary) !important;
+    padding: .8mm 1mm;
+    font-size: 10pt;
+    text-align: center;
+    border-inline-start: .2mm solid #64788b;
+  }
+  .company-register tbody tr { break-inside: avoid; }
+  .company-register tbody td {
+    padding: .38mm 1mm;
+    height: 6.1mm;
+    line-height: 1.3;
+    text-align: center;
+    font-size: 10.5pt;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+    border-bottom: .2mm solid #d2dae1;
+  }
+  .company-register tbody tr:nth-child(5n) td { border-bottom: .36mm solid #90a4b4; }
+  .company-register :is(th, tbody td):is(:nth-child(2), :nth-child(4)) { text-align: start !important; }
+  .company-register tbody td:first-child { color: var(--text-muted); font-size: 9pt; }
+  .company-register tbody td:nth-child(2) { font-size: 11pt; font-weight: 700; }
+  .company-register tbody td:nth-child(3) { font-weight: 700; }
+  .company-register tbody td:nth-child(4) { font-size: 10pt; color: #354860; }
+  .company-register tbody td:is(:nth-child(5), :nth-child(7), :last-child) { border-inline-start: .25mm solid var(--rule); }
+  .company-register tbody td:is(:nth-child(5), :nth-child(6), :nth-child(7)) { font-size: 11pt; font-weight: 700; }
+  .company-register bdi { font-family: inherit; font-variant-numeric: tabular-nums; }
+  .company-register small { font-size: 9pt; font-weight: 500; }
+  .company-register .checkout-date { color: #425773; margin-inline-start: 2mm; white-space: nowrap; word-spacing: .6mm; }
+  .company-register [data-mark='verified'] { --ink: #24644f; }
+  .company-register [data-mark='absent'] { --ink: #9f2937; --wash: #fdf0f1; }
+  .company-register [data-mark='late'] { --ink: #875200; --wash: #fff6e4; }
+  .company-register [data-mark='unpaired'] { --ink: #984536; --wash: #fdf3ef; }
+  .company-register [data-mark='early'] { --ink: #984818; --wash: #fff3ea; }
+  .company-register [data-mark='pending'] { --ink: #586574; }
+  .company-register [data-mark='national_service'] { --ink: #5e4687; }
+  .company-register [data-mark='Sick Leave'] { --ink: #00666c; }
+  .company-register [data-mark='Annual Leave'] { --ink: #295e98; }
+  .company-register [data-mark='Administrative Leave'] { --ink: #434e87; }
+  .company-register [data-mark='Leave Permit'] { --ink: #69562b; }
+  .company-register [data-mark='Duty Leave'] { --ink: #486648; }
+  .company-register [data-mark='leave'] { --ink: #475971; }
+  .company-register [data-mark='Emergency Leave'] { --ink: #864455; }
+  .company-register [data-mark='Unpaid Leave'] { --ink: #76533f; }
+  .company-register [data-mark='Hajj Leave'] { --ink: #75601f; }
+  .company-register [data-mark='Compassionate Leave'] { --ink: #705672; }
+  .company-register [data-mark='Maternity Leave'] { --ink: #874473; }
+  .company-register [data-mark='corrected'] { --ink: #496170; }
+  .company-register [data-mark='workedLeave'] { --ink: #235a74; }
+  .company-register [data-mark='live'] { --ink: #006745; }
+  /* Keep the field white. Only exceptions and their affected times need a wash. */
+  #root .company-register tbody td[data-mark],
+  #root .company-register tbody tr:is([data-mark='absent'], [data-mark='late'], [data-mark='unpaired'], [data-mark='early']) td:last-child {
+    background: var(--wash) !important;
+    color: var(--ink);
+    font-weight: 700;
+  }
+  .company-register tbody td:last-child {
+    color: var(--ink);
+    padding-inline: 1.7mm;
+    text-align: start;
+    font-size: 10pt;
+  }
+  .company-register .company-verdict { display: flex; align-items: center; gap: 1.8mm; }
+  .company-verdict svg { flex: none; }
+  .company-foot { padding-top: 1mm; border-top: .3mm solid var(--primary); font-size: 8.5pt; color: var(--text-muted); }
+  .company-foot p { color: var(--primary); font-size: 9pt; margin-bottom: .65mm; overflow-wrap: anywhere; }
   .print-attendance tfoot {
     display: table-footer-group;
   }
@@ -2123,12 +2266,7 @@ input[type="password"],
   /* :not(canvas) — the sheet needs its own max-height cap below, and this rule
      would out-specify it.
 
-     The duty register is exempt, and that exemption is load-bearing: it clips
-     long Arabic post names with `truncate` (overflow:hidden) inside fixed
-     column widths, and uncaging it made every one of them spill across the
-     neighbouring column — «فرع الأمن والحراسة - مسؤول وحدة الأمن الداخلي»
-     printed on top of the shift name, and the strip ran off the paper. It is
-     a document, not a scroll cage: it has nothing to uncage. */
+     The register is a print document, not a scroll cage. */
   #root *:not(canvas):not(.print-attendance, .print-attendance *) {
     overflow: visible !important;
     max-height: none !important;
@@ -2137,8 +2275,11 @@ input[type="password"],
     height: auto !important;
     min-height: 0 !important;
   }
+  /* The dock clearance follows the PAPER width here: any page margin takes A4
+     under 768px, and the padding then spills onto a blank sheet. */
   #main-content {
     height: auto !important;
+    padding: 0 !important;
   }
   /* Hide all app chrome. The document region (.print-paper) holds only canvas
      pages — no header/aside/nav — so this never touches the document. */
@@ -2156,7 +2297,7 @@ input[type="password"],
      rather than themed, so it keeps them. `:where` keeps that exemption from
      adding specificity: the documents that give a fill back (`#root .x`)
      must still out-rank this rule. */
-  #root *:not(canvas):where(:not(.print-vehicle-paper, .print-vehicle-paper *)) {
+  #root *:not(canvas):where(:not(.print-vehicle-paper, .print-vehicle-paper *, .armory-paper, .armory-paper *)) {
     background: transparent !important;
   }
   /* Keep paper geometry independent of the viewer's persisted screen zoom:
@@ -2184,6 +2325,12 @@ input[type="password"],
   .print-paper [data-pdf-pages] {
     gap: 0 !important;
   }
+  /* The page box takes its canvas's capped height. Its own aspect ratio makes
+     it outgrow the sheet when a scan is even slightly taller than A4, and the
+     overhang prints as a blank sheet. */
+  .print-paper [data-pdf-page] {
+    aspect-ratio: auto !important;
+  }
   /* Each rendered PDF page: fill the sheet, centered, never split, and start a
      fresh sheet so multi-page records aren't cropped. `max-height: 100vh` is
      the guard that keeps it to ONE sheet — pdf.js floors the raster dimensions,
@@ -2207,6 +2354,14 @@ input[type="password"],
   .print-paper canvas:last-of-type {
     break-after: auto;
     page-break-after: auto;
+  }
+  /* A photo or image scan: whole on one sheet. `#root` out-ranks the uncaging
+     rule above, which clears every max-height. */
+  #root .print-paper > img {
+    width: auto !important;
+    max-width: 100% !important;
+    max-height: 100vh !important;
+    margin: 0 auto !important;
   }
   /* Employee-file statements (activity, attendance): letterhead sheets that
      carry their own 16mm side padding and repeat head and foot through the
@@ -2257,22 +2412,8 @@ input[type="password"],
   #root .statement-sheet .st-contact {
     background: #f3f3f1 !important;
   }
-  #root .statement-sheet .st-dt th,
-  #root .statement-sheet .st-cal .wd {
+  #root .statement-sheet .st-dt th {
     background: #f6f7f9 !important;
-  }
-  #root .statement-sheet .st-cal .c.blank,
-  #root .statement-sheet .st-cal .c.out {
-    background: #fafafa !important;
-  }
-  #root .statement-sheet .st-cal .c.s-rest {
-    background: #f1f1f1 !important;
-  }
-  #root .statement-sheet .st-cal .c.s-leave {
-    background: repeating-linear-gradient(135deg, #fff 0 1.1mm, #e6e6e6 1.1mm 1.5mm) !important;
-  }
-  #root .statement-sheet .st-cal .c.s-absent {
-    background: #f6f6f6 !important;
   }
 }
 
@@ -2495,8 +2636,7 @@ input[type="password"],
 .statement-sheet .st-sec {
   margin: 0 0 6mm;
 }
-.statement-sheet .st-sec h2,
-.statement-sheet .st-calwrap h2 {
+.statement-sheet .st-sec h2 {
   display: flex;
   gap: 2.5mm;
   align-items: baseline;
@@ -2599,156 +2739,6 @@ input[type="password"],
   font-weight: 600;
   line-height: 1.35;
   margin-inline-end: 1.4mm;
-}
-.statement-sheet .st-sum {
-  width: 100%;
-  border-collapse: collapse;
-  border-block: 0.35mm solid var(--st-navy);
-  font-size: 9pt;
-}
-.statement-sheet:lang(ar) .st-sum {
-  font-size: 9.5pt;
-}
-.statement-sheet .st-sum td {
-  padding: 1.4mm 2mm;
-  border-bottom: 0.2mm solid var(--st-hair);
-  vertical-align: baseline;
-}
-.statement-sheet .st-sum td.k {
-  width: 32%;
-  color: #3a3d43;
-}
-.statement-sheet .st-sum td.v {
-  width: 18%;
-  font-weight: 600;
-  text-align: end;
-  padding-inline-end: 5mm;
-}
-.statement-sheet .st-sum td.v small {
-  display: block;
-  font-size: 8pt;
-  font-weight: 400;
-  color: var(--st-muted);
-}
-.statement-sheet .st-sum td.v + td.k {
-  padding-inline-start: 5mm;
-  border-inline-start: 0.2mm solid var(--st-hair);
-}
-
-/* Calendar: glyph and times only; the legend names the glyphs. A month and
-   its heading are one unit; the legend is its own unit right after, free to
-   start the next page without dragging the calendar along. */
-.statement-sheet .st-calwrap {
-  margin-bottom: 4mm;
-  break-inside: avoid;
-}
-.statement-sheet .st-calwrap h2 {
-  break-after: avoid;
-}
-.statement-sheet .st-cal {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  border-top: 0.35mm solid var(--st-navy);
-  border-inline-start: 0.2mm solid #c9c9c5;
-}
-.statement-sheet .st-cal .wd {
-  padding: 1mm 1.4mm;
-  background: #f6f7f9;
-  border-inline-end: 0.2mm solid #c9c9c5;
-  border-bottom: 0.25mm solid var(--st-navy);
-  color: var(--st-navy);
-  font-size: 8pt;
-  font-weight: 600;
-}
-.statement-sheet .st-cal .c {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-rows: auto 1fr;
-  min-height: 15mm;
-  padding: 0.9mm 1.2mm;
-  border-inline-end: 0.2mm solid #c9c9c5;
-  border-bottom: 0.2mm solid #c9c9c5;
-  font-size: 7.5pt;
-  overflow: hidden;
-}
-.statement-sheet .st-cal .c.blank,
-.statement-sheet .st-cal .c.out {
-  background: #fafafa;
-  color: #999;
-}
-.statement-sheet .st-cal .c.s-rest {
-  background: #f1f1f1;
-  color: #555;
-}
-.statement-sheet .st-cal .c.s-leave {
-  background: repeating-linear-gradient(135deg, #fff 0 1.1mm, #e6e6e6 1.1mm 1.5mm);
-  color: #333;
-}
-.statement-sheet .st-cal .c.s-absent {
-  outline: 0.45mm solid #151515;
-  outline-offset: -0.45mm;
-  background: #f6f6f6;
-}
-.statement-sheet .st-cal .c.s-late,
-.statement-sheet .st-cal .c.s-unpaired {
-  outline: 0.25mm dashed #151515;
-  outline-offset: -0.3mm;
-}
-.statement-sheet .st-cal .st-holiday {
-  grid-column: 1 / -1;
-  overflow-wrap: anywhere;
-  line-height: 1.25;
-  font-weight: 600;
-}
-.statement-sheet .st-cal .dn {
-  font-size: 9pt;
-  font-weight: 700;
-  line-height: 1.1;
-}
-.statement-sheet .st-cal .sh {
-  align-self: start;
-  justify-self: end;
-  font-family: 'IBM Plex Mono', 'Noto Sans Arabic', monospace;
-  font-size: 7.5pt;
-  font-weight: 600;
-  color: var(--st-muted);
-}
-.statement-sheet .st-cal .gx {
-  align-self: end;
-}
-.statement-sheet .st-cal .gx .st-gl {
-  margin-inline-end: 0;
-}
-.statement-sheet .st-cal .pn {
-  align-self: end;
-  justify-self: end;
-  direction: ltr;
-  text-align: end;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 7pt;
-  line-height: 1.1;
-}
-.statement-sheet .st-leg {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1mm 8mm;
-  margin: 0 0 6mm;
-  padding: 2.2mm 0;
-  border-block: 0.2mm solid var(--st-hair);
-  font-size: 8.5pt;
-  break-inside: avoid;
-}
-.statement-sheet .st-leg h3 {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: 9.5pt;
-  font-weight: 600;
-  color: var(--st-navy);
-}
-.statement-sheet .st-leg .wide {
-  grid-column: 1 / -1;
-  margin: 0;
-  color: var(--st-muted);
 }
 
 /* Signatures: role, writing space, the line, then name and "Signature and

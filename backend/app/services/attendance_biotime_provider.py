@@ -82,6 +82,7 @@ _DIRECTIONS: dict[str, str] = {"0": "in", "1": "out"}
 _MAX_PAGE_SIZE = 1000
 _RETRY_DELAY_SECONDS = 0.25
 _RETRY_TIMEOUT_SECONDS = 5.0
+_INTERACTIVE_COOLDOWN_SECONDS = 60.0
 _TRANSIENT_SOCKET_ERRORS = {
     errno.ECONNABORTED,
     errno.ECONNREFUSED,
@@ -277,12 +278,13 @@ class BioTimeAttendanceProvider:
         username: str,
         password: str,
         verify: bool | str = True,
-        timeout: float = 30.0,
+        timeout: float | httpx.Timeout = 30.0,
         page_size: int = 500,
         time_zone: str = "Asia/Dubai",
         scope: SiteScope | None = None,
         client: httpx.Client | None = None,
         retry_transient_reads: bool = False,
+        failure_cooldown: float = 0.0,
     ) -> None:
         if not base_url or not username or not password:
             raise ValueError("BioTime provider requires a base URL, username, and password")
@@ -292,6 +294,8 @@ class BioTimeAttendanceProvider:
         self._zone = ZoneInfo(time_zone)
         self._scope = scope or SiteScope()
         self._retry_transient_reads = retry_transient_reads
+        self._failure_cooldown = failure_cooldown
+        self._down_until = 0.0
         self._token: str | None = None
         self._client = client or httpx.Client(
             base_url=base_url.rstrip("/"),
@@ -362,6 +366,8 @@ class BioTimeAttendanceProvider:
     def _get(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
         """Read one page with one shared transport retry and one token refresh at most."""
         started = monotonic()
+        if started < self._down_until:
+            raise BioTimeContractError("Provider is cooling down", category="transport")
         retry_available = self._retry_transient_reads
         retrying = refreshed = False
         while True:
@@ -400,6 +406,10 @@ class BioTimeAttendanceProvider:
                     )
                     sleep(_RETRY_DELAY_SECONDS)
                     continue
+                if isinstance(exc, (httpx.ConnectTimeout, httpx.ConnectError)):
+                    # Unreachable, not merely slow: one heavy read timing out must
+                    # not cut off everyone else sharing this provider.
+                    self._down_until = monotonic() + self._failure_cooldown
                 raise BioTimeContractError(
                     f"Provider {phase} request failed", category=category, phase=phase
                 ) from None
@@ -639,18 +649,26 @@ class BioTimeAttendanceProvider:
 
 
 def build_provider_from_settings(
-    settings: Any, *, retry_transient_reads: bool = False
+    settings: Any, *, retry_transient_reads: bool = False, interactive: bool = False
 ) -> BioTimeAttendanceProvider | None:
-    """Construct the provider when the environment supplies a complete configuration."""
+    """Construct the provider when the environment supplies a complete configuration.
+
+    ``interactive`` serves a person waiting on a page that already has synced
+    evidence: an unreachable server is given up on quickly, then left alone for
+    a while. Scheduled sync keeps the full timeout and never skips a read.
+    """
     if not settings.biotime_configured:
         return None
+    seconds = settings.biotime_timeout_seconds
+    timeout = httpx.Timeout(seconds, connect=_short_timeout(seconds) if interactive else seconds)
     verify: bool | str = settings.biotime_ca_bundle or settings.biotime_verify_tls
     return BioTimeAttendanceProvider(
         base_url=settings.biotime_base_url,
         username=settings.biotime_username,
         password=settings.biotime_password,
         verify=verify,
-        timeout=settings.biotime_timeout_seconds,
+        timeout=timeout,
+        failure_cooldown=_INTERACTIVE_COOLDOWN_SECONDS if interactive else 0.0,
         page_size=settings.biotime_page_size,
         time_zone=settings.biotime_time_zone,
         retry_transient_reads=retry_transient_reads,

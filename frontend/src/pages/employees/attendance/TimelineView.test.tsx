@@ -183,7 +183,7 @@ describe('AttentionQueue', () => {
     const item = screen.getByRole('listitem')
     expect(item).toHaveTextContent('Late')
     expect(item.querySelector('[data-state="late"]')).not.toBeNull()
-    fireEvent.click(within(item).getByRole('button', { name: 'Review Ahmed Ali' }))
+    fireEvent.click(within(item).getByRole('button', { name: /Review Ahmed Ali.*Morning.*G1042/ }))
     expect(onReviewCase).toHaveBeenCalledWith(42)
     expect(within(item).getByTestId('attendance-correct-trigger')).toBeInTheDocument()
   })
@@ -210,6 +210,6 @@ describe('AttentionQueue', () => {
     allowed.correct = false
     queue([row({ late_minutes: 50 })], [{ case_id: 42, employee_id: 'G1042', name_en: 'Ahmed Ali', cover_outgoing: false }])
     expect(screen.queryByTestId('attendance-correct-trigger')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Review Ahmed Ali' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Review Ahmed Ali.*Morning.*G1042/ })).toBeInTheDocument()
   })
 })

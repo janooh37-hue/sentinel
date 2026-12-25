@@ -379,3 +379,25 @@ def test_newest_service_decides_unclassified_category_even_in_document_subquerie
         )
         is None
     )
+
+
+def test_combined_service_clause_is_the_union_and_stays_small(
+    db_session: Session, categorized_records: list[tuple[Book, str]]
+) -> None:
+    """The visibility filter runs on every page and bell tick for restricted users.
+
+    Repeating the newest-version lookup per denied service once grew it past a
+    thousand subqueries, about two seconds a query.
+    """
+
+    def ids(clause) -> set[int]:
+        return set(db_session.scalars(select(Book.id).where(clause)))
+
+    everything = [*SERVICE_IDS, "other"]
+    single = {service: ids(book_service.service_clause(service)) for service in everything}
+    for services in ([], ["other"], everything[::2], everything[1::3], everything):
+        assert ids(book_service.services_clause(services)) == set().union(
+            *(single[service] for service in services)
+        )
+    sql = str(select(Book.id).where(book_service.record_services_clause(everything)))
+    assert sql.count("SELECT") < 60

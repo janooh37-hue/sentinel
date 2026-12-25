@@ -19,6 +19,7 @@ from pathlib import Path, PurePath
 from typing import Any, Final, Literal, NamedTuple, cast
 
 from sqlalchemy import (
+    Boolean,
     Integer,
     Select,
     and_,
@@ -36,8 +37,11 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.exc import DatabaseError
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session, aliased, defer, selectinload
+from sqlalchemy.sql.compiler import SQLCompiler
 from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.functions import FunctionElement
 from sqlalchemy.sql.selectable import Subquery
 
 from app.api.errors import AppError, NotFoundError, ValidationFailedError
@@ -224,6 +228,26 @@ def _active_word_draft_clause() -> ColumnElement[bool]:
     )
 
 
+class _HasPrefix(FunctionElement[bool]):
+    """Case-insensitive ``column LIKE prefix%`` for any of the ``|``-joined prefixes.
+
+    One element instead of an ILIKE per service name: SQLAlchemy hashes the whole
+    expression on every execution, and one denial set repeats the names several
+    times. The names are constants of ``form_kind``, so they are rendered inline.
+    """
+
+    type = Boolean()
+    inherit_cache = True
+
+
+@compiles(_HasPrefix)
+def _render_has_prefix(element: _HasPrefix, compiler: SQLCompiler, **kw: Any) -> str:
+    column_, prefixes = element.clauses
+    target = compiler.process(column_, **kw)  # SQLite's LIKE already ignores ASCII case
+    names = [name.replace("'", "''") for name in str(prefixes).split("|")]
+    return "(" + " OR ".join(f"{target} LIKE '{name}%'" for name in names) + ")"
+
+
 def service_clause(service_id: str) -> ColumnElement[bool]:
     """SQL for "this book belongs to `service_id`".
 
@@ -255,10 +279,28 @@ def service_clause(service_id: str) -> ColumnElement[bool]:
     versioned book whose newest version has a NULL `template_id`) vanish from
     every bucket instead of landing in `other`.
     """
-    if service_id == OTHER_SERVICE_ID:
-        return and_(*[not_(service_clause(s)) for s in SERVICE_IDS])
-    if service_id not in SERVICE_IDS:
-        return false()
+    return services_clause((service_id,))
+
+
+def services_clause(service_ids: Collection[str]) -> ColumnElement[bool]:
+    """``OR`` of ``service_clause`` over ``service_ids``, one probe per branch.
+
+    A user's denials name most services, so an ``or_`` of single clauses repeats
+    the newest-version lookup dozens of times per Record. Every branch
+    distributes over ``OR``; merge the template ids and prefixes instead.
+    """
+    wanted = set(service_ids)
+    named = [service_id for service_id in SERVICE_IDS if service_id in wanted]
+    clauses = [_named_services_clause(tuple(named))] if named else []
+    if OTHER_SERVICE_ID in wanted:
+        clauses.append(not_(_named_services_clause(SERVICE_IDS)))
+    return or_(*clauses) if clauses else false()
+
+
+@lru_cache(maxsize=256)
+def _named_services_clause(service_ids: tuple[str, ...]) -> ColumnElement[bool]:
+    """Named services only. Cached: an immutable expression over the static service
+    table, with one entry per distinct denial set."""
     newest_template_id = (
         select(BookVersion.template_id)
         .where(BookVersion.book_id == Book.id)
@@ -267,31 +309,25 @@ def service_clause(service_id: str) -> ColumnElement[bool]:
         .correlate(Book)
         .scalar_subquery()
     )
-    is_newest_version_of = and_(
-        newest_template_id.is_not(None),
-        newest_template_id.in_(service_template_ids(service_id)),
-    )
+    template_ids = [t for service_id in service_ids for t in service_template_ids(service_id)]
+    prefixes = [p for service_id in service_ids for p in subject_prefixes(service_id)]
     word_draft = _active_word_draft_clause()
-    draft_match: ColumnElement[bool] = false()
-    if service_id == "Report":
-        draft_match = and_(word_draft, Book.ref_number.like("REPORT-%"))
-    elif service_id == "General Book":
-        draft_match = and_(
-            word_draft,
-            not_(Book.ref_number.like("REPORT-%")),
-            Book.classification_code.is_not(None),
-        )
-    prefixes = subject_prefixes(service_id)
-    return or_(
-        is_newest_version_of,
-        draft_match,
+    is_report = Book.ref_number.like("REPORT-%")
+    # coalesce keeps a missing or NULL template a plain FALSE, so ``other`` can negate it.
+    branches: list[ColumnElement[bool]] = [func.coalesce(newest_template_id, "").in_(template_ids)]
+    if "Report" in service_ids:
+        branches.append(and_(word_draft, is_report))
+    if "General Book" in service_ids:
+        branches.append(and_(word_draft, not_(is_report), Book.classification_code.is_not(None)))
+    branches.append(
         and_(
             Book.id.not_in(select(BookVersion.book_id).correlate(Book)),
             not_(word_draft),
             Book.subject.is_not(None),
-            or_(*[Book.subject.ilike(f"{p}%") for p in prefixes]),
-        ),
+            _HasPrefix(Book.subject, literal_column("|".join(prefixes))),
+        )
     )
+    return or_(*branches)
 
 
 #: States an inmate_reporter's own draft/returned/rejected report stays
@@ -480,6 +516,7 @@ def _scoped_book_visible(db: Session, book: Book, user: User) -> bool:
     return False
 
 
+@lru_cache(maxsize=256)
 def _stray_record_clause() -> ColumnElement[bool]:
     """SQL mirror of ``record_categories.is_stray_record`` for the correlated Book."""
     services_by_filing: dict[str, list[str]] = {}
@@ -491,19 +528,19 @@ def _stray_record_clause() -> ColumnElement[bool]:
             and_(
                 Book.category_id.is_not(None),
                 Book.category_id.not_in(sorted([*classification_codes, filing_category])),
-                or_(*[service_clause(service_id) for service_id in service_ids]),
+                services_clause(service_ids),
             )
             for filing_category, service_ids in sorted(services_by_filing.items())
         ]
     )
 
 
-def record_service_clause(service_id: str) -> ColumnElement[bool]:
+def record_services_clause(service_ids: Collection[str]) -> ColumnElement[bool]:
     """SQL mirror of ``record_categories.record_services``: the correlated Book
-    answers to ``service_id``'s ``books.servicerecords.*`` gate."""
-    if service_id == OTHER_SERVICE_ID:
-        return or_(service_clause(OTHER_SERVICE_ID), _stray_record_clause())
-    return service_clause(service_id)
+    answers to the ``books.servicerecords.*`` gate of any of ``service_ids``."""
+    if OTHER_SERVICE_ID in service_ids:
+        return or_(services_clause(service_ids), _stray_record_clause())
+    return services_clause(service_ids)
 
 
 def _stored_category_in_clause(code_set: set[str]) -> ColumnElement[bool]:
@@ -530,20 +567,16 @@ def record_category_in_clause(codes: Collection[str]) -> ColumnElement[bool]:
     if not codes:
         return false()
     code_set = set(codes)
-    unclassified = [
-        service_clause(service_id)
-        for service_id, code in SERVICE_RECORD_CATEGORY.items()
-        if code in code_set
-    ]
-    unclassified.append(
-        and_(service_clause(OTHER_SERVICE_ID), _stored_category_in_clause(code_set))
+    unclassified = or_(
+        services_clause([s for s, code in SERVICE_RECORD_CATEGORY.items() if code in code_set]),
+        and_(service_clause(OTHER_SERVICE_ID), _stored_category_in_clause(code_set)),
     )
     return or_(
         and_(
             Book.classification_code.is_not(None),
             Book.classification_code.in_(sorted(code_set)),
         ),
-        and_(Book.classification_code.is_(None), or_(*unclassified)),
+        and_(Book.classification_code.is_(None), unclassified),
     )
 
 
@@ -607,14 +640,15 @@ def _confidentiality_clause(
             or_(level == "general", and_(level.in_(("personal", "directed")), creator)),
         )
     recipient = active_recipient_clause(user.id)
-    branches = [
-        and_(level == "general", or_(type_ok, recipient)),
+    # ``type_ok`` is the expensive part, so it appears once.
+    typed = ["general"]
+    if perm_service.has_capability(db, user, "books.secret"):
+        typed.append("secret")
+    return or_(
+        and_(level.in_(typed), or_(type_ok, recipient)),
         and_(level == "personal", creator),
         and_(level == "directed", or_(creator, recipient)),
-    ]
-    if perm_service.has_capability(db, user, "books.secret"):
-        branches.append(and_(level == "secret", or_(type_ok, recipient)))
-    return or_(*branches)
+    )
 
 
 def _confidentiality_allows(
@@ -650,11 +684,7 @@ def _record_type_clause(db: Session, user: User) -> ColumnElement[bool] | None:
     if denied_categories:
         clauses.append(not_(_category_gate_hidden_clause(user, denied_categories)))
     if denied_services:
-        clauses.append(
-            not_(
-                or_(*[record_service_clause(service_id) for service_id in sorted(denied_services)])
-            )
-        )
+        clauses.append(not_(record_services_clause(denied_services)))
     if is_scoped_role(user):
         clauses.append(_scoped_visibility_clause(user))
     return and_(*clauses) if clauses else None
@@ -667,7 +697,7 @@ def _category_gate_hidden_clause(user: User, denied_categories: set[str]) -> Col
     hidden = record_gate_category_in_clause(denied_categories)
     exempt = category_exempt_services(user)
     if exempt:
-        hidden = and_(hidden, not_(or_(*[service_clause(s) for s in sorted(exempt)])))
+        hidden = and_(hidden, not_(services_clause(exempt)))
     return hidden
 
 
@@ -850,6 +880,8 @@ def require_record_type_access(
 def assert_record_type_visible(db: Session, user: User, row: Book) -> None:
     """Raise the stable 403 when ``row`` belongs to a denied record type."""
     denied_services, denied_categories = perm_service.denied_record_types(db, user)
+    if not denied_services and not denied_categories:
+        return
     newest = max(row.versions, key=lambda version: version.version_no, default=None)
     draft_service = (
         word_draft_service(row.category_id, row.ref_number, row.classification_code)
@@ -1700,6 +1732,20 @@ def get_book(
     return row
 
 
+def _reload_book(db: Session, book_id: int) -> Book:
+    """The book as saved now. A session keeps the rows it read before a slow step or a
+    wait, and saving from those would undo what another person did in between."""
+    row = db.scalar(
+        select(Book)
+        .options(selectinload(Book.versions).selectinload(BookVersion.approval_steps))
+        .where(Book.id == book_id, Book.deleted_at.is_(None))
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        raise NotFoundError("BOOK_NOT_FOUND", f"Book {book_id} does not exist", id=book_id)
+    return row
+
+
 def get_book_by_ref(db: Session, ref_number: str) -> Book:
     """Resolve a book by its exact (case-insensitive) ``ref_number``.
 
@@ -2029,7 +2075,7 @@ def set_leave_status(db: Session, leave: Leave, status: str, *, user_id: int | N
 def _commit_approval_state(
     db: Session, book: Book, *, user_id: int | None, notify: bool = True
 ) -> None:
-    """Commit a chain decision and its linked leave together; notify only afterwards.
+    """Commit a chain decision, its linked leave and the employee message together.
 
     Record-kind leaves cannot be approved through Leaves PATCH. A sign-gated
     leave (``form_policy.is_sign_gated_leave``) mirrors the record's verdict,
@@ -2076,36 +2122,37 @@ def _commit_approval_state(
                     book.approval_state, "Pending"
                 )
             status_changed = set_leave_status(db, leave, status, user_id=user_id)
+
+    def announce() -> None:
+        if (
+            not notify
+            or book.approval_state != "approved"
+            or book.voided_at is not None
+            or book.deleted_at is not None
+        ):
+            return
+        if notify_dispatch.approval_notification_eligible(
+            db,
+            book,
+            template_id=template_id,
+            target=notify_dispatch.book_event(db, book),
+            gated=gated,
+            status_changed=status_changed,
+        ):
+            notify_dispatch.auto_send_for_book(
+                db,
+                book.id,
+                sent_by=user_id,
+                choice=document_service.inherited_notify_employee(book),
+            )
+
+    message = notify_dispatch.Outbox(db, announce)
+    message.save()
     db.commit()
     db.refresh(book)
     if status_changed and leave is not None:
         leave_service._cache_invalidate_employee(leave.employee_id)
-    if (
-        not notify
-        or book.approval_state != "approved"
-        or book.voided_at is not None
-        or book.deleted_at is not None
-    ):
-        return
-    if not notify_dispatch.approval_notification_eligible(
-        db,
-        book,
-        template_id=template_id,
-        target=notify_dispatch.book_event(db, book),
-        gated=gated,
-        status_changed=status_changed,
-    ):
-        return
-    try:
-        notify_dispatch.auto_send_for_book(
-            db,
-            book.id,
-            sent_by=user_id,
-            choice=document_service.inherited_notify_employee(book),
-        )
-    except Exception:
-        db.rollback()
-        log.exception("auto notification failed for approved book %s", book.id)
+    message.deliver()
 
 
 def _current_pending_step(book: Book) -> BookApprovalStep | None:
@@ -3513,7 +3560,9 @@ def _history_assignment_version_no(book: Book, user_id: int, kind: str) -> int |
     return candidates[-1][0]
 
 
-def _worklist_candidate_book_ids(db: Session, *, user_id: int, kind: str) -> set[int]:
+def _worklist_candidate_book_ids(
+    db: Session, *, user_id: int, kind: str, pending_only: bool = False
+) -> set[int]:
     # Report managers retain approver steps, but belong in the review worklist.
     candidate_kinds = ("approver", "reviewer") if kind == "reviewer" else ("approver",)
     current_version_no = (
@@ -3536,6 +3585,8 @@ def _worklist_candidate_book_ids(db: Session, *, user_id: int, kind: str) -> set
             )
         )
     )
+    if pending_only:
+        return pending
     history_steps = set(
         db.scalars(
             select(BookApprovalStep.book_id)
@@ -3575,7 +3626,10 @@ def _approval_worklist(db: Session, user: User, *, kind: str, status: str) -> li
     if kind == "reviewer" and status not in REVIEW_ALLOWED_STATUSES:
         raise ValidationFailedError("BAD_STATUS", "Review status must be 'pending' or 'all'")
     can_sign = kind == "approver" and perm_service.has_capability(db, user, "books.approve")
-    book_ids = _worklist_candidate_book_ids(db, user_id=user.id, kind=kind)
+    # A "pending" row needs a pending step of the caller's; skip their signing history.
+    book_ids = _worklist_candidate_book_ids(
+        db, user_id=user.id, kind=kind, pending_only=status == "pending"
+    )
     if not book_ids:
         return []
     stmt = (
@@ -3929,6 +3983,19 @@ def _sent_worklist_rows(
     ]
 
 
+def _sent_counts(db: Session, user: User) -> dict[str | None, int]:
+    """The caller's visible submissions by approval state."""
+    stmt = (
+        select(Book.approval_state, func.count())
+        .where(Book.deleted_at.is_(None), Book.submitted_by_user_id == user.id)
+        .group_by(Book.approval_state)
+    )
+    visibility = user_visibility_clause(db, user)
+    if visibility is not None:
+        stmt = stmt.where(visibility)
+    return {state: count for state, count in db.execute(stmt).tuples()}
+
+
 def approval_log_sent(
     db: Session,
     *,
@@ -3940,17 +4007,8 @@ def approval_log_sent(
 ) -> tuple[list[ApprovalLogItem], int]:
     """Books the caller submitted for approval — their outbox. Current
     pending submissions unless ``status`` narrows to one aggregate state."""
-    count_stmt = (
-        select(func.count())
-        .select_from(Book)
-        .where(Book.deleted_at.is_(None), Book.submitted_by_user_id == user.id)
-    )
-    visibility = user_visibility_clause(db, user)
-    if visibility is not None:
-        count_stmt = count_stmt.where(visibility)
-    if status != "all":
-        count_stmt = count_stmt.where(Book.approval_state == status)
-    total = db.execute(count_stmt).scalar_one()
+    counts = _sent_counts(db, user)
+    total = sum(counts.values()) if status == "all" else counts.get(status, 0)
     ordered = _sort_worklist(
         _sent_worklist_rows(db, user, status=status),
         sort=sort,
@@ -4041,21 +4099,17 @@ def approval_summary(db: Session, user: User) -> ApprovalSummaryResponse:
     can_sign = perm_service.has_capability(db, user, "books.approve")
     signature_rows = _approval_worklist(db, user, kind="approver", status="pending")
     review_rows = _approval_worklist(db, user, kind="reviewer", status="pending")
-    approver_history = _approval_worklist(db, user, kind="approver", status="all")
-    reviewer_history = _approval_worklist(db, user, kind="reviewer", status="all")
     can_view_sent = perm_service.has_capability(db, user, "books.view")
-    sent_items, sent_total = (
-        approval_log_sent(db, user=user, limit=1, offset=0, status="pending", sort="oldest")
-        if can_view_sent
-        else ([], 0)
-    )
+    submitted = _sent_counts(db, user) if can_view_sent else {}
+    sent_total = submitted.get("pending", 0)
+    sent_items: list[ApprovalLogItem] = []
+    if sent_total:
+        sent_items, _ = approval_log_sent(
+            db, user=user, limit=1, offset=0, status="pending", sort="oldest"
+        )
     # Signer-returned submissions only: records this caller SENT that a
     # signer returned for changes — not their own received-approver history.
-    _, returned_total = (
-        approval_log_sent(db, user=user, limit=0, offset=0, status="returned")
-        if can_view_sent
-        else ([], 0)
-    )
+    returned_total = submitted.get("returned", 0)
 
     def _oldest(rows: list[_WorklistRow]) -> ApprovalLogItem | None:
         if not rows:
@@ -4066,9 +4120,10 @@ def approval_summary(db: Session, user: User) -> ApprovalSummaryResponse:
         )
 
     available_kinds: list[Literal["approver", "reviewer"]] = []
-    if can_sign or approver_history:
+    # The full history is loaded only when nothing cheaper answers the question.
+    if can_sign or _approval_worklist(db, user, kind="approver", status="all"):
         available_kinds.append("approver")
-    if review_rows or reviewer_history:
+    if review_rows or _approval_worklist(db, user, kind="reviewer", status="all"):
         available_kinds.append("reviewer")
     actionable_books = {row.book.id for row in signature_rows} | {
         row.book.id for row in review_rows
@@ -4616,16 +4671,21 @@ def add_attachment(
         )
 
     version = _current_version(book)
+    barcodes = []
     if version is not None and version.template_id == "General Book":
         from app.core.extraction.ocr import decode_codes_from_bytes
 
         barcodes = [code for code in decode_codes_from_bytes(data) if code.source == "code39"]
+    # Reading barcodes takes seconds: a manager may have decided meanwhile.
+    book = _reload_book(db, book_id)
+    version = _current_version(book)
+    if barcodes:
         if any(code.ref.casefold() != book.ref_number.casefold() for code in barcodes):
             raise ValidationFailedError(
                 "BOOK_BARCODE_REF_MISMATCH",
                 "الرقم المرجعي في الباركود لا يطابق السجل المحدد",
             )
-        if barcodes and book.approval_state != "awaiting_scan":
+        if book.approval_state != "awaiting_scan":
             raise ValidationFailedError(
                 "BOOK_NOT_AWAITING_SCAN",
                 "هذا السجل غير جاهز لاستلام النسخة الموقعة",
@@ -5116,7 +5176,7 @@ def detach_attachment(db: Session, book_id: int, rel_path: str) -> Book:
     """Remove a plain attachment (the inverse of the append branch of
     ``add_attachment``): drop ``rel_path`` from ``Book.attachment_paths`` and
     delete the file. Used to UNDO an auto-filed scan. Idempotent."""
-    book = get_book(db, book_id)
+    book = _reload_book(db, book_id)
     paths = list(book.attachment_paths or [])
     if rel_path in paths:
         paths.remove(rel_path)
@@ -5272,7 +5332,7 @@ __all__ = [
     "record_category_in_clause",
     "record_gate_category_in_clause",
     "record_review",
-    "record_service_clause",
+    "record_services_clause",
     "remove_reviewer",
     "replace_attachment",
     "replace_signed_copy",
@@ -5283,6 +5343,7 @@ __all__ = [
     "resolve_user_name_by_id",
     "revoke_revision_access",
     "service_clause",
+    "services_clause",
     "sign_book",
     "sms_for_book",
     "submit_for_approval",

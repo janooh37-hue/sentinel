@@ -86,7 +86,8 @@ describe('attendance setup <-> URL query', () => {
       daily: true,
       dailyEx: true,
       punches: false,
-      sign: false,
+      notes: true,
+      sign: true,
       lang: 'en',
       orient: 'landscape',
     }

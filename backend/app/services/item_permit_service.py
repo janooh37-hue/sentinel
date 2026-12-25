@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -144,10 +145,19 @@ def get_item_permit(db: Session, permit_id: int) -> ItemPermit:
     return row
 
 
+def to_reads(rows: Sequence[ItemPermit], *, db: Session, user: User) -> list[ItemPermitRead]:
+    """A page of ``to_read``, with one visibility query for all its letters."""
+    books = permit_service.readable_books(db, (row.book_id for row in rows), user)
+    return [_read(row, books.get(row.book_id or 0), user) for row in rows]
+
+
 def to_read(row: ItemPermit, *, db: Session, user: User | None = None) -> ItemPermitRead:
     """With ``user``, a letter Record they cannot open is reported as absent."""
+    return _read(row, permit_service.readable_book(db, row.book_id, user), user)
+
+
+def _read(row: ItemPermit, book: Book | None, user: User | None) -> ItemPermitRead:
     emp = row.employee
-    book = permit_service.readable_book(db, row.book_id, user)
     return ItemPermitRead.model_validate(
         {
             **row.__dict__,

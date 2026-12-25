@@ -4,13 +4,14 @@
  * and actions, without requiring anyone to select a tiny plotted mark.
  */
 
+import { useContext } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
 
-import { CorrectAttendanceButton } from './AttendanceCorrectionEntry'
-import { useAttendanceCorrection } from './attendanceCorrectionContext'
+import { CorrectAttendanceButton, ReviewAttendanceButton } from './AttendanceCorrectionEntry'
+import { AttendanceReviewCases, useAttendanceCorrection } from './attendanceCorrectionContext'
 import { AttendanceStatusDot } from './AttendanceStatusDot'
 import type { AttendanceRow, StateInput } from './attendanceModel'
 import {
@@ -73,6 +74,7 @@ export function TimelineView({
 }: Props): React.JSX.Element {
   const { t } = useTranslation()
   const { openCorrection } = useAttendanceCorrection()
+  const reviewCases = useContext(AttendanceReviewCases)
   const input = { now, graceMinutes }
   const sections = splitByShift(rows).flatMap(([shiftCode, shiftRows]) =>
     [...groupByUnitAndPost(shiftRows).entries()].map(([unit, posts]) => ({ shiftCode, unit, posts })),
@@ -84,6 +86,9 @@ export function TimelineView({
         const unitRows = [...posts.values()].flat()
         const first = unitRows[0]
         const axis = timeAxis(unitRows, input)
+        // Reserve one review column across the entire axis, including rows
+        // without an exception. Otherwise equal times plot at different x's.
+        const reviewColumn = !!reviewCases?.size && unitRows.some((row) => reviewCases.has(row.case_id))
         const offsets = unitRows
           .map(arrivalOffsetMinutes)
           .filter((value): value is number => value !== null)
@@ -114,7 +119,7 @@ export function TimelineView({
             {axis && (
               <div
                 aria-hidden
-                className={`hidden grid-cols-[190px_minmax(0,1fr)_170px] gap-3 ps-4 pt-3 text-[0.68em] text-muted-foreground sm:grid [@media(pointer:coarse)]:hidden ${openCorrection ? 'pe-[3.5rem]' : 'pe-4'}`}
+                className={`hidden grid-cols-[190px_minmax(0,1fr)_170px] gap-3 ps-4 pt-3 text-[0.68em] text-muted-foreground sm:grid [@media(pointer:coarse)]:hidden ${openCorrection ? 'pe-[3.5rem]' : 'pe-4'} ${reviewColumn ? 'me-[6.25rem]' : ''}`}
               >
                 <span>{t('attendance.timeline.employee')}</span>
                 <span className="flex justify-between gap-2">
@@ -135,6 +140,7 @@ export function TimelineView({
                       key={row.case_id}
                       row={row}
                       axis={axis}
+                      reviewColumn={reviewColumn}
                       input={input}
                       operationalDate={operationalDate}
                       onOpenEmployee={onOpenEmployee}
@@ -157,12 +163,14 @@ export function TimelineView({
 function TimelineRow({
   row,
   axis,
+  reviewColumn,
   input,
   operationalDate,
   onOpenEmployee,
 }: {
   row: AttendanceRow
   axis: Axis | null
+  reviewColumn: boolean
   input: StateInput
   operationalDate: string
   onOpenEmployee: (employeeId: string) => void
@@ -273,6 +281,11 @@ function TimelineRow({
           <span className="block wrap-anywhere">{status}</span>
         </span>
       </button>
+      {reviewColumn && (
+        <div className="flex justify-end empty:hidden sm:w-[5.5rem] sm:shrink-0 sm:empty:flex">
+          <ReviewAttendanceButton row={row} name={name} />
+        </div>
+      )}
       <CorrectAttendanceButton
         target={{ caseId: row.case_id, employeeId: row.employee_id, employeeName: name, operationalDate, shiftCode: row.shift_code }}
         className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"

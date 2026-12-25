@@ -18,6 +18,7 @@ from pydantic import (
 from app.config import OfficeHolidayName
 from app.core.leave_lifecycle import LeaveKind
 from app.schemas._base import ORMBase
+from app.schemas.friday_duty import EmployeeFridayRead
 
 # The leave lifecycle recognizes these configured kinds.  Values are persisted
 # in this canonical form so evaluation code never needs to interpret UI labels
@@ -261,6 +262,8 @@ class SelfShiftRead(ORMBase):
     #: True while an active (unrevoked) human correction overlays this case.
     corrected: bool = False
     leave_kind: LeaveKind | None = None
+    #: Names the course on a training day; other kinds need only ``leave_kind``.
+    leave_label: str | None = None
     duty_segments: list[DutySegmentRead] = Field(default_factory=list)
 
 
@@ -684,6 +687,9 @@ class EmployeeAttendanceDayRead(ORMBase):
     #: Same effective arrival and departure as on ``AttendanceDayRowRead``.
     first_in_at: datetime | None = None
     final_out_at: datetime | None = None
+    missing_checkout: bool | None = None
+    #: Print only: both calendar dates have sick leave. Null when not verifiable.
+    sick_night_covered: bool | None = None
     early_exit_minutes: int | None = Field(default=None, ge=0)
     corrected: bool = False
     duty_segments: list[DutySegmentRead] = Field(default_factory=list)
@@ -766,6 +772,13 @@ class EmployeeAttendanceRangeRead(BaseModel):
     from_date: date
     to_date: date
     days: list[EmployeeAttendanceDayRead]
+    calendar_leaves: dict[date, list[str]] = Field(default_factory=dict)
+    #: Leaves on each date with a paper this reader may open.
+    leave_papers: dict[date, list[int]] = Field(default_factory=dict)
+    #: Issued Friday rosters on dates without an attendance case.
+    friday_duty: dict[date, EmployeeFridayRead] = Field(default_factory=dict)
+    #: Approved permits on visible dates. Null duration when no readable numeric hours exist.
+    print_permits: dict[date, list[float | None]] = Field(default_factory=dict)
     habits: list[EmployeeAttendanceHabitRead] = Field(default_factory=list)
     office_holidays: dict[date, OfficeHolidayName] = Field(default_factory=dict)
     holiday_announcements: list[HolidayAnnouncementRead] = Field(default_factory=list)

@@ -98,8 +98,7 @@ def save_signature(db: Session, user: User, filename: str, data: bytes) -> User:
 
     stale_account = _account_path(user.signature_path, settings.data_dir)
     if profile is not None:
-        profile.parent.mkdir(parents=True, exist_ok=True)
-        profile.write_bytes(png)
+        signature_core.write_png(profile, png)
         user.signature_path = None
     else:
         dest = _dir(user.id) / signature_core.SIGNATURE_FILENAME
@@ -108,7 +107,7 @@ def save_signature(db: Session, user: User, filename: str, data: bytes) -> User:
         for old in dest.parent.glob("signature.*"):
             if old != dest:
                 old.unlink(missing_ok=True)
-        dest.write_bytes(png)
+        signature_core.write_png(dest, png)
         profile = dest
         user.signature_path = dest.resolve().relative_to(settings.data_dir.resolve()).as_posix()
     if stale_account is not None and stale_account != profile:

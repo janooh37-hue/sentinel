@@ -35,6 +35,7 @@ from app.api.errors import AppError, ValidationFailedError
 from app.core import form_policy
 from app.core.classifications import CLASSIFICATIONS
 from app.core.form_kind import OTHER_SERVICE_ID
+from app.core.record_lock import record_lock
 from app.core.roles import FLEET_REPORTER_ROLE, INMATE_REPORTER_ROLE
 from app.core.scoped_roles import is_scoped_role
 from app.db.models import (
@@ -111,6 +112,7 @@ from app.schemas.book import (
 )
 from app.schemas.notify import NotifyMessageRead as NotifyMessageRead
 from app.services import (
+    _pdf_executor,
     book_folder_service,
     book_link_service,
     book_send_service,
@@ -832,12 +834,14 @@ def _fill_draft_fields(
     row: Book,
     db: Session,
     by_book: dict[int, BookEditSession] | None = None,
+    names: dict[int, str] | None = None,
 ) -> None:
     """Populate classification_code, voided_at, is_draft, edit_session on item.
 
     ``by_book`` is a pre-fetched {book_id: active_session} map for batch callers
-    (list endpoints).  Pass ``None`` for single-row callers — a direct query is
-    used instead (no N+1 on a single row).
+    (list endpoints), ``names`` the display names of those sessions' users.  Pass
+    ``None`` for single-row callers — a direct query is used instead (no N+1 on a
+    single row).
     """
     item.classification_code = row.classification_code
     item.voided_at = row.voided_at
@@ -849,7 +853,11 @@ def _fill_draft_fields(
     if active is not None:
         item.edit_session = BookEditSessionRead(
             user_id=active.user_id,
-            user_name=book_service.resolve_user_name_by_id(db, active.user_id),
+            user_name=(
+                names.get(active.user_id)
+                if names is not None
+                else book_service.resolve_user_name_by_id(db, active.user_id)
+            ),
             state=active.state,
             last_put_at=active.last_put_at,
             created_at=active.created_at,
@@ -913,6 +921,7 @@ def list_books(
             .all()
         )
         by_book = {s.book_id: s for s in sessions if s.book_id is not None}
+    editors = book_service.resolve_names_by_ids(db, {s.user_id for s in by_book.values()})
     inbox_by_book = book_send_service.my_inbox(db, user.id, [row.id for row in rows])
     filing_details = (
         book_service.folder_filing_details(db, folder_id, [row.id for row in rows])
@@ -926,7 +935,7 @@ def list_books(
         item.search_snippet = fts_snippets.get(row.id) or None
         if row.id in filing_details:
             item.filed_by_name, item.filed_by_name_ar, item.filed_at = filing_details[row.id]
-        _fill_draft_fields(item, row, db, by_book=by_book)
+        _fill_draft_fields(item, row, db, by_book=by_book, names=editors)
         items.append(item)
     _attach_creator_names(db, rows, items)
     if inbox is not None or folder_id is not None:
@@ -1902,6 +1911,8 @@ def get_book(
 ) -> BookRead:
     row = book_service.get_book_detail(db, book_id, include_deleted=include_deleted)
     item = _build_book_response(db, row, user, version_id=version_id)
+    if item.can_sign:
+        _pdf_executor.prewarm()
     if mark_read and item.my_inbox is not None:
         first_read = book_send_service.mark_read(db, user.id, row.id)
         if first_read is not None:
@@ -2428,14 +2439,15 @@ def scan_back_book(
                 "هذا السجل غير جاهز لاستلام النسخة الموقعة",
             )
         if match.confidence == 1.0:
-            row = book_service.add_attachment(
-                db,
-                match.book.book_id,
-                file.filename or "scan",
-                data,
-                user=user,
-                as_signed=True,
-            )
+            with record_lock("book", match.book.book_id):
+                row = book_service.add_attachment(
+                    db,
+                    match.book.book_id,
+                    file.filename or "scan",
+                    data,
+                    user=user,
+                    as_signed=True,
+                )
             return ScanBackResult(
                 book_id=row.id,
                 ref_number=row.ref_number,
@@ -2464,7 +2476,7 @@ def scan_back_book(
 
 
 @router.post("/{book_id}/attachments", response_model=BookRead)
-async def add_book_attachment(
+def add_book_attachment(
     book_id: int,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("books.edit"))],
@@ -2475,12 +2487,13 @@ async def add_book_attachment(
     signature). For a ``none``/``pending`` book, ``as_signed=true`` records the
     upload as the signed copy and approves the record; otherwise it is filed as a
     plain attachment. Authority is ``books.edit`` for every path."""
-    _require_full_book(db, user, book_id, write=True)
-    data = await upload.read()
-    row = book_service.add_attachment(
-        db, book_id, upload.filename or "scan", data, user=user, as_signed=as_signed
-    )
-    return _build_book_response(db, row, user)
+    data = upload.file.read()
+    with record_lock("book", book_id):
+        _require_full_book(db, user, book_id, write=True)
+        row = book_service.add_attachment(
+            db, book_id, upload.filename or "scan", data, user=user, as_signed=as_signed
+        )
+        return _build_book_response(db, row, user)
 
 
 @router.get("/{book_id}/attachments/{index}")
@@ -2521,16 +2534,17 @@ def delete_book_attachment(
     """Delete one plain attachment by its ``attachment_paths`` index (undo a
     wrongly-uploaded scan). Does not touch a signed copy — see
     ``DELETE /{book_id}/signed-copy``."""
-    book = _require_full_book(db, user, book_id, write=True)
-    paths = book.attachment_paths or []
-    if index < 0 or index >= len(paths):
-        raise HTTPException(status_code=404, detail="attachment not found")
-    row = book_service.detach_attachment(db, book_id, paths[index])
-    return _build_book_response(db, row, user)
+    with record_lock("book", book_id):
+        book = _require_full_book(db, user, book_id, write=True)
+        paths = book.attachment_paths or []
+        if index < 0 or index >= len(paths):
+            raise HTTPException(status_code=404, detail="attachment not found")
+        row = book_service.detach_attachment(db, book_id, paths[index])
+        return _build_book_response(db, row, user)
 
 
 @router.put("/{book_id}/attachments/{index}", response_model=BookRead)
-async def replace_book_attachment(
+def replace_book_attachment(
     book_id: int,
     index: int,
     db: Annotated[Session, Depends(get_db)],
@@ -2538,30 +2552,32 @@ async def replace_book_attachment(
     upload: Annotated[UploadFile, File(alias="file")],
 ) -> BookRead:
     """Replace one plain attachment's bytes, keeping its index (fix a wrong upload)."""
-    _require_full_book(db, user, book_id, write=True)
-    data = await upload.read()
-    row = book_service.replace_attachment(db, book_id, index, upload.filename or "scan", data)
-    return _build_book_response(db, row, user)
+    data = upload.file.read()
+    with record_lock("book", book_id):
+        _require_full_book(db, user, book_id, write=True)
+        row = book_service.replace_attachment(db, book_id, index, upload.filename or "scan", data)
+        return _build_book_response(db, row, user)
 
 
 @router.put("/{book_id}/signed-copy", response_model=BookRead)
-async def replace_signed_copy(
+def replace_signed_copy(
     book_id: int,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("books.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
 ) -> BookRead:
     """Replace the signed copy's bytes, keeping the record approved."""
-    _require_full_book(db, user, book_id, write=True)
-    data = await upload.read()
-    row = book_service.replace_signed_copy(
-        db, book_id, upload.filename or "signed", data, user=user
-    )
-    return _build_book_response(db, row, user)
+    data = upload.file.read()
+    with record_lock("book", book_id):
+        _require_full_book(db, user, book_id, write=True)
+        row = book_service.replace_signed_copy(
+            db, book_id, upload.filename or "signed", data, user=user
+        )
+        return _build_book_response(db, row, user)
 
 
 @router.post("/{book_id}/attachments/{index}/pages", response_model=BookRead)
-async def append_book_attachment_pages(
+def append_book_attachment_pages(
     book_id: int,
     index: int,
     db: Annotated[Session, Depends(get_db)],
@@ -2569,10 +2585,13 @@ async def append_book_attachment_pages(
     upload: Annotated[UploadFile, File(alias="file")],
 ) -> BookRead:
     """Append the uploaded PDF/image pages to one attachment, keeping its index."""
-    _require_full_book(db, user, book_id, write=True)
-    data = await upload.read()
-    row = book_service.append_attachment_pages(db, book_id, index, upload.filename or "page", data)
-    return _build_book_response(db, row, user)
+    data = upload.file.read()
+    with record_lock("book", book_id):
+        _require_full_book(db, user, book_id, write=True)
+        row = book_service.append_attachment_pages(
+            db, book_id, index, upload.filename or "page", data
+        )
+        return _build_book_response(db, row, user)
 
 
 @router.delete("/{book_id}/attachments/{index}/pages/{page}", response_model=BookRead)
@@ -2584,25 +2603,27 @@ def delete_book_attachment_page(
     user: Annotated[User, Depends(require_capability("books.edit"))],
 ) -> BookRead:
     """Remove one zero-based page from an attachment (never its only page)."""
-    _require_full_book(db, user, book_id, write=True)
-    row = book_service.delete_attachment_page(db, book_id, index, page)
-    return _build_book_response(db, row, user)
+    with record_lock("book", book_id):
+        _require_full_book(db, user, book_id, write=True)
+        row = book_service.delete_attachment_page(db, book_id, index, page)
+        return _build_book_response(db, row, user)
 
 
 @router.post("/{book_id}/signed-copy/pages", response_model=BookRead)
-async def append_signed_copy_pages(
+def append_signed_copy_pages(
     book_id: int,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("books.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
 ) -> BookRead:
     """Append pages to the signed scan, keeping the record approved."""
-    _require_full_book(db, user, book_id, write=True)
-    data = await upload.read()
-    row = book_service.append_signed_copy_pages(
-        db, book_id, upload.filename or "page", data, user=user
-    )
-    return _build_book_response(db, row, user)
+    data = upload.file.read()
+    with record_lock("book", book_id):
+        _require_full_book(db, user, book_id, write=True)
+        row = book_service.append_signed_copy_pages(
+            db, book_id, upload.filename or "page", data, user=user
+        )
+        return _build_book_response(db, row, user)
 
 
 @router.delete("/{book_id}/signed-copy/pages/{page}", response_model=BookRead)
@@ -2613,9 +2634,10 @@ def delete_signed_copy_page(
     user: Annotated[User, Depends(require_capability("books.edit"))],
 ) -> BookRead:
     """Remove one zero-based page of the signed scan (never its only page)."""
-    _require_full_book(db, user, book_id, write=True)
-    row = book_service.delete_signed_copy_page(db, book_id, page, user=user)
-    return _build_book_response(db, row, user)
+    with record_lock("book", book_id):
+        _require_full_book(db, user, book_id, write=True)
+        row = book_service.delete_signed_copy_page(db, book_id, page, user=user)
+        return _build_book_response(db, row, user)
 
 
 @router.delete("/{book_id}/signed-copy", response_model=BookRead)
@@ -2625,9 +2647,10 @@ def unfile_signed_copy(
     user: Annotated[User, Depends(require_capability("books.edit"))],
 ) -> BookRead:
     """Undo a filed signed copy and revert the record's approval state."""
-    _require_full_book(db, user, book_id, write=True)
-    row = book_service.unfile_signed_copy(db, book_id, user=user)
-    return _build_book_response(db, row, user)
+    with record_lock("book", book_id):
+        _require_full_book(db, user, book_id, write=True)
+        row = book_service.unfile_signed_copy(db, book_id, user=user)
+        return _build_book_response(db, row, user)
 
 
 @router.get("/{book_id}/imported-document")

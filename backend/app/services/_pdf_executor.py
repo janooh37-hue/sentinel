@@ -27,7 +27,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import CancelledError, Future, ProcessPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
@@ -41,10 +41,14 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 IDLE_QUIT_SECONDS = 120.0
+PREWARM_TIMEOUT_SECONDS = 30.0  # a cold start takes 1-5 s
 
 _executor: ProcessPoolExecutor | None = None
 _idle_timer: threading.Timer | None = None
-_lock = threading.Lock()
+_lock = threading.RLock()
+_hung_at_start: ProcessPoolExecutor | None = None
+_active = 0  # real calls waiting for or running in the worker
+_last_used = float("-inf")  # monotonic time Word was last used or asked to start
 
 _MEASUREMENT_CACHE_MAX = 32
 _measurement_cache: OrderedDict[tuple[str, str, int], SignatureLayout] = OrderedDict()
@@ -66,7 +70,7 @@ def _reap_wedged_pool(executor: ProcessPoolExecutor) -> None:
     with _lock:
         if _executor is executor:
             _executor = None
-    for pid, proc in list(executor._processes.items()):
+    for pid, proc in list((executor._processes or {}).items()):
         log.warning("Reaping wedged PDF worker pid=%s", pid)
         try:
             if sys.platform == "win32":
@@ -92,8 +96,49 @@ def _timed(
     return result, started, time.time(), word_pdf.take_timings()
 
 
+def _run_in_pool(
+    fn: Callable[..., Any],
+    args: tuple[object, ...],
+    kwargs: dict[str, object],
+    timeout: float,
+    submitted: float,
+) -> tuple[Any, float, float, list[dict[str, Any]]]:
+    global _last_used
+    executor = get_executor()
+    try:
+        fut = executor.submit(_timed, fn, *args, **kwargs)
+    except BrokenProcessPool:  # the worker died while idle; replace it
+        _reap_wedged_pool(executor)
+        executor = get_executor()
+        fut = executor.submit(_timed, fn, *args, **kwargs)
+    try:
+        try:
+            timed = fut.result(timeout=timeout)
+        except (BrokenProcessPool, CancelledError):
+            if executor is not _hung_at_start:
+                raise
+            # This call only waited behind an early start that hung; run it now.
+            executor = get_executor()
+            timed = executor.submit(_timed, fn, *args, **kwargs).result(timeout=timeout)
+    except (FutureTimeoutError, BrokenProcessPool, CancelledError):
+        log.warning(
+            "pdf_worker_timeout",
+            extra={
+                "op": fn.__name__,
+                "timeout_s": timeout,
+                "waited_ms": round((time.time() - submitted) * 1000, 1),
+            },
+        )
+        _reap_wedged_pool(executor)
+        raise
+    _last_used = time.monotonic()
+    _restart_idle_timer(executor)
+    return timed
+
+
 def run_in_worker[T](fn: Callable[..., T], *args: object, timeout: float, **kwargs: object) -> T:
     """Run ``fn`` in the Word worker (or inline under GSSG_INLINE_PDF=1)."""
+    global _active
     submitted = time.time()
     if os.environ.get("GSSG_INLINE_PDF") == "1":
         try:
@@ -101,22 +146,13 @@ def run_in_worker[T](fn: Callable[..., T], *args: object, timeout: float, **kwar
         finally:
             word_pdf.quit_word()
     else:
-        executor = get_executor()
-        fut = executor.submit(_timed, fn, *args, **kwargs)
+        with _lock:
+            _active += 1
         try:
-            timed = fut.result(timeout=timeout)
-        except (FutureTimeoutError, BrokenProcessPool):
-            log.warning(
-                "pdf_worker_timeout",
-                extra={
-                    "op": fn.__name__,
-                    "timeout_s": timeout,
-                    "waited_ms": round((time.time() - submitted) * 1000, 1),
-                },
-            )
-            _reap_wedged_pool(executor)
-            raise
-        _restart_idle_timer(executor)
+            timed = _run_in_pool(fn, args, kwargs, timeout, submitted)
+        finally:
+            with _lock:
+                _active -= 1
     result, started, finished, conversions = timed
     log.info(
         "pdf_worker_op",
@@ -129,6 +165,47 @@ def run_in_worker[T](fn: Callable[..., T], *args: object, timeout: float, **kwar
         },
     )
     return cast("T", result)
+
+
+def prewarm() -> None:
+    """Start Word ahead of a conversion the caller expects soon. Never waits.
+
+    A cold start costs 1-3 s, and a third of conversions paid it. Opening a
+    paper to sign it, or a form to fill in, comes well before the conversion.
+    """
+    global _last_used
+    if sys.platform != "win32" or os.environ.get("GSSG_INLINE_PDF") == "1":
+        return
+    with _lock:  # a real call that starts now sees this one, or is seen here
+        now = time.monotonic()
+        if _active or now - _last_used < IDLE_QUIT_SECONDS / 2:
+            return  # in use, still warm, or already starting
+        _last_used = now
+        executor = get_executor()
+        try:
+            started = executor.submit(word_pdf.word_version)
+        except (RuntimeError, OSError):  # pool broken, or no process to spare
+            log.warning("could not start Word early; the next conversion will", exc_info=True)
+            return
+        _restart_idle_timer(executor)
+
+    def give_up() -> None:
+        # Word hung while starting. Replace the worker, or it blocks the next paper.
+        global _hung_at_start
+        if not started.done():
+            _hung_at_start = executor
+            _reap_wedged_pool(executor)
+
+    watchdog = threading.Timer(PREWARM_TIMEOUT_SECONDS, give_up)
+    watchdog.daemon = True
+    watchdog.start()
+
+    def finished(start: Future[str]) -> None:
+        watchdog.cancel()
+        if not start.cancelled() and (error := start.exception()) is not None:
+            log.warning("could not start Word early", exc_info=error)
+
+    started.add_done_callback(finished)
 
 
 def _restart_idle_timer(executor: ProcessPoolExecutor) -> None:

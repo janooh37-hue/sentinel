@@ -901,7 +901,7 @@ def delete_vehicle_fine(
 
 
 @router.post("/{vehicle_id}/fines/{fine_id}/payment", response_model=VehicleFineRead)
-async def record_vehicle_fine_payment(
+def record_vehicle_fine_payment(
     vehicle_id: int,
     fine_id: int,
     db: Annotated[Session, Depends(get_db)],
@@ -909,7 +909,7 @@ async def record_vehicle_fine_payment(
     file: Annotated[UploadFile | None, File()] = None,
     if_match: Annotated[str | None, Header(alias="If-Match")] = None,
 ) -> VehicleFineRead:
-    data = await file.read(vehicle_service.FINE_RECEIPT_MAX_BYTES + 1) if file is not None else None
+    data = file.file.read(vehicle_service.FINE_RECEIPT_MAX_BYTES + 1) if file is not None else None
     row = vehicle_service.record_payment(
         db,
         vehicle_id,
@@ -924,7 +924,7 @@ async def record_vehicle_fine_payment(
 
 
 @router.put("/{vehicle_id}/fines/{fine_id}/receipt", response_model=VehicleFineRead)
-async def attach_vehicle_fine_receipt(
+def attach_vehicle_fine_receipt(
     vehicle_id: int,
     fine_id: int,
     db: Annotated[Session, Depends(get_db)],
@@ -932,7 +932,7 @@ async def attach_vehicle_fine_receipt(
     file: Annotated[UploadFile, File()],
     if_match: Annotated[str | None, Header(alias="If-Match")] = None,
 ) -> VehicleFineRead:
-    data = await file.read(vehicle_service.FINE_RECEIPT_MAX_BYTES + 1)
+    data = file.file.read(vehicle_service.FINE_RECEIPT_MAX_BYTES + 1)
     row = vehicle_service.attach_receipt(
         db,
         vehicle_id,

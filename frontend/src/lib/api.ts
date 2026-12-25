@@ -16,6 +16,7 @@
 import i18n from 'i18next'
 
 import type { components, paths } from './api.types'
+import type { EmployeeSite } from './employeeSite'
 import type { ExtractedFieldOut } from './extraction'
 // Employee-file statements (Activity statement view, Activity / Attendance prints).
 export type ActivityStatement = components['schemas']['ActivityStatementRead']
@@ -132,10 +133,13 @@ export interface ExpiryItem {
   employee_id: string
   name_en: string
   name_ar: string | null
-  doc_type: 'uae_id' | 'passport'
+  doc_type: 'uae_id' | 'passport' | 'training'
   expiry_date: string
   days_remaining: number
   bucket: 'expired' | 'critical' | 'soon'
+  /** Set for a training certificate. */
+  course_id?: number | null
+  course_name?: string | null
 }
 
 export interface ExpirySummary {
@@ -223,6 +227,10 @@ export type EmployeeLookupItem = components['schemas']['EmployeeLookupItem']
 export type EmployeeLookupRead = components['schemas']['EmployeeLookupRead']
 export type EmployeeLookupResponse = components['schemas']['EmployeeLookupResponse']
 export type EmployeeCreate = components['schemas']['EmployeeCreate']
+export type EmployeeBulkRow = components['schemas']['EmployeeBulkRow']
+export type EmployeeBulkCheck = components['schemas']['EmployeeBulkCheck']
+export type EmployeeBulkRead = components['schemas']['EmployeeBulkRead']
+export type EmployeeBulkResult = components['schemas']['EmployeeBulkResult']
 export type EmployeeNationality = components['schemas']['EmployeeNationalityOut']
 export type EmployeeUpdate = components['schemas']['EmployeeUpdate'] & {
   // Duty-location columns — accepted by PATCH ahead of `gen:api`.
@@ -321,6 +329,8 @@ export type PersonIdScan = components['schemas']['PersonIdScan']
 
 export type PermitUpdate = components['schemas']['PermitUpdate']
 export type PermitSummary = components['schemas']['PermitSummary']
+/** Unexpired permits the operator has to act on, or whose letter awaits the manager. */
+export type PermitLetterFilter = 'attention' | 'pending'
 
 export type ItemPermitRead = components['schemas']['ItemPermitRead']
 export type ItemPermitItem = components['schemas']['ItemPermitItem']
@@ -430,89 +440,34 @@ export type StoreSuggestion = components['schemas']['StoreSuggestion']
 
 // --- assets: armory (generated schema aliases; filters from generated operations) ---
 export type ArmoryActorRead = components['schemas']['ArmoryActorRead']
-export type ArmoryAlertsRead = components['schemas']['ArmoryAlertsRead']
-export type ArmoryAssignmentLineInput = components['schemas']['ArmoryAssignmentLineInput']
-export type ArmoryAssignmentLineRead = components['schemas']['ArmoryAssignmentLineRead']
-export type ArmoryAssignmentPage = components['schemas']['ArmoryAssignmentPage']
-export type ArmoryAssignmentRead = components['schemas']['ArmoryAssignmentRead']
-export type ArmoryAssignmentSummary = components['schemas']['ArmoryAssignmentSummary']
 export type ArmoryBatchIntake = components['schemas']['ArmoryBatchIntake']
 export type ArmoryBatchRead = components['schemas']['ArmoryBatchRead']
-export type ArmoryBatchRef = components['schemas']['ArmoryBatchRef']
-export type ArmoryBulkReturnCreate = components['schemas']['ArmoryBulkReturnCreate']
-export type ArmoryCheckReconciliation = components['schemas']['ArmoryCheckReconciliation']
-export type ArmoryCheckSlotRead = components['schemas']['ArmoryCheckSlotRead']
-export type ArmoryClearanceLineRead = components['schemas']['ArmoryClearanceLineRead']
-export type ArmoryClearanceRead = components['schemas']['ArmoryClearanceRead']
-export type ArmoryClearanceRecordRead = components['schemas']['ArmoryClearanceRecordRead']
-export type ArmoryCountLineRead = components['schemas']['ArmoryCountLineRead']
-export type ArmoryCountObservation = components['schemas']['ArmoryCountObservation']
-export type ArmoryCountPage = components['schemas']['ArmoryCountPage']
-export type ArmoryCountRead = components['schemas']['ArmoryCountRead']
-export type ArmoryCountSerialRef = components['schemas']['ArmoryCountSerialRef']
-export type ArmoryCustodyCreate = components['schemas']['ArmoryCustodyCreate']
-export type ArmoryCustodyReceiptLineRead = components['schemas']['ArmoryCustodyReceiptLineRead']
-export type ArmoryCustodyReceiptRead = components['schemas']['ArmoryCustodyReceiptRead']
-export type ArmoryDecisionBatchInput = components['schemas']['ArmoryDecisionBatchInput']
-export type ArmoryDecisionCreate = components['schemas']['ArmoryDecisionCreate']
-export type ArmoryDecisionRead = components['schemas']['ArmoryDecisionRead']
-export type ArmoryDiscrepancyPage = components['schemas']['ArmoryDiscrepancyPage']
-export type ArmoryDiscrepancyRead = components['schemas']['ArmoryDiscrepancyRead']
-export type ArmoryDutyPostRead = components['schemas']['ArmoryDutyPostRead']
-export type ArmoryEmployeeRead = components['schemas']['ArmoryEmployeeRead']
-export type ArmoryExpiryIntake = components['schemas']['ArmoryExpiryIntake']
-export type ArmoryFindRead = components['schemas']['ArmoryFindRead']
 export type ArmoryGuardPage = components['schemas']['ArmoryGuardPage']
 export type ArmoryGuardRead = components['schemas']['ArmoryGuardRead']
-export type ArmoryHolderRead = components['schemas']['ArmoryHolderRead']
+export type ArmoryHandingCreate = components['schemas']['ArmoryHandingCreate']
 export type ArmoryIntakeLineInput = components['schemas']['ArmoryIntakeLineInput']
 export type ArmoryItemCreate = components['schemas']['ArmoryItemCreate']
 export type ArmoryItemDetailRead = components['schemas']['ArmoryItemDetailRead']
 export type ArmoryItemRead = components['schemas']['ArmoryItemRead']
 export type ArmoryItemRef = components['schemas']['ArmoryItemRef']
-export type ArmoryKitLineRead = components['schemas']['ArmoryKitLineRead']
-export type ArmoryKitRead = components['schemas']['ArmoryKitRead']
-export type ArmoryLicenceCounts = components['schemas']['ArmoryLicenceCounts']
-export type ArmoryMonthlyCountCreate = components['schemas']['ArmoryMonthlyCountCreate']
-export type ArmoryMonthlyCountDraftRead = components['schemas']['ArmoryMonthlyCountDraftRead']
-export type ArmoryMovementLineRead = components['schemas']['ArmoryMovementLineRead']
-export type ArmoryNameRead = components['schemas']['ArmoryNameRead']
-export type ArmoryOpenFirearmRead = components['schemas']['ArmoryOpenFirearmRead']
-export type ArmoryOpeningInput = components['schemas']['ArmoryOpeningInput']
+export type ArmoryItemUpdate = components['schemas']['ArmoryItemUpdate']
+export type ArmoryPaperLineRead = components['schemas']['ArmoryPaperLineRead']
+export type ArmoryPaperPage = components['schemas']['ArmoryPaperPage']
+export type ArmoryPaperRead = components['schemas']['ArmoryPaperRead']
 export type ArmoryPersonCandidateRead = components['schemas']['ArmoryPersonCandidateRead']
 export type ArmoryPersonRead = components['schemas']['ArmoryPersonRead']
-export type ArmoryPostingPage = components['schemas']['ArmoryPostingPage']
-export type ArmoryPostingRead = components['schemas']['ArmoryPostingRead']
-export type ArmoryPostingRef = components['schemas']['ArmoryPostingRef']
 export type ArmoryQualificationRead = components['schemas']['ArmoryQualificationRead']
 export type ArmoryQualificationUpsert = components['schemas']['ArmoryQualificationUpsert']
-export type ArmoryQuantityIntake = components['schemas']['ArmoryQuantityIntake']
 export type ArmoryReceiptCreate = components['schemas']['ArmoryReceiptCreate']
 export type ArmoryReturnCreate = components['schemas']['ArmoryReturnCreate']
-export type ArmoryReturnLineInput = components['schemas']['ArmoryReturnLineInput']
-export type ArmoryReturnRead = components['schemas']['ArmoryReturnRead']
-export type ArmorySafeCreate = components['schemas']['ArmorySafeCreate']
 export type ArmorySafeRead = components['schemas']['ArmorySafeRead']
-export type ArmorySerialDetailRead = components['schemas']['ArmorySerialDetailRead']
-export type ArmorySerialIntake = components['schemas']['ArmorySerialIntake']
+export type ArmorySafeUpdate = components['schemas']['ArmorySafeUpdate']
+export type ArmorySafeWrite = components['schemas']['ArmorySafeWrite']
 export type ArmorySerialMovementCreate = components['schemas']['ArmorySerialMovementCreate']
-export type ArmorySerialRead = components['schemas']['ArmorySerialRead']
 export type ArmorySerialRegistrationCreate = components['schemas']['ArmorySerialRegistrationCreate']
-export type ArmorySettingsRead = components['schemas']['ArmorySettingsRead']
-export type ArmorySettingsUpdate = components['schemas']['ArmorySettingsUpdate']
-export type ArmoryShiftCheckCreate = components['schemas']['ArmoryShiftCheckCreate']
-export type ArmoryShiftCheckDraftRead = components['schemas']['ArmoryShiftCheckDraftRead']
-export type ArmoryShiftIssueCreate = components['schemas']['ArmoryShiftIssueCreate']
-export type ArmoryShiftPolicyRead = components['schemas']['ArmoryShiftPolicyRead']
-export type ArmoryShiftRead = components['schemas']['ArmoryShiftRead']
-export type ArmoryShiftSafeRead = components['schemas']['ArmoryShiftSafeRead']
-export type ArmoryShiftWindowRead = components['schemas']['ArmoryShiftWindowRead']
-export type ArmoryShortfallInput = components['schemas']['ArmoryShortfallInput']
-export type ArmorySiteOptionsRead = components['schemas']['ArmorySiteOptionsRead']
-export type ArmorySiteRead = components['schemas']['ArmorySiteRead']
+export type ArmorySerialRead = components['schemas']['ArmorySerialRead']
 export type ArmoryStockRead = components['schemas']['ArmoryStockRead']
 export type ArmoryStockTotals = components['schemas']['ArmoryStockTotals']
-export type ArmoryVoid = components['schemas']['ArmoryVoid']
 
 /** Query filters of an Armory GET operation, without `null` (`qs` would send "null"). */
 type ArmoryQuery<P extends keyof paths> = paths[P] extends {
@@ -526,13 +481,8 @@ export type ArmoryPeopleFilters = ArmoryQuery<'/api/v1/armory/people'> & {
     paths['/api/v1/armory/people']['get']['parameters']['query']
   >['purpose']
 }
-export type ArmoryCustodyFilters = ArmoryQuery<'/api/v1/armory/custody'>
+export type ArmoryPaperFilters = ArmoryQuery<'/api/v1/armory/papers'>
 export type ArmoryGuardFilters = ArmoryQuery<'/api/v1/armory/guards'>
-export type ArmoryCountFilters = ArmoryQuery<'/api/v1/armory/counts'>
-export type ArmoryDiscrepancyFilters = ArmoryQuery<'/api/v1/armory/discrepancies'>
-export type ArmoryMovementFilters = ArmoryQuery<'/api/v1/armory/movements'>
-export type ArmoryFindFilters = ArmoryQuery<'/api/v1/armory/find'>
-export type ArmoryEmployeeFilters = ArmoryQuery<'/api/v1/armory/employees/{employee_id}'>
 
 export type UniformAdjustmentCreate = components['schemas']['UniformAdjustmentCreate']
 export type UniformAdjustmentLine = components['schemas']['UniformAdjustmentLine']
@@ -1515,7 +1465,9 @@ function base64ToBlob(b64: string): Blob {
         ? 'image/jpeg'
         : bytes[0] === 0x89 && bytes[1] === 0x50 // \x89P → PNG
           ? 'image/png'
-          : ''
+          : bytes[0] === 0x52 && bytes[8] === 0x57 // RIFF….WEBP
+            ? 'image/webp'
+            : ''
   return type ? new Blob([bytes], { type }) : new Blob([bytes])
 }
 
@@ -1619,6 +1571,7 @@ export interface ListEmployeesParams {
   include_matches?: boolean
   status?: EmployeeStatus
   department?: string
+  site?: EmployeeSite
   /** Only scheduled departures — Active or Loaned employees with a pending_status. */
   pending?: boolean
   open_violations?: boolean
@@ -1705,7 +1658,7 @@ export const api = {
       payload,
       requireEtag(etag),
     ),
-  getEmployeeAttendance: (employeeId: string, params: EmployeeAttendanceParams) =>
+  getEmployeeAttendance: (employeeId: string, params: EmployeeAttendanceParams & { include_print_context?: boolean }) =>
     request<EmployeeAttendanceRange>(
       'GET',
       `/workforce/employees/${encodeURIComponent(employeeId)}/attendance${qs({ ...params })}`,
@@ -1758,6 +1711,19 @@ export const api = {
     request<EmployeeNationality[]>('GET', '/employees/nationalities'),
   createEmployee: (payload: EmployeeCreate) =>
     request<EmployeeRead>('POST', '/employees', payload),
+  downloadEmployeeListTemplate: (): Promise<Blob> =>
+    fetchAttachment('/employees/bulk/template', 'employee-list-template.xlsx').then((file) => file.blob),
+  readEmployeeList: (text: string) =>
+    request<EmployeeBulkRead>('POST', '/employees/bulk/read', { text }),
+  uploadEmployeeList: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return multipart<EmployeeBulkRead>('/employees/bulk/upload', form)
+  },
+  checkEmployeeList: (rows: readonly EmployeeBulkRow[]) =>
+    request<EmployeeBulkCheck>('POST', '/employees/bulk/check', { rows }),
+  addEmployeeList: (rows: readonly EmployeeBulkRow[]) =>
+    request<EmployeeBulkResult>('POST', '/employees/bulk', { rows }),
   updateEmployee: (id: string, payload: EmployeeUpdate) =>
     request<EmployeeRead>('PATCH', `/employees/${encodeURIComponent(id)}`, payload),
   getEmployeeIdChangePreview: (id: string, newId: string) =>
@@ -1835,7 +1801,6 @@ export const api = {
   amendLeave: (id: number, body: LeaveAmend) =>
     request<LeaveRead>('POST', `/leaves/${id}/amend`, body),
   deleteLeave: (id: number) => request<void>('DELETE', `/leaves/${id}`),
-  createLeave: (body: LeaveCreate) => request<LeaveRead>('POST', '/leaves', body),
   sendLeaveReport: (body: LeaveReportSendRequest) =>
     request<LeaveReportSendResult>('POST', '/leaves/report/send', body),
   /** The printable report sheet printed to PDF by the server's browser,
@@ -1858,6 +1823,8 @@ export const api = {
     zone?: PermitZone
     company?: string
     q?: string
+    letter?: PermitLetterFilter
+    sort?: 'newest' | 'expiry'
     include_deleted?: boolean
     limit?: number
     offset?: number
@@ -1865,7 +1832,15 @@ export const api = {
   permitsSummary: (zone?: PermitZone) => request<PermitSummary>('GET', `/permits/summary${qs({ zone })}`),
   /** Full permit records (people + vehicles) for the detailed print — one request. */
   listPermitsDetailed: (
-    params: { state?: string; zone?: PermitZone; company?: string; q?: string; ids?: string } = {},
+    params: {
+      state?: string
+      zone?: PermitZone
+      company?: string
+      q?: string
+      letter?: PermitLetterFilter
+      sort?: 'newest' | 'expiry'
+      ids?: string
+    } = {},
   ) => request<PermitRead[]>('GET', `/permits/detailed${qs({ ...params })}`),
   getPermit: (id: number) => request<PermitRead>('GET', `/permits/${id}`),
   createPermit: (body: PermitCreate) => request<PermitRead>('POST', '/permits', body),
@@ -1873,14 +1848,15 @@ export const api = {
     request<PermitRead>('PATCH', `/permits/${id}`, body),
   renewPermit: (id: number, body: PermitRenew) =>
     request<PermitRead>('POST', `/permits/${id}/renew`, body),
-  revokePermit: (id: number, body: { reason?: string }) =>
+  revokePermit: (id: number, body: { reason?: string; include_renewal?: boolean }) =>
     request<PermitRead>('POST', `/permits/${id}/revoke`, body),
   /** POST /permits/{id}/submit-approval — send the 1/5 letter into the approval chain. */
   submitPermitApproval: (id: number) =>
     request<PermitRead>('POST', `/permits/${id}/submit-approval`),
   deletePermit: (id: number) => request<void>('DELETE', `/permits/${id}`),
-  addPermitPerson: (id: number, body: PermitPersonCreate) =>
-    request<PermitRead>('POST', `/permits/${id}/people`, body),
+  /** Add people with one new letter version, so the letter is approved again once. */
+  addPermitPeople: (id: number, people: PermitPersonCreate[]) =>
+    request<PermitRead>('POST', `/permits/${id}/people/batch`, { people }),
   removePermitPerson: (id: number, personId: number) =>
     request<PermitRead>('DELETE', `/permits/${id}/people/${personId}`),
   addPermitVehicle: (id: number, body: PermitVehicleCreate) =>
@@ -2289,45 +2265,43 @@ export const api = {
 
   // --- assets: armory ---
   listArmorySafes: () => request<ArmorySafeRead[]>('GET', '/armory/safes'),
-  createArmorySafe: (body: ArmorySafeCreate) =>
-    request<ArmorySafeRead>('POST', '/armory/safes', body),
-  listArmorySiteOptions: () => request<ArmorySiteOptionsRead>('GET', '/armory/site-options'),
-  getArmorySettings: () => requestVersioned<ArmorySettingsRead>('GET', '/armory/settings'),
-  updateArmorySettings: (body: ArmorySettingsUpdate, etag: string) =>
-    requestVersioned<ArmorySettingsRead>('PATCH', '/armory/settings', body, requireEtag(etag)),
+  createArmorySafe: (body: ArmorySafeWrite) => request<ArmorySafeRead>('POST', '/armory/safes', body),
+  updateArmorySafe: (safeId: number, body: ArmorySafeUpdate) =>
+    request<ArmorySafeRead>('PUT', `/armory/safes/${safeId}`, body),
   listArmoryItems: (params: ArmoryItemFilters = {}) =>
     request<ArmoryItemRead[]>('GET', `/armory/items${qs({ ...params })}`),
   createArmoryItem: (body: ArmoryItemCreate) =>
     request<ArmoryItemDetailRead>('POST', '/armory/items', body),
+  updateArmoryItem: (itemId: number, body: ArmoryItemUpdate) =>
+    request<ArmoryItemDetailRead>('PUT', `/armory/items/${itemId}`, body),
   getArmoryItem: (itemId: number, safeId?: number) =>
     request<ArmoryItemDetailRead>('GET', `/armory/items/${itemId}${qs({ safe_id: safeId })}`),
-  recordArmorySerials: (itemId: number, body: ArmorySerialRegistrationCreate) =>
-    request<ArmoryPostingRead>('POST', `/armory/items/${itemId}/serials/record`, body),
-  getArmorySerial: (serialId: number) =>
-    request<ArmorySerialDetailRead>('GET', `/armory/serials/${serialId}`),
+  registerArmorySerials: (itemId: number, body: ArmorySerialRegistrationCreate) =>
+    request<ArmoryItemDetailRead>('POST', `/armory/items/${itemId}/serials`, body),
   moveArmorySerial: (serialId: number, body: ArmorySerialMovementCreate) =>
-    request<ArmoryPostingRead>('POST', `/armory/serials/${serialId}/movements`, body),
-  listArmoryKits: () => request<ArmoryKitRead[]>('GET', '/armory/kits'),
+    request<ArmorySerialRead>('POST', `/armory/serials/${serialId}/movements`, body),
   createArmoryReceipt: (body: ArmoryReceiptCreate) =>
-    request<ArmoryPostingRead>('POST', '/armory/stock/receipts', body),
-  getArmoryShift: (safeId?: number) =>
-    request<ArmoryShiftRead>('GET', `/armory/shift${qs({ safe_id: safeId })}`),
+    request<ArmoryPaperRead>('POST', '/armory/receipts', body),
+  createArmoryHanding: (body: ArmoryHandingCreate) =>
+    request<ArmoryPaperRead>('POST', '/armory/handings', body),
+  createArmoryReturn: (handingId: number, body: ArmoryReturnCreate) =>
+    request<ArmoryPaperRead>('POST', `/armory/handings/${handingId}/returns`, body),
+  listArmoryPapers: (params: ArmoryPaperFilters = {}) =>
+    request<ArmoryPaperPage>('GET', `/armory/papers${qs({ ...params })}`),
+  getArmoryPaper: (paperId: number) => request<ArmoryPaperRead>('GET', `/armory/papers/${paperId}`),
+  cancelArmoryPaper: (paperId: number, reason: string) =>
+    request<ArmoryPaperRead>('POST', `/armory/papers/${paperId}/cancel`, { reason }),
+  /** `seen`: upload time of the scan this one replaces, `null` for a first scan. */
+  uploadArmoryPaperFile: (paperId: number, file: File, seen: string | null) => {
+    const form = new FormData()
+    form.append('file', file)
+    return multipart<ArmoryPaperRead>(`/armory/papers/${paperId}/file${qs({ seen: seen ?? undefined })}`, form, 'PUT')
+  },
+  // Keeps the server error code, so a missing scan is named as such.
+  getArmoryPaperFile: async (paperId: number) =>
+    base64ToBlob(await (await fetchAttachmentResponse(`/armory/papers/${paperId}/file?encoding=base64`)).text()),
   listArmoryPeople: (params: ArmoryPeopleFilters) =>
     request<ArmoryPersonCandidateRead[]>('GET', `/armory/people${qs({ ...params })}`),
-  getArmoryIssue: (issueId: number) =>
-    request<ArmoryAssignmentRead>('GET', `/armory/issues/${issueId}`),
-  createArmoryIssue: (body: ArmoryShiftIssueCreate) =>
-    request<ArmoryAssignmentRead>('POST', '/armory/issues', body),
-  createArmoryReturn: (body: ArmoryReturnCreate) =>
-    request<ArmoryReturnRead>('POST', '/armory/returns', body),
-  createArmoryBulkReturn: (body: ArmoryBulkReturnCreate) =>
-    request<ArmoryReturnRead[]>('POST', '/armory/returns/bulk', body),
-  listArmoryCustody: (params: ArmoryCustodyFilters = {}) =>
-    request<ArmoryAssignmentPage>('GET', `/armory/custody${qs({ ...params })}`),
-  createArmoryCustody: (body: ArmoryCustodyCreate) =>
-    request<ArmoryAssignmentRead>('POST', '/armory/custody', body),
-  getArmoryCustody: (custodyId: number) =>
-    request<ArmoryAssignmentRead>('GET', `/armory/custody/${custodyId}`),
   listArmoryGuards: (params: ArmoryGuardFilters = {}) =>
     request<ArmoryGuardPage>('GET', `/armory/guards${qs({ ...params })}`),
   getArmoryGuard: (employeeId: string) =>
@@ -2338,41 +2312,6 @@ export const api = {
       `/armory/guards/${encodeURIComponent(employeeId)}`,
       body,
       requireEtag(etag),
-    ),
-  getArmoryShiftCheckDraft: (safeId: number) =>
-    request<ArmoryShiftCheckDraftRead>('GET', `/armory/safes/${safeId}/shift-checks/draft`),
-  createArmoryShiftCheck: (safeId: number, body: ArmoryShiftCheckCreate) =>
-    request<ArmoryCountRead>('POST', `/armory/safes/${safeId}/shift-checks`, body),
-  getArmoryMonthlyCountDraft: (safeId: number) =>
-    request<ArmoryMonthlyCountDraftRead>('GET', `/armory/safes/${safeId}/monthly-counts/draft`),
-  createArmoryMonthlyCount: (safeId: number, body: ArmoryMonthlyCountCreate) =>
-    request<ArmoryCountRead>('POST', `/armory/safes/${safeId}/monthly-counts`, body),
-  listArmoryCounts: (params: ArmoryCountFilters = {}) =>
-    request<ArmoryCountPage>('GET', `/armory/counts${qs({ ...params })}`),
-  getArmoryCount: (countId: number) => request<ArmoryCountRead>('GET', `/armory/counts/${countId}`),
-  listArmoryDiscrepancies: (params: ArmoryDiscrepancyFilters = {}) =>
-    request<ArmoryDiscrepancyPage>('GET', `/armory/discrepancies${qs({ ...params })}`),
-  decideArmoryDiscrepancy: (discrepancyId: number, body: ArmoryDecisionCreate) =>
-    request<ArmoryDiscrepancyRead>('POST', `/armory/discrepancies/${discrepancyId}/decision`, body),
-  listArmoryMovements: (params: ArmoryMovementFilters = {}) =>
-    request<ArmoryPostingPage>('GET', `/armory/movements${qs({ ...params })}`),
-  getArmoryMovement: (postingId: number) =>
-    request<ArmoryPostingRead>('GET', `/armory/movements/${postingId}`),
-  voidArmoryMovement: (postingId: number, body: ArmoryVoid) =>
-    request<ArmoryPostingRead>('POST', `/armory/movements/${postingId}/void`, body),
-  findArmoryRecords: (params: ArmoryFindFilters = {}) =>
-    request<ArmoryFindRead>('GET', `/armory/find${qs({ ...params })}`),
-  getArmorySummary: (safeId?: number) =>
-    request<ArmoryAlertsRead>('GET', `/armory/summary${qs({ safe_id: safeId })}`),
-  getArmoryEmployee: (employeeId: string, params: ArmoryEmployeeFilters = {}) =>
-    request<ArmoryEmployeeRead>(
-      'GET',
-      `/armory/employees/${encodeURIComponent(employeeId)}${qs({ ...params })}`,
-    ),
-  getArmoryClearance: (employeeId: string) =>
-    request<ArmoryClearanceRead>(
-      'GET',
-      `/armory/employees/${encodeURIComponent(employeeId)}/clearance`,
     ),
   uploadLeaveCertificate: (id: number, file: File) => {
     const form = new FormData()
@@ -3427,7 +3366,7 @@ export const api = {
   ) => request<unknown>('POST', `/permissions/requests/${id}/decide`, body),
 
   // --- expiry (Phase B) ---
-  getExpiry: (within = 90, type: 'all' | 'uae_id' | 'passport' = 'all') =>
+  getExpiry: (within = 90, type: 'all' | 'uae_id' | 'passport' | 'training' = 'all') =>
     request<ExpiryItem[]>('GET', `/expiry${qs({ within, type })}`),
   getExpirySummary: () => request<ExpirySummary>('GET', '/expiry/summary'),
   reviewRenewal: (item: ExpiryItem, file: File, signal?: AbortSignal) =>

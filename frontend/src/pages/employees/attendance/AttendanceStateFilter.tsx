@@ -29,7 +29,7 @@ const CHIP = 'inline-flex items-center gap-[7px] rounded-sm border px-[9px] py-[
 const SELECTED = 'bg-primary-soft text-primary-text'
 const PRIMARY_BORDER = { borderColor: 'var(--primary)' }
 const UNSELECTED = 'bg-surface text-foreground hover:bg-surface-raised'
-const DISABLED = 'cursor-not-allowed border-dashed text-muted-foreground opacity-50 hover:bg-surface'
+const DISABLED = 'cursor-not-allowed border-dashed text-muted-foreground hover:bg-surface'
 
 function StateChips({
   counts,
@@ -84,7 +84,7 @@ function StateChips({
       })}
       <div className={mobile
         ? 'col-span-2 mt-1 grid gap-3 border-t border-border pt-3'
-        : 'mt-0.5 flex basis-full flex-wrap items-center gap-x-3 gap-y-2'}>
+        : 'flex flex-wrap items-center gap-x-3 gap-y-2'}>
         <button
           type="button"
           data-state-filter="corrected"
@@ -124,7 +124,7 @@ export function AttendanceStateFilter({ counts, resultCount, states, corrected, 
   return (
     <DialogRoot open={sheetOpen} onOpenChange={setSheetOpen}>
       <section aria-labelledby={titleId} dir={direction} data-print-hide>
-        <div className="mb-2 flex items-center justify-between gap-3">
+        <div className="mb-2 flex items-center justify-between gap-3 lg:sr-only">
           <h2 id={titleId} className="text-[0.75em] font-semibold text-foreground">{t('attendance.filter.rowStatus')}</h2>
           <DialogTrigger asChild>
             <button

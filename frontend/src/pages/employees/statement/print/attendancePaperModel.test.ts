@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { EmployeeAttendanceDay } from '@/lib/api'
 
-import { LEGEND_STATES, attendanceStats, exceptionCases, paperDays } from './attendancePaperModel'
+import { attendanceStats, exceptionCases, paperDays } from './attendancePaperModel'
 
 const NOW = new Date('2026-11-18T12:00:00Z')
 
@@ -25,29 +25,30 @@ it('prints a public holiday without counting it as a duty, exception or leave', 
     day({ presence_state: 'off', reason_code: 'OFFICE_PUBLIC_HOLIDAY', leave_kind: null, shift_code: 'office_day' }),
   ], '2026-11-17', '2026-11-17', NOW, false)
   expect(days[0].state).toBe('holiday')
-  expect(attendanceStats(days)).toMatchObject({ scheduled: 0, absent: 0, leaveDays: 0, restDays: 1, punctuality: null })
+  expect(attendanceStats(days)).toMatchObject({ scheduled: 0, absent: 0, leaveDays: new Map() })
   expect(exceptionCases(days)).toEqual([])
 })
 
 describe('National Service on attendance paper', () => {
-  it('counts National Service and other leave as excused days, not scheduled or absent shifts', () => {
+  it('keeps rostered shifts on leave distinct from absence and completed work', () => {
     const days = paperDays([
       day(),
       day({ operational_date: '2026-11-18', leave_kind: 'other', leave_label: 'Hajj Leave' }),
     ], '2026-11-16', '2026-11-18', NOW, true)
     expect(days.map((d) => d.state)).toEqual(['rest', 'national_service', 'leave'])
-    expect(attendanceStats(days)).toMatchObject({ scheduled: 0, absent: 0, leaveDays: 2, restDays: 1, punctuality: null })
+    expect(attendanceStats(days)).toMatchObject({
+      scheduled: 2, completed: 0, absent: 0, leaveDays: new Map([['National Service', 1], ['Hajj Leave', 1]]),
+    })
     expect(exceptionCases(days)).toEqual([])
-    expect(LEGEND_STATES).toContain('national_service')
   })
 
-  it('keeps the worked shift denominator on a two-shift day while excluding the excused shift', () => {
+  it('does not credit a completed shift with no effective times', () => {
     const days = paperDays([
       day(),
       day({ shift_code: 'night', presence_state: 'completed', leave_kind: null, punch_count: 2 }),
     ], '2026-11-17', '2026-11-17', NOW, true)
     expect(days[0].state).toBe('verified')
-    expect(attendanceStats(days)).toMatchObject({ scheduled: 1, onTime: 1, absent: 0, punctuality: 100 })
+    expect(attendanceStats(days)).toMatchObject({ scheduled: 2, completed: 0, absent: 0 })
   })
 
   it('counts work during National Service as present, with or without leave access', () => {
@@ -58,7 +59,8 @@ describe('National Service on attendance paper', () => {
         first_in_at: '2026-11-17T08:00:00+04:00', final_out_at: '2026-11-17T16:00:00+04:00',
       })], '2026-11-17', '2026-11-17', NOW, allowed)
       expect(days[0].cases[0].workedLeave).toBe(allowed ? 'National Service' : null)
-      expect(attendanceStats(days)).toMatchObject({ onTime: 1, scheduled: 1, leaveDays: 0, workedMinutes: 480 })
+      expect(attendanceStats(days)).toMatchObject({ completed: 1, scheduled: 1 })
+      expect(attendanceStats(days).leaveDays.has('National Service')).toBe(allowed)
     }
   })
 
@@ -69,7 +71,7 @@ describe('National Service on attendance paper', () => {
       early_exit_minutes: 15, late_minutes: 15, grace_minutes: 15,
     })], '2026-11-17', '2026-11-17', NOW, true)
     expect(exceptionCases(days)).toMatchObject([{ state: 'verified', minutes: 435, earlyMinutes: 15 }])
-    expect(attendanceStats(days)).toMatchObject({ onTime: 1, late: 0 })
+    expect(attendanceStats(days)).toMatchObject({ completed: 1, late: 0 })
   })
 
   it('counts corrected overnight hours using effective bounds, never the raw scans', () => {
@@ -79,13 +81,24 @@ describe('National Service on attendance paper', () => {
       punches: [{ occurred_at: '2026-11-17T21:12:00+04:00' }, { occurred_at: '2026-11-18T06:20:00+04:00' }],
     })], '2026-11-17', '2026-11-17', NOW, true)
     expect(days[0].cases[0]).toMatchObject({ minutes: 465, lastNextDay: true, live: false })
-    expect(attendanceStats(days).workedMinutes).toBe(465)
+    expect(attendanceStats(days).completed).toBe(1)
+  })
+
+  it.each([
+    ['a correction that clears the arrival', { presence_state: 'completed', corrected: true }],
+    ['two exit scans', { presence_state: 'unknown', reason_code: 'PUNCH_SEQUENCE_INVALID' }],
+  ] as const)('reports a missing arrival after %s', (_, verdict) => {
+    const days = paperDays([day({
+      ...verdict, leave_kind: null, punch_count: 2, first_in_at: null, final_out_at: '2026-11-17T16:02:00+04:00',
+    })], '2026-11-17', '2026-11-17', NOW, true)
+    expect(exceptionCases(days)).toMatchObject([{ missing: 'in' }])
+    expect(attendanceStats(days).missing).toEqual({ in: 1, out: 0, unknown: 0 })
   })
 
   it('withholds National Service just like other leave without exposing it as a rest day', () => {
     const days = paperDays([day()], '2026-11-17', '2026-11-17', NOW, false)
     expect(days[0].state).toBe('withheld')
     expect(days[0].cases[0].state).toBe('withheld')
-    expect(attendanceStats(days)).toMatchObject({ scheduled: 0, leaveDays: 0, restDays: 0, withheld: 1, punctuality: null })
+    expect(attendanceStats(days)).toMatchObject({ completed: 0, absent: 0, leaveDays: new Map() })
   })
 })

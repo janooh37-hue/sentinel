@@ -25,8 +25,6 @@ Public contract:
     remove(records, g) -> list[dict]
         Returns a new list with the matching record removed.
 
-The G-number normalisation rule (strip, upper-case, prepend "G" if absent)
-matches `Vault.normalize_g_number` — kept inline here to avoid coupling.
 """
 
 from __future__ import annotations
@@ -34,22 +32,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Final, TypedDict
 
+from app.core.employee_number import with_letter
+
 NONE_SENTINEL: Final[str] = "(none — لا أحد)"
 
 
 class SubmitterRecord(TypedDict):
     g: str
     name: str
-
-
-def normalize_g(g_number: str) -> str:
-    """Strip, uppercase, prepend ``G`` if not already prefixed."""
-    g = (g_number or "").strip().upper()
-    if not g:
-        raise ValueError("G-number must be non-empty")
-    if not g.startswith("G"):
-        g = "G" + g
-    return g
 
 
 def label(record: SubmitterRecord | None) -> str:
@@ -90,7 +80,7 @@ def add(
     Raises ``ValueError`` if `g` is blank or a record with that G already
     exists — v3 surfaces these as messageboxes; we let callers handle them.
     """
-    norm = normalize_g(g)
+    norm = with_letter(g)
     for r in records:
         if r.get("g") == norm:
             raise ValueError(f"Submitter {norm} is already in the list")
@@ -103,5 +93,5 @@ def remove(
     g: str,
 ) -> list[SubmitterRecord]:
     """Return a new list without the record whose `g` matches (case-insensitive)."""
-    norm = normalize_g(g)
+    norm = with_letter(g)
     return [r for r in records if r.get("g") != norm]

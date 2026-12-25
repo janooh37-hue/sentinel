@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import mimetypes
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -10,10 +11,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.datastructures import MutableHeaders
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.middleware.gzip import GZipMiddleware, GZipResponder
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -65,6 +66,7 @@ from app.api.v1 import submitters as submitters_v1
 from app.api.v1 import system as system_v1
 from app.api.v1 import templates as templates_v1
 from app.api.v1 import timesheet as timesheet_v1
+from app.api.v1 import training as training_v1
 from app.api.v1 import uniform as uniform_v1
 from app.api.v1 import vehicles as vehicles_v1
 from app.config import get_settings
@@ -72,6 +74,11 @@ from app.logging import configure_logging
 from app.services import _certificate_executor, scheduler_service, vehicle_evg_jobs
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+# Windows' registry, which ``mimetypes`` reads, has no entry for these on the
+# production host, so built fonts and images went out as ``text/plain``.
+for _type, _ext in (("font/woff2", ".woff2"), ("font/woff", ".woff"), ("image/webp", ".webp")):
+    mimetypes.add_type(_type, _ext)
 
 # Reject request bodies larger than this before buffering them into RAM. Sits
 # slightly above the 25 MiB per-attachment cap so legitimate uploads pass while
@@ -99,8 +106,34 @@ class _ImmutableStaticFiles(StaticFiles):
         return response
 
 
-class _GZipExceptEventStream(GZipMiddleware):
-    """GZip that leaves Server-Sent Events alone.
+#: Bodies that are compressed already. Compression runs on the event loop, so
+#: another pass over a PDF or a photo stalls every other request for no gain.
+_COMPRESSED_TYPES = (
+    "application/pdf",
+    "application/zip",
+    "application/vnd.openxmlformats-officedocument",
+    "application/octet-stream",
+    "font/woff",
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "video/",
+)
+
+
+class _TextOnlyGZipResponder(GZipResponder):
+    async def send_with_gzip(self, message: Message) -> None:
+        await super().send_with_gzip(message)
+        # Starlette 0.41 miscounts Content-Length for multi-range replies; the gzip
+        # path drops that header, so partial content stays on it.
+        if message["type"] == "http.response.start" and message["status"] != 206:
+            content_type = Headers(raw=message["headers"]).get("content-type", "")
+            if content_type.startswith(_COMPRESSED_TYPES):
+                self.content_encoding_set = True  # pass the body through untouched
+
+
+class _SelectiveGZip(GZipMiddleware):
+    """GZip that leaves Server-Sent Events and already compressed bodies alone.
 
     Starlette 0.41 writes streamed chunks into a ``GzipFile`` without flushing,
     so a gzipped SSE stream delivers nothing past the gzip header until it ends.
@@ -113,7 +146,13 @@ class _GZipExceptEventStream(GZipMiddleware):
                 if name == b"accept" and b"text/event-stream" in value:
                     await self.app(scope, receive, send)
                     return
-        await super().__call__(scope, receive, send)
+            if "gzip" in Headers(scope=scope).get("accept-encoding", ""):
+                responder = _TextOnlyGZipResponder(
+                    self.app, self.minimum_size, compresslevel=self.compresslevel
+                )
+                await responder(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 class BodySizeLimitMiddleware:
@@ -339,7 +378,7 @@ def create_app() -> FastAPI:
     # Wraps the app's error responses too. Clients that omit
     # ``Accept-Encoding: gzip`` (Word's DAV stack) get identity bytes. Level 6:
     # same size as 9 on the entry bundle (measured), less event-loop CPU.
-    app.add_middleware(_GZipExceptEventStream, minimum_size=1024, compresslevel=6)
+    app.add_middleware(_SelectiveGZip, minimum_size=1024, compresslevel=6)
     # Ring buffer of recent /api request timings for the admin debug console.
     app.add_middleware(debug_v1.RecentRequestsMiddleware)
     app.add_middleware(RequestTimingMiddleware)
@@ -366,6 +405,7 @@ def create_app() -> FastAPI:
     app.include_router(employees_v1.violations_router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(absences_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(leaves_v1.router, prefix="/api/v1", dependencies=auth_gate)
+    app.include_router(training_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(timesheet_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(friday_duty_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(inmate_statistics_v1.router, prefix="/api/v1", dependencies=auth_gate)

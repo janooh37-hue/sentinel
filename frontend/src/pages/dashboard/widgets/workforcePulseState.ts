@@ -3,11 +3,11 @@ import { inAt, isOnSiteNow, outAt, rowState, workedTime, type LeaveKind } from '
 
 const REASON_LEAVE_KINDS: Partial<Record<string, LeaveKind>> = {
   LEAVE_NATIONAL_SERVICE: 'national_service', LEAVE_SICK: 'sick',
-  LEAVE_ANNUAL: 'annual', LEAVE_DUTY: 'duty', LEAVE_OTHER: 'other',
+  LEAVE_ANNUAL: 'annual', LEAVE_TRAINING: 'training', LEAVE_DUTY: 'duty', LEAVE_OTHER: 'other',
 }
 const LEAVE_LABELS: Record<LeaveKind, string> = {
   annual: 'Annual Leave', sick: 'Sick Leave', duty: 'Duty Leave', other: 'Others',
-  national_service: 'National Service',
+  national_service: 'National Service', training: 'Training Course',
 }
 
 /** Adapt the snapshot's published facts, without inventing grace or lateness. */
@@ -29,7 +29,7 @@ export function selfAttendance(snapshot: WorkforceSnapshot) {
   const now = new Date()
   const out = outAt(judged)
   const state = self?.presence_state === 'off' ? 'off' as const : rowState(judged, { now })
-  const leaveLabel = leaveKind ? LEAVE_LABELS[leaveKind] : null
+  const leaveLabel = self?.leave_label ?? (leaveKind ? LEAVE_LABELS[leaveKind] : null)
   return {
     state,
     in: inAt(judged),

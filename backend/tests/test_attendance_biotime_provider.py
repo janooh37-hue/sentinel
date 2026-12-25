@@ -8,19 +8,27 @@ envelope, `punch_state` 255, naive local timestamps, and `emp` as the join key.
 from __future__ import annotations
 
 import errno
+import json
 import logging
 import socket
 import ssl
+import threading
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 import pytest
 
+from app.api.v1 import workforce
+from app.config import get_settings
 from app.services import attendance_biotime_provider
 from app.services.attendance_biotime_provider import (
     BioTimeAttendanceProvider,
     BioTimeContractError,
     SiteScope,
+    build_provider_from_settings,
 )
 
 DUBAI_OFFSET_HOURS = 4
@@ -663,3 +671,124 @@ def test_wire_logs_do_not_reveal_the_provider_or_employee_filter(caplog):
     ):
         assert token not in diagnostics
     assert "unrelated.test" in caplog.text
+
+
+def test_interactive_provider_leaves_an_unreachable_server_alone_for_a_while(monkeypatch):
+    now = 1000.0
+    monkeypatch.setattr(attendance_biotime_provider, "monotonic", lambda: now)
+    attempts = 0
+    online = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if not online:
+            raise httpx.ConnectTimeout("unreachable", request=request)
+        return _auth_ok(request) or httpx.Response(200, json=_envelope([_person_row()]))
+
+    provider = _provider(handler, failure_cooldown=60)
+    for _ in range(3):
+        with pytest.raises(BioTimeContractError):
+            provider.list_people(cursor=None)
+    assert attempts == 1  # the page answers from synced evidence meanwhile
+
+    online = True
+    now += 61
+    assert len(provider.list_people(cursor=None).items) == 1
+
+
+def test_scheduled_provider_never_skips_a_read_after_a_failure():
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        raise httpx.ConnectTimeout("unreachable", request=request)
+
+    provider = _provider(handler)
+    for _ in range(2):
+        with pytest.raises(BioTimeContractError):
+            provider.list_people(cursor=None)
+    assert attempts == 2
+
+
+def test_one_slow_read_does_not_cut_off_other_readers():
+    slow = True
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if auth := _auth_ok(request):
+            return auth
+        if slow:
+            raise httpx.ReadTimeout("slow", request=request)
+        return httpx.Response(200, json=_envelope([_person_row()]))
+
+    provider = _provider(handler, failure_cooldown=60)
+    with pytest.raises(BioTimeContractError):
+        provider.list_people(cursor=None)
+    slow = False
+    assert len(provider.list_people(cursor=None).items) == 1
+
+
+@pytest.fixture()
+def biotime_server(monkeypatch) -> Iterator[list[str]]:
+    """A BioTime on a real socket, configured the way the server is; yields its requests."""
+    seen: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def _reply(self, body: dict) -> None:
+            seen.append(self.path.split("?")[0])
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            data = json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self) -> None:
+            self._reply({"token": "tok"})
+
+        def do_GET(self) -> None:
+            self._reply(_envelope([_punch_row()]))
+
+        def log_message(self, *_args: object) -> None: ...
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("GSSG_BIOTIME_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setenv("GSSG_BIOTIME_USERNAME", "probe")
+    monkeypatch.setenv("GSSG_BIOTIME_PASSWORD", "secret")
+    monkeypatch.setattr(workforce, "_attendance_provider", None)
+    get_settings.cache_clear()
+    yield seen
+    server.shutdown()
+    server.server_close()
+    get_settings.cache_clear()
+
+
+def test_history_page_reads_live_punches_from_the_configured_server(biotime_server) -> None:
+    """The page's own provider, not a double: a broken setup looks like an offline server."""
+    provider = workforce.get_attendance_provider()
+    assert provider is not None and provider is workforce.get_attendance_provider()
+
+    def read(_reader: int) -> int:
+        page = provider.list_person_punches(
+            external_employee_code="3082",
+            cursor=None,
+            since=datetime(2026, 8, 18, 0, 0, tzinfo=UTC),
+            until=datetime(2026, 8, 18, 12, 0, tzinfo=UTC),
+        )
+        return len(page.items)
+
+    with ThreadPoolExecutor(8) as readers:  # one client serves every open page
+        assert list(readers.map(read, range(24))) == [1] * 24
+    provider.close()
+
+
+@pytest.mark.parametrize("interactive", [True, False])
+def test_only_a_waiting_person_gives_up_on_connecting_early(biotime_server, interactive) -> None:
+    provider = build_provider_from_settings(get_settings(), interactive=interactive)
+    assert provider is not None
+    timeout = provider._client.timeout
+    assert (timeout.connect, timeout.read) == (5.0 if interactive else 30.0, 30.0)
+    provider.close()

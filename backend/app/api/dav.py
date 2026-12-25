@@ -15,14 +15,17 @@ file as writable.  Without a collection OPTIONS handler Word opens read-only.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import os
 from email.utils import formatdate
 from typing import Annotated
+from weakref import WeakValueDictionary
 from xml.etree import ElementTree
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -33,6 +36,9 @@ from app.db.session import get_db
 from app.services import book_service, perm_service, word_session_repo
 
 router = APIRouter()
+
+# Held only while a request of that Word session is running or waiting.
+_turns: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 log = logging.getLogger(__name__)
 
 _DAV_METHODS = ["OPTIONS", "HEAD", "GET", "PUT", "LOCK", "UNLOCK", "PROPFIND"]
@@ -61,8 +67,16 @@ async def dav_handler(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
 ) -> Response:
-    method = request.method.upper()
+    # Word's saves write a file and commit; keep that off the event loop. One
+    # document's requests still take turns, so two saves cannot mix in one file.
     body = await request.body()
+    turn = _turns.setdefault(token, asyncio.Lock())
+    async with turn:
+        return await run_in_threadpool(_handle, token, filename, request, body, db)
+
+
+def _handle(token: str, filename: str, request: Request, body: bytes, db: Session) -> Response:
+    method = request.method.upper()
     event = {
         "dav_correlation": hashlib.sha256(token.encode()).hexdigest()[:12],
         "dav_method": method,

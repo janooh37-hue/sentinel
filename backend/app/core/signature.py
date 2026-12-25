@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import io
 import logging
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -38,6 +39,18 @@ from PIL import Image, UnidentifiedImageError
 from app.core.vault_manager import Vault
 
 log = logging.getLogger(__name__)
+
+# ponytail: one lock for all signatures, per process; a write takes milliseconds.
+_WRITE = threading.Lock()
+
+
+def write_png(path: Path, png: bytes) -> None:
+    """Replace a signature file. An employee, a linked manager and a linked account
+    share one file but upload under different record locks, so writes queue here."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _WRITE:
+        path.write_bytes(png)
+
 
 # PNG file signature (RFC 2083).
 _PNG_MAGIC: Final[bytes] = b"\x89PNG\r\n\x1a\n"
@@ -174,7 +187,6 @@ def save(png_bytes: bytes, g_number: str, vault: Vault) -> Path:
     """
     validate(png_bytes)
     target = vault_path(vault, g_number)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(png_bytes)
+    write_png(target, png_bytes)
     log.info("Wrote signature for %s → %s", g_number, target)
     return target

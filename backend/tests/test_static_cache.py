@@ -19,6 +19,8 @@ def _static_tree(tmp_path: Path) -> Path:
     (static / "assets").mkdir(parents=True)
     (static / "assets" / "app-abc123.js").write_text("console.log(1)\n")
     (static / "assets" / "pdf.worker-abc123.mjs").write_text("export {}\n")
+    (static / "assets" / "inter-abc123.woff2").write_bytes(b"wOF2")
+    (static / "assets" / "report-abc123.webp").write_bytes(b"RIFF")
     (static / "index.html").write_text("<!doctype html><title>t</title>")
     (static / "sw.js").write_text("// sw")
     return static
@@ -34,10 +36,17 @@ def test_hashed_assets_are_immutable(monkeypatch, tmp_path):
     assert r.status_code == 200
     assert r.headers["Cache-Control"] == "public, max-age=31536000, immutable"
 
+
 def test_module_worker_is_served_as_javascript(monkeypatch, tmp_path):
     r = _client(monkeypatch, tmp_path).get("/assets/pdf.worker-abc123.mjs")
     assert r.status_code == 200
     assert r.headers["Content-Type"].startswith("application/javascript")
+
+
+def test_fonts_and_images_carry_their_real_type(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    assert client.get("/assets/inter-abc123.woff2").headers["Content-Type"] == "font/woff2"
+    assert client.get("/assets/report-abc123.webp").headers["Content-Type"] == "image/webp"
 
 
 def test_missing_asset_has_no_cache_header(monkeypatch, tmp_path):

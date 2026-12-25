@@ -1,7 +1,8 @@
 import type { FridayEdit, FridayMemberWrite, FridayPerson, FridayWeek } from '@/lib/fridayDutyApi'
 import { searchKey } from '@/lib/searchKey'
 
-export const FIRST_FRIDAY = '2026-12-11'
+/** The first Friday the backend can record (`FIRST_RECORDED`). */
+export const FIRST_FRIDAY = '2026-05-15'
 export const FRIDAY_HOURS = '07:00–11:30'
 
 export function isRosterFriday(value: string): boolean {
@@ -62,11 +63,12 @@ export function matchesEmployee(row: FridayPerson, terms: readonly string[]): bo
 }
 
 export function matchPastedMembers(input: string, members: readonly FridayMemberWrite[]): { ids: Set<string>; unknown: string[] } {
-  const key = (id: string) => latinDigits(id).toUpperCase().replace(/^G[-\s]*/, '')
+  // Bare digits mean a G number; a T number is always written with its letter.
+  const key = (id: string) => latinDigits(id).toUpperCase().replace(/^G[-\s]*/, '').replace(/^T[-\s]+/, 'T')
   const byKey = new Map(members.map((member) => [key(member.employee_id), member.employee_id]))
   const ids = new Set<string>()
   const unknown = new Set<string>()
-  for (const token of input.trim().replace(/[Gg][-\s]+(?=\d|[٠-٩۰-۹])/g, 'G').split(/[\s,،;؛]+/)) {
+  for (const token of input.trim().replace(/(?<![\p{L}\p{N}])([GT])[-\s]+(?=\d|[٠-٩۰-۹])/giu, '$1').split(/[\s,،;؛]+/)) {
     if (!token) continue
     const id = byKey.get(key(token))
     if (id) ids.add(id)
@@ -86,17 +88,27 @@ export function applyRosterEdits(week: FridayWeek, edits: FridayEdit[] | null): 
   return edits.map((edit) => {
     const row = byId.get(edit.employee_id)!
     if (edit === row.edit) return row
-    const working = edit.working ?? (row.group === week.group)
+    // On a past Friday, whoever scanned or was already recorded was on duty; the reason can be added in their details.
+    const came = !!row.on_record
+    const working = edit.working ?? (row.group === week.group || came)
     const status = canSetWorking(row) ? (working ? 'work' : 'off') : row.status
     return {
       ...row,
       edit,
       status,
-      cover: status === 'work' && row.group !== week.group,
+      cover: status === 'work' && row.group !== week.group && (edit.reason ?? (came ? null : 'cover')) === 'cover',
       branch: edit.branch?.trim() || (row.edit.branch ? row.group_branch || row.department : row.branch),
       post: edit.post?.trim() || (row.edit.post ? row.duty_post : row.post),
     }
   })
+}
+
+/**
+ * Highest job title first, unlisted titles last. The paper splits this one list into branches
+ * and annual leave, and the group's next roster starts from it, so each part stays in order.
+ */
+export function sortByTitle(rows: readonly FridayPerson[]): FridayPerson[] {
+  return [...rows].sort((a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER))
 }
 
 export function sameRosterEdits(week: FridayWeek, edits: readonly FridayEdit[]): boolean {
@@ -104,6 +116,7 @@ export function sameRosterEdits(week: FridayWeek, edits: readonly FridayEdit[]):
     const next = edits[index]
     return edit.employee_id === next.employee_id &&
       (edit.working ?? null) === (next.working ?? null) &&
+      (edit.reason ?? null) === (next.reason ?? null) &&
       (edit.post ?? null) === (next.post ?? null) &&
       (edit.branch ?? null) === (next.branch ?? null)
   })
@@ -118,10 +131,14 @@ export function duplicateRoster(source: FridayWeek, target: FridayWeek, withOver
     if (!row) continue
     targets.delete(row.employee_id)
     const edit = previous.edit
+    const extra = !!edit.reason && previous.status === 'work'
     edits.push(withOverrides
       ? {
           employee_id: row.employee_id,
-          working: canSetWorking(row) ? edit.working ?? row.edit.working : row.edit.working,
+          // Recorded extra duty keeps a reason without an explicit choice.
+          working: canSetWorking(row) ? edit.working ?? (extra ? true : row.edit.working) : row.edit.working,
+          // Copying a penalty as cover would grant rest nobody approved.
+          reason: canSetWorking(row) && extra ? edit.reason : row.edit.reason,
           post: edit.post ?? row.edit.post,
           branch: edit.branch ?? row.edit.branch,
         }

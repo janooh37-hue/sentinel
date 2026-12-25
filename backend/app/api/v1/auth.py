@@ -35,6 +35,7 @@ from app.api.deps import COOKIE_NAME, get_current_user, require_admin, require_a
 from app.api.errors import AppError
 from app.config import get_settings
 from app.core import ratelimit
+from app.core.record_lock import record_lock
 from app.core.roles import ADMIN_ROLE
 from app.db.models import User
 from app.db.session import get_db
@@ -219,14 +220,15 @@ def complete_password_setup(
 
 
 @router.post("/me/signature", response_model=SessionUser)
-async def upload_my_signature(
+def upload_my_signature(
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     file: Annotated[UploadFile, File()],
 ) -> SessionUser:
-    data = await file.read()
-    user_signature_service.save_signature(db, user, file.filename or "sig.png", data)
-    return auth_service.to_session_user(db, user)
+    data = file.file.read()
+    with record_lock("user", user.id):
+        user_signature_service.save_signature(db, user, file.filename or "sig.png", data)
+        return auth_service.to_session_user(db, user)
 
 
 @router.delete("/me/signature", status_code=status.HTTP_204_NO_CONTENT)

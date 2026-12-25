@@ -501,3 +501,23 @@ def test_unexpected_provider_history_failure_is_sanitized(api_db) -> None:
         "details": {},
     }
     assert "secret vendor" not in response.text
+
+
+def test_provider_read_does_not_hold_a_database_connection(api_db) -> None:
+    fixture = build_attendance_day(api_db, operational_date=DAY, posts=[("Gate 1", 1)])
+    held: list[bool] = []
+
+    class SlowProvider:
+        code = "biotime"
+
+        def list_person_punches(self, **_kwargs):
+            held.append(api_db.in_transaction())
+            raise RuntimeError("timed out")
+
+    client = _api(api_db, fixture.admin, SlowProvider())
+    client.get(
+        f"/api/v1/workforce/employees/{fixture.employees[0].id}/attendance/history",
+        params={"from_date": "2026-08-19", "to_date": "2026-08-19"},
+    )
+
+    assert held == [False]

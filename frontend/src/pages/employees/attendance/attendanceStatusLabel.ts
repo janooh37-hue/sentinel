@@ -8,6 +8,8 @@
 
 import type { TFunction } from 'i18next'
 
+import { isTrainingLabel, trainingLabel } from '@/lib/training'
+
 import type { AttendanceRow, RowState } from './attendanceModel'
 
 /** The paper language may differ from the interface language. */
@@ -37,6 +39,10 @@ export interface StatusLabelFacts {
 
 /** Leave subtype in the reader's language, or null when no translation exists. */
 export function leaveSubtypeLabel(t: TFunction, leaveLabel: string): string | null {
+  // Isolated: an English course name inside an Arabic label, or the reverse.
+  const course = trainingLabel(leaveLabel)
+  if (course?.name) return `${leaveSubtypeLabel(t, course.type)} · \u2068${course.name}\u2069`
+  if (course) leaveLabel = course.type
   // Legacy requests can store the bare word (e.g. "Sick" rather than "Sick Leave").
   const name = leaveLabel.trim().toLowerCase().replace(/\b[a-z]/g, (letter) => letter.toUpperCase())
   return t([`leaves.type.${name}`, `leaves.type.${name} Leave`], { defaultValue: '' }) || null
@@ -60,6 +66,8 @@ function verdictLabel(t: TFunction, state: RowState, facts: StatusLabelFacts): s
       if (!label || label === 'National Service') return t('attendance.state.leave')
       if (label === 'Others') return t('attendance.state.leaveOther')
       const subtype = leaveSubtypeLabel(t, label)
+      // A course names itself; "on leave" would be wrong for it.
+      if (subtype && isTrainingLabel(label)) return subtype
       return subtype ? t('attendance.state.leaveWith', { subtype }) : t('attendance.state.leave')
     }
     case 'verified': {

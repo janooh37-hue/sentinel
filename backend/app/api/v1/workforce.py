@@ -603,6 +603,7 @@ def get_employee_attendance(
     to_date: date,
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
+    include_print_context: bool = False,
 ) -> dict[str, Any]:
     """One employee's attendance days.
 
@@ -616,12 +617,28 @@ def get_employee_attendance(
         employee_id=employee_id,
         from_date=from_date,
         to_date=to_date,
+        paper_reader=user,
+        include_calendar_leaves=perm_service.has_capability(db, user, "employees.view")
+        and perm_service.has_capability(db, user, "leaves.view"),
+        print_reader=user if include_print_context else None,
     )
 
 
+_attendance_provider: AttendanceProvider | None = None
+
+
 def get_attendance_provider() -> AttendanceProvider | None:
-    """An offline provider does not prevent reading verified synced evidence."""
-    return scheduler_service._resolve_verified_attendance_provider()
+    """An offline provider does not prevent reading verified synced evidence.
+
+    One client for the process: it keeps its connection and token, so a page
+    view does not repeat the TLS setup and the login.
+    """
+    global _attendance_provider
+    if _attendance_provider is None:  # never remember a setup that failed
+        _attendance_provider = scheduler_service._resolve_verified_attendance_provider(
+            interactive=True
+        )
+    return _attendance_provider
 
 
 @router.get(

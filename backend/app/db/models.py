@@ -86,6 +86,10 @@ class Employee(Base):
     # Expected return of a temporary transfer: the daily job reactivates the
     # employee on this date. NULL = open-ended transfer.
     transfer_return_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Al Wathba 1 or 2 (core/employee_site.py). Each holds the same departments.
+    site: Mapped[str] = mapped_column(
+        String(16), default="al_wathba_2", server_default="al_wathba_2"
+    )
     department: Mapped[str | None] = mapped_column(String(128), nullable=True)
     position: Mapped[str | None] = mapped_column(String(128), nullable=True)
     position_ar: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -200,6 +204,31 @@ class FridayMember(Base):
     ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
 
     __table_args__ = (CheckConstraint("group_code IN ('A', 'B')", name="ck_friday_members_group"),)
+
+
+class FridayGroupChange(Base):
+    """A move between groups from one Friday on. Earlier Fridays keep the previous group."""
+
+    __tablename__ = "friday_group_changes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    employee_id: Mapped[str] = mapped_column(String(16), ForeignKey("employees.id"), nullable=False)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    previous_group: Mapped[str | None] = mapped_column(String(1), nullable=True)
+    #: Kept when the move ends all membership, for Fridays still in the old group.
+    previous_branch: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    group_code: Mapped[str | None] = mapped_column(String(1), nullable=True)
+    saved_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    saved_by: Mapped[str] = mapped_column(String(256), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("employee_id", "day", name="uq_friday_group_changes_employee_day"),
+        CheckConstraint(
+            "(previous_group IS NULL OR previous_group IN ('A', 'B')) "
+            "AND (group_code IS NULL OR group_code IN ('A', 'B'))",
+            name="ck_friday_group_changes_groups",
+        ),
+    )
 
 
 class FridayRoster(Base):
@@ -917,12 +946,17 @@ class Leave(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Set on the attendance cover of a training enrolment (migration 0148): one
+    # row per unbroken attended stretch, written only by the training service.
+    # No FK: SQLite cannot add one here without rewriting the leaves table.
+    training_enrolment_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     employee: Mapped[Employee] = relationship(back_populates="leaves")
     documents: Mapped[list[Document]] = relationship(back_populates="leave")
 
     __table_args__ = (
         Index("ix_leaves_employee_start", "employee_id", "start_date"),
+        Index("ix_leaves_training_enrolment", "training_enrolment_id"),
         # Backstop for the app-level dedup guard: no two live rows may share the
         # natural key. Partial (deleted_at IS NULL) so a soft-deleted duplicate
         # doesn't block re-creating the leave later. See migration 0045.
@@ -936,6 +970,89 @@ class Leave(Base):
             sqlite_where=text("deleted_at IS NULL"),
         ),
     )
+
+
+class TrainingCourse(Base):
+    """A course (دورة) held on whole days. National Service stays a :class:`Leave`."""
+
+    __tablename__ = "training_courses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[date] = mapped_column(Date, nullable=False)
+    certificate_expected: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=utcnow, onupdate=utcnow
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    enrolments: Mapped[list[TrainingEnrolment]] = relationship(back_populates="course")
+
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('weapons', 'new_guard', 'general')", name="ck_training_courses_kind"
+        ),
+        CheckConstraint("end_date >= start_date", name="ck_training_courses_dates"),
+        CheckConstraint("length(trim(name)) > 0", name="ck_training_courses_name"),
+        Index("ix_training_courses_start", "start_date"),
+    )
+
+
+class TrainingEnrolment(Base):
+    """One person on one course. Owns the missed days, certificate and pass mark."""
+
+    __tablename__ = "training_enrolments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("training_courses.id"), nullable=False)
+    employee_id: Mapped[str] = mapped_column(ForeignKey("employees.id"), nullable=False)
+    # First day back at work before the course ended; NULL = stayed to the end.
+    returned_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    certificate_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    certificate_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    certificate_expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    passed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    passed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    course: Mapped[TrainingCourse] = relationship(back_populates="enrolments")
+    employee: Mapped[Employee] = relationship()
+    missed_days: Mapped[list[TrainingMissedDay]] = relationship(
+        order_by="TrainingMissedDay.day", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "(passed_at IS NULL) = (passed_by_id IS NULL)", name="ck_training_enrolments_passed"
+        ),
+        Index("ix_training_enrolments_employee", "employee_id"),
+        Index(
+            "uq_training_enrolments_live",
+            "course_id",
+            "employee_id",
+            unique=True,
+            sqlite_where=text("removed_at IS NULL"),
+        ),
+    )
+
+
+class TrainingMissedDay(Base):
+    """A course day the person did not attend, so attendance judges it normally."""
+
+    __tablename__ = "training_missed_days"
+
+    enrolment_id: Mapped[int] = mapped_column(
+        ForeignKey("training_enrolments.id"), primary_key=True
+    )
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    # Null until this day first had an absence. True: it needs none added, because
+    # the mark added it or a person removed it. False: it had one, and a leave or course
+    # replaced it, a person recorded their own, or attendance withdrew it.
+    absence_added: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
 
 class Violation(Base):
@@ -1513,6 +1630,9 @@ class Permit(Base):
     revoke_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     book_id: Mapped[int | None] = mapped_column(Integer)
     manager_id: Mapped[int | None] = mapped_column(Integer)
+    # The permit this one renews. A renewal is its own permit with its own letter.
+    renewed_from_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    renewal_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -1533,6 +1653,7 @@ class Permit(Base):
     )
 
     __table_args__ = (
+        Index("ix_permits_renewed_from", "renewed_from_id"),
         CheckConstraint(
             "validity_unit IN ('day', 'week', 'month', 'year')",
             name="ck_permits_validity_unit",
@@ -3683,18 +3804,13 @@ def _armory_text(column: str) -> str:
 
 
 class ArmorySafe(Base):
-    """A logical ledger location. Optional Fleet site and exact Workforce duty path."""
+    """One safe, named by its keeper, at an optional free-text work site."""
 
     __tablename__ = "armory_safes"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    name_en: Mapped[str] = mapped_column(String(120), nullable=False)
-    name_ar: Mapped[str] = mapped_column(String(120), nullable=False)
-    vehicle_site_id: Mapped[int | None] = mapped_column(
-        ForeignKey("vehicle_sites.id"), nullable=True
-    )
-    duty_unit: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    duty_post: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    work_site: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     stock_revision: Mapped[int] = mapped_column(
@@ -3702,27 +3818,9 @@ class ArmorySafe(Base):
     )
 
     __table_args__ = (
-        CheckConstraint(_armory_text("name_en"), name="ck_armory_safes_name_en"),
-        CheckConstraint(_armory_text("name_ar"), name="ck_armory_safes_name_ar"),
-        CheckConstraint(
-            "(duty_unit IS NULL) = (duty_post IS NULL)", name="ck_armory_safes_duty_pair"
-        ),
+        CheckConstraint(_armory_text("name"), name="ck_armory_safes_name"),
         CheckConstraint("stock_revision >= 0", name="ck_armory_safes_stock_revision"),
-        Index("uq_armory_safes_name_en", func.lower(text("name_en")), unique=True),
-        Index("uq_armory_safes_name_ar", "name_ar", unique=True),
-        Index(
-            "uq_armory_safes_vehicle_site",
-            "vehicle_site_id",
-            unique=True,
-            sqlite_where=text("vehicle_site_id IS NOT NULL"),
-        ),
-        Index(
-            "uq_armory_safes_duty_path",
-            "duty_unit",
-            "duty_post",
-            unique=True,
-            sqlite_where=text("duty_unit IS NOT NULL"),
-        ),
+        Index("uq_armory_safes_name", func.lower(text("name")), unique=True),
         {"sqlite_autoincrement": True},
     )
 
@@ -3751,14 +3849,13 @@ class ArmoryShiftPolicy(Base):
 
 
 class ArmoryItem(Base):
-    """Catalogue definition. ``kind`` is immutable once created."""
+    """Catalogue definition, named by the keeper. ``kind`` is immutable once created."""
 
     __tablename__ = "armory_items"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     preset_key: Mapped[str | None] = mapped_column(String(40), nullable=True, unique=True)
-    name_en: Mapped[str] = mapped_column(String(120), nullable=False)
-    name_ar: Mapped[str] = mapped_column(String(120), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
     category: Mapped[str] = mapped_column(String(16), nullable=False)
     drawing: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -3768,8 +3865,7 @@ class ArmoryItem(Base):
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
     __table_args__ = (
-        CheckConstraint(_armory_text("name_en"), name="ck_armory_items_name_en"),
-        CheckConstraint(_armory_text("name_ar"), name="ck_armory_items_name_ar"),
+        CheckConstraint(_armory_text("name"), name="ck_armory_items_name"),
         CheckConstraint(_armory_in("kind", ARMORY_KINDS), name="ck_armory_items_kind"),
         CheckConstraint(_armory_in("category", ARMORY_CATEGORIES), name="ck_armory_items_category"),
         CheckConstraint(_armory_in("drawing", ARMORY_DRAWINGS), name="ck_armory_items_drawing"),
@@ -3777,8 +3873,7 @@ class ArmoryItem(Base):
             "(kind = 'firearm') = (category = 'firearms')", name="ck_armory_items_firearms"
         ),
         CheckConstraint("(kind = 'ammunition') = (category = 'ammo')", name="ck_armory_items_ammo"),
-        Index("uq_armory_items_name_en", func.lower(text("name_en")), unique=True),
-        Index("uq_armory_items_name_ar", "name_ar", unique=True),
+        Index("uq_armory_items_name", func.lower(text("name")), unique=True),
         {"sqlite_autoincrement": True},
     )
 
@@ -3842,7 +3937,7 @@ class ArmoryKitItem(Base):
 
 
 class ArmoryBatch(Base):
-    """Expiry lot of one item, shared across safes. Expiry is immutable."""
+    """Expiry lot of one item, shared across safes. Its expiry is fixed while a live paper names it."""
 
     __tablename__ = "armory_batches"
 
@@ -3937,9 +4032,13 @@ class ArmoryPosting(Base):
         ForeignKey("armory_postings.id"), nullable=True
     )
     occurred_on: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    #: Set on every Handing and return made before 0146 and on none since.
     occurred_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    #: The form that made this paper, so sending it again finds the paper (0146).
+    request_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    request_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     actor_employee_id: Mapped[str | None] = mapped_column(ForeignKey("employees.id"), nullable=True)
     witness_employee_id: Mapped[str | None] = mapped_column(
         ForeignKey("employees.id"), nullable=True
@@ -3996,6 +4095,13 @@ class ArmoryPosting(Base):
             unique=True,
             sqlite_where=text("period_key IS NOT NULL AND voided_at IS NULL"),
         ),
+        Index(
+            "uq_armory_postings_request",
+            "created_by_id",
+            "request_id",
+            unique=True,
+            sqlite_where=text("request_id IS NOT NULL"),
+        ),
         Index("ix_armory_postings_safe_date", "safe_id", "occurred_on", "id"),
         Index("ix_armory_postings_related", "related_posting_id", "kind"),
         {"sqlite_autoincrement": True},
@@ -4041,7 +4147,11 @@ class ArmorySerial(Base):
 
 
 class ArmoryAssignment(Base):
-    """Shift issue or custody record; its posting's ``kind`` says which."""
+    """A Handing: items out of a safe with one person.
+
+    New rows set only the holder and the course and licence snapshot. The kit, shift and
+    receipt columns belong to the shift desk retired in 0146.
+    """
 
     __tablename__ = "armory_assignments"
 
@@ -4054,7 +4164,7 @@ class ArmoryAssignment(Base):
     supervisor_employee_id: Mapped[str | None] = mapped_column(
         ForeignKey("employees.id"), nullable=True
     )
-    kit_id: Mapped[int] = mapped_column(ForeignKey("armory_kits.id"), nullable=False)
+    kit_id: Mapped[int | None] = mapped_column(ForeignKey("armory_kits.id"), nullable=True)
     firearm_open: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="0"
     )
@@ -4113,12 +4223,6 @@ class ArmoryAssignment(Base):
         CheckConstraint(
             "course_round_snapshot IS NULL OR course_round_snapshot > 0",
             name="ck_armory_assignments_course",
-        ),
-        Index(
-            "uq_armory_assignments_open_firearm",
-            func.coalesce(text("holder_employee_id"), text("supervisor_employee_id")),
-            unique=True,
-            sqlite_where=text("firearm_open = 1"),
         ),
         Index("ix_armory_assignments_holder", "holder_employee_id"),
         Index("ix_armory_assignments_supervisor", "supervisor_employee_id"),
@@ -4217,6 +4321,20 @@ class ArmoryPostingLine(Base):
         Index("ix_armory_posting_lines_assignment_line", "assignment_line_id"),
         {"sqlite_autoincrement": True},
     )
+
+
+class ArmoryPaperFile(Base):
+    """The signed paper scanned for one Handing or Receiving posting (0146)."""
+
+    __tablename__ = "armory_paper_files"
+
+    posting_id: Mapped[int] = mapped_column(ForeignKey("armory_postings.id"), primary_key=True)
+    path: Mapped[str] = mapped_column(Text, nullable=False)  # relative to data_dir
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    media_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    uploaded_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
 
 
 class ArmoryCountLine(Base):

@@ -4,17 +4,23 @@ The router owns the channel policy: WhatsApp-first via OpenWA; SMS immediately
 when the number is not on WhatsApp; when WhatsApp is transiently down, mark the
 row ``queued`` and let the retry worker re-attempt for RETRY_WINDOW_MINUTES,
 then fall back to SMS as a last resort. Every attempt writes an OutboundMessage.
+Messages that follow a save or a signature are saved with it (``Outbox``) and sent
+in the background;
+a person pressing Send waits for the outcome.
 Loaders + text rendering are shared with the (retired) SMS path via sms_templates.
 """
 
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -32,6 +38,15 @@ RETRY_WINDOW_MINUTES = 5
 RETRY_BACKOFF_SECONDS = 30
 _TERMINAL_DELIVERY = {"Delivered", "Failed", "delivered", "read", "failed"}
 _DELIVERY_POLL_WINDOW_HOURS = 24
+
+# Automatic messages leave on this thread. The lock keeps the first attempt and
+# the retry job from both sending the same queued row.
+_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="notify")
+_delivery_lock = threading.Lock()
+# The website translates this exact text (``isOutcomeUnknown`` in smsDelivery.ts).
+_OUTCOME_UNKNOWN = "Interrupted while sending; outcome unknown"
+_OUTBOX = "notify_outbox"  # Session.info key: rows waiting for the caller's commit
+_WRITE_TRIES = 24  # each waits SQLite's 5 s busy timeout: two minutes in all
 
 
 class NotifyDisabledError(RuntimeError):
@@ -129,6 +144,9 @@ def _now() -> datetime:
 def _log_row(db: Session, **kw: object) -> OutboundMessage:
     row = OutboundMessage(**kw)
     db.add(row)
+    if (outbox := db.info.get(_OUTBOX)) is not None:
+        outbox.append(row)
+        return row
     db.commit()
     db.refresh(row)
     return row
@@ -202,6 +220,168 @@ def _try_whatsapp(db: Session, *, base: dict[str, object]) -> OutboundMessage:
     )
 
 
+def _queue_whatsapp(db: Session, *, base: dict[str, object]) -> OutboundMessage:
+    """Record the message first, then send it without making the caller wait.
+
+    A message is never sent without its row: if the process stops in between, the
+    retry job finds it queued, and no automatic send can repeat it unseen. In an
+    ``Outbox`` the row joins the caller's own save.
+    """
+    row = _log_row(
+        db, **base, channel="whatsapp", status="queued", attempts=0, next_retry_at=_now()
+    )
+    if _OUTBOX not in db.info:
+        _deliver_soon(db, row.id)
+    return row
+
+
+class Outbox:
+    """An automatic message saved together with the change it announces.
+
+    Call ``save`` before the caller's commit and ``deliver`` after it. Neither can
+    then exist without the other, and a gateway or template problem never blocks
+    the change itself. With SMS alone there is no queue: ``deliver`` sends it.
+    """
+
+    def __init__(self, db: Session, send: Callable[[], object]) -> None:
+        self._db = db
+        self._send = send
+        self._rows: list[OutboundMessage] | None = None
+
+    def save(self) -> None:
+        if not get_settings().openwa_enabled:
+            return
+        self._db.flush()  # the caller's own change; its errors stay the caller's
+        self._rows = self._db.info[_OUTBOX] = []
+        try:
+            self._send()
+        except Exception:
+            log.exception("could not prepare an automatic message")
+        finally:
+            del self._db.info[_OUTBOX]
+
+    def deliver(self) -> None:
+        if self._rows is None:
+            try:
+                self._send()
+            except Exception:
+                self._db.rollback()
+                log.exception("could not send an automatic message")
+            return
+        for row in self._rows:
+            if row.status == "queued":
+                try:
+                    _deliver_soon(self._db, row.id)
+                except Exception:  # the change is saved, and the retry job sends the row
+                    log.exception("could not hand off message %s", row.id)
+
+
+def _deliver_soon(db: Session, row_id: int) -> None:
+    _executor.submit(_deliver_in_background, row_id)
+
+
+def _deliver_in_background(row_id: int) -> None:
+    from app.db import session as session_mod
+
+    try:
+        with session_mod.SessionLocal() as db:
+            deliver_queued(db, row_id)
+    except Exception:
+        log.exception("background delivery failed for message %s", row_id)
+
+
+def patiently[T](db: Session, write: Callable[[], T], what: str) -> T:
+    """Run ``write``, waiting out a long writer. Each try already waits SQLite's
+    busy timeout; a document being generated can hold the lock longer than that."""
+    for attempt in range(1, _WRITE_TRIES + 1):
+        try:
+            return write()
+        except OperationalError:
+            db.rollback()
+            if attempt == _WRITE_TRIES:
+                raise
+            log.warning("database busy; trying again to %s (%d)", what, attempt)
+    raise AssertionError("unreachable")
+
+
+def deliver_queued(db: Session, row_id: int) -> None:
+    """Make the first attempt at one queued message, unless the retry job already has."""
+    with _delivery_lock:
+        row = db.get(OutboundMessage, row_id, populate_existing=True)
+        if row is None or row.status != "queued" or row.attempts or row.channel is None:
+            return
+        _send_claimed(db, row, _attempt_whatsapp)
+
+
+def _send_claimed(
+    db: Session, row: OutboundMessage, send: Callable[[OutboundMessage], dict[str, object]]
+) -> str:
+    """Claim a queued row, send it, save the outcome; return the final status.
+
+    The caller holds ``_delivery_lock``. A claimed row has no channel, so nothing
+    picks it up again. When an outcome cannot be saved, the message shows as failed
+    even if it arrived, and automatic sends leave it alone (``_may_auto_send``).
+    """
+
+    def save(**values: object) -> None:
+        db.execute(update(OutboundMessage).where(OutboundMessage.id == row_id).values(**values))
+        db.commit()
+
+    row_id = row.id
+    copy = OutboundMessage(phone=row.phone, body=row.body, attempts=row.attempts, error=row.error)
+    save(channel=None)  # raises when the database is busy: not claimed, not sent
+    outcome = send(copy)
+    patiently(db, lambda: save(**outcome), f"save the outcome of message {row_id}")
+    db.expire_all()
+    return str(outcome["status"])
+
+
+def _attempt_whatsapp(message: OutboundMessage) -> dict[str, object]:
+    """One gateway attempt; returns the row values that record what happened."""
+    first = message.attempts == 0
+    text = message.body or ""
+    if not first or openwa_client.is_registered(message.phone) is not False:
+        result = openwa_client.send(message.phone, text)
+        tried = {"channel": "whatsapp", "attempts": message.attempts + 1}
+        if result.ok:
+            return {
+                **tried,
+                "status": "sent",
+                "provider_msg_id": result.message_id,
+                "error": None,
+            }
+        if not result.not_registered:
+            return {
+                **tried,
+                "status": "queued",
+                "next_retry_at": _now() + timedelta(seconds=RETRY_BACKOFF_SECONDS),
+                "error": result.error,
+            }
+        message.attempts += 1
+    # A retry with SMS off keeps the error that explains why it was retried.
+    return _sms_outcome(
+        message, "not_on_whatsapp", disabled="SMS not enabled" if first else message.error
+    )
+
+
+def _sms_outcome(
+    message: OutboundMessage, reason: str, *, disabled: str | None
+) -> dict[str, object]:
+    """Last resort for a WhatsApp message: SMS, or a recorded failure when it is off."""
+    fallback = {"fell_back": True, "fallback_reason": reason, "attempts": message.attempts}
+    if not get_settings().sms_enabled:
+        channel = "whatsapp" if message.attempts > 1 or reason != "not_on_whatsapp" else "sms"
+        return {**fallback, "channel": channel, "status": "failed", "error": disabled}
+    result = sms_client.send(message.phone, message.body or "")
+    return {
+        **fallback,
+        "channel": "sms",
+        "status": "sent" if result.ok else "failed",
+        "provider_msg_id": result.message_id,
+        "error": result.error,
+    }
+
+
 def _resolve(db: Session, event_type: str, record_id: int) -> tuple[Employee, str, str | None, str]:
     """Load the record, derive employee/lang/phone/text. Raises RecordNotFoundError."""
     loader = _LOADERS.get(event_type)
@@ -219,8 +399,18 @@ def _resolve(db: Session, event_type: str, record_id: int) -> tuple[Employee, st
     return employee, lang, phone, text
 
 
-def _route(db: Session, *, base: dict[str, object], cfg: object) -> OutboundMessage:
-    """Phone-check + channel decision shared by send_for_event and send_direct."""
+def _route(
+    db: Session,
+    *,
+    base: dict[str, object],
+    cfg: object,
+    wait: bool = True,
+) -> OutboundMessage:
+    """Phone-check + channel decision shared by send_for_event and send_direct.
+
+    ``wait=False`` is for messages that follow a save or a signature: the person
+    who saved is not asked to wait for the WhatsApp gateway.
+    """
     if not base.get("phone"):
         return _log_row(
             db,
@@ -230,12 +420,19 @@ def _route(db: Session, *, base: dict[str, object], cfg: object) -> OutboundMess
             error="No valid phone number for this employee",
         )
     if getattr(cfg, "openwa_enabled", False):
-        return _try_whatsapp(db, base=base)
+        if wait:
+            return _try_whatsapp(db, base=base)
+        return _queue_whatsapp(db, base=base)
     return _send_sms(db, base=base, fell_back=False, reason=None)
 
 
 def send_for_event(
-    db: Session, event_type: str, record_id: int, *, sent_by: int | None
+    db: Session,
+    event_type: str,
+    record_id: int,
+    *,
+    sent_by: int | None,
+    wait: bool = True,
 ) -> OutboundMessage:
     cfg = get_settings()
     if not _any_channel_enabled(cfg):
@@ -250,7 +447,7 @@ def send_for_event(
         body=text,
         sent_by=sent_by,
     )
-    return _route(db, base=base, cfg=cfg)
+    return _route(db, base=base, cfg=cfg, wait=wait)
 
 
 def send_direct(
@@ -262,6 +459,7 @@ def send_direct(
     event_type: str,
     event_ref: str,
     sent_by: int | None,
+    wait: bool = True,
 ) -> OutboundMessage:
     """Send arbitrary bilingual text to one employee through the router.
 
@@ -281,7 +479,7 @@ def send_direct(
         body=body,
         sent_by=sent_by,
     )
-    return _route(db, base=base, cfg=cfg)
+    return _route(db, base=base, cfg=cfg, wait=wait)
 
 
 def leave_status_event(leave: Leave) -> str | None:
@@ -365,7 +563,7 @@ def _auto_send_event(
         return None
     reason = skip_reason(db, event_type, choice)
     if reason is None:
-        return send_for_event(db, event_type, record_id, sent_by=sent_by)
+        return send_for_event(db, event_type, record_id, sent_by=sent_by, wait=False)
     loader = _LOADERS.get(event_type)
     record = loader(db, record_id) if loader is not None else None
     employee: Employee | None = getattr(record, "employee", None)
@@ -451,6 +649,25 @@ def book_event(db: Session, book: Book) -> tuple[str, int] | None:
     return (event, book.id) if event is not None else None
 
 
+def _may_auto_send(db: Session, event_type: str, record_id: int) -> bool:
+    """Whether an automatic send is due: nothing went out yet, or it surely failed.
+
+    An interrupted send may have arrived, so only a person repeats it, even after
+    a later attempt failed. A skipped row is terminal like a sent one.
+    """
+    last = last_status(db, event_type, record_id)
+    if last is None:
+        return True
+    if last.status != "failed":
+        return False
+    interrupted = select(OutboundMessage.id).where(
+        OutboundMessage.event_ref == f"{event_type}:{record_id}",
+        OutboundMessage.status == "failed",
+        OutboundMessage.error == _OUTCOME_UNKNOWN,
+    )
+    return db.scalar(interrupted.limit(1)) is None
+
+
 def approval_notification_eligible(
     db: Session,
     book: Book,
@@ -479,9 +696,7 @@ def approval_notification_eligible(
     # Annual Leave approval acknowledges the request, not its later verdict.
     if template_id == "Leave Application Form" and not gated and event != nf.EVENT_LEAVE_REQUESTED:
         return False
-    sent = last_status(db, event, record_id) if record_id is not None else None
-    # A skipped row is terminal like a sent one: never re-sent or re-skipped.
-    return sent is None or sent.status == "failed"
+    return record_id is None or _may_auto_send(db, event, record_id)
 
 
 def auto_send_for_book(
@@ -498,7 +713,7 @@ def auto_send_for_book(
     first reach approved: generating or returning one sends nothing. ``choice`` is
     the record's notify switch (None: event default); a suppressed send logs a
     skipped row. A record already sent or skipped (a re-save that reuses it) is
-    final; only a failed attempt is retried.
+    final; only an attempt known to have failed is retried.
     """
     if not _autosend_enabled(db):
         return None
@@ -513,8 +728,7 @@ def auto_send_for_book(
     target = book_event(db, book)
     if target is None:
         return None
-    prior = last_status(db, target[0], target[1])
-    if prior is not None and prior.status != "failed":
+    if not _may_auto_send(db, target[0], target[1]):
         return None
     return _auto_send_event(db, target[0], target[1], choice=choice, sent_by=sent_by)
 
@@ -556,6 +770,7 @@ def auto_send_leave_amended(
         event_type="leave_amended",
         event_ref=event_ref,
         sent_by=sent_by,
+        wait=False,
     )
 
 
@@ -590,23 +805,39 @@ def send_ending_reminders(db: Session, *, today: date | None = None) -> int:
             continue
         if leave_lifecycle.canonical_status(leave.status) != "Approved":
             continue
-        last = last_status(db, nf.EVENT_LEAVE_ENDING, leave.id)
-        if last is not None and last.status != "failed":
+        if not _may_auto_send(db, nf.EVENT_LEAVE_ENDING, leave.id):
             continue
         try:
             if skip_reason(db, nf.EVENT_LEAVE_ENDING, None) is None:
-                send_for_event(db, nf.EVENT_LEAVE_ENDING, leave.id, sent_by=None)
+                # Never sent without a record, or tomorrow's run would repeat it.
+                send_for_event(db, nf.EVENT_LEAVE_ENDING, leave.id, sent_by=None, wait=False)
                 sent += 1
             else:
                 _auto_send_event(db, nf.EVENT_LEAVE_ENDING, leave.id, choice=None, sent_by=None)
         except Exception:
+            db.rollback()  # or every later reminder fails on the same session
             log.exception("leave-ending reminder failed for leave %s", leave.id)
     return sent
 
 
 def retry_queued(db: Session, *, now: datetime | None = None) -> int:
     """Re-attempt WhatsApp for queued rows; fall to SMS once the window expires."""
-    now = now or _now()
+    with _delivery_lock:
+        return _retry_queued(db, now=now or _now())
+
+
+def _retry_queued(db: Session, *, now: datetime) -> int:
+    # Holding the lock, nothing is being sent: a claimed row was interrupted.
+    abandoned = db.scalars(
+        select(OutboundMessage).where(
+            OutboundMessage.status == "queued", OutboundMessage.channel.is_(None)
+        )
+    ).all()
+    for row in abandoned:
+        row.status, row.channel = "failed", "whatsapp"
+        row.error = _OUTCOME_UNKNOWN
+    if abandoned:
+        db.commit()
     window_start = now - timedelta(minutes=RETRY_WINDOW_MINUTES)
     rows = list(
         db.scalars(
@@ -622,47 +853,20 @@ def retry_queued(db: Session, *, now: datetime | None = None) -> int:
             )
         )
     )
-    finalized = 0
-    for row in rows:
-        if row.created_at <= window_start:
-            # last resort: SMS
-            if get_settings().sms_enabled:
-                result = sms_client.send(row.phone, row.body or "")
-                row.channel = "sms"
-                row.status = "sent" if result.ok else "failed"
-                row.provider_msg_id = result.message_id
-                row.error = result.error
-            else:
-                row.status = "failed"
-                row.error = "WhatsApp unrecoverable; SMS not enabled"
-            row.fell_back = True
-            row.fallback_reason = "whatsapp_unrecoverable"
-            finalized += 1
-            continue
-        result_wa = openwa_client.send(row.phone, row.body or "")
-        row.attempts += 1
-        if result_wa.ok:
-            row.status = "sent"
-            row.provider_msg_id = result_wa.message_id
-            row.error = None
-            finalized += 1
-        elif result_wa.not_registered:
-            if get_settings().sms_enabled:
-                sres = sms_client.send(row.phone, row.body or "")
-                row.channel = "sms"
-                row.status = "sent" if sres.ok else "failed"
-                row.provider_msg_id = sres.message_id
-                row.error = sres.error
-            else:
-                row.status = "failed"
-            row.fell_back = True
-            row.fallback_reason = "not_on_whatsapp"
-            finalized += 1
-        else:
-            row.next_retry_at = now + timedelta(seconds=RETRY_BACKOFF_SECONDS)
-            row.error = result_wa.error
-    db.commit()
+    finalized = len(abandoned)
+    for row_id in [row.id for row in rows]:
+        row = db.get_one(OutboundMessage, row_id)
+        # A message never attempted (the server stopped first) still gets its try.
+        expired = row.attempts > 0 and row.created_at <= window_start
+        status = _send_claimed(db, row, _give_up_on_whatsapp if expired else _attempt_whatsapp)
+        finalized += status != "queued"
     return finalized
+
+
+def _give_up_on_whatsapp(message: OutboundMessage) -> dict[str, object]:
+    return _sms_outcome(
+        message, "whatsapp_unrecoverable", disabled="WhatsApp unrecoverable; SMS not enabled"
+    )
 
 
 def poll_deliveries(db: Session, *, now: datetime | None = None) -> int:

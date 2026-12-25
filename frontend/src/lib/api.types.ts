@@ -813,6 +813,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/employees/bulk/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Employee List Template */
+        get: operations["download_employee_list_template_api_v1_employees_bulk_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/bulk/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Employee List
+         * @description Read and check cells pasted from a sheet. Saves nothing.
+         */
+        post: operations["read_employee_list_api_v1_employees_bulk_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/bulk/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Employee List
+         * @description Read and check an ``.xlsx`` list. Neither the file nor its rows are saved.
+         */
+        post: operations["upload_employee_list_api_v1_employees_bulk_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/bulk/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Employee List
+         * @description Check the list again after the reviewer changed it. Saves nothing.
+         */
+        post: operations["check_employee_list_api_v1_employees_bulk_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Employee List */
+        post: operations["add_employee_list_api_v1_employees_bulk_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/employees/nationalities": {
         parameters: {
             query?: never;
@@ -1448,6 +1542,130 @@ export interface paths {
          * @description File the Duty Resumption (return) form and complete the leave.
          */
         post: operations["file_leave_return_api_v1_leaves__leave_id__return_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/training/courses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Courses */
+        get: operations["list_courses_api_v1_training_courses_get"];
+        put?: never;
+        /** Create Course */
+        post: operations["create_course_api_v1_training_courses_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/training/courses/{course_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Course */
+        get: operations["get_course_api_v1_training_courses__course_id__get"];
+        /** Update Course */
+        put: operations["update_course_api_v1_training_courses__course_id__put"];
+        post?: never;
+        /** Delete Course */
+        delete: operations["delete_course_api_v1_training_courses__course_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/training/courses/{course_id}/employees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Employees */
+        post: operations["add_employees_api_v1_training_courses__course_id__employees_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/training/enrolments/{enrolment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Employee */
+        delete: operations["remove_employee_api_v1_training_enrolments__enrolment_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Enrolment */
+        patch: operations["update_enrolment_api_v1_training_enrolments__enrolment_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/training/enrolments/{enrolment_id}/missed-days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Missed Days */
+        put: operations["set_missed_days_api_v1_training_enrolments__enrolment_id__missed_days_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/training/enrolments/{enrolment_id}/certificate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Certificate */
+        get: operations["get_certificate_api_v1_training_enrolments__enrolment_id__certificate_get"];
+        put?: never;
+        /** Upload Certificate */
+        post: operations["upload_certificate_api_v1_training_enrolments__enrolment_id__certificate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/training/employees/{employee_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Employee Training */
+        get: operations["employee_training_api_v1_training_employees__employee_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6109,7 +6327,7 @@ export interface paths {
         put?: never;
         /**
          * Toggle Star
-         * @description Flip the ★ tag on an entry. Idempotent: a second call removes it.
+         * @description Toggle the ★ tag on an entry (not idempotent: repeating flips state).
          */
         post: operations["toggle_star_api_v1_ledger_entries__entry_id__star_post"];
         delete?: never;
@@ -7339,8 +7557,7 @@ export interface paths {
         };
         /**
          * List Permits Detailed
-         * @description Full permit records (people + vehicles) for the detailed print. One
-         *     request for the whole filtered set, or the selected ``ids``.
+         * @description Print up to 500 matching permits with people and vehicles, in selected ID order.
          */
         get: operations["list_permits_detailed_api_v1_permits_detailed_get"];
         put?: never;
@@ -7469,6 +7686,23 @@ export interface paths {
         put?: never;
         /** Add Person */
         post: operations["add_person_api_v1_permits__permit_id__people_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/permits/{permit_id}/people/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add People */
+        post: operations["add_people_api_v1_permits__permit_id__people_batch_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9278,39 +9512,21 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/armory/site-options": {
+    "/api/v1/armory/safes/{safe_id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List Armory Site Options */
-        get: operations["list_armory_site_options_api_v1_armory_site_options_get"];
-        put?: never;
+        get?: never;
+        /** Update Armory Safe */
+        put: operations["update_armory_safe_api_v1_armory_safes__safe_id__put"];
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Armory Settings */
-        get: operations["get_armory_settings_api_v1_armory_settings_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Armory Settings */
-        patch: operations["update_armory_settings_api_v1_armory_settings_patch"];
         trace?: never;
     };
     "/api/v1/armory/items": {
@@ -9340,7 +9556,8 @@ export interface paths {
         };
         /** Get Armory Item */
         get: operations["get_armory_item_api_v1_armory_items__item_id__get"];
-        put?: never;
+        /** Update Armory Item */
+        put: operations["update_armory_item_api_v1_armory_items__item_id__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -9348,7 +9565,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/armory/items/{item_id}/serials/record": {
+    "/api/v1/armory/items/{item_id}/serials": {
         parameters: {
             query?: never;
             header?: never;
@@ -9357,25 +9574,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record Armory Serials */
-        post: operations["record_armory_serials_api_v1_armory_items__item_id__serials_record_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/serials/{serial_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Armory Serial */
-        get: operations["get_armory_serial_api_v1_armory_serials__serial_id__get"];
-        put?: never;
-        post?: never;
+        /** Register Armory Serials */
+        post: operations["register_armory_serials_api_v1_armory_items__item_id__serials_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9399,15 +9599,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/armory/kits": {
+    "/api/v1/armory/papers": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List Armory Kits */
-        get: operations["list_armory_kits_api_v1_armory_kits_get"];
+        /** List Armory Papers */
+        get: operations["list_armory_papers_api_v1_armory_papers_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9416,7 +9616,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/armory/stock/receipts": {
+    "/api/v1/armory/papers/{paper_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Armory Paper */
+        get: operations["get_armory_paper_api_v1_armory_papers__paper_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/armory/papers/{paper_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Armory Paper */
+        post: operations["cancel_armory_paper_api_v1_armory_papers__paper_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/armory/receipts": {
         parameters: {
             query?: never;
             header?: never;
@@ -9426,23 +9660,58 @@ export interface paths {
         get?: never;
         put?: never;
         /** Create Armory Receipt */
-        post: operations["create_armory_receipt_api_v1_armory_stock_receipts_post"];
+        post: operations["create_armory_receipt_api_v1_armory_receipts_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/armory/shift": {
+    "/api/v1/armory/handings": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Armory Shift */
-        get: operations["get_armory_shift_api_v1_armory_shift_get"];
+        get?: never;
         put?: never;
+        /** Create Armory Handing */
+        post: operations["create_armory_handing_api_v1_armory_handings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/armory/handings/{handing_id}/returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Armory Return */
+        post: operations["create_armory_return_api_v1_armory_handings__handing_id__returns_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/armory/papers/{paper_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Armory Paper File */
+        get: operations["download_armory_paper_file_api_v1_armory_papers__paper_id__file_get"];
+        /** Upload Armory Paper File */
+        put: operations["upload_armory_paper_file_api_v1_armory_papers__paper_id__file_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -9459,109 +9728,6 @@ export interface paths {
         };
         /** List Armory People */
         get: operations["list_armory_people_api_v1_armory_people_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/issues/{issue_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Armory Issue */
-        get: operations["get_armory_issue_api_v1_armory_issues__issue_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/issues": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create Armory Issue */
-        post: operations["create_armory_issue_api_v1_armory_issues_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/returns": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create Armory Return */
-        post: operations["create_armory_return_api_v1_armory_returns_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/returns/bulk": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create Armory Bulk Return */
-        post: operations["create_armory_bulk_return_api_v1_armory_returns_bulk_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/custody": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Armory Custody */
-        get: operations["list_armory_custody_api_v1_armory_custody_get"];
-        put?: never;
-        /** Create Armory Custody */
-        post: operations["create_armory_custody_api_v1_armory_custody_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/custody/{custody_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Armory Custody */
-        get: operations["get_armory_custody_api_v1_armory_custody__custody_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9598,261 +9764,6 @@ export interface paths {
         get: operations["get_armory_guard_api_v1_armory_guards__employee_id__get"];
         /** Save Armory Qualification */
         put: operations["save_armory_qualification_api_v1_armory_guards__employee_id__put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/safes/{safe_id}/shift-checks/draft": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Armory Shift Check Draft */
-        get: operations["get_armory_shift_check_draft_api_v1_armory_safes__safe_id__shift_checks_draft_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/safes/{safe_id}/shift-checks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create Armory Shift Check */
-        post: operations["create_armory_shift_check_api_v1_armory_safes__safe_id__shift_checks_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/safes/{safe_id}/monthly-counts/draft": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Armory Monthly Count Draft */
-        get: operations["get_armory_monthly_count_draft_api_v1_armory_safes__safe_id__monthly_counts_draft_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/safes/{safe_id}/monthly-counts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create Armory Monthly Count */
-        post: operations["create_armory_monthly_count_api_v1_armory_safes__safe_id__monthly_counts_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/counts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Armory Counts */
-        get: operations["list_armory_counts_api_v1_armory_counts_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/counts/{count_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Armory Count */
-        get: operations["get_armory_count_api_v1_armory_counts__count_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/discrepancies": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Armory Discrepancies */
-        get: operations["list_armory_discrepancies_api_v1_armory_discrepancies_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/discrepancies/{discrepancy_id}/decision": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Decide Armory Discrepancy */
-        post: operations["decide_armory_discrepancy_api_v1_armory_discrepancies__discrepancy_id__decision_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/movements": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Armory Movements */
-        get: operations["list_armory_movements_api_v1_armory_movements_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/movements/{posting_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Armory Movement */
-        get: operations["get_armory_movement_api_v1_armory_movements__posting_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/movements/{posting_id}/void": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Void Armory Movement */
-        post: operations["void_armory_movement_api_v1_armory_movements__posting_id__void_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/find": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Find Armory Records */
-        get: operations["find_armory_records_api_v1_armory_find_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Armory Summary */
-        get: operations["get_armory_summary_api_v1_armory_summary_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/employees/{employee_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Armory Employee */
-        get: operations["get_armory_employee_api_v1_armory_employees__employee_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/armory/employees/{employee_id}/clearance": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Armory Clearance */
-        get: operations["get_armory_clearance_api_v1_armory_employees__employee_id__clearance_get"];
-        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -11972,168 +11883,6 @@ export interface components {
             /** Display Name */
             display_name: string | null;
         };
-        /** ArmoryAlertsRead */
-        ArmoryAlertsRead: {
-            /**
-             * Now At
-             * Format: date-time
-             */
-            now_at: string;
-            /** Missing Firearm Count */
-            missing_firearm_count: number;
-            /** Missing Firearms */
-            missing_firearms: components["schemas"]["ArmorySerialRead"][];
-            /** Overdue Count */
-            overdue_count: number;
-            /** Overdue */
-            overdue: components["schemas"]["ArmoryAssignmentSummary"][];
-            /** Decision Count */
-            decision_count: number;
-            /** Due Check Count */
-            due_check_count: number;
-            /** Expired Batch Count */
-            expired_batch_count: number;
-            /** Expiring Batch Count */
-            expiring_batch_count: number;
-            licences: components["schemas"]["ArmoryLicenceCounts"];
-            /** Former Open Count */
-            former_open_count: number;
-        };
-        /** ArmoryAssignmentLineInput */
-        ArmoryAssignmentLineInput: {
-            /** Item Id */
-            item_id: number;
-            /** Qty */
-            qty: number;
-            /** Serial Id */
-            serial_id?: number | null;
-            /** Batch Id */
-            batch_id?: number | null;
-        };
-        /** ArmoryAssignmentLineRead */
-        ArmoryAssignmentLineRead: {
-            /** Id */
-            id: number;
-            item: components["schemas"]["ArmoryItemRef"];
-            /** Qty */
-            qty: number;
-            /** Remaining Qty */
-            remaining_qty: number;
-            /** Serial Id */
-            serial_id: number | null;
-            /** Serial Code */
-            serial_code: string | null;
-            batch: components["schemas"]["ArmoryBatchRef"] | null;
-        };
-        /** ArmoryAssignmentPage */
-        ArmoryAssignmentPage: {
-            /** Items */
-            items: components["schemas"]["ArmoryAssignmentSummary"][];
-            /** Page */
-            page: number;
-            /** Page Size */
-            page_size: number;
-            /** Total */
-            total: number;
-        };
-        /** ArmoryAssignmentRead */
-        ArmoryAssignmentRead: {
-            /** Id */
-            id: number;
-            /** Record Ref */
-            record_ref: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "shift" | "custody";
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "active" | "ended" | "voided";
-            safe: components["schemas"]["ArmorySafeRead"];
-            holder: components["schemas"]["ArmoryHolderRead"];
-            issuer: components["schemas"]["ArmoryActorRead"];
-            /**
-             * Issued At
-             * Format: date-time
-             */
-            issued_at: string;
-            /** Due At */
-            due_at: string | null;
-            /** Overdue Minutes */
-            overdue_minutes: number | null;
-            /** Licence Warning Acknowledged */
-            licence_warning_acknowledged: boolean;
-            /** Changed Kit */
-            changed_kit: boolean;
-            /** Lines */
-            lines: components["schemas"]["ArmoryAssignmentLineRead"][];
-            /** Kit Id */
-            kit_id: number;
-            /** Course Round Snapshot */
-            course_round_snapshot: number | null;
-            /** Licence Status At Issue */
-            licence_status_at_issue: ("missing" | "expired" | "expiring" | "valid") | null;
-            shift_window: components["schemas"]["ArmoryShiftWindowRead"] | null;
-            /** Grace Minutes */
-            grace_minutes: number | null;
-            /** Off Duty Reason */
-            off_duty_reason: ("cover" | "escort" | "training" | "other") | null;
-            /** Off Duty Note */
-            off_duty_note: string | null;
-            /** Excess Rounds Reason */
-            excess_rounds_reason: string | null;
-            /** Condition Note */
-            condition_note: string | null;
-            /** Ended At */
-            ended_at: string | null;
-            ended_by: components["schemas"]["ArmoryActorRead"] | null;
-            /** Return Ids */
-            return_ids: number[];
-            /** Voided At */
-            voided_at: string | null;
-            voided_by: components["schemas"]["ArmoryActorRead"] | null;
-            /** Void Reason */
-            void_reason: string | null;
-            receipt: components["schemas"]["ArmoryCustodyReceiptRead"] | null;
-        };
-        /** ArmoryAssignmentSummary */
-        ArmoryAssignmentSummary: {
-            /** Id */
-            id: number;
-            /** Record Ref */
-            record_ref: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "shift" | "custody";
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "active" | "ended" | "voided";
-            safe: components["schemas"]["ArmorySafeRead"];
-            holder: components["schemas"]["ArmoryHolderRead"];
-            issuer: components["schemas"]["ArmoryActorRead"];
-            /**
-             * Issued At
-             * Format: date-time
-             */
-            issued_at: string;
-            /** Due At */
-            due_at: string | null;
-            /** Overdue Minutes */
-            overdue_minutes: number | null;
-            /** Licence Warning Acknowledged */
-            licence_warning_acknowledged: boolean;
-            /** Changed Kit */
-            changed_kit: boolean;
-            /** Lines */
-            lines: components["schemas"]["ArmoryAssignmentLineRead"][];
-        };
         /** ArmoryBatchIntake */
         ArmoryBatchIntake: {
             /** Batch Ref */
@@ -12167,301 +11916,10 @@ export interface components {
              */
             expires_on: string;
         };
-        /** ArmoryBulkReturnCreate */
-        ArmoryBulkReturnCreate: {
-            /** Safe Id */
-            safe_id: number;
-            /** Records */
-            records: components["schemas"]["ArmoryReturnCreate"][];
-        };
-        /** ArmoryCheckReconciliation */
-        ArmoryCheckReconciliation: {
-            /** Signed Out */
-            signed_out: components["schemas"]["ArmorySerialRead"][];
-            /** In Custody */
-            in_custody: components["schemas"]["ArmorySerialRead"][];
-            /** In Repair */
-            in_repair: components["schemas"]["ArmorySerialRead"][];
-            /** Missing */
-            missing: components["schemas"]["ArmorySerialRead"][];
-            /** Lost */
-            lost: components["schemas"]["ArmorySerialRead"][];
-            /** Assigned Count */
-            assigned_count: number;
-        };
-        /** ArmoryCheckSlotRead */
-        ArmoryCheckSlotRead: {
-            window: components["schemas"]["ArmoryShiftWindowRead"];
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "due" | "missed" | "completed";
-            /** Count Id */
-            count_id: number | null;
-            /** Missing Count */
-            missing_count: number | null;
-        };
-        /** ArmoryClearanceLineRead */
-        ArmoryClearanceLineRead: {
-            item: components["schemas"]["ArmoryNameRead"];
-            /** Serial Code */
-            serial_code: string | null;
-            /** Remaining Qty */
-            remaining_qty: number;
-        };
-        /** ArmoryClearanceRead */
-        ArmoryClearanceRead: {
-            /** Employee Id */
-            employee_id: string;
-            /** Records */
-            records: components["schemas"]["ArmoryClearanceRecordRead"][];
-        };
-        /** ArmoryClearanceRecordRead */
-        ArmoryClearanceRecordRead: {
-            /** Id */
-            id: number;
-            /** Record Ref */
-            record_ref: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "shift" | "custody";
-            safe: components["schemas"]["ArmoryNameRead"];
-            /**
-             * Issued At
-             * Format: date-time
-             */
-            issued_at: string;
-            /** Due At */
-            due_at: string | null;
-            /** Lines */
-            lines: components["schemas"]["ArmoryClearanceLineRead"][];
-        };
-        /** ArmoryCountLineRead */
-        ArmoryCountLineRead: {
-            item: components["schemas"]["ArmoryItemRef"];
-            /** Expected Qty */
-            expected_qty: number | null;
-            /** Observed Qty */
-            observed_qty: number;
-            /** Expected Serials */
-            expected_serials: components["schemas"]["ArmoryCountSerialRef"][];
-            /** Observed Serial Codes */
-            observed_serial_codes: string[];
-            /** Expected Unrecorded Qty */
-            expected_unrecorded_qty: number | null;
-            /** Observed Unrecorded Qty */
-            observed_unrecorded_qty: number | null;
-        };
-        /** ArmoryCountObservation */
-        ArmoryCountObservation: {
-            /** Item Id */
-            item_id: number;
-            /** Observed Qty */
-            observed_qty: number;
-            /** Observed Serial Codes */
-            observed_serial_codes?: string[];
-            /**
-             * Serials Complete
-             * @default false
-             */
-            serials_complete: boolean;
-        };
-        /** ArmoryCountPage */
-        ArmoryCountPage: {
-            /** Items */
-            items: components["schemas"]["ArmoryCountRead"][];
-            /** Page */
-            page: number;
-            /** Page Size */
-            page_size: number;
-            /** Total */
-            total: number;
-        };
-        /** ArmoryCountRead */
-        ArmoryCountRead: {
-            posting: components["schemas"]["ArmoryPostingRef"];
-            safe: components["schemas"]["ArmorySafeRead"];
-            actor: components["schemas"]["ArmoryActorRead"];
-            witness: components["schemas"]["ArmoryPersonRead"];
-            window: components["schemas"]["ArmoryShiftWindowRead"] | null;
-            /** Month */
-            month: string | null;
-            reconciliation: components["schemas"]["ArmoryCheckReconciliation"] | null;
-            /** Lines */
-            lines: components["schemas"]["ArmoryCountLineRead"][];
-            /** Discrepancy Ids */
-            discrepancy_ids: number[];
-        };
-        /** ArmoryCountSerialRef */
-        ArmoryCountSerialRef: {
-            /** Serial Id */
-            serial_id: number;
-            /** Serial Code */
-            serial_code: string;
-        };
-        /** ArmoryCustodyCreate */
-        ArmoryCustodyCreate: {
-            /** Safe Id */
-            safe_id: number;
-            /**
-             * Holder Kind
-             * @enum {string}
-             */
-            holder_kind: "person" | "site";
-            /** Holder Employee Id */
-            holder_employee_id?: string | null;
-            /** Holder Safe Id */
-            holder_safe_id?: number | null;
-            /** Supervisor Employee Id */
-            supervisor_employee_id?: string | null;
-            /** Kit Id */
-            kit_id: number;
-            /** Lines */
-            lines: components["schemas"]["ArmoryAssignmentLineInput"][];
-            /** Condition Note */
-            condition_note?: string | null;
-            /** Excess Rounds Reason */
-            excess_rounds_reason?: string | null;
-            /**
-             * Licence Warning Acknowledged
-             * @default false
-             */
-            licence_warning_acknowledged: boolean;
-        };
-        /** ArmoryCustodyReceiptLineRead */
-        ArmoryCustodyReceiptLineRead: {
-            item: components["schemas"]["ArmoryItemRef"];
-            /** Qty */
-            qty: number;
-            /** Serial Code */
-            serial_code: string | null;
-        };
-        /** ArmoryCustodyReceiptRead */
-        ArmoryCustodyReceiptRead: {
-            /** Record Ref */
-            record_ref: string;
-            /**
-             * Issued At
-             * Format: date-time
-             */
-            issued_at: string;
-            source_safe: components["schemas"]["ArmoryNameRead"];
-            holder: components["schemas"]["ArmoryNameRead"];
-            /** Holder Employee Id */
-            holder_employee_id: string | null;
-            supervisor: components["schemas"]["ArmoryNameRead"] | null;
-            /** Supervisor Employee Id */
-            supervisor_employee_id: string | null;
-            armorer: components["schemas"]["ArmoryNameRead"];
-            /** Firearm Included */
-            firearm_included: boolean;
-            /** Licence Number */
-            licence_number: string | null;
-            /** Condition Note */
-            condition_note: string | null;
-            /** Lines */
-            lines: components["schemas"]["ArmoryCustodyReceiptLineRead"][];
-        };
-        /** ArmoryDecisionBatchInput */
-        ArmoryDecisionBatchInput: {
-            /** Batch Id */
-            batch_id: number;
-            /** Qty */
-            qty: number;
-        };
-        /** ArmoryDecisionCreate */
-        ArmoryDecisionCreate: {
-            /**
-             * Outcome
-             * @enum {string}
-             */
-            outcome: "found" | "used_in_training" | "lost" | "recording_error";
-            /** Note */
-            note: string;
-            /** Witness Employee Id */
-            witness_employee_id: string;
-            /** Batches */
-            batches?: components["schemas"]["ArmoryDecisionBatchInput"][];
-        };
-        /** ArmoryDecisionRead */
-        ArmoryDecisionRead: {
-            posting: components["schemas"]["ArmoryPostingRead"];
-            /**
-             * Outcome
-             * @enum {string}
-             */
-            outcome: "found" | "used_in_training" | "lost" | "recording_error";
-        };
-        /** ArmoryDiscrepancyPage */
-        ArmoryDiscrepancyPage: {
-            /** Items */
-            items: components["schemas"]["ArmoryDiscrepancyRead"][];
-            /** Page */
-            page: number;
-            /** Page Size */
-            page_size: number;
-            /** Total */
-            total: number;
-        };
-        /** ArmoryDiscrepancyRead */
-        ArmoryDiscrepancyRead: {
-            /** Id */
-            id: number;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "rounds_shortfall" | "missing_serial" | "unexpected_serial" | "monthly_quantity";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "open" | "resolved" | "voided";
-            source: components["schemas"]["ArmoryPostingRef"];
-            safe: components["schemas"]["ArmorySafeRead"];
-            item: components["schemas"]["ArmoryItemRef"];
-            /** Serial Id */
-            serial_id: number | null;
-            /** Serial Code */
-            serial_code: string | null;
-            /** Assignment Line Id */
-            assignment_line_id: number | null;
-            person: components["schemas"]["ArmoryPersonRead"] | null;
-            /** Expected Qty */
-            expected_qty: number;
-            /** Observed Qty */
-            observed_qty: number;
-            recorder: components["schemas"]["ArmoryActorRead"];
-            source_witness: components["schemas"]["ArmoryPersonRead"] | null;
-            /** Shortfall Reason */
-            shortfall_reason: ("training" | "incident" | "lost" | "other") | null;
-            /** Reference */
-            reference: string | null;
-            /** Note */
-            note: string | null;
-            /** Allowed Outcomes */
-            allowed_outcomes: ("found" | "used_in_training" | "lost" | "recording_error")[];
-            /** Can Decide */
-            can_decide: boolean;
-            decision: components["schemas"]["ArmoryDecisionRead"] | null;
-        };
-        /** ArmoryDutyPostRead */
-        ArmoryDutyPostRead: {
-            /** Duty Unit */
-            duty_unit: string;
-            /** Duty Post */
-            duty_post: string;
-        };
-        /** ArmoryEmployeeRead */
-        ArmoryEmployeeRead: {
-            person: components["schemas"]["ArmoryPersonRead"];
-            qualification: components["schemas"]["ArmoryQualificationRead"];
-            /** Open Assignments */
-            open_assignments: components["schemas"]["ArmoryAssignmentSummary"][];
-            history: components["schemas"]["ArmoryAssignmentPage"];
+        /** ArmoryCancel */
+        ArmoryCancel: {
+            /** Reason */
+            reason: string;
         };
         /** ArmoryExpiryIntake */
         ArmoryExpiryIntake: {
@@ -12472,24 +11930,6 @@ export interface components {
             type: "expiry";
             /** Batches */
             batches: components["schemas"]["ArmoryBatchIntake"][];
-            /**
-             * Counted Zero
-             * @default false
-             */
-            counted_zero: boolean;
-        };
-        /** ArmoryFindRead */
-        ArmoryFindRead: {
-            /** Serials */
-            serials: components["schemas"]["ArmorySerialRead"][];
-            /** Guards */
-            guards: components["schemas"]["ArmoryPersonRead"][];
-            /** Items */
-            items: components["schemas"]["ArmoryItemRef"][];
-            /** Custody */
-            custody: components["schemas"]["ArmoryAssignmentSummary"][];
-            /** Postings */
-            postings: components["schemas"]["ArmoryPostingRef"][];
         };
         /** ArmoryGuardPage */
         ArmoryGuardPage: {
@@ -12507,19 +11947,40 @@ export interface components {
         ArmoryGuardRead: {
             person: components["schemas"]["ArmoryPersonRead"];
             qualification: components["schemas"]["ArmoryQualificationRead"];
-            /** Open Assignments */
-            open_assignments: components["schemas"]["ArmoryAssignmentSummary"][];
+            /** Firearms Out */
+            firearms_out: number;
         };
-        /** ArmoryHolderRead */
-        ArmoryHolderRead: {
+        /** ArmoryHandingCreate */
+        ArmoryHandingCreate: {
             /**
-             * Kind
-             * @enum {string}
+             * Request Id
+             * Format: uuid
              */
-            kind: "person" | "site";
-            employee: components["schemas"]["ArmoryPersonRead"] | null;
-            site_safe: components["schemas"]["ArmorySafeRead"] | null;
-            supervisor: components["schemas"]["ArmoryPersonRead"] | null;
+            request_id: string;
+            /** Safe Id */
+            safe_id: number;
+            /** Employee Id */
+            employee_id: string;
+            /**
+             * Handed On
+             * Format: date
+             */
+            handed_on: string;
+            /** Note */
+            note?: string | null;
+            /** Lines */
+            lines: components["schemas"]["ArmoryHandingLineInput"][];
+        };
+        /** ArmoryHandingLineInput */
+        ArmoryHandingLineInput: {
+            /** Item Id */
+            item_id: number;
+            /** Qty */
+            qty: number;
+            /** Serial Id */
+            serial_id?: number | null;
+            /** Batch Id */
+            batch_id?: number | null;
         };
         /** ArmoryIntakeLineInput */
         ArmoryIntakeLineInput: {
@@ -12530,10 +11991,8 @@ export interface components {
         };
         /** ArmoryItemCreate */
         ArmoryItemCreate: {
-            /** Name En */
-            name_en: string;
-            /** Name Ar */
-            name_ar: string;
+            /** Name */
+            name: string;
             /**
              * Kind
              * @enum {string}
@@ -12549,19 +12008,13 @@ export interface components {
              * @enum {string}
              */
             drawing: "rifle" | "pistol" | "magazine" | "rounds" | "sling" | "holster" | "tool" | "rod" | "scabbard" | "grip" | "adapter" | "case" | "taser" | "spray" | "cartridge" | "cuffs" | "leg-irons" | "plastic" | "key" | "baton" | "helmet" | "shield" | "riot-suit" | "radio" | "bodycam" | "wand";
-            /** Optional Kit Ids */
-            optional_kit_ids?: number[];
-            /** Openings */
-            openings?: components["schemas"]["ArmoryOpeningInput"][];
         };
         /** ArmoryItemDetailRead */
         ArmoryItemDetailRead: {
             /** Id */
             id: number;
-            /** Name En */
-            name_en: string;
-            /** Name Ar */
-            name_ar: string;
+            /** Name */
+            name: string;
             /**
              * Kind
              * @enum {string}
@@ -12577,10 +12030,6 @@ export interface components {
              * @enum {string}
              */
             drawing: "rifle" | "pistol" | "magazine" | "rounds" | "sling" | "holster" | "tool" | "rod" | "scabbard" | "grip" | "adapter" | "case" | "taser" | "spray" | "cartridge" | "cuffs" | "leg-irons" | "plastic" | "key" | "baton" | "helmet" | "shield" | "riot-suit" | "radio" | "bodycam" | "wand";
-            /** Preset Key */
-            preset_key: string | null;
-            /** Optional Kit Ids */
-            optional_kit_ids: number[];
             /** Stock */
             stock: components["schemas"]["ArmoryStockRead"][];
             totals: components["schemas"]["ArmoryStockTotals"];
@@ -12588,17 +12037,28 @@ export interface components {
             serials: components["schemas"]["ArmorySerialRead"][];
             /** Batches */
             batches: components["schemas"]["ArmoryBatchRead"][];
-            /** Recent Movements */
-            recent_movements: components["schemas"]["ArmoryPostingRef"][];
+        };
+        /** ArmoryItemFields */
+        ArmoryItemFields: {
+            /** Name */
+            name: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "firearms" | "ammo" | "accessories" | "nonlethal" | "restraints" | "riot" | "comms";
+            /**
+             * Drawing
+             * @enum {string}
+             */
+            drawing: "rifle" | "pistol" | "magazine" | "rounds" | "sling" | "holster" | "tool" | "rod" | "scabbard" | "grip" | "adapter" | "case" | "taser" | "spray" | "cartridge" | "cuffs" | "leg-irons" | "plastic" | "key" | "baton" | "helmet" | "shield" | "riot-suit" | "radio" | "bodycam" | "wand";
         };
         /** ArmoryItemRead */
         ArmoryItemRead: {
             /** Id */
             id: number;
-            /** Name En */
-            name_en: string;
-            /** Name Ar */
-            name_ar: string;
+            /** Name */
+            name: string;
             /**
              * Kind
              * @enum {string}
@@ -12614,10 +12074,6 @@ export interface components {
              * @enum {string}
              */
             drawing: "rifle" | "pistol" | "magazine" | "rounds" | "sling" | "holster" | "tool" | "rod" | "scabbard" | "grip" | "adapter" | "case" | "taser" | "spray" | "cartridge" | "cuffs" | "leg-irons" | "plastic" | "key" | "baton" | "helmet" | "shield" | "riot-suit" | "radio" | "bodycam" | "wand";
-            /** Preset Key */
-            preset_key: string | null;
-            /** Optional Kit Ids */
-            optional_kit_ids: number[];
             /** Stock */
             stock: components["schemas"]["ArmoryStockRead"][];
             totals: components["schemas"]["ArmoryStockTotals"];
@@ -12626,10 +12082,8 @@ export interface components {
         ArmoryItemRef: {
             /** Id */
             id: number;
-            /** Name En */
-            name_en: string;
-            /** Name Ar */
-            name_ar: string;
+            /** Name */
+            name: string;
             /**
              * Kind
              * @enum {string}
@@ -12646,35 +12100,21 @@ export interface components {
              */
             drawing: "rifle" | "pistol" | "magazine" | "rounds" | "sling" | "holster" | "tool" | "rod" | "scabbard" | "grip" | "adapter" | "case" | "taser" | "spray" | "cartridge" | "cuffs" | "leg-irons" | "plastic" | "key" | "baton" | "helmet" | "shield" | "riot-suit" | "radio" | "bodycam" | "wand";
         };
-        /** ArmoryKitLineRead */
-        ArmoryKitLineRead: {
-            item: components["schemas"]["ArmoryItemRef"];
+        /** ArmoryItemUpdate */
+        ArmoryItemUpdate: {
+            /** Name */
+            name: string;
             /**
-             * Role
+             * Category
              * @enum {string}
              */
-            role: "default" | "alternative" | "optional";
-            /** Default Qty */
-            default_qty: number;
-            /** Substitutes Item Id */
-            substitutes_item_id: number | null;
-        };
-        /** ArmoryKitRead */
-        ArmoryKitRead: {
-            /** Id */
-            id: number;
+            category: "firearms" | "ammo" | "accessories" | "nonlethal" | "restraints" | "riot" | "comms";
             /**
-             * Code
+             * Drawing
              * @enum {string}
              */
-            code: "rifle" | "pistol" | "equipment";
-            /** Name En */
-            name_en: string;
-            /** Name Ar */
-            name_ar: string;
-            firearm_item: components["schemas"]["ArmoryItemRef"] | null;
-            /** Lines */
-            lines: components["schemas"]["ArmoryKitLineRead"][];
+            drawing: "rifle" | "pistol" | "magazine" | "rounds" | "sling" | "holster" | "tool" | "rod" | "scabbard" | "grip" | "adapter" | "case" | "taser" | "spray" | "cartridge" | "cuffs" | "leg-irons" | "plastic" | "key" | "baton" | "helmet" | "shield" | "riot-suit" | "radio" | "bodycam" | "wand";
+            seen: components["schemas"]["ArmoryItemFields"];
         };
         /** ArmoryLicenceCounts */
         ArmoryLicenceCounts: {
@@ -12687,105 +12127,100 @@ export interface components {
             /** Valid */
             valid: number;
         };
-        /** ArmoryMonthlyCountCreate */
-        ArmoryMonthlyCountCreate: {
-            /** Snapshot Token */
-            snapshot_token: string;
-            /** Witness Employee Id */
-            witness_employee_id: string;
-            /** Lines */
-            lines: components["schemas"]["ArmoryCountObservation"][];
+        /** ArmoryPaperFileRead */
+        ArmoryPaperFileRead: {
+            /** Name */
+            name: string;
+            /** Media Type */
+            media_type: string;
+            /** Size */
+            size: number;
+            /**
+             * Uploaded At
+             * Format: date-time
+             */
+            uploaded_at: string;
         };
-        /** ArmoryMonthlyCountDraftRead */
-        ArmoryMonthlyCountDraftRead: {
-            safe: components["schemas"]["ArmorySafeRead"];
-            /** Month */
-            month: string;
-            /** Snapshot Token */
-            snapshot_token: string;
-            /** Items */
-            items: components["schemas"]["ArmoryItemRef"][];
-        };
-        /** ArmoryMovementLineRead */
-        ArmoryMovementLineRead: {
+        /** ArmoryPaperLineRead */
+        ArmoryPaperLineRead: {
             /** Id */
             id: number;
             item: components["schemas"]["ArmoryItemRef"];
             /** Qty */
             qty: number;
-            /** Serial Id */
-            serial_id: number | null;
+            /** Remaining Qty */
+            remaining_qty: number | null;
+            /** Not Returned Qty */
+            not_returned_qty: number | null;
             /** Serial Code */
             serial_code: string | null;
             batch: components["schemas"]["ArmoryBatchRef"] | null;
-            /** Stock Delta */
-            stock_delta: number;
-            /** Before On Hand */
-            before_on_hand: number | null;
-            /** After On Hand */
-            after_on_hand: number | null;
-            /** Before State */
-            before_state: ("in_safe" | "signed_out" | "in_custody" | "in_repair" | "missing" | "lost" | "written_off") | null;
-            /** After State */
-            after_state: ("in_safe" | "signed_out" | "in_custody" | "in_repair" | "missing" | "lost" | "written_off") | null;
-            /** Before Safe Id */
-            before_safe_id: number | null;
-            /** After Safe Id */
-            after_safe_id: number | null;
-            /** Assignment Line Id */
-            assignment_line_id: number | null;
-            /** Remaining Before */
-            remaining_before: number | null;
-            /** Remaining After */
-            remaining_after: number | null;
-            /** Condition */
-            condition: ("ok" | "repair") | null;
-            /** Fault Note */
-            fault_note: string | null;
         };
-        /** ArmoryNameRead */
-        ArmoryNameRead: {
-            /** Name En */
-            name_en: string;
-            /** Name Ar */
-            name_ar: string | null;
+        /** ArmoryPaperPage */
+        ArmoryPaperPage: {
+            /** Items */
+            items: components["schemas"]["ArmoryPaperRead"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
         };
-        /** ArmoryOpenFirearmRead */
-        ArmoryOpenFirearmRead: {
-            /** Assignment Id */
-            assignment_id: number;
+        /** ArmoryPaperRead */
+        ArmoryPaperRead: {
+            /** Id */
+            id: number;
+            /** Record Ref */
+            record_ref: string;
             /**
-             * Assignment Kind
+             * Kind
              * @enum {string}
              */
-            assignment_kind: "shift" | "custody";
-            item: components["schemas"]["ArmoryItemRef"];
-            /** Serial Id */
-            serial_id: number;
-            /** Serial Code */
-            serial_code: string;
-        };
-        /** ArmoryOpeningInput */
-        ArmoryOpeningInput: {
-            /** Safe Id */
-            safe_id: number;
+            kind: "handing" | "return" | "receipt" | "serials";
             /**
-             * Received On
+             * State
+             * @enum {string}
+             */
+            state: "out" | "closed" | "cancelled";
+            safe: components["schemas"]["ArmorySafeRead"];
+            person: components["schemas"]["ArmoryPersonRead"] | null;
+            held_at: components["schemas"]["ArmorySafeRead"] | null;
+            recorded_by: components["schemas"]["ArmoryActorRead"];
+            /**
+             * Paper Date
              * Format: date
              */
-            received_on: string;
+            paper_date: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Handing Id */
+            handing_id: number | null;
+            /** Source */
+            source: ("supplier" | "head_office" | "other") | null;
             /** Reference */
-            reference?: string | null;
-            /** Witness Employee Id */
-            witness_employee_id?: string | null;
-            /** Entry */
-            entry: components["schemas"]["ArmoryQuantityIntake"] | components["schemas"]["ArmorySerialIntake"] | components["schemas"]["ArmoryExpiryIntake"];
+            reference: string | null;
+            /** Note */
+            note: string | null;
+            /** Licence Status */
+            licence_status: ("missing" | "expired" | "expiring" | "valid") | null;
+            /** Course Round */
+            course_round: number | null;
+            file: components["schemas"]["ArmoryPaperFileRead"] | null;
+            /** Cancelled At */
+            cancelled_at: string | null;
+            cancelled_by: components["schemas"]["ArmoryActorRead"] | null;
+            /** Cancel Reason */
+            cancel_reason: string | null;
+            /** Lines */
+            lines: components["schemas"]["ArmoryPaperLineRead"][];
         };
         /** ArmoryPersonCandidateRead */
         ArmoryPersonCandidateRead: {
             person: components["schemas"]["ArmoryPersonRead"];
-            /** On Duty Here */
-            on_duty_here: boolean;
             /** Course Round */
             course_round: number | null;
             /**
@@ -12795,7 +12230,6 @@ export interface components {
             licence_status: "missing" | "expired" | "expiring" | "valid";
             /** Licence Expires On */
             licence_expires_on: string | null;
-            open_firearm: components["schemas"]["ArmoryOpenFirearmRead"] | null;
         };
         /** ArmoryPersonRead */
         ArmoryPersonRead: {
@@ -12805,99 +12239,14 @@ export interface components {
             name_en: string;
             /** Name Ar */
             name_ar: string | null;
-            /** Employee Status */
-            employee_status: string;
+            /** Position */
+            position: string | null;
+            /** Position Ar */
+            position_ar: string | null;
+            /** Department */
+            department: string | null;
             /** Is Former */
             is_former: boolean;
-        };
-        /** ArmoryPostingPage */
-        ArmoryPostingPage: {
-            /** Items */
-            items: components["schemas"]["ArmoryPostingRead"][];
-            /** Page */
-            page: number;
-            /** Page Size */
-            page_size: number;
-            /** Total */
-            total: number;
-        };
-        /** ArmoryPostingRead */
-        ArmoryPostingRead: {
-            /** Id */
-            id: number;
-            /** Record Ref */
-            record_ref: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "opening" | "receipt" | "serial_registration" | "shift_issue" | "custody" | "return" | "shift_check" | "monthly_count" | "serial_state" | "decision";
-            /** Safe Id */
-            safe_id: number;
-            /**
-             * Occurred On
-             * Format: date
-             */
-            occurred_on: string;
-            /** Occurred At */
-            occurred_at: string | null;
-            /** Voided At */
-            voided_at: string | null;
-            safe: components["schemas"]["ArmorySafeRead"];
-            destination_safe: components["schemas"]["ArmorySafeRead"] | null;
-            /** Related Posting Id */
-            related_posting_id: number | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            actor: components["schemas"]["ArmoryActorRead"];
-            witness: components["schemas"]["ArmoryPersonRead"] | null;
-            person: components["schemas"]["ArmoryPersonRead"] | null;
-            /** Reference */
-            reference: string | null;
-            /** Source */
-            source: ("supplier" | "head_office" | "other") | null;
-            /** Reason */
-            reason: string | null;
-            /** Note */
-            note: string | null;
-            /** Serial Action */
-            serial_action: ("send_repair" | "return_repair" | "mark_lost" | "write_off" | "transfer") | null;
-            /** Decision Outcome */
-            decision_outcome: ("found" | "used_in_training" | "lost" | "recording_error") | null;
-            voided_by: components["schemas"]["ArmoryActorRead"] | null;
-            /** Void Reason */
-            void_reason: string | null;
-            void_witness: components["schemas"]["ArmoryPersonRead"] | null;
-            /** Lines */
-            lines: components["schemas"]["ArmoryMovementLineRead"][];
-            /** Discrepancy Ids */
-            discrepancy_ids: number[];
-        };
-        /** ArmoryPostingRef */
-        ArmoryPostingRef: {
-            /** Id */
-            id: number;
-            /** Record Ref */
-            record_ref: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "opening" | "receipt" | "serial_registration" | "shift_issue" | "custody" | "return" | "shift_check" | "monthly_count" | "serial_state" | "decision";
-            /** Safe Id */
-            safe_id: number;
-            /**
-             * Occurred On
-             * Format: date
-             */
-            occurred_on: string;
-            /** Occurred At */
-            occurred_at: string | null;
-            /** Voided At */
-            voided_at: string | null;
         };
         /** ArmoryQualificationRead */
         ArmoryQualificationRead: {
@@ -12940,105 +12289,84 @@ export interface components {
         };
         /** ArmoryReceiptCreate */
         ArmoryReceiptCreate: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
             /** Safe Id */
             safe_id: number;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "opening" | "receipt";
             /**
              * Received On
              * Format: date
              */
             received_on: string;
-            /** Source */
-            source?: ("supplier" | "head_office" | "other") | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "supplier" | "head_office" | "other";
             /** Reference */
             reference?: string | null;
-            /** Witness Employee Id */
-            witness_employee_id?: string | null;
+            /** Note */
+            note?: string | null;
             /** Lines */
             lines: components["schemas"]["ArmoryIntakeLineInput"][];
         };
         /** ArmoryReturnCreate */
         ArmoryReturnCreate: {
-            /** Assignment Id */
-            assignment_id: number;
-            /** Witness Employee Id */
-            witness_employee_id?: string | null;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Returned On
+             * Format: date
+             */
+            returned_on: string;
+            /** Note */
+            note?: string | null;
             /** Lines */
             lines: components["schemas"]["ArmoryReturnLineInput"][];
         };
         /** ArmoryReturnLineInput */
         ArmoryReturnLineInput: {
-            /** Assignment Line Id */
-            assignment_line_id: number;
+            /** Line Id */
+            line_id: number;
             /** Expected Remaining Qty */
             expected_remaining_qty: number;
-            /** Returned Qty */
-            returned_qty: number;
-            /** Condition */
-            condition?: ("ok" | "repair") | null;
-            /** Fault Note */
-            fault_note?: string | null;
-            shortfall?: components["schemas"]["ArmoryShortfallInput"] | null;
-        };
-        /** ArmoryReturnRead */
-        ArmoryReturnRead: {
-            posting: components["schemas"]["ArmoryPostingRead"];
-            assignment: components["schemas"]["ArmoryAssignmentSummary"];
-        };
-        /** ArmorySafeCreate */
-        ArmorySafeCreate: {
-            /** Name En */
-            name_en: string;
-            /** Name Ar */
-            name_ar: string;
-            /** Vehicle Site Id */
-            vehicle_site_id?: number | null;
-            /** Duty Unit */
-            duty_unit?: string | null;
-            /** Duty Post */
-            duty_post?: string | null;
+            /** Qty */
+            qty: number;
+            /**
+             * Close Rest
+             * @default false
+             */
+            close_rest: boolean;
         };
         /** ArmorySafeRead */
         ArmorySafeRead: {
             /** Id */
             id: number;
-            /** Name En */
-            name_en: string;
-            /** Name Ar */
-            name_ar: string;
-            vehicle_site: components["schemas"]["ArmorySiteRead"] | null;
-            duty_post: components["schemas"]["ArmoryDutyPostRead"] | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
+            /** Name */
+            name: string;
+            /** Work Site */
+            work_site: string | null;
         };
-        /** ArmorySerialDetailRead */
-        ArmorySerialDetailRead: {
-            /** Id */
-            id: number;
-            item: components["schemas"]["ArmoryItemRef"];
-            /** Serial Code */
-            serial_code: string;
-            safe: components["schemas"]["ArmorySafeRead"] | null;
-            /** State */
-            state: ("in_safe" | "signed_out" | "in_custody" | "in_repair" | "missing" | "lost" | "written_off") | null;
-            /** State At */
-            state_at: string | null;
-            /** Last Posting Id */
-            last_posting_id: number;
-            /** Assignment Id */
-            assignment_id: number | null;
-            holder: components["schemas"]["ArmoryHolderRead"] | null;
-            /** Overdue Minutes */
-            overdue_minutes: number | null;
-            /** Recent Movements */
-            recent_movements: components["schemas"]["ArmoryPostingRef"][];
+        /** ArmorySafeUpdate */
+        ArmorySafeUpdate: {
+            /** Name */
+            name: string;
+            /** Work Site */
+            work_site?: string | null;
+            seen: components["schemas"]["ArmorySafeWrite"];
+        };
+        /** ArmorySafeWrite */
+        ArmorySafeWrite: {
+            /** Name */
+            name: string;
+            /** Work Site */
+            work_site?: string | null;
         };
         /** ArmorySerialIntake */
         ArmorySerialIntake: {
@@ -13049,8 +12377,6 @@ export interface components {
             type: "serial";
             /** Serial Codes */
             serial_codes: string[];
-            /** Unrecorded Qty */
-            unrecorded_qty?: number | null;
         };
         /** ArmorySerialMovementCreate */
         ArmorySerialMovementCreate: {
@@ -13071,9 +12397,7 @@ export interface components {
             /** Destination Safe Id */
             destination_safe_id?: number | null;
             /** Reason */
-            reason: string;
-            /** Witness Employee Id */
-            witness_employee_id: string;
+            reason?: string | null;
         };
         /** ArmorySerialRead */
         ArmorySerialRead: {
@@ -13089,11 +12413,9 @@ export interface components {
             state_at: string | null;
             /** Last Posting Id */
             last_posting_id: number;
-            /** Assignment Id */
-            assignment_id: number | null;
-            holder: components["schemas"]["ArmoryHolderRead"] | null;
-            /** Overdue Minutes */
-            overdue_minutes: number | null;
+            /** Handing Id */
+            handing_id: number | null;
+            holder: components["schemas"]["ArmoryPersonRead"] | null;
         };
         /** ArmorySerialRegistrationCreate */
         ArmorySerialRegistrationCreate: {
@@ -13101,249 +12423,41 @@ export interface components {
             safe_id: number;
             /** Serial Codes */
             serial_codes: string[];
-            /** Reference */
-            reference?: string | null;
-            /** Witness Employee Id */
-            witness_employee_id?: string | null;
-        };
-        /** ArmorySettingsRead */
-        ArmorySettingsRead: {
-            /** Version */
-            version: number;
-            current: components["schemas"]["ArmoryShiftPolicyRead"];
-            pending: components["schemas"]["ArmoryShiftPolicyRead"] | null;
-        };
-        /** ArmorySettingsUpdate */
-        ArmorySettingsUpdate: {
-            /** Day Start */
-            day_start: string;
-            /** Night Start */
-            night_start: string;
-            /** Grace Minutes */
-            grace_minutes: number;
-        };
-        /** ArmoryShiftCheckCreate */
-        ArmoryShiftCheckCreate: {
-            /** Snapshot Token */
-            snapshot_token: string;
-            /** Observed Serial Ids */
-            observed_serial_ids: number[];
-            /** Confirm Missing */
-            confirm_missing: boolean;
-            /** Witness Employee Id */
-            witness_employee_id: string;
-        };
-        /** ArmoryShiftCheckDraftRead */
-        ArmoryShiftCheckDraftRead: {
-            safe: components["schemas"]["ArmorySafeRead"];
-            window: components["schemas"]["ArmoryShiftWindowRead"];
-            /** Snapshot Token */
-            snapshot_token: string;
-            /** Expected */
-            expected: components["schemas"]["ArmorySerialRead"][];
-            reconciliation: components["schemas"]["ArmoryCheckReconciliation"];
-        };
-        /** ArmoryShiftIssueCreate */
-        ArmoryShiftIssueCreate: {
-            /** Safe Id */
-            safe_id: number;
-            /** Employee Id */
-            employee_id: string;
-            /** Kit Id */
-            kit_id: number;
-            /** Lines */
-            lines: components["schemas"]["ArmoryAssignmentLineInput"][];
-            /** Due At */
-            due_at?: string | null;
-            /** Off Duty Reason */
-            off_duty_reason?: ("cover" | "escort" | "training" | "other") | null;
-            /** Off Duty Note */
-            off_duty_note?: string | null;
-            /** Excess Rounds Reason */
-            excess_rounds_reason?: string | null;
-            /**
-             * Licence Warning Acknowledged
-             * @default false
-             */
-            licence_warning_acknowledged: boolean;
-        };
-        /** ArmoryShiftPolicyRead */
-        ArmoryShiftPolicyRead: {
-            /** Day Start */
-            day_start: string;
-            /** Night Start */
-            night_start: string;
-            /** Grace Minutes */
-            grace_minutes: number;
-            /** Effective On */
-            effective_on: string | null;
-        };
-        /** ArmoryShiftRead */
-        ArmoryShiftRead: {
-            window: components["schemas"]["ArmoryShiftWindowRead"];
-            /** Safes */
-            safes: components["schemas"]["ArmoryShiftSafeRead"][];
-            attention: components["schemas"]["ArmoryAlertsRead"];
-        };
-        /** ArmoryShiftSafeRead */
-        ArmoryShiftSafeRead: {
-            safe: components["schemas"]["ArmorySafeRead"];
-            /** Firearms */
-            firearms: components["schemas"]["ArmorySerialRead"][];
-            /** Out */
-            out: components["schemas"]["ArmoryAssignmentSummary"][];
-            /** Returned Today */
-            returned_today: components["schemas"]["ArmoryReturnRead"][];
-            /** On Duty */
-            on_duty: components["schemas"]["ArmoryPersonCandidateRead"][];
-            /** Check History */
-            check_history: components["schemas"]["ArmoryCheckSlotRead"][];
-        };
-        /** ArmoryShiftWindowRead */
-        ArmoryShiftWindowRead: {
-            /** Time Zone */
-            time_zone: string;
-            /**
-             * Shift Date
-             * Format: date
-             */
-            shift_date: string;
-            /**
-             * Shift Kind
-             * @enum {string}
-             */
-            shift_kind: "day" | "night";
-            /**
-             * Starts At
-             * Format: date-time
-             */
-            starts_at: string;
-            /**
-             * Ends At
-             * Format: date-time
-             */
-            ends_at: string;
-            /**
-             * Next Ends At
-             * Format: date-time
-             */
-            next_ends_at: string;
-            /** Grace Minutes */
-            grace_minutes: number;
-        };
-        /** ArmoryShortfallInput */
-        ArmoryShortfallInput: {
-            /**
-             * Reason
-             * @enum {string}
-             */
-            reason: "training" | "incident" | "lost" | "other";
-            /** Reference */
-            reference: string;
-            /** Note */
-            note?: string | null;
-        };
-        /** ArmorySiteOptionsRead */
-        ArmorySiteOptionsRead: {
-            /** Vehicle Sites */
-            vehicle_sites: components["schemas"]["ArmorySiteRead"][];
-            /** Duty Posts */
-            duty_posts: components["schemas"]["ArmoryDutyPostRead"][];
-        };
-        /** ArmorySiteRead */
-        ArmorySiteRead: {
-            /** Id */
-            id: number;
-            /** Name En */
-            name_en: string;
-            /** Name Ar */
-            name_ar: string;
         };
         /** ArmoryStockRead */
         ArmoryStockRead: {
-            /** Opening Qty */
-            opening_qty: number | null;
-            /** Received Qty */
-            received_qty: number;
-            /** Known In Safe */
-            known_in_safe: number;
             /** In Safe */
-            in_safe: number | null;
+            in_safe: number;
             /** Available Qty */
             available_qty: number;
-            /** Unrecorded Qty */
-            unrecorded_qty: number | null;
-            /** Out On Shift */
-            out_on_shift: number;
-            /** In Custody */
-            in_custody: number;
+            /** Unnumbered Qty */
+            unnumbered_qty: number;
+            /** Handed Out */
+            handed_out: number;
             /** In Repair */
-            in_repair: number | null;
-            /** Missing */
-            missing: number | null;
+            in_repair: number;
             /** Lost */
-            lost: number | null;
-            /** Written Off */
-            written_off: number | null;
-            /** Awaiting Rounds Decision */
-            awaiting_rounds_decision: number | null;
-            /** Expended Rounds */
-            expended_rounds: number | null;
-            /** Lost Rounds */
-            lost_rounds: number | null;
-            /** Settled Rounds */
-            settled_rounds: number | null;
+            lost: number;
             /** Expired Qty */
-            expired_qty: number | null;
-            /** Book Total */
-            book_total: number | null;
+            expired_qty: number;
             safe: components["schemas"]["ArmorySafeRead"];
         };
         /** ArmoryStockTotals */
         ArmoryStockTotals: {
-            /** Opening Qty */
-            opening_qty: number | null;
-            /** Received Qty */
-            received_qty: number;
-            /** Known In Safe */
-            known_in_safe: number;
             /** In Safe */
-            in_safe: number | null;
+            in_safe: number;
             /** Available Qty */
             available_qty: number;
-            /** Unrecorded Qty */
-            unrecorded_qty: number | null;
-            /** Out On Shift */
-            out_on_shift: number;
-            /** In Custody */
-            in_custody: number;
+            /** Unnumbered Qty */
+            unnumbered_qty: number;
+            /** Handed Out */
+            handed_out: number;
             /** In Repair */
-            in_repair: number | null;
-            /** Missing */
-            missing: number | null;
+            in_repair: number;
             /** Lost */
-            lost: number | null;
-            /** Written Off */
-            written_off: number | null;
-            /** Awaiting Rounds Decision */
-            awaiting_rounds_decision: number | null;
-            /** Expended Rounds */
-            expended_rounds: number | null;
-            /** Lost Rounds */
-            lost_rounds: number | null;
-            /** Settled Rounds */
-            settled_rounds: number | null;
+            lost: number;
             /** Expired Qty */
-            expired_qty: number | null;
-            /** Book Total */
-            book_total: number | null;
-        };
-        /** ArmoryVoid */
-        ArmoryVoid: {
-            /** Reason */
-            reason: string;
-            /** Witness Employee Id */
-            witness_employee_id?: string | null;
+            expired_qty: number;
         };
         /**
          * ArrivedAfterCloseOut
@@ -13590,7 +12704,7 @@ export interface components {
             /** Early Exit Minutes */
             early_exit_minutes?: number | null;
             /** Leave Kind */
-            leave_kind?: ("national_service" | "sick" | "annual" | "duty" | "other") | null;
+            leave_kind?: ("national_service" | "sick" | "annual" | "training" | "duty" | "other") | null;
             /** Leave Label */
             leave_label?: string | null;
             /** First In At */
@@ -14140,6 +13254,32 @@ export interface components {
              * Format: binary
              */
             file: string;
+        };
+        /** Body_upload_armory_paper_file_api_v1_armory_papers__paper_id__file_put */
+        Body_upload_armory_paper_file_api_v1_armory_papers__paper_id__file_put: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
+        /** Body_upload_certificate_api_v1_training_enrolments__enrolment_id__certificate_post */
+        Body_upload_certificate_api_v1_training_enrolments__enrolment_id__certificate_post: {
+            /**
+             * Upload
+             * Format: binary
+             */
+            upload: string;
+            /** Expires On */
+            expires_on?: string | null;
+        };
+        /** Body_upload_employee_list_api_v1_employees_bulk_upload_post */
+        Body_upload_employee_list_api_v1_employees_bulk_upload_post: {
+            /**
+             * Upload
+             * Format: binary
+             */
+            upload: string;
         };
         /** Body_upload_employee_photo_api_v1_employees__employee_id__photo_post */
         Body_upload_employee_photo_api_v1_employees__employee_id__photo_post: {
@@ -16100,6 +15240,10 @@ export interface components {
             employee_name_ar: string | null;
             /** Leave Id */
             leave_id: number;
+            /** Training Course Id */
+            training_course_id?: number | null;
+            /** Training Course Name */
+            training_course_name?: string | null;
             /** Leave Type */
             leave_type: string;
             /**
@@ -16187,6 +15331,23 @@ export interface components {
             /** Order */
             order: number;
         };
+        /**
+         * DashboardSiteTotals
+         * @description Our staff at one Al Wathba site. Loaned staff work outside both.
+         */
+        DashboardSiteTotals: {
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
+            /** Our Staff */
+            our_staff: number | null;
+            /** On Leave Today */
+            on_leave_today: number | null;
+            /** Present Today */
+            present_today: number | null;
+        };
         /** DashboardSummary */
         DashboardSummary: {
             totals: components["schemas"]["DashboardTotals"];
@@ -16229,6 +15390,8 @@ export interface components {
             on_leave_today: number | null;
             /** Present Today */
             present_today: number | null;
+            /** Sites */
+            sites: components["schemas"]["DashboardSiteTotals"][];
             /** Forms This Month */
             forms_this_month: number;
             /** Open Violations Count */
@@ -16275,6 +15438,10 @@ export interface components {
             employee_name_ar: string | null;
             /** Leave Id */
             leave_id: number;
+            /** Training Course Id */
+            training_course_id?: number | null;
+            /** Training Course Name */
+            training_course_name?: string | null;
             /** Leave Type */
             leave_type: string;
             /**
@@ -16296,7 +15463,7 @@ export interface components {
              * Id
              * @enum {string}
              */
-            id: "pending" | "workspace" | "violations" | "drafts" | "ledger" | "on_leave_today" | "upcoming_leave" | "quick_actions" | "waiting_approvals" | "sent_approvals" | "expiring_soon" | "pending_departures" | "workforce_pulse" | "violation_months" | "inbox" | "permits" | "store_expiring" | "store_low_stock" | "punch_log" | "armory_exceptions";
+            id: "pending" | "workspace" | "violations" | "drafts" | "ledger" | "on_leave_today" | "upcoming_leave" | "quick_actions" | "waiting_approvals" | "sent_approvals" | "expiring_soon" | "pending_departures" | "workforce_pulse" | "violation_months" | "inbox" | "permits" | "store_expiring" | "store_low_stock" | "punch_log";
             /**
              * Visible
              * @default true
@@ -17263,13 +16430,17 @@ export interface components {
             /** Punches */
             punches?: components["schemas"]["EmployeeAttendancePunchRead"][];
             /** Leave Kind */
-            leave_kind?: ("national_service" | "sick" | "annual" | "duty" | "other") | null;
+            leave_kind?: ("national_service" | "sick" | "annual" | "training" | "duty" | "other") | null;
             /** Leave Label */
             leave_label?: string | null;
             /** First In At */
             first_in_at?: string | null;
             /** Final Out At */
             final_out_at?: string | null;
+            /** Missing Checkout */
+            missing_checkout?: boolean | null;
+            /** Sick Night Covered */
+            sick_night_covered?: boolean | null;
             /** Early Exit Minutes */
             early_exit_minutes?: number | null;
             /**
@@ -17396,6 +16567,22 @@ export interface components {
             to_date: string;
             /** Days */
             days: components["schemas"]["EmployeeAttendanceDayRead"][];
+            /** Calendar Leaves */
+            calendar_leaves?: {
+                [key: string]: string[];
+            };
+            /** Leave Papers */
+            leave_papers?: {
+                [key: string]: number[];
+            };
+            /** Friday Duty */
+            friday_duty?: {
+                [key: string]: components["schemas"]["EmployeeFridayRead"];
+            };
+            /** Print Permits */
+            print_permits?: {
+                [key: string]: (number | null)[];
+            };
             /** Habits */
             habits?: components["schemas"]["EmployeeAttendanceHabitRead"][];
             /** Office Holidays */
@@ -17404,6 +16591,287 @@ export interface components {
             };
             /** Holiday Announcements */
             holiday_announcements?: components["schemas"]["HolidayAnnouncementRead"][];
+        };
+        /** EmployeeBulkCheck */
+        EmployeeBulkCheck: {
+            /** Rows */
+            rows: components["schemas"]["EmployeeBulkRow"][];
+        };
+        /**
+         * EmployeeBulkIssue
+         * @description A problem that stops the row from being added.
+         */
+        EmployeeBulkIssue: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "id" | "name_ar" | "name_en" | "site" | "department" | "duty_unit" | "duty_post" | "position" | "contact" | "nationality" | "doj" | "uae_id_no" | "uae_id_expiry" | "passport_no" | "passport_expiry" | "dob" | "status";
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "missing" | "invalid" | "repeated" | "taken" | "too_long" | "wrong_language" | "wrong_date" | "left" | "misplaced";
+            /** Detail */
+            detail?: string | null;
+            /** Belongs */
+            belongs?: ("id" | "name_ar" | "name_en" | "site" | "department" | "duty_unit" | "duty_post" | "position" | "contact" | "nationality" | "doj" | "uae_id_no" | "uae_id_expiry" | "passport_no" | "passport_expiry" | "dob" | "status") | null;
+            /** Move */
+            move?: ("move" | "swap" | "clear") | null;
+            /**
+             * Can Keep
+             * @default false
+             */
+            can_keep: boolean;
+        };
+        /**
+         * EmployeeBulkNote
+         * @description Worth a look; the row can still be added.
+         */
+        EmployeeBulkNote: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "same_name" | "same_document" | "other_name" | "names_not_compared" | "new_department" | "new_unit" | "new_post" | "new_position" | "unknown_nationality" | "unknown_status" | "loaned_from";
+            /** Detail */
+            detail?: string | null;
+        };
+        /** EmployeeBulkRead */
+        EmployeeBulkRead: {
+            /** Rows */
+            rows: components["schemas"]["EmployeeBulkRow"][];
+            /** Headings Found */
+            headings_found: boolean;
+            /** Unused Headings */
+            unused_headings: string[];
+            /** Sheet */
+            sheet: string | null;
+            /** Other Sheets */
+            other_sheets: string[];
+        };
+        /** EmployeeBulkResult */
+        EmployeeBulkResult: {
+            /** Added */
+            added: string[];
+            /** Skipped */
+            skipped: components["schemas"]["EmployeeBulkRow"][];
+        };
+        /** EmployeeBulkRow */
+        EmployeeBulkRow: {
+            /** Row */
+            row: number;
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Name Ar
+             * @default
+             */
+            name_ar: string;
+            /**
+             * Name En
+             * @default
+             */
+            name_en: string;
+            /**
+             * Site
+             * @default
+             */
+            site: string;
+            /**
+             * Department
+             * @default
+             */
+            department: string;
+            /**
+             * Duty Unit
+             * @default
+             */
+            duty_unit: string;
+            /**
+             * Duty Post
+             * @default
+             */
+            duty_post: string;
+            /**
+             * Position
+             * @default
+             */
+            position: string;
+            /**
+             * Contact
+             * @default
+             */
+            contact: string;
+            /**
+             * Nationality
+             * @default
+             */
+            nationality: string;
+            /**
+             * Doj
+             * @default
+             */
+            doj: string;
+            /**
+             * Uae Id No
+             * @default
+             */
+            uae_id_no: string;
+            /**
+             * Uae Id Expiry
+             * @default
+             */
+            uae_id_expiry: string;
+            /**
+             * Passport No
+             * @default
+             */
+            passport_no: string;
+            /**
+             * Passport Expiry
+             * @default
+             */
+            passport_expiry: string;
+            /**
+             * Dob
+             * @default
+             */
+            dob: string;
+            /**
+             * Status
+             * @default
+             */
+            status: string;
+            /**
+             * Home Site
+             * @default
+             */
+            home_site: string;
+            /** Kept */
+            kept?: string[];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "exists" | "fix";
+            /** Issues */
+            issues: components["schemas"]["EmployeeBulkIssue"][];
+            /** Notes */
+            notes: components["schemas"]["EmployeeBulkNote"][];
+        };
+        /**
+         * EmployeeBulkRowWrite
+         * @description One person as text, exactly as the list or the reviewer wrote it.
+         */
+        EmployeeBulkRowWrite: {
+            /** Row */
+            row: number;
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Name Ar
+             * @default
+             */
+            name_ar: string;
+            /**
+             * Name En
+             * @default
+             */
+            name_en: string;
+            /**
+             * Site
+             * @default
+             */
+            site: string;
+            /**
+             * Department
+             * @default
+             */
+            department: string;
+            /**
+             * Duty Unit
+             * @default
+             */
+            duty_unit: string;
+            /**
+             * Duty Post
+             * @default
+             */
+            duty_post: string;
+            /**
+             * Position
+             * @default
+             */
+            position: string;
+            /**
+             * Contact
+             * @default
+             */
+            contact: string;
+            /**
+             * Nationality
+             * @default
+             */
+            nationality: string;
+            /**
+             * Doj
+             * @default
+             */
+            doj: string;
+            /**
+             * Uae Id No
+             * @default
+             */
+            uae_id_no: string;
+            /**
+             * Uae Id Expiry
+             * @default
+             */
+            uae_id_expiry: string;
+            /**
+             * Passport No
+             * @default
+             */
+            passport_no: string;
+            /**
+             * Passport Expiry
+             * @default
+             */
+            passport_expiry: string;
+            /**
+             * Dob
+             * @default
+             */
+            dob: string;
+            /**
+             * Status
+             * @default
+             */
+            status: string;
+            /**
+             * Home Site
+             * @default
+             */
+            home_site: string;
+            /** Kept */
+            kept?: string[];
+        };
+        /** EmployeeBulkRows */
+        EmployeeBulkRows: {
+            /** Rows */
+            rows: components["schemas"]["EmployeeBulkRowWrite"][];
+        };
+        /** EmployeeBulkText */
+        EmployeeBulkText: {
+            /** Text */
+            text: string;
         };
         /** EmployeeCandidate */
         EmployeeCandidate: {
@@ -17442,6 +16910,12 @@ export interface components {
             transfer_site?: string | null;
             /** Transfer Return Date */
             transfer_return_date?: string | null;
+            /**
+             * Site
+             * @default al_wathba_2
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
             /** Department */
             department?: string | null;
             /** Position */
@@ -17498,6 +16972,18 @@ export interface components {
             /** Missing Fields */
             missing_fields: string[];
             completeness: components["schemas"]["CompletenessRead"];
+        };
+        /**
+         * EmployeeFridayRead
+         * @description An issued Friday on one employee's calendar. The reason stays on the roster.
+         */
+        EmployeeFridayRead: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "work" | "off" | "annual" | "leave" | "rest" | "unassigned";
+            attendance?: components["schemas"]["FridayAttendance"] | null;
         };
         /**
          * EmployeeHistoryPunchRead
@@ -17726,6 +17212,11 @@ export interface components {
             transfer_site?: string | null;
             /** Transfer Return Date */
             transfer_return_date?: string | null;
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
             /** Department */
             department: string | null;
             /** Position */
@@ -17821,6 +17312,40 @@ export interface components {
             /** Tenure Years */
             tenure_years: number;
         };
+        /**
+         * EmployeeTrainingItem
+         * @description One course on an employee's file. National Service carries its leave id.
+         */
+        EmployeeTrainingItem: {
+            /** Course Id */
+            course_id?: number | null;
+            /** Leave Id */
+            leave_id?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "weapons" | "new_guard" | "general" | "national_service";
+            /** Name */
+            name?: string | null;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Certificate Expected */
+            certificate_expected: boolean;
+            enrolment?: components["schemas"]["TrainingEnrolmentRead"] | null;
+            /** Has Certificate */
+            has_certificate: boolean;
+            /** Waiting */
+            waiting: boolean;
+        };
         /** EmployeeUpdate */
         EmployeeUpdate: {
             /** Name En */
@@ -17843,6 +17368,8 @@ export interface components {
             transfer_return_date?: string | null;
             /** Effective Date */
             effective_date?: string | null;
+            /** Site */
+            site?: ("al_wathba_1" | "al_wathba_2") | null;
             /** Department */
             department?: string | null;
             /** Position */
@@ -18065,6 +17592,10 @@ export interface components {
             days_remaining: number;
             /** Bucket */
             bucket: string;
+            /** Course Id */
+            course_id?: number | null;
+            /** Course Name */
+            course_name?: string | null;
         };
         /** ExpiryReview */
         ExpiryReview: {
@@ -18935,16 +18466,57 @@ export interface components {
             /** Folder Ids */
             folder_ids: number[];
         };
+        /**
+         * FridayAttendance
+         * @description ``missing`` is a verified lack of scans; ``pending`` cannot be judged yet.
+         */
+        FridayAttendance: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "present" | "missing" | "leave" | "pending";
+            /** First In */
+            first_in?: string | null;
+            /** Final Out */
+            final_out?: string | null;
+            /**
+             * Late Minutes
+             * @default 0
+             */
+            late_minutes: number;
+            /**
+             * Early Exit Minutes
+             * @default 0
+             */
+            early_exit_minutes: number;
+        };
         /** FridayEdit */
         FridayEdit: {
             /** Employee Id */
             employee_id: string;
             /** Working */
             working?: boolean | null;
+            /** Reason */
+            reason?: ("cover" | "penalty") | null;
             /** Post */
             post?: string | null;
             /** Branch */
             branch?: string | null;
+        };
+        /** FridayGroupMove */
+        FridayGroupMove: {
+            /** From Group */
+            from_group: ("A" | "B") | null;
+            /** To Group */
+            to_group: ("A" | "B") | null;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Saved By */
+            saved_by: string;
         };
         /** FridayGroupsWrite */
         FridayGroupsWrite: {
@@ -18991,6 +18563,8 @@ export interface components {
             position_ar: string;
             /** Position En */
             position_en: string;
+            /** Rank */
+            rank?: number | null;
             /** Department */
             department: string;
             /** Duty Post */
@@ -19013,8 +18587,16 @@ export interface components {
             /** Recent Count */
             recent_count: number;
             /** Changes */
-            changes: ("new" | "location" | "leave" | "returned" | "consecutive" | "override" | "assignment")[];
+            changes: ("new" | "location" | "leave" | "returned" | "consecutive" | "override" | "assignment" | "rest")[];
             edit: components["schemas"]["FridayEdit"];
+            /**
+             * On Record
+             * @default false
+             */
+            on_record: boolean;
+            attendance?: components["schemas"]["FridayAttendance"] | null;
+            /** Group History */
+            group_history?: components["schemas"]["FridayGroupMove"][];
         };
         /** FridaySchedule */
         FridaySchedule: {
@@ -19065,6 +18647,11 @@ export interface components {
              * @default false
              */
             holiday: boolean;
+            /**
+             * Recording
+             * @default false
+             */
+            recording: boolean;
             /** Saved By */
             saved_by: string | null;
             /** Saved At */
@@ -19106,6 +18693,16 @@ export interface components {
              * @default false
              */
             holiday: boolean;
+            /**
+             * Recording
+             * @default false
+             */
+            recording: boolean;
+            /**
+             * In Register
+             * @default false
+             */
+            in_register: boolean;
         };
         /** FridayWrite */
         FridayWrite: {
@@ -21598,8 +21195,33 @@ export interface components {
              * @default false
              */
             has_document: boolean;
+            /**
+             * Letter Missing
+             * @default false
+             */
+            letter_missing: boolean;
             /** Book Id */
             book_id?: number | null;
+            /** Approval State */
+            approval_state?: string | null;
+            /** First Person */
+            first_person?: string | null;
+            /** First Plate */
+            first_plate?: string | null;
+            /**
+             * Missing Ids
+             * @default 0
+             */
+            missing_ids: number;
+            /**
+             * Missing Licences
+             * @default 0
+             */
+            missing_licences: number;
+            /** Renewed From Id */
+            renewed_from_id?: number | null;
+            /** Renewed By Id */
+            renewed_by_id?: number | null;
         };
         /** PermitListResponse */
         PermitListResponse: {
@@ -21611,6 +21233,14 @@ export interface components {
             limit: number;
             /** Offset */
             offset: number;
+        };
+        /**
+         * PermitPeopleCreate
+         * @description POST /permits/{id}/people/batch — add several people with one letter version.
+         */
+        PermitPeopleCreate: {
+            /** People */
+            people: components["schemas"]["PermitPersonCreate"][];
         };
         /** PermitPersonCreate */
         PermitPersonCreate: {
@@ -21716,12 +21346,25 @@ export interface components {
             document_name?: string | null;
             /** Manager Id */
             manager_id?: number | null;
+            /**
+             * Letter Missing
+             * @default false
+             */
+            letter_missing: boolean;
             /** Book Id */
             book_id?: number | null;
             /** Book Ref */
             book_ref?: string | null;
             /** Approval State */
             approval_state?: string | null;
+            /** Renewed From Id */
+            renewed_from_id?: number | null;
+            /** Renewed From No */
+            renewed_from_no?: string | null;
+            /** Renewed By Id */
+            renewed_by_id?: number | null;
+            /** Renewed By No */
+            renewed_by_no?: string | null;
             /** People */
             people?: components["schemas"]["PermitPersonRead"][];
             /** Vehicles */
@@ -21729,7 +21372,7 @@ export interface components {
         };
         /**
          * PermitRenew
-         * @description POST /permits/{id}/renew — extend the permit window.
+         * @description POST /permits/{id}/renew — issue the renewal as a new permit and letter.
          */
         PermitRenew: {
             validity: components["schemas"]["PermitValidityPeriod"];
@@ -21743,6 +21386,11 @@ export interface components {
         PermitRevoke: {
             /** Reason */
             reason?: string | null;
+            /**
+             * Include Renewal
+             * @default false
+             */
+            include_renewal: boolean;
         };
         /**
          * PermitSummary
@@ -21767,6 +21415,10 @@ export interface components {
             people_red: number;
             /** People Work Residence */
             people_work_residence: number;
+            /** Attention */
+            attention: number;
+            /** Pending */
+            pending: number;
         };
         /**
          * PermitUpdate
@@ -23335,7 +22987,9 @@ export interface components {
              */
             corrected: boolean;
             /** Leave Kind */
-            leave_kind?: ("national_service" | "sick" | "annual" | "duty" | "other") | null;
+            leave_kind?: ("national_service" | "sick" | "annual" | "training" | "duty" | "other") | null;
+            /** Leave Label */
+            leave_label?: string | null;
             /** Duty Segments */
             duty_segments?: components["schemas"]["DutySegmentRead"][];
         };
@@ -25408,6 +25062,184 @@ export interface components {
         TimesheetStartAckRequest: {
             /** Employee Id */
             employee_id: string;
+        };
+        /** TrainingCourseCreate */
+        TrainingCourseCreate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "weapons" | "new_guard" | "general" | "national_service";
+            /** Name */
+            name?: string | null;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /**
+             * Certificate Expected
+             * @default false
+             */
+            certificate_expected: boolean;
+            /** Employee Ids */
+            employee_ids: string[];
+            /** Notes */
+            notes?: string | null;
+        };
+        /** TrainingCourseRead */
+        TrainingCourseRead: {
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "weapons" | "new_guard" | "general";
+            /** Name */
+            name: string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Certificate Expected */
+            certificate_expected: boolean;
+            /** Enrolments */
+            enrolments: components["schemas"]["TrainingEnrolmentRead"][];
+        };
+        /** TrainingCourseUpdate */
+        TrainingCourseUpdate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "weapons" | "new_guard" | "general";
+            /** Name */
+            name: string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Certificate Expected */
+            certificate_expected: boolean;
+        };
+        /**
+         * TrainingCreated
+         * @description A new course, or the National Service records created instead of one.
+         */
+        TrainingCreated: {
+            /** Course Id */
+            course_id?: number | null;
+            /** Leave Ids */
+            leave_ids?: number[];
+        };
+        /** TrainingEmployeesAdd */
+        TrainingEmployeesAdd: {
+            /** Employee Ids */
+            employee_ids: string[];
+        };
+        /** TrainingEnrolmentRead */
+        TrainingEnrolmentRead: {
+            /** Id */
+            id: number;
+            /** Employee Id */
+            employee_id: string;
+            /** Name En */
+            name_en: string;
+            /** Name Ar */
+            name_ar?: string | null;
+            /** Missed Days */
+            missed_days: string[];
+            /** Missed All */
+            missed_all: boolean;
+            /** Returned On */
+            returned_on?: string | null;
+            /** Has Certificate */
+            has_certificate: boolean;
+            /** Certificate Name */
+            certificate_name?: string | null;
+            /** Certificate Version */
+            certificate_version?: string | null;
+            /** Certificate Expires On */
+            certificate_expires_on?: string | null;
+            /** Waiting */
+            waiting: boolean;
+            /** Passed */
+            passed: boolean;
+        };
+        /**
+         * TrainingEnrolmentUpdate
+         * @description Only the fields sent are changed.
+         */
+        TrainingEnrolmentUpdate: {
+            /** Passed */
+            passed?: boolean | null;
+            /** Returned On */
+            returned_on?: string | null;
+            /** Certificate Expires On */
+            certificate_expires_on?: string | null;
+        };
+        /** TrainingListItem */
+        TrainingListItem: {
+            /** Course Id */
+            course_id?: number | null;
+            /** Leave Id */
+            leave_id?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "weapons" | "new_guard" | "general" | "national_service";
+            /** Name */
+            name?: string | null;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Employees */
+            employees: components["schemas"]["TrainingPerson"][];
+            /** Waiting Count */
+            waiting_count: number;
+        };
+        /**
+         * TrainingMissedDays
+         * @description The full set of missed days; an empty list means the person attended.
+         */
+        TrainingMissedDays: {
+            /** Days */
+            days: string[];
+        };
+        /** TrainingPerson */
+        TrainingPerson: {
+            /** Employee Id */
+            employee_id: string;
+            /** Name En */
+            name_en: string;
+            /** Name Ar */
+            name_ar?: string | null;
         };
         /**
          * UncountedRecordOut
@@ -29550,6 +29382,7 @@ export interface operations {
                 include_matches?: boolean;
                 status?: string | null;
                 department?: string | null;
+                site?: ("al_wathba_1" | "al_wathba_2") | null;
                 duty_unit?: string | null;
                 pending?: boolean;
                 open_violations?: boolean;
@@ -29677,6 +29510,177 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeLookupRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_employee_list_template_api_v1_employees_bulk_template_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_employee_list_api_v1_employees_bulk_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeBulkText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBulkRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_employee_list_api_v1_employees_bulk_upload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_employee_list_api_v1_employees_bulk_upload_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBulkRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_employee_list_api_v1_employees_bulk_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeBulkRows"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBulkCheck"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_employee_list_api_v1_employees_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeBulkRows"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBulkResult"];
                 };
             };
             /** @description Validation Error */
@@ -31312,6 +31316,422 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeaveRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_courses_api_v1_training_courses_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingListItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_course_api_v1_training_courses_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingCourseCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_course_api_v1_training_courses__course_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_course_api_v1_training_courses__course_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingCourseUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_course_api_v1_training_courses__course_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_employees_api_v1_training_courses__course_id__employees_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                course_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingEmployeesAdd"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_employee_api_v1_training_enrolments__enrolment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolment_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_enrolment_api_v1_training_enrolments__enrolment_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolment_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingEnrolmentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_missed_days_api_v1_training_enrolments__enrolment_id__missed_days_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolment_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingMissedDays"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_certificate_api_v1_training_enrolments__enrolment_id__certificate_get: {
+        parameters: {
+            query?: {
+                encoding?: string | null;
+            };
+            header?: never;
+            path: {
+                enrolment_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_certificate_api_v1_training_enrolments__enrolment_id__certificate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enrolment_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_certificate_api_v1_training_enrolments__enrolment_id__certificate_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingCourseRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    employee_training_api_v1_training_employees__employee_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeTrainingItem"][];
                 };
             };
             /** @description Validation Error */
@@ -43022,7 +43442,7 @@ export interface operations {
         parameters: {
             query?: {
                 within?: number;
-                type?: "all" | "uae_id" | "passport";
+                type?: "all" | "uae_id" | "passport" | "training";
             };
             header?: never;
             path?: never;
@@ -44442,6 +44862,8 @@ export interface operations {
                 zone?: string | null;
                 company?: string | null;
                 q?: string | null;
+                letter?: ("attention" | "pending") | null;
+                sort?: "newest" | "expiry";
                 include_deleted?: boolean;
                 limit?: number;
                 offset?: number;
@@ -44549,6 +44971,8 @@ export interface operations {
                 zone?: string | null;
                 company?: string | null;
                 q?: string | null;
+                letter?: ("attention" | "pending") | null;
+                sort?: "newest" | "expiry";
                 /** @description Comma-separated permit ids (order preserved) */
                 ids?: string | null;
             };
@@ -44872,6 +45296,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PermitPersonCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermitRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_people_api_v1_permits__permit_id__people_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                permit_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PermitPeopleCreate"];
             };
         };
         responses: {
@@ -49780,7 +50241,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ArmorySafeCreate"];
+                "application/json": components["schemas"]["ArmorySafeWrite"];
             };
         };
         responses: {
@@ -49804,82 +50265,20 @@ export interface operations {
             };
         };
     };
-    list_armory_site_options_api_v1_armory_site_options_get: {
+    update_armory_safe_api_v1_armory_safes__safe_id__put: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
+            path: {
+                safe_id: number;
             };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmorySiteOptionsRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_armory_settings_api_v1_armory_settings_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmorySettingsRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_armory_settings_api_v1_armory_settings_patch: {
-        parameters: {
-            query?: never;
-            header?: {
-                "If-Match"?: string | null;
-            };
-            path?: never;
             cookie?: {
                 gssg_session?: string | null;
             };
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ArmorySettingsUpdate"];
+                "application/json": components["schemas"]["ArmorySafeUpdate"];
             };
         };
         responses: {
@@ -49889,7 +50288,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArmorySettingsRead"];
+                    "application/json": components["schemas"]["ArmorySafeRead"];
                 };
             };
             /** @description Validation Error */
@@ -49907,9 +50306,7 @@ export interface operations {
         parameters: {
             query?: {
                 safe_id?: number | null;
-                category?: ("firearms" | "ammo" | "accessories" | "nonlethal" | "restraints" | "riot" | "comms") | null;
                 q?: string | null;
-                stock_view?: "all" | "needs_attention";
             };
             header?: never;
             path?: never;
@@ -50009,7 +50406,44 @@ export interface operations {
             };
         };
     };
-    record_armory_serials_api_v1_armory_items__item_id__serials_record_post: {
+    update_armory_item_api_v1_armory_items__item_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArmoryItemUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArmoryItemDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_armory_serials_api_v1_armory_items__item_id__serials_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -50032,40 +50466,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArmoryPostingRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_armory_serial_api_v1_armory_serials__serial_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                serial_id: number;
-            };
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmorySerialDetailRead"];
+                    "application/json": components["schemas"]["ArmoryItemDetailRead"];
                 };
             };
             /** @description Validation Error */
@@ -50097,12 +50498,12 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArmoryPostingRead"];
+                    "application/json": components["schemas"]["ArmorySerialRead"];
                 };
             };
             /** @description Validation Error */
@@ -50116,9 +50517,16 @@ export interface operations {
             };
         };
     };
-    list_armory_kits_api_v1_armory_kits_get: {
+    list_armory_papers_api_v1_armory_papers_get: {
         parameters: {
-            query?: never;
+            query?: {
+                kind?: ("handing" | "return" | "receipt" | "serials") | null;
+                state?: "all" | "out" | "unsigned";
+                safe_id?: number | null;
+                q?: string | null;
+                page?: number;
+                page_size?: number;
+            };
             header?: never;
             path?: never;
             cookie?: {
@@ -50133,7 +50541,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArmoryKitRead"][];
+                    "application/json": components["schemas"]["ArmoryPaperPage"];
                 };
             };
             /** @description Validation Error */
@@ -50147,7 +50555,77 @@ export interface operations {
             };
         };
     };
-    create_armory_receipt_api_v1_armory_stock_receipts_post: {
+    get_armory_paper_api_v1_armory_papers__paper_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArmoryPaperRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_armory_paper_api_v1_armory_papers__paper_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArmoryCancel"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArmoryPaperRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_armory_receipt_api_v1_armory_receipts_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -50168,7 +50646,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArmoryPostingRead"];
+                    "application/json": components["schemas"]["ArmoryPaperRead"];
                 };
             };
             /** @description Validation Error */
@@ -50182,13 +50660,87 @@ export interface operations {
             };
         };
     };
-    get_armory_shift_api_v1_armory_shift_get: {
+    create_armory_handing_api_v1_armory_handings_post: {
         parameters: {
-            query?: {
-                safe_id?: number | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArmoryHandingCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArmoryPaperRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_armory_return_api_v1_armory_handings__handing_id__returns_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                handing_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArmoryReturnCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArmoryPaperRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_armory_paper_file_api_v1_armory_papers__paper_id__file_get: {
+        parameters: {
+            query?: {
+                encoding?: string | null;
+            };
+            header?: never;
+            path: {
+                paper_id: number;
+            };
             cookie?: {
                 gssg_session?: string | null;
             };
@@ -50201,7 +50753,46 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArmoryShiftRead"];
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_armory_paper_file_api_v1_armory_papers__paper_id__file_put: {
+        parameters: {
+            query?: {
+                seen?: string | null;
+            };
+            header?: never;
+            path: {
+                paper_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_armory_paper_file_api_v1_armory_papers__paper_id__file_put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArmoryPaperRead"];
                 };
             };
             /** @description Validation Error */
@@ -50218,9 +50809,8 @@ export interface operations {
     list_armory_people_api_v1_armory_people_get: {
         parameters: {
             query: {
-                purpose: "issue" | "custody" | "witness" | "qualification";
+                purpose: "holder" | "qualification";
                 q?: string | null;
-                safe_id?: number | null;
                 limit?: number;
             };
             header?: never;
@@ -50238,249 +50828,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArmoryPersonCandidateRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_armory_issue_api_v1_armory_issues__issue_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                issue_id: number;
-            };
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryAssignmentRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_armory_issue_api_v1_armory_issues_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArmoryShiftIssueCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryAssignmentRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_armory_return_api_v1_armory_returns_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArmoryReturnCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryReturnRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_armory_bulk_return_api_v1_armory_returns_bulk_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArmoryBulkReturnCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryReturnRead"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_armory_custody_api_v1_armory_custody_get: {
-        parameters: {
-            query?: {
-                safe_id?: number | null;
-                state?: "active" | "ended" | "all";
-                q?: string | null;
-                page?: number;
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryAssignmentPage"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_armory_custody_api_v1_armory_custody_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArmoryCustodyCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryAssignmentRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_armory_custody_api_v1_armory_custody__custody_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                custody_id: number;
-            };
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryAssignmentRead"];
                 };
             };
             /** @description Validation Error */
@@ -50590,538 +50937,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArmoryGuardRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_armory_shift_check_draft_api_v1_armory_safes__safe_id__shift_checks_draft_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                safe_id: number;
-            };
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryShiftCheckDraftRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_armory_shift_check_api_v1_armory_safes__safe_id__shift_checks_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                safe_id: number;
-            };
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArmoryShiftCheckCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryCountRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_armory_monthly_count_draft_api_v1_armory_safes__safe_id__monthly_counts_draft_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                safe_id: number;
-            };
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryMonthlyCountDraftRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_armory_monthly_count_api_v1_armory_safes__safe_id__monthly_counts_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                safe_id: number;
-            };
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArmoryMonthlyCountCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryCountRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_armory_counts_api_v1_armory_counts_get: {
-        parameters: {
-            query?: {
-                safe_id?: number | null;
-                kind?: ("shift_check" | "monthly_count") | null;
-                month?: string | null;
-                page?: number;
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryCountPage"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_armory_count_api_v1_armory_counts__count_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                count_id: number;
-            };
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryCountRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_armory_discrepancies_api_v1_armory_discrepancies_get: {
-        parameters: {
-            query?: {
-                safe_id?: number | null;
-                status?: "open" | "resolved" | "all";
-                discrepancy_id?: number | null;
-                page?: number;
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryDiscrepancyPage"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    decide_armory_discrepancy_api_v1_armory_discrepancies__discrepancy_id__decision_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                discrepancy_id: number;
-            };
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArmoryDecisionCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryDiscrepancyRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_armory_movements_api_v1_armory_movements_get: {
-        parameters: {
-            query?: {
-                safe_id?: number | null;
-                item_id?: number | null;
-                serial?: string | null;
-                employee_id?: string | null;
-                q?: string | null;
-                from?: string | null;
-                to?: string | null;
-                kind?: ("opening" | "receipt" | "serial_registration" | "shift_issue" | "custody" | "return" | "shift_check" | "monthly_count" | "serial_state" | "decision") | null;
-                page?: number;
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryPostingPage"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_armory_movement_api_v1_armory_movements__posting_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                posting_id: number;
-            };
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryPostingRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    void_armory_movement_api_v1_armory_movements__posting_id__void_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                posting_id: number;
-            };
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ArmoryVoid"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryPostingRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    find_armory_records_api_v1_armory_find_get: {
-        parameters: {
-            query?: {
-                q?: string | null;
-                recent_safe_id?: number | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryFindRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_armory_summary_api_v1_armory_summary_get: {
-        parameters: {
-            query?: {
-                safe_id?: number | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryAlertsRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_armory_employee_api_v1_armory_employees__employee_id__get: {
-        parameters: {
-            query?: {
-                page?: number;
-                page_size?: number;
-            };
-            header?: never;
-            path: {
-                employee_id: string;
-            };
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryEmployeeRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_armory_clearance_api_v1_armory_employees__employee_id__clearance_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                employee_id: string;
-            };
-            cookie?: {
-                gssg_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ArmoryClearanceRead"];
                 };
             };
             /** @description Validation Error */
@@ -52789,6 +52604,7 @@ export interface operations {
             query: {
                 from_date: string;
                 to_date: string;
+                include_print_context?: boolean;
             };
             header?: never;
             path: {

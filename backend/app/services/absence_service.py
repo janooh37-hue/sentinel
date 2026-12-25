@@ -18,7 +18,7 @@ Two write paths exist, deliberately separate:
 from __future__ import annotations
 
 import itertools
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Final
@@ -27,13 +27,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import NotFoundError, ValidationFailedError
-from app.core.leave_lifecycle import canonical_status, english_part
+from app.core.leave_lifecycle import TRAINING_LEAVE_TYPES, canonical_status, english_part
 from app.core.timesheet_codes import UNKNOWN_LEAVE, in_roster, is_void
-from app.db.models import Absence, Employee, Leave
+from app.db.models import Absence, Employee, Leave, TrainingEnrolment, TrainingMissedDay
 
 #: English leave types whose record explains an absence and therefore removes it.
 SUPERSEDING_LEAVE_TYPES: Final[frozenset[str]] = frozenset(
     {"Sick Leave", "Annual Leave", "Leave Permit", "Administrative Leave"}
+    # A missed course day has no cover row, so it stays open to an absence.
+    | {english_part(kind) for kind in TRAINING_LEAVE_TYPES.values()}
 )
 #: Sign-gated types: they explain an absence only once approved. A Sick Leave
 #: is Pending only while its generated Leave Application awaits the signature.
@@ -111,6 +113,27 @@ def _days_on_leave(db: Session, employee_id: str, start: date, end: date) -> set
     return covered
 
 
+def mark_course_days(
+    db: Session, employee_id: str, days: Collection[date], *, settled: bool
+) -> None:
+    """Tell missed course days what just happened to their absence.
+
+    ``settled`` means a person removed it, so the course must not add it again.
+    Otherwise the course has no claim: a person recorded their own absence,
+    which it must never withdraw, or a leave replaced one that may come back.
+    """
+    if not days:
+        return
+    for missed in db.scalars(
+        select(TrainingMissedDay)
+        .join(TrainingEnrolment, TrainingEnrolment.id == TrainingMissedDay.enrolment_id)
+        .where(TrainingEnrolment.employee_id == employee_id, TrainingMissedDay.day.in_(days))
+    ):
+        # A mark that never had an absence has nothing to give back.
+        if settled or missed.absence_added is not None:
+            missed.absence_added = settled
+
+
 def list_for_employee(db: Session, employee_id: str) -> list[Absence]:
     """Every absence on the record, newest day first."""
 
@@ -133,6 +156,7 @@ def add_range(
     note: str | None = None,
     user_id: int | None = None,
     commit: bool = True,
+    recorded: Collection[date] = (),
 ) -> AddRangeResult:
     """Record an absence for every day in ``[start, end]`` (inclusive).
 
@@ -163,7 +187,9 @@ def add_range(
         .scalars()
         .all()
     )
-    on_leave = _days_on_leave(db, employee_id, start, end)
+    # ``recorded`` days were already absences in the row being redrawn: editing
+    # their note must not let a leave quietly drop them.
+    on_leave = _days_on_leave(db, employee_id, start, end) - set(recorded)
 
     created: list[Absence] = []
     skipped_off_roster: list[date] = []
@@ -181,6 +207,8 @@ def add_range(
             db.add(row)
             created.append(row)
         day += timedelta(days=1)
+    own = {row.date for row in created} - set(recorded)
+    mark_course_days(db, employee_id, own, settled=False)
     db.commit() if commit else db.flush()
     return AddRangeResult(created, skipped_off_roster, skipped_on_leave)
 
@@ -211,7 +239,9 @@ def replace_episode(
             end=invalid_end.isoformat(),
         )
     _get_employee_or_404(db, employee_id)
-    delete_absences_covered_by(db, employee_id, old_start, old_end, commit=False)
+    recorded = _delete_days(db, employee_id, old_start, old_end)
+    dropped = [day for day in recorded if not start <= day <= end]
+    mark_course_days(db, employee_id, dropped, settled=True)
     result = add_range(
         db,
         employee_id,
@@ -220,6 +250,7 @@ def replace_episode(
         note=note,
         user_id=user_id,
         commit=False,
+        recorded=recorded,
     )
     db.commit()
     return result
@@ -307,8 +338,22 @@ def delete_range(db: Session, employee_id: str, start: date, end: date) -> int:
             start_date=str(start),
             end_date=str(end),
         )
-    removed = delete_absences_covered_by(db, employee_id, start, end)
+    removed = _delete_days(db, employee_id, start, end)
+    mark_course_days(db, employee_id, removed, settled=True)
+    db.commit()
     return len(removed)
+
+
+def _delete_days(db: Session, employee_id: str, start: date, end: date) -> list[date]:
+    rows = db.scalars(
+        select(Absence)
+        .where(Absence.employee_id == employee_id, Absence.date >= start, Absence.date <= end)
+        .order_by(Absence.date)
+    ).all()
+    for row in rows:
+        db.delete(row)
+    db.flush()
+    return [row.date for row in rows]
 
 
 def delete_absences_covered_by(
@@ -328,20 +373,8 @@ def delete_absences_covered_by(
     failure in the generation pipeline takes both back.
     """
 
-    rows = list(
-        db.execute(
-            select(Absence)
-            .where(
-                Absence.employee_id == employee_id,
-                Absence.date >= start,
-                Absence.date <= end,
-            )
-            .order_by(Absence.date)
-        ).scalars()
-    )
-    removed = [row.date for row in rows]
-    for row in rows:
-        db.delete(row)
+    removed = _delete_days(db, employee_id, start, end)
+    mark_course_days(db, employee_id, removed, settled=False)
     if commit:
         db.commit()
     else:
@@ -359,6 +392,7 @@ __all__ = [
     "list_episodes",
     "list_for_employee",
     "list_register",
+    "mark_course_days",
     "replace_episode",
     "supersedes_absence",
 ]

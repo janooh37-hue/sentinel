@@ -15,6 +15,9 @@ interface Props {
   now: Date
   who: OnSiteBucket | null
   onWhoChange: (who: OnSiteBucket | null) => void
+  outsideCount: number
+  expanded: boolean
+  onToggle: () => void
   attentionCount: number
   attentionAnchorId: string
   attentionTargetId: string
@@ -43,6 +46,9 @@ export function OnSiteNowSummary({
   now,
   who,
   onWhoChange,
+  outsideCount,
+  expanded,
+  onToggle,
   attentionCount,
   attentionAnchorId,
   attentionTargetId,
@@ -113,7 +119,7 @@ export function OnSiteNowSummary({
 
   return (
     <section aria-labelledby={`${id}-title`} className="my-3 grid gap-0 rounded-2xl border border-border bg-surface lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-6">
-      <div className="grid min-w-0 gap-5 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:p-5">
+      <div className="grid min-w-0 gap-5 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:px-5 sm:py-3">
         <div className="min-w-0 self-center">
           <h2 id={`${id}-title`} className="mb-1.5 text-[0.875rem] font-semibold sm:text-[0.9375rem]">{title}</h2>
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -151,8 +157,8 @@ export function OnSiteNowSummary({
             </span>
           </div>
         </div>
-        <div ref={visualRef} className="min-w-0 pt-1.5">
-          <h3 id={`${id}-who`} className="mb-3 text-xs font-semibold">{t('attendance.onSiteNow.who')}</h3>
+        <div ref={visualRef} className="min-w-0">
+          <h3 id={`${id}-who`} className="mb-1.5 text-xs font-semibold">{t('attendance.onSiteNow.who')}</h3>
           <div aria-hidden="true" className="flex h-[15px] gap-[2px]">
             {buckets.filter((bucket) => summary[bucket] > 0).map((bucket) => (
               <span
@@ -187,7 +193,7 @@ export function OnSiteNowSummary({
               </span>
             ))}
           </div>
-          <svg ref={leadersRef} aria-hidden="true" className="pointer-events-none hidden h-9 w-full overflow-visible sm:block">
+          <svg ref={leadersRef} aria-hidden="true" className="pointer-events-none hidden h-6 w-full overflow-visible sm:block">
             {leaders.map(({ bucket, path }) => (
               <path
                 key={bucket}
@@ -217,7 +223,7 @@ export function OnSiteNowSummary({
                 onClick={() => {
                   if (bucketEnabled(bucket)) onWhoChange(who === bucket ? null : bucket)
                 }}
-                className="flex min-h-[58px] min-w-0 flex-col items-start gap-1 rounded-sm border px-[7px] py-1.5 text-start hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-surface-raised aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
+                className="flex min-h-[58px] min-w-0 flex-col items-start gap-1 rounded-sm border px-[7px] py-1.5 text-start hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-surface-raised aria-disabled:cursor-not-allowed aria-disabled:text-muted-foreground aria-disabled:hover:bg-transparent"
                 style={{ borderColor: who === bucket ? 'var(--primary)' : 'transparent' }}
               >
                 <span className="flex items-center gap-2.5">
@@ -243,15 +249,12 @@ export function OnSiteNowSummary({
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-hairline px-4 py-3 lg:flex-col lg:items-start lg:justify-center lg:gap-2 lg:border-s lg:border-t-0 lg:p-5">
-        <a
+        <button
+          type="button"
           id={attentionAnchorId}
-          href={`#${attentionTargetId}`}
-          onClick={(event) => {
-            event.preventDefault()
-            const target = document.getElementById(attentionTargetId)
-            target?.focus({ preventScroll: true })
-            target?.scrollIntoView({ block: 'start' })
-          }}
+          aria-expanded={expanded}
+          aria-controls={expanded ? attentionTargetId : undefined}
+          onClick={onToggle}
           className={cn('inline-flex min-h-[44px] items-center gap-2 rounded-sm text-[0.8em] font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', attentionCount > 0 ? 'text-accent' : 'text-foreground')}
         >
           <span>
@@ -261,9 +264,9 @@ export function OnSiteNowSummary({
               components={[<bdi dir="ltr" key="decisions" className="font-mono tabular-nums" />]}
             />
           </span>
-          <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 rtl:rotate-180" />
-        </a>
-        <p className="text-xs leading-relaxed text-muted-foreground">{t('attendance.attention.filterHint')}</p>
+          <ChevronRight aria-hidden="true" className={cn('size-3.5 shrink-0', expanded ? 'rotate-90' : 'rtl:rotate-180')} />
+        </button>
+        <p className="text-xs leading-relaxed text-muted-foreground">{outsideCount > 0 ? t('attendance.attention.outside', { total: outsideCount }) : t('attendance.attention.filterHint')}</p>
       </div>
     </section>
   )

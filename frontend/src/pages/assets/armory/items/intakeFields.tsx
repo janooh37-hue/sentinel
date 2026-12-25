@@ -1,5 +1,5 @@
 import { Plus, ScanLine, X } from 'lucide-react'
-import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 
 import { Field } from '@/components/forms/DialogShell'
 import { Button } from '@/components/ui/button'
@@ -24,41 +24,6 @@ export function IntakeText({ message, values }: { message: string; values: Recor
     const [key, value] = parts[Number(part)]
     return key === 'item' ? <bdi key={index}>{value}</bdi> : <Ltr key={index} className="tabular-nums">{value}</Ltr>
   })}</>
-}
-
-type SelectProps = ComponentPropsWithRef<'select'> & { label: string; hint?: string }
-export function IntakeSelect({ label, hint, className, children, ...props }: SelectProps) {
-  const id = useId()
-  return <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
-    <label className="text-sm font-medium" htmlFor={id}>{label}</label>
-    <select {...props} id={id} aria-describedby={hint ? `${id}-hint` : props['aria-describedby']}
-      className="min-h-11 w-full min-w-0 rounded-md border border-input bg-surface px-3 text-sm text-foreground disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background">
-      {children}
-    </select>
-    {hint && <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p>}
-  </div>
-}
-
-export function IntakeDateField({ opening, value, today, onChange }: {
-  opening: boolean; value: string; today: string; onChange(value: string): void
-}) {
-  const { t } = useArmoryLocale()
-  const id = useId()
-  return <Field id={id} label={t(opening ? 'assets.armory.openingDate' : 'assets.armory.stockDate')} required>
-    <Input id={id} type="date" dir="ltr" min="0001-01-01" max={today} className="min-h-11 min-w-0" required
-      value={value} onChange={event => onChange(event.target.value)} />
-  </Field>
-}
-
-export function IntakeReferenceField({ value, required, onChange }: {
-  value: string; required: boolean; onChange(value: string): void
-}) {
-  const { t } = useArmoryLocale()
-  const id = useId()
-  return <Field id={id} label={t('assets.armory.reference')} required={required}>
-    <Input id={id} dir="ltr" maxLength={80} className="min-h-11" required={required} value={value}
-      onChange={event => onChange(event.target.value)} />
-  </Field>
 }
 
 function QuantityField({ label, value, invalid, onChange }: {
@@ -121,8 +86,8 @@ function SerialPad({ value, serials, onChange }: {
   </div>
 }
 
-function BatchFields({ draft, opening, onChange }: {
-  draft: IntakeEntryDraft; opening: boolean; onChange(value: IntakeEntryDraft): void
+function BatchFields({ draft, onChange }: {
+  draft: IntakeEntryDraft; onChange(value: IntakeEntryDraft): void
 }) {
   const { t } = useArmoryLocale()
   const id = useId()
@@ -164,29 +129,17 @@ function BatchFields({ draft, opening, onChange }: {
         onChange({ ...draft, batches: [...draft.batches, blankBatch(key)] })
         setFocusKey(key)
       }}><Plus aria-hidden className="size-4" />{t('assets.armory.addBatch')}</Button>
-      {opening && <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm">
-        <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={draft.countedZero}
-          onChange={event => onChange({ ...draft, countedZero: event.target.checked })} />
-        {t('assets.armory.countedZero')}
-      </label>}
     </div>
   </div>
 }
 
-export function IntakeEntryFields({ kind, opening, draft, inspection, onChange }: {
-  kind: ArmoryItemCreate['kind']; opening: boolean; draft: IntakeEntryDraft; inspection: IntakeInspection; onChange(value: IntakeEntryDraft): void
+export function IntakeEntryFields({ kind, draft, inspection, onChange }: {
+  kind: ArmoryItemCreate['kind']; draft: IntakeEntryDraft; inspection: IntakeInspection; onChange(value: IntakeEntryDraft): void
 }) {
   const { t } = useArmoryLocale()
   const type = KIND_DEFAULTS[kind].entry
   if (type === 'quantity') return <QuantityField label={t('assets.armory.quantity')} value={draft.quantity}
     invalid={!!inspection.error} onChange={quantity => onChange({ ...draft, quantity })} />
-  if (type === 'expiry') return <BatchFields draft={draft} opening={opening} onChange={onChange} />
-  return <div className="space-y-2">
-    <SerialPad value={draft.serialText} serials={inspection.serials} onChange={serialText => onChange({ ...draft, serialText })} />
-    {opening && <details open={draft.unrecordedQty ? true : undefined}>
-      <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium text-primary-text">{t('assets.armory.serialsLater')}</summary>
-      <QuantityField label={t('assets.armory.unrecordedQty')} value={draft.unrecordedQty}
-        invalid={inspection.error === 'needStockQuantity'} onChange={unrecordedQty => onChange({ ...draft, unrecordedQty })} />
-    </details>}
-  </div>
+  if (type === 'expiry') return <BatchFields draft={draft} onChange={onChange} />
+  return <SerialPad value={draft.serialText} serials={inspection.serials} onChange={serialText => onChange({ ...draft, serialText })} />
 }

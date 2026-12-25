@@ -57,10 +57,9 @@ from app.services.attendance_roster_query import (
     attendance_roster_rows,
     eligible_attendance_cases,
 )
-from app.services.friday_attendance import SHIFT_FRIDAY_DUTY
 from app.services.office_holidays import is_office_holiday
 from app.services.workforce_scope_service import normalize_scope_value, scope_allows
-from app.services.workforce_seed_service import OFFICE_CREW_CODE, SHIFT_OFFICE
+from app.services.workforce_seed_service import OFFICE_CREW_CODE, SHIFT_FRIDAY_DUTY, SHIFT_OFFICE
 
 _ORGANIZATION_TIMEZONE = ZoneInfo("Asia/Dubai")
 _WORKING_EMPLOYEE_STATUSES = frozenset(s.casefold() for s in WORKING_STATUSES)
@@ -126,7 +125,14 @@ def _is_active_employee(status: str | None) -> bool:
 
 def _live_leaves(db: Session, *, operational_date: date) -> dict[str, leave_lifecycle.LeaveKind]:
     """Return the strongest excusing leave kind per employee on the local date."""
-    priority = {"national_service": 4, "sick": 3, "annual": 2, "duty": 1, "other": 0}
+    priority = {
+        "national_service": 5,
+        "sick": 4,
+        "annual": 3,
+        "training": 2,
+        "duty": 1,
+        "other": 0,
+    }
     result: dict[str, leave_lifecycle.LeaveKind] = {}
     rows = db.scalars(
         select(Leave).where(
@@ -144,6 +150,20 @@ def _live_leaves(db: Session, *, operational_date: date) -> dict[str, leave_life
         if previous is None or priority[kind] > priority[previous]:
             result[row.employee_id] = kind
     return result
+
+
+def _training_label(db: Session, *, employee_id: str, day: date) -> str | None:
+    """The course covering this person's day, named; other kinds need no name."""
+    row = db.execute(
+        select(Leave.leave_type, workforce_leave.COURSE_NAME).where(
+            Leave.employee_id == employee_id,
+            Leave.training_enrolment_id.is_not(None),
+            Leave.deleted_at.is_(None),
+            Leave.start_date <= day,
+            Leave.end_date >= day,
+        )
+    ).first()
+    return leave_lifecycle.leave_label(row[0], row[1]) if row else None
 
 
 def _case_in_scope(case: AttendanceCase, scope: Any, duty: AttendanceDuty) -> bool:
@@ -164,23 +184,6 @@ def _employee_in_scope(employee: Employee, scope: Any) -> bool:
         duty_unit=employee.duty_unit,
         duty_post=employee.duty_post,
     )
-
-
-def _latest_evaluations(db: Session, case_ids: Iterable[int]) -> dict[int, AttendanceEvaluation]:
-    ids = list(case_ids)
-    if not ids:
-        return {}
-    rows = list(
-        db.scalars(
-            select(AttendanceEvaluation)
-            .where(AttendanceEvaluation.attendance_case_id.in_(ids))
-            .order_by(AttendanceEvaluation.attendance_case_id, AttendanceEvaluation.revision.desc())
-        )
-    )
-    latest: dict[int, AttendanceEvaluation] = {}
-    for row in rows:
-        latest.setdefault(row.attendance_case_id, row)
-    return latest
 
 
 def _queued_case_ids(db: Session, cases: Iterable[AttendanceCase]) -> set[int]:
@@ -293,55 +296,6 @@ def _case_is_on_site(
     )
 
 
-def on_site_employee_ids_at_duty_path(
-    db: Session, *, duty_unit: str, duty_post: str, now: datetime
-) -> set[str]:
-    """Employees present now at exactly this (duty_unit, duty_post) per local Workforce data."""
-    now = _naive_utc(now)
-    unit, post = normalize_scope_value(duty_unit), normalize_scope_value(duty_post)
-    if unit is None or post is None or not _attendance_is_trustworthy(_stream_health(db, now=now)):
-        return set()
-    rows = list(
-        attendance_roster_rows(
-            db,
-            select(AttendanceCase).where(
-                AttendanceCase.cover_suppressed.is_(False),
-                AttendanceCase.duty_cover_id.is_(None),
-                AttendanceCase.scheduled_start_at <= now,
-                AttendanceCase.scheduled_end_at > now,
-            ),
-        )
-    )
-    covers = cover_schedule.covers_between(
-        db, starts_at=now, ends_at=now + timedelta(microseconds=1), mode="partial"
-    )
-    cases = [
-        case
-        for case, duty in rows
-        if normalize_scope_value(duty.unit) == unit
-        and normalize_scope_value(duty.post) == post
-        # A temporary posting is not physical evidence for Armory handovers,
-        # even if arrival/departure evidence exists for the duty.
-        and not any(
-            segment.cover_id is not None and segment.starts_at <= now < segment.ends_at
-            for segment in cover_schedule.duty_segments(
-                case,
-                covers.get(case.employee_id, ()),
-                base_path=(duty.department, duty.unit, duty.post),
-            )
-        )
-    ]
-    queued = _queued_case_ids(db, cases)
-    latest = _latest_evaluations(db, (case.id for case in cases if case.id not in queued))
-    adjustments = attendance_correction_service.active_corrections(db, latest)
-    return {
-        case.employee_id
-        for case in cases
-        if (evaluation := latest.get(case.id)) is not None
-        and _case_is_on_site(evaluation, adjustments.get(case.id), now=now)
-    }
-
-
 def _case_metrics(
     db: Session,
     *,
@@ -351,7 +305,11 @@ def _case_metrics(
     latest: dict[int, AttendanceEvaluation] | None = None,
     adjustments: dict[int, AttendanceAdjustment] | None = None,
 ) -> dict[str, Any]:
-    latest = latest if latest is not None else _latest_evaluations(db, (case.id for case in cases))
+    latest = (
+        latest
+        if latest is not None
+        else workforce_read_service.latest_evaluations(db, (case.id for case in cases))
+    )
     adjustments = (
         adjustments
         if adjustments is not None
@@ -500,12 +458,12 @@ def _leave_composition(db: Session, *, scope: Any, operational_date: date) -> di
     leave_by_employee = _live_leaves(db, operational_date=operational_date)
     employees = db.scalars(select(Employee).where(Employee.id.in_(list(leave_by_employee)))).all()
     # The composition keeps its four published buckets; Duty Leave (official
-    # mission) counts under "other" there, and keeps its own kind elsewhere.
+    # mission) and training count under "other" there, and keep their kind elsewhere.
     result = {"annual": 0, "sick": 0, "national_service": 0, "other": 0}
     for employee in employees:
         if _employee_in_scope(employee, scope):
             kind = leave_by_employee[employee.id]
-            result["other" if kind == "duty" else kind] += 1
+            result["other" if kind in ("duty", "training") else kind] += 1
     return result
 
 
@@ -568,6 +526,7 @@ def _self_block(
         max(cases, key=lambda item: item.scheduled_start_at, default=None),
     )
     if case is None:
+        live_kind = _live_leaves(db, operational_date=operational_date).get(employee_id)
         return {
             "employee_id": employee_id,
             "shift_code": None,
@@ -580,9 +539,12 @@ def _self_block(
             "final_out_at": None,
             "first_in_at": None,
             "corrected": False,
-            "leave_kind": _live_leaves(db, operational_date=operational_date).get(employee_id),
+            "leave_kind": live_kind,
+            "leave_label": _training_label(db, employee_id=employee_id, day=operational_date)
+            if live_kind == "training"
+            else None,
         }
-    latest = _latest_evaluations(db, [case.id]).get(case.id)
+    latest = workforce_read_service.latest_evaluations(db, [case.id]).get(case.id)
     adjustment = attendance_correction_service.active_corrections(db, [case.id]).get(case.id)
     policy = attendance_policy.policy_for_case(db, case)
     source = workforce_read_service.verified_punch_sources(db, {employee_id}).get(employee_id)
@@ -622,6 +584,9 @@ def _self_block(
         if cover_schedule.affected_case(case, covers)
         else []
     )
+    leave_kind = (
+        workforce_leave.LEAVE_KIND_BY_REASON.get(effective["reason_code"]) if effective else None
+    )
     return {
         "employee_id": employee_id,
         "shift_code": case.shift_code_snapshot or None,
@@ -638,8 +603,9 @@ def _self_block(
         "final_out_at": effective["final_out_at"] if effective else None,
         "first_in_at": effective["first_in_at"] if effective else None,
         "corrected": adjustment is not None,
-        "leave_kind": workforce_leave.LEAVE_KIND_BY_REASON.get(effective["reason_code"])
-        if effective
+        "leave_kind": leave_kind,
+        "leave_label": _training_label(db, employee_id=employee_id, day=case.operational_date)
+        if leave_kind == "training"
         else None,
         **({"duty_segments": parts} if parts else {}),
     }
@@ -709,20 +675,22 @@ def _setup_readiness(
         )
     )
     active_scheduled_ids = {
-        employee.id
-        for employee in db.scalars(select(Employee).where(Employee.id.in_(membership_employee_ids)))
-        if _is_active_employee(employee.status)
+        employee_id
+        for employee_id, status in db.execute(
+            select(Employee.id, Employee.status).where(Employee.id.in_(membership_employee_ids))
+        ).tuples()
+        if _is_active_employee(status)
     }
     verified_mapping_counts = Counter(
-        row.employee_id
-        for row in db.scalars(
-            select(AttendanceProviderPerson).where(
+        employee_id
+        for employee_id in db.scalars(
+            select(AttendanceProviderPerson.employee_id).where(
                 AttendanceProviderPerson.employee_id.in_(active_scheduled_ids),
                 AttendanceProviderPerson.mapping_state == "verified",
                 AttendanceProviderPerson.active.is_(True),
             )
         )
-        if row.employee_id is not None
+        if employee_id is not None
     )
     mappings_ready = bool(active_scheduled_ids) and all(
         verified_mapping_counts[employee_id] == 1 for employee_id in active_scheduled_ids
@@ -813,13 +781,14 @@ def _planned_shifts(
             return employee_id == self_employee_id
         return cover_schedule.path_in_scope(scope, employee_id, path)
 
+    placements = select(
+        Employee.id, Employee.status, Employee.department, Employee.duty_unit, Employee.duty_post
+    )
+    if scope is None:
+        placements = placements.where(Employee.id == self_employee_id)
     people = {
         row.id: (row.department, row.duty_unit, row.duty_post)
-        for row in db.scalars(
-            select(Employee)
-            if scope is not None
-            else select(Employee).where(Employee.id == self_employee_id)
-        )
+        for row in db.execute(placements)
         if _is_active_employee(row.status)
         and (
             (
@@ -1091,7 +1060,7 @@ def get_workforce_snapshot(
         case_date: _live_leaves(db, operational_date=case_date)
         for case_date in {case.operational_date for case in cases}
     }
-    latest = _latest_evaluations(db, (case.id for case in cases))
+    latest = workforce_read_service.latest_evaluations(db, (case.id for case in cases))
     adjustments = attendance_correction_service.active_corrections(db, (case.id for case in cases))
     metrics = _case_metrics(
         db,
@@ -1199,7 +1168,7 @@ def get_coverage_children(
     cases = [case for case in candidates if case.id in keys]
     live_by_date = {operational_date: _live_leaves(db, operational_date=operational_date)}
     health = _stream_health(db, now=naive_now)
-    latest = _latest_evaluations(db, (case.id for case in cases))
+    latest = workforce_read_service.latest_evaluations(db, (case.id for case in cases))
     adjustments = attendance_correction_service.active_corrections(db, (case.id for case in cases))
     buckets: dict[tuple[str | None, ...], list[AttendanceCase]] = defaultdict(list)
     for case in cases:
@@ -1269,7 +1238,7 @@ def get_workforce_analytics(
     for case in cases:
         by_department[locations[case.id][0]].append(case)
         by_shift[case.shift_code_snapshot].append(case)
-    latest = _latest_evaluations(db, (case.id for case in cases))
+    latest = workforce_read_service.latest_evaluations(db, (case.id for case in cases))
     adjustments = attendance_correction_service.active_corrections(db, (case.id for case in cases))
     coverage: list[dict[str, Any]] = []
     for department, bucket in sorted(by_department.items(), key=lambda item: item[0] or ""):
@@ -1381,5 +1350,4 @@ __all__ = [
     "get_coverage_children",
     "get_workforce_analytics",
     "get_workforce_snapshot",
-    "on_site_employee_ids_at_duty_path",
 ]

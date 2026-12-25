@@ -5,13 +5,15 @@ WA transient error → queued; queued past window → SMS last resort;
 no phone → failed (no channel); OpenWA disabled → SMS primary (not fallback).
 """
 
+import contextlib
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from app.config import get_settings
-from app.db.models import Employee, Leave, OutboundMessage
-from app.services import notify_dispatch, openwa_client, sms_client
+from app.db.models import Book, BookCategory, BookVersion, Employee, Leave, OutboundMessage
+from app.services import document_service, notify_dispatch, openwa_client, sms_client
 
 
 @pytest.fixture()
@@ -320,7 +322,7 @@ def test_send_leave_status_swaps_sick_to_registered(db_session, monkeypatch):
     monkeypatch.setattr(
         nd,
         "send_for_event",
-        lambda db, event, rid, *, sent_by: captured.append(event),
+        lambda db, event, rid, *, sent_by, wait=True: captured.append(event),
     )
     monkeypatch.setattr(nd, "_autosend_enabled", lambda db: True)
     nd.auto_send_leave_status(db_session, leave.id)
@@ -353,7 +355,7 @@ def test_send_leave_status_annual_stays_leave_approved(db_session, monkeypatch):
     monkeypatch.setattr(
         nd,
         "send_for_event",
-        lambda db, event, rid, *, sent_by: captured.append(event),
+        lambda db, event, rid, *, sent_by, wait=True: captured.append(event),
     )
     monkeypatch.setattr(nd, "_autosend_enabled", lambda db: True)
     nd.auto_send_leave_status(db_session, leave.id)
@@ -424,7 +426,9 @@ def test_ending_reminders_selects_only_approved_annual_ending_in_2_days(db_sessi
 
     monkeypatch.setattr(nd, "_autosend_enabled", lambda db: True)
     sent: list[int] = []
-    monkeypatch.setattr(nd, "send_for_event", lambda db, event, rid, *, sent_by: sent.append(rid))
+    monkeypatch.setattr(
+        nd, "send_for_event", lambda db, event, rid, *, sent_by, **_mode: sent.append(rid)
+    )
 
     n = nd.send_ending_reminders(db_session, today=_date(2026, 6, 28))
     assert n == 1
@@ -458,7 +462,9 @@ def test_ending_reminders_dedup_and_gating(db_session, monkeypatch):
 
     monkeypatch.setattr(nd, "_autosend_enabled", lambda db: True)
     sent: list[int] = []
-    monkeypatch.setattr(nd, "send_for_event", lambda db, event, rid, *, sent_by: sent.append(rid))
+    monkeypatch.setattr(
+        nd, "send_for_event", lambda db, event, rid, *, sent_by, **_mode: sent.append(rid)
+    )
     assert nd.send_ending_reminders(db_session, today=_date(2026, 6, 28)) == 0
     assert sent == []
 
@@ -483,7 +489,9 @@ def test_ending_reminders_catchup_selects_within_window(db_session, monkeypatch)
     )
     monkeypatch.setattr(nd, "_autosend_enabled", lambda db: True)
     sent: list[int] = []
-    monkeypatch.setattr(nd, "send_for_event", lambda db, event, rid, *, sent_by: sent.append(rid))
+    monkeypatch.setattr(
+        nd, "send_for_event", lambda db, event, rid, *, sent_by, **_mode: sent.append(rid)
+    )
     n = nd.send_ending_reminders(db_session, today=_date(2026, 6, 29))
     assert n == 1
     assert sent == [leave.id]
@@ -517,7 +525,9 @@ def test_ending_reminders_retries_failed_row(db_session, monkeypatch):
 
     monkeypatch.setattr(nd, "_autosend_enabled", lambda db: True)
     sent: list[int] = []
-    monkeypatch.setattr(nd, "send_for_event", lambda db, event, rid, *, sent_by: sent.append(rid))
+    monkeypatch.setattr(
+        nd, "send_for_event", lambda db, event, rid, *, sent_by, **_mode: sent.append(rid)
+    )
     n = nd.send_ending_reminders(db_session, today=_date(2026, 6, 28))
     assert n == 1
     assert sent == [leave.id]
@@ -553,7 +563,7 @@ def test_send_leave_status_admin_leave_swaps_to_admin_leave(db_session, monkeypa
 
     captured: list[str] = []
     monkeypatch.setattr(
-        nd, "send_for_event", lambda db, event, rid, *, sent_by: captured.append(event)
+        nd, "send_for_event", lambda db, event, rid, *, sent_by, wait=True: captured.append(event)
     )
     monkeypatch.setattr(nd, "_autosend_enabled", lambda db: True)
     nd.auto_send_leave_status(db_session, leave.id)
@@ -739,3 +749,232 @@ def test_auto_send_for_book_admin_leave_routes_via_leave_row(db_session, monkeyp
     assert row.event_type == "admin_leave"
     assert "تم إصدار إجازتك الإدارية." in (row.body or "")
     assert "الفترة: 20/07/2026 إلى 22/07/2026 (3 يوم)." in (row.body or "")
+
+
+@pytest.fixture()
+def gateway(monkeypatch) -> list[str]:
+    """A healthy gateway that records what it is asked to send."""
+    sent: list[str] = []
+
+    def send(phone, text):
+        sent.append(phone)
+        return openwa_client.SendResult(ok=True, message_id=f"m{len(sent)}")
+
+    monkeypatch.setattr(openwa_client, "is_registered", lambda p: True)
+    monkeypatch.setattr(openwa_client, "send", send)
+    return sent
+
+
+def test_automatic_message_is_durable_before_the_gateway_is_called(
+    db_session, leave, gateway, monkeypatch
+):
+    """Signing or saving never waits for the gateway, and a stop loses nothing."""
+    handed_off: list[int] = []
+    monkeypatch.setattr(
+        notify_dispatch, "_deliver_soon", lambda db, row_id: handed_off.append(row_id)
+    )
+
+    row = notify_dispatch.send_for_event(
+        db_session, "leave_approved", leave.id, sent_by=None, wait=False
+    )
+
+    assert (row.status, row.attempts, gateway) == ("queued", 0, [])
+    assert handed_off == [row.id]
+    # The process stopped here for longer than the retry window: still sent on WhatsApp.
+    row.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=1)
+    db_session.commit()
+    assert notify_dispatch.retry_queued(db_session) == 1
+    assert (row.status, row.channel, row.fell_back, len(gateway)) == ("sent", "whatsapp", False, 1)
+
+
+@pytest.mark.parametrize("retry_first", [True, False])
+def test_background_attempt_and_retry_job_send_once(
+    db_session, leave, gateway, monkeypatch, retry_first
+):
+    monkeypatch.setattr(notify_dispatch, "_deliver_soon", lambda db, row_id: None)
+    row = notify_dispatch.send_for_event(
+        db_session, "leave_approved", leave.id, sent_by=None, wait=False
+    )
+    steps = [
+        lambda: notify_dispatch.retry_queued(db_session),
+        lambda: notify_dispatch.deliver_queued(db_session, row.id),
+    ]
+    for step in steps if retry_first else reversed(steps):
+        step()
+    assert (row.status, len(gateway)) == ("sent", 1)
+
+
+def test_background_attempt_falls_back_and_requeues_like_a_direct_send(
+    db_session, leave, monkeypatch
+):
+    monkeypatch.setattr(openwa_client, "is_registered", lambda p: False)
+    monkeypatch.setattr(
+        sms_client, "send", lambda p, t: sms_client.SendResult(ok=True, message_id="s9")
+    )
+    row = notify_dispatch.send_for_event(
+        db_session, "leave_approved", leave.id, sent_by=None, wait=False
+    )
+    assert (row.channel, row.status, row.fell_back, row.fallback_reason) == (
+        "sms",
+        "sent",
+        True,
+        "not_on_whatsapp",
+    )
+
+    monkeypatch.setattr(openwa_client, "is_registered", lambda p: True)
+    monkeypatch.setattr(
+        openwa_client, "send", lambda p, t: openwa_client.SendResult(ok=False, error="503")
+    )
+    row = notify_dispatch.send_for_event(
+        db_session, "leave_approved", leave.id, sent_by=None, wait=False
+    )
+    assert (row.channel, row.status, row.attempts) == ("whatsapp", "queued", 1)
+    assert row.next_retry_at is not None and row.error == "503"
+
+
+def _busy(times: int, real):
+    """``real``, refused ``times`` times the way SQLite refuses a second writer."""
+    left = [times]
+
+    def write(*args, **kwargs):
+        if left[0]:
+            left[0] -= 1
+            raise OperationalError("write", {}, Exception("database is locked"))
+        return real(*args, **kwargs)
+
+    return write
+
+
+@pytest.mark.parametrize("busy", [3, 1000])
+def test_message_is_never_sent_twice_when_its_outcome_cannot_be_saved(
+    db_session, leave, gateway, monkeypatch, busy
+):
+    monkeypatch.setattr(notify_dispatch, "_deliver_soon", lambda db, row_id: None)
+    row = notify_dispatch.send_for_event(
+        db_session, "leave_approved", leave.id, sent_by=None, wait=False
+    )
+    real = db_session.commit
+    commits = iter(range(10_000))
+    monkeypatch.setattr(  # the claim (first commit) goes through, then the writer is taken
+        db_session, "commit", lambda: _busy(int(0 < next(commits) <= busy), real)()
+    )
+    with contextlib.suppress(OperationalError):
+        notify_dispatch.deliver_queued(db_session, row.id)
+    assert len(gateway) == 1
+    monkeypatch.setattr(db_session, "commit", real)
+    for _ in range(2):
+        notify_dispatch.retry_queued(db_session)
+    assert len(gateway) == 1
+    db_session.expire_all()
+    assert row.status == ("sent" if busy == 3 else "failed")
+
+
+@pytest.mark.parametrize(
+    ("interrupted", "manual_retry_failed"), [(True, False), (True, True), (False, False)]
+)
+def test_automatic_sends_repeat_a_known_failure_but_not_an_unknown_outcome(
+    db_session, gateway, monkeypatch, interrupted, manual_retry_failed
+):
+    """An interrupted send may have arrived, so only a person may repeat it."""
+    leave = _mk_emp_leave(
+        db_session,
+        emp_id="GUNK",
+        leave_type="Annual Leave",
+        status="Approved",
+        end=date(2026, 6, 30),
+    )
+    book = Book(category_id="HR", ref_number="HR-1", employee_id="GUNK", approval_state="none")
+    if db_session.get(BookCategory, "HR") is None:
+        db_session.add(BookCategory(id="HR", prefix="HR"))
+    db_session.add(book)
+    db_session.flush()
+    db_session.add(BookVersion(book_id=book.id, version_no=1, template_id="Leave Permit Form"))
+    for event in ("leave_ending", "leave_approved"):
+        db_session.add(
+            OutboundMessage(
+                employee_id="GUNK",
+                event_type=event,
+                event_ref=f"{event}:{leave.id}",
+                language="en",
+                phone="971501112233",
+                body="x",
+                channel=None if interrupted else "whatsapp",  # no channel: claimed, then stopped
+                status="queued" if interrupted else "failed",
+                error=None if interrupted else "503",
+            )
+        )
+    db_session.commit()
+    notify_dispatch.retry_queued(db_session)
+    if manual_retry_failed:  # a later plain failure must not hide the unknown one
+        for event in ("leave_ending", "leave_approved"):
+            db_session.add(
+                OutboundMessage(
+                    employee_id="GUNK",
+                    event_type=event,
+                    event_ref=f"{event}:{leave.id}",
+                    language="en",
+                    phone="971501112233",
+                    body="x",
+                    channel="sms",
+                    status="failed",
+                    error="timed out",
+                )
+            )
+        db_session.commit()
+    assert notify_dispatch.last_status(db_session, "leave_ending", leave.id).status == "failed"
+
+    target = ("leave_approved", leave.id)
+    monkeypatch.setattr(notify_dispatch, "_autosend_enabled", lambda db: True)
+    monkeypatch.setattr(notify_dispatch, "book_event", lambda db, book: target)
+    monkeypatch.setattr(notify_dispatch, "send_timing", lambda template_id: "on_generate")
+    monkeypatch.setattr(document_service, "inherited_notify_employee", lambda book: None)
+    eligible = notify_dispatch.approval_notification_eligible(
+        db_session,
+        book,
+        template_id="Leave Permit Form",
+        target=target,
+        gated=False,
+        status_changed=True,
+    )
+    resent = notify_dispatch.auto_send_for_book(db_session, book.id)
+    reminders = notify_dispatch.send_ending_reminders(db_session, today=date(2026, 6, 28))
+    assert (eligible, resent is not None, reminders, len(gateway)) == (
+        (False, False, 0, 0) if interrupted else (True, True, 1, 2)
+    )
+
+
+def test_ending_reminder_is_recorded_before_it_is_sent(db_session, gateway, monkeypatch):
+    """Otherwise a stop during the send leaves no trace, and tomorrow's run repeats it."""
+    leave = _mk_emp_leave(
+        db_session,
+        emp_id="GREM",
+        leave_type="Annual Leave",
+        status="Approved",
+        end=date(2026, 6, 30),
+    )
+    monkeypatch.setattr(notify_dispatch, "_autosend_enabled", lambda db: True)
+    monkeypatch.setattr(notify_dispatch, "_deliver_soon", lambda db, row_id: None)
+    assert notify_dispatch.send_ending_reminders(db_session, today=date(2026, 6, 28)) == 1
+    assert notify_dispatch.last_status(db_session, "leave_ending", leave.id).status == "queued"
+    assert gateway == []
+    assert notify_dispatch.send_ending_reminders(db_session, today=date(2026, 6, 29)) == 0
+
+
+def test_ending_reminder_waits_for_the_next_run_when_it_cannot_be_recorded(
+    db_session, gateway, monkeypatch
+):
+    """Sending it unrecorded would repeat it tomorrow; tomorrow's run is soon enough."""
+    _mk_emp_leave(
+        db_session,
+        emp_id="GBSY",
+        leave_type="Annual Leave",
+        status="Approved",
+        end=date(2026, 6, 30),
+    )
+    monkeypatch.setattr(notify_dispatch, "_autosend_enabled", lambda db: True)
+    monkeypatch.setattr(notify_dispatch, "_log_row", _busy(1, notify_dispatch._log_row))
+    assert notify_dispatch.send_ending_reminders(db_session, today=date(2026, 6, 28)) == 0
+    assert gateway == []
+    for day in (29, 30):
+        notify_dispatch.send_ending_reminders(db_session, today=date(2026, 6, day))
+    assert len(gateway) == 1

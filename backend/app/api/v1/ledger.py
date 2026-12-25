@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 from app.api._responses import maybe_base64
 from app.api.deps import require_capability
 from app.config import get_settings
+from app.core.record_lock import record_lock
 from app.db.models import LedgerEntry, User
 from app.db.session import get_db
 from app.schemas.contacts import AddressBookContactCreate, AddressBookContactRead
@@ -679,21 +680,22 @@ def delete_entry(
 
 
 @router.post("/{entry_id}/attachments", response_model=LedgerEntryRead)
-async def add_attachment(
+def add_attachment(
     entry_id: int,
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(require_capability("ledger.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
 ) -> LedgerEntryRead:
-    data = await upload.read()
-    row = ledger_service.add_attachment(
-        db,
-        entry_id,
-        data=data,
-        original_filename=upload.filename or "upload",
-        owner_user_id=current_user.id,
-    )
-    return LedgerEntryRead.model_validate(row)
+    data = upload.file.read()
+    with record_lock("ledger", entry_id):
+        row = ledger_service.add_attachment(
+            db,
+            entry_id,
+            data=data,
+            original_filename=upload.filename or "upload",
+            owner_user_id=current_user.id,
+        )
+        return LedgerEntryRead.model_validate(row)
 
 
 @router.post("/entries/{entry_id}/star", response_model=LedgerEntryRead)
@@ -702,7 +704,7 @@ def toggle_star(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(require_capability("ledger.edit"))],
 ) -> LedgerEntryRead:
-    """Flip the ★ tag on an entry. Idempotent: a second call removes it."""
+    """Toggle the ★ tag on an entry (not idempotent: repeating flips state)."""
     row = ledger_service.toggle_star(db, entry_id, owner_user_id=current_user.id)
     return LedgerEntryRead.model_validate(row)
 

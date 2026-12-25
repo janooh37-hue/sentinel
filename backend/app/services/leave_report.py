@@ -3,11 +3,13 @@
 from collections.abc import Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import cast
 
 from sqlalchemy import Select, exists, func, select
 from sqlalchemy.orm import Session, aliased
 
 from app.api.errors import AppError, ValidationFailedError
+from app.core.leave_lifecycle import parse_permit_hours
 from app.core.pdf_merge import PdfPackageSourceError, build_pdf_package
 from app.db.models import Book, BookVersion, Document, Leave, User
 from app.schemas.book import GenerateAttachmentSpec
@@ -67,6 +69,23 @@ def _current_papers(
         )
         .order_by(Document.id)
     )
+
+
+def permit_hours(db: Session, user: User, leave_ids: Sequence[int]) -> dict[int, float]:
+    """Duration belongs to the current readable permit, not to the Leave row."""
+    if not leave_ids:
+        return {}
+    query = (
+        _current_papers(db, user, leave_ids)
+        .where(Document.template_id == "Leave Permit Form")
+        .with_only_columns(Document.leave_id, BookVersion.fields["duration_hours"])
+    )
+    result: dict[int, float] = {}
+    for leave_id, value in db.execute(query):
+        hours = parse_permit_hours(value)
+        if leave_id is not None and hours is not None:
+            result[cast(int, leave_id)] = float(hours)
+    return result
 
 
 def papers(db: Session, user: User, rows: Sequence[Leave]) -> dict[int, list[LeaveReportPaper]]:

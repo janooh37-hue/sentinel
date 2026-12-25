@@ -1,4 +1,5 @@
-import { AlarmClock, Bug, CalendarClock, CalendarRange, ChartColumn, Clock, Inbox, MapPin, Network, Search, Settings, ShieldCheck, X } from 'lucide-react'
+import { AlarmClock, Bug, CalendarClock, CalendarRange, ChartColumn, Clock, GraduationCap,
+  Inbox, MapPin, Network, Search, Settings, ShieldCheck, X } from 'lucide-react'
 import { useContext, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink } from 'react-router-dom'
@@ -11,6 +12,7 @@ import { searchKey } from '@/lib/searchKey'
 import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { scopedDestinations, scopedRoleOf } from '@/lib/scopedRole'
 import { useApprovalSummary } from '@/lib/useApprovalSummary'
+import { TRAINING_PATH, TRAINING_VIEW_CAP } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { ATTENDANCE_ROSTER_CAPS } from '@/lib/workforceAttendance'
 
@@ -35,6 +37,7 @@ const workforce: Destination[] = [
   { to: '/employees/attendance', key: 'employees.sectionTabs.attendance', Icon: Clock, caps: ATTENDANCE_ROSTER_CAPS },
   { to: '/employees/timesheet', key: 'employees.sectionTabs.timesheet', Icon: CalendarRange, cap: 'timesheet.view' },
   { to: '/absences', key: 'absences.title', Icon: CalendarClock, cap: 'leaves.view' },
+  { to: TRAINING_PATH, key: 'training.title', Icon: GraduationCap, cap: TRAINING_VIEW_CAP },
   { to: '/employees/org-tree', key: 'employees.sectionTabs.orgTree', Icon: Network, cap: 'employees.view' },
   { to: '/duty-locations', key: 'employees.sectionTabs.dutyLocations', Icon: MapPin, caps: ['documents.generate', 'documents.duty_transfer'] },
   { to: '/employees/company-stats', key: 'employees.sectionTabs.companyStats', Icon: ChartColumn, caps: ATTENDANCE_ROSTER_CAPS },
