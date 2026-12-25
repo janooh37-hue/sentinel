@@ -35,7 +35,12 @@ from app.core.classifications import (
 from app.core.constants import TEMPLATE_FILES
 from app.core.docx_engine import aztec_corner_for
 from app.core.scoped_roles import is_scoped_role, scoped_role
-from app.core.stationery import Stationery, new_stationery
+from app.core.stationery import (
+    STATIONERY_KEY,
+    Stationery,
+    issued_stationery,
+    new_stationery,
+)
 from app.db.models import (
     Book,
     BookCategory,
@@ -979,6 +984,12 @@ def finish_word_session(
             "signer_employee_id": session.signer_employee_id,
             "signed": signed,
         }
+        # The session does not keep the company form picked by hand, but the paper
+        # shows it: it is not the one Automatic prints on. A revision starts from it.
+        paper = issued_stationery(dest)
+        automatic = new_stationery("Report", rules=settings_service.get_paper_rules(db))
+        if paper is not None and paper != automatic:
+            version.fields = {**version.fields, STATIONERY_KEY: paper}
     if is_report:
         # A revision is a fresh, unsent paper; any review belongs to the old one.
         book.approval_state = "none" if is_scoped_role(user) else "approved"
