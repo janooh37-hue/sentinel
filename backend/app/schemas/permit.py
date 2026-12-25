@@ -237,6 +237,8 @@ class PermitRevoke(BaseModel):
     """POST /permits/{id}/revoke — end a permit before its expiry."""
 
     reason: str | None = None
+    # Also end the permit that renews this one.
+    include_renewal: bool = False
 
 
 class PermitVisitCreate(BaseModel):

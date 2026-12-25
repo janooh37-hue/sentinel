@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import i18n from '@/lib/i18n'
 
@@ -57,6 +58,16 @@ vi.mock('@/lib/api', async (importOriginal) => {
     },
   }
 })
+
+let router: ReturnType<typeof createMemoryRouter>
+/** In a data router, as in the app: the dialogs hold Back while something is unsaved. */
+function render(ui: React.JSX.Element) {
+  router = createMemoryRouter(
+    [{ path: '/before', element: <p>Register</p> }, { path: '/', element: ui }],
+    { initialEntries: ['/before', '/'] },
+  )
+  return rtlRender(<RouterProvider router={router} />)
+}
 
 function renderDetail(permitOverrides: object = {}, onOpenPermit = vi.fn(), onOpenChange = vi.fn()) {
   vi.spyOn(api, 'getPermit').mockResolvedValue({ ...basePermit, ...permitOverrides } as never)
@@ -508,3 +519,52 @@ describe('PermitDetailDialog', () => {
     await userEvent.click(await screen.findByRole('button', { name: /retry/i }))
     await waitFor(() => expect(screen.getByText('Test Corp')).toBeInTheDocument())
   })
+
+describe('PermitDetailDialog unsaved work', () => {
+  it('holds Back while a pasted list or a renewal reason is not saved', async () => {
+    renderDetail()
+    await userEvent.click(await screen.findByRole('button', { name: /paste from excel/i }))
+    await userEvent.type(screen.getByLabelText(/copy the rows in excel/i), 'Omar')
+    await act(() => router.navigate(-1))
+    expect(await screen.findByText('Close without saving?')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await userEvent.clear(screen.getByLabelText(/copy the rows in excel/i))
+    await act(() => router.navigate(-1))
+    expect(await screen.findByText('Register')).toBeInTheDocument()
+  })
+
+  it('stays open while a renewal is being issued', async () => {
+    const onOpenChange = vi.fn()
+    vi.spyOn(api, 'renewPermit').mockReturnValue(new Promise(() => {}))
+    renderDetail({}, vi.fn(), onOpenChange)
+    await userEvent.click(await screen.findByRole('button', { name: /^renew$/i }))
+    const group = screen.getByRole('group', { name: 'Permit validity' })
+    const panel = group.closest('.rounded-lg') as HTMLElement
+    const buttons = within(panel).getAllByRole('button')
+    await userEvent.click(buttons[buttons.length - 1])
+    await waitFor(() => expect(api.renewPermit).toHaveBeenCalled())
+    await userEvent.keyboard('{Escape}')
+    await act(() => router.navigate(-1))
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(router.state.location.pathname).toBe('/')
+  })
+
+  it('shows no missing scan on a revoked permit', async () => {
+    const people = [{ id: 1, name: 'Ali', uae_id: '784-1', role: 'X', nationality: null, id_doc_name: null, removed_at: null }]
+    renderDetail({ status: 'revoked', derived_status: 'revoked', people })
+    expect(await screen.findByText('Ali')).toBeInTheDocument()
+    expect(screen.queryByText(/missing/i)).not.toBeInTheDocument()
+  })
+
+  it.each([[true], [false]])('revokes the renewal too unless it is unticked (%s)', async (both) => {
+    const revoke = vi.spyOn(api, 'revokePermit').mockResolvedValue({ ...basePermit } as never)
+    renderDetail({ renewed_by_id: 100, renewed_by_no: 'PMT-0100' })
+    await userEvent.click(await screen.findByRole('button', { name: /^revoke/i }))
+    const box = screen.getByRole('checkbox', { name: 'Also revoke its renewal PMT-0100' })
+    expect(box).toBeChecked()
+    if (!both) await userEvent.click(box)
+    const confirm = screen.getAllByRole('button', { name: /revoke permit/i })
+    await userEvent.click(confirm[confirm.length - 1])
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith(99, { reason: undefined, include_renewal: both }))
+  })
+})

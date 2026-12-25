@@ -3,7 +3,7 @@
  * or read from several ID cards at once. Each row says which fields and which ID scan
  * it still needs. Used by the permit form and by "add people" in the detail dialog.
  */
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ClipboardPaste, Plus, ScanLine, Trash2 } from 'lucide-react'
 
@@ -12,7 +12,17 @@ import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { cn } from '@/lib/utils'
 import { ScanSlot, scanInputCls } from './ScanSlot'
-import { isBlankPerson, missingFields, newPerson, parsePastedPeople, withScan, type PersonField, type PersonRow } from './rosterRows'
+import {
+  PERSON_SCAN_FIELDS,
+  finishScan,
+  isBlankPerson,
+  missingFields,
+  newPerson,
+  parsePastedPeople,
+  startScan,
+  type PersonField,
+  type PersonRow,
+} from './rosterRows'
 
 export const rosterInputCls =
   'h-11 w-full min-w-0 rounded-md border border-input bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-9'
@@ -28,36 +38,51 @@ const FIELDS: { field: 'name' | 'uae_id' | 'role' | 'nationality'; label: string
   { field: 'role', label: 'permits.person.role', required: 'role' },
 ]
 
-export function PeopleEditor({ rows, onRows }: { rows: PersonRow[]; onRows: RowsUpdate<PersonRow> }): React.JSX.Element {
+export function PeopleEditor({
+  rows,
+  onRows,
+  pasted,
+  onPasted,
+}: {
+  rows: PersonRow[]
+  onRows: RowsUpdate<PersonRow>
+  /** Text pasted but not added yet. The parent holds it, so it can say it is still there. */
+  pasted: string
+  onPasted: (text: string) => void
+}): React.JSX.Element {
   const { t } = useTranslation()
-  const [pasting, setPasting] = useState(false)
-  const [pasted, setPasted] = useState('')
+  const [pasteOpen, setPasteOpen] = useState(false)
+  const pasting = pasteOpen || pasted !== ''
   const pasteId = useId()
+  /** The scan each row holds now: a queued one that was replaced or removed is not read. */
+  const picked = useRef(new Map<string, File>())
 
   const patch = (key: string, change: (row: PersonRow) => PersonRow): void =>
     onRows((current) => current.map((row) => (row.key === key ? change(row) : row)))
 
   const read = async (key: string, file: File): Promise<void> => {
-    patch(key, (row) => ({ ...row, file, scan: 'reading' }))
-    // A scan replaced while it was being read must not fill the row.
-    const patchScan = (change: (row: PersonRow) => PersonRow): void =>
-      patch(key, (row) => (row.file === file ? change(row) : row))
+    if (picked.current.get(key) !== file) return
     try {
       const result = await api.scanEmiratesId(file)
       const found = [result.name, result.uae_id].filter(Boolean).length
-      patchScan((row) => ({
-        ...withScan(row, { name: result.name, uae_id: result.uae_id, nationality: result.nationality }),
-        scan: found === 2 ? 'read' : found === 1 ? 'partial' : 'failed',
-      }))
+      const state = found === 2 ? 'read' : found === 1 ? 'partial' : 'failed'
+      patch(key, (row) => finishScan(row, file, state, PERSON_SCAN_FIELDS, result))
     } catch {
       // The scan is still attached; only the reading failed.
-      patchScan((row) => ({ ...row, scan: 'failed' }))
+      patch(key, (row) => finishScan(row, file, 'failed', PERSON_SCAN_FIELDS))
     }
+  }
+
+  const pick = (key: string, file: File): void => {
+    picked.current.set(key, file)
+    patch(key, (row) => startScan(row, file, PERSON_SCAN_FIELDS))
+    void read(key, file)
   }
 
   const readMany = (files: File[]): void => {
     // Each row holds its scan from the start, so a waiting row is never taken for a blank one.
-    const added = files.map((file) => newPerson({ file, scan: 'reading' }))
+    const added = files.map((file) => startScan(newPerson(), file, PERSON_SCAN_FIELDS))
+    added.forEach((row, index) => picked.current.set(row.key, files[index]))
     onRows((current) => [...current.filter((row) => !isBlankPerson(row)), ...added])
     // One at a time: the server reads two scans at once for everyone.
     void added.reduce((queue, row, index) => queue.then(() => read(row.key, files[index])), Promise.resolve())
@@ -66,8 +91,8 @@ export function PeopleEditor({ rows, onRows }: { rows: PersonRow[]; onRows: Rows
   const applyPaste = (): void => {
     const people = parsePastedPeople(pasted)
     if (people.length) onRows((current) => [...current.filter((row) => !isBlankPerson(row)), ...people])
-    setPasted('')
-    setPasting(false)
+    onPasted('')
+    setPasteOpen(false)
   }
 
   return (
@@ -99,7 +124,7 @@ export function PeopleEditor({ rows, onRows }: { rows: PersonRow[]; onRows: Rows
           size="sm"
           className={actionCls}
           aria-expanded={pasting}
-          onClick={() => setPasting((open) => !open)}
+          onClick={() => setPasteOpen(!pasting)}
         >
           <ClipboardPaste className="me-1.5 h-4 w-4" aria-hidden />
           {t('permits.roster.paste')}
@@ -127,7 +152,10 @@ export function PeopleEditor({ rows, onRows }: { rows: PersonRow[]; onRows: Rows
             rows={4}
             autoFocus
             value={pasted}
-            onChange={(e) => setPasted(e.target.value)}
+            onChange={(e) => {
+              setPasteOpen(true)
+              onPasted(e.target.value)
+            }}
             className="w-full rounded-md border border-input bg-surface px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <Button type="button" size="sm" className={cn(actionCls, 'self-end')} disabled={!pasted.trim()} onClick={applyPaste}>
@@ -164,7 +192,10 @@ export function PeopleEditor({ rows, onRows }: { rows: PersonRow[]; onRows: Rows
                   type="button"
                   aria-label={t('permits.roster.removeRow')}
                   className="inline-flex h-11 w-11 items-center justify-center self-end rounded-md text-muted-foreground hover:bg-surface-tinted hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-9 md:w-9"
-                  onClick={() => onRows((current) => current.filter((other) => other.key !== row.key))}
+                  onClick={() => {
+                    picked.current.delete(row.key)
+                    onRows((current) => current.filter((other) => other.key !== row.key))
+                  }}
                 >
                   <Trash2 className="h-4 w-4" aria-hidden />
                 </button>
@@ -175,7 +206,7 @@ export function PeopleEditor({ rows, onRows }: { rows: PersonRow[]; onRows: Rows
                 document={t('permits.person.idDoc')}
                 action={t('permits.person.scanId')}
                 needed={!isBlankPerson(row)}
-                onFile={(file) => void read(row.key, file)}
+                onFile={(file) => pick(row.key, file)}
               />
             </li>
           )

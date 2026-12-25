@@ -1496,6 +1496,7 @@
       "readySend": "Ready. The letter goes to the manager once you issue it.",
       "readyDraft": "Ready. The letter stays a draft until you send it.",
       "needs": {
+        "pasted": "Add or clear the pasted list",
         "company": "Company name",
         "access": "At least one zone",
         "validity": "Start date and validity",
@@ -1525,6 +1526,7 @@
       "title": "Revoke permit",
       "help": "This ends the permit immediately. It can no longer be edited or renewed.",
       "reason": "Reason (optional)",
+      "includeRenewal": "Also revoke its renewal {{no}}",
       "confirm": "Revoke permit"
     },
     "delete": {

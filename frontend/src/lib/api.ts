@@ -1848,7 +1848,7 @@ export const api = {
     request<PermitRead>('PATCH', `/permits/${id}`, body),
   renewPermit: (id: number, body: PermitRenew) =>
     request<PermitRead>('POST', `/permits/${id}/renew`, body),
-  revokePermit: (id: number, body: { reason?: string }) =>
+  revokePermit: (id: number, body: { reason?: string; include_renewal?: boolean }) =>
     request<PermitRead>('POST', `/permits/${id}/revoke`, body),
   /** POST /permits/{id}/submit-approval — send the 1/5 letter into the approval chain. */
   submitPermitApproval: (id: number) =>

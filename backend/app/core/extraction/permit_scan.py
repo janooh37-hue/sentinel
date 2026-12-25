@@ -408,7 +408,11 @@ def read_vehicle(text: str) -> dict[str, str]:
     # "Model" holds the year on most cards and "Veh. Type" the make.
     described = [*values.get("make", []), *values.get("type", []), *values.get("model", [])]
     models = [v for v in values.get("model", []) if not re.fullmatch(r"(?:19|20)\d{2}", v)]
-    joined = [" ".join((make, *models[:1])) for make in values.get("make", [])[:1]]
+    makers = values.get("make", []) or [v for v in values.get("type", []) if _vehicle_name([v])]
+    joined = [
+        " ".join((make, *(m for m in models[:1] if m.casefold() not in make.casefold())))
+        for make in makers[:1]
+    ]
     if vehicle := _vehicle_name([*joined, *described]) or _arabic(models) or _latin(models):
         out["make_model"] = vehicle
     body = _translate(values.get("type", []), _BODIES)

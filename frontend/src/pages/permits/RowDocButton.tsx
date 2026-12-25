@@ -14,6 +14,8 @@ interface Props {
   /** Short noun for the document, e.g. "UAE ID" or "Licence". */
   label: string
   canManage: boolean
+  /** False where no scan is asked for any more, as on a revoked permit. */
+  needed?: boolean
   busy?: boolean
   onUpload: (file: File) => void
   onPreview: () => void
@@ -23,6 +25,7 @@ export function RowDocButton({
   docName,
   label,
   canManage,
+  needed = true,
   busy = false,
   onUpload,
   onPreview,
@@ -37,6 +40,7 @@ export function RowDocButton({
   }
 
   if (!docName && !canManage) {
+    if (!needed) return null
     return (
       <span className="inline-flex items-center gap-1 text-[0.7rem] font-medium text-warning">
         <FileWarning className="h-3.5 w-3.5" aria-hidden />

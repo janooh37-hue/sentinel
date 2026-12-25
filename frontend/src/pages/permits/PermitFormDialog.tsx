@@ -21,7 +21,6 @@ import {
 } from '@/lib/api'
 import { DialogRoot, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 // Generic labelled switch — same control the notify surfaces use.
 import { NotifyEmployeeToggle as ToggleRow } from '@/components/notify/NotifyEmployeeToggle'
 import { cn } from '@/lib/utils'
@@ -42,6 +41,7 @@ import {
   type PersonRow,
   type VehicleRow,
 } from './rosterRows'
+import { useLeaveGuard } from './useLeaveGuard'
 import { loadPreviousPermit, usePreviousPermit } from './usePreviousPermit'
 
 const LOCATION_ZONES: PermitLocationZone[] = ['green', 'red']
@@ -73,48 +73,32 @@ function accessOf(permit: PermitRead | null | undefined): FormAccessAreas {
     : { ...EMPTY_ACCESS_AREAS, work_residence: permit?.zones.includes('work_residence') ?? false }
 }
 
-export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props): React.JSX.Element {
-  const { t } = useTranslation()
-  const [dirty, setDirty] = useState(false)
-  const [confirmClose, setConfirmClose] = useState(false)
-  // The permit is being issued: closing now would not stop it, so the dialog waits.
-  const [saving, setSaving] = useState(false)
+export function PermitFormDialog(props: Props): React.JSX.Element | null {
+  // Mounted per opening, so a reopen starts clean or from the record's current values.
+  return props.open ? <PermitFormWindow key={props.permit?.id ?? 'new'} {...props} /> : null
+}
 
-  const close = (): void => {
-    setDirty(false)
-    setConfirmClose(false)
-    onOpenChange(false)
-  }
-  const requestClose = (): void => {
-    if (saving) return
-    if (dirty) setConfirmClose(true)
-    else close()
-  }
+function PermitFormWindow({ permit, onOpenChange, onSaved }: Props): React.JSX.Element {
+  const [dirty, setDirty] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const guard = useLeaveGuard(dirty, saving)
+  const requestClose = (): void => guard.leave(() => onOpenChange(false))
 
   return (
-    <DialogRoot open={open} onOpenChange={(next) => (next ? onOpenChange(true) : requestClose())}>
+    <DialogRoot open onOpenChange={(next) => (next ? onOpenChange(true) : requestClose())}>
       <DialogContent className={permit ? 'max-w-4xl' : 'max-w-6xl'}>
-        {/* Mounted per opening, so a reopen starts clean or from the record's current values. */}
         <PermitForm
-          key={permit?.id ?? 'new'}
           permit={permit ?? null}
           onDirty={() => setDirty(true)}
           onSaving={setSaving}
           onCancel={requestClose}
           onDone={(saved) => {
+            guard.release()
             onSaved(saved)
-            close()
+            onOpenChange(false)
           }}
         />
-        <ConfirmDialog
-          open={confirmClose}
-          onOpenChange={setConfirmClose}
-          title={t('permits.form.discardTitle')}
-          description={t('permits.form.discardHelp')}
-          confirmLabel={t('permits.form.discard')}
-          destructive
-          onConfirm={close}
-        />
+        {guard.element}
       </DialogContent>
     </DialogRoot>
   )
@@ -151,6 +135,7 @@ function PermitForm({
   const [sendForApproval, setSendForApproval] = useState(true)
   // A permit must authorize at least one person, so create starts with one row.
   const [people, setPeople] = useState<PersonRow[]>(() => (isEdit ? [] : [newPerson()]))
+  const [pasted, setPasted] = useState('')
   const [vehicles, setVehicles] = useState<VehicleRow[]>([])
   const [docFile, setDocFile] = useState<File | null>(null)
   const [step, setStep] = useState<Step>('company')
@@ -191,6 +176,7 @@ function PermitForm({
       ? []
       : [{ step: 'access' as const, text: t('permits.form.needs.access') }]),
     ...(endDate ? [] : [{ step: 'access' as const, text: t('permits.form.needs.validity') }]),
+    ...(pasted.trim() ? [{ step: 'people' as const, text: t('permits.form.needs.pasted') }] : []),
     ...(isEdit || listed.length > 0 ? [] : [{ step: 'people' as const, text: t('permits.form.needs.person') }]),
     ...listed.flatMap((row, index) =>
       missingFields(row).map((field) => ({
@@ -452,11 +438,11 @@ function PermitForm({
               </Section>
             )}
 
-            {/* Hidden, not removed, on the other steps: it holds a list pasted but not added yet. */}
+            {/* Hidden, not removed, on the other steps: it holds the queue of scans to read. */}
             {!isEdit && (
               <div hidden={!shows('people')}>
                 <Section title={t('permits.form.sections.people')} count={listed.length}>
-                  <PeopleEditor rows={people} onRows={setPeople} />
+                  <PeopleEditor rows={people} onRows={setPeople} pasted={pasted} onPasted={setPasted} />
                 </Section>
               </div>
             )}

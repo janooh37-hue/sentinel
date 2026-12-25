@@ -83000,6 +83000,11 @@
               }
             ],
             "title": "Reason"
+          },
+          "include_renewal": {
+            "type": "boolean",
+            "title": "Include Renewal",
+            "default": false
           }
         },
         "type": "object",

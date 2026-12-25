@@ -119,7 +119,8 @@ export function periodEnd(start: string, period: PermitValidityPeriod): string {
  *  yet, so its dates alone must not read as "active". */
 export function rowStatus(t: TFunction, row: PermitListItem): { tone: Tone; label: string } {
   const running = row.derived_status === 'active' || row.derived_status === 'expiring'
-  if (running && row.approval_state && row.approval_state !== 'approved') {
+  // No letter at all is not approved either; a letter this reader cannot open says nothing.
+  if (running && (row.book_id == null || (row.approval_state && row.approval_state !== 'approved'))) {
     return { tone: 'neutral', label: t('permits.notApproved') }
   }
   return { tone: statusTone(row.derived_status), label: t(`permits.status.${row.derived_status}`) }

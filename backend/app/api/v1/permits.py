@@ -243,7 +243,13 @@ def revoke_permit(
     user: Annotated[User, Depends(require_capability("permits.revoke"))],
 ) -> PermitRead:
     with record_lock("permit", permit_id):
-        row = permit_service.revoke_permit(db, permit_id, reason=payload.reason, actor=user.email)
+        row = permit_service.revoke_permit(
+            db,
+            permit_id,
+            reason=payload.reason,
+            include_renewal=payload.include_renewal,
+            actor=user.email,
+        )
         return permit_service.to_read(row, db=db, user=user)
 
 

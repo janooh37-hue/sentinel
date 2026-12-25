@@ -17,6 +17,9 @@ export interface PersonRow {
   /** The ID card scan, uploaded once the person is saved. */
   file: File | null
   scan: ScanState
+  /** What the scan filled, and what the row held when it was picked. */
+  filled?: Partial<Record<string, string>>
+  before?: Partial<Record<string, string>>
 }
 
 export interface VehicleRow {
@@ -30,6 +33,8 @@ export interface VehicleRow {
   reg_expiry: string
   file: File | null
   scan: ScanState
+  filled?: Partial<Record<string, string>>
+  before?: Partial<Record<string, string>>
 }
 
 let sequence = 0
@@ -64,10 +69,44 @@ export function missingFields(row: PersonRow): PersonField[] {
   return missing
 }
 
-/** Keep what the scan read; a field it could not read keeps what was typed. */
-export function withScan<T extends object>(row: T, read: { [K in keyof T]?: string | null }): T {
-  const found = Object.entries(read).filter(([, value]) => typeof value === 'string' && value.trim() !== '')
-  return { ...row, ...Object.fromEntries(found) }
+export const PERSON_SCAN_FIELDS = ['name', 'uae_id', 'nationality'] as const
+export const VEHICLE_SCAN_FIELDS = [
+  'plate_no', 'plate_emirate', 'plate_category', 'traffic_no', 'make_model', 'colour', 'reg_expiry',
+] as const
+
+type ScanFields<K extends string> = Record<K, string> & {
+  file: File | null
+  scan: ScanState
+  filled?: Partial<Record<string, string>>
+  before?: Partial<Record<string, string>>
+}
+
+/** Attach a scan that is about to be read. What an earlier scan filled goes with that
+ *  scan, or the row would mix two cards; what was typed stays. */
+export function startScan<K extends string, T extends ScanFields<K>>(row: T, file: File, fields: readonly K[]): T {
+  const kept = Object.fromEntries(
+    fields.map((field) => [field, row.filled?.[field] === row[field] ? '' : row[field]]),
+  )
+  return { ...row, ...kept, file, scan: 'reading', before: kept, filled: {} }
+}
+
+/** Put what the scan read in the row, except where the operator typed since it was picked.
+ *  An answer for a scan that was replaced meanwhile is dropped. */
+export function finishScan<K extends string, T extends ScanFields<K>>(
+  row: T,
+  file: File,
+  scan: ScanState,
+  fields: readonly K[],
+  read: { [F in K]?: string | null } = {},
+): T {
+  if (row.file !== file) return row
+  const filled = Object.fromEntries(
+    fields.flatMap((field) => {
+      const value = read[field]?.trim()
+      return value && row[field] === (row.before?.[field] ?? '') ? [[field, value]] : []
+    }),
+  )
+  return { ...row, ...filled, filled, scan }
 }
 
 export const personPayload = (row: PersonRow): PermitPersonCreate => ({

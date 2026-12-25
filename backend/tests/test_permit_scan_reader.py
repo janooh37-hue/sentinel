@@ -93,6 +93,11 @@ def test_unknown_model_keeps_its_own_name_after_the_arabic_make() -> None:
     assert read_vehicle("Veh. Type NISSAN X-TRAIL 2020")["make_model"] == "نيسان X-TRAIL"
 
 
+def test_model_joins_the_make_printed_as_the_vehicle_type() -> None:
+    text = "Veh. Type TOYOTA\nModel HILUX"
+    assert read_vehicle(text)["make_model"] == "تويوتا هايلكس"
+
+
 def test_a_company_owner_is_not_the_driver() -> None:
     assert "driver_name" not in read_vehicle("Owner شركة الواحة للصيانة المالك")
     assert "driver_name" not in read_vehicle("Owner: AL WAHA MAINTENANCE LLC")

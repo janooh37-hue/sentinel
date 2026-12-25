@@ -21376,6 +21376,11 @@ export interface components {
         PermitRevoke: {
             /** Reason */
             reason?: string | null;
+            /**
+             * Include Renewal
+             * @default false
+             */
+            include_renewal: boolean;
         };
         /**
          * PermitSummary

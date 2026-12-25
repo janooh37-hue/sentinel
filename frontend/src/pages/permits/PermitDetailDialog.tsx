@@ -47,6 +47,7 @@ import {
 import { EMIRATES } from './emirates'
 import { PeopleEditor } from './PeopleEditor'
 import { ValidityPicker } from './ValidityPicker'
+import { useLeaveGuard } from './useLeaveGuard'
 import { VehicleFields } from './VehiclesEditor'
 import {
   isBlankPerson,
@@ -117,10 +118,11 @@ export function PermitDetailDialog({
   const [renewValidity, setRenewValidity] = useState<PermitValidityPeriod>({ value: 1, unit: 'month' })
   const [renewReason, setRenewReason] = useState('')
   const [revokeReason, setRevokeReason] = useState('')
+  // On by default: the renewal lets the same people in for the next period.
+  const [revokeRenewal, setRevokeRenewal] = useState(true)
   const [newPeople, setNewPeople] = useState<PersonRow[]>(() => [newPerson()])
   const [vehicle, setVehicle] = useState<VehicleRow>(() => newVehicle())
-  // What to do once the operator agrees to lose the rows they have not added yet.
-  const [afterDiscard, setAfterDiscard] = useState<(() => void) | null>(null)
+  const [pasted, setPasted] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const renewPanel = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -185,13 +187,25 @@ export function PermitDetailDialog({
       setRenewOpen(false)
       setRenewReason('')
       toast.success(t('permits.renew.issued'), { reference: renewal.permit_no ?? undefined })
-      onOpenPermit(renewal.id)
+      const open = (): void => onOpenPermit(renewal.id)
+      if (draft) guard.ask(open)
+      else {
+        guard.release()
+        open()
+      }
     },
-    onError: onErr,
+    onError: (err) => {
+      // The new permit may be saved already, with only its letter missing.
+      invalidate()
+      onErr(err)
+    },
   })
 
   const revoke = useMutation({
-    mutationFn: () => api.revokePermit(permitId, { reason: revokeReason.trim() || undefined }),
+    mutationFn: () => api.revokePermit(permitId, {
+      reason: revokeReason.trim() || undefined,
+      include_renewal: permit?.renewed_by_id != null && revokeRenewal,
+    }),
     onSuccess: () => {
       invalidate()
       setRevokeOpen(false)
@@ -214,6 +228,7 @@ export function PermitDetailDialog({
     mutationFn: () => api.deletePermit(permitId),
     onSuccess: () => {
       invalidate()
+      guard.release()
       onOpenChange(false)
       toast.success(t('common.savedToast'))
     },
@@ -273,6 +288,15 @@ export function PermitDetailDialog({
     },
     onError: onErr,
   })
+
+  // A revoked permit takes no more rows, so nothing of them is left to save.
+  const draft =
+    permit?.status !== 'revoked' &&
+    (peopleToAdd.length > 0 || pasted.trim() !== '' || !isBlankVehicle(vehicle))
+  const guard = useLeaveGuard(
+    draft || (renewOpen && renewReason.trim() !== ''),
+    addPeople.isPending || addVehicle.isPending || renew.isPending,
+  )
 
   const removeVehicle = useMutation({
     mutationFn: (vehicleId: number) => api.removePermitVehicle(permitId, vehicleId),
@@ -357,17 +381,8 @@ export function PermitDetailDialog({
     Boolean(permit?.book_id) &&
     ['none', 'rejected', 'returned'].includes(approvalState)
 
-  // Leaving now would look like a cancel, but what is being saved would still be saved.
-  const saving = addPeople.isPending || addVehicle.isPending
-  const unsaved = peopleToAdd.length > 0 || !isBlankVehicle(vehicle)
-  const leave = (action: () => void): void => {
-    if (saving) return
-    if (unsaved) setAfterDiscard(() => action)
-    else action()
-  }
-
   return (
-    <DialogRoot open={open} onOpenChange={(next) => (next ? onOpenChange(true) : leave(() => onOpenChange(false)))}>
+    <DialogRoot open={open} onOpenChange={(next) => (next ? onOpenChange(true) : guard.leave(() => onOpenChange(false)))}>
       <DialogContent className="max-w-4xl max-h-[calc(100dvh-3.5rem)]">
         <DialogHeader>
           <DialogTitle className={permit ? undefined : 'sr-only'}>
@@ -466,14 +481,14 @@ export function PermitDetailDialog({
                     <PermitLink
                       text={t('permits.renew.renewalOf')}
                       no={permit.renewed_from_no}
-                      onClick={() => leave(() => onOpenPermit(permit.renewed_from_id!))}
+                      onClick={() => guard.leave(() => onOpenPermit(permit.renewed_from_id!))}
                     />
                   )}
                   {permit.renewed_by_id != null && (
                     <PermitLink
                       text={t('permits.renew.renewedBy')}
                       no={permit.renewed_by_no}
-                      onClick={() => leave(() => onOpenPermit(permit.renewed_by_id!))}
+                      onClick={() => guard.leave(() => onOpenPermit(permit.renewed_by_id!))}
                     />
                   )}
                 </p>
@@ -655,6 +670,7 @@ export function PermitDetailDialog({
                             docName={p.id_doc_name ?? null}
                             label={t('permits.person.idDoc')}
                             canManage={canEdit && !isRevoked}
+                            needed={!isRevoked}
                             busy={personDoc.isPending}
                             onUpload={(file) => personDoc.mutate({ personId: p.id, file })}
                             onPreview={() => void previewPersonDoc(p.id)}
@@ -678,7 +694,7 @@ export function PermitDetailDialog({
                 {canEdit && !isRevoked && (
                   <div className="flex flex-col gap-2.5 rounded-lg border border-border p-3">
                     <h4 className="text-xs font-semibold text-foreground">{t('permits.person.addMany')}</h4>
-                    <PeopleEditor rows={newPeople} onRows={setNewPeople} />
+                    <PeopleEditor rows={newPeople} onRows={setNewPeople} pasted={pasted} onPasted={setPasted} />
                     <Button
                       type="button"
                       className="self-end max-md:min-h-11"
@@ -748,6 +764,7 @@ export function PermitDetailDialog({
                             docName={v.license_doc_name ?? null}
                             label={t('permits.vehicle.licence')}
                             canManage={canEdit && !isRevoked}
+                            needed={!isRevoked}
                             busy={vehicleDoc.isPending}
                             onUpload={(file) => vehicleDoc.mutate({ vehicleId: v.id, file })}
                             onPreview={() => void previewVehicleDoc(v.id)}
@@ -802,11 +819,23 @@ export function PermitDetailDialog({
                   <input
                     className={inputCls}
                     placeholder={t('permits.revoke.reason')}
+                    aria-label={t('permits.revoke.reason')}
                     dir="auto"
                     value={revokeReason}
                     autoFocus
                     onChange={(e) => setRevokeReason(e.target.value)}
                   />
+                  {permit.renewed_by_id != null && (
+                    <label className="flex min-h-11 items-center gap-2 md:min-h-0">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-primary"
+                        checked={revokeRenewal}
+                        onChange={(e) => setRevokeRenewal(e.target.checked)}
+                      />
+                      {t('permits.revoke.includeRenewal', { no: permit.renewed_by_no ?? permit.renewed_by_id })}
+                    </label>
+                  )}
                   <div className="flex justify-end gap-2">
                     <Button type="button" variant="ghost" onClick={() => setRevokeOpen(false)}>
                       {t('common.cancel')}
@@ -935,20 +964,7 @@ export function PermitDetailDialog({
             else removeDoc.mutate()
           }}
         />
-        <ConfirmDialog
-          open={afterDiscard !== null}
-          onOpenChange={(next) => {
-            if (!next) setAfterDiscard(null)
-          }}
-          title={t('permits.form.discardTitle')}
-          description={t('permits.form.discardHelp')}
-          confirmLabel={t('permits.form.discard')}
-          destructive
-          onConfirm={() => {
-            setAfterDiscard(null)
-            afterDiscard?.()
-          }}
-        />
+        {guard.element}
       </DialogContent>
     </DialogRoot>
   )

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { toast } from '@/lib/toast'
 
@@ -35,6 +36,16 @@ vi.mock('@/lib/api', async (importOriginal) => {
     },
   }
 })
+
+let router: ReturnType<typeof createMemoryRouter>
+/** In a data router, as in the app: the dialogs hold Back while something is unsaved. */
+function render(ui: React.JSX.Element) {
+  router = createMemoryRouter(
+    [{ path: '/before', element: <p>Register</p> }, { path: '/', element: ui }],
+    { initialEntries: ['/before', '/'] },
+  )
+  return rtlRender(<RouterProvider router={router} />)
+}
 
 function renderForm(permit?: PermitRead | null) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -647,6 +658,76 @@ describe('PermitFormDialog', () => {
       expect(onOpenChange).not.toHaveBeenCalled()
       await userEvent.click(await screen.findByRole('button', { name: /close without saving/i }))
       expect(onOpenChange).toHaveBeenCalledWith(false)
+    })
+
+    it('asks before Back or a reload drops what was entered', async () => {
+      renderForm()
+      await userEvent.type(screen.getByLabelText(/company/i), 'ACME')
+      const reload = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(reload)
+      expect(reload.defaultPrevented).toBe(true)
+      await act(() => router.navigate(-1))
+      expect(await screen.findByText('Close without saving?')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(screen.getByLabelText(/company/i)).toHaveValue('ACME')
+      expect(router.state.location.pathname).toBe('/')
+
+      await act(() => router.navigate(-1))
+      await userEvent.click(await screen.findByRole('button', { name: /close without saving/i }))
+      expect(await screen.findByText('Register')).toBeInTheDocument()
+    })
+
+    it('does not issue the permit while a pasted list is not added', async () => {
+      renderForm()
+      await userEvent.click(screen.getByRole('button', { name: /paste from excel/i }))
+      await userEvent.type(screen.getByLabelText(/copy the rows in excel/i), 'Omar')
+      expect(screen.getByText('Add or clear the pasted list')).toBeInTheDocument()
+      await userEvent.clear(screen.getByLabelText(/copy the rows in excel/i))
+      expect(screen.queryByText('Add or clear the pasted list')).not.toBeInTheDocument()
+    })
+
+    it('keeps what was typed while the scan was being read', async () => {
+      let answer = (): void => {}
+      vi.spyOn(api, 'scanEmiratesId').mockReturnValue(new Promise((resolve) => {
+        answer = () => resolve({ name: 'Read name', uae_id: '784-1', nationality: null })
+      }))
+      renderForm()
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan('id.jpg'))
+      await userEvent.type(screen.getByLabelText('Full name'), 'Typed name')
+      answer()
+      expect(await screen.findByDisplayValue('784-1')).toBeInTheDocument()
+      expect(screen.getByLabelText('Full name')).toHaveValue('Typed name')
+    })
+
+    it('drops what the replaced scan filled and keeps what was typed', async () => {
+      vi.spyOn(api, 'scanEmiratesId')
+        .mockResolvedValueOnce({ name: 'First', uae_id: '784-1', nationality: 'Nepal' })
+        .mockResolvedValueOnce({ name: null, uae_id: '784-2', nationality: null })
+      renderForm()
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan('first.jpg'))
+      await screen.findByDisplayValue('First')
+      await userEvent.type(screen.getByLabelText('Job / trade'), 'Driver')
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan('second.jpg'))
+      expect(await screen.findByDisplayValue('784-2')).toBeInTheDocument()
+      expect(screen.getByLabelText('Full name')).toHaveValue('')
+      expect(screen.getByLabelText('Job / trade')).toHaveValue('Driver')
+    })
+
+    it('does not read a waiting scan whose row was removed', async () => {
+      let first = (): void => {}
+      const read = vi.spyOn(api, 'scanEmiratesId')
+        .mockReturnValueOnce(new Promise((resolve) => {
+          first = () => resolve({ name: 'One', uae_id: '784-1', nationality: null })
+        }))
+        .mockResolvedValue({ name: 'Three', uae_id: '784-3', nationality: null })
+      renderForm()
+      const third = scan('3.jpg')
+      await userEvent.upload(screen.getByLabelText(/scan several ids/i), [scan('1.jpg'), scan('2.jpg'), third])
+      await userEvent.click(screen.getAllByRole('button', { name: 'Remove this row' })[1])
+      first()
+      expect(await screen.findByDisplayValue('Three')).toBeInTheDocument()
+      expect(read).toHaveBeenCalledTimes(2)
+      expect(read).toHaveBeenLastCalledWith(third)
     })
 
     it('walks through steps on a phone and leads back to what is missing', async () => {

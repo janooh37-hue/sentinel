@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { EMIRATES } from './emirates'
 import { rosterInputCls, type RowsUpdate } from './PeopleEditor'
 import { ScanSlot } from './ScanSlot'
-import { isBlankVehicle, newVehicle, withScan, type VehicleRow } from './rosterRows'
+import { VEHICLE_SCAN_FIELDS, finishScan, isBlankVehicle, newVehicle, startScan, type VehicleRow } from './rosterRows'
 
 const TEXT_FIELDS: { field: 'plate_category' | 'traffic_no' | 'make_model' | 'colour'; label: string }[] = [
   { field: 'plate_category', label: 'permits.vehicle.plateCategory' },
@@ -36,21 +36,14 @@ export function VehicleFields({
   const set = (field: keyof VehicleRow, value: string): void => onRow((current) => ({ ...current, [field]: value }))
 
   const read = async (file: File): Promise<void> => {
-    onRow((current) => ({ ...current, file, scan: 'reading' }))
-    // A scan replaced or cleared while it was being read must not fill the row.
-    const onScan = (change: (row: VehicleRow) => VehicleRow): void =>
-      onRow((current) => (current.file === file ? change(current) : current))
+    onRow((current) => startScan(current, file, VEHICLE_SCAN_FIELDS))
     try {
       const result = await api.scanVehicleLicence(file)
       const found = [result.plate_no, result.make_model].filter(Boolean).length
-      const { plate_no, plate_emirate, plate_category, traffic_no, make_model, colour, reg_expiry } = result
-      const values = { plate_no, plate_emirate, plate_category, traffic_no, make_model, colour, reg_expiry }
-      onScan((current) => ({
-        ...withScan(current, values),
-        scan: found === 2 ? 'read' : found === 1 ? 'partial' : 'failed',
-      }))
+      const state = found === 2 ? 'read' : found === 1 ? 'partial' : 'failed'
+      onRow((current) => finishScan(current, file, state, VEHICLE_SCAN_FIELDS, result))
     } catch {
-      onScan((current) => ({ ...current, scan: 'failed' }))
+      onRow((current) => finishScan(current, file, 'failed', VEHICLE_SCAN_FIELDS))
     }
   }
 

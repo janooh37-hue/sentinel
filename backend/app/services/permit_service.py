@@ -191,7 +191,7 @@ def to_read(
         if db is not None and row.renewed_from_id is not None
         else None
     )
-    renewed_by = _renewals(db, [row.id]).get(row.id) if db is not None else None
+    renewed_by = _renewals(db, [row.id], issued=True).get(row.id) if db is not None else None
     return PermitRead.model_validate(
         {
             **row.__dict__,
@@ -255,7 +255,7 @@ def to_list_item(
 def to_list_items(db: Session, rows: Sequence[Permit], *, user: User) -> list[PermitListItem]:
     """List rows with their letter state (only letters ``user`` can open) and renewal."""
     letters = readable_books(db, (row.book_id for row in rows), user)
-    renewals = _renewals(db, [row.id for row in rows])
+    renewals = _renewals(db, [row.id for row in rows], issued=True)
     today = _today()
     return [
         to_list_item(
@@ -268,17 +268,19 @@ def to_list_items(db: Session, rows: Sequence[Permit], *, user: User) -> list[Pe
     ]
 
 
-def _renewals(db: Session, permit_ids: Sequence[int]) -> dict[int, Permit]:
-    """The live renewal of each permit, by the id of the permit it renews."""
-    found = db.scalars(
-        select(Permit)
-        .where(
-            Permit.renewed_from_id.in_(permit_ids),
-            Permit.deleted_at.is_(None),
-            Permit.status == "active",
-        )
-        .order_by(Permit.id)
+def _renewals(db: Session, permit_ids: Sequence[int], *, issued: bool = False) -> dict[int, Permit]:
+    """The live renewal of each permit, by the id of the permit it renews.
+
+    ``issued`` leaves out a renewal whose letter failed: the permit still reads as not
+    renewed, and renewing it again finishes that one."""
+    query = select(Permit).where(
+        Permit.renewed_from_id.in_(permit_ids),
+        Permit.deleted_at.is_(None),
+        Permit.status == "active",
     )
+    if issued:
+        query = query.where(Permit.book_id.is_not(None))
+    found = db.scalars(query.order_by(Permit.id))
     return {row.renewed_from_id: row for row in found if row.renewed_from_id is not None}
 
 
@@ -386,6 +388,7 @@ def _letter_scope(db: Session, letter: str, *, user: User | None, today: date) -
             renewal.renewed_from_id == Permit.id,
             renewal.deleted_at.is_(None),
             renewal.status == "active",
+            renewal.book_id.is_not(None),
         )
         .exists()
     )
@@ -966,19 +969,35 @@ def _copy_scan(rel_path: str | None, permit_id: int, subdir: str) -> str | None:
 
 
 def revoke_permit(
-    db: Session, permit_id: int, *, reason: str | None = None, actor: str | None = None
+    db: Session,
+    permit_id: int,
+    *,
+    reason: str | None = None,
+    include_renewal: bool = False,
+    actor: str | None = None,
 ) -> Permit:
+    """End a permit now. ``include_renewal`` ends the permit that renews it too; one whose
+    letter was never made always ends with it, because the app does not show it as the renewal."""
     row = get_permit(db, permit_id)
     if row.status == "revoked":
         raise ValidationFailedError(
             "PERMIT_REVOKED", "This permit is already revoked.", id=permit_id
         )
-    row.status = "revoked"
-    row.revoked_at = _utcnow()
-    row.revoke_reason = reason
-    row.updated_at = _utcnow()
+    ending = [row]
+    while (renewal := _renewals(db, [ending[-1].id]).get(ending[-1].id)) is not None:
+        if not include_renewal and renewal.book_id is not None:
+            break
+        ending.append(renewal)
+    now = _utcnow()
+    for permit in ending:
+        permit.status = "revoked"
+        permit.revoked_at = now
+        permit.revoke_reason = reason
+        permit.updated_at = now
+    ids = [permit.id for permit in ending]
     db.commit()
-    _audit(db, "permit.revoked", permit_id, actor, {"reason": reason})
+    for ended in ids:
+        _audit(db, "permit.revoked", ended, actor, {"reason": reason})
     return get_permit(db, permit_id)
 
 

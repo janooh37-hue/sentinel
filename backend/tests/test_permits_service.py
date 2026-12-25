@@ -606,15 +606,46 @@ def test_list_items_show_who_which_plate_and_missing_scans(db_session, tmp_path,
     assert (item.missing_ids, item.missing_licences) == (1, 1)
 
 
-def test_adding_several_people_writes_one_letter_version(db_session):
-    from app.db.models import BookVersion
-
+def test_adding_several_people_writes_one_letter_version(db_session, monkeypatch):
     row = _mk(db_session)
-    before = db_session.query(BookVersion).filter_by(book_id=row.book_id).count()
+    written: list[int] = []
+    monkeypatch.setattr(
+        svc, "regenerate_permit_book", lambda _db, permit, **_: written.append(permit.id)
+    )
     row = svc.add_people(db_session, row.id, [_person("A"), _person("B"), _person("C")])
     assert len(row.people) == 4
-    after = db_session.query(BookVersion).filter_by(book_id=row.book_id).count()
-    assert after - before <= 1
+    assert written == [row.id]
+
+
+def test_revoking_a_renewed_permit_can_end_its_renewal(db_session):
+    week = PermitValidityPeriod(value=1, unit="week")
+    row = _mk(db_session)
+    renewal = svc.renew_permit(db_session, row.id, validity=week)
+    svc.revoke_permit(db_session, row.id)
+    assert svc.get_permit(db_session, renewal.id).status == "active"
+
+    other = _mk(db_session)
+    renewal = svc.renew_permit(db_session, other.id, validity=week)
+    later = svc.renew_permit(db_session, renewal.id, validity=week)
+    svc.revoke_permit(db_session, other.id, reason="site closed", include_renewal=True)
+    ended = [svc.get_permit(db_session, p) for p in (renewal.id, later.id)]
+    assert [(p.status, p.revoke_reason) for p in ended] == [("revoked", "site closed")] * 2
+
+
+def test_a_renewal_without_a_letter_does_not_count_as_renewed(db_session):
+    from app.db.models import Permit
+
+    row = _mk(db_session)
+    unfinished = svc.renew_permit(
+        db_session, row.id, validity=PermitValidityPeriod(value=1, unit="week")
+    )
+    db_session.get(Permit, unfinished.id).book_id = None
+    db_session.commit()
+    row = svc.get_permit(db_session, row.id)
+    assert svc.to_read(row, db=db_session).renewed_by_id is None
+    # The app does not show it as the renewal, so it ends with the permit it renews.
+    svc.revoke_permit(db_session, row.id)
+    assert svc.get_permit(db_session, unfinished.id).status == "revoked"
 
 
 def test_soft_delete_hides_from_list(db_session):
