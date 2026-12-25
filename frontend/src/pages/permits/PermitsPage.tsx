@@ -2,9 +2,10 @@
  * Security Permits — the register page.
  *
  * Layout mirrors LeavesPage: a TAMM-style header (eyebrow · title · subtitle),
- * a row of summary tiles, a filter + action toolbar, and the permits table.
+ * one search over companies, people, IDs and plates, a strip of counted filters, and
+ * the permits table, soonest to end first.
  * Issuing / editing goes through PermitFormDialog; viewing and amending
- * (add/remove person, renew, revoke, delete) through PermitDetailDialog.
+ * (add/remove people, renew, revoke, delete) through PermitDetailDialog.
  *
  * Whether a permit is expired / expiring is decided server-side from its end
  * date, so the badges here are always correct without any client clock logic.
@@ -13,7 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Car, Plus, Printer, ShieldCheck, Paperclip, Users, X } from 'lucide-react'
+import { Car, Plus, Printer, ShieldCheck, Paperclip, X } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
 import { api, ApiError, type PermitListItem, type PermitRead, type PermitZone } from '@/lib/api'
@@ -44,15 +45,23 @@ import { PermitQuickView } from './PermitQuickView'
 import { ItemPermitsTab } from './ItemPermitsTab'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useSearchParam, useUrlOverlay } from '@/lib/urlState'
-import { fmtDate, fmtLongDate, permitWindow, statusTone } from './permitUtils'
+import {
+  approvalTone,
+  fmtDate,
+  fmtLongDate,
+  missingScans,
+  needsRenewal,
+  permitWindow,
+  rowStatus,
+  type PermitApprovalState,
+} from './permitUtils'
 import { usePrefetchLetter, type PrefetchHandlers } from './usePrefetchLetter'
 
-const STATE_OPTIONS = ['', 'valid', 'active', 'upcoming', 'expiring', 'expired', 'revoked'] as const
+const LETTER_FILTERS = ['attention', 'pending'] as const
 const ZONE_OPTIONS: ('' | PermitZone)[] = ['', 'green', 'red', 'work_residence']
 
 const fieldCls =
   'h-11 rounded-md border border-input bg-surface px-2.5 text-sm text-foreground transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background motion-reduce:transition-none md:h-9'
-const selectCls = `${fieldCls} min-w-0 flex-1 sm:flex-none`
 /** Toolbar buttons: 44px touch target below md, shared `sm` size from md up. */
 const actionCls = 'h-11 md:h-8'
 
@@ -69,8 +78,11 @@ export function PermitsPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const { has, isLoading: capabilitiesLoading } = useCapabilities()
   const canCreate = has('permits.create')
+  const canRenew = has('permits.edit')
 
-  const [state, setState] = useSearchParam('state')
+  const [state] = useSearchParam('state')
+  const [letterParam] = useSearchParam('letter')
+  const letter = LETTER_FILTERS.find((key) => key === letterParam)
   const [zone, setZone] = useSearchParam('zone')
   const [q, setQ] = useSearchParam('q')
   const [tabParam, setTab] = useSearchParam('tab')
@@ -93,6 +105,8 @@ export function PermitsPage(): React.JSX.Element {
   const fallbackRef = useRef<number | null>(null)
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [printing, setPrinting] = useState(false)
+  // Set by a row's Renew button: the detail dialog then starts on its renewal panel.
+  const [renewingId, setRenewingId] = useState<number | null>(null)
 
   // Debounce the free-text search so a burst of keystrokes doesn't fire a
   // 500-row refetch (and a selection reset) per character.
@@ -100,12 +114,15 @@ export function PermitsPage(): React.JSX.Element {
   const params = useMemo(
     () => ({
       state: state || undefined,
+      letter,
       zone: (zone || undefined) as PermitZone | undefined,
       q: debouncedQ || undefined,
+      // Soonest to end first: that is what the office works down.
+      sort: 'expiry' as const,
     }),
-    [state, zone, debouncedQ],
+    [state, letter, zone, debouncedQ],
   )
-  const filtersActive = Boolean(state || zone || q)
+  const filtersActive = Boolean(state || letter || zone || q)
   const detailId = detailOverlay.value === null ? null : Number(detailOverlay.value)
   const previewId = previewOverlay.value === null ? null : Number(previewOverlay.value)
   const formOpen = actionOverlay.value === 'new' || editing !== null
@@ -113,9 +130,25 @@ export function PermitsPage(): React.JSX.Element {
   // One replace-navigation, so no stale param survives (three setters would race on the same search string).
   const clearFilters = (): void => {
     const next = new URLSearchParams(location.search)
-    for (const key of ['state', 'zone', 'q']) next.delete(key)
+    for (const key of ['state', 'letter', 'zone', 'q']) next.delete(key)
     const search = next.toString()
     navigate({ search: search ? `?${search}` : '' }, { replace: true, state: location.state })
+  }
+
+  // The chips are one choice over two params: a date state, or what the letter needs.
+  const chip = letter ?? (state || 'all')
+  const setChip = (key: string | null): void => {
+    const next = new URLSearchParams(location.search)
+    next.delete('state')
+    next.delete('letter')
+    if (key && key !== 'all') next.set(LETTER_FILTERS.some((name) => name === key) ? 'letter' : 'state', key)
+    const search = next.toString()
+    navigate({ search: search ? `?${search}` : '' }, { replace: true, state: location.state })
+  }
+
+  const openRenewal = (id: number): void => {
+    setRenewingId(id)
+    detailOverlay.open(String(id))
   }
 
   useEffect(() => {
@@ -215,10 +248,14 @@ export function PermitsPage(): React.JSX.Element {
     actionOverlay.open('new')
   }
 
+  const total = summary && summary.active + summary.upcoming + summary.expiring + summary.expired + summary.revoked
   const statusTiles: FilterTile[] = [
-    { key: 'active', label: t('permits.summary.active'), count: summary?.active ?? null, tone: 'success' },
-    { key: 'upcoming', label: t('permits.summary.upcoming'), count: summary?.upcoming ?? null, tone: 'neutral' },
+    { key: 'all', label: t('permits.filters.all'), count: total ?? null, tone: 'neutral' },
+    { key: 'attention', label: t('permits.summary.attention'), count: summary?.attention ?? null, tone: 'warning' },
+    { key: 'active', label: t('permits.summary.overWeekLeft'), count: summary?.active ?? null, tone: 'success' },
     { key: 'expiring', label: t('permits.summary.expiring'), count: summary?.expiring ?? null, tone: 'warning' },
+    { key: 'pending', label: t('permits.summary.pending'), count: summary?.pending ?? null, tone: 'info' },
+    { key: 'upcoming', label: t('permits.summary.upcoming'), count: summary?.upcoming ?? null, tone: 'neutral' },
     { key: 'expired', label: t('permits.summary.expired'), count: summary?.expired ?? null, tone: 'destructive' },
     { key: 'revoked', label: t('permits.summary.revoked'), count: summary?.revoked ?? null, tone: 'neutral' },
   ]
@@ -235,12 +272,18 @@ export function PermitsPage(): React.JSX.Element {
 
   const quickFacts = (row: PermitListItem): { label: string; value: React.ReactNode }[] => {
     const w = permitWindow(t, i18n.language, row)
+    const missing = missingScans(t, row)
     return [
       {
         label: t('permits.columns.zone'),
         value: <PermitAccessBadge accessAreas={row.access_areas} zones={row.zones} square />,
       },
       { label: t('permits.columns.window'), value: `${w.validity}${w.remaining ? ` · ${w.remaining}` : ''}` },
+      { label: t('permits.columns.ends'), value: fmtLongDate(row.end_date, i18n.language) },
+      ...(row.approval_state
+        ? [{ label: t('permits.columns.approval'), value: <ApprovalBadge state={row.approval_state} /> }]
+        : []),
+      ...(missing ? [{ label: t('permits.missing.title'), value: <span className="text-warning">{missing}</span> }] : []),
       { label: t('permits.columns.people'), value: row.people_count },
       { label: t('permits.columns.vehicles'), value: row.vehicle_count },
       ...(row.has_document ? [{ label: t('permits.paper.title'), value: t('permits.paper.attached') }] : []),
@@ -297,8 +340,8 @@ export function PermitsPage(): React.JSX.Element {
                 <PermitFilterBar
                   label={t('permits.statusFilters')}
                   tiles={statusTiles}
-                  value={state}
-                  onSelect={setState}
+                  value={chip}
+                  onSelect={setChip}
                   layout="strip"
                   className="mb-2.5"
                 />
@@ -306,7 +349,7 @@ export function PermitsPage(): React.JSX.Element {
                   <FilterSheet
                     title={t('leaves.filters.title')}
                     triggerLabel={t('leaves.filters.button')}
-                    activeCount={(state ? 1 : 0) + (zone ? 1 : 0)}
+                    activeCount={zone ? 1 : 0}
                     footer={
                       filtersActive ? (
                         <Button
@@ -322,23 +365,6 @@ export function PermitsPage(): React.JSX.Element {
                     }
                   >
                     <div className="flex flex-col gap-4">
-                      <label className="flex flex-col gap-1.5">
-                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground rtl:normal-case rtl:tracking-normal">
-                          {t('permits.filters.state')}
-                        </span>
-                        <select
-                          className={`${fieldCls} w-full min-w-0`}
-                          value={state}
-                          onChange={(e) => setState(e.target.value || null)}
-                          aria-label={t('permits.filters.state')}
-                        >
-                          {STATE_OPTIONS.map((s) => (
-                            <option key={s || 'all'} value={s}>
-                              {s === '' ? t('permits.filters.all') : s === 'valid' ? t('permits.filters.valid') : t(`permits.status.${s}`)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
                       <label className="flex flex-col gap-1.5">
                         <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground rtl:normal-case rtl:tracking-normal">
                           {t('permits.filters.zone')}
@@ -395,48 +421,38 @@ export function PermitsPage(): React.JSX.Element {
               </>
             ) : (
               <>
-                {/* Quick filters: count tiles bound to ?state= / ?zone= */}
-                <div className="mb-4 grid gap-2 lg:grid-cols-[5fr_3fr]">
-                  <PermitFilterBar
-                    label={t('permits.statusFilters')}
-                    tiles={statusTiles}
-                    value={state}
-                    onSelect={setState}
-                    className="grid-cols-5"
-                  />
-                  <PermitFilterBar
-                    label={t('permits.zoneFilters')}
-                    tiles={zoneTiles}
-                    value={zone}
-                    onSelect={setZone}
-                    className="grid-cols-3"
-                  />
-                </div>
+                <input
+                  className={`${fieldCls} mb-3 w-full md:h-11`}
+                  placeholder={t('permits.filters.search')}
+                  aria-label={t('permits.filters.search')}
+                  value={q}
+                  dir="auto"
+                  onChange={(e) => setQ(e.target.value || null)}
+                />
+                <PermitFilterBar
+                  label={t('permits.statusFilters')}
+                  tiles={statusTiles}
+                  value={chip}
+                  onSelect={setChip}
+                  layout="strip"
+                  className="mb-3 md:flex-wrap"
+                />
 
                 {/* Toolbar */}
                 <div className="mb-3 flex flex-wrap items-center gap-2">
-                  <select className={selectCls} value={state} onChange={(e) => setState(e.target.value || null)} aria-label={t('permits.filters.state')}>
-                    {STATE_OPTIONS.map((s) => (
-                      <option key={s || 'all'} value={s}>
-                        {s === '' ? t('permits.filters.all') : s === 'valid' ? t('permits.filters.valid') : t(`permits.status.${s}`)}
+                  <select
+                    className={fieldCls}
+                    value={zone}
+                    onChange={(e) => setZone(e.target.value || null)}
+                    aria-label={t('permits.zoneFilters')}
+                  >
+                    <option value="">{t('permits.filters.allZones')}</option>
+                    {zoneTiles.map((tile) => (
+                      <option key={tile.key} value={tile.key}>
+                        {tile.count === null ? tile.label : t('permits.filters.zoneCount', { label: tile.label, count: tile.count })}
                       </option>
                     ))}
                   </select>
-                  <select className={selectCls} value={zone} onChange={(e) => setZone(e.target.value || null)} aria-label={t('permits.filters.zone')}>
-                    {ZONE_OPTIONS.map((z) => (
-                      <option key={z || 'all'} value={z}>
-                        {z === '' ? t('permits.filters.all') : t(`permits.zone.${z}`)}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className={`${fieldCls} min-w-full sm:min-w-[12rem] sm:flex-1`}
-                    placeholder={t('permits.filters.search')}
-                    aria-label={t('permits.filters.search')}
-                    value={q}
-                    dir="auto"
-                    onChange={(e) => setQ(e.target.value || null)}
-                  />
                   {filtersActive && (
                     <Button type="button" variant="ghost" size="sm" className={actionCls} onClick={clearFilters}>
                       <X className="me-1.5 h-4 w-4" aria-hidden />
@@ -514,6 +530,8 @@ export function PermitsPage(): React.JSX.Element {
                     key={row.id}
                     row={row}
                     highlighted={highlightedId === row.id}
+                    canRenew={canRenew}
+                    onRenew={() => openRenewal(row.id)}
                     onOpen={() => previewOverlay.open(String(row.id))}
                     prefetch={letterPrefetch(row.book_id)}
                   />
@@ -533,14 +551,14 @@ export function PermitsPage(): React.JSX.Element {
                           className="h-4 w-4 cursor-pointer accent-primary"
                         />
                       </TableHead>
-                      <TableHead>{t('permits.columns.permitNo')}</TableHead>
                       <TableHead>{t('permits.columns.company')}</TableHead>
+                      <TableHead>{t('permits.columns.people')}</TableHead>
+                      <TableHead>{t('permits.columns.vehicles')}</TableHead>
                       <TableHead>{t('permits.columns.zone')}</TableHead>
-                      <TableHead>{t('permits.columns.window')}</TableHead>
-                      <TableHead className="text-end">{t('permits.columns.people')}</TableHead>
-                      <TableHead className="text-end">{t('permits.columns.vehicles')}</TableHead>
+                      <TableHead>{t('permits.columns.ends')}</TableHead>
+                      <TableHead>{t('permits.columns.approval')}</TableHead>
                       <TableHead>{t('permits.columns.status')}</TableHead>
-                      <TableHead className="w-16 text-end">{t('permits.columns.actions')}</TableHead>
+                      <TableHead className="text-end">{t('permits.columns.actions')}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -549,6 +567,8 @@ export function PermitsPage(): React.JSX.Element {
                         key={row.id}
                         row={row}
                         selected={selected.has(row.id)}
+                        canRenew={canRenew}
+                        onRenew={() => openRenewal(row.id)}
                         highlighted={highlightedId === row.id}
                         onToggle={() => toggleOne(row.id)}
                         onOpen={() => previewOverlay.open(String(row.id))}
@@ -586,7 +606,7 @@ export function PermitsPage(): React.JSX.Element {
             // on the cleared register with the new row highlighted.
             createdRef.current = null
             const next = new URLSearchParams(location.search)
-            for (const key of ['action', 'state', 'zone', 'q']) next.delete(key)
+            for (const key of ['action', 'state', 'letter', 'zone', 'q']) next.delete(key)
             next.set('preview', String(created.id))
             navigate({ search: `?${next}` }, { replace: true, state: { ...(location.state as object | null), overlay: false } })
             return
@@ -611,17 +631,35 @@ export function PermitsPage(): React.JSX.Element {
           onClose={previewOverlay.close}
           reference={previewRow.permit_no ?? `#${previewRow.id}`}
           title={previewRow.company}
-          status={<Badge tone={statusTone(previewRow.derived_status)}>{t(`permits.status.${previewRow.derived_status}`)}</Badge>}
+          status={<StatusBadge row={previewRow} />}
           facts={quickFacts(previewRow)}
           bookId={previewRow.book_id ?? null}
-          onOpenFull={() => detailOverlay.open(String(previewRow.id), { preview: null })}
+          onOpenFull={() => {
+            // Back can leave a Renew press behind; this opens the permit itself.
+            setRenewingId(null)
+            detailOverlay.open(String(previewRow.id), { preview: null })
+          }}
         />
       )}
       {detailId !== null && Number.isFinite(detailId) && (
         <PermitDetailDialog
+          // Remount per permit: a renewal opens in the same place and starts clean.
+          key={detailId}
           permitId={detailId}
           open
-          onOpenChange={(open) => !open && detailOverlay.close()}
+          startRenewing={renewingId === detailId}
+          onOpenPermit={(id) => {
+            setRenewingId(null)
+            setHighlightedId(id)
+            const next = new URLSearchParams(location.search)
+            next.set('open', String(id))
+            navigate({ search: `?${next}` }, { replace: true, state: location.state })
+          }}
+          onOpenChange={(open) => {
+            if (open) return
+            setRenewingId(null)
+            detailOverlay.close()
+          }}
           onNotFound={() => detailOverlay.close()}
           onEdit={(p) => setEditing(p)}
         />
@@ -632,26 +670,60 @@ export function PermitsPage(): React.JSX.Element {
 
 /** A just-created permit as a register row, until the list refetch includes it. */
 function toListItem(p: PermitRead): PermitListItem {
-  return { ...p, has_document: Boolean(p.document_name) }
+  return {
+    ...p,
+    has_document: Boolean(p.document_name),
+    first_person: p.people[0]?.name ?? null,
+    first_plate: p.vehicles.find((vehicle) => vehicle.plate_no)?.plate_no ?? null,
+    missing_ids: p.people.filter((person) => !person.id_doc_name).length,
+    missing_licences: p.vehicles.filter((vehicle) => !vehicle.license_doc_name).length,
+  }
+}
+
+function StatusBadge({ row }: { row: PermitListItem }): React.JSX.Element {
+  const { t } = useTranslation()
+  const { tone, label } = rowStatus(t, row)
+  return <Badge tone={tone}>{label}</Badge>
+}
+
+function ApprovalBadge({ state }: { state: string }): React.JSX.Element {
+  const { t } = useTranslation()
+  return <Badge tone={approvalTone(state as PermitApprovalState)}>{t(`permits.approval.${state}`)}</Badge>
+}
+
+/** The first name or plate, and how many more there are. */
+function FirstOf({ first, count, more }: { first: string | null | undefined; count: number; more: string }): React.JSX.Element {
+  if (count === 0) return <span className="text-muted-foreground">—</span>
+  return (
+    <>
+      {first ? <bdi className="block truncate">{first}</bdi> : null}
+      {(count > 1 || !first) && <span className="block text-xs text-muted-foreground">{more}</span>}
+    </>
+  )
 }
 
 function PermitRowView({
   row,
   selected,
   highlighted,
+  canRenew,
   onToggle,
   onOpen,
+  onRenew,
   prefetch,
 }: {
   row: PermitListItem
   selected: boolean
   highlighted: boolean
+  canRenew: boolean
   onToggle: () => void
   onOpen: () => void
+  onRenew: () => void
   prefetch: PrefetchHandlers
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const { validity, remaining } = permitWindow(t, i18n.language, row)
+  const { remaining } = permitWindow(t, i18n.language, row)
+  const missing = missingScans(t, row)
 
   return (
     <TableRow
@@ -671,29 +743,57 @@ function PermitRowView({
           className="h-4 w-4 cursor-pointer accent-primary"
         />
       </TableCell>
-      <TableCell className="whitespace-nowrap font-mono text-xs">
-        <bdi dir="ltr">{row.permit_no ?? `#${row.id}`}</bdi>
-        {row.has_document && (
-          <Paperclip className="ms-1.5 inline h-3 w-3 align-middle text-muted-foreground" aria-label={t('permits.paper.attached')} />
-        )}
+      <TableCell className="max-w-[15rem]">
+        <span className="block truncate font-semibold" dir="auto">{row.company}</span>
+        <span className="block whitespace-nowrap font-mono text-xs text-muted-foreground">
+          <bdi dir="ltr">{row.permit_no ?? `#${row.id}`}</bdi>
+          {row.has_document && (
+            <Paperclip className="ms-1.5 inline h-3 w-3 align-middle" aria-label={t('permits.paper.attached')} />
+          )}
+        </span>
       </TableCell>
-      <TableCell className="max-w-[14rem] truncate font-medium" dir="auto">
-        {row.company}
+      <TableCell className="max-w-[12rem]">
+        <FirstOf
+          first={row.first_person}
+          count={row.people_count}
+          more={row.first_person
+            ? t('permits.more.people', { count: row.people_count - 1 })
+            : t('permits.detail.peopleCount', { count: row.people_count })}
+        />
+        {missing && <span className="block text-xs text-warning">{missing}</span>}
+      </TableCell>
+      <TableCell className="max-w-[9rem]">
+        <FirstOf
+          first={row.first_plate}
+          count={row.vehicle_count}
+          more={row.first_plate
+            ? t('permits.more.vehicles', { count: row.vehicle_count - 1 })
+            : t('permits.detail.vehicleCount', { count: row.vehicle_count })}
+        />
       </TableCell>
       <TableCell>
         <PermitAccessBadge accessAreas={row.access_areas} zones={row.zones} square />
       </TableCell>
-      <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
-        <span>{validity}</span>
-        {remaining && <span className="ms-2 not-italic">· {remaining}</span>}
+      <TableCell className="whitespace-nowrap">
+        <span className="block font-medium tabular-nums">{fmtLongDate(row.end_date, i18n.language)}</span>
+        {remaining && (
+          <span className={cn('block text-xs', needsRenewal(row) ? 'text-warning' : 'text-muted-foreground')}>{remaining}</span>
+        )}
       </TableCell>
-      <TableCell className="text-end tabular-nums">{row.people_count}</TableCell>
-      <TableCell className="text-end tabular-nums">{row.vehicle_count}</TableCell>
       <TableCell>
-        <Badge tone={statusTone(row.derived_status)}>{t(`permits.status.${row.derived_status}`)}</Badge>
+        {row.approval_state ? <ApprovalBadge state={row.approval_state} /> : <span className="text-muted-foreground">—</span>}
+      </TableCell>
+      <TableCell>
+        <StatusBadge row={row} />
+        {row.renewed_by_id != null && <span className="mt-1 block text-xs text-muted-foreground">{t('permits.renew.done')}</span>}
       </TableCell>
       {/* Keyboard-reachable open (the row's onClick is mouse-only). */}
-      <TableCell className="w-16 text-end" onClick={(e) => e.stopPropagation()}>
+      <TableCell className="whitespace-nowrap text-end" onClick={(e) => e.stopPropagation()}>
+        {canRenew && needsRenewal(row) && (
+          <Button type="button" variant="outline" size="sm" onClick={onRenew}>
+            {t('permits.actions.renew')}
+          </Button>
+        )}
         <Button type="button" variant="ghost" size="sm" onClick={onOpen} onFocus={prefetch.onFocus}>
           {t('permits.actions.view')}
         </Button>
@@ -702,64 +802,86 @@ function PermitRowView({
   )
 }
 
-/** Mobile register row: the whole card is one button that opens the quick view. */
+/** Mobile register row: the card opens the quick view, with Renew beside it when due. */
 function PermitCard({
   row,
   highlighted,
+  canRenew,
   onOpen,
+  onRenew,
   prefetch,
 }: {
   row: PermitListItem
   highlighted: boolean
+  canRenew: boolean
   onOpen: () => void
+  onRenew: () => void
   prefetch: PrefetchHandlers
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const { validity, remaining } = permitWindow(t, i18n.language, row)
+  const { remaining } = permitWindow(t, i18n.language, row)
+  const missing = missingScans(t, row)
+  const others = row.people_count - 1
 
   return (
-    <button
-      type="button"
+    <div
       data-permit-id={row.id}
-      onClick={onOpen}
-      {...prefetch}
       className={cn(
-        'flex min-h-11 w-full min-w-0 flex-col gap-2 rounded-xl border border-border bg-surface p-3.5 text-start transition-colors',
-        'hover:border-border-strong motion-reduce:transition-none',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
+        'min-w-0 rounded-xl border border-border bg-surface transition-colors hover:border-border-strong motion-reduce:transition-none',
         highlighted && 'bg-accent-soft',
       )}
     >
-      <span className="flex flex-wrap items-center justify-between gap-2">
-        <span dir="ltr" className="min-w-0 font-mono text-xs [overflow-wrap:anywhere]">
-          {row.permit_no ?? `#${row.id}`}
+      <button
+        type="button"
+        onClick={onOpen}
+        {...prefetch}
+        className="flex min-h-11 w-full min-w-0 flex-col gap-2 rounded-xl p-3.5 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="flex flex-wrap items-start justify-between gap-2">
+          <span className="min-w-0 font-semibold [overflow-wrap:anywhere]"><bdi>{row.company}</bdi></span>
+          <StatusBadge row={row} />
+        </span>
+        <span className="text-xs text-muted-foreground">
+          {row.first_person && (
+            <>
+              <bdi>{row.first_person}</bdi>
+              {others > 0 && ` ${t('permits.more.people', { count: others })}`}
+              {' · '}
+            </>
+          )}
+          {row.vehicle_count > 0 && (
+            <>
+              <span className="sr-only">{t('permits.columns.vehicles')}</span>
+              <Car className="inline h-3.5 w-3.5 align-text-bottom" aria-hidden /> <bdi className="tabular-nums">{row.vehicle_count}</bdi>
+              {' · '}
+            </>
+          )}
+          <bdi dir="ltr" className="font-mono">{row.permit_no ?? `#${row.id}`}</bdi>
           {row.has_document && (
-            <Paperclip className="ms-1.5 inline h-3 w-3 align-middle text-muted-foreground" aria-label={t('permits.paper.attached')} />
+            <Paperclip className="ms-1.5 inline h-3 w-3 align-middle" aria-label={t('permits.paper.attached')} />
           )}
         </span>
-        <Badge tone={statusTone(row.derived_status)}>{t(`permits.status.${row.derived_status}`)}</Badge>
-      </span>
-      <span className="font-medium [overflow-wrap:anywhere]">
-        <bdi>{row.company}</bdi>
-      </span>
-      <PermitAccessBadge accessAreas={row.access_areas} zones={row.zones} square />
-      <span className="text-[0.78em] text-muted-foreground">
-        <span className="tabular-nums">{validity}</span>
-        {remaining && <span className="ms-2">· {remaining}</span>}
-      </span>
-      <span className="flex items-center gap-4 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5">
-          <Users className="h-3.5 w-3.5" aria-hidden />
-          <span className="sr-only">{t('permits.columns.people')}</span>
-          <bdi className="tabular-nums">{row.people_count}</bdi>
+        <PermitAccessBadge accessAreas={row.access_areas} zones={row.zones} square />
+        <span className="flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {t('permits.detail.ends', { date: fmtLongDate(row.end_date, i18n.language) })}
+            {remaining && (
+              <span className={cn('block text-xs', needsRenewal(row) ? 'text-warning' : 'text-muted-foreground')}>{remaining}</span>
+            )}
+          </span>
+          {row.approval_state && <ApprovalBadge state={row.approval_state} />}
         </span>
-        <span className="inline-flex items-center gap-1.5">
-          <Car className="h-3.5 w-3.5" aria-hidden />
-          <span className="sr-only">{t('permits.columns.vehicles')}</span>
-          <bdi className="tabular-nums">{row.vehicle_count}</bdi>
-        </span>
-      </span>
-    </button>
+        {missing && <span className="text-xs text-warning">{missing}</span>}
+        {row.renewed_by_id != null && <span className="text-xs text-muted-foreground">{t('permits.renew.done')}</span>}
+      </button>
+      {canRenew && needsRenewal(row) && (
+        <div className="px-3.5 pb-3.5">
+          <Button type="button" variant="outline" className="h-11 w-full" onClick={onRenew}>
+            {t('permits.actions.renew')}
+          </Button>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -810,6 +932,9 @@ function PermitPrintCard({ permit }: { permit: PermitRead }): React.JSX.Element 
   const { t, i18n } = useTranslation()
   const people = permit.people.filter((p) => p.removed_at === null)
   const vehicles = permit.vehicles.filter((v) => v.removed_at === null)
+  // No longer asked for, so these columns show only where an earlier permit has them.
+  const showType = vehicles.some((v) => v.vehicle_type)
+  const showDriver = vehicles.some((v) => v.driver_name)
   return (
     <section className="break-inside-avoid border border-neutral-400">
       {/* Facts strip */}
@@ -873,10 +998,10 @@ function PermitPrintCard({ permit }: { permit: PermitRead }): React.JSX.Element 
               <PrintTh>{t('permits.vehicle.plateCategory')}</PrintTh>
               <PrintTh>{t('permits.vehicle.trafficNo')}</PrintTh>
               <PrintTh>{t('permits.vehicle.makeModel')}</PrintTh>
-              <PrintTh>{t('permits.vehicle.vehicleType')}</PrintTh>
+              {showType && <PrintTh>{t('permits.vehicle.vehicleType')}</PrintTh>}
               <PrintTh>{t('permits.vehicle.colour')}</PrintTh>
               <PrintTh>{t('permits.vehicle.regExpiry')}</PrintTh>
-              <PrintTh>{t('permits.vehicle.driver')}</PrintTh>
+              {showDriver && <PrintTh>{t('permits.vehicle.driver')}</PrintTh>}
             </tr>
           </thead>
           <tbody>
@@ -887,10 +1012,10 @@ function PermitPrintCard({ permit }: { permit: PermitRead }): React.JSX.Element 
                 <PrintTd dir="auto">{v.plate_category ?? ''}</PrintTd>
                 <PrintTd className="font-mono">{v.traffic_no ?? ''}</PrintTd>
                 <PrintTd dir="auto">{v.make_model ?? ''}</PrintTd>
-                <PrintTd dir="auto">{v.vehicle_type ?? ''}</PrintTd>
+                {showType && <PrintTd dir="auto">{v.vehicle_type ?? ''}</PrintTd>}
                 <PrintTd dir="auto">{v.colour ?? ''}</PrintTd>
                 <PrintTd className="font-mono">{v.reg_expiry ? fmtDate(v.reg_expiry) : ''}</PrintTd>
-                <PrintTd dir="auto">{v.driver_name ?? ''}</PrintTd>
+                {showDriver && <PrintTd dir="auto">{v.driver_name ?? ''}</PrintTd>}
               </tr>
             ))}
           </tbody>

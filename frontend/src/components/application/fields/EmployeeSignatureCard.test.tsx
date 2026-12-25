@@ -125,7 +125,7 @@ describe('EmployeeSignatureCard saving to the profile', () => {
     act(() => {
       saving = panel.props?.onUse('data:image/png;base64,AAAA', true)
     })
-    await waitFor(() => expect(api.uploadSignature).toHaveBeenCalledWith('G1', expect.any(Blob)))
+    await waitFor(() => expect(api.uploadSignature).toHaveBeenCalledWith('G1', expect.objectContaining({ type: 'image/png', size: 3 })))
 
     rerender(<Host employeeId="G3" />)
     expect(await screen.findByRole('button', { name: 'Replace…' })).toBeInTheDocument()
@@ -155,7 +155,7 @@ describe('EmployeeSignatureCard saving to the profile', () => {
     act(() => {
       saving = onUse?.('data:image/png;base64,AAAA', true)
     })
-    await waitFor(() => expect(api.uploadSignature).toHaveBeenCalledWith('G1', expect.any(Blob)))
+    await waitFor(() => expect(api.uploadSignature).toHaveBeenCalledWith('G1', expect.objectContaining({ type: 'image/png', size: 3 })))
     act(() => {
       void onUse?.('data:image/png;base64,BBBB', false)
     })

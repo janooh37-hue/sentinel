@@ -1,12 +1,12 @@
 /**
  * RowDocButton — compact per-row attachment control for a person's UAE ID or a
  * vehicle's licence. Shows a preview chip when a scan is attached (with an
- * optional replace), or an upload button when it isn't. Purely presentational
+ * optional replace), or a warning that it is missing, with the upload. Purely presentational
  * over callbacks so it works for either entity.
  */
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileCheck2, Upload } from 'lucide-react'
+import { FileCheck2, FileWarning, Upload } from 'lucide-react'
 
 interface Props {
   /** Attached scan filename, or null when nothing is attached. */
@@ -14,6 +14,8 @@ interface Props {
   /** Short noun for the document, e.g. "UAE ID" or "Licence". */
   label: string
   canManage: boolean
+  /** False where no scan is asked for any more, as on a revoked permit. */
+  needed?: boolean
   busy?: boolean
   onUpload: (file: File) => void
   onPreview: () => void
@@ -23,6 +25,7 @@ export function RowDocButton({
   docName,
   label,
   canManage,
+  needed = true,
   busy = false,
   onUpload,
   onPreview,
@@ -36,7 +39,15 @@ export function RowDocButton({
     e.target.value = ''
   }
 
-  if (!docName && !canManage) return null
+  if (!docName && !canManage) {
+    if (!needed) return null
+    return (
+      <span className="inline-flex items-center gap-1 text-[0.7rem] font-medium text-warning">
+        <FileWarning className="h-3.5 w-3.5" aria-hidden />
+        {t('permits.scan.missing', { document: label })}
+      </span>
+    )
+  }
 
   return (
     <span className="inline-flex items-center gap-1">
@@ -70,10 +81,10 @@ export function RowDocButton({
           disabled={busy}
           onClick={() => ref.current?.click()}
           title={t('permits.doc.ocrHint')}
-          className="inline-flex min-h-9 items-center gap-1 rounded-md border border-dashed border-border-strong px-2 py-1 text-[0.7rem] font-medium text-muted-foreground hover:border-ring hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 max-md:min-h-11"
+          className="inline-flex min-h-9 items-center gap-1 rounded-md border border-dashed border-warning bg-warning-soft px-2 py-1 text-[0.7rem] font-medium text-warning hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 max-md:min-h-11"
         >
           <Upload className="h-3.5 w-3.5" aria-hidden />
-          {t('permits.doc.upload', { label })}
+          {t('permits.doc.missingUpload', { label })}
         </button>
       )}
     </span>

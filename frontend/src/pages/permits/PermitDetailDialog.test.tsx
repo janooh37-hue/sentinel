@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import i18n from '@/lib/i18n'
 
-import { api } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
 import { PermitDetailDialog } from './PermitDetailDialog'
 
 vi.mock('@/lib/useCapabilities', () => ({
@@ -15,7 +16,7 @@ vi.mock('@/lib/useCapabilities', () => ({
   }),
 }))
 
-vi.mock('@/lib/toast', () => ({ toast: { loading: vi.fn(() => 'pending-upload'), dismiss: vi.fn(), success: vi.fn(), error: vi.fn() } }))
+vi.mock('@/lib/toast', () => ({ toast: { loading: vi.fn(() => 'pending-upload'), dismiss: vi.fn(), success: vi.fn(), error: vi.fn(), warning: vi.fn() } }))
 
 const basePermit = {
   id: 99,
@@ -58,12 +59,22 @@ vi.mock('@/lib/api', async (importOriginal) => {
   }
 })
 
-function renderDetail(permitOverrides: object = {}) {
+let router: ReturnType<typeof createMemoryRouter>
+/** In a data router, as in the app: the dialogs hold Back while something is unsaved. */
+function render(ui: React.JSX.Element) {
+  router = createMemoryRouter(
+    [{ path: '/before', element: <p>Register</p> }, { path: '/', element: ui }],
+    { initialEntries: ['/before', '/'] },
+  )
+  return rtlRender(<RouterProvider router={router} />)
+}
+
+function renderDetail(permitOverrides: object = {}, onOpenPermit = vi.fn(), onOpenChange = vi.fn()) {
   vi.spyOn(api, 'getPermit').mockResolvedValue({ ...basePermit, ...permitOverrides } as never)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
-      <PermitDetailDialog permitId={99} open onOpenChange={vi.fn()} onEdit={vi.fn()} onNotFound={vi.fn()} />
+      <PermitDetailDialog permitId={99} open onOpenChange={onOpenChange} onEdit={vi.fn()} onNotFound={vi.fn()} onOpenPermit={onOpenPermit} />
     </QueryClientProvider>,
   )
 }
@@ -276,7 +287,7 @@ describe('PermitDetailDialog', () => {
     expect(screen.queryByRole('button', { name: /send for approval/i })).not.toBeInTheDocument()
   })
 })
-  it('renders start date and validity period without exposing the end date', async () => {
+  it('renders start date and validity period and the last valid day', async () => {
     renderDetail()
     await waitFor(() => expect(screen.getByText('Test Corp')).toBeInTheDocument())
 
@@ -284,8 +295,7 @@ describe('PermitDetailDialog', () => {
     expect(validityFact).toHaveTextContent('Starts 06 Aug 2026')
     expect(validityFact).toHaveTextContent('Permit time: 1 month')
     expect(screen.getByText('Permit time: 1 month')).toBeInTheDocument()
-    expect(screen.queryByText('06 Sep 2026')).not.toBeInTheDocument()
-    expect(screen.queryByText('2026-09-06')).not.toBeInTheDocument()
+    expect(validityFact).toHaveTextContent(/Ends 06 Sept? 2026/)
   })
 
   it('pluralizes a six-month detail period in English', async () => {
@@ -328,35 +338,127 @@ describe('PermitDetailDialog', () => {
     expect(screen.getByRole('group', { name: 'Permit validity' })).toBeInTheDocument()
   })
 
-  it('requires a job role and sends it when adding a person, then resets the form', async () => {
-    const addSpy = vi.spyOn(api, 'addPermitPerson').mockResolvedValue({ ...basePermit } as never)
+  it('adds several people in one request, attaches their scans, then resets the form', async () => {
+    // Another operator's person (7) was added after this permit was loaded.
+    const people = [
+      { id: 7, name: 'Someone else', removed_at: null },
+      { id: 8, name: 'Jane Doe', removed_at: null },
+      { id: 9, name: 'Omar', removed_at: null },
+    ]
+    const addSpy = vi.spyOn(api, 'addPermitPeople').mockResolvedValue({ ...basePermit, people } as never)
+    const uploadSpy = vi.spyOn(api, 'uploadPersonDocument').mockResolvedValue({ ...basePermit } as never)
+    vi.spyOn(api, 'scanEmiratesId').mockResolvedValue({ name: 'Omar', uae_id: '784-2', nationality: null })
     renderDetail()
     await waitFor(() => expect(screen.getByText('Test Corp')).toBeInTheDocument())
 
-    const addButton = screen.getByRole('button', { name: /add person/i })
+    const addButton = screen.getByRole('button', { name: /^add person$/i })
     expect(addButton).toBeDisabled()
     await userEvent.type(screen.getByLabelText('Full name'), '  Jane Doe  ')
     await userEvent.type(screen.getByLabelText('UAE ID'), ' 784-123 ')
-    expect(screen.getByLabelText('Nationality')).toHaveValue('')
     expect(addButton).toBeDisabled()
     await userEvent.type(screen.getByLabelText('Job / trade'), '  Electrician  ')
     expect(addButton).toBeEnabled()
-    await userEvent.click(addButton)
 
-    await waitFor(() => expect(addSpy).toHaveBeenCalledWith(99, {
-      name: 'Jane Doe',
-      uae_id: '784-123',
-      nationality: null,
-      role: 'Electrician',
+    const scan = new File(['x'], 'omar.jpg', { type: 'image/jpeg' })
+    await userEvent.upload(screen.getByLabelText(/scan several ids/i), scan)
+    expect(await screen.findByDisplayValue('Omar')).toBeInTheDocument()
+    await userEvent.type(screen.getAllByLabelText('Job / trade')[1], 'Driver')
+    await userEvent.click(screen.getByRole('button', { name: /^add 2 people$/i }))
+
+    await waitFor(() => expect(addSpy).toHaveBeenCalledWith(99, [
+      { name: 'Jane Doe', uae_id: '784-123', nationality: null, role: 'Electrician' },
+      { name: 'Omar', uae_id: '784-2', nationality: null, role: 'Driver' },
+    ]))
+    await waitFor(() => expect(uploadSpy).toHaveBeenCalledWith(99, 9, scan))
+    expect(uploadSpy).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.getByLabelText('Full name')).toHaveValue(''))
+  })
+
+  it('keeps the next person typed while the last ones are being saved', async () => {
+    let finish = (): void => {}
+    vi.spyOn(api, 'addPermitPeople').mockReturnValue(new Promise((resolve) => {
+      finish = () => resolve({ ...basePermit, people: [{ id: 8, name: 'Jane', removed_at: null }] } as never)
     }))
-    expect(screen.getByPlaceholderText('Full name')).toHaveValue('')
-    expect(screen.getByPlaceholderText('UAE ID')).toHaveValue('')
-    expect(screen.getByLabelText('Job / trade')).toHaveValue('')
+    renderDetail()
+    await userEvent.type(await screen.findByLabelText('Full name'), 'Jane')
+    await userEvent.type(screen.getByLabelText('UAE ID'), '784-1')
+    await userEvent.type(screen.getByLabelText('Job / trade'), 'Electrician')
+    await userEvent.click(screen.getByRole('button', { name: /^add person$/i }))
+    await userEvent.click(screen.getByRole('button', { name: /add another person/i }))
+    await userEvent.type(screen.getAllByLabelText('Full name')[1], 'Omar')
+    finish()
+    await waitFor(() => expect(screen.getAllByLabelText('Full name')).toHaveLength(1))
+    expect(screen.getByLabelText('Full name')).toHaveValue('Omar')
+  })
+
+  it('shows the scan waiting for a new vehicle, and clears it with the fields', async () => {
+    vi.spyOn(api, 'scanVehicleLicence').mockResolvedValue({ plate_no: '14/58216', make_model: 'Hilux' } as never)
+    const added = { ...basePermit, vehicles: [{ id: 7, plate_no: 'X' }, { id: 8, plate_no: 'B 2' }] }
+    vi.spyOn(api, 'addPermitVehicle').mockResolvedValue(added as never)
+    const upload = vi.spyOn(api, 'uploadVehicleDocument').mockResolvedValue(added as never)
+    renderDetail()
+    const first = new File(['a'], 'a.jpg', { type: 'image/jpeg' })
+    await userEvent.upload(await screen.findByLabelText(/scan licence/i), first)
+    expect(await screen.findByDisplayValue('14/58216')).toBeInTheDocument()
+    expect(screen.getByText(/licence attached/i)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(screen.queryByText(/licence attached/i)).not.toBeInTheDocument()
+
+    await userEvent.type(screen.getByPlaceholderText('Plate no.'), 'B 2')
+    await userEvent.click(screen.getByRole('button', { name: /^add vehicle$/i }))
+    await waitFor(() => expect(screen.getByPlaceholderText('Plate no.')).toHaveValue(''))
+    expect(upload).not.toHaveBeenCalled()
+
+    const second = new File(['b'], 'b.jpg', { type: 'image/jpeg' })
+    await userEvent.upload(screen.getByLabelText(/scan licence/i), second)
+    await screen.findByDisplayValue('14/58216')
+    await userEvent.click(screen.getByRole('button', { name: /^add vehicle$/i }))
+    await waitFor(() => expect(upload).toHaveBeenCalledWith(99, 8, second))
+  })
+
+  it('asks before leaving with people who were not added', async () => {
+    const onOpenPermit = vi.fn()
+    const onOpenChange = vi.fn()
+    renderDetail({ renewed_from_id: 5, renewed_from_no: 'PMT-0005' }, onOpenPermit, onOpenChange)
+    await userEvent.type(await screen.findByLabelText('Full name'), 'Omar')
+    await userEvent.keyboard('{Escape}')
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(await screen.findByText('Close without saving?')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByLabelText('Full name')).toHaveValue('Omar')
+
+    await userEvent.click(screen.getByRole('button', { name: 'PMT-0005' }))
+    expect(onOpenPermit).not.toHaveBeenCalled()
+    await userEvent.click(await screen.findByRole('button', { name: /close without saving/i }))
+    expect(onOpenPermit).toHaveBeenCalledWith(5)
+  })
+
+  it('names the people and vehicles whose scans are missing', async () => {
+    renderDetail({
+      people: [
+        { id: 1, name: 'Salem', id_doc_name: 'id.pdf', removed_at: null },
+        { id: 2, name: 'Yousef', id_doc_name: null, removed_at: null },
+      ],
+      vehicles: [{ id: 5, plate_no: 'A 1', license_doc_name: null, removed_at: null }],
+    })
+    const notice = (await screen.findByText('Missing scans')).parentElement!
+    expect(notice).toHaveTextContent('1 UAE ID missing: Yousef')
+    expect(notice).toHaveTextContent('1 licence missing: A 1')
+    expect(notice).not.toHaveTextContent('Salem')
+  })
+
+  it('links a renewal to its permit and does not offer to renew twice', async () => {
+    const onOpenPermit = vi.fn()
+    renderDetail({ renewed_by_id: 120, renewed_by_no: 'PMT-0120' }, onOpenPermit)
+    await userEvent.click(await screen.findByRole('button', { name: 'PMT-0120' }))
+    expect(onOpenPermit).toHaveBeenCalledWith(120)
+    expect(screen.queryByRole('button', { name: /^renew$/i })).not.toBeInTheDocument()
   })
 
   it('renews with a duration validity payload and exposes the approved presets', async () => {
-    const renewSpy = vi.spyOn(api, 'renewPermit').mockResolvedValue({ ...basePermit } as never)
-    renderDetail()
+    const renewSpy = vi.spyOn(api, 'renewPermit').mockResolvedValue({ ...basePermit, id: 120, permit_no: 'PMT-0120' } as never)
+    const onOpenPermit = vi.fn()
+    renderDetail({}, onOpenPermit)
     await waitFor(() => expect(screen.getByText('Test Corp')).toBeInTheDocument())
 
     await userEvent.click(screen.getByRole('button', { name: /^renew$/i }))
@@ -367,13 +469,15 @@ describe('PermitDetailDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: /custom period/i }))
     await userEvent.clear(screen.getByLabelText('Duration'))
     await userEvent.type(screen.getByLabelText('Duration'), '2')
-    await userEvent.type(screen.getByLabelText(/reason/i), 'Extended works')
-    await userEvent.click(screen.getAllByRole('button', { name: /^renew$/i })[0])
+    await userEvent.type(screen.getByLabelText(/based on/i), 'Extended works')
+    await userEvent.click(screen.getByRole('button', { name: /issue the renewal/i }))
 
     await waitFor(() => expect(renewSpy).toHaveBeenCalledWith(99, {
       validity: { value: 2, unit: 'month' },
       reason: 'Extended works',
     }))
+    // The renewal is a permit of its own, so the page moves on to it.
+    await waitFor(() => expect(onOpenPermit).toHaveBeenCalledWith(120))
   })
 
   it('asks before removing a person and only calls the API after confirm', async () => {
@@ -393,9 +497,7 @@ describe('PermitDetailDialog', () => {
         },
       ],
     })
-    await waitFor(() => expect(screen.getByText('Ali Khan')).toBeInTheDocument())
-
-    await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }))
     const title = await screen.findByText('Remove Ali Khan from this permit?')
     const confirm = title.closest('[role="dialog"]') as HTMLElement
     expect(confirm).not.toBeNull()
@@ -410,10 +512,91 @@ describe('PermitDetailDialog', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={qc}>
-        <PermitDetailDialog permitId={99} open onOpenChange={vi.fn()} onEdit={vi.fn()} onNotFound={vi.fn()} />
+        <PermitDetailDialog permitId={99} open onOpenChange={vi.fn()} onEdit={vi.fn()} onNotFound={vi.fn()} onOpenPermit={vi.fn()} />
       </QueryClientProvider>,
     )
     getSpy.mockResolvedValue({ ...basePermit } as never)
     await userEvent.click(await screen.findByRole('button', { name: /retry/i }))
     await waitFor(() => expect(screen.getByText('Test Corp')).toBeInTheDocument())
   })
+
+describe('PermitDetailDialog unsaved work', () => {
+  it('holds Back while a pasted list or a renewal reason is not saved', async () => {
+    renderDetail()
+    await userEvent.click(await screen.findByRole('button', { name: /paste from excel/i }))
+    await userEvent.type(screen.getByLabelText(/copy the rows in excel/i), 'Omar')
+    await act(() => router.navigate(-1))
+    expect(await screen.findByText('Close without saving?')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await userEvent.clear(screen.getByLabelText(/copy the rows in excel/i))
+    await userEvent.click(screen.getByRole('button', { name: /^renew$/i }))
+    const reason = screen.getByLabelText(i18n.t('permits.renew.reason'))
+    await userEvent.type(reason, 'New contract')
+    await act(() => router.navigate(-1))
+    expect(await screen.findByText('Close without saving?')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await userEvent.clear(reason)
+    await act(() => router.navigate(-1))
+    expect(await screen.findByText('Register')).toBeInTheDocument()
+  })
+
+  it('stays open while a renewal is being issued', async () => {
+    const onOpenChange = vi.fn()
+    vi.spyOn(api, 'renewPermit').mockReturnValue(new Promise(() => {}))
+    renderDetail({}, vi.fn(), onOpenChange)
+    await userEvent.click(await screen.findByRole('button', { name: /^renew$/i }))
+    const group = screen.getByRole('group', { name: 'Permit validity' })
+    const panel = group.closest('.rounded-lg') as HTMLElement
+    const buttons = within(panel).getAllByRole('button')
+    await userEvent.click(buttons[buttons.length - 1])
+    await waitFor(() => expect(api.renewPermit).toHaveBeenCalled())
+    await userEvent.keyboard('{Escape}')
+    await act(() => router.navigate(-1))
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(router.state.location.pathname).toBe('/')
+  })
+
+  it('shows no missing scan on a revoked permit', async () => {
+    const people = [{ id: 1, name: 'Ali', uae_id: '784-1', role: 'X', nationality: null, id_doc_name: null, removed_at: null }]
+    renderDetail({ status: 'revoked', derived_status: 'revoked', people })
+    expect(await screen.findByText('Ali')).toBeInTheDocument()
+    expect(screen.queryByText(/missing/i)).not.toBeInTheDocument()
+  })
+
+  it.each([[true], [false]])('revokes the renewal too unless it is unticked (%s)', async (both) => {
+    const revoke = vi.spyOn(api, 'revokePermit').mockResolvedValue({ ...basePermit } as never)
+    renderDetail({ renewed_by_id: 100, renewed_by_no: 'PMT-0100' })
+    await userEvent.click(await screen.findByRole('button', { name: /^revoke/i }))
+    const box = screen.getByRole('checkbox', { name: 'Also revoke its renewal PMT-0100' })
+    expect(box).toBeChecked()
+    if (!both) await userEvent.click(box)
+    const confirm = screen.getAllByRole('button', { name: /revoke permit/i })
+    await userEvent.click(confirm[confirm.length - 1])
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith(99, { reason: undefined, include_renewal: both }))
+  })
+
+  it('shows what was saved when adding a vehicle fails after the save', async () => {
+    let fail = (): void => {}
+    vi.spyOn(api, 'addPermitVehicle').mockReturnValue(new Promise((_, reject) => {
+      fail = () => reject(new ApiError(500, 'LETTER_FAILED', ''))
+    }))
+    renderDetail()
+    await userEvent.type(await screen.findByPlaceholderText('Plate no.'), 'B 2')
+    await userEvent.click(screen.getByRole('button', { name: /^add vehicle$/i }))
+    expect(screen.getByPlaceholderText('Plate no.')).toBeDisabled()
+    const loaded = vi.mocked(api.getPermit).mock.calls.length
+    fail()
+    await waitFor(() => expect(vi.mocked(api.getPermit).mock.calls.length).toBeGreaterThan(loaded))
+    expect(screen.getByPlaceholderText('Plate no.')).toHaveValue('B 2')
+    expect(screen.getByPlaceholderText('Plate no.')).toBeEnabled()
+  })
+
+  it('says a running permit without a letter is not approved, and keeps a typed revoke reason', async () => {
+    renderDetail({ derived_status: 'active', book_id: null, letter_missing: true })
+    expect(await screen.findByText('Not approved yet')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^revoke/i }))
+    await userEvent.type(screen.getByLabelText(/reason \(optional\)/i), 'Site closed')
+    await userEvent.keyboard('{Escape}')
+    expect(await screen.findByText('Close without saving?')).toBeInTheDocument()
+  })
+})
