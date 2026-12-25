@@ -405,6 +405,23 @@ def test_saving_a_draft_does_not_purge_another_users_preview(
 # ---------------------------------------------------------------------------
 
 
+def test_a_reporter_cannot_pick_the_company_form_but_keeps_the_operators_pick(
+    api_db: Session,
+) -> None:
+    _employee(api_db, "G100", "A Reporter")
+    a = _user(api_db, email="a@x.ae", role=INMATE_REPORTER_ROLE, employee_id="G100")
+    asked = _generate(api_db, user=a, fields=_complete_fields(), stationery="gssg")
+    version = api_db.get(Book, asked.book_id).versions[-1]
+    assert "_stationery" not in version.fields
+
+    version.fields = {**version.fields, "_stationery": "gssg"}  # Picked by an operator.
+    api_db.commit()
+    _generate(api_db, user=a, fields=_complete_fields(), revise_of_book_id=asked.book_id)
+    book = api_db.get(Book, asked.book_id)
+    api_db.refresh(book)
+    assert book.versions[-1].fields["_stationery"] == "gssg"
+
+
 @pytest.mark.parametrize("company_form", [None, "gssg"])
 def test_submit_routes_to_the_configured_manager_only(
     api_db: Session, company_form: str | None

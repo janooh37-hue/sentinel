@@ -11,7 +11,6 @@ import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { toast } from '@/lib/toast'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { useIsMobile } from '@/lib/useIsMobile'
-import { useFormPapers } from '@/lib/useStationery'
 import { cn } from '@/lib/utils'
 
 import { Ltr } from '../ArmoryLtr'
@@ -56,7 +55,6 @@ export function PapersPane({ safeId, onWork }: { safeId: number | null; onWork()
   const paperId = chosenId ?? (mobile || auto.listed !== listed ? null : auto.id)
   const paper = useArmoryPaper(paperId)
   const record = paper.data
-  const { data: formPapers } = useFormPapers()
   // A saved preview link must not print a paper cancelled since.
   const printing = params.get('print') === '1' && chosenId !== null && record?.state !== 'cancelled' && record?.kind !== 'serials'
   const list = useRef<HTMLUListElement>(null)
@@ -98,7 +96,7 @@ export function PapersPane({ safeId, onWork }: { safeId: number | null; onWork()
           <Button type="button" variant="secondary" className="min-h-11" onClick={() => open(chosenId, false, true)}><ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden />{t('assets.armory.backToPaper')}</Button>
           <h2 id={headingId} ref={heading} tabIndex={-1} className="font-semibold outline-none">{t('assets.armory.printPreview')}</h2>
         </div>
-        {record && formPapers && <Button type="button" className="min-h-11" onClick={() => window.print()}><Printer className="size-4" aria-hidden />{t('assets.armory.print')}</Button>}
+        {record && <Button type="button" className="min-h-11" onClick={() => window.print()}><Printer className="size-4" aria-hidden />{t('assets.armory.print')}</Button>}
       </div>
       {record ? <div dir="ltr" className="armory-paper-scroll"><PaperSheet paper={record} /></div> : detail}
     </section>

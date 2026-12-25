@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import AppError, ConflictError, NotFoundError, ValidationFailedError
 from app.core.clock import ORGANIZATION_TIMEZONE
+from app.core.stationery import Stationery, new_stationery
 from app.db.base import Base
 from app.db.models import (
     ArmoryAssignment,
@@ -52,6 +53,7 @@ from app.schemas.armory import (
     ArmorySafeRead,
 )
 from app.schemas.employee import WORKING_STATUSES
+from app.services import settings_service
 from app.services.employee_service import arabic_fold
 
 LICENCE_EXPIRING_DAYS: Final = 30
@@ -507,6 +509,11 @@ class PostingWriter:
         armory_repo.bump_revisions(self.db, self.revised)
 
 
+def paper_stationery(db: Session, employee_id: str | None) -> Stationery:
+    """The letterhead of a paper issued now. It is stored, so a reprint matches."""
+    return new_stationery("Armory Paper", employee_id, rules=settings_service.get_paper_rules(db))
+
+
 def new_posting(
     db: Session,
     *,
@@ -521,6 +528,7 @@ def new_posting(
     reason: str | None = None,
     note: str | None = None,
     serial_action: str | None = None,
+    stationery: Stationery | None = None,
     request: tuple[ArmoryPaperCreate, str] | None = None,
 ) -> ArmoryPosting:
     """Stage a posting header. Pass the request's locked ``now``."""
@@ -537,6 +545,7 @@ def new_posting(
         reason=reason,
         note=note,
         serial_action=serial_action,
+        stationery=stationery,
         request_id=None if request is None else str(request[0].request_id),
         request_hash=None if request is None else request[1],
     )

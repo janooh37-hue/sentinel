@@ -52,6 +52,8 @@ const PROTECT: Stationery = {
   website: 'protectsecurity.ae',
 }
 
+export const STATIONERY: Record<StationeryId, Stationery> = { gssg: GSSG, protect: PROTECT }
+
 export function stationeryFor(
   paper: string,
   employeeId: string | null | undefined,

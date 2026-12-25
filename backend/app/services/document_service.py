@@ -2305,6 +2305,12 @@ def generate_document(
                 "Only a draft, returned, rejected, or awaiting-scan book can be revised",
                 state=revise_book.approval_state,
             )
+    if current_user is not None and is_scoped_role(current_user):
+        # These roles are shown no choice of company form, so none is taken from
+        # their request. A correction keeps what the operator picked on the record.
+        corrected = revise_book.versions[-1] if revise_book and revise_book.versions else None
+        kept = (corrected.fields or {}).get(STATIONERY_KEY) if corrected else None
+        stationery = cast(Stationery | None, kept)
 
     # ------------------------------------------------------------------
     # 1c. Attachments (spec §6) — validate slots + resolve sources BEFORE

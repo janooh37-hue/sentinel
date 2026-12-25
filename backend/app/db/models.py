@@ -4052,6 +4052,8 @@ class ArmoryPosting(Base):
     count_context: Mapped[dict[str, Any] | None] = mapped_column(
         JSON(none_as_null=True), nullable=True
     )
+    #: The company a paper was issued for (0151). None before that: PROTECT.
+    stationery: Mapped[str | None] = mapped_column(String(16), nullable=True)
     voided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     voided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     void_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)

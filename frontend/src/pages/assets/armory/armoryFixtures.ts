@@ -30,7 +30,7 @@ export const cuffs: ArmoryItemDetailRead = {
 export const handing: ArmoryPaperRead = {
   id: 40, record_ref: 'HO-0040', kind: 'handing', state: 'out', safe: safeOne, person: holder, held_at: null,
   recorded_by: { user_id: 1, employee: { ...holder, employee_id: 'T-0009', name_en: 'Test Keeper', name_ar: 'خازن الاختبار' }, display_name: null },
-  paper_date: '2026-01-05', created_at: '2026-01-05T08:00:00Z', handing_id: null, source: null, reference: null, note: null, licence_status: 'missing', course_round: null, file: null,
+  paper_date: '2026-01-05', stationery: 'protect', created_at: '2026-01-05T08:00:00Z', handing_id: null, source: null, reference: null, note: null, licence_status: 'missing', course_round: null, file: null,
   cancelled_at: null, cancelled_by: null, cancel_reason: null,
   lines: [
     { id: 71, item: rifleRef, qty: 1, remaining_qty: 1, not_returned_qty: null, serial_code: 'SR-0101', batch: null },

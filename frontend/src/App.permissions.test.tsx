@@ -69,7 +69,6 @@ vi.mock('@/lib/api', async (importOriginal) => ({
     listArmoryItems: vi.fn(),
     listArmoryPapers: vi.fn(),
     getArmoryPaper: vi.fn(),
-    getFormPapers: vi.fn(async () => ({ protect_only: false, forms: {} })),
     createArmorySafe: vi.fn(),
   },
 }))

@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.stationery import Stationery
 from app.schemas._base import ORMBase
 
 MAX_QTY = 2_147_483_647
@@ -326,6 +327,8 @@ class ArmoryPaperRead(ORMBase):
     held_at: ArmorySafeRead | None
     recorded_by: ArmoryActorRead
     paper_date: date
+    #: The letterhead it was issued on, whatever Settings says today.
+    stationery: Stationery
     created_at: datetime
     handing_id: int | None
     source: ArmoryIntakeSource | None

@@ -57,7 +57,6 @@ beforeEach(async () => {
   access.edit = true
   screenSize.mobile = false
   await i18n.changeLanguage('en')
-  vi.spyOn(api, 'getFormPapers').mockResolvedValue({ protect_only: false, forms: {} })
   vi.spyOn(api, 'listArmorySafes').mockResolvedValue([safeOne, safeTwo])
   vi.spyOn(api, 'listArmoryItems').mockResolvedValue([rifle, rounds, cuffs])
   vi.spyOn(api, 'getArmoryItem').mockImplementation(async id => [rifle, rounds, cuffs].find(item => item.id === id)!)
@@ -874,6 +873,14 @@ describe('Papers', () => {
     expect(rows).toContain('2Rounds30')
     expect(within(sheet).getByText(holder.name_ar!)).toBeInTheDocument()
     expect(within(sheet).getByText('Test Keeper')).toBeInTheDocument()
+  })
+
+  it.each([['gssg', 'GSSG', 'GLOBAL SECURITY SERVICES GROUP'], ['protect', 'PROTECT', 'PROTECT SECURITY VITAL INSTALLATIONS']] as const)('reprints on the %s letterhead it was issued on', async (stationery, name, company) => {
+    servePaper({ ...handing, stationery })
+    mount(`${open}&print=1`)
+    const sheet = await screen.findByRole('article', { name: 'Acknowledgment Form HO-0040' })
+    expect(within(sheet).getByRole('img', { name })).toBeInTheDocument()
+    expect(within(sheet).getByText(company)).toBeInTheDocument()
   })
 
   it('leaves the preview behind when Back is pressed on the paper', async () => {

@@ -12214,6 +12214,11 @@ export interface components {
              */
             paper_date: string;
             /**
+             * Stationery
+             * @enum {string}
+             */
+            stationery: "gssg" | "protect";
+            /**
              * Created At
              * Format: date-time
              */

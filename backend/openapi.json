@@ -54860,6 +54860,14 @@
             "format": "date",
             "title": "Paper Date"
           },
+          "stationery": {
+            "type": "string",
+            "enum": [
+              "gssg",
+              "protect"
+            ],
+            "title": "Stationery"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -55004,6 +55012,7 @@
           "held_at",
           "recorded_by",
           "paper_date",
+          "stationery",
           "created_at",
           "handing_id",
           "source",
