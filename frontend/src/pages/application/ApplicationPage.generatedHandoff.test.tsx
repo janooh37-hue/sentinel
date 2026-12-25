@@ -421,6 +421,14 @@ describe('ApplicationPage generated handoff reset', () => {
     for (const [body] of mockedApi.generateDocument.mock.calls) expect(body.stationery).toBe('protect')
   })
 
+  it('keeps the company form pick, and the text typed just before it, in the draft', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.type(await screen.findByRole('textbox', { name: 'Notes' }), 'Last words')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Company form' }), 'Protect')
+    await waitFor(() => expect(saveDraft).toHaveBeenLastCalledWith('Demo', expect.objectContaining({ notes: 'Last words', __stationery: 'protect' })))
+  })
+
   it('starts a revision from the company form of the version it corrects', async () => {
     const user = userEvent.setup()
     mockedApi.getBook.mockResolvedValue({ id: 42, versions: [{ id: 9 }] } as never)

@@ -521,10 +521,10 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const [attachmentsState, setAttachmentsState] = useState<AttachmentsState>(
     emptyAttachmentsState,
   )
-  // True only after a USER attach/remove — gates the persist-on-change path so
+  // True only after a USER attach/remove or company form pick — gates the persist-on-change path so
   // programmatic resets (template switch, restore, post-save clear) can't
   // resurrect a draft that clearDraft just removed.
-  const attachmentsDirtyRef = useRef(false)
+  const draftDirtyRef = useRef(false)
   const invalidateReview = useCallback(() => {
     if (!activeJobId || previewJobStatus === 'queued') return
     setPreviewChanged(previewJobStatus === 'done' && !saveComplete)
@@ -537,7 +537,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     setNotifyDefault(undefined)
   }, [activeJobId, previewJobStatus, saveComplete])
   const handleAttachmentsChange = useCallback((next: AttachmentsState) => {
-    attachmentsDirtyRef.current = true
+    draftDirtyRef.current = true
     invalidateReview()
     setAttachmentsState(next)
   }, [invalidateReview])
@@ -682,7 +682,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       // (sign=false) from persisting and silently defaulting every later report
       // to unsigned. Mirrors the non-word path (handleJobDone → clearDraft).
       if (selectedTemplate) clearDraft(selectedTemplate)
-      attachmentsDirtyRef.current = false
+      draftDirtyRef.current = false
       setAttachmentsState(emptyAttachmentsState())
     },
     onError: (err) => {
@@ -962,7 +962,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         clearDraft(selectedTemplate)
         // The committed doc carries the merged attachments — clear the block
         // alongside the draft so a follow-up save can't re-send dead tokens.
-        attachmentsDirtyRef.current = false
+        draftDirtyRef.current = false
         setAttachmentsState(emptyAttachmentsState())
         // Save complete — flip the pending flag back so the Save-book hint
         // and button label reflect "this preview is the committed doc"
@@ -1027,7 +1027,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       restoredValues = values
       if (__stationery === null || __stationery === 'gssg' || __stationery === 'protect') setPickedStationery(__stationery)
       base = parseAttachmentsState(__attachments)
-      if (base) attachmentsDirtyRef.current = false
+      if (base) draftDirtyRef.current = false
     }
     // Restore the draft into the form (if any), then prefill the Resignation
     // Letter's date to today — restoreThenSeedResignationDate owns that
@@ -1082,10 +1082,10 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     const subscription = form.watch((values) => {
       persist(values as Record<string, unknown>)
     })
-    // Attach/remove re-runs this effect (attachmentsState dep). Persist right
+    // Attach/remove and a company form pick re-run this effect. Persist right
     // away — but only for USER changes, so the post-save programmatic clear
     // doesn't write a fresh draft over the one clearDraft just removed.
-    if (attachmentsDirtyRef.current) {
+    if (draftDirtyRef.current) {
       persist(form.getValues() as Record<string, unknown>)
     }
     return () => {
@@ -1683,6 +1683,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                           )}
                           <StationerySelect value={stationery} onChange={(choice) => {
                             invalidateReview()
+                            draftDirtyRef.current = true
                             setPickedStationery(choice)
                           }} automatic={automaticStationery} className="w-full sm:w-64" />
                         </div>
