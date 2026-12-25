@@ -108,6 +108,39 @@ def test_both_masters_exist_carry_the_same_tokens_and_are_told_apart(template_id
     assert issued_stationery(gssg) == "gssg"
 
 
+#: Dense grids: each row holds short values on one or two small lines, and a taller
+#: row would push the signatures onto another page.
+_FIXED_GRIDS = {"Employee Overtime Form", "Staff Attendance Form", "Interview Scores Form"}
+
+
+@pytest.mark.parametrize("template_id", FORMS)
+def test_an_answer_is_never_cut_by_a_row_of_fixed_height(template_id):
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    for stationery in ("protect", "gssg"):
+        path = masters_dir(TEMPLATES, stationery) / TEMPLATE_FILES[template_id]
+        for row in Document(str(path)).element.body.iter(qn("w:tr")):
+            height = row.find(f"{qn('w:trPr')}/{qn('w:trHeight')}")
+            if height is None or height.get(qn("w:hRule")) != "exact":
+                continue
+            text = "".join(t.text or "" for t in row.iter(qn("w:t")))
+            if "{{" in text:
+                assert template_id in _FIXED_GRIDS, (stationery, text[:80])
+
+
+def test_an_overtime_row_prints_its_date_instead_of_the_row_number(tmp_path):
+    from docx import Document
+
+    for stationery in ("protect", "gssg"):
+        out = tmp_path / f"{stationery}.docx"
+        DocxEngine(masters_dir(TEMPLATES, stationery)).fill(  # type: ignore[arg-type]
+            "Employee Overtime Form", {"items": [{"ot_date": "15/01/2027"}]}, out
+        )
+        table = next(t for t in Document(str(out)).tables if "Emp. ID" in t.rows[1].cells[1].text)
+        assert [table.rows[i].cells[0].text.strip() for i in (2, 3)] == ["15/01/2027", "2"]
+
+
 def test_a_lost_or_damaged_original_has_no_known_paper(tmp_path):
     damaged = tmp_path / "paper.docx"
     damaged.write_bytes(b"not a package")
