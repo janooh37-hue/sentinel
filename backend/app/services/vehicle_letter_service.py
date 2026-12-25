@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import AppError, NotFoundError, ValidationFailedError
+from app.core.stationery import STATIONERY_KEY
 from app.core.vehicle_letters import (
     FineLine,
     accident_letter_fields,
@@ -462,6 +463,7 @@ def rebuild_vehicle_letter(db: Session, book_id: int, *, version_id: int, user: 
         current_user=user,
         record_access_user=user,
         revise_of_book_id=book.id,
+        stationery=stored.get(STATIONERY_KEY),
     )
     db.refresh(book)
     rebuilt = book.versions[-1]

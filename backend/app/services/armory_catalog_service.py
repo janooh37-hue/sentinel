@@ -261,6 +261,7 @@ def create_receipt(db: Session, user: User, payload: s.ArmoryReceiptCreate) -> i
         posting = core.new_posting(
             db,
             kind="receipt",
+            stationery=core.paper_stationery(db, None),
             safe_id=payload.safe_id,
             actor=actor,
             occurred_on=on,

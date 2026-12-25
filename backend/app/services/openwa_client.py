@@ -42,6 +42,8 @@ class DeliveryResult:
     ok: bool
     state: str | None = None
     error: str | None = None
+    # The gateway keeps no messages, so no message's delivery can be read.
+    no_store: bool = False
 
 
 @dataclass(frozen=True)
@@ -279,7 +281,11 @@ def get_ack(message_id: str, chat_id: str) -> DeliveryResult:
             except (TypeError, ValueError):
                 state = None
             return DeliveryResult(ok=True, state=state)
-        return DeliveryResult(ok=False, error=f"HTTP {resp.status_code}: {resp.text}")
+        return DeliveryResult(
+            ok=False,
+            error=f"HTTP {resp.status_code}: {resp.text}",
+            no_store=resp.status_code == 400 and "noweb.store.enabled" in resp.text,
+        )
     return DeliveryResult(ok=False, error=last_err or "network error")
 
 

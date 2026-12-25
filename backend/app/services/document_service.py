@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from itertools import batched
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, cast
 
 from sqlalchemy import ColumnElement, and_, case, exists, func, not_, or_, select
 from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
@@ -57,6 +57,12 @@ from app.core.inmate_wings import normalize_wing
 from app.core.nationalities import resolve_nationality
 from app.core.roles import INMATE_REPORTER_ROLE
 from app.core.scoped_roles import is_scoped_role, routes_to_line_manager
+from app.core.stationery import (
+    STATIONERY_KEY,
+    Stationery,
+    issued_stationery,
+    new_stationery,
+)
 from app.core.vault_manager import Vault
 from app.db.models import (
     AuditLog,
@@ -2050,12 +2056,17 @@ def generate_document(
     defer_commit: bool = False,
     notify_employee: notify_format.NotifyChoice = None,
     before_commit: Callable[[int], None] | None = None,
+    stationery: Stationery | None = None,
 ) -> GenerationResult:
     """Orchestrate the v4 doc generation pipeline.
 
     ``employee_id`` is optional for admin-category forms (e.g. General Book) —
     those carry no employee data and can be generated unattached. Every other
     template still requires a bound employee.
+
+    ``stationery`` is the company paper picked by hand for this document. None
+    leaves it to the choices in Settings, then the employee's letter
+    (``core/stationery.py``). A companion prints on the primary's paper.
 
     ``before_commit`` receives the new record's id inside the saving transaction,
     for work that must be saved with it or not at all.
@@ -2399,7 +2410,9 @@ def generate_document(
     # Forms re-rendered into a manager slot need frozen generation-time issue
     # dates and employee/submitter choices. Auto forms without a manager slot
     # retain their authoritative original DOCX when approved instead.
-    fields = {k: v for k, v in fields.items() if k != _SIGNING_KEY}
+    fields = {k: v for k, v in fields.items() if k not in {_SIGNING_KEY, STATIONERY_KEY}}
+    if stationery is not None:
+        fields[STATIONERY_KEY] = stationery  # A revision starts from this choice.
     if template_id in form_policy.BRANCH_MANAGER_STAGE_FORMS:
         fields = {
             k: v
@@ -2493,10 +2506,20 @@ def generate_document(
             "employee_sig_path": _submitter_sign_path(db, submitter_id),
         }
 
+    from app.services import settings_service
+
+    paper = new_stationery(
+        template_id,
+        employee_id,
+        fields,
+        chosen=stationery,
+        rules=settings_service.get_paper_rules(db),
+    )
     primary_artifact = artifact_service.produce_from_template(
         template_id=template_id,
         data=primary_data,
         destination=destination,
+        stationery=paper,
         stamps=artifact_service.StampPlan(
             level=revise_book.confidentiality if revise_book is not None else confidentiality,
             reference=raw_ref if commit else None,
@@ -2504,7 +2527,7 @@ def generate_document(
             and _classification is None
             and template_id not in CLASSIFIED_BOOK_FORMS
             and template_id not in VEHICLE_LETTER_FORMS,
-            aztec_corner=aztec_corner_for(template_id) if commit else None,
+            aztec_corner=aztec_corner_for(template_id, paper) if commit else None,
             sync_general_book_footer=syncs_general_book_footer(template_id),
         ),
         converter=pdf_converter,
@@ -3009,13 +3032,16 @@ def generate_document(
                 template_id=companion_template_id,
                 data=data,
                 destination=out_dir / comp_filename,
+                stationery=paper,
                 stamps=artifact_service.StampPlan(
                     level=(
                         revise_book.confidentiality if revise_book is not None else confidentiality
                     ),
                     reference=raw_ref if commit else None,
                     header_reference=commit and _classification is None,
-                    aztec_corner=(aztec_corner_for(companion_template_id) if commit else None),
+                    aztec_corner=(
+                        aztec_corner_for(companion_template_id, paper) if commit else None
+                    ),
                 ),
                 converter=pdf_converter,
             )
@@ -3477,16 +3503,27 @@ def render_signed_artifact(
     )
     if template_id in CLASSIFIED_BOOK_FORMS or template_id in VEHICLE_LETTER_FORMS:
         data["ref"] = book.ref_number
+    from app.services import settings_service
+
+    # The signed copy keeps the paper the approver reviewed.
+    stationery = issued_stationery(_authored_docx_of(db, version)) or new_stationery(
+        template_id,
+        book.employee_id,
+        fields,
+        chosen=cast(Stationery | None, fields.get(STATIONERY_KEY)),
+        rules=settings_service.get_paper_rules(db),
+    )
     signed_artifact = artifact_service.produce_from_template(
         template_id=template_id,
         data=data,
         destination=out_dir / docx_name.replace(".docx", "_signed.docx"),
+        stationery=stationery,
         stamps=artifact_service.StampPlan(
             level=book.confidentiality,
             reference=book.ref_number,
             header_reference=template_id not in CLASSIFIED_BOOK_FORMS
             and template_id not in VEHICLE_LETTER_FORMS,
-            aztec_corner=aztec_corner_for(template_id),
+            aztec_corner=aztec_corner_for(template_id, stationery),
             sync_general_book_footer=syncs_general_book_footer(template_id),
         ),
         converter=converter or convert_docx_to_pdf,

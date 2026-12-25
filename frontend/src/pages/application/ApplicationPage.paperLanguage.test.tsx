@@ -15,7 +15,7 @@ vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof ApiModule>()
   return {
     ...actual,
-    api: { ...actual.api, listTemplates: vi.fn(), getSettings: vi.fn(), getTemplateFields: vi.fn() },
+    api: { ...actual.api, listTemplates: vi.fn(), getSettings: vi.fn(), getTemplateFields: vi.fn(), getFormPapers: async () => ({ protect_only: false, forms: {} }) },
   }
 })
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ isLoading: false, has: () => true }) }))
@@ -105,6 +105,20 @@ describe('Material Request paper language tab', () => {
       __attachments: expect.anything(),
     })
     expect(saveDraft).toHaveBeenCalledWith(EN, expect.objectContaining({ motivation: 'Stock' }))
+  })
+
+  it('keeps the company form picked by hand on the other paper', async () => {
+    const drafts = new Map<string, Record<string, unknown>>()
+    vi.mocked(loadDraft).mockImplementation((id) => drafts.get(id) ?? null)
+    vi.mocked(saveDraft).mockImplementation((id, values) => { drafts.set(id, values) })
+    const user = userEvent.setup()
+    renderServices('/services/material_request')
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Company form' }), 'GSSG')
+    await user.click(screen.getByRole('tab', { name: 'العربية' }))
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'العربية' })).toHaveAttribute('aria-selected', 'true'))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Company form' })).toHaveValue('gssg'))
   })
 
   it('keeps the current paper when the interface language changes mid-form', async () => {

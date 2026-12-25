@@ -5,6 +5,10 @@ gets a clear 503."""
 from __future__ import annotations
 
 import base64
+import shutil
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import url2pathname
@@ -74,6 +78,75 @@ def test_prints_the_posted_sheet_without_its_scripts(
     assert "Content-Security-Policy" in page
     assert f'src="data:image/png;base64,{base64.b64encode(b"\x89PNG-protect").decode()}"' in page
     assert f"url({(static / 'assets').as_uri()}/f.woff2)" in page
+
+
+def test_the_posted_sheet_keeps_its_layout_but_cannot_navigate(static: Path) -> None:
+    page = sheet_pdf_service.document(
+        '<div class="print-leave-report" dir="rtl"><table><colgroup><col style="width:5%">'
+        '</colgroup><tbody><tr><td class="pe-2" colspan="2" style="color:#1c1f24">x</td></tr>'
+        '</tbody></table><svg class="h-3" aria-hidden="true"><rect width="40%" height="100%" '
+        'fill="#0d2845"></rect></svg>'
+        '<META HTTP-EQUIV="refresh" content="0;url=http://127.0.0.1/a">'
+        '<iframe src="http://127.0.0.1/b"></iframe><base href="http://127.0.0.1/c">'
+        '<link rel="stylesheet" href="http://127.0.0.1/d"><a href="http://127.0.0.1/e">l</a>'
+        '<form action="http://127.0.0.1/f"></form><img src="file:///C:/g.png"></div>',
+        lang="ar",
+    )
+
+    body = page.split("<body>", 1)[1]
+    assert '<col style="width:5%">' in body
+    assert '<td class="pe-2" colspan="2" style="color:#1c1f24">x</td>' in body
+    assert '<rect width="40%" height="100%" fill="#0d2845"></rect>' in body
+    assert "127.0.0.1" not in body and "file:" not in body
+    assert "<meta" not in body.lower()
+
+
+@pytest.fixture()
+def internal_service() -> Iterator[tuple[str, list[str]]]:
+    hits: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            hits.append(self.path)
+            self.send_response(200)
+            self.send_header("content-length", "0")
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/", hits
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.skipif(shutil.which("chromium") is None, reason="needs Chromium")
+def test_the_browser_has_no_network_even_if_the_page_navigates(
+    static: Path, monkeypatch: pytest.MonkeyPatch, internal_service: tuple[str, list[str]]
+) -> None:
+    """The browser's own limit, tested with the tag filter out of the way."""
+    url, hits = internal_service
+    # A tiny page prints before the refresh fires and would pass regardless.
+    rows = "<p>row</p>" * 3000
+    monkeypatch.setattr(
+        sheet_pdf_service,
+        "document",
+        lambda sheet, *, lang: (
+            f'<!doctype html><meta http-equiv="refresh" content="0;url={url}">{sheet}'
+        ),
+    )
+    browser = shutil.which("chromium")
+    assert browser is not None
+    monkeypatch.setattr(sheet_pdf_service, "find_browser", lambda: Path(browser))
+    monkeypatch.setattr(sheet_pdf_service, "TIMEOUT_S", 15)
+
+    try:
+        sheet_pdf_service.print_sheet(rows, lang="en")
+    except sheet_pdf_service.AppError as exc:
+        assert exc.code == "PDF_NOT_AVAILABLE"
+    assert hits == []
 
 
 def test_an_elevated_server_keeps_the_browser_elevated_so_it_prints(

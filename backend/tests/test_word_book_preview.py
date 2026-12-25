@@ -1,16 +1,18 @@
 """Live preview of an active Word session's working docx."""
 
+import io
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pymupdf
 import pytest
 from docx import Document as DocxFile
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from sqlalchemy.orm import Session
 
 from app.api.errors import AppError
 from app.db.models import Book, BookCategory, BookEditSession, User
-from app.services import word_book_service
+from app.services import book_template_service, word_book_service
 
 
 def _pdf(path: Path) -> Path:
@@ -404,6 +406,38 @@ def test_preview_rejects_foreign_converter_output_without_mutating_it(
     assert not (_working.parent / "preview-src.pdf").exists()
 
 
+def test_a_word_save_with_linked_content_is_never_converted(
+    db_session: Session,
+    active_session: tuple[Book, Path],
+) -> None:
+    book, working = active_session
+    linked = DocxFile()
+    linked.part.relate_to(r"file:///\\host\share\x.png", RT.IMAGE, is_external=True)
+    linked.save(str(working))
+    user = db_session.query(User).filter_by(email="preview@test.ae").one()
+    converted: list[Path] = []
+
+    def convert(source: Path) -> Path:
+        converted.append(source)
+        return _pdf(source.with_suffix(".pdf"))
+
+    with pytest.raises(AppError) as preview:
+        word_book_service.render_session_preview(db_session, book_id=book.id, converter=convert)
+    with pytest.raises(AppError) as finish:
+        word_book_service.finish_word_session(
+            db_session, user=user, book_id=book.id, converter=convert
+        )
+    with pytest.raises(AppError) as template:
+        book_template_service._install_template(working, name="linked")
+
+    assert {e.value.code for e in (preview, finish, template)} == {"WORD_EXTERNAL_CONTENT"}
+    assert converted == []
+    # The session stays open so the person can fix the file in Word.
+    session = db_session.query(BookEditSession).filter_by(book_id=book.id).one()
+    assert session.state == "active"
+    assert working.is_file()
+
+
 def test_dav_put_during_preview_conversion_leaves_snapshot_cache_stale(
     db_session: Session,
     active_session: tuple[Book, Path],
@@ -416,6 +450,11 @@ def test_dav_put_during_preview_conversion_leaves_snapshot_cache_stale(
 
     book, working = active_session
     calls = 0
+    edited = DocxFile()
+    edited.add_paragraph("new Word save")
+    buffer = io.BytesIO()
+    edited.save(buffer)
+    saved = buffer.getvalue()
 
     def put_saved_bytes() -> int:
         request = Request(
@@ -430,9 +469,7 @@ def test_dav_put_during_preview_conversion_leaves_snapshot_cache_stale(
                 "scheme": "http",
             }
         )
-        return dav._handle(
-            "tok-preview", "1-11-7.docx", request, b"new Word save", db_session
-        ).status_code
+        return dav._handle("tok-preview", "1-11-7.docx", request, saved, db_session).status_code
 
     def convert_with_midflight_put(src: Path) -> Path:
         nonlocal calls
@@ -444,7 +481,7 @@ def test_dav_put_during_preview_conversion_leaves_snapshot_cache_stale(
     monkeypatch.setattr(word_book_service, "convert_docx_to_pdf", convert_with_midflight_put)
 
     first = word_book_service.render_session_preview(db_session, book_id=book.id)
-    assert working.read_bytes() == b"new Word save"
+    assert working.read_bytes() == saved
     assert first.stat().st_mtime < working.stat().st_mtime
 
     word_book_service.render_session_preview(db_session, book_id=book.id)

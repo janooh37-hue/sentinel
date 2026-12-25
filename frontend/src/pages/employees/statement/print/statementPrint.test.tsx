@@ -9,7 +9,8 @@ import { ApiError, type SessionUser } from '@/lib/api'
 import { AuthContext } from '@/lib/authContext'
 import ar from '@/locales/ar.json'
 
-const { getEmployeeDetail, getActivityStatement, createStatementPrint, getEmployeeAttendance, denied } = vi.hoisted(() => ({
+const { getEmployeeDetail, getActivityStatement, createStatementPrint, getEmployeeAttendance, getFormPapers, denied } = vi.hoisted(() => ({
+  getFormPapers: vi.fn(),
   getEmployeeDetail: vi.fn(),
   getActivityStatement: vi.fn(),
   createStatementPrint: vi.fn(),
@@ -21,7 +22,7 @@ vi.mock('@/lib/api', async (orig) => {
   const real = await orig<typeof import('@/lib/api')>()
   return {
     ...real,
-    api: { ...real.api, getEmployeeDetail, getActivityStatement, createStatementPrint, getEmployeeAttendance },
+    api: { ...real.api, getEmployeeDetail, getActivityStatement, createStatementPrint, getEmployeeAttendance, getFormPapers },
   }
 })
 
@@ -128,6 +129,7 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
+  getFormPapers.mockReset().mockResolvedValue({ protect_only: false, forms: {} })
   getEmployeeDetail.mockReset()
   getEmployeeDetail.mockResolvedValue({ employee: EMPLOYEE })
   getActivityStatement.mockReset()
@@ -945,11 +947,47 @@ describe('fix round 3: say each fact once', () => {
     ['activity', 'ar', '/employees/G3190/activity/print?period=year&lang=ar'],
     ['attendance', 'en', '/employees/G3190/attendance/print?mode=month&y=2026&m=9&lang=en'],
     ['attendance', 'ar', '/employees/G3190/attendance/print?mode=month&y=2026&m=9&lang=ar'],
-  ])('the %s statement (%s) carries its own logo in the repeating head', async (kind, _lang, path) => {
+  ])('the %s statement (%s) prints G staff on GSSG paper', async (_kind, _lang, path) => {
     renderAt(path)
     await waitFor(() => expect(sheet()).toBeInTheDocument())
-    const logo = kind === 'attendance' ? 'protect-logo' : 'gssg-wordmark'
-    expect(sheet().querySelector('thead img')).toHaveAttribute('src', `/brand/${logo}.png`)
+    expect(sheet().querySelector('thead img')).toHaveAttribute('src', '/brand/gssg-wordmark.png')
+    expect(sheet().querySelector('tfoot')).toHaveTextContent('info@gss-group.net')
     expect(sheet().querySelector('tbody img')).toBeNull()
+  })
+
+  it.each(['activity', 'attendance'])('the %s statement waits for the company form set in Settings', async (kind) => {
+    const user = userEvent.setup()
+    getFormPapers.mockRejectedValueOnce(new Error('503'))
+    getFormPapers.mockResolvedValue({ protect_only: true, forms: {} })
+    renderAt(`/employees/G3190/${kind}/print?lang=en`)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Printing waits until it loads.')
+    expect(screen.queryByText(i18n.t('statementPrint.loading'))).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(sheet().querySelector('thead img')).toHaveAttribute('src', '/brand/protect-logo.png'))
+    expect(screen.getByRole('button', { name: 'Print' })).toBeEnabled()
+  })
+
+  it.each(['activity', 'attendance'])('the open %s statement follows a move to Protect made elsewhere', async (kind) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      renderAt(`/employees/G3190/${kind}/print?lang=en`)
+      await waitFor(() => expect(sheet().querySelector('thead img')).toHaveAttribute('src', '/brand/gssg-wordmark.png'))
+      getFormPapers.mockResolvedValue({ protect_only: true, forms: {} })
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      await waitFor(() => expect(sheet().querySelector('thead img')).toHaveAttribute('src', '/brand/protect-logo.png'))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(['activity', 'attendance'])('the %s statement prints T staff on PROTECT paper', async (kind) => {
+    getEmployeeDetail.mockResolvedValue({ employee: { ...EMPLOYEE, id: 'T3190' } })
+    renderAt(`/employees/T3190/${kind}/print?lang=en`)
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(sheet().querySelector('thead img')).toHaveAttribute('src', '/brand/protect-logo.png')
+    expect(sheet().querySelector('tfoot')).toHaveTextContent('info@protectsecurity.ae')
+    expect(sheet().querySelector('tfoot')).not.toHaveTextContent('gss-group.net')
   })
 })

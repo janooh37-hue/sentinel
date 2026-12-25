@@ -588,30 +588,23 @@ def _apply_run_fmt(
 
 
 def _embed_html_image(paragraph: Any, src: str, width_px: int) -> bool:
-    """Embed a TinyMCE ``<img src=...>``. Supports data: URLs and local paths."""
+    """Embed a TinyMCE ``<img src=...>`` that carries its own bytes (data: URL).
+
+    The HTML comes from a user, so a path or address is never opened: it could
+    name a private server file or another machine's share.
+    """
     from docx.shared import Inches
 
-    if not src:
+    if not src.startswith("data:"):
         return False
     img_bytes: bytes | None = None
-    if src.startswith("data:"):
-        try:
-            head, _, b64 = src.partition(",")
-            if "base64" in head and b64:
-                img_bytes = base64.b64decode(b64)
-        except Exception as e:
-            log.warning("_embed_html_image: base64 decode failed for src=%r: %s", src[:80], e)
-            return False
-    else:
-        # Try as a local filesystem path (absolute path or no-scheme URL).
-        try:
-            from pathlib import Path as _P
-
-            p = _P(src)
-            if p.exists():
-                img_bytes = p.read_bytes()
-        except (OSError, ValueError):
-            pass
+    try:
+        head, _, b64 = src.partition(",")
+        if "base64" in head and b64:
+            img_bytes = base64.b64decode(b64)
+    except Exception as e:
+        log.warning("_embed_html_image: base64 decode failed for src=%r: %s", src[:80], e)
+        return False
     if not img_bytes:
         return False
     try:
@@ -1416,8 +1409,7 @@ def html_to_docx(
     - ``<span style="...">`` with ``color``, ``font-size``, ``background-color``
     - Block alignment via ``style="text-align: ..."``
     - Lists: ``<ul>``, ``<ol>``, ``<li>`` (nested)
-    - Inline images: ``<img src="..." style="width: Npx;">`` (base64 data URIs
-      and absolute file paths)
+    - Inline images: ``<img src="..." style="width: Npx;">`` (base64 data URIs only)
     - ``<font face=... color=... size=...>``
     - Hyperlinks: ``<a href="...">`` → a real ``<w:hyperlink>`` (blue/underlined)
     - Block ``line-height`` → paragraph line spacing

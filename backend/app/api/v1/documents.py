@@ -41,6 +41,7 @@ from app.config import get_settings
 from app.core.pdf_merge import merge_pdfs_to_bytes
 from app.core.roles import ADMIN_ROLE
 from app.core.scoped_roles import is_scoped_role, routes_to_line_manager
+from app.core.stationery import STATIONERY_KEY, Stationery
 from app.db.models import Book, Document, User
 from app.db.session import SessionLocal, get_db
 from app.schemas._base import ORMBase
@@ -159,6 +160,9 @@ class DocumentGenerateRequest(BaseModel):
     # explicit choice for THIS book, None applies the event default. ANDed
     # with the global `sms_autosend_enabled` setting inside notify_dispatch.
     notify_employee: bool | None = None
+    # The company paper picked by hand for this document. None follows Settings,
+    # then the employee's letter (core/stationery.py).
+    stationery: Stationery | None = None
 
 
 class DocumentGenerateResponse(BaseModel):
@@ -317,6 +321,7 @@ def _run_generation(
             confidentiality=request.confidentiality,
             notify_employee=notify_employee,
             before_commit=announce,
+            stationery=request.stationery,
         )
         if message is not None:
             message.deliver()
@@ -387,6 +392,9 @@ def generate_document(
             http_status=403,
         )
     revise_book: Book | None = None
+    if is_scoped_role(user):
+        # These roles are shown no choice of company form, so none is taken from them.
+        payload = payload.model_copy(update={"stationery": None})
     if payload.revise_of_book_id is not None:
         revise_book = db.get(Book, payload.revise_of_book_id)
         if revise_book is not None and revise_book.deleted_at is not None:
@@ -402,6 +410,10 @@ def generate_document(
                 "This role revises only its own General Books here.",
                 http_status=403,
             )
+        if is_scoped_role(user) and previous_version is not None:
+            # A correction keeps what the operator picked, in its preview too.
+            kept = (previous_version.fields or {}).get(STATIONERY_KEY)
+            payload = payload.model_copy(update={"stationery": kept})
         if not payload.commit and routes_to_line_manager(user):
             # Its revision's preview: the book only authorizes the render. The
             # preview itself revises, files and allocates nothing.

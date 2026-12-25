@@ -175,6 +175,7 @@ def _paper_reads(db: Session, postings: Sequence[ArmoryPosting]) -> list[s.Armor
                 else lookup.safe(handing.holder_safe_id),
                 recorded_by=lookup.recorded_actor(posting),
                 paper_date=posting.occurred_on,
+                stationery="gssg" if posting.stationery == "gssg" else "protect",
                 created_at=posting.created_at,
                 handing_id=handing_id if kind == "return" else None,
                 source=posting.source,
@@ -379,6 +380,7 @@ def create_handing(db: Session, user: User, payload: s.ArmoryHandingCreate) -> s
         posting = core.new_posting(
             db,
             kind="custody",
+            stationery=core.paper_stationery(db, holder.id),
             safe_id=safe.id,
             actor=actor,
             occurred_on=on,
@@ -479,6 +481,7 @@ def create_return(
         actor = core.actor_for(db, user)
         safe_id = handing.safe_id
         voided = handing.voided_at is not None
+        custody = db.get(ArmoryAssignment, handing_id)
         outstanding = {
             line.id: line
             for line in db.scalars(
@@ -488,6 +491,7 @@ def create_return(
         posting = core.new_posting(
             db,
             kind="return",
+            stationery=core.paper_stationery(db, None if custody is None else responsible(custody)),
             safe_id=safe_id,
             actor=actor,
             occurred_on=on,

@@ -12,7 +12,7 @@ import { Mono, Txt, type PaperFrame } from './StatementLetterhead'
 import './biometricCalendar.css'
 
 export function BiometricHead({ frame, t }: { frame: PaperFrame; t: TFunction }) {
-  const { employee: e, lang, issue } = frame
+  const { employee: e, lang, issue, stationery: paper } = frame
   const job = lang === 'ar' ? e.position_ar || e.position : e.position || e.position_ar
   const identity = [
     ['jobTitle', job], ['departmentField', e.department],
@@ -22,7 +22,7 @@ export function BiometricHead({ frame, t }: { frame: PaperFrame; t: TFunction })
   return (
     <div data-testid="statement-head">
       <div className="bio-head" dir="ltr">
-        <img src="/brand/protect-logo.png" alt="PROTECT" />
+        <img {...paper.logo} alt={paper.name} data-stationery={paper.id} />
         <h1 dir={lang === 'ar' ? 'rtl' : 'ltr'}>{frame.title}</h1>
         <dl className="st-office" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
           <div><dt>{t('statementPrint.bio.site')}</dt><dd>{t('statementPrint.bio.city')}</dd></div>

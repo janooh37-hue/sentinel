@@ -1105,6 +1105,8 @@ export type SubmitterRead = components['schemas']['SubmitterRead']
 export type TemplateMeta = components['schemas']['TemplateMeta']
 export type TemplateListResponse = components['schemas']['TemplateListResponse']
 export type DocumentRead = components['schemas']['DocumentRead']
+export type FormPapers = components['schemas']['FormPapers']
+export type FormPapersUpdate = components['schemas']['FormPapersUpdate']
 export type DocumentGenerateRequest = components['schemas']['DocumentGenerateRequest'] & {
   /** feat/book-drawer-versioning — when set, the generated document is recorded
    * as a revision of this book (backend: revise_of_book_id param). */
@@ -1250,6 +1252,8 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   ACCOUNT_LOCKED: 'auth.errLocked',
   DOCX_LOCKED_AFTER_SIGNING: 'errors.forbidden.docxLockedAfterSigning',
   TEMPLATE_SESSION_NOT_FOUND: 'books.word.templateSessionNotFound',
+  WORD_EXTERNAL_CONTENT: 'books.word.externalContent',
+  WORD_FILE_UNREADABLE: 'books.word.fileUnreadable',
   SECRET_CLEARANCE_REQUIRED: 'errors.forbidden.secretClearance',
   RECORD_TYPE_FORBIDDEN: 'errors.forbidden.recordType',
   INCLUDED_PAPERS_CREATOR_ONLY: 'errors.forbidden.includedPapersCreatorOnly',
@@ -3183,6 +3187,8 @@ export const api = {
   getSettings: () => request<AppSettingsRead>('GET', '/settings'),
   updateSettings: (body: AppSettingsUpdate) =>
     request<AppSettingsRead>('PATCH', '/settings', body),
+  getFormPapers: () => request<FormPapers>('GET', '/settings/form-papers'),
+  updateFormPapers: (changes: FormPapersUpdate) => request<FormPapers>('PATCH', '/settings/form-papers', changes),
 
   // --- system (Phase 08) ---
   getSystemInfo: () => request<SystemInfo>('GET', '/system/info'),

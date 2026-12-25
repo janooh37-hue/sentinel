@@ -51,6 +51,7 @@ import { FleetReporterApplication } from './FleetReporterApplication'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { SavedRecordActions, type NotificationChoice } from '@/components/books/SavedRecordActions'
 import { ConfidentialitySelect } from '@/components/books/ConfidentialitySelect'
+import { StationerySelect } from '@/components/stationery/StationerySelect'
 import { api, apiErrorMessage } from '@/lib/api'
 import { AuthContext } from '@/lib/authContext'
 import { booksLedgerHref, createdRecordState, ledgerReturnState, LEDGER_BOOK_SERVICE, readLedgerReturn } from '@/pages/ledger/booksLedgerReturn'
@@ -64,6 +65,8 @@ import type {
   WordBookCreate,
 } from '@/lib/api'
 import type { ExtractionResponse } from '@/lib/extraction'
+import { stationeryFor, type StationeryId } from '@/lib/stationery'
+import { useFormPapers } from '@/lib/useStationery'
 import type { TemplateDetailResponse, TemplateField } from '@/components/application/types'
 import { buildZodSchema } from '@/lib/applicationFormSchema'
 import { Button } from '@/components/ui/button'
@@ -325,6 +328,9 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   // Record level (عام/شخصي/سري/موجه) picked at creation; a revision keeps the
   // book's level, so revise mode neither shows nor sends it.
   const [confidentiality, setConfidentiality] = useState<Confidentiality>('general')
+  // The company form picked by hand; undefined until touched, so a revision
+  // starts from the choice made on the version it corrects.
+  const [pickedStationery, setPickedStationery] = useState<StationeryId | null>()
   // General Book plain-path body-mode toggle (M5-1: editor hidden, word-only).
   // 'word' = body written in Word; kept typed so revert is one char change.
   const [chosenBodyMode, setBodyMode] = useState<'editor' | 'word'>('word')
@@ -515,10 +521,10 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const [attachmentsState, setAttachmentsState] = useState<AttachmentsState>(
     emptyAttachmentsState,
   )
-  // True only after a USER attach/remove — gates the persist-on-change path so
+  // True only after a USER attach/remove or company form pick — gates the persist-on-change path so
   // programmatic resets (template switch, restore, post-save clear) can't
   // resurrect a draft that clearDraft just removed.
-  const attachmentsDirtyRef = useRef(false)
+  const draftDirtyRef = useRef(false)
   const invalidateReview = useCallback(() => {
     if (!activeJobId || previewJobStatus === 'queued') return
     setPreviewChanged(previewJobStatus === 'done' && !saveComplete)
@@ -531,7 +537,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     setNotifyDefault(undefined)
   }, [activeJobId, previewJobStatus, saveComplete])
   const handleAttachmentsChange = useCallback((next: AttachmentsState) => {
-    attachmentsDirtyRef.current = true
+    draftDirtyRef.current = true
     invalidateReview()
     setAttachmentsState(next)
   }, [invalidateReview])
@@ -600,15 +606,26 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     queryKey: ['books', reviseBookId, 'revise-fields'],
     enabled: reviseBookId !== null && !!reviseBookQuery.data,
     staleTime: Infinity,
-    queryFn: async (): Promise<Record<string, unknown> | null> => {
+    queryFn: async (): Promise<{ fields: Record<string, unknown>; stationery: StationeryId | null } | null> => {
       const versions = reviseBookQuery.data?.versions ?? []
       const latest = versions[versions.length - 1]
       if (!latest) return null
       const { fields } = await api.getBookVersionFields(reviseBookId!, latest.id)
-      return fields as Record<string, unknown>
+      const { _stationery, ...rest } = fields as Record<string, unknown>
+      return { fields: rest, stationery: (_stationery as StationeryId | undefined) ?? null }
     },
   })
-  const reviseFields = reviseFieldsQuery.data ?? null
+  const reviseFields = reviseFieldsQuery.data?.fields ?? null
+  const stationery = pickedStationery === undefined ? reviseFieldsQuery.data?.stationery ?? null : pickedStationery
+  const { data: paperRules } = useFormPapers({ enabled: !scoped }) // A scoped role may not read them and gets no choice.
+  // Left to the numbers, a release list follows the people on it: its form is
+  // known only once it is filled. Company forms are never about one employee.
+  // Before an employee is picked, a form about one employee has none either.
+  const setInSettings = !!selectedTemplate && !!paperRules?.forms?.[selectedTemplate]
+  const automaticStationery =
+    !selectedTemplate || (!setInSettings && selectedTemplate.endsWith('Release List')) ? undefined
+      : !setInSettings && !isAdminCategory && !selectedEmployee ? null
+      : stationeryFor(selectedTemplate, isAdminCategory ? null : selectedEmployee, paperRules).id
 
   // Generate mutation — drives both Preview (commit=false) and Save (commit=true).
   // The POST only carries job_id; the saved reference arrives via JobStatus.
@@ -667,7 +684,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       // (sign=false) from persisting and silently defaulting every later report
       // to unsigned. Mirrors the non-word path (handleJobDone → clearDraft).
       if (selectedTemplate) clearDraft(selectedTemplate)
-      attachmentsDirtyRef.current = false
+      draftDirtyRef.current = false
       setAttachmentsState(emptyAttachmentsState())
     },
     onError: (err) => {
@@ -765,6 +782,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       revise_of_book_id: scopedRevise ? reviseBookId ?? undefined : undefined,
       // Revise mode keeps the book's level server-side; state stays 'general' there.
       confidentiality,
+      stationery: stationery ?? undefined,
       // General Book: the classification drives the classified-register ref.
       classification_code: isGeneralBookForm ? classificationCode ?? undefined : undefined,
     }
@@ -835,6 +853,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
           table_rows,
           sign: true,
           confidentiality,
+          stationery: stationery ?? undefined,
           attachments: attachmentSpecs.length > 0 ? attachmentSpecs : undefined,
         })
       }
@@ -856,6 +875,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
           date: (values.report_date as string | undefined) ?? null,
           cc: [],
           confidentiality,
+          stationery: stationery ?? undefined,
           attachments: attachmentSpecs.length > 0 ? attachmentSpecs : undefined,
         })
       })
@@ -944,7 +964,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         clearDraft(selectedTemplate)
         // The committed doc carries the merged attachments — clear the block
         // alongside the draft so a follow-up save can't re-send dead tokens.
-        attachmentsDirtyRef.current = false
+        draftDirtyRef.current = false
         setAttachmentsState(emptyAttachmentsState())
         // Save complete — flip the pending flag back so the Save-book hint
         // and button label reflect "this preview is the committed doc"
@@ -962,10 +982,12 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         if (saved && reviseBookId !== null) {
           setInitialRevision('')
           setReviseParam(null)
+          // Its fields go with it; the form still on screen keeps the choice.
+          setPickedStationery(stationery)
         }
       }
     },
-    [qc, selectedTemplate, t, i18n.language, setReviseParam, reviseBookId, ledgerReturn, navigate],
+    [qc, selectedTemplate, t, i18n.language, setReviseParam, reviseBookId, stationery, ledgerReturn, navigate],
   )
 
   // Restore the draft once the template + schema-query are in hand. Running
@@ -1001,12 +1023,13 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     let restoredValues: Record<string, unknown> | null = null
     if (draft && (isAdminCategory || (draft.__employeeId ?? null) === (selectedEmployee ?? resumeEmployee))) {
       // Metadata is not part of the document's fields.
-      const { __attachments, ...values } = draft
+      const { __attachments, __stationery, ...values } = draft
       delete values.__employeeId
       delete values.__ownerId
       restoredValues = values
+      if (__stationery === null || __stationery === 'gssg' || __stationery === 'protect') setPickedStationery(__stationery)
       base = parseAttachmentsState(__attachments)
-      if (base) attachmentsDirtyRef.current = false
+      if (base) draftDirtyRef.current = false
     }
     // Restore the draft into the form (if any), then prefill the Resignation
     // Letter's date to today — restoreThenSeedResignationDate owns that
@@ -1047,8 +1070,9 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     if (!draftTemplate) return
     saveDraft(draftTemplate, {
       ...values, __ownerId: operator?.id, __employeeId: employeeId, __attachments: attachmentsState,
+      __stationery: pickedStationery,
     })
-  }, [draftTemplate, operator?.id, attachmentsState])
+  }, [draftTemplate, operator?.id, attachmentsState, pickedStationery])
 
   useEffect(() => {
     if (!draftTemplate) return
@@ -1060,10 +1084,10 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     const subscription = form.watch((values) => {
       persist(values as Record<string, unknown>)
     })
-    // Attach/remove re-runs this effect (attachmentsState dep). Persist right
+    // Attach/remove and a company form pick re-run this effect. Persist right
     // away — but only for USER changes, so the post-save programmatic clear
     // doesn't write a fresh draft over the one clearDraft just removed.
-    if (attachmentsDirtyRef.current) {
+    if (draftDirtyRef.current) {
       persist(form.getValues() as Record<string, unknown>)
     }
     return () => {
@@ -1110,7 +1134,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   )
 
   // Language tab: carry the values both papers print (items, delivery date,
-  // manager) into the other paper's draft, which the restore effect applies
+  // manager) and the company form into the other paper's draft, which the restore effect applies
   // once that paper's fields load. Each paper keeps its own other fields.
   const switchPaper = useCallback(
     async (id: string) => {
@@ -1123,18 +1147,18 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         })
         .catch(() => null)
       const values = form.getValues() as Record<string, unknown>
-      saveDraft(selectedTemplate, { ...values, __attachments: attachmentsState })
+      saveDraft(selectedTemplate, { ...values, __attachments: attachmentsState, __stationery: pickedStationery })
       const shared = Object.fromEntries(
         (target?.fields ?? []).filter((f) => f.id in values).map((f) => [f.id, values[f.id]]),
       )
-      saveDraft(id, { ...loadDraft(id), ...shared, __attachments: attachmentsState })
+      saveDraft(id, { ...loadDraft(id), ...shared, __attachments: attachmentsState, __stationery: pickedStationery })
       const params = new URLSearchParams(searchParams)
       params.delete('tab')
       if (id === paperChoice?.en) params.set('paper', 'en')
       else params.delete('paper')
       navigate({ pathname: serviceHref(id), search: params.toString() }, { replace: true })
     },
-    [selectedTemplate, qc, form, attachmentsState, navigate, searchParams, paperChoice],
+    [selectedTemplate, qc, form, attachmentsState, pickedStationery, navigate, searchParams, paperChoice],
   )
   const openGallery = useCallback(() => {
     if (!approvedImportBusy && !busy) navigate('/services')
@@ -1651,11 +1675,20 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                         onChange={handleAttachmentsChange}
                         onBusyChange={setUploading}
                       />
-                      {!scoped && reviseBookId === null && (
-                        <ConfidentialitySelect value={confidentiality} onChange={(level) => {
-                          if (level !== confidentiality) invalidateReview()
-                          setConfidentiality(level)
-                        }} className="mt-5 w-full sm:w-64" />
+                      {!scoped && (
+                        <div className="mt-5 flex flex-wrap gap-4">
+                          {reviseBookId === null && (
+                            <ConfidentialitySelect value={confidentiality} onChange={(level) => {
+                              if (level !== confidentiality) invalidateReview()
+                              setConfidentiality(level)
+                            }} className="w-full sm:w-64" />
+                          )}
+                          <StationerySelect value={stationery} onChange={(choice) => {
+                            invalidateReview()
+                            draftDirtyRef.current = true
+                            setPickedStationery(choice)
+                          }} automatic={automaticStationery} className="w-full sm:w-64" />
+                        </div>
                       )}
                       {invalidFields.length > 0 && (
                         <p role="alert" className="mt-4 text-sm font-medium text-destructive-text">

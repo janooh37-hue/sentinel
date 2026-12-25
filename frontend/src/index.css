@@ -2525,6 +2525,11 @@ input[type="password"],
   height: auto;
   display: block;
 }
+/* The PROTECT mark is taller than wide; the head must stay under 32 mm. */
+.statement-sheet .st-lh img[data-stationery='protect'] {
+  width: auto;
+  height: 14mm;
+}
 .statement-sheet .st-office {
   margin: 0;
   font-size: 7.5pt;

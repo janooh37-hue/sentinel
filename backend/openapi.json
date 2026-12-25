@@ -2456,6 +2456,113 @@
         }
       }
     },
+    "/api/v1/settings/form-papers": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Read Form Papers",
+        "description": "Everyone who prints reads this; it holds no personal data.",
+        "operationId": "read_form_papers_api_v1_settings_form_papers_get",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormPapers"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Patch Form Papers",
+        "operationId": "patch_form_papers_api_v1_settings_form_papers_patch",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormPapersUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormPapers"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/employees": {
       "get": {
         "tags": [
@@ -54753,6 +54860,14 @@
             "format": "date",
             "title": "Paper Date"
           },
+          "stationery": {
+            "type": "string",
+            "enum": [
+              "gssg",
+              "protect"
+            ],
+            "title": "Stationery"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -54897,6 +55012,7 @@
           "held_at",
           "recorded_by",
           "paper_date",
+          "stationery",
           "created_at",
           "handing_id",
           "source",
@@ -65471,6 +65587,21 @@
               }
             ],
             "title": "Notify Employee"
+          },
+          "stationery": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "gssg",
+                  "protect"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stationery"
           }
         },
         "type": "object",
@@ -74149,6 +74280,65 @@
           "folder_ids"
         ],
         "title": "FolderRuleWrite"
+      },
+      "FormPapers": {
+        "properties": {
+          "protect_only": {
+            "type": "boolean",
+            "title": "Protect Only",
+            "default": false
+          },
+          "forms": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "gssg",
+                "protect"
+              ]
+            },
+            "type": "object",
+            "title": "Forms"
+          }
+        },
+        "type": "object",
+        "title": "FormPapers",
+        "description": "Which company paper forms print on, where it is not left to the letter."
+      },
+      "FormPapersUpdate": {
+        "properties": {
+          "protect_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protect Only"
+          },
+          "forms": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "gssg",
+                    "protect"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Forms"
+          }
+        },
+        "type": "object",
+        "title": "FormPapersUpdate",
+        "description": "Only what changed, so an older page never undoes another admin's choice."
       },
       "FridayAttendance": {
         "properties": {
@@ -102566,6 +102756,21 @@
               }
             ],
             "title": "Date"
+          },
+          "stationery": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "gssg",
+                  "protect"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stationery"
           }
         },
         "type": "object",

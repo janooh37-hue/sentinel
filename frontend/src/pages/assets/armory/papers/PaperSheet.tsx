@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { ArmoryPaperLineRead, ArmoryPaperRead, ArmoryPersonRead } from '@/lib/api'
+import { STATIONERY } from '@/lib/stationery'
 
 import { Ltr } from '../ArmoryLtr'
 import { actorName, displayDate, safeLabel } from '../armoryFormat'
@@ -65,6 +66,8 @@ export function PaperSheet({ paper }: { paper: ArmoryPaperRead }): React.JSX.Ele
   const en = i18n.getFixedT('en')
   const ar = i18n.getFixedT('ar')
   const handing = paper.kind === 'handing'
+  // As issued: a reprint has to match the signed copy.
+  const letterhead = STATIONERY[paper.stationery]
   const statement = `assets.armory.sheet.${handing ? 'handingStatement' : paper.lines.some(line => line.not_returned_qty) ? 'partReceivingStatement' : 'receivingStatement'}`
   const both = (key: string) => <><span>{en(`assets.armory.sheet.${key}`)}</span> <bdi lang="ar" dir="rtl">{ar(`assets.armory.sheet.${key}`)}</bdi></>
   const keeper = <><Typed>{actorName(paper.recorded_by, 'en')}</Typed>{paper.recorded_by.employee?.name_ar && <bdi lang="ar" dir="rtl">{paper.recorded_by.employee.name_ar}</bdi>}</>
@@ -74,8 +77,8 @@ export function PaperSheet({ paper }: { paper: ArmoryPaperRead }): React.JSX.Ele
       <table className="armory-paper-head">
         <tbody>
           <tr>
-            <td rowSpan={3} className="armory-paper-logo"><img src="/brand/protect-logo.png" alt="PROTECT" width={556} height={726} /></td>
-            <td className="armory-paper-company">PROTECT SECURITY VITAL INSTALLATIONS</td>
+            <td rowSpan={3} className="armory-paper-logo" data-stationery={letterhead.id}><img {...letterhead.logo} alt={letterhead.name} /></td>
+            <td className="armory-paper-company">{letterhead.company}</td>
             <th scope="row">{both('record')}</th><td><Ltr>{paper.record_ref}</Ltr></td>
           </tr>
           <tr>

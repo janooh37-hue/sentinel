@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
 
 from app.core.form_kind import resolve_service, word_draft_service
+from app.core.stationery import Stationery
 from app.schemas._base import ORMBase
 from app.schemas.book_post import PostPermit
 from app.schemas.notify import NotifyMessageRead
@@ -349,6 +350,8 @@ class WordBookCreate(BaseModel):
     signer_employee_id: str | None = None
     sign: bool = True
     date: str | None = None
+    # The company paper picked by hand. None follows Settings (core/stationery.py).
+    stationery: Stationery | None = None
 
 
 class WordSessionRead(ORMBase):

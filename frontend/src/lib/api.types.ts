@@ -755,6 +755,27 @@ export interface paths {
         patch: operations["patch_settings_api_v1_settings_patch"];
         trace?: never;
     };
+    "/api/v1/settings/form-papers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Form Papers
+         * @description Everyone who prints reads this; it holds no personal data.
+         */
+        get: operations["read_form_papers_api_v1_settings_form_papers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Form Papers */
+        patch: operations["patch_form_papers_api_v1_settings_form_papers_patch"];
+        trace?: never;
+    };
     "/api/v1/employees": {
         parameters: {
             query?: never;
@@ -12193,6 +12214,11 @@ export interface components {
              */
             paper_date: string;
             /**
+             * Stationery
+             * @enum {string}
+             */
+            stationery: "gssg" | "protect";
+            /**
              * Created At
              * Format: date-time
              */
@@ -15640,6 +15666,8 @@ export interface components {
             confidentiality: "general" | "personal" | "secret" | "directed";
             /** Notify Employee */
             notify_employee?: boolean | null;
+            /** Stationery */
+            stationery?: ("gssg" | "protect") | null;
         };
         /** DocumentGenerateResponse */
         DocumentGenerateResponse: {
@@ -18465,6 +18493,33 @@ export interface components {
             conditions: components["schemas"]["FolderCondition"][];
             /** Folder Ids */
             folder_ids: number[];
+        };
+        /**
+         * FormPapers
+         * @description Which company paper forms print on, where it is not left to the letter.
+         */
+        FormPapers: {
+            /**
+             * Protect Only
+             * @default false
+             */
+            protect_only: boolean;
+            /** Forms */
+            forms?: {
+                [key: string]: "gssg" | "protect";
+            };
+        };
+        /**
+         * FormPapersUpdate
+         * @description Only what changed, so an older page never undoes another admin's choice.
+         */
+        FormPapersUpdate: {
+            /** Protect Only */
+            protect_only?: boolean | null;
+            /** Forms */
+            forms?: {
+                [key: string]: ("gssg" | "protect") | null;
+            };
         };
         /**
          * FridayAttendance
@@ -27346,6 +27401,8 @@ export interface components {
             sign: boolean;
             /** Date */
             date?: string | null;
+            /** Stationery */
+            stationery?: ("gssg" | "protect") | null;
         };
         /** WordSaveStatusRead */
         WordSaveStatusRead: {
@@ -29362,6 +29419,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppSettingsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_form_papers_api_v1_settings_form_papers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormPapers"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_form_papers_api_v1_settings_form_papers_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormPapersUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormPapers"];
                 };
             };
             /** @description Validation Error */

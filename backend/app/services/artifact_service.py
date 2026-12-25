@@ -20,6 +20,7 @@ from app.config import get_settings
 from app.core.constants import STAMP_STYLE_HEADER
 from app.core.docx_engine import DocxEngine
 from app.core.level_mark import apply_level_mark
+from app.core.stationery import Stationery, masters_dir
 
 _FORM_SHORT_NAME: dict[str, str] = {
     "Leave Application Form": "LeaveApp",
@@ -274,6 +275,7 @@ def produce_from_template(
     convert_pdf: bool = True,
     collision: Literal["suffix", "exact"] = "suffix",
     converter: PdfConverter | None = None,
+    stationery: Stationery = "protect",
     template_root: Path | None = None,
     template_path: Path | None = None,
 ) -> ArtifactResult:
@@ -284,11 +286,17 @@ def produce_from_template(
     try:
         if template_path is not None:
             DocxEngine(get_settings().templates_dir).fill_general_book_path(
-                Path(template_path), dict(data), target, sandboxed=True
+                Path(template_path),
+                dict(data),
+                target,
+                stationery=stationery,
+                sandboxed=True,
             )
         else:
             root = (
-                Path(template_root) if template_root is not None else get_settings().templates_dir
+                Path(template_root)
+                if template_root is not None
+                else masters_dir(get_settings().templates_dir, stationery)
             )
             DocxEngine(root).fill(template_id, dict(data), target)
     except Exception:

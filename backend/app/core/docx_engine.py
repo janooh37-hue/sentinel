@@ -72,6 +72,7 @@ from app.core.dateutils import excel_date_to_datetime
 from app.core.docx_render import render
 from app.core.release_list_paper import paginate_release_list
 from app.core.signature_render import DEFAULT_SIG_BOLDNESS, DEFAULT_SIG_SIZE_MM
+from app.core.stationery import Stationery, masters_dir
 
 log = logging.getLogger(__name__)
 
@@ -84,14 +85,29 @@ _TODAY_FMT = "%d/%m/%Y"
 _AZTEC_BOTTOM_RIGHT: frozenset[str] = frozenset(
     {"Resignation Letter", "Resignation Declaration", "Leave Undertaking"}
 )
+# The GSSG forms keep their logo inside the body table, so the top-left margin
+# is free. Only these letters put it in the corner.
+_GSSG_AZTEC_TOP_RIGHT: frozenset[str] = frozenset(
+    {
+        "Administrative Leave Form",
+        "Inmate Conduct Violations",
+        "Leave Permit Form",
+        "Security Permit",
+        "Vehicle Accident Report",
+        "Vehicle Fines",
+        "Warning Form",
+    }
+)
 
 
-def aztec_corner_for(template_id: str) -> str | None:
+def aztec_corner_for(template_id: str, stationery: Stationery = "protect") -> str | None:
     """Page-1 Aztec corner, except papers with a template Code 39 reference."""
     if template_id in {"General Book", "Vehicle Mileage Log"}:
         return None
     if template_id in _AZTEC_BOTTOM_RIGHT:
         return "bottom-right"
+    if stationery == "gssg" and template_id not in _GSSG_AZTEC_TOP_RIGHT:
+        return "top-left"
     return "top-right"
 
 
@@ -1168,10 +1184,12 @@ def _pp_general_book(doc: Any, ctx: dict[str, Any]) -> None:
             break
 
     anchor = _find_general_book_body_anchor(doc)
+    body_html = ctx.get("body_html", "") or ""
     if anchor is None:
-        log.warning("General Book: no body anchor paragraph found — body not rendered")
+        # A saved template opened in Word carries its own text and passes no body.
+        if body_html.strip():
+            log.warning("General Book: no body anchor paragraph found — body not rendered")
     else:
-        body_html = ctx.get("body_html", "") or ""
         if not body_html.strip():
             # No body content — strip just the sentinel so it never shows, keeping
             # any template text sharing the anchor (the Report's opening line).
@@ -1511,6 +1529,7 @@ class DocxEngine:
         data: Mapping[str, Any],
         output_path: Path | str,
         *,
+        stationery: Stationery = "protect",
         sandboxed: bool = False,
         strict: bool = False,
     ) -> Path:
@@ -1519,7 +1538,7 @@ class DocxEngine:
         sandboxed). Raises FileNotFoundError if the file is gone."""
         from functools import partial
 
-        from app.core.book_stationery import refresh_book_stationery
+        from app.core.book_stationery import refresh_book_stationery, use_gssg_stationery
 
         if not Path(template_path).exists():
             raise FileNotFoundError(template_path)
@@ -1531,8 +1550,9 @@ class DocxEngine:
             prepared,
             Path(output_path),
             pre_process=partial(
-                refresh_book_stationery,
-                master_path=self.templates_dir / TEMPLATE_FILES["General Book"],
+                use_gssg_stationery if stationery == "gssg" else refresh_book_stationery,
+                master_path=masters_dir(self.templates_dir, stationery)
+                / TEMPLATE_FILES["General Book"],
             ),
             post_process=_pp_general_book,
             strict=strict,

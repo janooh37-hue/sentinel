@@ -1,4 +1,4 @@
-"""Refresh former house stationery in rendered library copies, never the source."""
+"""Put rendered library copies on the right letterhead, never the source."""
 
 import re
 from copy import deepcopy
@@ -16,12 +16,19 @@ _OLD_WORDMARK = "60212c649d10d75a2ffccb3f619889a4227dff90"
 
 
 def _copy_artwork(source: Any, target: Any) -> list[Any]:
-    """Use the destination package's image relationships, not the master's rIds."""
+    """Use the destination package's relationships, not the master's rIds."""
     root = deepcopy(source.element)
-    for blip in root.iter(qn("a:blip")):
-        image = source.related_parts[blip.get(qn("r:embed"))]
-        local_id, _ = target.get_or_add_image(BytesIO(image.blob))
-        blip.set(qn("r:embed"), local_id)
+    prefix = qn("r:id").removesuffix("id")  # Pictures use r:embed, links r:id.
+    for node in root.iter():
+        for name, rel_id in node.attrib.items():
+            if not name.startswith(prefix) or rel_id not in source.rels:
+                continue
+            rel = source.rels[rel_id]
+            if rel.is_external:
+                local_id = target.relate_to(rel.target_ref, rel.reltype, is_external=True)
+            else:
+                local_id, _ = target.get_or_add_image(BytesIO(rel.target_part.blob))
+            node.set(name, local_id)
     return list(root)
 
 
@@ -260,3 +267,71 @@ def refresh_book_stationery(doc: Any, *, master_path: Path) -> None:
             and (section.top_margin or 0) < master.top_margin
         ):
             section.top_margin = master.top_margin
+
+
+def _is_house_block(block: Any) -> bool:
+    """A block of the PROTECT letterhead, not something an operator added.
+
+    The house drawings are taken out first, so text typed in the paragraph that
+    anchors them is still there to keep.
+    """
+    house = [
+        drawing
+        for drawing in block.iter(qn("wp:docPr"))
+        # The artwork, or the reference and date box.
+        if (name := drawing.get("name") or "").startswith("PROTECT ") or name == "Text Box 2"
+    ]
+    if house:
+        if block.tag != qn("w:p"):
+            return True
+        for drawing in house:
+            run = [
+                node for node in drawing.iterancestors(qn("w:r")) if block in node.iterancestors()
+            ]
+            if run and run[-1].getparent() is not None:
+                run[-1].getparent().remove(run[-1])
+        return not _has_footer_content(block)
+    text = "".join(t.text or "" for t in block.iter(qn("w:t")))
+    if block.tag == qn("w:tbl"):
+        return _SUBMITTER.search(text) is not None  # The page and submitter row.
+    return not _has_footer_content(block)
+
+
+def use_gssg_stationery(doc: Any, *, master_path: Path) -> None:
+    """Move a letter saved on PROTECT paper onto the GSSG letterhead.
+
+    Operator content in the header and footer stays. A letter without the
+    PROTECT artwork was saved on GSSG or plain paper and needs nothing.
+    """
+    master = Document(str(master_path)).sections[0]
+    masters = {
+        (
+            ref.tag,
+            ref.get(qn("w:type")),
+        ): master.header.part.package.main_document_part.related_parts[ref.get(qn("r:id"))]
+        for ref in (*master._sectPr.headerReference_lst, *master._sectPr.footerReference_lst)
+    }
+    done: dict[int, bool] = {}
+    effective: dict[tuple[str, str], bool] = {}
+    for section in doc.sections:
+        for ref in (*section._sectPr.headerReference_lst, *section._sectPr.footerReference_lst):
+            key = (ref.tag, ref.get(qn("w:type")))
+            part = doc.part.related_parts[ref.get(qn("r:id"))]
+            if id(part) not in done:
+                done[id(part)] = any(
+                    (n.get("name") or "").startswith("PROTECT ")
+                    for n in part.element.iter(qn("wp:docPr"))
+                )
+                if done[id(part)]:
+                    kept = [block for block in part.element if not _is_house_block(block)]
+                    artwork = _copy_artwork(masters.get(key) or masters[ref.tag, "default"], part)
+                    header = ref.tag == qn("w:headerReference")
+                    part.element[:] = [*artwork, *kept] if header else [*kept, *artwork]
+            effective[key] = done[id(part)]
+        if any(effective.values()):
+            for name in ("header_distance", "footer_distance"):
+                setattr(section, name, getattr(master, name))
+            if (section.bottom_margin or 0) < (master.bottom_margin or 0):
+                section.bottom_margin = master.bottom_margin
+            if (section.top_margin or 0) <= Mm(41):  # PROTECT's own; keep a larger choice.
+                section.top_margin = master.top_margin
