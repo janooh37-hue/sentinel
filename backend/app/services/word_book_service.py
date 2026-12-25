@@ -984,12 +984,19 @@ def finish_word_session(
             "signer_employee_id": session.signer_employee_id,
             "signed": signed,
         }
-        # The session does not keep the company form picked by hand, but the paper
-        # shows it: it is not the one Automatic prints on. A revision starts from it.
+        # A revision starts from the company form picked by hand. The session does
+        # not keep it, but the paper shows it. A Report reopened on the paper it was
+        # issued on has no new pick: an old GSSG one was not chosen by anybody.
         paper = issued_stationery(dest)
-        automatic = new_stationery("Report", rules=settings_service.get_paper_rules(db))
-        if paper is not None and paper != automatic:
-            version.fields = {**version.fields, STATIONERY_KEY: paper}
+        if prior is not None and paper == issued_stationery(
+            document_service._authored_docx_of(db, prior)
+        ):
+            picked = (prior.fields or {}).get(STATIONERY_KEY)
+        else:
+            automatic = new_stationery("Report", rules=settings_service.get_paper_rules(db))
+            picked = paper if paper != automatic else None
+        if picked:
+            version.fields = {**version.fields, STATIONERY_KEY: picked}
     if is_report:
         # A revision is a fresh, unsent paper; any review belongs to the old one.
         book.approval_state = "none" if is_scoped_role(user) else "approved"
