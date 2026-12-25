@@ -17,7 +17,7 @@ import re
 from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import ColumnElement, Select, and_, case, false, func, or_, select
@@ -333,7 +333,7 @@ def _number_match(column: Any, q: str, *, letters: bool = False) -> ColumnElemen
     stored = func.lower(column)
     for mark in _NUMBER_MARKS:
         stored = func.replace(stored, mark, "")
-    return cast(ColumnElement[bool], stored.contains(typed, autoescape=True))
+    return stored.contains(typed, autoescape=True)
 
 
 def _name_match(column: Any, q: str) -> ColumnElement[bool]:
@@ -343,7 +343,7 @@ def _name_match(column: Any, q: str) -> ColumnElement[bool]:
     stored = func.lower(column)
     for spelling, folded in _NAME_SPELLINGS:
         stored = func.replace(stored, spelling, folded)
-    return cast(ColumnElement[bool], stored.contains(arabic_fold(q), autoescape=True))
+    return stored.contains(arabic_fold(q), autoescape=True)
 
 
 _NUMBER_MARKS = "- /\\"
