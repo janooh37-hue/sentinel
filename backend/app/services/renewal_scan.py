@@ -18,7 +18,8 @@ from app.core.extraction.types import Extraction
 from app.services.expiry_service import DocType
 
 # Shared across all pages, orientations and Tesseract calls in a single review.
-_OCR_SECONDS = 8.0
+# On the production server a two-page or sideways scan takes 8 to 10 seconds when idle.
+_OCR_SECONDS = 20.0
 _QUEUE_SECONDS = 1.0
 
 

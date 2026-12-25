@@ -496,6 +496,22 @@ def test_already_branded_header_reserves_space_only_where_used(tmp_path, kind):
     assert blank.top_margin.twips == Mm(16).twips
 
 
+@pytest.mark.parametrize(("body_html", "lost"), [("<p>نص تجريبي</p>", True), ("", False)])
+def test_a_template_without_a_body_place_warns_only_when_text_is_lost(
+    tmp_path, caplog, body_html, lost
+) -> None:
+    from docx import Document
+
+    saved = tmp_path / "saved.docx"
+    doc = Document()
+    doc.add_paragraph("نص محفوظ في القالب")
+    doc.save(saved)
+    DocxEngine(TEMPLATES_DIR).fill_general_book_path(
+        saved, {**_BASE_DATA, "body_html": body_html}, tmp_path / "out.docx", sandboxed=True
+    )
+    assert ("body not rendered" in caplog.text) is lost
+
+
 def test_general_book_is_the_only_top_right_form_without_aztec() -> None:
     assert aztec_corner_for("General Book") is None
     assert aztec_corner_for("Security Permit") == "top-right"

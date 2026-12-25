@@ -1168,10 +1168,12 @@ def _pp_general_book(doc: Any, ctx: dict[str, Any]) -> None:
             break
 
     anchor = _find_general_book_body_anchor(doc)
+    body_html = ctx.get("body_html", "") or ""
     if anchor is None:
-        log.warning("General Book: no body anchor paragraph found — body not rendered")
+        # A saved template opened in Word carries its own text and passes no body.
+        if body_html.strip():
+            log.warning("General Book: no body anchor paragraph found — body not rendered")
     else:
-        body_html = ctx.get("body_html", "") or ""
         if not body_html.strip():
             # No body content — strip just the sentinel so it never shows, keeping
             # any template text sharing the anchor (the Report's opening line).
