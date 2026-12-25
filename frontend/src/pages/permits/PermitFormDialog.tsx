@@ -77,6 +77,8 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
   const { t } = useTranslation()
   const [dirty, setDirty] = useState(false)
   const [confirmClose, setConfirmClose] = useState(false)
+  // The permit is being issued: closing now would not stop it, so the dialog waits.
+  const [saving, setSaving] = useState(false)
 
   const close = (): void => {
     setDirty(false)
@@ -84,6 +86,7 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
     onOpenChange(false)
   }
   const requestClose = (): void => {
+    if (saving) return
     if (dirty) setConfirmClose(true)
     else close()
   }
@@ -96,6 +99,7 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
           key={permit?.id ?? 'new'}
           permit={permit ?? null}
           onDirty={() => setDirty(true)}
+          onSaving={setSaving}
           onCancel={requestClose}
           onDone={(saved) => {
             onSaved(saved)
@@ -119,11 +123,13 @@ export function PermitFormDialog({ open, permit, onOpenChange, onSaved }: Props)
 function PermitForm({
   permit,
   onDirty,
+  onSaving,
   onCancel,
   onDone,
 }: {
   permit: PermitRead | null
   onDirty: () => void
+  onSaving: (saving: boolean) => void
   onCancel: () => void
   onDone: (permit: PermitRead) => void
 }): React.JSX.Element {
@@ -195,7 +201,6 @@ function PermitForm({
       })),
     ),
   ]
-  const canSave = blockers.length === 0 && !reading
 
   const copyPrevious = useMutation({
     mutationFn: (id: number) => loadPreviousPermit(id),
@@ -203,13 +208,19 @@ function PermitForm({
       onDirty()
       setPeople((rows) => [...rows.filter((row) => !isBlankPerson(row)), ...copied.people])
       setVehicles((rows) => [...rows.filter((row) => !isBlankVehicle(row)), ...copied.vehicles])
-      setAccessAreas(accessOf(copied.permit))
+      setAccessAreas((current) =>
+        current.al_wathba_1.length || current.al_wathba_2.length || current.work_residence ? current : accessOf(copied.permit),
+      )
       setPurpose((current) => current || (copied.permit.purpose ?? ''))
     },
     onError: (err) => toast.error(apiErrorMessage(err)),
   })
+  const copied = copyPrevious.isSuccess && copyPrevious.variables === previous?.id
+  const canSave = blockers.length === 0 && !reading && !copyPrevious.isPending
 
   const mutation = useMutation({
+    onMutate: () => onSaving(true),
+    onSettled: () => onSaving(false),
     mutationFn: async (): Promise<PermitRead> => {
       const header = {
         company: company.trim(),
@@ -283,6 +294,26 @@ function PermitForm({
   const isLastStep = stepIndex === STEPS.length - 1
   const shows = (section: Step): boolean => !stepped || step === section
   const longEnd = endDate ? fmtLongDate(endDate, i18n.language) : null
+
+  const stillNeeded = blockers.length > 0 ? (
+    <div className="rounded-lg bg-warning-soft p-3 text-warning">
+      <p className="font-semibold">{t('permits.form.stillNeeded')}</p>
+      <ul className="mt-1 list-disc ps-4">
+        {blockers.slice(0, 6).map((blocker) => (
+          <li key={blocker.text}>
+            {stepped ? (
+              <button type="button" className="min-h-11 text-start underline underline-offset-2" onClick={() => setStep(blocker.step)}>
+                {blocker.text}
+              </button>
+            ) : (
+              blocker.text
+            )}
+          </li>
+        ))}
+      </ul>
+      {blockers.length > 6 && <p className="mt-1">{t('permits.form.stillMore', { count: blockers.length - 6 })}</p>}
+    </div>
+  ) : null
 
   const zoneButton = (pressed: boolean, dot: string, label: string, onClick: () => void, key?: string): React.JSX.Element => (
     <button
@@ -358,11 +389,11 @@ function PermitForm({
                       variant="outline"
                       size="sm"
                       className="h-11 md:h-8"
-                      disabled={copyPrevious.isPending || copyPrevious.isSuccess}
+                      disabled={copyPrevious.isPending || copied}
                       onClick={() => copyPrevious.mutate(previous.id)}
                     >
-                      {copyPrevious.isSuccess ? <Check className="me-1.5 h-4 w-4" aria-hidden /> : <Copy className="me-1.5 h-4 w-4" aria-hidden />}
-                      {t(copyPrevious.isPending ? 'permits.form.copying' : copyPrevious.isSuccess ? 'permits.form.copied' : 'permits.form.copy')}
+                      {copied ? <Check className="me-1.5 h-4 w-4" aria-hidden /> : <Copy className="me-1.5 h-4 w-4" aria-hidden />}
+                      {t(copyPrevious.isPending ? 'permits.form.copying' : copied ? 'permits.form.copied' : 'permits.form.copy')}
                     </Button>
                   </div>
                 )}
@@ -421,10 +452,13 @@ function PermitForm({
               </Section>
             )}
 
-            {!isEdit && shows('people') && (
-              <Section title={t('permits.form.sections.people')} count={listed.length}>
-                <PeopleEditor rows={people} onRows={setPeople} />
-              </Section>
+            {/* Hidden, not removed, on the other steps: it holds a list pasted but not added yet. */}
+            {!isEdit && (
+              <div hidden={!shows('people')}>
+                <Section title={t('permits.form.sections.people')} count={listed.length}>
+                  <PeopleEditor rows={people} onRows={setPeople} />
+                </Section>
+              </div>
             )}
 
             {!isEdit && shows('vehicles') && (
@@ -500,6 +534,7 @@ function PermitForm({
             )}
           </div>
 
+          {isEdit && stillNeeded && <div className="mt-4">{stillNeeded}</div>}
           {!isEdit && (!stepped || isLastStep) && (
             <aside aria-label={t('permits.form.summary')} className="flex flex-col gap-3 rounded-xl border border-border bg-surface-raised p-4 max-lg:mt-6 lg:sticky lg:top-0">
               <h3 className="font-semibold">{t('permits.form.summary')}</h3>
@@ -517,25 +552,7 @@ function PermitForm({
                   warning={missingLicences > 0 ? t('permits.missing.licences', { count: missingLicences }) : undefined}
                 />
               </dl>
-              {blockers.length > 0 ? (
-                <div className="rounded-lg bg-warning-soft p-3 text-warning">
-                  <p className="font-semibold">{t('permits.form.stillNeeded')}</p>
-                  <ul className="mt-1 list-disc ps-4">
-                    {blockers.slice(0, 6).map((blocker) => (
-                      <li key={blocker.text}>
-                        {stepped ? (
-                          <button type="button" className="min-h-11 text-start underline underline-offset-2" onClick={() => setStep(blocker.step)}>
-                            {blocker.text}
-                          </button>
-                        ) : (
-                          blocker.text
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  {blockers.length > 6 && <p className="mt-1">{t('permits.form.stillMore', { count: blockers.length - 6 })}</p>}
-                </div>
-              ) : (
+              {stillNeeded ?? (
                 <p className="text-muted-foreground">
                   {t(sendForApproval && canRoute ? 'permits.form.readySend' : 'permits.form.readyDraft')}
                 </p>
@@ -556,7 +573,7 @@ function PermitForm({
             {t('permits.form.back')}
           </Button>
         ) : (
-          <Button type="button" variant="ghost" className={footerButtonCls} onClick={onCancel}>
+          <Button type="button" variant="ghost" className={footerButtonCls} disabled={mutation.isPending} onClick={onCancel}>
             {t('common.cancel')}
           </Button>
         )}

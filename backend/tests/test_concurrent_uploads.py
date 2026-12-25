@@ -206,9 +206,8 @@ def test_edits_during_a_licence_scan_win_over_the_scan(api_db: Session, monkeypa
             typed = PermitVehicleUpdate(plate_no="B 777")
             permit_service.update_vehicle(other, permit_id, vehicle_id, typed)
             permit_service.remove_person(other, permit_id, omar)
-        return VehicleLicenceScan(colour="white")
+        return VehicleLicenceScan(plate_no="A 12345", colour="white")
 
-    monkeypatch.setattr(permit_service, "_extract_plate", lambda _data: "A 12345")
     monkeypatch.setattr(permit_service, "scan_vehicle_licence", scan)
     permit_service.attach_vehicle_document(api_db, permit_id, vehicle_id, "l.pdf", b"%PDF-")
     assert printed[-1] == ("B 777", ["Ali"])

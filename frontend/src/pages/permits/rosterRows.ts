@@ -49,7 +49,8 @@ export const isBlankPerson = (row: PersonRow): boolean =>
   !row.name.trim() && !row.uae_id.trim() && !row.role.trim() && !row.nationality.trim() && !row.file
 
 export const isBlankVehicle = (row: VehicleRow): boolean =>
-  !row.plate_no.trim() && !row.make_model.trim() && !row.file
+  [row.plate_no, row.plate_emirate, row.plate_category, row.traffic_no, row.make_model, row.colour, row.reg_expiry]
+    .every((value) => !value.trim()) && !row.file
 
 export type PersonField = 'name' | 'uaeId' | 'role'
 
@@ -87,25 +88,38 @@ export const vehiclePayload = (row: VehicleRow): PermitVehicleCreate => ({
 })
 
 const ID_CELL = /^784[\d\s-]{12,}$/
+const NAME_HEADING = /^(name|full name|الاسم|الاسم الكامل)$/i
 const latinDigits = (text: string): string =>
   text.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660))
+const idColumn = (cells: string[]): number => cells.findIndex((cell) => ID_CELL.test(latinDigits(cell)))
 
 /**
  * People pasted from a spreadsheet: one per line, cells separated by tabs. The ID number
  * is found by its shape; the other cells are name, nationality, job, as in the letter's table.
  */
 export function parsePastedPeople(text: string): PersonRow[] {
-  return text
+  const lines = text
     .split(/\r?\n/)
     .map((line) => line.split('\t').map((cell) => cell.trim()))
     .filter((cells) => cells.some(Boolean))
-    .map((cells) => {
-      const at = cells.findIndex((cell) => ID_CELL.test(latinDigits(cell)))
-      const uaeId = at < 0 ? '' : latinDigits(cells[at])
-      // A leading row number is not a name.
-      const rest = cells.filter((cell, index) => index !== at && !(index === 0 && /^[\d٠-٩]{1,3}$/.test(cell)))
-      return newPerson({ name: rest[0] ?? '', uae_id: uaeId, nationality: rest[1] ?? '', role: rest[2] ?? '' })
+  if (lines.length > 0 && idColumn(lines[0]) < 0 && lines[0].some((cell) => NAME_HEADING.test(cell))) lines.shift()
+  const sharedColumn = lines.map(idColumn).find((column) => column >= 0)
+
+  return lines.map((cells) => {
+    // A leading row number is not a name.
+    const first = /^[\d٠-٩]{1,3}$/.test(cells[0]) ? 1 : 0
+    let at = idColumn(cells)
+    if (at < 0) {
+      // An empty or mistyped ID keeps its column, or the cells after it would move up one.
+      const column = sharedColumn ?? first + 1
+      if (column < cells.length && !/\p{L}/u.test(cells[column])) at = column
+    }
+    const rest = cells.filter((_, index) => index >= first && index !== at)
+    return newPerson({
+      name: rest[0] ?? '',
+      uae_id: at < 0 ? '' : latinDigits(cells[at]),
+      nationality: rest[1] ?? '',
+      role: rest[2] ?? '',
     })
-    // A header line has no ID number and names its columns.
-    .filter((row, index) => !(index === 0 && !row.uae_id && /^(name|full name|الاسم|الاسم الكامل)$/i.test(row.name)))
+  })
 }

@@ -80,6 +80,11 @@ def test_values_under_and_before_their_labels() -> None:
     assert fields["make_model"] == "نيسان باترول"
 
 
+def test_plate_code_is_not_the_number_when_the_slash_is_lost() -> None:
+    assert read_vehicle("Plate No. 14 58216")["plate_no"] == "14/58216"
+    assert read_vehicle("Plate No. A 45213")["plate_no"] == "A 45213"
+
+
 def test_model_year_is_never_the_vehicle_name() -> None:
     assert "make_model" not in read_vehicle("Model 2019 الموديل")
 

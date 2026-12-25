@@ -377,9 +377,11 @@ def read_vehicle(text: str) -> dict[str, str]:
 
     plates = values.get("plate", [])
     for value in plates:
-        # "14 / 58216" is a plate code and a number; "A 45213" a letter and a number.
+        # "14 / 58216" is a plate code and a number, also where OCR lost the slash;
+        # "A 45213" is a letter and a number.
         if match := re.search(
-            r"(?<!\d)(\d{1,3})\s*[\\/|-]\s*(\d{1,6})(?!\d)|\b([A-Z]{0,3})\s?(\d{1,6})\b", value
+            r"(?<!\d)(\d{1,3})(?:\s*[\\/|-]\s*|\s+)(\d{1,6})(?!\d)|\b([A-Z]{0,3})\s?(\d{1,6})\b",
+            value,
         ):
             code, number, letters, plain = match.groups()
             out["plate_no"] = f"{code}/{number}" if number else f"{letters or ''} {plain}".strip()

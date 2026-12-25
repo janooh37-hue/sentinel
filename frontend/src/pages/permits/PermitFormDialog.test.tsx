@@ -464,6 +464,32 @@ describe('PermitFormDialog', () => {
       expect(screen.getByText('UAE ID number of Ali')).toBeInTheDocument()
     })
 
+    it('keeps scans that are still waiting when people are pasted', async () => {
+      let first = (): void => {}
+      vi.spyOn(api, 'scanEmiratesId')
+        .mockReturnValueOnce(new Promise((resolve) => {
+          first = () => resolve({ name: 'محمد', uae_id: '784-1', nationality: 'مصر' })
+        }))
+        .mockResolvedValueOnce({ name: 'راكيش', uae_id: '784-2', nationality: 'الهند' })
+      renderForm()
+      await userEvent.upload(screen.getByLabelText(/scan several ids/i), [scan('a.jpg'), scan('b.jpg')])
+      await userEvent.click(screen.getByRole('button', { name: /paste from excel/i }))
+      await userEvent.click(screen.getByLabelText(/copy the rows in excel/i))
+      await userEvent.paste('سالم خلفان\t784-1990-1234567-1\tالإمارات\tفني')
+      await userEvent.click(screen.getByRole('button', { name: /add these people/i }))
+      first()
+      expect(await screen.findByDisplayValue('راكيش')).toBeInTheDocument()
+      expect(screen.getAllByLabelText('Full name').map((input) => (input as HTMLInputElement).value))
+        .toEqual(['محمد', 'راكيش', 'سالم خلفان'])
+    })
+
+    it('counts a vehicle with any field filled', async () => {
+      renderForm()
+      await userEvent.click(screen.getByRole('button', { name: /add another vehicle/i }))
+      await userEvent.type(screen.getByLabelText('Traffic no.'), '50012345')
+      expect(screen.getByText('1 vehicle')).toBeInTheDocument()
+    })
+
     it('adds people pasted from a spreadsheet', async () => {
       renderForm()
       await userEvent.click(screen.getByRole('button', { name: /paste from excel/i }))
@@ -528,6 +554,80 @@ describe('PermitFormDialog', () => {
       expect(screen.queryByLabelText(/notes/i)).not.toBeInTheDocument()
     })
 
+    it('copies again for another company, keeps chosen zones, and passes over a revoked permit', async () => {
+      const item = (id: number, company: string, derived_status: string): object =>
+        ({ id, permit_no: `PMT-${id}`, company, derived_status, people_count: 1, vehicle_count: 0 })
+      vi.spyOn(api, 'listPermits').mockImplementation(({ company = '' } = {}) => Promise.resolve({
+        items: company === 'ACME' ? [item(4, 'ACME', 'revoked'), item(3, 'ACME', 'expired')] : [item(5, 'Beta', 'active')],
+        total: 1, limit: 20, offset: 0,
+      } as never))
+      let arrive = (): void => {}
+      const previous = {
+        ...editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }),
+        people: [{ id: 11, name: 'Ali', uae_id: '784-1', role: 'Electrician', nationality: null, id_doc_name: null }],
+        vehicles: [],
+      }
+      const get = vi.spyOn(api, 'getPermit').mockReturnValue(new Promise((resolve) => {
+        arrive = () => resolve(previous as never)
+      }))
+      renderForm()
+      await userEvent.click(screen.getByRole('button', { name: /al wathba 2.*red/i }))
+      await userEvent.type(screen.getByLabelText('Full name'), 'Omar')
+      await userEvent.type(screen.getByLabelText('UAE ID'), '784-2')
+      await userEvent.type(screen.getByLabelText('Job / trade'), 'Driver')
+      await userEvent.type(screen.getByLabelText(/company/i), 'ACME')
+      await userEvent.click(await screen.findByRole('button', { name: /copy its details/i }))
+      expect(get).toHaveBeenCalledWith(3)
+      expect(screen.getByRole('button', { name: /issue permit/i })).toBeDisabled()
+      arrive()
+      expect(await screen.findByDisplayValue('Ali')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /issue permit/i })).toBeEnabled()
+      expect(screen.getByRole('button', { name: /al wathba 2.*red/i })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByRole('button', { name: /al wathba 1.*green/i })).toHaveAttribute('aria-pressed', 'false')
+      expect(screen.getByRole('button', { name: /^copied$/i })).toBeDisabled()
+
+      await userEvent.clear(screen.getByLabelText(/company/i))
+      await userEvent.type(screen.getByLabelText(/company/i), 'Beta')
+      expect(await screen.findByRole('button', { name: /copy its details/i })).toBeEnabled()
+    })
+
+    it('does not offer to close while the permit is being issued', async () => {
+      vi.spyOn(api, 'createPermit').mockReturnValue(new Promise(() => {}))
+      renderForm()
+      await userEvent.type(screen.getByLabelText(/company/i), 'ACME')
+      await userEvent.type(screen.getByLabelText('Full name'), 'Ali')
+      await userEvent.type(screen.getByLabelText('UAE ID'), '784-1')
+      await userEvent.type(screen.getByLabelText('Job / trade'), 'Electrician')
+      await userEvent.click(screen.getByRole('button', { name: /al wathba 1.*green/i }))
+      await userEvent.click(screen.getByRole('button', { name: /issue permit/i }))
+      await userEvent.keyboard('{Escape}')
+      expect(screen.getByRole('button', { name: /^cancel$/i })).toBeDisabled()
+      expect(screen.queryByText('Close without saving?')).not.toBeInTheDocument()
+    })
+
+    it('says why an edit cannot be saved', async () => {
+      renderForm(editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }))
+      expect(screen.queryByText('At least one zone')).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: /al wathba 1.*green/i }))
+      expect(screen.getByRole('button', { name: /save/i })).toBeDisabled()
+      expect(screen.getByText('At least one zone')).toBeInTheDocument()
+    })
+
+    it('ignores the answer for a scan that was replaced', async () => {
+      const answers: ((name: string) => void)[] = []
+      vi.spyOn(api, 'scanEmiratesId').mockImplementation(() => new Promise((resolve) => {
+        answers.push((name) => resolve({ name, uae_id: '784-1', nationality: null }))
+      }))
+      renderForm()
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan('wrong.jpg'))
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan('right.jpg'))
+      answers[1]('Right')
+      expect(await screen.findByDisplayValue('Right')).toBeInTheDocument()
+      answers[0]('Wrong')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(screen.getByLabelText('Full name')).toHaveValue('Right')
+    })
+
     it('asks before closing with unsaved details, but not when nothing was entered', async () => {
       const onOpenChange = vi.fn()
       const form = (
@@ -554,11 +654,16 @@ describe('PermitFormDialog', () => {
       try {
         renderForm()
         expect(screen.getByText('Step 1 of 5: Company')).toBeInTheDocument()
-        expect(screen.queryByLabelText('Full name')).not.toBeInTheDocument()
+        expect(screen.getByLabelText('Full name')).not.toBeVisible()
         for (let step = 0; step < 4; step += 1) await userEvent.click(screen.getByRole('button', { name: 'Next' }))
         expect(screen.getByRole('button', { name: /issue permit/i })).toBeDisabled()
         await userEvent.click(screen.getByRole('button', { name: 'At least one person' }))
-        expect(screen.getByLabelText('Full name')).toBeInTheDocument()
+        expect(screen.getByLabelText('Full name')).toBeVisible()
+        await userEvent.click(screen.getByRole('button', { name: /paste from excel/i }))
+        await userEvent.type(screen.getByLabelText(/copy the rows in excel/i), 'Omar')
+        await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+        await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+        expect(screen.getByLabelText(/copy the rows in excel/i)).toHaveValue('Omar')
       } finally {
         mobile.value = false
       }

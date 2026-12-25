@@ -125,8 +125,13 @@ export function rowStatus(t: TFunction, row: PermitListItem): { tone: Tone; labe
   return { tone: statusTone(row.derived_status), label: t(`permits.status.${row.derived_status}`) }
 }
 
-/** What a row is still missing: "2 UAE IDs missing · 1 licence missing". */
-export function missingScans(t: TFunction, row: Pick<PermitListItem, 'missing_ids' | 'missing_licences'>): string | null {
+/** What a row is still missing: "2 UAE IDs missing · 1 licence missing". A revoked permit
+ *  takes no more scans, so it asks for none. */
+export function missingScans(
+  t: TFunction,
+  row: Pick<PermitListItem, 'missing_ids' | 'missing_licences' | 'derived_status'>,
+): string | null {
+  if (row.derived_status === 'revoked') return null
   const parts = [
     row.missing_ids ? t('permits.missing.ids', { count: row.missing_ids }) : null,
     row.missing_licences ? t('permits.missing.licences', { count: row.missing_licences }) : null,

@@ -322,15 +322,38 @@ def _in_zone(zone: str) -> ColumnElement[bool]:
     return select(1).select_from(zones).where(zones.c.value == zone).exists()
 
 
-def _digits_match(column: Any, q: str) -> ColumnElement[bool]:
-    """Match a number however it was typed: an ID or plate with or without dashes."""
-    digits = "".join(c for c in normalize_arabic_digits(q) if c.isdigit())
-    if len(digits) < 3 or any(c.isalpha() for c in q):
+def _number_match(column: Any, q: str, *, letters: bool = False) -> ColumnElement[bool]:
+    """Match a number however it was typed: an ID or plate with or without its marks.
+    ``letters`` also takes a plate's letter, so "A45213" finds "A 45213"."""
+    typed = "".join(c for c in normalize_arabic_digits(q) if c not in _NUMBER_MARKS).lower()
+    if sum(c.isdigit() for c in typed) < (1 if letters and not typed.isdigit() else 3):
         return false()
-    stored = column
-    for mark in ("-", " ", "/", "\\"):
+    if not letters and not typed.isdigit():
+        return false()
+    stored = func.lower(column)
+    for mark in _NUMBER_MARKS:
         stored = func.replace(stored, mark, "")
-    return cast(ColumnElement[bool], stored.like(f"%{digits}%"))
+    return cast(ColumnElement[bool], stored.contains(typed, autoescape=True))
+
+
+def _name_match(column: Any, q: str) -> ColumnElement[bool]:
+    """Match a name whatever its hamza, ta marbuta or vowel marks, as ``arabic_fold`` does."""
+    from app.services.employee_service import arabic_fold
+
+    stored = func.lower(column)
+    for spelling, folded in _NAME_SPELLINGS:
+        stored = func.replace(stored, spelling, folded)
+    return cast(ColumnElement[bool], stored.contains(arabic_fold(q), autoescape=True))
+
+
+_NUMBER_MARKS = "- /\\"
+# The spellings ``arabic_fold`` drops or joins, for names compared inside SQLite.
+_NAME_SPELLINGS = (
+    *((alef, "ا") for alef in "أإآٱ"),
+    ("ى", "ي"),
+    ("ة", "\u0647"),
+    *((mark, "") for mark in ("\u0640", "\u0670", *map(chr, range(0x064B, 0x0653)))),
+)
 
 
 # Letters nobody is waiting on: the operator has to send or correct them.
@@ -341,7 +364,8 @@ def _letter_scope(db: Session, letter: str, *, user: User | None, today: date) -
     """Ids of unexpired permits by their letter, counting only letters ``user`` can open.
 
     ``pending`` waits for the manager. ``attention`` is what the operator has to do next:
-    renew a permit about to end, or send a letter that was never sent or came back."""
+    renew a permit about to end, or send a letter that was never made, never sent or
+    came back."""
     from app.services import book_service
 
     live = select(Permit.id).where(
@@ -371,7 +395,7 @@ def _letter_scope(db: Session, letter: str, *, user: User | None, today: date) -
         ~renewed,
     )
     unsent = Permit.book_id.in_(readable.where(Book.approval_state.in_(_UNSENT_STATES)))
-    return live.where(or_(ending, unsent))
+    return live.where(or_(ending, unsent, Permit.book_id.is_(None)))
 
 
 def list_permits(
@@ -398,16 +422,18 @@ def list_permits(
         stmt = stmt.where(_in_zone(zone))
     if company:
         stmt = stmt.where(Permit.company.ilike(f"%{company}%"))
-    if q:
+    if q and (q := q.strip()):
         like = f"%{q}%"
         stmt = stmt.where(
             or_(
-                Permit.company.ilike(like),
+                _name_match(Permit.company, q),
                 Permit.permit_no.ilike(like),
                 Permit.people.any(
                     and_(
                         PermitPerson.removed_at.is_(None),
-                        or_(PermitPerson.name.ilike(like), _digits_match(PermitPerson.uae_id, q)),
+                        or_(
+                            _name_match(PermitPerson.name, q), _number_match(PermitPerson.uae_id, q)
+                        ),
                     )
                 ),
                 Permit.vehicles.any(
@@ -415,7 +441,7 @@ def list_permits(
                         PermitVehicle.removed_at.is_(None),
                         or_(
                             PermitVehicle.plate_no.ilike(like),
-                            _digits_match(PermitVehicle.plate_no, q),
+                            _number_match(PermitVehicle.plate_no, q, letters=True),
                         ),
                     )
                 ),
@@ -754,16 +780,23 @@ def _renewal_reference(db: Session, permit: Permit) -> PermitRenewalReference | 
     if old is None:
         return None
     book = db.get(Book, old.book_id) if old.book_id is not None else None
+    # The date on the letter in force: its latest version, which is stored in local time.
+    dated = (book.versions[-1] if book.versions else book) if book is not None else None
     return PermitRenewalReference(
         letter_ref=book.ref_number if book is not None else None,
-        letter_date=(
-            book.created_at.replace(tzinfo=UTC).astimezone(ORGANIZATION_TIMEZONE).date()
-            if book is not None
-            else None
-        ),
+        letter_date=dated.created_at.date() if dated is not None else None,
         ended_on=old.end_date,
         reason=permit.renewal_reason,
+        same_people=_roster(old) == _roster(permit),
     )
+
+
+def _roster(permit: Permit) -> set[str]:
+    """Who is on the permit, by ID number, or by name where there is none."""
+    return {
+        "".join(c for c in p.uae_id or "" if c.isdigit()) or p.name.strip()
+        for p in _active_people(permit)
+    }
 
 
 def submit_permit_book(db: Session, permit_id: int, *, actor: str | None = None) -> Permit:
@@ -845,6 +878,13 @@ def renew_permit(
             "PERMIT_REVOKED", "A revoked permit cannot be renewed.", id=permit_id
         )
     if (existing := _renewals(db, [permit_id]).get(permit_id)) is not None:
+        if existing.book_id is None:
+            # Its letter failed after the renewal was saved, so finish it with these terms.
+            existing.renewal_reason = (reason or "").strip() or None
+            _set_validity(existing, start=existing.start_date, validity=validity)
+            db.commit()
+            regenerate_permit_book(db, existing, actor=actor, submit=True)
+            return get_permit(db, existing.id)
         raise ValidationFailedError(
             "PERMIT_ALREADY_RENEWED",
             f"This permit was already renewed as {existing.permit_no}.",
@@ -1376,21 +1416,6 @@ def _extract_uae_id(data: bytes) -> str | None:
     return None
 
 
-# Best-effort plate read: no dedicated mulkiya parser exists, so key off a
-# "Plate/Traffic No" label followed by an optional 1-3 letter code + digits.
-_PLATE_RE = re.compile(
-    r"(?i)(?:traffic\s+)?plate\s*(?:no\.?|number|code)?\s*[:\-]?\s*([A-Z]{0,3}\s?\d{1,6})"
-)
-
-
-def _extract_plate(data: bytes) -> str | None:
-    text = _ocr_text(data)
-    if not text:
-        return None
-    m = _PLATE_RE.search(text)
-    return m.group(1).strip() if m else None
-
-
 def attach_person_document(
     db: Session,
     permit_id: int,
@@ -1468,14 +1493,13 @@ def attach_vehicle_document(
     Opportunistically OCR-fills the plate number and extended mulkiya fields
     when they are not already set, then regenerates the permit book if anything
     changed and a book has been issued."""
-    vehicle = _find_vehicle(get_permit(db, permit_id), vehicle_id)
+    _find_vehicle(get_permit(db, permit_id), vehicle_id)
     _check_size(data)  # before the slow read
-    plate = None if vehicle.plate_no else _extract_plate(data)
     filled = scan_vehicle_licence(data)
     with record_lock("permit", permit_id):
         db.rollback()  # reading the scan took seconds: load the permit as it is now
         return _save_vehicle_document(
-            db, permit_id, vehicle_id, filename, data, plate=plate, filled=filled, actor=actor
+            db, permit_id, vehicle_id, filename, data, filled=filled, actor=actor
         )
 
 
@@ -1486,7 +1510,6 @@ def _save_vehicle_document(
     filename: str,
     data: bytes,
     *,
-    plate: str | None,
     filled: VehicleLicenceScan,
     actor: str | None,
 ) -> Permit:
@@ -1495,7 +1518,7 @@ def _save_vehicle_document(
     vehicle.license_doc_path = _store_entity_file(
         permit_id, f"vehicle_{vehicle_id}", filename, data
     )
-    extracted = None if vehicle.plate_no else plate
+    extracted = None if vehicle.plate_no else filled.plate_no
     if extracted:
         vehicle.plate_no = extracted
     changed = bool(extracted)
@@ -1504,7 +1527,6 @@ def _save_vehicle_document(
         "plate_category",
         "traffic_no",
         "make_model",
-        "vehicle_type",
         "colour",
         "reg_expiry",
     ):

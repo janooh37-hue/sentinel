@@ -346,6 +346,73 @@ def test_a_permit_is_renewed_once_while_its_renewal_stands(db_session) -> None:
     assert svc.renew_permit(db_session, row.id, validity=week).renewed_from_id == row.id
 
 
+def test_renewal_letter_knows_when_its_people_differ(db_session) -> None:
+    old = _mk(db_session)
+    renewed = svc.renew_permit(
+        db_session, old.id, validity=PermitValidityPeriod(value=1, unit="month")
+    )
+    assert svc._renewal_reference(db_session, renewed).same_people
+    renewed = svc.add_person(db_session, renewed.id, _person("Rakesh", uae_id="784-2"))
+    assert not svc._renewal_reference(db_session, renewed).same_people
+
+
+def test_renewing_again_finishes_a_renewal_whose_letter_failed(db_session, monkeypatch) -> None:
+    old = _mk(db_session)
+    week = PermitValidityPeriod(value=1, unit="week")
+    real = svc.regenerate_permit_book
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("template is locked")
+
+    monkeypatch.setattr(svc, "regenerate_permit_book", fail)
+    with pytest.raises(RuntimeError):
+        svc.renew_permit(db_session, old.id, validity=week)
+    unfinished = db_session.query(Permit).filter_by(renewed_from_id=old.id).one()
+    assert unfinished.book_id is None
+    # A permit with no letter waits on the operator.
+    listed = svc.list_permits(db_session, letter="attention")[0]
+    assert unfinished.id in {row.id for row in listed}
+
+    monkeypatch.setattr(svc, "regenerate_permit_book", real)
+    month = PermitValidityPeriod(value=1, unit="month")
+    renewed = svc.renew_permit(db_session, old.id, validity=month, reason="عقد جديد")
+    assert renewed.id == unfinished.id
+    assert renewed.book_id is not None
+    assert (renewed.validity_unit, renewed.renewal_reason) == ("month", "عقد جديد")
+
+
+def test_renewal_letter_dates_the_letter_in_force(db_session) -> None:
+    from app.db.models import Book, BookVersion
+
+    old = _mk(db_session)
+    book = db_session.get(Book, old.book_id)
+    # Letters are stored in local time: 21:00 here is not the next day.
+    book.created_at = datetime(2026, 3, 1, 9, 0)
+    book.versions.append(
+        BookVersion(version_no=2, fields={}, created_at=datetime(2026, 3, 10, 21, 0))
+    )
+    db_session.commit()
+    db_session.expire_all()
+    renewed = svc.renew_permit(
+        db_session, old.id, validity=PermitValidityPeriod(value=1, unit="week")
+    )
+    assert svc._renewal_reference(db_session, renewed).letter_date == date(2026, 3, 10)
+
+
+def test_search_takes_other_spellings_of_names_and_plates(db_session) -> None:
+    row = _mk(
+        db_session,
+        company="شركة الواحة",
+        people=[_person("أحمد فاطمة", uae_id="784-1990-1234567-1")],
+    )
+    svc.add_vehicle(db_session, row.id, PermitVehicleCreate(plate_no="A 45213"))
+    _mk(db_session, company="Other")
+    for q in ("احمد", "فاطمه", "الواحه", " أَحمد ", "A45213", "a-45213", "45213"):
+        rows, _ = svc.list_permits(db_session, q=q)
+        assert [r.id for r in rows] == [row.id], q
+    assert svc.list_permits(db_session, q="B45213")[1] == 0
+
+
 def test_renewal_copies_scans_to_its_own_files(db_session, tmp_path, monkeypatch) -> None:
     from app.config import get_settings
 
@@ -834,6 +901,21 @@ def test_attach_person_and_vehicle_documents(db_session, tmp_path, monkeypatch):
     # Unknown ids raise.
     with pytest.raises(NotFoundError):
         svc.attach_person_document(db_session, row.id, 9999, "x.jpg", b"x")
+
+
+def test_attached_licence_fills_the_plate_number_not_its_code(db_session, tmp_path, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
+    monkeypatch.setattr(
+        svc, "_ocr_text", lambda _data: "Traffic Plate No. 14 / 58216\nVeh. Type PICK UP"
+    )
+    row = _mk(db_session)
+    row = svc.add_vehicle(db_session, row.id, PermitVehicleCreate(colour="أبيض"))
+    row = svc.attach_vehicle_document(db_session, row.id, row.vehicles[0].id, "l.pdf", b"%PDF-")
+    assert row.vehicles[0].plate_no == "14/58216"
+    # The letter's table has no such column, so the scan does not fill it.
+    assert row.vehicles[0].vehicle_type is None
 
 
 def test_safe_filename_strips_traversal_and_bidi():

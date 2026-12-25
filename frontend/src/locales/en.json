@@ -1410,6 +1410,7 @@
       "driver": "Driver",
       "add": "Add vehicle",
       "licence": "Licence",
+      "clear": "Clear",
       "remove": "Remove",
       "removed": "Removed",
       "noPlate": "No plate",

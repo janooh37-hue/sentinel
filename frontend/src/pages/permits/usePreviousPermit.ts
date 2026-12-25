@@ -7,7 +7,7 @@ import { newPerson, newVehicle, type PersonRow, type VehicleRow } from './roster
 
 const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
 
-/** Companies matching what is typed, and the newest permit of an exact match. */
+/** Companies matching what is typed, and the newest permit of an exact match that was not revoked. */
 export function usePreviousPermit(company: string, enabled: boolean) {
   const typed = useDebouncedValue(company.trim(), 300)
   const { data } = useQuery({
@@ -19,7 +19,7 @@ export function usePreviousPermit(company: string, enabled: boolean) {
   const items = data?.items ?? []
   return {
     companies: [...new Set(items.map((item) => item.company))],
-    previous: items.find((item) => sameName(item.company, company)) ?? null,
+    previous: items.find((item) => item.derived_status !== 'revoked' && sameName(item.company, company)) ?? null,
   }
 }
 

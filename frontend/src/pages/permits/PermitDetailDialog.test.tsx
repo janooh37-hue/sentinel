@@ -58,12 +58,12 @@ vi.mock('@/lib/api', async (importOriginal) => {
   }
 })
 
-function renderDetail(permitOverrides: object = {}, onOpenPermit = vi.fn()) {
+function renderDetail(permitOverrides: object = {}, onOpenPermit = vi.fn(), onOpenChange = vi.fn()) {
   vi.spyOn(api, 'getPermit').mockResolvedValue({ ...basePermit, ...permitOverrides } as never)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
-      <PermitDetailDialog permitId={99} open onOpenChange={vi.fn()} onEdit={vi.fn()} onNotFound={vi.fn()} onOpenPermit={onOpenPermit} />
+      <PermitDetailDialog permitId={99} open onOpenChange={onOpenChange} onEdit={vi.fn()} onNotFound={vi.fn()} onOpenPermit={onOpenPermit} />
     </QueryClientProvider>,
   )
 }
@@ -328,9 +328,11 @@ describe('PermitDetailDialog', () => {
   })
 
   it('adds several people in one request, attaches their scans, then resets the form', async () => {
+    // Another operator's person (7) was added after this permit was loaded.
     const people = [
-      { id: 1, name: 'Jane Doe', removed_at: null },
-      { id: 2, name: 'Omar', removed_at: null },
+      { id: 7, name: 'Someone else', removed_at: null },
+      { id: 8, name: 'Jane Doe', removed_at: null },
+      { id: 9, name: 'Omar', removed_at: null },
     ]
     const addSpy = vi.spyOn(api, 'addPermitPeople').mockResolvedValue({ ...basePermit, people } as never)
     const uploadSpy = vi.spyOn(api, 'uploadPersonDocument').mockResolvedValue({ ...basePermit } as never)
@@ -356,9 +358,68 @@ describe('PermitDetailDialog', () => {
       { name: 'Jane Doe', uae_id: '784-123', nationality: null, role: 'Electrician' },
       { name: 'Omar', uae_id: '784-2', nationality: null, role: 'Driver' },
     ]))
-    await waitFor(() => expect(uploadSpy).toHaveBeenCalledWith(99, 2, scan))
+    await waitFor(() => expect(uploadSpy).toHaveBeenCalledWith(99, 9, scan))
     expect(uploadSpy).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.getByLabelText('Full name')).toHaveValue(''))
+  })
+
+  it('keeps the next person typed while the last ones are being saved', async () => {
+    let finish = (): void => {}
+    vi.spyOn(api, 'addPermitPeople').mockReturnValue(new Promise((resolve) => {
+      finish = () => resolve({ ...basePermit, people: [{ id: 8, name: 'Jane', removed_at: null }] } as never)
+    }))
+    renderDetail()
+    await userEvent.type(await screen.findByLabelText('Full name'), 'Jane')
+    await userEvent.type(screen.getByLabelText('UAE ID'), '784-1')
+    await userEvent.type(screen.getByLabelText('Job / trade'), 'Electrician')
+    await userEvent.click(screen.getByRole('button', { name: /^add person$/i }))
+    await userEvent.click(screen.getByRole('button', { name: /add another person/i }))
+    await userEvent.type(screen.getAllByLabelText('Full name')[1], 'Omar')
+    finish()
+    await waitFor(() => expect(screen.getAllByLabelText('Full name')).toHaveLength(1))
+    expect(screen.getByLabelText('Full name')).toHaveValue('Omar')
+  })
+
+  it('shows the scan waiting for a new vehicle, and clears it with the fields', async () => {
+    vi.spyOn(api, 'scanVehicleLicence').mockResolvedValue({ plate_no: '14/58216', make_model: 'Hilux' } as never)
+    const added = { ...basePermit, vehicles: [{ id: 7, plate_no: 'X' }, { id: 8, plate_no: 'B 2' }] }
+    vi.spyOn(api, 'addPermitVehicle').mockResolvedValue(added as never)
+    const upload = vi.spyOn(api, 'uploadVehicleDocument').mockResolvedValue(added as never)
+    renderDetail()
+    const first = new File(['a'], 'a.jpg', { type: 'image/jpeg' })
+    await userEvent.upload(await screen.findByLabelText(/scan licence/i), first)
+    expect(await screen.findByDisplayValue('14/58216')).toBeInTheDocument()
+    expect(screen.getByText(/licence attached/i)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(screen.queryByText(/licence attached/i)).not.toBeInTheDocument()
+
+    await userEvent.type(screen.getByPlaceholderText('Plate no.'), 'B 2')
+    await userEvent.click(screen.getByRole('button', { name: /^add vehicle$/i }))
+    await waitFor(() => expect(screen.getByPlaceholderText('Plate no.')).toHaveValue(''))
+    expect(upload).not.toHaveBeenCalled()
+
+    const second = new File(['b'], 'b.jpg', { type: 'image/jpeg' })
+    await userEvent.upload(screen.getByLabelText(/scan licence/i), second)
+    await screen.findByDisplayValue('14/58216')
+    await userEvent.click(screen.getByRole('button', { name: /^add vehicle$/i }))
+    await waitFor(() => expect(upload).toHaveBeenCalledWith(99, 8, second))
+  })
+
+  it('asks before leaving with people who were not added', async () => {
+    const onOpenPermit = vi.fn()
+    const onOpenChange = vi.fn()
+    renderDetail({ renewed_from_id: 5, renewed_from_no: 'PMT-0005' }, onOpenPermit, onOpenChange)
+    await userEvent.type(await screen.findByLabelText('Full name'), 'Omar')
+    await userEvent.keyboard('{Escape}')
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(await screen.findByText('Close without saving?')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByLabelText('Full name')).toHaveValue('Omar')
+
+    await userEvent.click(screen.getByRole('button', { name: 'PMT-0005' }))
+    expect(onOpenPermit).not.toHaveBeenCalled()
+    await userEvent.click(await screen.findByRole('button', { name: /close without saving/i }))
+    expect(onOpenPermit).toHaveBeenCalledWith(5)
   })
 
   it('names the people and vehicles whose scans are missing', async () => {

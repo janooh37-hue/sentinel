@@ -39,21 +39,25 @@ export function PeopleEditor({ rows, onRows }: { rows: PersonRow[]; onRows: Rows
 
   const read = async (key: string, file: File): Promise<void> => {
     patch(key, (row) => ({ ...row, file, scan: 'reading' }))
+    // A scan replaced while it was being read must not fill the row.
+    const patchScan = (change: (row: PersonRow) => PersonRow): void =>
+      patch(key, (row) => (row.file === file ? change(row) : row))
     try {
       const result = await api.scanEmiratesId(file)
       const found = [result.name, result.uae_id].filter(Boolean).length
-      patch(key, (row) => ({
+      patchScan((row) => ({
         ...withScan(row, { name: result.name, uae_id: result.uae_id, nationality: result.nationality }),
         scan: found === 2 ? 'read' : found === 1 ? 'partial' : 'failed',
       }))
     } catch {
       // The scan is still attached; only the reading failed.
-      patch(key, (row) => ({ ...row, scan: 'failed' }))
+      patchScan((row) => ({ ...row, scan: 'failed' }))
     }
   }
 
   const readMany = (files: File[]): void => {
-    const added = files.map(() => newPerson())
+    // Each row holds its scan from the start, so a waiting row is never taken for a blank one.
+    const added = files.map((file) => newPerson({ file, scan: 'reading' }))
     onRows((current) => [...current.filter((row) => !isBlankPerson(row)), ...added])
     // One at a time: the server reads two scans at once for everyone.
     void added.reduce((queue, row, index) => queue.then(() => read(row.key, files[index])), Promise.resolve())

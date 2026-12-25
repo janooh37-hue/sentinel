@@ -48,6 +48,9 @@ class PermitRenewalReference:
     letter_date: date | None
     ended_on: date
     reason: str | None = None
+    # False once people were added to or left off the renewal: the earlier letter
+    # then does not name exactly the people in this one's table.
+    same_people: bool = True
 
 
 def _renewal_clause(renewal: PermitRenewalReference, *, many: bool) -> str:
@@ -58,10 +61,13 @@ def _renewal_clause(renewal: PermitRenewalReference, *, many: bool) -> str:
             cited += f" المؤرخ {_fmt(renewal.letter_date)}"
     else:
         cited = "التصريح السابق"
-    holder = "للأفراد المذكورين فيه" if many else "للفرد المذكور فيه"
+    if renewal.same_people:
+        holder = "للأفراد المذكورين فيه" if many else "للفرد المذكور فيه"
+    else:
+        holder = "للأفراد المبيّنين بالكشف أدناه" if many else "للفرد المبيّن بالكشف أدناه"
     basis = (renewal.reason or "").strip()
     return (
-        f"وبالإشارة إلى {cited} بشأن التصريح الأمني الذي تنتهي صلاحيته في "
+        f"وبالإشارة إلى {cited} بشأن التصريح الأمني المحددة صلاحيته حتى "
         f"{_fmt(renewal.ended_on)}، نود إفادتكم برغبتنا في تجديد التصريح {holder}"
         f"{f' بناءً على {escape(basis)}' if basis else ''}، "
     )

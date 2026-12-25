@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Trash2, UserPlus, FileText, Upload, Car, ScanLine, Printer, Send } from 'lucide-react'
+import { Trash2, UserPlus, FileText, Upload, Car, Printer, Send } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage, ApiError, type PermitRead, type PermitValidityPeriod } from '@/lib/api'
@@ -47,7 +47,18 @@ import {
 import { EMIRATES } from './emirates'
 import { PeopleEditor } from './PeopleEditor'
 import { ValidityPicker } from './ValidityPicker'
-import { isBlankPerson, missingFields, newPerson, personPayload, type PersonRow } from './rosterRows'
+import { VehicleFields } from './VehiclesEditor'
+import {
+  isBlankPerson,
+  isBlankVehicle,
+  missingFields,
+  newPerson,
+  newVehicle,
+  personPayload,
+  vehiclePayload,
+  type PersonRow,
+  type VehicleRow,
+} from './rosterRows'
 
 const inputCls =
   'h-9 rounded-md border border-input bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
@@ -107,15 +118,15 @@ export function PermitDetailDialog({
   const [renewReason, setRenewReason] = useState('')
   const [revokeReason, setRevokeReason] = useState('')
   const [newPeople, setNewPeople] = useState<PersonRow[]>(() => [newPerson()])
-  const [vehicleFile, setVehicleFile] = useState<File | null>(null)
-  const [vehiclePlate, setVehiclePlate] = useState('')
-  const [vehiclePlateEmirate, setVehiclePlateEmirate] = useState('')
-  const [vehicleMakeModel, setVehicleMakeModel] = useState('')
-  const [vehicleColour, setVehicleColour] = useState('')
-  const [vehiclePlateCategory, setVehiclePlateCategory] = useState('')
-  const [vehicleTrafficNo, setVehicleTrafficNo] = useState('')
-  const [vehicleRegExpiry, setVehicleRegExpiry] = useState('')
+  const [vehicle, setVehicle] = useState<VehicleRow>(() => newVehicle())
+  // What to do once the operator agrees to lose the rows they have not added yet.
+  const [afterDiscard, setAfterDiscard] = useState<(() => void) | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const renewPanel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // The Renew button is in the footer and the panel is at the top of a long permit.
+    if (renewOpen) renewPanel.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [renewOpen])
 
   const invalidate = (): void => {
     void qc.invalidateQueries({ queryKey: ['permit', permitId] })
@@ -131,13 +142,12 @@ export function PermitDetailDialog({
   const canAddPeople =
     peopleToAdd.length > 0 && peopleToAdd.every((row) => missingFields(row).length === 0 && row.scan !== 'reading')
   const addPeople = useMutation({
-    mutationFn: async () => {
-      const known = new Set(permit?.people.map((person) => person.id))
-      const saved = await api.addPermitPeople(permitId, peopleToAdd.map(personPayload))
-      // The new people come back in the order they were sent.
-      const added = saved.people.filter((person) => !known.has(person.id))
+    mutationFn: async (rows: PersonRow[]) => {
+      const saved = await api.addPermitPeople(permitId, rows.map(personPayload))
+      // People come back oldest first, so these are the last ones, whoever else added some.
+      const added = saved.people.slice(-rows.length)
       let failed = 0
-      for (const [index, row] of peopleToAdd.entries()) {
+      for (const [index, row] of rows.entries()) {
         if (!row.file || !added[index]) continue
         try {
           await api.uploadPersonDocument(permitId, added[index].id, row.file)
@@ -147,9 +157,14 @@ export function PermitDetailDialog({
       }
       return failed
     },
-    onSuccess: (failed) => {
+    onSuccess: (failed, rows) => {
       invalidate()
-      setNewPeople([newPerson()])
+      // Keep what was typed for the next people while these were being saved.
+      const done = new Set(rows.map((row) => row.key))
+      setNewPeople((current) => {
+        const left = current.filter((row) => !done.has(row.key))
+        return left.length > 0 ? left : [newPerson()]
+      })
       if (failed) toast.warning(t('permits.attachFailed', { count: failed }), { reference: permit?.permit_no ?? undefined })
     },
     onError: onErr,
@@ -241,36 +256,20 @@ export function PermitDetailDialog({
   })
 
   const addVehicle = useMutation({
-    mutationFn: async () => {
-      const known = new Set(permit?.vehicles.map((vehicle) => vehicle.id))
-      const saved = await api.addPermitVehicle(permitId, {
-        plate_no: vehiclePlate.trim() || null,
-        plate_emirate: vehiclePlateEmirate.trim() || null,
-        make_model: vehicleMakeModel.trim() || null,
-        colour: vehicleColour.trim() || null,
-        plate_category: vehiclePlateCategory.trim() || null,
-        traffic_no: vehicleTrafficNo.trim() || null,
-        reg_expiry: vehicleRegExpiry.trim() || null,
-      })
-      const added = saved.vehicles?.find((vehicle) => !known.has(vehicle.id))
-      if (!vehicleFile || !added) return
+    mutationFn: async (row: VehicleRow) => {
+      const saved = await api.addPermitVehicle(permitId, vehiclePayload(row))
+      const added = saved.vehicles?.at(-1)
+      if (!row.file || !added) return
       try {
-        await api.uploadVehicleDocument(permitId, added.id, vehicleFile)
+        await api.uploadVehicleDocument(permitId, added.id, row.file)
       } catch {
         // The vehicle is saved, so keep the form clear and say what is left to attach.
         toast.warning(t('permits.attachFailed', { count: 1 }), { reference: permit?.permit_no ?? undefined })
       }
     },
-    onSuccess: () => {
+    onSuccess: (_data, row) => {
       invalidate()
-      setVehicleFile(null)
-      setVehiclePlate('')
-      setVehiclePlateEmirate('')
-      setVehicleMakeModel('')
-      setVehicleColour('')
-      setVehiclePlateCategory('')
-      setVehicleTrafficNo('')
-      setVehicleRegExpiry('')
+      setVehicle((current) => (current.key === row.key ? newVehicle() : current))
     },
     onError: onErr,
   })
@@ -320,23 +319,6 @@ export function PermitDetailDialog({
   const previewVehicleDoc = (vehicleId: number): Promise<void> =>
     openBlob(() => api.fetchVehicleDocumentBlob(permitId, vehicleId), `${permitSlug}-vehicle-${vehicleId}.pdf`)
 
-  const handleScanLicence = async (file: File): Promise<void> => {
-    setVehicleFile(file)
-    try {
-      const result = await api.scanVehicleLicence(file)
-      if (result.plate_no) setVehiclePlate(result.plate_no)
-      if (result.plate_emirate) setVehiclePlateEmirate(result.plate_emirate)
-      if (result.make_model) setVehicleMakeModel(result.make_model)
-      if (result.colour) setVehicleColour(result.colour)
-      if (result.plate_category) setVehiclePlateCategory(result.plate_category)
-      if (result.traffic_no) setVehicleTrafficNo(result.traffic_no)
-      if (result.reg_expiry) setVehicleRegExpiry(result.reg_expiry)
-      if (!result.plate_no) toast.warning(t('permits.scan.failed', { document: t('permits.vehicle.licence') }))
-    } catch {
-      toast.warning(t('permits.scan.failed', { document: t('permits.vehicle.licence') }))
-    }
-  }
-
   const openBookPdf = async (): Promise<void> => {
     if (!permit?.book_id) return
     try {
@@ -375,8 +357,17 @@ export function PermitDetailDialog({
     Boolean(permit?.book_id) &&
     ['none', 'rejected', 'returned'].includes(approvalState)
 
+  // Leaving now would look like a cancel, but what is being saved would still be saved.
+  const saving = addPeople.isPending || addVehicle.isPending
+  const unsaved = peopleToAdd.length > 0 || !isBlankVehicle(vehicle)
+  const leave = (action: () => void): void => {
+    if (saving) return
+    if (unsaved) setAfterDiscard(() => action)
+    else action()
+  }
+
   return (
-    <DialogRoot open={open} onOpenChange={onOpenChange}>
+    <DialogRoot open={open} onOpenChange={(next) => (next ? onOpenChange(true) : leave(() => onOpenChange(false)))}>
       <DialogContent className="max-w-4xl max-h-[calc(100dvh-3.5rem)]">
         <DialogHeader>
           <DialogTitle className={permit ? undefined : 'sr-only'}>
@@ -432,7 +423,7 @@ export function PermitDetailDialog({
 
               {/* Renew panel */}
               {renewOpen && canEdit && !isRevoked && permit.renewed_by_id == null && (
-                <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+                <div ref={renewPanel} className="flex flex-col gap-2 rounded-lg border border-border p-3">
                   <h3 className="font-semibold">{t('permits.renew.title')}</h3>
                   <p className="text-muted-foreground">{t('permits.renew.help')}</p>
                   <ValidityPicker value={renewValidity} onChange={setRenewValidity} />
@@ -475,14 +466,14 @@ export function PermitDetailDialog({
                     <PermitLink
                       text={t('permits.renew.renewalOf')}
                       no={permit.renewed_from_no}
-                      onClick={() => onOpenPermit(permit.renewed_from_id!)}
+                      onClick={() => leave(() => onOpenPermit(permit.renewed_from_id!))}
                     />
                   )}
                   {permit.renewed_by_id != null && (
                     <PermitLink
                       text={t('permits.renew.renewedBy')}
                       no={permit.renewed_by_no}
-                      onClick={() => onOpenPermit(permit.renewed_by_id!)}
+                      onClick={() => leave(() => onOpenPermit(permit.renewed_by_id!))}
                     />
                   )}
                 </p>
@@ -692,7 +683,7 @@ export function PermitDetailDialog({
                       type="button"
                       className="self-end max-md:min-h-11"
                       disabled={!canAddPeople || addPeople.isPending}
-                      onClick={() => addPeople.mutate()}
+                      onClick={() => addPeople.mutate(peopleToAdd)}
                     >
                       <UserPlus className="me-1.5 h-4 w-4" aria-hidden />
                       {t('permits.person.addCount', { count: Math.max(1, peopleToAdd.length) })}
@@ -783,95 +774,23 @@ export function PermitDetailDialog({
                   </ul>
                 )}
 
-                {/* Add vehicle (edit + not revoked) */}
                 {canEdit && !isRevoked && (
-                  <div className="flex flex-col gap-2">
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_0.9fr_1fr_auto]">
-                      <input
-                        className={inputCls}
-                        placeholder={t('permits.vehicle.plate')}
-                        value={vehiclePlate}
-                        onChange={(e) => setVehiclePlate(e.target.value)}
-                      />
-                      <select
-                        className={inputCls}
-                        aria-label={t('permits.vehicle.plateEmirate')}
-                        value={vehiclePlateEmirate}
-                        onChange={(e) => setVehiclePlateEmirate(e.target.value)}
-                      >
-                        <option value="">{t('permits.vehicle.plateEmirate')}</option>
-                        {EMIRATES.map((em) => (
-                          <option key={em.value} value={em.value}>
-                            {em.label}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        className={inputCls}
-                        placeholder={t('permits.vehicle.makeModel')}
-                        dir="auto"
-                        value={vehicleMakeModel}
-                        onChange={(e) => setVehicleMakeModel(e.target.value)}
-                      />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={
-                          (vehiclePlate.trim().length === 0 && vehicleMakeModel.trim().length === 0) ||
-                          addVehicle.isPending
-                        }
-                        onClick={() => addVehicle.mutate()}
-                      >
-                        <Car className="me-1.5 h-4 w-4" aria-hidden />
-                        {t('permits.vehicle.add')}
-                      </Button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      <input
-                        className={inputCls}
-                        placeholder={t('permits.vehicle.colour')}
-                        dir="auto"
-                        value={vehicleColour}
-                        onChange={(e) => setVehicleColour(e.target.value)}
-                      />
-                      <input
-                        className={inputCls}
-                        placeholder={t('permits.vehicle.plateCategory')}
-                        value={vehiclePlateCategory}
-                        onChange={(e) => setVehiclePlateCategory(e.target.value)}
-                      />
-                      <input
-                        className={`${inputCls} font-mono`}
-                        placeholder={t('permits.vehicle.trafficNo')}
-                        value={vehicleTrafficNo}
-                        onChange={(e) => setVehicleTrafficNo(e.target.value)}
-                      />
-                      <label className="flex flex-col gap-1">
-                        <span className="text-xs text-muted-foreground">{t('permits.vehicle.regExpiry')}</span>
-                        <input
-                          type="date"
-                          aria-label={t('permits.vehicle.regExpiry')}
-                          className={`${inputCls} font-mono`}
-                          value={vehicleRegExpiry}
-                          onChange={(e) => setVehicleRegExpiry(e.target.value)}
-                        />
-                      </label>
-                    </div>
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground hover:text-primary">
-                      <ScanLine className="h-3.5 w-3.5" aria-hidden />
-                      {t('permits.vehicle.scanLicence')}
-                      <input
-                        type="file"
-                        accept="image/*,application/pdf"
-                        aria-label={t('permits.vehicle.scanLicence')}
-                        className="sr-only"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0]
-                          if (file) void handleScanLicence(file)
-                          e.target.value = ''
-                        }}
-                      />
-                    </label>
+                  <div className="flex flex-col gap-2.5">
+                    <VehicleFields
+                      row={vehicle}
+                      onRow={(change) => setVehicle((current) => (current.key === vehicle.key ? change(current) : current))}
+                      onRemove={() => setVehicle(newVehicle())}
+                      removeLabel={t('permits.vehicle.clear')}
+                    />
+                    <Button
+                      type="button"
+                      className="self-end max-md:min-h-11"
+                      disabled={isBlankVehicle(vehicle) || vehicle.scan === 'reading' || addVehicle.isPending}
+                      onClick={() => addVehicle.mutate(vehicle)}
+                    >
+                      <Car className="me-1.5 h-4 w-4" aria-hidden />
+                      {t('permits.vehicle.add')}
+                    </Button>
                   </div>
                 )}
               </section>
@@ -1014,6 +933,20 @@ export function PermitDetailDialog({
             if (pendingRemove?.kind === 'person') removePerson.mutate(pendingRemove.id)
             else if (pendingRemove?.kind === 'vehicle') removeVehicle.mutate(pendingRemove.id)
             else removeDoc.mutate()
+          }}
+        />
+        <ConfirmDialog
+          open={afterDiscard !== null}
+          onOpenChange={(next) => {
+            if (!next) setAfterDiscard(null)
+          }}
+          title={t('permits.form.discardTitle')}
+          description={t('permits.form.discardHelp')}
+          confirmLabel={t('permits.form.discard')}
+          destructive
+          onConfirm={() => {
+            setAfterDiscard(null)
+            afterDiscard?.()
           }}
         />
       </DialogContent>
