@@ -127,16 +127,22 @@ _EMIRATE_ALIASES: dict[str, str] = {
     "fujairah": "الفجيرة",
     "fuj": "الفجيرة",
 }
-_CANON_EMIRATES = frozenset(_EMIRATE_ALIASES.values())
+
+
+def _emirate_key(name: str) -> str:
+    """One key for the spellings of an Arabic emirate name: hamza, ta marbuta and spaces."""
+    return re.sub(r"\s", "", name).translate(str.maketrans("أإآة", "ااا\u0647"))
+
+
+_CANON_EMIRATES = {_emirate_key(name): name for name in _EMIRATE_ALIASES.values()}
 
 
 def normalize_emirate(raw: str | None) -> str | None:
     """Map an OCR'd place-of-issue to its canonical Arabic name, or None."""
     if not raw:
         return None
-    raw = raw.strip()
-    if raw in _CANON_EMIRATES:
-        return raw
+    if canonical := _CANON_EMIRATES.get(_emirate_key(raw)):
+        return canonical
     return _EMIRATE_ALIASES.get(re.sub(r"[^a-z]", "", raw.lower()))
 
 

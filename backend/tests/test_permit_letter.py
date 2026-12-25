@@ -1,7 +1,7 @@
 # backend/tests/test_permit_letter.py
 from datetime import date
 
-from app.core.permit_letter import build_permit_letter_html
+from app.core.permit_letter import PermitRenewalReference, build_permit_letter_html
 
 P1 = [{"name": "Ali", "uae_id": "784-1", "nationality": "مصر"}]
 P2 = [*P1, {"name": "Rakesh", "uae_id": "784-2", "nationality": "الهند"}]
@@ -256,3 +256,48 @@ def test_letter_renders_job_and_no_end_date() -> None:
     assert legacy_row in html and legacy_row.count("<td>") == 5
     assert "شهران اعتباراً من 2026/08/06" in html
     assert "2026/10/05" not in html
+
+
+def test_renewal_letter_cites_the_earlier_letter_and_its_basis():
+    html = _sample(
+        renewal=PermitRenewalReference(
+            letter_ref="1/5/42",
+            letter_date=date(2026, 6, 2),
+            ended_on=date(2026, 6, 30),
+            reason="استمرار عقد الصيانة <1>",
+        )
+    )
+    assert "وبالإشارة إلى كتابنا رقم 1/5/42 المؤرخ 2026/06/02" in html
+    assert "المحددة صلاحيته حتى 2026/06/30" in html
+    assert "تجديد التصريح للأفراد المذكورين فيه بناءً على استمرار عقد الصيانة &lt;1&gt;" in html
+    # The request itself and both tables are those of a first permit.
+    assert "ويرجى من سيادتكم السماح للأفراد المبيّنين" in html
+    assert "الجدول الأول" in html and "الجدول الثاني" in html
+
+
+def test_renewal_letter_without_an_earlier_letter_or_reason():
+    html = _sample(
+        people=P1,
+        renewal=PermitRenewalReference(
+            letter_ref=None, letter_date=None, ended_on=date(2026, 6, 30)
+        ),
+    )
+    assert "وبالإشارة إلى التصريح السابق" in html
+    assert "تجديد التصريح للفرد المذكور فيه، ويرجى" in html
+
+
+def test_renewal_letter_with_other_people_points_at_its_own_table():
+    renewal = PermitRenewalReference(
+        letter_ref="1/5/42",
+        letter_date=date(2026, 6, 2),
+        ended_on=date(2026, 6, 30),
+        same_people=False,
+    )
+    html = _sample(renewal=renewal)
+    assert "المذكورين فيه" not in html
+    assert "تجديد التصريح للأفراد المبيّنين بالكشف أدناه، ويرجى" in html
+    assert "تجديد التصريح للفرد المبيّن بالكشف أدناه، ويرجى" in _sample(people=P1, renewal=renewal)
+
+
+def test_first_permit_letter_does_not_mention_renewal():
+    assert "تجديد" not in _sample()
