@@ -885,90 +885,92 @@ Describe 'mng activation proof' {
     }
 }
 
-Describe 'mng release rehearsal on a scratch checkout' {
-    # Each run is a separate process, so an interrupted one really dies.
-    function Set-RehearsalFile([string] $Path, [string] $Value) {
-        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path)) | Out-Null
-        [IO.File]::WriteAllText($Path, $Value)
+# The release rehearsal on a scratch checkout, in groups that CI runs on separate machines.
+# Each run is a separate process, so an interrupted one really dies.
+function Set-RehearsalFile([string] $Path, [string] $Value) {
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path)) | Out-Null
+    [IO.File]::WriteAllText($Path, $Value)
+}
+function New-RehearsalVersion([string] $Version, [string] $Schema) {
+    Set-RehearsalFile (Join-Path $seed 'version.txt') $Version
+    Set-RehearsalFile (Join-Path $seed 'requirements.txt') $Version
+    Set-RehearsalFile (Join-Path $seed 'backend/schema.txt') $Schema
+    Invoke-TestGit $seed @('add', '-A')
+    Invoke-TestGit $seed @('commit', '-qm', $Version)
+    Invoke-TestGit $seed @('push', '-q', 'origin', 'main')
+    return (& git -C $seed rev-parse HEAD).Trim()
+}
+function Invoke-Rehearsal([string] $Command, [string] $FailAt, [string] $CrashAt, [string] $Sick) {
+    Remove-Item -LiteralPath (Join-Path $fixture 'events.log') -ErrorAction SilentlyContinue
+    $shell = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'mng-rehearsal.ps1'), '-Fixture', $fixture, '-Command', $Command)
+    if ($env:OS -eq 'Windows_NT') { $arguments = @('-ExecutionPolicy', 'Bypass') + $arguments }
+    if ($FailAt) { $arguments += '-FailAt', $FailAt }
+    if ($CrashAt) { $arguments += '-CrashAt', $CrashAt }
+    if ($Sick) { $arguments += '-Sick', $Sick }
+    $output = (& $shell @arguments) -join ' '
+    $service = Get-Content -LiteralPath (Join-Path $fixture 'service.json') -Raw | ConvertFrom-Json
+    $receiptFile = Join-Path $live 'data/mng-deploy.json'
+    [pscustomobject]@{
+        Code = $LASTEXITCODE; Output = $output; Up = $service.running; Auto = $service.auto; Pid = $service.pid
+        Events = @(Get-Content -LiteralPath (Join-Path $fixture 'events.log') -ErrorAction SilentlyContinue)
+        Receipt = $(if (Test-Path $receiptFile) { Get-Content -LiteralPath $receiptFile -Raw | ConvertFrom-Json })
     }
-    function New-RehearsalVersion([string] $Version, [string] $Schema) {
-        Set-RehearsalFile (Join-Path $seed 'version.txt') $Version
-        Set-RehearsalFile (Join-Path $seed 'requirements.txt') $Version
-        Set-RehearsalFile (Join-Path $seed 'backend/schema.txt') $Schema
-        Invoke-TestGit $seed @('add', '-A')
-        Invoke-TestGit $seed @('commit', '-qm', $Version)
-        Invoke-TestGit $seed @('push', '-q', 'origin', 'main')
-        return (& git -C $seed rev-parse HEAD).Trim()
+}
+function Get-RehearsalLive {
+    $files = 'version.txt', 'venv/packages.txt', 'backend/app/static/assets/app.js', 'data/gssg.db' |
+        ForEach-Object { [IO.File]::ReadAllText((Join-Path $live $_)).Trim() }
+    $dirty = & git -C $live status --porcelain
+    return ($files -join ' ') + $(if ($dirty) { ' DIRTY ' + ($dirty -join ',') })
+}
+$newRehearsalFixture = {
+    # Built once, then copied to the same path: Git setup is slow on Windows.
+    $fixture = Join-Path $TestDrive 'rehearsal'
+    $template = Join-Path $TestDrive 'rehearsal-template'
+    $seed = Join-Path $fixture 'seed'
+    $live = Join-Path $fixture 'checkout'
+    if (Test-Path -LiteralPath $template) {
+        Remove-Item -LiteralPath $fixture -Recurse -Force
+        Copy-Item -LiteralPath $template -Destination $fixture -Recurse -Force
+        $v1 = (& git -C $live rev-parse HEAD).Trim()
+        return
     }
-    function Invoke-Rehearsal([string] $Command, [string] $FailAt, [string] $CrashAt, [string] $Sick) {
-        Remove-Item -LiteralPath (Join-Path $fixture 'events.log') -ErrorAction SilentlyContinue
-        $shell = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
-        $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'mng-rehearsal.ps1'), '-Fixture', $fixture, '-Command', $Command)
-        if ($env:OS -eq 'Windows_NT') { $arguments = @('-ExecutionPolicy', 'Bypass') + $arguments }
-        if ($FailAt) { $arguments += '-FailAt', $FailAt }
-        if ($CrashAt) { $arguments += '-CrashAt', $CrashAt }
-        if ($Sick) { $arguments += '-Sick', $Sick }
-        $output = (& $shell @arguments) -join ' '
-        $service = Get-Content -LiteralPath (Join-Path $fixture 'service.json') -Raw | ConvertFrom-Json
-        $receiptFile = Join-Path $live 'data/mng-deploy.json'
-        [pscustomobject]@{
-            Code = $LASTEXITCODE; Output = $output; Up = $service.running; Auto = $service.auto; Pid = $service.pid
-            Events = @(Get-Content -LiteralPath (Join-Path $fixture 'events.log') -ErrorAction SilentlyContinue)
-            Receipt = $(if (Test-Path $receiptFile) { Get-Content -LiteralPath $receiptFile -Raw | ConvertFrom-Json })
-        }
-    }
-    function Get-RehearsalLive {
-        $files = 'version.txt', 'venv/packages.txt', 'backend/app/static/assets/app.js', 'data/gssg.db' |
-            ForEach-Object { [IO.File]::ReadAllText((Join-Path $live $_)).Trim() }
-        $dirty = & git -C $live status --porcelain
-        return ($files -join ' ') + $(if ($dirty) { ' DIRTY ' + ($dirty -join ',') })
-    }
+    New-Item -ItemType Directory -Path $seed -Force | Out-Null
+    Invoke-TestGit $fixture @('init', '--bare', '-q', 'origin.git')
+    Invoke-TestGit $seed @('init', '-q')
+    Invoke-TestGit $seed @('checkout', '-q', '-b', 'main')
+    Invoke-TestGit $seed @('config', 'user.email', 'sentinel-test@example.invalid')
+    Invoke-TestGit $seed @('config', 'user.name', 'Sentinel Test')
+    Invoke-TestGit $seed @('config', 'core.safecrlf', 'false') # No CRLF warnings on Windows.
+    Invoke-TestGit $seed @('remote', 'add', 'origin', (Join-Path $fixture 'origin.git'))
+    Set-RehearsalFile (Join-Path $seed '.gitignore') "data/`nvenv/`n.worktrees/`nfrontend/dist/`nbackend/app/static/assets/`nbackend/app/static/index.html`n"
+    Set-RehearsalFile (Join-Path $seed 'backend/serve.py') 'serve'
+    Set-RehearsalFile (Join-Path $seed 'backend/app/static/sw.js') 'worker'
+    Set-RehearsalFile (Join-Path $seed 'frontend/public-sw.js') 'worker'
+    Set-RehearsalFile (Join-Path $seed 'frontend/package.json') '{"packageManager":"pnpm@1.0.0"}'
+    $v1 = New-RehearsalVersion 'v1' 's1'
+    Invoke-TestGit $fixture @('clone', '-q', '--branch', 'main', 'origin.git', 'checkout')
+    # The layout and receipt that the previous mng leaves behind.
+    Set-RehearsalFile (Join-Path $live 'venv/Scripts/python.exe') 'fixture only'
+    Set-RehearsalFile (Join-Path $live 'venv/packages.txt') 'v1'
+    Set-RehearsalFile (Join-Path $live 'backend/app/static/assets/app.js') 'v1'
+    Set-RehearsalFile (Join-Path $live 'backend/app/static/index.html') '<script src="/assets/app.js"></script><!-- v1 -->'
+    Set-RehearsalFile (Join-Path $live 'data/gssg.db') 's1'
+    Set-RehearsalFile (Join-Path $live 'data/mng-frontend.json') (
+        Get-MngBundleEvidence (Join-Path $live 'backend/app/static') | ConvertTo-Json -Depth 9)
+    Set-RehearsalFile (Join-Path $live 'data/mng-deploy.json') (@{
+        target_sha = $v1; last_verified_sha = $v1; stage = 'complete'; result = 'verified'
+        started_utc = '2026-01-01T00:00:00Z'; updated_utc = '2026-01-01T00:00:00Z'; detail = ''
+        listener_pid = 40; listener_started_utc = '2026-01-01T00:00:40.0000000Z'
+        checkpoint = 'gssg-backup-old'; port = 8765; data_dir = (Join-Path $live 'data')
+    } | ConvertTo-Json)
+    Set-RehearsalFile (Join-Path $fixture 'service.json') '{"running":true,"auto":true,"pid":40}'
+    Set-RehearsalFile (Join-Path $seed 'added.txt') 'new in v2'
+    Copy-Item -LiteralPath $fixture -Destination $template -Recurse -Force
+}
 
-    BeforeEach {
-        # Built once, then copied to the same path: Git setup is slow on Windows.
-        $fixture = Join-Path $TestDrive 'rehearsal'
-        $template = Join-Path $TestDrive 'rehearsal-template'
-        $seed = Join-Path $fixture 'seed'
-        $live = Join-Path $fixture 'checkout'
-        if (Test-Path -LiteralPath $template) {
-            Remove-Item -LiteralPath $fixture -Recurse -Force
-            Copy-Item -LiteralPath $template -Destination $fixture -Recurse -Force
-            $v1 = (& git -C $live rev-parse HEAD).Trim()
-            return
-        }
-        New-Item -ItemType Directory -Path $seed -Force | Out-Null
-        Invoke-TestGit $fixture @('init', '--bare', '-q', 'origin.git')
-        Invoke-TestGit $seed @('init', '-q')
-        Invoke-TestGit $seed @('checkout', '-q', '-b', 'main')
-        Invoke-TestGit $seed @('config', 'user.email', 'sentinel-test@example.invalid')
-        Invoke-TestGit $seed @('config', 'user.name', 'Sentinel Test')
-        Invoke-TestGit $seed @('config', 'core.safecrlf', 'false') # No CRLF warnings on Windows.
-        Invoke-TestGit $seed @('remote', 'add', 'origin', (Join-Path $fixture 'origin.git'))
-        Set-RehearsalFile (Join-Path $seed '.gitignore') "data/`nvenv/`n.worktrees/`nfrontend/dist/`nbackend/app/static/assets/`nbackend/app/static/index.html`n"
-        Set-RehearsalFile (Join-Path $seed 'backend/serve.py') 'serve'
-        Set-RehearsalFile (Join-Path $seed 'backend/app/static/sw.js') 'worker'
-        Set-RehearsalFile (Join-Path $seed 'frontend/public-sw.js') 'worker'
-        Set-RehearsalFile (Join-Path $seed 'frontend/package.json') '{"packageManager":"pnpm@1.0.0"}'
-        $v1 = New-RehearsalVersion 'v1' 's1'
-        Invoke-TestGit $fixture @('clone', '-q', '--branch', 'main', 'origin.git', 'checkout')
-        # The layout and receipt that the previous mng leaves behind.
-        Set-RehearsalFile (Join-Path $live 'venv/Scripts/python.exe') 'fixture only'
-        Set-RehearsalFile (Join-Path $live 'venv/packages.txt') 'v1'
-        Set-RehearsalFile (Join-Path $live 'backend/app/static/assets/app.js') 'v1'
-        Set-RehearsalFile (Join-Path $live 'backend/app/static/index.html') '<script src="/assets/app.js"></script><!-- v1 -->'
-        Set-RehearsalFile (Join-Path $live 'data/gssg.db') 's1'
-        Set-RehearsalFile (Join-Path $live 'data/mng-frontend.json') (
-            Get-MngBundleEvidence (Join-Path $live 'backend/app/static') | ConvertTo-Json -Depth 9)
-        Set-RehearsalFile (Join-Path $live 'data/mng-deploy.json') (@{
-            target_sha = $v1; last_verified_sha = $v1; stage = 'complete'; result = 'verified'
-            started_utc = '2026-01-01T00:00:00Z'; updated_utc = '2026-01-01T00:00:00Z'; detail = ''
-            listener_pid = 40; listener_started_utc = '2026-01-01T00:00:40.0000000Z'
-            checkpoint = 'gssg-backup-old'; port = 8765; data_dir = (Join-Path $live 'data')
-        } | ConvertTo-Json)
-        Set-RehearsalFile (Join-Path $fixture 'service.json') '{"running":true,"auto":true,"pid":40}'
-        Set-RehearsalFile (Join-Path $seed 'added.txt') 'new in v2'
-        Copy-Item -LiteralPath $fixture -Destination $template -Recurse -Force
-    }
+Describe 'mng release rehearsal: prepare and refuse' {
+    BeforeEach { . $newRehearsalFixture }
 
     It 'prepares beside the running version and stops only for the switch, starting from the old layout' {
         $v2 = New-RehearsalVersion 'v2' 's2'
@@ -1052,6 +1054,10 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $run.Output | Should Match 'changed tracked files.*sw\.js'
         $run.Pid | Should Be 40
     }
+}
+
+Describe 'mng release rehearsal: go back' {
+    BeforeEach { . $newRehearsalFixture }
 
     It 'returns to the old version by itself when <Case> and no migration ran' -TestCases @(
         @{ Case = 'health fails'; Schema = 's1'; FailAt = ''; Sick = 'v2'; Reason = 'synthetic health failure' }
@@ -1128,6 +1134,10 @@ Describe 'mng release rehearsal on a scratch checkout' {
         $run.Up | Should Be $true
         $run.Auto | Should Be $true
     }
+}
+
+Describe 'mng release rehearsal: failures after a migration' {
+    BeforeEach { . $newRehearsalFixture }
 
     It 'goes back one step when a second migration stops halfway, and keeps the unverified version stopped' {
         $null = New-RehearsalVersion 'v2' 's2'
@@ -1194,6 +1204,10 @@ Describe 'mng release rehearsal on a scratch checkout' {
         (Invoke-Rehearsal update -Sick v5).Receipt.stage | Should Be 'rolled-back'
         Get-RehearsalLive | Should Be 'v4 v4 v4 s2'
     }
+}
+
+Describe 'mng release rehearsal: interrupted runs' {
+    BeforeEach { . $newRehearsalFixture }
 
     It 'completes on the next run after it was killed at <CrashAt>' -TestCases @(
         @{ CrashAt = 'build' }, @{ CrashAt = 'stop' }, @{ CrashAt = 'moved-venv' }, @{ CrashAt = 'checkout' }, @{ CrashAt = 'start' }

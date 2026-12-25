@@ -216,6 +216,11 @@ jobs:
     if: needs.scope.outputs.windows == 'true'
     runs-on: windows-2025
     timeout-minutes: 8
+    # One machine for each slow Describe; the last runs everything else.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         shell: powershell
@@ -223,6 +228,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # All that the suites read. A full checkout takes 10 seconds on Windows.
+          sparse-checkout: |
+            .github
+            scripts
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -238,6 +247,9 @@ jobs:
           }
           Expand-Archive $package (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules\Pester\4.10.1')
       - name: Test mng in Windows PowerShell 5.1
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) {
@@ -245,10 +257,31 @@ jobs:
           }
           Import-Module Pester -RequiredVersion 4.10.1 -Force
           '### mng on Windows PowerShell 5.1 / Pester 4.10.1' | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+          $slow = @(
+              'mng canonical release and recovery'
+              'mng release rehearsal: prepare and refuse'
+              'mng release rehearsal: go back'
+              'mng release rehearsal: failures after a migration'
+              'mng release rehearsal: interrupted runs'
+          )
+          $all = @(Select-String -LiteralPath scripts/mng.Tests.ps1 -Pattern "^Describe '([^']+)' \{$" | ForEach-Object { $_.Matches[0].Groups[1].Value })
+          # A group written in another way would be missing from the list and never run.
+          $written = @(Select-String -LiteralPath scripts/mng.Tests.ps1 -Pattern '^\s*Describe\b').Count
+          if ($all.Count -ne $written) { throw "Start each group of mng.Tests.ps1 with: Describe 'name' {" }
+          if ([int]$env:PARTS -ne $slow.Count + 1) { throw 'The matrix needs one part for each slow group and one for the rest.' }
+          $part = [int]$env:PART
+          if ($part -le $slow.Count) {
+              $runs = @(@{ Script = 'scripts/mng.Tests.ps1'; TestName = $slow[$part - 1] })
+          } else {
+              $runs = @(
+                  @{ Script = 'scripts/mng.Tests.ps1'; TestName = @($all | Where-Object { $_ -notin $slow }) }
+                  @{ Script = 'scripts/mng-observability.Tests.ps1' }
+              )
+          }
           $failed = $false
-          foreach ($suite in @('scripts/mng.Tests.ps1', 'scripts/mng-observability.Tests.ps1')) {
-              $result = Invoke-Pester -Script $suite -PassThru
-              "- ${suite}: $($result.PassedCount) passed, $($result.FailedCount) failed, $($result.SkippedCount) skipped." |
+          foreach ($run in $runs) {
+              $result = Invoke-Pester @run -PassThru
+              "- $($run.Script) $($run.TestName -join ', '): $($result.PassedCount) passed, $($result.FailedCount) failed, $($result.SkippedCount) skipped." |
                   Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
               if ($result.PassedCount -eq 0 -or $result.FailedCount -gt 0) { $failed = $true }
           }
