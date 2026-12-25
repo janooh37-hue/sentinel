@@ -5,12 +5,13 @@ wraps it in the app's built stylesheet and runs Edge (else Chrome) headless with
 ``--print-to-pdf``, so the file matches the browser's print: fonts, RTL, page
 breaks, the ``@page`` margin boxes.
 
-Posted HTML is untrusted. Its ``<script>`` tags are stripped and the page's CSP
-(``default-src 'none'``, so no scripts either) allows
-no network and no ``file:`` images: the only image (the brand wordmark) is
-inlined as a data URI here, and ``file:`` is allowed for fonts only (the app's
-own). The browser gets a throwaway profile and a timeout; a hung run is killed
-with its whole process tree.
+Posted HTML is untrusted. Only the report's own layout tags are kept, because a
+CSP does not stop a page from navigating (``<meta http-equiv="refresh">``) to an
+internal address or a file. The page's CSP then allows no scripts, no network
+and no ``file:`` images: the only image (the brand wordmark) is inlined as a
+data URI here, and ``file:`` is allowed for fonts only (the app's own). The
+browser itself gets a proxy that does not exist, a throwaway profile and a
+timeout; a hung run is killed with its whole process tree.
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import nh3
+
 from app.api.errors import AppError
 
 STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
@@ -30,7 +33,21 @@ TIMEOUT_S = 60
 
 _CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src file: data:"
 _BRAND_SRC = re.compile(r'src="/brand/([\w.-]+\.png)"')
-_SCRIPT = re.compile(r"<script\b.*?</script\s*>", re.IGNORECASE | re.DOTALL)
+_TAGS = {
+    *("b", "bdi", "br", "caption", "col", "colgroup", "dd", "div", "dl", "dt", "em"),
+    *("figcaption", "figure", "footer", "h1", "h2", "h3", "h4", "header", "i", "img"),
+    *("li", "ol", "p", "rect", "section", "small", "span", "strong", "sub", "sup", "svg"),
+    *("table", "tbody", "td", "tfoot", "th", "thead", "tr", "u", "ul"),
+}
+_ATTRIBUTES = {
+    "*": {"aria-hidden", "aria-label", "class", "dir", "lang", "role", "style"},
+    "col": {"span"},
+    "img": {"alt", "height", "src", "width"},
+    "rect": {"fill", "height", "rx", "ry", "width", "x", "y"},
+    "svg": {"fill", "height", "viewBox", "width"},
+    "td": {"colspan", "rowspan"},
+    "th": {"colspan", "rowspan", "scope"},
+}
 
 
 def find_browser() -> Path | None:
@@ -64,7 +81,8 @@ def _inline_brand(match: re.Match[str]) -> str:
 def document(sheet_html: str, *, lang: str) -> str:
     """The sheet as a standalone page, laid out as it is in the app (``#root``
     carries the print rules that flatten backgrounds)."""
-    body = _BRAND_SRC.sub(_inline_brand, _SCRIPT.sub("", sheet_html))
+    clean = nh3.clean(sheet_html, tags=_TAGS, attributes=_ATTRIBUTES, url_schemes={"data"})
+    body = _BRAND_SRC.sub(_inline_brand, clean)
     direction = "rtl" if lang == "ar" else "ltr"
     return (
         f'<!doctype html><html lang="{lang}" dir="{direction}"><head><meta charset="utf-8">'
@@ -111,6 +129,10 @@ def print_sheet(sheet_html: str, *, lang: str) -> bytes:
                 # relaunches itself de-elevated and exits without printing.
                 "--do-not-de-elevate",
                 "--allow-file-access-from-files",
+                # No network: nothing listens on the proxy. Chromium skips a
+                # proxy for loopback and link-local unless told otherwise.
+                "--proxy-server=http://127.0.0.1:9",
+                "--proxy-bypass-list=<-loopback>",
                 f"--user-data-dir={work / 'profile'}",
                 "--no-pdf-header-footer",
                 f"--print-to-pdf={out}",

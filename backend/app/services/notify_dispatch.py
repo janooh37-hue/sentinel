@@ -33,6 +33,7 @@ from app.services import notify_format as nf
 log = logging.getLogger(__name__)
 
 _last_health: bool | None = None
+_warned_no_store = False
 
 RETRY_WINDOW_MINUTES = 5
 RETRY_BACKOFF_SECONDS = 30
@@ -871,6 +872,7 @@ def _give_up_on_whatsapp(message: OutboundMessage) -> dict[str, object]:
 
 def poll_deliveries(db: Session, *, now: datetime | None = None) -> int:
     """Channel-aware delivery poll for accepted, non-terminal, recent rows."""
+    global _warned_no_store
     now = now or _now()
     cutoff = now - timedelta(hours=_DELIVERY_POLL_WINDOW_HOURS)
     rows = list(
@@ -887,8 +889,11 @@ def poll_deliveries(db: Session, *, now: datetime | None = None) -> int:
         )
     )
     finalized = 0
+    no_store = False
     for row in rows:
         assert row.provider_msg_id is not None  # query ensures provider_msg_id IS NOT NULL
+        if no_store and row.channel != "sms":
+            continue  # the gateway would refuse each one, at about two seconds a request
         if row.channel == "sms":
             res = sms_client.get_delivery(row.provider_msg_id)
             state: str | None = res.state
@@ -896,6 +901,13 @@ def poll_deliveries(db: Session, *, now: datetime | None = None) -> int:
             res_wa = openwa_client.get_ack(row.provider_msg_id, openwa_client._chat_id(row.phone))
             state = res_wa.state
             res = res_wa  # type: ignore[assignment]
+            no_store = res_wa.no_store
+            if no_store and not _warned_no_store:
+                log.warning(
+                    "openwa: WhatsApp delivery status is unavailable: "
+                    "the gateway session runs without its message store"
+                )
+                _warned_no_store = True
         row.delivery_checked_at = now
         if not res.ok:
             continue

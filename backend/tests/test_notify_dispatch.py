@@ -210,6 +210,35 @@ def test_poll_deliveries_routes_to_correct_client(db_session, emp, monkeypatch):
     assert wa_row.delivery_state == "read"
 
 
+def test_poll_asks_a_gateway_without_a_message_store_once_and_still_checks_sms(
+    db_session, emp, monkeypatch, caplog
+):
+    monkeypatch.setattr(notify_dispatch, "_warned_no_store", False)
+    for n in range(3):
+        _make_outbound(db_session, emp, channel="whatsapp", provider_msg_id=f"w{n}")
+    sms_row = _make_outbound(db_session, emp, channel="sms", provider_msg_id="s1")
+    asked = []
+
+    def refuse(mid, chat_id):
+        asked.append(mid)
+        return openwa_client.DeliveryResult(ok=False, error="HTTP 400", no_store=True)
+
+    monkeypatch.setattr(openwa_client, "get_ack", refuse)
+    monkeypatch.setattr(
+        sms_client,
+        "get_delivery",
+        lambda mid: sms_client.DeliveryResult(ok=True, state="Delivered"),
+    )
+
+    notify_dispatch.poll_deliveries(db_session)
+    notify_dispatch.poll_deliveries(db_session)
+
+    assert len(asked) == 2  # One question per run, so a repaired gateway is noticed.
+    db_session.refresh(sms_row)
+    assert sms_row.delivery_state == "Delivered"
+    assert caplog.text.count("WhatsApp delivery status is unavailable") == 1
+
+
 # ── poll_deliveries edge-case tests ──────────────────────────────────────────
 
 

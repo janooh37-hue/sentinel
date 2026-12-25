@@ -119,6 +119,21 @@ def test_get_ack_maps_ack_int_to_state():
     assert r.ok and r.state == "read"
 
 
+def test_get_ack_tells_a_gateway_without_a_message_store_from_other_refusals():
+    replies = iter(
+        [
+            httpx.Response(
+                400, json={"message": 'Enable NOWEB store "config.noweb.store.enabled=True"'}
+            ),
+            httpx.Response(400, json={"message": "bad message id"}),
+        ]
+    )
+    _mock(lambda req: next(replies))
+    assert openwa_client.get_ack("m1", "971500000000@c.us").no_store
+    other = openwa_client.get_ack("m1", "971500000000@c.us")
+    assert not other.ok and not other.no_store
+
+
 def test_is_registered_true():
     def handler(req):
         assert req.url.path == "/api/contacts/check-exists"

@@ -8,7 +8,6 @@ key isn't exposed to unauthenticated callers.
 from __future__ import annotations
 
 from typing import Annotated
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.orm import Session
@@ -16,34 +15,12 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.api.errors import AppError
 from app.core import vapid
-from app.core.roles import INMATE_REPORTER_ROLE
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.push import EndpointIn, PushSubscriptionIn, VapidKeyOut
 from app.services import push_service
 
 router = APIRouter(prefix="/push", tags=["push"])
-
-
-def _is_browser_push_endpoint(endpoint: str) -> bool:
-    # Enabling the self-service route for a new scoped role must not give
-    # its users a way to direct background connections to arbitrary servers.
-    try:
-        url = urlsplit(endpoint)
-        host = url.hostname or ""
-        return (
-            url.scheme == "https"
-            and url.port in (None, 443)
-            and url.username is None
-            and url.password is None
-            and not url.fragment
-            and (
-                host in {"fcm.googleapis.com", "updates.push.services.mozilla.com"}
-                or host.endswith((".push.apple.com", ".notify.windows.com"))
-            )
-        )
-    except ValueError:
-        return False
 
 
 @router.get("/vapid-public-key", response_model=VapidKeyOut)
@@ -60,7 +37,7 @@ def subscribe(
     db: Annotated[Session, Depends(get_db)],
 ) -> Response:
     """Upsert a push subscription for the signed-in user."""
-    if user.role == INMATE_REPORTER_ROLE and not _is_browser_push_endpoint(payload.endpoint):
+    if not push_service.is_browser_push_endpoint(payload.endpoint):
         raise AppError(
             "PUSH_ENDPOINT_INVALID", "Unsupported notification service.", http_status=422
         )
