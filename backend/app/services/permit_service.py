@@ -191,6 +191,8 @@ def to_read(
         if db is not None and row.renewed_from_id is not None
         else None
     )
+    if renewed_from is not None and renewed_from.deleted_at is not None:
+        renewed_from = None  # Deleted, so there is nothing to open.
     renewed_by = _renewals(db, [row.id], issued=True).get(row.id) if db is not None else None
     return PermitRead.model_validate(
         {
@@ -209,6 +211,7 @@ def to_read(
             "book_id": book_id,
             "book_ref": book_ref,
             "approval_state": approval_state,
+            "renewed_from_id": renewed_from.id if renewed_from is not None else None,
             "renewed_from_no": renewed_from.permit_no if renewed_from is not None else None,
             "renewed_by_id": renewed_by.id if renewed_by is not None else None,
             "renewed_by_no": renewed_by.permit_no if renewed_by is not None else None,
@@ -880,65 +883,29 @@ def renew_permit(
         raise ValidationFailedError(
             "PERMIT_REVOKED", "A revoked permit cannot be renewed.", id=permit_id
         )
-    if (existing := _renewals(db, [permit_id]).get(permit_id)) is not None:
-        if existing.book_id is None:
-            # Its letter failed after the renewal was saved, so finish it with these terms.
-            existing.renewal_reason = (reason or "").strip() or None
-            _set_validity(existing, start=existing.start_date, validity=validity)
-            db.commit()
-            regenerate_permit_book(db, existing, actor=actor, submit=True)
-            return get_permit(db, existing.id)
+    # A renewal whose letter failed is finished here, from the permit as it stands now.
+    unfinished = _renewals(db, [permit_id]).get(permit_id)
+    if unfinished is not None and unfinished.book_id is not None:
         raise ValidationFailedError(
             "PERMIT_ALREADY_RENEWED",
-            f"This permit was already renewed as {existing.permit_no}.",
+            f"This permit was already renewed as {unfinished.permit_no}.",
             id=permit_id,
-            renewed_by=existing.permit_no,
+            renewed_by=unfinished.permit_no,
         )
-    people = _active_people(old)
-    if not people:
+    if not _active_people(old):
         raise ValidationFailedError(
             "PERMIT_NO_PEOPLE", "A permit must authorize at least one person."
         )
-    row = Permit(
-        company=old.company,
-        access_areas=old.access_areas,
-        zones=list(old.zones),
-        purpose=old.purpose,
-        notes=old.notes,
-        status="active",
-        manager_id=old.manager_id,
-        renewed_from_id=old.id,
-        renewal_reason=(reason or "").strip() or None,
-    )
+    row = unfinished or Permit(status="active", renewed_from_id=old.id)
+    row.company = old.company
+    row.access_areas = old.access_areas
+    row.zones = list(old.zones)
+    row.purpose = old.purpose
+    row.notes = old.notes
+    row.manager_id = old.manager_id
+    row.renewal_reason = (reason or "").strip() or None
     _set_validity(row, start=max(_today(), old.end_date + timedelta(days=1)), validity=validity)
-    vehicles = _active_vehicles(old)
-    row.people = [
-        PermitPerson(name=p.name, uae_id=p.uae_id, nationality=p.nationality, role=p.role)
-        for p in people
-    ]
-    row.vehicles = [
-        PermitVehicle(
-            plate_no=v.plate_no,
-            plate_emirate=v.plate_emirate,
-            make_model=v.make_model,
-            driver_name=v.driver_name,
-            colour=v.colour,
-            vehicle_type=v.vehicle_type,
-            plate_category=v.plate_category,
-            traffic_no=v.traffic_no,
-            reg_expiry=v.reg_expiry,
-        )
-        for v in vehicles
-    ]
-    db.add(row)
-    db.flush()
-    row.permit_no = f"PMT-{row.id:04d}"
-    for source, person in zip(people, row.people, strict=True):
-        person.id_doc_path = _copy_scan(source.id_doc_path, row.id, f"person_{person.id}")
-    for vehicle_source, vehicle in zip(vehicles, row.vehicles, strict=True):
-        vehicle.license_doc_path = _copy_scan(
-            vehicle_source.license_doc_path, row.id, f"vehicle_{vehicle.id}"
-        )
+    _copy_roster(db, old, row)
     db.commit()
     db.refresh(row)
     _audit(
@@ -955,6 +922,54 @@ def renew_permit(
     )
     regenerate_permit_book(db, row, actor=actor, submit=True)
     return get_permit(db, row.id)
+
+
+_PERSON_FIELDS = ("name", "uae_id", "nationality", "role")
+_VEHICLE_FIELDS = (
+    "plate_no",
+    "plate_emirate",
+    "make_model",
+    "driver_name",
+    "colour",
+    "vehicle_type",
+    "plate_category",
+    "traffic_no",
+    "reg_expiry",
+)
+
+
+def _copy_roster(db: Session, old: Permit, row: Permit) -> None:
+    """Give ``row`` the people, vehicles and scans that ``old`` authorizes now. Entries it
+    already holds stay with their scans; the rest go."""
+    people, vehicles = _active_people(old), _active_vehicles(old)
+    row.people = _matching(PermitPerson, _PERSON_FIELDS, people, _active_people(row))
+    row.vehicles = _matching(PermitVehicle, _VEHICLE_FIELDS, vehicles, _active_vehicles(row))
+    db.add(row)
+    db.flush()
+    row.permit_no = f"PMT-{row.id:04d}"
+    for source, person in zip(people, row.people, strict=True):
+        person.id_doc_path = person.id_doc_path or _copy_scan(
+            source.id_doc_path, row.id, f"person_{person.id}"
+        )
+    for vehicle_source, vehicle in zip(vehicles, row.vehicles, strict=True):
+        vehicle.license_doc_path = vehicle.license_doc_path or _copy_scan(
+            vehicle_source.license_doc_path, row.id, f"vehicle_{vehicle.id}"
+        )
+
+
+def _matching[T: (PermitPerson, PermitVehicle)](
+    model: type[T], fields: Sequence[str], sources: Sequence[T], held: Sequence[T]
+) -> list[T]:
+    """One entry per source, taken from ``held`` where the details are the same."""
+    left = list(held)
+    entries: list[T] = []
+    for source in sources:
+        values = {field: getattr(source, field) for field in fields}
+        same = next((e for e in left if all(getattr(e, f) == v for f, v in values.items())), None)
+        if same is not None:
+            left.remove(same)
+        entries.append(same if same is not None else model(**values))
+    return entries
 
 
 def _copy_scan(rel_path: str | None, permit_id: int, subdir: str) -> str | None:

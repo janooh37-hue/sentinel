@@ -1362,6 +1362,7 @@
     },
     "summary": {
       "active": "نشِط",
+      "withinDates": "ضمن المدة",
       "upcoming": "لم يبدأ بعد",
       "expiring": "قارب على الانتهاء",
       "expired": "منتهية",

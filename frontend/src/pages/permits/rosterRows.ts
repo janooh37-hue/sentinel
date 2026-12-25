@@ -17,9 +17,8 @@ export interface PersonRow {
   /** The ID card scan, uploaded once the person is saved. */
   file: File | null
   scan: ScanState
-  /** What the scan filled, and what the row held when it was picked. */
+  /** What the scan filled, to tell it from what was typed. */
   filled?: Partial<Record<string, string>>
-  before?: Partial<Record<string, string>>
 }
 
 export interface VehicleRow {
@@ -34,7 +33,6 @@ export interface VehicleRow {
   file: File | null
   scan: ScanState
   filled?: Partial<Record<string, string>>
-  before?: Partial<Record<string, string>>
 }
 
 let sequence = 0
@@ -78,7 +76,6 @@ type ScanFields<K extends string> = Record<K, string> & {
   file: File | null
   scan: ScanState
   filled?: Partial<Record<string, string>>
-  before?: Partial<Record<string, string>>
 }
 
 /** Attach a scan that is about to be read. What an earlier scan filled goes with that
@@ -87,10 +84,10 @@ export function startScan<K extends string, T extends ScanFields<K>>(row: T, fil
   const kept = Object.fromEntries(
     fields.map((field) => [field, row.filled?.[field] === row[field] ? '' : row[field]]),
   )
-  return { ...row, ...kept, file, scan: 'reading', before: kept, filled: {} }
+  return { ...row, ...kept, file, scan: 'reading', filled: {} }
 }
 
-/** Put what the scan read in the row, except where the operator typed since it was picked.
+/** Fill the empty fields with what the scan read; typed and corrected values stay.
  *  An answer for a scan that was replaced meanwhile is dropped. */
 export function finishScan<K extends string, T extends ScanFields<K>>(
   row: T,
@@ -103,7 +100,7 @@ export function finishScan<K extends string, T extends ScanFields<K>>(
   const filled = Object.fromEntries(
     fields.flatMap((field) => {
       const value = read[field]?.trim()
-      return value && row[field] === (row.before?.[field] ?? '') ? [[field, value]] : []
+      return value && !row[field].trim() ? [[field, value]] : []
     }),
   )
   return { ...row, ...filled, filled, scan }

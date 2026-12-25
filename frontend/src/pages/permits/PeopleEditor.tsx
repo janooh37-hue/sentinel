@@ -43,12 +43,15 @@ export function PeopleEditor({
   onRows,
   pasted,
   onPasted,
+  locked,
 }: {
   rows: PersonRow[]
   onRows: RowsUpdate<PersonRow>
   /** Text pasted but not added yet. The parent holds it, so it can say it is still there. */
   pasted: string
   onPasted: (text: string) => void
+  /** Rows being saved: they leave the list once saved, so they cannot be changed now. */
+  locked?: readonly PersonRow[]
 }): React.JSX.Element {
   const { t } = useTranslation()
   const [pasteOpen, setPasteOpen] = useState(false)
@@ -169,45 +172,47 @@ export function PeopleEditor({
           const missing = missingFields(row)
           return (
             <li key={row.key} className="rounded-lg border border-border p-2.5">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1.4fr_1.2fr_1fr_1fr_auto]">
-                {FIELDS.map(({ field, label, required }) => {
-                  const isMissing = required !== undefined && missing.includes(required)
-                  return (
-                    <label key={field} className="flex min-w-0 flex-col gap-1">
-                      <span className="text-xs text-muted-foreground">{t(label)}</span>
-                      <input
-                        className={cn(rosterInputCls, isMissing && 'border-warning')}
-                        placeholder={t(label)}
-                        aria-label={t(label)}
-                        aria-invalid={isMissing || undefined}
-                        dir={field === 'uae_id' ? 'ltr' : 'auto'}
-                        inputMode={field === 'uae_id' ? 'numeric' : undefined}
-                        value={row[field]}
-                        onChange={(e) => patch(row.key, (current) => ({ ...current, [field]: e.target.value }))}
-                      />
-                    </label>
-                  )
-                })}
-                <button
-                  type="button"
-                  aria-label={t('permits.roster.removeRow')}
-                  className="inline-flex h-11 w-11 items-center justify-center self-end rounded-md text-muted-foreground hover:bg-surface-tinted hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-9 md:w-9"
-                  onClick={() => {
-                    picked.current.delete(row.key)
-                    onRows((current) => current.filter((other) => other.key !== row.key))
-                  }}
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden />
-                </button>
-              </div>
-              <ScanSlot
-                file={row.file}
-                state={row.scan}
-                document={t('permits.person.idDoc')}
-                action={t('permits.person.scanId')}
-                needed={!isBlankPerson(row)}
-                onFile={(file) => pick(row.key, file)}
-              />
+              <fieldset disabled={locked?.some((other) => other.key === row.key)} className="min-w-0">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1.4fr_1.2fr_1fr_1fr_auto]">
+                  {FIELDS.map(({ field, label, required }) => {
+                    const isMissing = required !== undefined && missing.includes(required)
+                    return (
+                      <label key={field} className="flex min-w-0 flex-col gap-1">
+                        <span className="text-xs text-muted-foreground">{t(label)}</span>
+                        <input
+                          className={cn(rosterInputCls, isMissing && 'border-warning')}
+                          placeholder={t(label)}
+                          aria-label={t(label)}
+                          aria-invalid={isMissing || undefined}
+                          dir={field === 'uae_id' ? 'ltr' : 'auto'}
+                          inputMode={field === 'uae_id' ? 'numeric' : undefined}
+                          value={row[field]}
+                          onChange={(e) => patch(row.key, (current) => ({ ...current, [field]: e.target.value }))}
+                        />
+                      </label>
+                    )
+                  })}
+                  <button
+                    type="button"
+                    aria-label={t('permits.roster.removeRow')}
+                    className="inline-flex h-11 w-11 items-center justify-center self-end rounded-md text-muted-foreground hover:bg-surface-tinted hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-9 md:w-9"
+                    onClick={() => {
+                      picked.current.delete(row.key)
+                      onRows((current) => current.filter((other) => other.key !== row.key))
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden />
+                  </button>
+                </div>
+                <ScanSlot
+                  file={row.file}
+                  state={row.scan}
+                  document={t('permits.person.idDoc')}
+                  action={t('permits.person.scanId')}
+                  needed={!isBlankPerson(row)}
+                  onFile={(file) => pick(row.key, file)}
+                />
+              </fieldset>
             </li>
           )
         })}

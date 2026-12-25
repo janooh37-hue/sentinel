@@ -375,8 +375,20 @@ def test_renewing_again_finishes_a_renewal_whose_letter_failed(db_session, monke
 
     monkeypatch.setattr(svc, "regenerate_permit_book", real)
     month = PermitValidityPeriod(value=1, unit="month")
+    # The retry follows the old permit as it stands now, and never starts in the past.
+    kept = unfinished.people[0].id
+    svc.add_person(db_session, old.id, _person("Rakesh", uae_id="784-2"))
+    monkeypatch.setattr(svc, "_today", lambda: old.end_date + timedelta(days=30))
     renewed = svc.renew_permit(db_session, old.id, validity=month, reason="عقد جديد")
     assert renewed.id == unfinished.id
+    assert renewed.start_date == old.end_date + timedelta(days=30)
+    assert [p.name for p in renewed.people] == ["Worker", "Rakesh"]
+    assert renewed.people[0].id == kept
+    svc.remove_person(db_session, old.id, old.people[0].id)
+    db_session.get(Permit, renewed.id).book_id = None
+    db_session.commit()
+    renewed = svc.renew_permit(db_session, old.id, validity=month, reason="عقد جديد")
+    assert [p.name for p in renewed.people] == ["Rakesh"]
     assert renewed.book_id is not None
     assert (renewed.validity_unit, renewed.renewal_reason) == ("month", "عقد جديد")
 
@@ -646,6 +658,16 @@ def test_a_renewal_without_a_letter_does_not_count_as_renewed(db_session):
     # The app does not show it as the renewal, so it ends with the permit it renews.
     svc.revoke_permit(db_session, row.id)
     assert svc.get_permit(db_session, unfinished.id).status == "revoked"
+
+
+def test_a_renewal_does_not_link_to_a_deleted_permit(db_session):
+    row = _mk(db_session)
+    renewal = svc.renew_permit(
+        db_session, row.id, validity=PermitValidityPeriod(value=1, unit="week")
+    )
+    svc.soft_delete_permit(db_session, row.id)
+    read = svc.to_read(svc.get_permit(db_session, renewal.id), db=db_session)
+    assert (read.renewed_from_id, read.renewed_from_no) == (None, None)
 
 
 def test_soft_delete_hides_from_list(db_session):

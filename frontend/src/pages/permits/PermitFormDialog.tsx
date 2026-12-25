@@ -81,7 +81,8 @@ export function PermitFormDialog(props: Props): React.JSX.Element | null {
 function PermitFormWindow({ permit, onOpenChange, onSaved }: Props): React.JSX.Element {
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
-  const guard = useLeaveGuard(dirty, saving)
+  // Editing is not in the URL, so Back closes the form and stays on the permit under it.
+  const guard = useLeaveGuard(dirty, saving, permit ? () => onOpenChange(false) : undefined)
   const requestClose = (): void => guard.leave(() => onOpenChange(false))
 
   return (
@@ -350,6 +351,8 @@ function PermitForm({
                   <span className="text-xs text-muted-foreground">{t('permits.form.company')}</span>
                   <input
                     className={inputCls}
+                    // The copy belongs to this company, so the name waits for it.
+                    disabled={copyPrevious.isPending}
                     value={company}
                     dir="auto"
                     list={companyList}

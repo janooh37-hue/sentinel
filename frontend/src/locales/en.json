@@ -1230,6 +1230,7 @@
     },
     "summary": {
       "active": "Active",
+      "withinDates": "Within dates",
       "upcoming": "Upcoming",
       "expiring": "Expiring soon",
       "expired": "Expired",

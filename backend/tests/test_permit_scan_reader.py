@@ -98,6 +98,10 @@ def test_model_joins_the_make_printed_as_the_vehicle_type() -> None:
     assert read_vehicle(text)["make_model"] == "تويوتا هايلكس"
 
 
+def test_a_make_outside_the_list_stays_with_its_model() -> None:
+    assert read_vehicle("Make BYD\nModel ATTO 3")["make_model"] == "BYD ATTO 3"
+
+
 def test_a_company_owner_is_not_the_driver() -> None:
     assert "driver_name" not in read_vehicle("Owner شركة الواحة للصيانة المالك")
     assert "driver_name" not in read_vehicle("Owner: AL WAHA MAINTENANCE LLC")

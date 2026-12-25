@@ -98,13 +98,6 @@ export function PermitDetailDialog({
     enabled: open,
   })
   const permit = query.data
-  useEffect(() => {
-    const missing =
-      (query.isSuccess && !query.data) ||
-      (query.error instanceof ApiError && query.error.status === 404)
-    if (missing) onNotFound()
-  }, [onNotFound, query.data, query.error, query.isSuccess])
-
   const [renewOpen, setRenewOpen] = useState(startRenewing)
   const [revokeOpen, setRevokeOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -140,6 +133,12 @@ export function PermitDetailDialog({
   const onErr = (err: unknown): void => {
     toast.error(apiErrorMessage(err))
   }
+  /** For a save that may stand with only its letter missing: show what was saved, so it is
+   *  not sent twice. */
+  const onErrRefresh = (err: unknown): void => {
+    invalidate()
+    onErr(err)
+  }
   const peopleToAdd = newPeople.filter((row) => !isBlankPerson(row))
   const canAddPeople =
     peopleToAdd.length > 0 && peopleToAdd.every((row) => missingFields(row).length === 0 && row.scan !== 'reading')
@@ -169,7 +168,7 @@ export function PermitDetailDialog({
       })
       if (failed) toast.warning(t('permits.attachFailed', { count: failed }), { reference: permit?.permit_no ?? undefined })
     },
-    onError: onErr,
+    onError: onErrRefresh,
   })
 
   const removePerson = useMutation({
@@ -194,11 +193,7 @@ export function PermitDetailDialog({
         open()
       }
     },
-    onError: (err) => {
-      // The new permit may be saved already, with only its letter missing.
-      invalidate()
-      onErr(err)
-    },
+    onError: onErrRefresh,
   })
 
   const revoke = useMutation({
@@ -286,7 +281,7 @@ export function PermitDetailDialog({
       invalidate()
       setVehicle((current) => (current.key === row.key ? newVehicle() : current))
     },
-    onError: onErr,
+    onError: onErrRefresh,
   })
 
   // A revoked permit takes no more rows, so nothing of them is left to save.
@@ -297,6 +292,17 @@ export function PermitDetailDialog({
     draft || (renewOpen && renewReason.trim() !== ''),
     addPeople.isPending || addVehicle.isPending || renew.isPending,
   )
+
+  const { release } = guard
+  useEffect(() => {
+    const missing =
+      (query.isSuccess && !query.data) ||
+      (query.error instanceof ApiError && query.error.status === 404)
+    if (!missing) return
+    // Nothing can be saved on it any more, so do not ask.
+    release()
+    onNotFound()
+  }, [onNotFound, release, query.data, query.error, query.isSuccess])
 
   const removeVehicle = useMutation({
     mutationFn: (vehicleId: number) => api.removePermitVehicle(permitId, vehicleId),
@@ -694,7 +700,13 @@ export function PermitDetailDialog({
                 {canEdit && !isRevoked && (
                   <div className="flex flex-col gap-2.5 rounded-lg border border-border p-3">
                     <h4 className="text-xs font-semibold text-foreground">{t('permits.person.addMany')}</h4>
-                    <PeopleEditor rows={newPeople} onRows={setNewPeople} pasted={pasted} onPasted={setPasted} />
+                    <PeopleEditor
+                      rows={newPeople}
+                      onRows={setNewPeople}
+                      pasted={pasted}
+                      onPasted={setPasted}
+                      locked={addPeople.isPending ? addPeople.variables : undefined}
+                    />
                     <Button
                       type="button"
                       className="self-end max-md:min-h-11"
@@ -793,12 +805,15 @@ export function PermitDetailDialog({
 
                 {canEdit && !isRevoked && (
                   <div className="flex flex-col gap-2.5">
-                    <VehicleFields
-                      row={vehicle}
-                      onRow={(change) => setVehicle((current) => (current.key === vehicle.key ? change(current) : current))}
-                      onRemove={() => setVehicle(newVehicle())}
-                      removeLabel={t('permits.vehicle.clear')}
-                    />
+                    {/* Locked while saving: the form is cleared once it is saved. */}
+                    <fieldset disabled={addVehicle.isPending} className="min-w-0">
+                      <VehicleFields
+                        row={vehicle}
+                        onRow={(change) => setVehicle((current) => (current.key === vehicle.key ? change(current) : current))}
+                        onRemove={() => setVehicle(newVehicle())}
+                        removeLabel={t('permits.vehicle.clear')}
+                      />
+                    </fieldset>
                     <Button
                       type="button"
                       className="self-end max-md:min-h-11"

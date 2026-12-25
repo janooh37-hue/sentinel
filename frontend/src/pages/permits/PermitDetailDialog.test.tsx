@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import i18n from '@/lib/i18n'
 
-import { api } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
 import { PermitDetailDialog } from './PermitDetailDialog'
 
 vi.mock('@/lib/useCapabilities', () => ({
@@ -566,5 +566,21 @@ describe('PermitDetailDialog unsaved work', () => {
     const confirm = screen.getAllByRole('button', { name: /revoke permit/i })
     await userEvent.click(confirm[confirm.length - 1])
     await waitFor(() => expect(revoke).toHaveBeenCalledWith(99, { reason: undefined, include_renewal: both }))
+  })
+
+  it('shows what was saved when adding a vehicle fails after the save', async () => {
+    let fail = (): void => {}
+    vi.spyOn(api, 'addPermitVehicle').mockReturnValue(new Promise((_, reject) => {
+      fail = () => reject(new ApiError(500, 'LETTER_FAILED', ''))
+    }))
+    renderDetail()
+    await userEvent.type(await screen.findByPlaceholderText('Plate no.'), 'B 2')
+    await userEvent.click(screen.getByRole('button', { name: /^add vehicle$/i }))
+    expect(screen.getByPlaceholderText('Plate no.')).toBeDisabled()
+    const loaded = vi.mocked(api.getPermit).mock.calls.length
+    fail()
+    await waitFor(() => expect(vi.mocked(api.getPermit).mock.calls.length).toBeGreaterThan(loaded))
+    expect(screen.getByPlaceholderText('Plate no.')).toHaveValue('B 2')
+    expect(screen.getByPlaceholderText('Plate no.')).toBeEnabled()
   })
 })

@@ -413,7 +413,11 @@ def read_vehicle(text: str) -> dict[str, str]:
         " ".join((make, *(m for m in models[:1] if m.casefold() not in make.casefold())))
         for make in makers[:1]
     ]
-    if vehicle := _vehicle_name([*joined, *described]) or _arabic(models) or _latin(models):
+    # A make outside the known list keeps its printed name in front of the model.
+    printed = joined[0] if joined and (_arabic(joined) or _latin(joined)) else None
+    if vehicle := (
+        _vehicle_name([*joined, *described]) or printed or _arabic(models) or _latin(models)
+    ):
         out["make_model"] = vehicle
     body = _translate(values.get("type", []), _BODIES)
     if body and body not in out.get("make_model", "") and not _vehicle_name([body]):

@@ -590,6 +590,7 @@ describe('PermitFormDialog', () => {
       await userEvent.click(await screen.findByRole('button', { name: /copy its details/i }))
       expect(get).toHaveBeenCalledWith(3)
       expect(screen.getByRole('button', { name: /issue permit/i })).toBeDisabled()
+      expect(screen.getByLabelText(/company/i)).toBeDisabled()
       arrive()
       expect(await screen.findByDisplayValue('Ali')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: /issue permit/i })).toBeEnabled()
@@ -711,6 +712,39 @@ describe('PermitFormDialog', () => {
       expect(await screen.findByDisplayValue('784-2')).toBeInTheDocument()
       expect(screen.getByLabelText('Full name')).toHaveValue('')
       expect(screen.getByLabelText('Job / trade')).toHaveValue('Driver')
+    })
+
+    it('keeps a corrected name when a clearer scan is read', async () => {
+      vi.spyOn(api, 'scanEmiratesId').mockResolvedValue({ name: 'Misread', uae_id: '784-1', nationality: null })
+      renderForm()
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan('blurred.jpg'))
+      const name = await screen.findByDisplayValue('Misread')
+      await userEvent.clear(name)
+      await userEvent.type(name, 'Corrected')
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan('clear.jpg'))
+      await waitFor(() => expect(api.scanEmiratesId).toHaveBeenCalledTimes(2))
+      expect(await screen.findByDisplayValue('784-1')).toBeInTheDocument()
+      expect(screen.getByLabelText('Full name')).toHaveValue('Corrected')
+    })
+
+    it('closes an edit on Back and stays on the page, asking only when it changed', async () => {
+      const onOpenChange = vi.fn()
+      const permit = editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false })
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PermitFormDialog open permit={permit} onOpenChange={onOpenChange} onSaved={vi.fn()} />
+        </QueryClientProvider>,
+      )
+      await act(() => router.navigate(-1))
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+      onOpenChange.mockClear()
+
+      await userEvent.type(screen.getByLabelText(/company/i), ' LLC')
+      await act(() => router.navigate(-1))
+      expect(onOpenChange).not.toHaveBeenCalled()
+      await userEvent.click(await screen.findByRole('button', { name: /close without saving/i }))
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+      expect(router.state.location.pathname).toBe('/')
     })
 
     it('does not read a waiting scan whose row was removed', async () => {

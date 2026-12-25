@@ -7,9 +7,10 @@ import { BackGuard } from './BackGuard'
 /**
  * Asks before rows and scans that are not saved yet are thrown away, whichever way the
  * dialog is left: Cancel, Escape, a link, Back or a reload. A save under way cannot be
- * taken back, so until it ends the dialog stays.
+ * taken back, so until it ends the dialog stays. Give `close` for a dialog that is not in
+ * the URL: Back then closes it and stays on the page.
  */
-export function useLeaveGuard(unsaved: boolean, saving: boolean): {
+export function useLeaveGuard(unsaved: boolean, saving: boolean, close?: () => void): {
   /** Leave by `go`, after asking when something would be lost. */
   leave: (go: () => void) => void
   /** Ask, then leave by `go`, whatever the state. */
@@ -24,7 +25,16 @@ export function useLeaveGuard(unsaved: boolean, saving: boolean): {
   const release = useCallback(() => {
     released.current = true
   }, [])
-  const onBack = useCallback((go: () => void, stay: () => void) => setQuestion({ go, stay }), [])
+  const onBack = (proceed: () => void, stay: () => void): void => {
+    const go = close
+      ? () => {
+          stay()
+          close()
+        }
+      : proceed
+    if (unsaved) setQuestion({ go, stay })
+    else go()
+  }
   const ask = (go: () => void): void => setQuestion({ go })
 
   return {
@@ -38,7 +48,9 @@ export function useLeaveGuard(unsaved: boolean, saving: boolean): {
     element: (
       <>
         {/* Mounted only while needed, so the dialog under this one can hold its own. */}
-        {(unsaved || saving) && <BackGuard saving={saving} released={released} onBack={onBack} />}
+        {(unsaved || saving || close) && (
+          <BackGuard unsaved={unsaved} saving={saving} released={released} onBack={onBack} />
+        )}
         <ConfirmDialog
           open={question !== null}
           onOpenChange={(open) => {
