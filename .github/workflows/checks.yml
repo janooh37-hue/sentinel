@@ -36,9 +36,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: requirements.txt
-      - run: pip install ruff==0.16.6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.21"
+          enable-cache: false
+      - run: uv pip install --system ruff==0.16.6
       - name: Single Alembic head, unique ADR numbers
         run: python scripts/check_numbering.py
       - name: Claude Code skill pointers match .agents/skills
@@ -58,10 +60,22 @@ jobs:
       # mypy needs the real dependencies (SQLAlchemy and pydantic types, the
       # pydantic plugin). Installed last: requirements.txt would replace the
       # pinned ruff above. Config lives in pyproject.toml [tool.mypy].
+      - run: uv pip install --system -r requirements.txt
+      # A pull request starts from main's results and checks what differs; mypy compares
+      # file contents. Main reads no cache: it checks everything and saves the next one.
+      - uses: actions/cache/restore@v4
+        if: github.event_name == 'pull_request'
+        with:
+          path: .mypy_cache
+          key: mypy-${{ hashFiles('requirements.txt', 'pyproject.toml') }}-${{ github.sha }}
+          restore-keys: mypy-${{ hashFiles('requirements.txt', 'pyproject.toml') }}-
       - name: mypy
-        run: |
-          pip install -r requirements.txt
-          mypy
+        run: mypy
+      - uses: actions/cache/save@v4
+        if: github.event_name == 'push'
+        with:
+          path: .mypy_cache
+          key: mypy-${{ hashFiles('requirements.txt', 'pyproject.toml') }}-${{ github.sha }}
 
       - name: FastAPI matches the committed OpenAPI document
         env:
@@ -74,12 +88,14 @@ jobs:
   # Each test machine works out the scope itself. Waiting for a scope job costs every
   # full run 15 to 30 seconds; a machine without work ends after about 10.
   # Shared mode tests the Python consumers of frontend sources and fixtures once.
+  # Arm: free for public repositories like x64, with four full cores instead of four threads
+  # on two. The static jobs stay on x64, where one busy core is faster.
   backend-tests-shard:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -144,9 +160,23 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: tsc
         run: pnpm exec tsc -b --noEmit
+      # Like mypy in backend-static: pull requests lint what differs from main, main lints
+      # everything. This fits because every enabled rule looks at one file at a time.
+      # A type-aware or cross-file rule would need the cache removed.
+      - uses: actions/cache/restore@v4
+        if: github.event_name == 'pull_request'
+        with:
+          path: frontend/.eslintcache
+          key: eslint-${{ hashFiles('frontend/pnpm-lock.yaml', 'frontend/eslint.config.js') }}-${{ github.sha }}
+          restore-keys: eslint-${{ hashFiles('frontend/pnpm-lock.yaml', 'frontend/eslint.config.js') }}-
       # Errors fail; warnings are reported but pass (no --max-warnings).
       - name: eslint
-        run: pnpm run lint --concurrency auto
+        run: pnpm run lint --concurrency auto --cache --cache-strategy content
+      - uses: actions/cache/save@v4
+        if: github.event_name == 'push'
+        with:
+          path: frontend/.eslintcache
+          key: eslint-${{ hashFiles('frontend/pnpm-lock.yaml', 'frontend/eslint.config.js') }}-${{ github.sha }}
       # The other half of `pnpm build`, which `mng deploy` runs; tsc ran above.
       - name: vite build
         run: pnpm exec vite build
@@ -158,7 +188,7 @@ jobs:
 
   # Let Vitest partition discovery, so new files are covered without a path list.
   frontend-tests-shard:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
@@ -214,6 +244,11 @@ jobs:
     if: needs.scope.outputs.windows == 'true'
     runs-on: windows-2025
     timeout-minutes: 8
+    # One machine for each slow Describe; the last runs everything else.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         shell: powershell
@@ -221,6 +256,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # All that the suites read. A full checkout takes 10 seconds on Windows.
+          sparse-checkout: |
+            .github
+            scripts
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -236,6 +275,9 @@ jobs:
           }
           Expand-Archive $package (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules\Pester\4.10.1')
       - name: Test mng in Windows PowerShell 5.1
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) {
@@ -243,10 +285,31 @@ jobs:
           }
           Import-Module Pester -RequiredVersion 4.10.1 -Force
           '### mng on Windows PowerShell 5.1 / Pester 4.10.1' | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+          $slow = @(
+              'mng canonical release and recovery'
+              'mng release rehearsal: prepare and refuse'
+              'mng release rehearsal: go back'
+              'mng release rehearsal: failures after a migration'
+              'mng release rehearsal: interrupted runs'
+          )
+          $all = @(Select-String -LiteralPath scripts/mng.Tests.ps1 -Pattern "^Describe '([^']+)' \{$" | ForEach-Object { $_.Matches[0].Groups[1].Value })
+          # A group written in another way would be missing from the list and never run.
+          $written = @(Select-String -LiteralPath scripts/mng.Tests.ps1 -Pattern '^\s*Describe\b').Count
+          if ($all.Count -ne $written) { throw "Start each group of mng.Tests.ps1 with: Describe 'name' {" }
+          if ([int]$env:PARTS -ne $slow.Count + 1) { throw 'The matrix needs one part for each slow group and one for the rest.' }
+          $part = [int]$env:PART
+          if ($part -le $slow.Count) {
+              $runs = @(@{ Script = 'scripts/mng.Tests.ps1'; TestName = $slow[$part - 1] })
+          } else {
+              $runs = @(
+                  @{ Script = 'scripts/mng.Tests.ps1'; TestName = @($all | Where-Object { $_ -notin $slow }) }
+                  @{ Script = 'scripts/mng-observability.Tests.ps1' }
+              )
+          }
           $failed = $false
-          foreach ($suite in @('scripts/mng.Tests.ps1', 'scripts/mng-observability.Tests.ps1')) {
-              $result = Invoke-Pester -Script $suite -PassThru
-              "- ${suite}: $($result.PassedCount) passed, $($result.FailedCount) failed, $($result.SkippedCount) skipped." |
+          foreach ($run in $runs) {
+              $result = Invoke-Pester @run -PassThru
+              "- $($run.Script) $($run.TestName -join ', '): $($result.PassedCount) passed, $($result.FailedCount) failed, $($result.SkippedCount) skipped." |
                   Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
               if ($result.PassedCount -eq 0 -or $result.FailedCount -gt 0) { $failed = $true }
           }
