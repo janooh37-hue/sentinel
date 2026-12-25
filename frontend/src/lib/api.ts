@@ -329,6 +329,8 @@ export type PersonIdScan = components['schemas']['PersonIdScan']
 
 export type PermitUpdate = components['schemas']['PermitUpdate']
 export type PermitSummary = components['schemas']['PermitSummary']
+/** Unexpired permits the operator has to act on, or whose letter awaits the manager. */
+export type PermitLetterFilter = 'attention' | 'pending'
 
 export type ItemPermitRead = components['schemas']['ItemPermitRead']
 export type ItemPermitItem = components['schemas']['ItemPermitItem']
@@ -1821,6 +1823,8 @@ export const api = {
     zone?: PermitZone
     company?: string
     q?: string
+    letter?: PermitLetterFilter
+    sort?: 'newest' | 'expiry'
     include_deleted?: boolean
     limit?: number
     offset?: number
@@ -1828,7 +1832,15 @@ export const api = {
   permitsSummary: (zone?: PermitZone) => request<PermitSummary>('GET', `/permits/summary${qs({ zone })}`),
   /** Full permit records (people + vehicles) for the detailed print — one request. */
   listPermitsDetailed: (
-    params: { state?: string; zone?: PermitZone; company?: string; q?: string; ids?: string } = {},
+    params: {
+      state?: string
+      zone?: PermitZone
+      company?: string
+      q?: string
+      letter?: PermitLetterFilter
+      sort?: 'newest' | 'expiry'
+      ids?: string
+    } = {},
   ) => request<PermitRead[]>('GET', `/permits/detailed${qs({ ...params })}`),
   getPermit: (id: number) => request<PermitRead>('GET', `/permits/${id}`),
   createPermit: (body: PermitCreate) => request<PermitRead>('POST', '/permits', body),
@@ -1836,14 +1848,15 @@ export const api = {
     request<PermitRead>('PATCH', `/permits/${id}`, body),
   renewPermit: (id: number, body: PermitRenew) =>
     request<PermitRead>('POST', `/permits/${id}/renew`, body),
-  revokePermit: (id: number, body: { reason?: string }) =>
+  revokePermit: (id: number, body: { reason?: string; include_renewal?: boolean }) =>
     request<PermitRead>('POST', `/permits/${id}/revoke`, body),
   /** POST /permits/{id}/submit-approval — send the 1/5 letter into the approval chain. */
   submitPermitApproval: (id: number) =>
     request<PermitRead>('POST', `/permits/${id}/submit-approval`),
   deletePermit: (id: number) => request<void>('DELETE', `/permits/${id}`),
-  addPermitPerson: (id: number, body: PermitPersonCreate) =>
-    request<PermitRead>('POST', `/permits/${id}/people`, body),
+  /** Add people with one new letter version, so the letter is approved again once. */
+  addPermitPeople: (id: number, people: PermitPersonCreate[]) =>
+    request<PermitRead>('POST', `/permits/${id}/people/batch`, { people }),
   removePermitPerson: (id: number, personId: number) =>
     request<PermitRead>('DELETE', `/permits/${id}/people/${personId}`),
   addPermitVehicle: (id: number, body: PermitVehicleCreate) =>
