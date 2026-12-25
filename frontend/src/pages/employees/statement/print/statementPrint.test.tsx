@@ -968,6 +968,19 @@ describe('fix round 3: say each fact once', () => {
     expect(screen.getByRole('button', { name: 'Print' })).toBeEnabled()
   })
 
+  it.each(['activity', 'attendance'])('the open %s statement follows a move to Protect made elsewhere', async (kind) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      renderAt(`/employees/G3190/${kind}/print?lang=en`)
+      await waitFor(() => expect(sheet().querySelector('thead img')).toHaveAttribute('src', '/brand/gssg-wordmark.png'))
+      getFormPapers.mockResolvedValue({ protect_only: true, forms: {} })
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      await waitFor(() => expect(sheet().querySelector('thead img')).toHaveAttribute('src', '/brand/protect-logo.png'))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it.each(['activity', 'attendance'])('the %s statement prints T staff on PROTECT paper', async (kind) => {
     getEmployeeDetail.mockResolvedValue({ employee: { ...EMPLOYEE, id: 'T3190' } })
     renderAt(`/employees/T3190/${kind}/print?lang=en`)
