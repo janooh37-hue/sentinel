@@ -36,6 +36,12 @@ from app.core.constants import TEMPLATE_FILES
 from app.core.docx_engine import aztec_corner_for
 from app.core.docx_external import require_safe_docx
 from app.core.scoped_roles import is_scoped_role, scoped_role
+from app.core.stationery import (
+    STATIONERY_KEY,
+    Stationery,
+    issued_stationery,
+    new_stationery,
+)
 from app.db.models import (
     Book,
     BookCategory,
@@ -60,6 +66,7 @@ from app.services import (
     document_service,
     employee_service,
     manager_service,
+    settings_service,
 )
 from app.services._pdf_executor import convert_docx_to_pdf
 from app.services.document_service import GENERAL_BOOK_BODY_SENTINEL
@@ -98,6 +105,7 @@ def create_word_book(
     commit: bool = True,
     attachments: Sequence[GenerateAttachmentSpec] | None = None,
     record_access_user: User | None = None,
+    stationery: Stationery | None = None,
 ) -> WordSessionInfo:
     """Create a General Book with a working docx for Word.
 
@@ -232,6 +240,9 @@ def create_word_book(
             data=data,
             destination=output_path,
             template_path=library_template,
+            stationery=new_stationery(
+                _TEMPLATE_ID, chosen=stationery, rules=settings_service.get_paper_rules(db)
+            ),
             stamps=artifact_service.StampPlan(
                 level=book.confidentiality,
                 reference=ref,
@@ -603,6 +614,7 @@ def create_report_word_book(
     attachments: Sequence[GenerateAttachmentSpec] | None = None,
     record_access_user: User | None = None,
     recipient_name: str | None = None,
+    stationery: Stationery | None = None,
 ) -> WordSessionInfo:
     """Create a no-ref Report on the report paper with an empty, Word-editable body.
 
@@ -675,6 +687,9 @@ def create_report_word_book(
         template_id="Report",
         data=data,
         destination=output_path,
+        stationery=new_stationery(
+            "Report", chosen=stationery, rules=settings_service.get_paper_rules(db)
+        ),
         stamps=artifact_service.StampPlan(level=book.confidentiality),
         convert_pdf=False,
         collision="exact",
@@ -972,6 +987,19 @@ def finish_word_session(
             "signer_employee_id": session.signer_employee_id,
             "signed": signed,
         }
+        # A revision starts from the company form picked by hand. The session does
+        # not keep it, but the paper shows it. A Report reopened on the paper it was
+        # issued on has no new pick: an old GSSG one was not chosen by anybody.
+        paper = issued_stationery(dest)
+        if prior is not None and paper == issued_stationery(
+            document_service._authored_docx_of(db, prior)
+        ):
+            picked = (prior.fields or {}).get(STATIONERY_KEY)
+        else:
+            automatic = new_stationery("Report", rules=settings_service.get_paper_rules(db))
+            picked = paper if paper != automatic else None
+        if picked:
+            version.fields = {**version.fields, STATIONERY_KEY: picked}
     if is_report:
         # A revision is a fresh, unsent paper; any review belongs to the old one.
         book.approval_state = "none" if is_scoped_role(user) else "approved"

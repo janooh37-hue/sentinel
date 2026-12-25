@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { EmailSection } from './EmailSection'
+import { FormPapersSection } from './FormPapersSection'
 import { ManagersSection } from './ManagersSection'
 import { DesignationCatalog } from './DesignationCatalog'
 import { SigningSignatureSection } from './SigningSignatureSection'
@@ -683,6 +684,7 @@ type SettingsPanelId =
   | 'defaults'
   | 'submitters'
   | 'designations'
+  | 'formPapers'
   | 'managers'
   | 'email'
   | 'sms'
@@ -813,6 +815,12 @@ export function SettingsPage(): React.JSX.Element {
       title: t('timesheet.designations.title'),
       description: t('timesheet.designations.description'),
     },
+    formPapers: {
+      id: 'formPapers',
+      title: t('settings.formPapers.title'),
+      description: t('settings.formPapers.description'),
+      controls: [t('settings.formPapers.protectOnly')],
+    },
     managers: {
       id: 'managers',
       title: t('settings.managers.title'),
@@ -867,7 +875,7 @@ export function SettingsPage(): React.JSX.Element {
       label: t('settings.navigation.documents'),
       panels: [
         // Defaults holds one control, and only an admin may change it.
-        ...(has('settings.edit') ? [...(isAdmin ? [panels.defaults] : []), panels.managers] : []),
+        ...(has('settings.edit') ? [...(isAdmin ? [panels.defaults] : []), panels.formPapers, panels.managers] : []),
         ...(has('submitters.manage') ? [panels.submitters] : []),
         // The catalog's only effect is the order the two monthly workbooks
         // print, so it belongs with the other "what our paperwork says"
@@ -971,6 +979,8 @@ export function SettingsPage(): React.JSX.Element {
         return <SubmittersSection />
       case 'designations':
         return <DesignationCatalog />
+      case 'formPapers':
+        return <FormPapersSection />
       case 'managers':
         return <ManagersSection />
       case 'email':

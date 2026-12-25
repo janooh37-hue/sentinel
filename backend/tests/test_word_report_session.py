@@ -261,6 +261,50 @@ def test_finish_report_session_embeds_signature(db_session, tmp_path, monkeypatc
     )
 
 
+@pytest.mark.parametrize(("picked", "legacy"), [(None, False), ("gssg", False), ("gssg", True)])
+def test_a_finished_report_remembers_the_company_form_picked_by_hand(db_session, picked, legacy):
+    from datetime import datetime
+
+    from app.db.models import BookVersion
+    from app.services import word_book_service
+
+    _seed_gs(db_session)
+    db_session.add(Employee(id="G1042", name_en="Muhannad", name_ar="مهند", position="Head"))
+    op = _user(db_session, employee_id="G1042")
+    db_session.commit()
+    info = word_book_service.create_report_word_book(
+        db_session,
+        user=op,
+        signer_employee_id="G1042",
+        recipient_id=None,
+        subject="تقرير",
+        date="2026-07-23",
+        sign=False,
+        stationery=picked,
+    )
+    session = db_session.query(BookEditSession).filter_by(book_id=info.book_id).one()
+    session.last_put_at = datetime.now()
+    db_session.commit()
+
+    word_book_service.finish_word_session(db_session, user=op, book_id=info.book_id)
+
+    version = db_session.query(BookVersion).filter_by(book_id=info.book_id).one()
+    assert version.fields.get("_stationery") == picked
+
+    # Reopened on the same paper, it keeps what was picked, and only that: a Report
+    # left from the GSSG days was not put on that paper by anybody.
+    version.fields = {k: v for k, v in version.fields.items() if k != "_stationery" or not legacy}
+    db_session.commit()
+    reopened = word_book_service.reopen_word_session(db_session, user=op, book_id=info.book_id)
+    session = db_session.query(BookEditSession).filter_by(token=reopened.token).one()
+    session.last_put_at = datetime.now()
+    db_session.commit()
+    book = word_book_service.finish_word_session(db_session, user=op, book_id=info.book_id)
+    latest = max(book.versions, key=lambda row: row.version_no)
+    assert latest.version_no == 2
+    assert latest.fields.get("_stationery") == (None if legacy else picked)
+
+
 def test_inmate_report_finish_rechecks_saved_signature(db_session, monkeypatch):
     from datetime import datetime
 

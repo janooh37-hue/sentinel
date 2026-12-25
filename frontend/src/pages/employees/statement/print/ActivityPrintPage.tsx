@@ -13,6 +13,8 @@ import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { Button } from '@/components/ui/button'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { api } from '@/lib/api'
+import { FormPapersNotice } from '@/components/stationery/FormPapersNotice'
+import { useFormPapers, useStationery } from '@/lib/useStationery'
 import { canViewDutyCover } from '@/lib/dutyCover'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -85,7 +87,10 @@ export function ActivityPrintPage(): React.JSX.Element {
   const included = sections.filter((s) => settings.cats.includes(s))
   const entries = included.reduce((sum, s) => sum + (counts.get(s) ?? 0), 0)
 
-  const flow = useStatementPrint(id, search)
+  const papersFailed = useFormPapers().isError
+  const stationery = useStationery('Activity Statement', id)
+  // A reference belongs to one letterhead, like the rest of the setup.
+  const flow = useStatementPrint(id, `${search}|${stationery?.id ?? ''}`)
   const issue = usePaperIssue(flow.issued, settings.lang)
   const paperT = i18n.getFixedT(settings.lang)
   usePrintFilename(`${paperT('statementPrint.paper.activityTitle')} ${id} ${settings.to}`)
@@ -95,7 +100,7 @@ export function ActivityPrintPage(): React.JSX.Element {
   const emp = employee.data?.employee
   // A cut list cannot print as a complete statement.
   const truncated = statement.data?.truncated === true
-  const ready = !!emp && statement.isSuccess && !truncated && (!included.includes('duty_cover') || statement.coverAuthorized)
+  const ready = !!emp && !!stationery && statement.isSuccess && !truncated && (!included.includes('duty_cover') || statement.coverAuthorized)
 
   const print = (): void => {
     const coverIds = new Set<number>()
@@ -220,6 +225,7 @@ export function ActivityPrintPage(): React.JSX.Element {
         </SetupNotice>
       )}
       {employee.isError && <SetupNotice tone="error">{t('statementPrint.employeeFailed')}</SetupNotice>}
+      <FormPapersNotice />
     </>
   )
 
@@ -246,7 +252,7 @@ export function ActivityPrintPage(): React.JSX.Element {
       settings={settingsColumn}
       notices={notices}
       orient={settings.orient}
-      paperKey={`${search}|${statement.dataUpdatedAt}|${flow.issued?.reference ?? ''}|${emp ? 1 : 0}`}
+      paperKey={`${search}|${statement.dataUpdatedAt}|${flow.issued?.reference ?? ''}|${emp ? 1 : 0}|${stationery?.id ?? ''}`}
       result={(pages) => (
         <>
           <b className="text-[15px] text-primary">{t('statementPrint.resultEntries', { count: entries })}</b>
@@ -260,10 +266,11 @@ export function ActivityPrintPage(): React.JSX.Element {
         </>
       )}
       paper={
-        emp && statement.isSuccess ? (
+        emp && stationery && statement.isSuccess ? (
           <ActivityPaper
             frame={{
               employee: emp,
+              stationery,
               issue,
               period: range(settings.from, settings.to, settings.lang),
               sourceUrl: `${window.location.origin}/employees/${emp.id}?tab=activity`,
@@ -274,7 +281,7 @@ export function ActivityPrintPage(): React.JSX.Element {
           />
         ) : (
           <div className="grid h-[297mm] w-[210mm] place-items-center bg-white text-sm text-neutral-600">
-            {employee.isError || statement.isError ? t('statementPrint.notReady') : t('statementPrint.loading')}
+            {employee.isError || statement.isError || (papersFailed && !stationery) ? t('statementPrint.notReady') : t('statementPrint.loading')}
           </div>
         )
       }

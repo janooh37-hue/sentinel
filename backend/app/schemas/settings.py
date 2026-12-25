@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.core.stationery import PAPERS, Stationery
 
 
 class AppSettingsRead(BaseModel):
@@ -56,3 +58,27 @@ class AppSettingsUpdate(BaseModel):
     signature_size_mm: int | None = None
     signature_boldness: int | None = None
     inmate_reporter_manager_user_id: int | None = Field(default=None, gt=0)
+
+
+class FormPapers(BaseModel):
+    """Which company paper forms print on, where it is not left to the letter."""
+
+    #: The move to PROTECT is complete: every form, whatever else is chosen.
+    protect_only: bool = False
+    #: Forms put on one paper by hand. A form that is not listed is automatic.
+    forms: dict[str, Stationery] = Field(default_factory=dict)
+
+
+class FormPapersUpdate(BaseModel):
+    """Only what changed, so an older page never undoes another admin's choice."""
+
+    protect_only: bool | None = None
+    #: None puts the form back to automatic.
+    forms: dict[str, Stationery | None] = Field(default_factory=dict)
+
+    @field_validator("forms")
+    @classmethod
+    def _known_forms(cls, value: dict[str, Stationery | None]) -> dict[str, Stationery | None]:
+        if unknown := value.keys() - PAPERS:
+            raise ValueError(f"Unknown forms: {', '.join(sorted(unknown))}")
+        return value

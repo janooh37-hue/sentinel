@@ -1,4 +1,4 @@
-"""Migrations 0126 and 0149: seed, schema parity, kept stock and reversible upgrades."""
+"""Migrations 0126, 0149 and 0151: seed, schema parity, kept stock and reversible upgrades."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -17,6 +17,7 @@ REVISION = "0126_armory"
 PARENT = "0125_employee_added_source"
 STORE_PARENT = "0148_training"
 STORE = "0149_armory_store"
+PAPER_COMPANY = "0151_armory_paper_stationery"
 TABLES = {
     "armory_safes",
     "armory_shift_policies",
@@ -308,6 +309,7 @@ def test_store_migration_keeps_office_stock_and_matches_the_models(
         }
 
     command.upgrade(config, STORE)
+    command.upgrade(config, PAPER_COMPANY)
     orm = create_engine("sqlite://")
     try:
         tables = [
@@ -322,6 +324,10 @@ def test_store_migration_keeps_office_stock_and_matches_the_models(
     finally:
         orm.dispose()
     with engine.begin() as connection:
+        # Papers from before 0151 carry no company: they were printed for PROTECT.
+        assert connection.exec_driver_sql(
+            "SELECT id, stationery FROM armory_postings ORDER BY id"
+        ).all() == [(1, None), (2, None)]
         assert connection.exec_driver_sql(
             "SELECT id, name, work_site FROM armory_safes ORDER BY id"
         ).all() == [(1, "قطعة سلاح", "موقع اختباري"), (2, "مستودع السلاح", "Al-Wathbah-1")]

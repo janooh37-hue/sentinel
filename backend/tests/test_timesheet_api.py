@@ -794,8 +794,8 @@ def _render_then(monkeypatch, after) -> list[bytes]:
     """Call ``after(n)`` once the n-th workbook has rendered; return every render."""
     rendered: list[bytes] = []
 
-    def render(grid, *, variant):
-        payload = _RENDER(grid, variant=variant)
+    def render(grid, *, variant, **paper):
+        payload = _RENDER(grid, variant=variant, **paper)
         rendered.append(payload)
         after(len(rendered))
         return payload
@@ -915,11 +915,11 @@ def test_a_failed_render_seals_nothing(client, db_session, other, monkeypatch, f
     _guard(db_session)
     calls: list[int] = []
 
-    def render(grid, *, variant):
+    def render(grid, *, variant, **paper):
         calls.append(1)
         if len(calls) == failing_render:
             raise RuntimeError("render failed")
-        payload = _RENDER(grid, variant=variant)
+        payload = _RENDER(grid, variant=variant, **paper)
         svc.set_cell(other, 2026, 7, "G1001", 5, "X")  # the seal must render again
         return payload
 
@@ -1696,10 +1696,10 @@ def test_a_failure_after_step_12_leaves_the_absences_intact(
 
     real_corner = generation_env.aztec_corner_for
 
-    def boom(template_id: str) -> str:
+    def boom(template_id: str, *paper: str) -> str:
         if template_id == "Leave Undertaking":
             raise RuntimeError("post-step-12 failure")
-        return real_corner(template_id)
+        return real_corner(template_id, *paper)
 
     monkeypatch.setattr(generation_env, "aztec_corner_for", boom)
 

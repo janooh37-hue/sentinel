@@ -24,6 +24,7 @@ import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { UNASSIGNED, unitOptions } from '@/lib/dutyUnits'
 import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { useFormPapers } from '@/lib/useStationery'
 import { emptyAttachmentsState, toGenerateSpecs } from '@/components/application/attachmentsState'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -253,7 +254,9 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
     onError: (err, _vars, toastId) => toast.error(apiErrorMessage(err), { id: toastId }),
   })
 
-  const disabled = (!sections.length && !employeeId) || uploading || savePdf.isPending
+  const { data: formPapers } = useFormPapers()
+  const cannotSend = (!sections.length && !employeeId) || uploading || savePdf.isPending
+  const disabled = cannotSend || !formPapers // The sheet waits for its letterhead; a sent report has none.
   const printShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (!fileCount || event.defaultPrevented || event.key.toLowerCase() !== 'p' ||
         event.altKey || event.shiftKey || event.ctrlKey === event.metaKey) return
@@ -280,6 +283,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
       emptyHeading={periodLabel ?? title}
       today={today}
       signatures={withSignatures}
+      employeeId={employeeId}
       lead={
         employeeId
           ? {
@@ -545,7 +549,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
             <Button
               type="button"
               variant="secondary"
-              disabled={disabled || !!printJob}
+              disabled={cannotSend || !!printJob}
               onClick={() => setSending(true)}
             >
               <PenLine className="h-4 w-4" aria-hidden />

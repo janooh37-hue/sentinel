@@ -23,6 +23,7 @@ vi.mock('@/lib/api', async (original) => {
     api: {
       ...actual.api,
       listLeaves: vi.fn(),
+      getFormPapers: async () => ({ protect_only: false, forms: {} }),
       listTemplates: vi.fn().mockResolvedValue({ items: [] }),
       getLeave: vi.fn(),
       updateLeave: vi.fn(),

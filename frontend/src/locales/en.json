@@ -6791,6 +6791,24 @@
       "addedToast": "Submitter added",
       "deletedToast": "Submitter deleted"
     },
+    "formPapers": {
+      "title": "Company forms",
+      "description": "Choose which company each form prints for while GSSG moves to Protect. Automatic gives G numbers the GSSG form and T numbers the Protect form. Letters and reports that the company issues print on Protect.",
+      "protectOnly": "Print every form for Protect",
+      "protectOnlyHint": "Every new document prints on the Protect form, whatever the employee number. Documents already issued stay as they are.",
+      "confirmTitle": "Move every form to Protect?",
+      "confirm": "Move all forms",
+      "all": "All forms",
+      "mixed": "Different per form",
+      "papers": {
+        "Security Permit": "Security permit letter",
+        "Monthly Time Sheet": "Monthly time sheet",
+        "Activity Statement": "Activity statement",
+        "Attendance Statement": "Attendance statement",
+        "Leave Report": "Leave report",
+        "Armory Paper": "Armory papers"
+      }
+    },
     "managers": {
       "title": "Managers",
       "description": "Link each manager to a login account so approval routing works automatically.",
@@ -11097,6 +11115,17 @@
       "noData": "No attendance record in this period.",
       "leaveHidden": "Leave and absence are not shown: this account cannot view leave records."
     }
+  },
+  "stationery": {
+    "label": "Company form",
+    "auto": "Automatic",
+    "gssg": "GSSG",
+    "protect": "Protect",
+    "autoHint": "Automatic: this one prints on the {{company}} form.",
+    "listHint": "Automatic: GSSG when everyone on the list has a G number, Protect otherwise.",
+    "chosenHint": "Chosen by hand for this document only.",
+    "choiceFailed": "Couldn't load the company form choice. You can change it once it loads.",
+    "loadFailed": "Couldn't load which company form to print on. Printing waits until it loads."
   },
   "inmateStats": {
     "title": "Monthly statistics",

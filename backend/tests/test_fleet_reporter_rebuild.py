@@ -86,6 +86,23 @@ def test_rebuilt_fines_letter_carries_the_corrected_amount_under_the_same_ref(
     ]
 
 
+def test_a_rebuilt_letter_stays_on_the_company_form_an_operator_picked(
+    fleet_env: FleetEnv,
+) -> None:
+    env = fleet_env
+    letter = _returned(env, fines_letter(env, env.reporter))
+    version = letter.versions[-1]
+    version.fields = {**version.fields, "_stationery": "gssg"}
+    env.db.commit()
+
+    response = _rebuild(env, letter)
+
+    assert response.status_code == 200, response.text
+    rebuilt = env.book(letter.id).versions[-1]
+    assert rebuilt.version_no == 2
+    assert rebuilt.fields["_stationery"] == "gssg"
+
+
 def test_rebuild_recovers_the_fine_selection_of_a_letter_filed_before_it_was_stored(
     fleet_env: FleetEnv,
 ) -> None:

@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_capability
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core import timesheet_xlsx
+from app.core.stationery import TIME_SHEET, new_stationery
 from app.db.models import TimesheetDesignation, User
 from app.db.session import get_db
 from app.schemas.timesheet import (
@@ -50,6 +51,7 @@ from app.schemas.timesheet import (
     TimesheetStartAckRequest,
     Variant,
 )
+from app.services import settings_service
 from app.services import timesheet_service as svc
 
 log = logging.getLogger(__name__)
@@ -103,9 +105,11 @@ def _attachment(payload: bytes, filename: str) -> Response:
     )
 
 
-def _workbook(grid: svc.MonthGrid, variant: str) -> Response:
+def _workbook(db: Session, grid: svc.MonthGrid, variant: str) -> Response:
+    # ``G`` and ``T`` staff share the roster, so only Settings moves its paper.
+    paper = new_stationery(TIME_SHEET, rules=settings_service.get_paper_rules(db))
     return _attachment(
-        timesheet_xlsx.render(grid, variant=variant),
+        timesheet_xlsx.render(grid, variant=variant, stationery=paper),
         timesheet_xlsx.filename_for(grid, variant=variant),
     )
 
@@ -316,7 +320,7 @@ def export_month(
         )
     grids, blocking_count = _preflight(db, year, month, allow_blocked=force)
     grid = grids[sheet]
-    response = _workbook(grid, variant)
+    response = _workbook(db, grid, variant)
     if blocking_count:
         if grid.closed_at is None:
             response.headers["X-Timesheet-Draft"] = "true"
@@ -336,7 +340,7 @@ def export_month(
     attempts = 1
     while held != grids:
         if held[sheet].closed_at is not None:
-            return _workbook(held[sheet], variant)  # another download sealed first
+            return _workbook(db, held[sheet], variant)  # another download sealed first
         if attempts == _SEAL_ATTEMPTS:
             raise ConflictError(
                 "TIMESHEET_CHANGED",
@@ -345,7 +349,7 @@ def export_month(
                 month=month,
             )
         grids = held
-        response = _workbook(grids[sheet], variant)
+        response = _workbook(db, grids[sheet], variant)
         held = svc.close_month(db, year, month, user_id=user.id, expected=grids)
         attempts += 1
     return response
@@ -372,12 +376,13 @@ def export_employee(
     span = [(year, month)] if months == 1 else [svc.previous_month(year, month), (year, month)]
     extracts = svc.build_employee_months(db, employee_id, span)
     latest = extracts[-1]
+    paper = new_stationery(TIME_SHEET, employee_id, rules=settings_service.get_paper_rules(db))
     if months == 1:
         return _attachment(
-            timesheet_xlsx.render_single(latest, employee_id),
+            timesheet_xlsx.render_single(latest, employee_id, paper),
             timesheet_xlsx.filename_for_single(latest, employee_id),
         )
-    payload = timesheet_xlsx.render_single_span(extracts, employee_id)
+    payload = timesheet_xlsx.render_single_span(extracts, employee_id, paper)
     named = latest if latest.row is not None else extracts[0]
     return _attachment(payload, timesheet_xlsx.filename_for_single(named, employee_id))
 

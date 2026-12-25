@@ -15,6 +15,8 @@ import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { Button } from '@/components/ui/button'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { api, ApiError } from '@/lib/api'
+import { FormPapersNotice } from '@/components/stationery/FormPapersNotice'
+import { useFormPapers, useStationery } from '@/lib/useStationery'
 import { AuthContext } from '@/lib/authContext'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -43,6 +45,8 @@ export function AttendancePrintPage(): React.JSX.Element {
   const [params, setParams] = useSearchParams()
   const { t, i18n } = useTranslation()
   const { has, isLoading: capsLoading } = useCapabilities()
+  const papersFailed = useFormPapers().isError
+  const stationery = useStationery('Attendance Statement', id)
   const user = useContext(AuthContext)?.user ?? null
   const today = siteToday()
   const ui = i18n.language.startsWith('ar') ? 'ar' : 'en'
@@ -101,7 +105,8 @@ export function AttendancePrintPage(): React.JSX.Element {
   const days = paperDays(raw, settings.from, settings.to, new Date(judgedAt), canViewLeaveFacts, ranges)
   const exceptions = exceptionCases(days).length
 
-  const flow = useStatementPrint(id, `${search}|${allowed}|${canViewLeaveFacts}`)
+  // A reference belongs to one letterhead, like the rest of the setup.
+  const flow = useStatementPrint(id, `${search}|${allowed}|${canViewLeaveFacts}|${stationery?.id ?? ''}`)
   const issue = usePaperIssue(flow.issued, settings.lang)
   const paperT = i18n.getFixedT(settings.lang)
   usePrintFilename(`${paperT('statementPrint.paper.attendanceTitle')} ${id} ${settings.from} ${settings.to}`)
@@ -138,7 +143,7 @@ export function AttendancePrintPage(): React.JSX.Element {
     }
   }
   const emp = employee.data?.employee
-  const ready = allowed && !!emp && loaded
+  const ready = allowed && !!emp && !!stationery && loaded
   // A serial does not authorize a cached permit duration. React Query keeps
   // the old data reference only when the entire response is unchanged.
   const confirmPaper = async (): Promise<boolean> => {
@@ -347,6 +352,7 @@ export function AttendancePrintPage(): React.JSX.Element {
         </SetupNotice>
       )}
       {employee.isError && <SetupNotice tone="error">{t('statementPrint.employeeFailed')}</SetupNotice>}
+      <FormPapersNotice />
     </>
   )
 
@@ -390,7 +396,7 @@ export function AttendancePrintPage(): React.JSX.Element {
       settings={settingsColumn}
       notices={notices}
       orient={settings.orient}
-      paperKey={`${search}|${judgedAt}|${loaded ? 1 : 0}|${flow.issued?.reference ?? ''}|${emp ? 1 : 0}`}
+      paperKey={`${search}|${judgedAt}|${loaded ? 1 : 0}|${flow.issued?.reference ?? ''}|${emp ? 1 : 0}|${stationery?.id ?? ''}`}
       result={(pages) => (
         <>
           <b className="text-[15px] text-primary">
@@ -411,6 +417,7 @@ export function AttendancePrintPage(): React.JSX.Element {
           <AttendancePaper
             frame={{
               employee: emp,
+              stationery,
               issue,
               period: range(settings.from, settings.to, settings.lang),
               sourceUrl: `${window.location.origin}/employees/${emp.id}?tab=attendance`,
@@ -421,7 +428,7 @@ export function AttendancePrintPage(): React.JSX.Element {
           />
         ) : (
           <div className="grid h-[297mm] w-[210mm] place-items-center bg-white text-sm text-neutral-600">
-            {failed.length > 0 || employee.isError ? t('statementPrint.notReady') : t('statementPrint.loading')}
+            {failed.length > 0 || employee.isError || (papersFailed && !stationery) ? t('statementPrint.notReady') : t('statementPrint.loading')}
           </div>
         )
       }

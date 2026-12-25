@@ -18,6 +18,8 @@ import { useLocation, useSearchParams } from 'react-router-dom'
 import { FileText, List } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { FormPapersNotice } from '@/components/stationery/FormPapersNotice'
+import { useFormPapers } from '@/lib/useStationery'
 import type { LeaveListItem } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Skeleton, SkeletonRow } from '@/components/ui/skeleton'
@@ -69,6 +71,7 @@ export function LeavesReport({
   const [group, setGroup] = useState<GroupMode>('none')
   const [profileEmployeeId, setProfileEmployeeId] = useState<string | null>(null)
   const [printing, setPrinting] = useState(false)
+  useFormPapers() // Ctrl+P mounts the sheet at once: its letterhead must be known by then.
   const [view, setView] = useState<'register' | 'report'>('register')
   const [lastDetail, setLastDetail] = useState<{ id: number; row: LeaveListItem | null } | null>(null)
   // Pre-activate the awaiting-return filter when navigating from the bell /
@@ -365,6 +368,7 @@ export function LeavesReport({
           an active draft, keep it mounted even if that row enters the register. */}
       {showDrawer && renderUnlistedRecord(selection)}
       {view === 'report' && <ReportView all={report.all} today={report.today} seed={reportSeed} />}
+      {view === 'register' && <FormPapersNotice />}
       {/* Ctrl+P from the register prints the report for its current filters. */}
       {view === 'register' && printing && (
         <ReportView all={report.all} today={report.today} seed={reportSeed} paperOnly />

@@ -16,6 +16,8 @@
  */
 import { useTranslation } from 'react-i18next'
 
+import { FormPapersNotice } from '@/components/stationery/FormPapersNotice'
+import { useStationery } from '@/lib/useStationery'
 import { cn } from '@/lib/utils'
 
 import { ReportRoster } from './ReportRoster'
@@ -41,6 +43,8 @@ interface ReportPaperProps {
   emptyHeading: string
   today: string
   signatures: boolean
+  /** The one employee the report is about: their number picks the letterhead. */
+  employeeId?: string | null
   /** A first sheet ahead of the months (the single-employee details); it
    * stands in for the empty sheet when no month has a counted day. */
   lead?: { heading: string; body: React.ReactNode }
@@ -55,11 +59,14 @@ export function ReportPaper({
   emptyHeading,
   today,
   signatures,
+  employeeId,
   lead,
   onScreen = false,
 }: ReportPaperProps): React.JSX.Element {
+  const paper = useStationery('Leave Report', employeeId)
   const { t, i18n } = useTranslation()
   const locale = dateLocale(i18n.language)
+  if (!paper) return <FormPapersNotice />
 
   const sheet = (key: string, heading: string, body: React.ReactNode): React.JSX.Element => (
     <table key={key} className={SHEET} style={{ color: INK }}>
@@ -72,7 +79,7 @@ export function ReportPaper({
                   <p className="my-1 text-[28px] leading-tight font-extrabold">{heading}</p>
                   <p className="text-[11px] text-[#505a67]">{facts.join(' · ')}</p>
                 </div>
-                <img src="/brand/protect-logo.png" alt="PROTECT" width="556" height="726" className="h-[19mm] w-auto shrink-0" />
+                <img {...paper.logo} alt={paper.name} className={cn('w-auto shrink-0', paper.id === 'gssg' ? 'h-[9mm]' : 'h-[19mm]')} />
               </div>
           </td>
         </tr>
@@ -81,7 +88,7 @@ export function ReportPaper({
         <tr>
           <td className="px-[12mm] pb-[10mm] print:px-0 print:pb-0">
             <div className="mt-4 flex justify-between gap-4 border-t border-neutral-400 pt-1.5 text-[8.5px] text-neutral-600">
-              <span>{`PROTECT · ${title}`}</span>
+              <span>{`${paper.name} · ${title}`}</span>
               <span>{t('leaves.report.printedOn', { date: fmtDayMonthYear(today, locale) })}</span>
             </div>
           </td>

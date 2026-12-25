@@ -1105,6 +1105,8 @@ export type SubmitterRead = components['schemas']['SubmitterRead']
 export type TemplateMeta = components['schemas']['TemplateMeta']
 export type TemplateListResponse = components['schemas']['TemplateListResponse']
 export type DocumentRead = components['schemas']['DocumentRead']
+export type FormPapers = components['schemas']['FormPapers']
+export type FormPapersUpdate = components['schemas']['FormPapersUpdate']
 export type DocumentGenerateRequest = components['schemas']['DocumentGenerateRequest'] & {
   /** feat/book-drawer-versioning — when set, the generated document is recorded
    * as a revision of this book (backend: revise_of_book_id param). */
@@ -3185,6 +3187,8 @@ export const api = {
   getSettings: () => request<AppSettingsRead>('GET', '/settings'),
   updateSettings: (body: AppSettingsUpdate) =>
     request<AppSettingsRead>('PATCH', '/settings', body),
+  getFormPapers: () => request<FormPapers>('GET', '/settings/form-papers'),
+  updateFormPapers: (changes: FormPapersUpdate) => request<FormPapers>('PATCH', '/settings/form-papers', changes),
 
   // --- system (Phase 08) ---
   getSystemInfo: () => request<SystemInfo>('GET', '/system/info'),

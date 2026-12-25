@@ -166,3 +166,6 @@
   & .st-identity div { padding-block: 0.5mm; }
 }
 #root .biometric[data-orient='landscape'] .bio-hours { background: var(--band) !important; }
+
+/* The GSSG wordmark is wide where the PROTECT mark is tall: fit it to its column. */
+.biometric .bio-head img[data-stationery='gssg'] { width: 100%; max-width: 60mm; height: auto; padding-inline-end: 3mm; }

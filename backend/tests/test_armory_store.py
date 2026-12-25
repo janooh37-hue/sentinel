@@ -355,6 +355,34 @@ def test_handing_and_return_move_stock_and_show_who_holds_a_weapon(store: Store)
     assert store.stock("rifle-rounds") == (45, 0)
 
 
+def test_a_paper_keeps_the_company_it_was_issued_for(store: Store) -> None:
+    from app.schemas.settings import FormPapersUpdate
+    from app.services import settings_service
+
+    receipt = store.receive(("cuffs", _qty(5)))
+    first = store.hand({"item_id": store.item("cuffs"), "qty": 2})
+    contractor = store.hand(
+        {"item_id": store.item("cuffs"), "qty": 1}, employee_id=employee(store.db, "T9003").id
+    )
+    assert receipt["stationery"] == contractor["stationery"] == "protect"
+    assert first["stationery"] == "gssg"
+
+    settings_service.update_form_papers(
+        store.db, FormPapersUpdate(protect_only=True), actor=store.keeper.email
+    )
+    # A reprint matches the signed copy; only what is issued from now on follows Settings.
+    assert store.call("GET", f"/papers/{first['id']}")["stationery"] == "gssg"
+    back = store.give_back(first["id"], _back(first["lines"][0], 1))
+    assert back["stationery"] == "protect"
+
+    # A paper from before the company was kept was printed for PROTECT.
+    posting = store.db.get(ArmoryPosting, first["id"])
+    assert posting is not None
+    posting.stationery = None
+    store.db.commit()
+    assert store.call("GET", f"/papers/{first['id']}")["stationery"] == "protect"
+
+
 @pytest.mark.parametrize(
     ("line", "field"),
     [
