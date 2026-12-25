@@ -455,6 +455,12 @@ describe('ApplicationPage generated handoff reset', () => {
     expect(await screen.findByRole('combobox', { name: 'Company form' })).toHaveAccessibleDescription(hint)
   })
 
+  it('names no company before the employee is picked', async () => {
+    renderPage('/services/demo')
+    const picker = await screen.findByRole('combobox', { name: 'Company form' })
+    expect(picker).toHaveAccessibleDescription('')
+  })
+
   it('keeps the company form on screen after the revision is saved', async () => {
     const user = userEvent.setup()
     mockedApi.getBook.mockResolvedValue({ id: 42, versions: [{ id: 9 }] } as never)

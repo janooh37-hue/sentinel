@@ -962,6 +962,7 @@ describe('fix round 3: say each fact once', () => {
     renderAt(`/employees/G3190/${kind}/print?lang=en`)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Printing waits until it loads.')
+    expect(screen.queryByText(i18n.t('statementPrint.loading'))).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(sheet().querySelector('thead img')).toHaveAttribute('src', '/brand/protect-logo.png'))

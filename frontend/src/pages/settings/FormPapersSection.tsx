@@ -32,10 +32,15 @@ export function FormPapersSection(): React.JSX.Element {
       qc.setQueryData(FORM_PAPERS_KEY, saved)
       toast.success(t('settings.savedToast'))
     },
-    onError: (error) => toast.error(apiErrorMessage(error)),
+    onError: (error) => {
+      toast.error(apiErrorMessage(error))
+      // The server may have saved it before the answer was lost.
+      void qc.invalidateQueries({ queryKey: FORM_PAPERS_KEY })
+    },
   })
 
-  if (papers.isError || templates.isError) {
+  // A failed refresh keeps the list that is already on screen.
+  if ((papers.isError && !papers.data) || (templates.isError && !templates.data)) {
     return (
       <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-surface p-5 text-sm">
         {t('settings.navigation.loadError')}

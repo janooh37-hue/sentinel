@@ -15,8 +15,8 @@ import { FormPapersNotice } from './FormPapersNotice'
 interface Props {
   value: StationeryId | null
   onChange: (value: StationeryId | null) => void
-  /** What Automatic prints on. Left out where that depends on a list of staff. */
-  automatic?: StationeryId
+  /** What Automatic prints on. Null before the employee is picked; left out where it depends on a list of staff. */
+  automatic?: StationeryId | null
   className?: string
 }
 
@@ -45,7 +45,7 @@ export function StationerySelect({ value, onChange, automatic, className }: Prop
       <p id={`${id}-hint`} className="text-[0.76em] text-muted-foreground">
         {value ? t('stationery.chosenHint')
           : automatic ? t('stationery.autoHint', { company: t(`stationery.${automatic}`) })
-          : t('stationery.listHint')}
+          : automatic === undefined && t('stationery.listHint')}
       </p>
     </div>
   )

@@ -84,6 +84,13 @@ def check(
             if path.startswith(gssg) == in_gssg and path.lower().endswith((".docx", ".xlsx"))
             for digest in history.split(" -> ")[:-1]
         }
+        if not in_gssg:  # Nor may a GSSG master take the place of a PROTECT one.
+            retired |= {
+                digest
+                for path, history in approved.items()
+                if path.startswith(gssg) and path.lower().endswith((".docx", ".xlsx"))
+                for digest in history.split(" -> ")
+            }
         # A moved file also appears in the history of its former path. Do not
         # retire that version until its last active copy is replaced or deleted.
         active = {

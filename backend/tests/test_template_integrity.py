@@ -142,6 +142,8 @@ def test_gssg_masters_may_reuse_what_protect_replaced_but_never_return_to_its_se
     revised_lock = lock.copy()
     assert not check(added, revised, revised_lock, {gssg}, lock)
     assert check(revised, added, revised_lock.copy(), {gssg}, revised_lock)
+    # A GSSG master that was never a PROTECT one cannot take a PROTECT place either.
+    assert check(revised, {**revised, BOOK: "revised"}, revised_lock.copy(), {BOOK}, revised_lock)
 
 
 def test_reviewing_one_file_does_not_accept_an_unrelated_resave():

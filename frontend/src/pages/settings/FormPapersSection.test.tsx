@@ -54,6 +54,25 @@ it('sets one form by hand and puts it back to automatic', async () => {
   expect(api.updateFormPapers).toHaveBeenLastCalledWith({ forms: { 'General Book': null } })
 })
 
+it('shows what the server holds after a failed save, and keeps the list through a failed refresh', async () => {
+  const user = userEvent.setup()
+  renderSection({ protect_only: false, forms: {} })
+  const leave = await screen.findByLabelText('Leave application')
+
+  // Saved, but the answer was lost on the way back.
+  vi.mocked(api.updateFormPapers).mockRejectedValueOnce(new Error('offline'))
+  vi.mocked(api.getFormPapers).mockResolvedValue({ protect_only: false, forms: { 'Leave Application Form': 'protect' } })
+  await user.selectOptions(leave, 'Protect')
+  await waitFor(() => expect(screen.getByLabelText('Leave application')).toHaveValue('protect'))
+
+  vi.mocked(api.updateFormPapers).mockRejectedValueOnce(new Error('offline'))
+  vi.mocked(api.getFormPapers).mockClear().mockRejectedValue(new Error('503'))
+  await user.selectOptions(screen.getByLabelText('General book'), 'GSSG')
+  await waitFor(() => expect(api.getFormPapers).toHaveBeenCalled())
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(screen.getByLabelText('Leave application')).toHaveValue('protect')
+})
+
 it('sets every form at once, the browser prints included', async () => {
   const user = userEvent.setup()
   renderSection({ protect_only: false, forms: { 'General Book': 'gssg' } })

@@ -254,9 +254,9 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
     onError: (err, _vars, toastId) => toast.error(apiErrorMessage(err), { id: toastId }),
   })
 
-  // The sheet waits for its letterhead.
   const { data: formPapers } = useFormPapers()
-  const disabled = !formPapers || (!sections.length && !employeeId) || uploading || savePdf.isPending
+  const cannotSend = (!sections.length && !employeeId) || uploading || savePdf.isPending
+  const disabled = cannotSend || !formPapers // The sheet waits for its letterhead; a sent report has none.
   const printShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (!fileCount || event.defaultPrevented || event.key.toLowerCase() !== 'p' ||
         event.altKey || event.shiftKey || event.ctrlKey === event.metaKey) return
@@ -549,7 +549,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
             <Button
               type="button"
               variant="secondary"
-              disabled={disabled || !!printJob}
+              disabled={cannotSend || !!printJob}
               onClick={() => setSending(true)}
             >
               <PenLine className="h-4 w-4" aria-hidden />

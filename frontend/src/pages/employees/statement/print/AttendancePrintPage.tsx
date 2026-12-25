@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { api, ApiError } from '@/lib/api'
 import { FormPapersNotice } from '@/components/stationery/FormPapersNotice'
-import { useStationery } from '@/lib/useStationery'
+import { useFormPapers, useStationery } from '@/lib/useStationery'
 import { AuthContext } from '@/lib/authContext'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -45,6 +45,7 @@ export function AttendancePrintPage(): React.JSX.Element {
   const [params, setParams] = useSearchParams()
   const { t, i18n } = useTranslation()
   const { has, isLoading: capsLoading } = useCapabilities()
+  const papersFailed = useFormPapers().isError
   const stationery = useStationery('Attendance Statement', id)
   const user = useContext(AuthContext)?.user ?? null
   const today = siteToday()
@@ -104,7 +105,8 @@ export function AttendancePrintPage(): React.JSX.Element {
   const days = paperDays(raw, settings.from, settings.to, new Date(judgedAt), canViewLeaveFacts, ranges)
   const exceptions = exceptionCases(days).length
 
-  const flow = useStatementPrint(id, `${search}|${allowed}|${canViewLeaveFacts}`)
+  // A reference belongs to one letterhead, like the rest of the setup.
+  const flow = useStatementPrint(id, `${search}|${allowed}|${canViewLeaveFacts}|${stationery?.id ?? ''}`)
   const issue = usePaperIssue(flow.issued, settings.lang)
   const paperT = i18n.getFixedT(settings.lang)
   usePrintFilename(`${paperT('statementPrint.paper.attendanceTitle')} ${id} ${settings.from} ${settings.to}`)
@@ -426,7 +428,7 @@ export function AttendancePrintPage(): React.JSX.Element {
           />
         ) : (
           <div className="grid h-[297mm] w-[210mm] place-items-center bg-white text-sm text-neutral-600">
-            {failed.length > 0 || employee.isError ? t('statementPrint.notReady') : t('statementPrint.loading')}
+            {failed.length > 0 || employee.isError || (papersFailed && !stationery) ? t('statementPrint.notReady') : t('statementPrint.loading')}
           </div>
         )
       }

@@ -617,13 +617,15 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   })
   const reviseFields = reviseFieldsQuery.data?.fields ?? null
   const stationery = pickedStationery === undefined ? reviseFieldsQuery.data?.stationery ?? null : pickedStationery
-  const { data: paperRules } = useFormPapers()
+  const { data: paperRules } = useFormPapers({ enabled: !scoped }) // A scoped role may not read them and gets no choice.
   // Left to the numbers, a release list follows the people on it: its form is
   // known only once it is filled. Company forms are never about one employee.
+  // Before an employee is picked, a form about one employee has none either.
+  const setInSettings = !!selectedTemplate && !!paperRules?.forms?.[selectedTemplate]
   const automaticStationery =
-    selectedTemplate && (paperRules?.forms?.[selectedTemplate] || !selectedTemplate.endsWith('Release List'))
-      ? stationeryFor(selectedTemplate, isAdminCategory ? null : selectedEmployee, paperRules).id
-      : undefined
+    !selectedTemplate || (!setInSettings && selectedTemplate.endsWith('Release List')) ? undefined
+      : !setInSettings && !isAdminCategory && !selectedEmployee ? null
+      : stationeryFor(selectedTemplate, isAdminCategory ? null : selectedEmployee, paperRules).id
 
   // Generate mutation — drives both Preview (commit=false) and Save (commit=true).
   // The POST only carries job_id; the saved reference arrives via JobStatus.
