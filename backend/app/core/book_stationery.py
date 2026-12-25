@@ -263,10 +263,27 @@ def refresh_book_stationery(doc: Any, *, master_path: Path) -> None:
 
 
 def _is_house_block(block: Any) -> bool:
-    """A block of the PROTECT letterhead, not something an operator added."""
-    names = {n.get("name") or "" for n in block.iter(qn("wp:docPr"))}
-    if any(name.startswith("PROTECT ") or name == "Text Box 2" for name in names):
-        return True  # The artwork, or the reference and date box.
+    """A block of the PROTECT letterhead, not something an operator added.
+
+    The house drawings are taken out first, so text typed in the paragraph that
+    anchors them is still there to keep.
+    """
+    house = [
+        drawing
+        for drawing in block.iter(qn("wp:docPr"))
+        # The artwork, or the reference and date box.
+        if (name := drawing.get("name") or "").startswith("PROTECT ") or name == "Text Box 2"
+    ]
+    if house:
+        if block.tag != qn("w:p"):
+            return True
+        for drawing in house:
+            run = [
+                node for node in drawing.iterancestors(qn("w:r")) if block in node.iterancestors()
+            ]
+            if run and run[-1].getparent() is not None:
+                run[-1].getparent().remove(run[-1])
+        return not _has_footer_content(block)
     text = "".join(t.text or "" for t in block.iter(qn("w:t")))
     if block.tag == qn("w:tbl"):
         return _SUBMITTER.search(text) is not None  # The page and submitter row.

@@ -13,6 +13,7 @@ import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { Button } from '@/components/ui/button'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { api } from '@/lib/api'
+import { FormPapersNotice } from '@/components/stationery/FormPapersNotice'
 import { useStationery } from '@/lib/useStationery'
 import { canViewDutyCover } from '@/lib/dutyCover'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -97,7 +98,7 @@ export function ActivityPrintPage(): React.JSX.Element {
   const stationery = useStationery('Activity Statement', id)
   // A cut list cannot print as a complete statement.
   const truncated = statement.data?.truncated === true
-  const ready = !!emp && statement.isSuccess && !truncated && (!included.includes('duty_cover') || statement.coverAuthorized)
+  const ready = !!emp && !!stationery && statement.isSuccess && !truncated && (!included.includes('duty_cover') || statement.coverAuthorized)
 
   const print = (): void => {
     const coverIds = new Set<number>()
@@ -222,6 +223,7 @@ export function ActivityPrintPage(): React.JSX.Element {
         </SetupNotice>
       )}
       {employee.isError && <SetupNotice tone="error">{t('statementPrint.employeeFailed')}</SetupNotice>}
+      <FormPapersNotice />
     </>
   )
 
@@ -262,7 +264,7 @@ export function ActivityPrintPage(): React.JSX.Element {
         </>
       )}
       paper={
-        emp && statement.isSuccess ? (
+        emp && stationery && statement.isSuccess ? (
           <ActivityPaper
             frame={{
               employee: emp,

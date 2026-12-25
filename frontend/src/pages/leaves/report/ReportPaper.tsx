@@ -16,6 +16,7 @@
  */
 import { useTranslation } from 'react-i18next'
 
+import { FormPapersNotice } from '@/components/stationery/FormPapersNotice'
 import { useStationery } from '@/lib/useStationery'
 import { cn } from '@/lib/utils'
 
@@ -65,6 +66,7 @@ export function ReportPaper({
   const paper = useStationery('Leave Report', employeeId)
   const { t, i18n } = useTranslation()
   const locale = dateLocale(i18n.language)
+  if (!paper) return <FormPapersNotice />
 
   const sheet = (key: string, heading: string, body: React.ReactNode): React.JSX.Element => (
     <table key={key} className={SHEET} style={{ color: INK }}>

@@ -24,6 +24,7 @@ import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { UNASSIGNED, unitOptions } from '@/lib/dutyUnits'
 import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { useFormPapers } from '@/lib/useStationery'
 import { emptyAttachmentsState, toGenerateSpecs } from '@/components/application/attachmentsState'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -253,7 +254,9 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
     onError: (err, _vars, toastId) => toast.error(apiErrorMessage(err), { id: toastId }),
   })
 
-  const disabled = (!sections.length && !employeeId) || uploading || savePdf.isPending
+  // The sheet waits for its letterhead.
+  const { data: formPapers } = useFormPapers()
+  const disabled = !formPapers || (!sections.length && !employeeId) || uploading || savePdf.isPending
   const printShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (!fileCount || event.defaultPrevented || event.key.toLowerCase() !== 'p' ||
         event.altKey || event.shiftKey || event.ctrlKey === event.metaKey) return

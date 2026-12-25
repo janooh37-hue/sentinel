@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api, apiErrorMessage, type FormPapers } from '@/lib/api'
+import { api, apiErrorMessage, type FormPapersUpdate } from '@/lib/api'
 import { PRINT_PAPERS, type StationeryId } from '@/lib/stationery'
 import { toast } from '@/lib/toast'
 import { FORM_PAPERS_KEY, useFormPapers } from '@/lib/useStationery'
@@ -27,7 +27,7 @@ export function FormPapersSection(): React.JSX.Element {
   const templates = useQuery({ queryKey: ['templates'], queryFn: api.listTemplates, staleTime: Infinity })
 
   const save = useMutation({
-    mutationFn: (body: FormPapers) => api.setFormPapers(body),
+    mutationFn: (changes: FormPapersUpdate) => api.updateFormPapers(changes),
     onSuccess: (saved) => {
       qc.setQueryData(FORM_PAPERS_KEY, saved)
       toast.success(t('settings.savedToast'))
@@ -55,14 +55,9 @@ export function FormPapersSection(): React.JSX.Element {
   const ids = names.map(([id]) => id)
   const every = ids.every((id) => forms[id] === forms[ids[0]!]) ? forms[ids[0]!] ?? '' : null
 
-  const choose = (targets: string[], choice: Choice) => {
-    const next = { ...forms }
-    for (const id of targets) {
-      if (choice) next[id] = choice
-      else delete next[id]
-    }
-    save.mutate({ protect_only, forms: next })
-  }
+  // Only what changed is sent, so this page never undoes another admin's choice.
+  const choose = (targets: string[], choice: Choice) =>
+    save.mutate({ forms: Object.fromEntries(targets.map((id) => [id, choice || null])) })
   const options = (
     <>
       <option value="">{t('stationery.auto')}</option>
@@ -78,7 +73,7 @@ export function FormPapersSection(): React.JSX.Element {
           type="checkbox"
           checked={protect_only}
           disabled={save.isPending}
-          onChange={(e) => e.target.checked ? setConfirming(true) : save.mutate({ protect_only: false, forms })}
+          onChange={(e) => e.target.checked ? setConfirming(true) : save.mutate({ protect_only: false })}
           className="h-4 w-4 accent-primary"
         />
         {t('settings.formPapers.protectOnly')}
@@ -121,7 +116,7 @@ export function FormPapersSection(): React.JSX.Element {
         title={t('settings.formPapers.confirmTitle')}
         description={t('settings.formPapers.protectOnlyHint')}
         confirmLabel={t('settings.formPapers.confirm')}
-        onConfirm={() => save.mutate({ protect_only: true, forms })}
+        onConfirm={() => save.mutate({ protect_only: true })}
       />
     </SectionCard>
   )

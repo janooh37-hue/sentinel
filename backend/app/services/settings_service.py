@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.constants import STAMP_STYLE_HEADER
 from app.core.stationery import PaperRules
 from app.db.models import AppSetting, AuditLog
-from app.schemas.settings import AppSettingsRead, AppSettingsUpdate, FormPapers
+from app.schemas.settings import AppSettingsRead, AppSettingsUpdate, FormPapers, FormPapersUpdate
 from app.schemas.workforce import WorkforceConfiguration
 
 # Workforce configuration is stored as individual, JSON-encoded AppSetting
@@ -218,7 +218,14 @@ def get_paper_rules(db: Session) -> PaperRules:
     return PaperRules(protect_only=saved.protect_only, forms=saved.forms)
 
 
-def update_form_papers(db: Session, payload: FormPapers, *, actor: str) -> FormPapers:
+def update_form_papers(db: Session, changes: FormPapersUpdate, *, actor: str) -> FormPapers:
+    """Apply the changed choices to the saved ones. Hold the record lock."""
+    saved = get_form_papers(db)
+    forms = {**saved.forms, **changes.forms}
+    payload = FormPapers(
+        protect_only=saved.protect_only if changes.protect_only is None else changes.protect_only,
+        forms={form: paper for form, paper in forms.items() if paper is not None},
+    )
     set_audited_setting(
         db,
         _FORM_PAPERS_KEY,

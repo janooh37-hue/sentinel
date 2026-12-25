@@ -767,13 +767,13 @@ export interface paths {
          * @description Everyone who prints reads this; it holds no personal data.
          */
         get: operations["read_form_papers_api_v1_settings_form_papers_get"];
-        /** Put Form Papers */
-        put: operations["put_form_papers_api_v1_settings_form_papers_put"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Patch Form Papers */
+        patch: operations["patch_form_papers_api_v1_settings_form_papers_patch"];
         trace?: never;
     };
     "/api/v1/employees": {
@@ -18488,6 +18488,18 @@ export interface components {
             };
         };
         /**
+         * FormPapersUpdate
+         * @description Only what changed, so an older page never undoes another admin's choice.
+         */
+        FormPapersUpdate: {
+            /** Protect Only */
+            protect_only?: boolean | null;
+            /** Forms */
+            forms?: {
+                [key: string]: ("gssg" | "protect") | null;
+            };
+        };
+        /**
          * FridayAttendance
          * @description ``missing`` is a verified lack of scans; ``pending`` cannot be judged yet.
          */
@@ -29374,7 +29386,7 @@ export interface operations {
             };
         };
     };
-    put_form_papers_api_v1_settings_form_papers_put: {
+    patch_form_papers_api_v1_settings_form_papers_patch: {
         parameters: {
             query?: never;
             header?: never;
@@ -29385,7 +29397,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FormPapers"];
+                "application/json": components["schemas"]["FormPapersUpdate"];
             };
         };
         responses: {

@@ -11,12 +11,18 @@ import { FormPapersSection } from './FormPapersSection'
 
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof ApiModule>()
-  return { ...actual, api: { ...actual.api, listTemplates: vi.fn(), getFormPapers: vi.fn(), setFormPapers: vi.fn() } }
+  return { ...actual, api: { ...actual.api, listTemplates: vi.fn(), getFormPapers: vi.fn(), updateFormPapers: vi.fn() } }
 })
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 function renderSection(papers: FormPapers): void {
   vi.mocked(api.getFormPapers).mockResolvedValue(papers)
+  let saved = papers
+  vi.mocked(api.updateFormPapers).mockImplementation(async (changes) => {
+    const forms = Object.entries({ ...saved.forms, ...changes.forms }).filter(([, paper]) => paper)
+    saved = { protect_only: changes.protect_only ?? saved.protect_only, forms: Object.fromEntries(forms) as FormPapers['forms'] }
+    return saved
+  })
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <FormPapersSection />
@@ -27,7 +33,6 @@ function renderSection(papers: FormPapers): void {
 beforeEach(async () => {
   vi.clearAllMocks()
   await i18n.changeLanguage('en')
-  vi.mocked(api.setFormPapers).mockImplementation(async (body) => body)
   vi.mocked(api.listTemplates).mockResolvedValue({
     items: [
       { id: 'Leave Application Form', name_en: 'Leave application', name_ar: 'طلب إجازة' },
@@ -42,16 +47,11 @@ it('sets one form by hand and puts it back to automatic', async () => {
 
   expect(await screen.findByLabelText('General book')).toHaveValue('gssg')
   await user.selectOptions(screen.getByLabelText('Leave application'), 'Protect')
-  expect(api.setFormPapers).toHaveBeenLastCalledWith({
-    protect_only: false,
-    forms: { 'General Book': 'gssg', 'Leave Application Form': 'protect' },
-  })
+  // Only the change: the page may be older than another admin's choice.
+  expect(api.updateFormPapers).toHaveBeenLastCalledWith({ forms: { 'Leave Application Form': 'protect' } })
   await waitFor(() => expect(screen.getByLabelText('Leave application')).toHaveValue('protect'))
   await user.selectOptions(screen.getByLabelText('General book'), 'Automatic')
-  expect(api.setFormPapers).toHaveBeenLastCalledWith({
-    protect_only: false,
-    forms: { 'Leave Application Form': 'protect' },
-  })
+  expect(api.updateFormPapers).toHaveBeenLastCalledWith({ forms: { 'General Book': null } })
 })
 
 it('sets every form at once, the browser prints included', async () => {
@@ -60,7 +60,7 @@ it('sets every form at once, the browser prints included', async () => {
 
   expect(await screen.findByLabelText('All forms')).toHaveDisplayValue('Different per form')
   await user.selectOptions(screen.getByLabelText('All forms'), 'GSSG')
-  const { forms } = vi.mocked(api.setFormPapers).mock.lastCall![0]
+  const { forms } = vi.mocked(api.updateFormPapers).mock.lastCall![0]
   expect(forms).toMatchObject({ 'Leave Application Form': 'gssg', 'Security Permit': 'gssg', 'Monthly Time Sheet': 'gssg' })
   await waitFor(() => expect(screen.getByLabelText('All forms')).toHaveValue('gssg'))
 })
@@ -70,11 +70,12 @@ it('moves every form to Protect only after a confirmation, and keeps the choices
   renderSection({ protect_only: false, forms: { 'General Book': 'gssg' } })
 
   await user.click(await screen.findByRole('checkbox', { name: 'Print every form for Protect' }))
-  expect(api.setFormPapers).not.toHaveBeenCalled()
+  expect(api.updateFormPapers).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: 'Move all forms' }))
-  expect(api.setFormPapers).toHaveBeenLastCalledWith({ protect_only: true, forms: { 'General Book': 'gssg' } })
+  expect(api.updateFormPapers).toHaveBeenLastCalledWith({ protect_only: true })
   await waitFor(() => expect(screen.queryByLabelText('General book')).not.toBeInTheDocument())
 
   await user.click(screen.getByRole('checkbox', { name: 'Print every form for Protect' }))
-  expect(api.setFormPapers).toHaveBeenLastCalledWith({ protect_only: false, forms: { 'General Book': 'gssg' } })
+  expect(api.updateFormPapers).toHaveBeenLastCalledWith({ protect_only: false })
+  expect(await screen.findByLabelText('General book')).toHaveValue('gssg')
 })

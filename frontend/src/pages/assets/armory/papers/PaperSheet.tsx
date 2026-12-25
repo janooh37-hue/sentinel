@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { ArmoryPaperLineRead, ArmoryPaperRead, ArmoryPersonRead } from '@/lib/api'
+import { FormPapersNotice } from '@/components/stationery/FormPapersNotice'
 import { useStationery } from '@/lib/useStationery'
 
 import { Ltr } from '../ArmoryLtr'
@@ -71,6 +72,7 @@ export function PaperSheet({ paper }: { paper: ArmoryPaperRead }): React.JSX.Ele
   const both = (key: string) => <><span>{en(`assets.armory.sheet.${key}`)}</span> <bdi lang="ar" dir="rtl">{ar(`assets.armory.sheet.${key}`)}</bdi></>
   const keeper = <><Typed>{actorName(paper.recorded_by, 'en')}</Typed>{paper.recorded_by.employee?.name_ar && <bdi lang="ar" dir="rtl">{paper.recorded_by.employee.name_ar}</bdi>}</>
 
+  if (!letterhead) return <FormPapersNotice />
   return (
     <article className="armory-paper" lang="en" dir="ltr" aria-label={`${en(`assets.armory.sheet.${handing ? 'handingTitle' : 'receivingTitle'}`)} ${paper.record_ref}`}>
       <table className="armory-paper-head">

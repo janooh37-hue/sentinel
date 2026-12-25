@@ -2505,12 +2505,12 @@
           }
         }
       },
-      "put": {
+      "patch": {
         "tags": [
           "settings"
         ],
-        "summary": "Put Form Papers",
-        "operationId": "put_form_papers_api_v1_settings_form_papers_put",
+        "summary": "Patch Form Papers",
+        "operationId": "patch_form_papers_api_v1_settings_form_papers_patch",
         "parameters": [
           {
             "name": "gssg_session",
@@ -2534,7 +2534,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FormPapers"
+                "$ref": "#/components/schemas/FormPapersUpdate"
               }
             }
           }
@@ -74158,6 +74158,42 @@
         "type": "object",
         "title": "FormPapers",
         "description": "Which company paper forms print on, where it is not left to the letter."
+      },
+      "FormPapersUpdate": {
+        "properties": {
+          "protect_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protect Only"
+          },
+          "forms": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "gssg",
+                    "protect"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Forms"
+          }
+        },
+        "type": "object",
+        "title": "FormPapersUpdate",
+        "description": "Only what changed, so an older page never undoes another admin's choice."
       },
       "FridayAttendance": {
         "properties": {

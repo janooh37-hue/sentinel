@@ -9,10 +9,11 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import require_capability
 from app.api.errors import AppError
+from app.core.record_lock import record_lock
 from app.core.roles import ADMIN_ROLE
 from app.db.models import User
 from app.db.session import get_db
-from app.schemas.settings import AppSettingsRead, AppSettingsUpdate, FormPapers
+from app.schemas.settings import AppSettingsRead, AppSettingsUpdate, FormPapers, FormPapersUpdate
 from app.services import settings_service
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -44,10 +45,11 @@ def read_form_papers(db: Annotated[Session, Depends(get_db)]) -> FormPapers:
     return settings_service.get_form_papers(db)
 
 
-@router.put("/form-papers", response_model=FormPapers)
-def put_form_papers(
-    payload: FormPapers,
+@router.patch("/form-papers", response_model=FormPapers)
+def patch_form_papers(
+    payload: FormPapersUpdate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("settings.edit"))],
 ) -> FormPapers:
-    return settings_service.update_form_papers(db, payload, actor=user.email)
+    with record_lock("setting", "form_papers"):
+        return settings_service.update_form_papers(db, payload, actor=user.email)

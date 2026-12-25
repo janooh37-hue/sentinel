@@ -68,9 +68,17 @@ class FormPapers(BaseModel):
     #: Forms put on one paper by hand. A form that is not listed is automatic.
     forms: dict[str, Stationery] = Field(default_factory=dict)
 
+
+class FormPapersUpdate(BaseModel):
+    """Only what changed, so an older page never undoes another admin's choice."""
+
+    protect_only: bool | None = None
+    #: None puts the form back to automatic.
+    forms: dict[str, Stationery | None] = Field(default_factory=dict)
+
     @field_validator("forms")
     @classmethod
-    def _known_forms(cls, value: dict[str, Stationery]) -> dict[str, Stationery]:
+    def _known_forms(cls, value: dict[str, Stationery | None]) -> dict[str, Stationery | None]:
         if unknown := value.keys() - PAPERS:
             raise ValueError(f"Unknown forms: {', '.join(sorted(unknown))}")
         return value

@@ -618,10 +618,12 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const reviseFields = reviseFieldsQuery.data?.fields ?? null
   const stationery = pickedStationery === undefined ? reviseFieldsQuery.data?.stationery ?? null : pickedStationery
   const { data: paperRules } = useFormPapers()
-  // A release list follows the people on it, so its form is known only once it is filled.
-  const automaticStationery = selectedTemplate && !selectedTemplate.endsWith('Release List')
-    ? stationeryFor(selectedTemplate, selectedEmployee, paperRules).id
-    : undefined
+  // Left to the numbers, a release list follows the people on it: its form is
+  // known only once it is filled. Company forms are never about one employee.
+  const automaticStationery =
+    selectedTemplate && (paperRules?.forms?.[selectedTemplate] || !selectedTemplate.endsWith('Release List'))
+      ? stationeryFor(selectedTemplate, isAdminCategory ? null : selectedEmployee, paperRules).id
+      : undefined
 
   // Generate mutation — drives both Preview (commit=false) and Save (commit=true).
   // The POST only carries job_id; the saved reference arrives via JobStatus.
@@ -978,10 +980,12 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         if (saved && reviseBookId !== null) {
           setInitialRevision('')
           setReviseParam(null)
+          // Its fields go with it; the form still on screen keeps the choice.
+          setPickedStationery(stationery)
         }
       }
     },
-    [qc, selectedTemplate, t, i18n.language, setReviseParam, reviseBookId, ledgerReturn, navigate],
+    [qc, selectedTemplate, t, i18n.language, setReviseParam, reviseBookId, stationery, ledgerReturn, navigate],
   )
 
   // Restore the draft once the template + schema-query are in hand. Running

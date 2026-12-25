@@ -57,6 +57,7 @@ beforeEach(async () => {
   access.edit = true
   screenSize.mobile = false
   await i18n.changeLanguage('en')
+  vi.spyOn(api, 'getFormPapers').mockResolvedValue({ protect_only: false, forms: {} })
   vi.spyOn(api, 'listArmorySafes').mockResolvedValue([safeOne, safeTwo])
   vi.spyOn(api, 'listArmoryItems').mockResolvedValue([rifle, rounds, cuffs])
   vi.spyOn(api, 'getArmoryItem').mockImplementation(async id => [rifle, rounds, cuffs].find(item => item.id === id)!)

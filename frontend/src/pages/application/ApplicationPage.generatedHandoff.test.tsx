@@ -436,6 +436,29 @@ describe('ApplicationPage generated handoff reset', () => {
     expect(body.fields).not.toHaveProperty('_stationery')
   })
 
+  it.each([
+    ['Passport Release List', '/services/passport_release_list', { 'Passport Release List': 'gssg' }, 'Automatic: this one prints on the GSSG form.'],
+    ['Passport Release List', '/services/passport_release_list', {}, /everyone on the list has a G number/],
+    ['Acknowledgment Form', '/services/acknowledgment?employee_id=G1', {}, 'Automatic: this one prints on the Protect form.'],
+  ] as const)('names the form %s really prints on (%s)', async (id, route, forms, hint) => {
+    mockedApi.getFormPapers.mockResolvedValue({ protect_only: false, forms })
+    mockedApi.listTemplates.mockResolvedValue({ items: [{ id, name_en: id, name_ar: id, category: 'admin', notifies_employee: false }] } as never)
+    renderPage(route)
+    expect(await screen.findByRole('combobox', { name: 'Company form' })).toHaveAccessibleDescription(hint)
+  })
+
+  it('keeps the company form on screen after the revision is saved', async () => {
+    const user = userEvent.setup()
+    mockedApi.getBook.mockResolvedValue({ id: 42, versions: [{ id: 9 }] } as never)
+    mockedApi.getBookVersionFields.mockResolvedValue({ fields: { notes: 'Revised', _stationery: 'protect' } } as never)
+    renderPage('/services/demo?employee_id=G1&revise=42')
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Company form' })).toHaveValue('protect'))
+    await startPendingSave(user)
+    await act(async () => jobStatusState.handlers.get('job-2')?.(completedSavedJob('job-2')))
+    await user.click(screen.getByRole('button', { name: 'Fields' }))
+    expect(await screen.findByRole('combobox', { name: 'Company form' })).toHaveValue('protect')
+  })
+
   it('offers no company form once every form has moved to Protect', async () => {
     mockedApi.getFormPapers.mockResolvedValue({ protect_only: true, forms: {} })
     renderPage()

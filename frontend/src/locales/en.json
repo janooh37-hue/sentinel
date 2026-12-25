@@ -11054,7 +11054,8 @@
     "protect": "Protect",
     "autoHint": "Automatic: this one prints on the {{company}} form.",
     "listHint": "Automatic: GSSG when everyone on the list has a G number, Protect otherwise.",
-    "chosenHint": "Chosen by hand for this document only."
+    "chosenHint": "Chosen by hand for this document only.",
+    "loadFailed": "Couldn't load which company form to print on. Printing waits until it loads."
   },
   "inmateStats": {
     "title": "Monthly statistics",

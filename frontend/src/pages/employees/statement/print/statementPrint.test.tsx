@@ -9,7 +9,8 @@ import { ApiError, type SessionUser } from '@/lib/api'
 import { AuthContext } from '@/lib/authContext'
 import ar from '@/locales/ar.json'
 
-const { getEmployeeDetail, getActivityStatement, createStatementPrint, getEmployeeAttendance, denied } = vi.hoisted(() => ({
+const { getEmployeeDetail, getActivityStatement, createStatementPrint, getEmployeeAttendance, getFormPapers, denied } = vi.hoisted(() => ({
+  getFormPapers: vi.fn(),
   getEmployeeDetail: vi.fn(),
   getActivityStatement: vi.fn(),
   createStatementPrint: vi.fn(),
@@ -21,7 +22,7 @@ vi.mock('@/lib/api', async (orig) => {
   const real = await orig<typeof import('@/lib/api')>()
   return {
     ...real,
-    api: { ...real.api, getEmployeeDetail, getActivityStatement, createStatementPrint, getEmployeeAttendance },
+    api: { ...real.api, getEmployeeDetail, getActivityStatement, createStatementPrint, getEmployeeAttendance, getFormPapers },
   }
 })
 
@@ -128,6 +129,7 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
+  getFormPapers.mockReset().mockResolvedValue({ protect_only: false, forms: {} })
   getEmployeeDetail.mockReset()
   getEmployeeDetail.mockResolvedValue({ employee: EMPLOYEE })
   getActivityStatement.mockReset()
@@ -951,6 +953,19 @@ describe('fix round 3: say each fact once', () => {
     expect(sheet().querySelector('thead img')).toHaveAttribute('src', '/brand/gssg-wordmark.png')
     expect(sheet().querySelector('tfoot')).toHaveTextContent('info@gss-group.net')
     expect(sheet().querySelector('tbody img')).toBeNull()
+  })
+
+  it.each(['activity', 'attendance'])('the %s statement waits for the company form set in Settings', async (kind) => {
+    const user = userEvent.setup()
+    getFormPapers.mockRejectedValueOnce(new Error('503'))
+    getFormPapers.mockResolvedValue({ protect_only: true, forms: {} })
+    renderAt(`/employees/G3190/${kind}/print?lang=en`)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Printing waits until it loads.')
+    expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(sheet().querySelector('thead img')).toHaveAttribute('src', '/brand/protect-logo.png'))
+    expect(screen.getByRole('button', { name: 'Print' })).toBeEnabled()
   })
 
   it.each(['activity', 'attendance'])('the %s statement prints T staff on PROTECT paper', async (kind) => {

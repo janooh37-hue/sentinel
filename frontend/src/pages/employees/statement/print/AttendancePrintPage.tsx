@@ -15,6 +15,7 @@ import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { Button } from '@/components/ui/button'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { api, ApiError } from '@/lib/api'
+import { FormPapersNotice } from '@/components/stationery/FormPapersNotice'
 import { useStationery } from '@/lib/useStationery'
 import { AuthContext } from '@/lib/authContext'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -140,7 +141,7 @@ export function AttendancePrintPage(): React.JSX.Element {
     }
   }
   const emp = employee.data?.employee
-  const ready = allowed && !!emp && loaded
+  const ready = allowed && !!emp && !!stationery && loaded
   // A serial does not authorize a cached permit duration. React Query keeps
   // the old data reference only when the entire response is unchanged.
   const confirmPaper = async (): Promise<boolean> => {
@@ -349,6 +350,7 @@ export function AttendancePrintPage(): React.JSX.Element {
         </SetupNotice>
       )}
       {employee.isError && <SetupNotice tone="error">{t('statementPrint.employeeFailed')}</SetupNotice>}
+      <FormPapersNotice />
     </>
   )
 

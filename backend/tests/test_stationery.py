@@ -231,6 +231,8 @@ def test_a_letter_saved_on_protect_paper_moves_to_gssg_with_its_own_notes(tmp_pa
     doc = Document(str(TEMPLATES / TEMPLATE_FILES["General Book"]))
     for footer in (doc.sections[0].footer, doc.sections[0].first_page_footer):
         footer.add_paragraph("Approval 8472")
+        anchor = next(p for p in footer.paragraphs if 'name="PROTECT ' in p._p.xml)
+        anchor.add_run("Copy to stores")
     doc.sections[0].header.add_paragraph("Header note")
     doc.save(str(saved))
     before = saved.read_bytes()
@@ -251,6 +253,7 @@ def test_a_letter_saved_on_protect_paper_moves_to_gssg_with_its_own_notes(tmp_pa
     for footer in (section.footer, section.first_page_footer):
         text = "".join(t.text or "" for t in footer._element.iter(qn("w:t")))
         assert "gss-group.net" in text and "Approval 8472" in text
+        assert "Copy to stores" in text and "protectsecurity" not in text
         assert text.count("G-1234") == 1
         for blip in footer._element.iter(qn("a:blip")):
             assert blip.get(qn("r:embed")) in footer.part.related_parts
@@ -280,12 +283,18 @@ def test_only_settings_editors_change_the_form_papers(api_db):
 
     sign_in("operator")
     assert client.get("/api/v1/settings/form-papers").json() == {"protect_only": False, "forms": {}}
-    assert client.put("/api/v1/settings/form-papers", json=choice).status_code == 403
+    assert client.patch("/api/v1/settings/form-papers", json=choice).status_code == 403
     sign_in("admin")
-    assert client.put("/api/v1/settings/form-papers", json=choice).json() == choice
+    assert client.patch("/api/v1/settings/form-papers", json=choice).json() == choice
     assert client.get("/api/v1/settings/form-papers").json() == choice
+    # Two open Settings pages: each saves its own change and keeps the other's.
+    client.patch("/api/v1/settings/form-papers", json={"protect_only": True})
+    merged = client.patch("/api/v1/settings/form-papers", json={"forms": {"Report": "gssg"}}).json()
+    assert merged == {"protect_only": True, "forms": {"General Book": "gssg", "Report": "gssg"}}
+    cleared = client.patch("/api/v1/settings/form-papers", json={"forms": {"Report": None}}).json()
+    assert cleared == {"protect_only": True, "forms": {"General Book": "gssg"}}
     unknown = {"forms": {"Made Up Form": "gssg"}}
-    assert client.put("/api/v1/settings/form-papers", json=unknown).status_code == 422
+    assert client.patch("/api/v1/settings/form-papers", json=unknown).status_code == 422
 
 
 def test_a_signed_copy_keeps_the_paper_that_was_reviewed(generation, db_session, tmp_path):
