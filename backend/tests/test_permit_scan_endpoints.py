@@ -71,7 +71,7 @@ def test_scan_vehicle_licence_returns_fields(api_db, monkeypatch):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["plate_no"] == "A 45213"
-    assert body["colour"] == "White"
+    assert body["colour"] == "أبيض"
     assert body["reg_expiry"] == "2027-03-14"
 
 
@@ -81,7 +81,9 @@ def test_scan_emirates_id_returns_fields(api_db, monkeypatch):
     monkeypatch.setattr(
         permit_service,
         "_ocr_text",
-        lambda data: "Name: Ahmed Ali\nID Number: 784-1990-1234567-1\nNationality: UAE",
+        lambda data: (
+            "Name: Ahmed Ali\nالاسم: أحمد علي\nID Number: 784-1990-1234567-1\nNationality: UAE"
+        ),
     )
     client = _client(api_db, _user(api_db, role="admin", email="b@x.ae"))
     r = client.post(
@@ -90,6 +92,6 @@ def test_scan_emirates_id_returns_fields(api_db, monkeypatch):
     )
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["name"] == "Ahmed Ali"
+    assert body["name"] == "أحمد علي"
     assert body["uae_id"] == "784-1990-1234567-1"
-    assert body["nationality"] == "UAE"
+    assert body["nationality"] == "الإمارات"
