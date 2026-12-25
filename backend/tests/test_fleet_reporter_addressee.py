@@ -184,6 +184,31 @@ def test_reporter_previews_the_revision_of_its_own_returned_general_book(
     assert (revised.ref_number, revised.approval_state) == (ref_before, "returned")
 
 
+@pytest.mark.parametrize("commit", [False, True])
+@pytest.mark.parametrize("picked", [None, "gssg"])
+def test_a_correction_keeps_the_operators_company_form_and_takes_none_from_the_request(
+    env: FleetEnv, monkeypatch: pytest.MonkeyPatch, picked: str | None, commit: bool
+) -> None:
+    book = _returned_general_book(env, env.reporter)
+    version = book.versions[-1]
+    version.fields = {**(version.fields or {}), **({"_stationery": picked} if picked else {})}
+    env.db.commit()
+    asked: list[str | None] = []
+    monkeypatch.setattr(
+        documents_api,
+        "_run_generation",
+        lambda _job, request, _user: asked.append(request.stationery),
+    )
+
+    other = "protect" if picked else "gssg"
+    response = _generate_general_book(
+        env, revise_of_book_id=book.id, commit=commit, stationery=other
+    )
+
+    assert response.status_code == 202, response.text
+    assert asked == [picked]  # The preview and the saved revision print on the same form.
+
+
 @pytest.mark.parametrize(
     ("case", "status", "code"),
     [

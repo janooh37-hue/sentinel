@@ -21,4 +21,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # A plain DROP COLUMN, not a batch: a rebuild of this ledger table would lose its
+    # AUTOINCREMENT, and no index, check or key uses the column.
     op.drop_column("armory_postings", "stationery")
