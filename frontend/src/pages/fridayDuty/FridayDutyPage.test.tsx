@@ -244,12 +244,12 @@ describe('Friday Duty', () => {
     expect(submitted[1]).toEqual({ path: '/api/v1/friday-duty/week', body: { token: base.token, finalize: false, rows } })
   })
 
-  it('sorts everyone by designation, on leave or not', async () => {
+  it('sorts everyone by job title, on leave or not', async () => {
     const [person] = proposal().rows
     const staff = ([['G9921', 'Second', 11], ['G9922', 'First', 11], ['G9923', 'Second', null], ['G9924', 'First', 4],
       ['G9925', 'Second', 5], ['G9926', 'First', 11],
       ['G9927', 'Second', 9, 'annual'], ['G9928', 'First', 2, 'annual']] as const).map(([employee_id, branch, rank, status]) =>
-      ({ ...person, employee_id, branch, rank, status: status ?? 'work' as const, designation_en: rank ? `Rank ${rank}` : '', edit: { ...person.edit, employee_id } }))
+      ({ ...person, employee_id, branch, rank, status: status ?? 'work' as const, position_ar: rank ? `Rank ${rank}` : 'Unlisted', edit: { ...person.edit, employee_id } }))
     const submitted: FridayWrite[] = []
     const { user } = testPage((url, request) => {
       if (!url.pathname.endsWith('/week')) return noUnexpectedRequest(url, request)
@@ -257,12 +257,12 @@ describe('Friday Duty', () => {
       return Response.json(proposal({ rows: staff }))
     })
     await user.click(await screen.findByRole('button', { name: t('reorder') }))
-    expect(screen.getByText(t('noDesignation'))).toBeVisible()
+    expect(screen.getByText(t('unlistedTitle'), { exact: false })).toBeVisible()
     expect(screen.getByText('Rank 4')).toBeVisible()
     await user.click(screen.getByRole('button', { name: t('sortByRank') }))
     await user.click(screen.getByRole('button', { name: t('saveDraft') }))
     await waitFor(() => expect(submitted).toHaveLength(1))
-    // Equal designations keep their order, and nobody without one jumps ahead.
+    // Equal titles keep their order, and nobody unlisted jumps ahead.
     expect(submitted[0].rows.map((row) => row.employee_id)).toEqual(['G9928', 'G9924', 'G9925', 'G9927', 'G9921', 'G9922', 'G9926', 'G9923'])
   })
 
