@@ -635,7 +635,11 @@ export function PermitsPage(): React.JSX.Element {
           status={<StatusBadge row={previewRow} />}
           facts={quickFacts(previewRow)}
           bookId={previewRow.book_id ?? null}
-          onOpenFull={() => detailOverlay.open(String(previewRow.id), { preview: null })}
+          onOpenFull={() => {
+            // Back can leave a Renew press behind; this opens the permit itself.
+            setRenewingId(null)
+            detailOverlay.open(String(previewRow.id), { preview: null })
+          }}
         />
       )}
       {detailId !== null && Number.isFinite(detailId) && (
@@ -846,9 +850,9 @@ function PermitCard({
               {' · '}
             </>
           )}
-          <span className="sr-only">{t('permits.columns.vehicles')}</span>
           {row.vehicle_count > 0 && (
             <>
+              <span className="sr-only">{t('permits.columns.vehicles')}</span>
               <Car className="inline h-3.5 w-3.5 align-text-bottom" aria-hidden /> <bdi className="tabular-nums">{row.vehicle_count}</bdi>
               {' · '}
             </>

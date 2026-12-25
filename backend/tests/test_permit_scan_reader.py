@@ -102,6 +102,16 @@ def test_a_make_outside_the_list_stays_with_its_model() -> None:
     assert read_vehicle("Make BYD\nModel ATTO 3")["make_model"] == "BYD ATTO 3"
 
 
+def test_arabic_model_stays_after_a_latin_make() -> None:
+    assert read_vehicle("Make TOYOTA\nModel هايلكس")["make_model"] == "تويوتا هايلكس"
+
+
+def test_export_and_express_are_not_the_expiry_label() -> None:
+    fields = read_vehicle("Plate Category EXPORT\nOwner AL BARQ EXPRESS TRANSPORT LLC")
+    assert fields["plate_category"] == "تصدير"
+    assert "driver_name" not in fields
+
+
 def test_a_company_owner_is_not_the_driver() -> None:
     assert "driver_name" not in read_vehicle("Owner شركة الواحة للصيانة المالك")
     assert "driver_name" not in read_vehicle("Owner: AL WAHA MAINTENANCE LLC")

@@ -5,7 +5,7 @@
  */
 import type { TFunction } from 'i18next'
 
-import { addDays, addMonths, addWeeks, addYears, format, subDays } from 'date-fns'
+import { addDays, addMonths, addWeeks, addYears, format, isValid, subDays } from 'date-fns'
 
 import { api, type PermitDerivedStatus, type PermitListItem, type PermitValidityPeriod, type PermitZone } from '@/lib/api'
 
@@ -107,11 +107,13 @@ export function todayISO(): string {
 }
 
 /** Last valid day of a period: the day before the same date N units later, as the server
- *  computes it (`period_end`). Months are clamped, so Jan 31 plus a month is Feb 28. */
-export function periodEnd(start: string, period: PermitValidityPeriod): string {
+ *  computes it (`period_end`). Months are clamped, so Jan 31 plus a month is Feb 28.
+ *  Null when the period runs past what a date can hold. */
+export function periodEnd(start: string, period: PermitValidityPeriod): string | null {
   const from = new Date(`${start}T00:00:00`)
   const add = { day: addDays, week: addWeeks, month: addMonths, year: addYears }[period.unit]
   const last = subDays(add(from, period.value), 1)
+  if (!isValid(last) || last.getFullYear() > 9999) return null
   return format(last < from ? from : last, 'yyyy-MM-dd')
 }
 

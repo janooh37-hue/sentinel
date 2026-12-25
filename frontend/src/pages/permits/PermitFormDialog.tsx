@@ -161,7 +161,8 @@ function PermitForm({
   const listedVehicles = vehicles.filter((row) => !isBlankVehicle(row))
   const missingIds = listed.filter((row) => !row.file).length
   const missingLicences = listedVehicles.filter((row) => !row.file).length
-  const reading = people.some((row) => row.scan === 'reading') || vehicles.some((row) => row.scan === 'reading')
+  const peopleReading = people.some((row) => row.scan === 'reading')
+  const vehiclesReading = !peopleReading && vehicles.some((row) => row.scan === 'reading')
 
   const hasLocationAccess = accessAreas.al_wathba_1.length > 0 || accessAreas.al_wathba_2.length > 0
   const hasAnyAccess = hasLocationAccess || accessAreas.work_residence
@@ -177,6 +178,8 @@ function PermitForm({
       ? []
       : [{ step: 'access' as const, text: t('permits.form.needs.access') }]),
     ...(endDate ? [] : [{ step: 'access' as const, text: t('permits.form.needs.validity') }]),
+    ...(peopleReading ? [{ step: 'people' as const, text: t('permits.form.needs.reading') }] : []),
+    ...(vehiclesReading ? [{ step: 'vehicles' as const, text: t('permits.form.needs.reading') }] : []),
     ...(pasted.trim() ? [{ step: 'people' as const, text: t('permits.form.needs.pasted') }] : []),
     ...(isEdit || listed.length > 0 ? [] : [{ step: 'people' as const, text: t('permits.form.needs.person') }]),
     ...listed.flatMap((row, index) =>
@@ -203,7 +206,7 @@ function PermitForm({
     onError: (err) => toast.error(apiErrorMessage(err)),
   })
   const copied = copyPrevious.isSuccess && copyPrevious.variables === previous?.id
-  const canSave = blockers.length === 0 && !reading && !copyPrevious.isPending
+  const canSave = blockers.length === 0 && !copyPrevious.isPending
 
   const mutation = useMutation({
     onMutate: () => onSaving(true),
@@ -261,7 +264,8 @@ function PermitForm({
         reportPermitEdit(t, permit, data)
       } else {
         // The page owns the "issued" toast (it knows the new permit_no).
-        setLastManager(managerId)
+        // Without the list there was no choice to remember.
+        if (managers) setLastManager(managerId)
       }
       onDone(data)
     },
@@ -286,8 +290,8 @@ function PermitForm({
     <div className="rounded-lg bg-warning-soft p-3 text-warning">
       <p className="font-semibold">{t('permits.form.stillNeeded')}</p>
       <ul className="mt-1 list-disc ps-4">
-        {blockers.slice(0, 6).map((blocker) => (
-          <li key={blocker.text}>
+        {blockers.slice(0, 6).map((blocker, index) => (
+          <li key={`${index} ${blocker.text}`}>
             {stepped ? (
               <button type="button" className="min-h-11 text-start underline underline-offset-2" onClick={() => setStep(blocker.step)}>
                 {blocker.text}

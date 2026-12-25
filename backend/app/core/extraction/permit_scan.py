@@ -61,11 +61,11 @@ _LICENCE_LABELS: Labels = {
     "nationality": _label(r"\bNationality\b", r"الجنسي[ةه]"),
     # Before "expiry": the insurance date must not become the licence date.
     "insurance": _label(
-        r"\bIns(?:urance|\.)?\s*Exp(?:iry|\.)?(?:\s*Date)?",
+        r"\bIns(?:urance|\.)?\s*Exp(?:iry\b|\.|\b)(?:\s*Date)?",
         r"(?:تاريخ\s*)?(?:ال)?[إا]نتهاء\s*(?:ال)?ت[أا]مين",
     ),
     "expiry": _label(
-        r"\b(?:Reg(?:istration|\.)?\s*|Licen[cs]e\s*)?Exp(?:iry|\.)?(?:\s*Date)?",
+        r"\b(?:Reg(?:istration|\.)?\s*|Licen[cs]e\s*)?Exp(?:iry\b|\.|\b)(?:\s*Date)?",
         r"تاريخ\s*ال[إا]نتهاء",
         r"[إا]نتهاء\s*(?:الترخيص|التسجيل|الرخص[ةه])",
     ),
@@ -341,6 +341,9 @@ def _vehicle_name(values: Sequence[str]) -> str | None:
             for model in sorted(_MODELS, key=len, reverse=True):
                 if _word(model, rest):
                     return f"{_MAKES[term]} {_MODELS[model]}"
+            if not rest and (arabic := _arabic([value[match.end() :]])):
+                known = {_MAKES[term], *_BODIES.values()}
+                rest = " ".join(word for word in arabic.split() if word not in known)
             return f"{_MAKES[term]} {rest}".strip()
     for value in values:
         for make in _MAKES.values():

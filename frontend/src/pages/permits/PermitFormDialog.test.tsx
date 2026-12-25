@@ -633,11 +633,12 @@ describe('PermitFormDialog', () => {
       renderForm()
       await userEvent.upload(screen.getByLabelText('Scan ID'), scan('wrong.jpg'))
       await userEvent.upload(screen.getByLabelText('Scan ID'), scan('right.jpg'))
+      expect(screen.getByText('The scan to finish reading')).toBeInTheDocument()
+      answers[0]('Wrong')
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+      expect(screen.getByLabelText('Full name')).toHaveValue('')
       answers[1]('Right')
       expect(await screen.findByDisplayValue('Right')).toBeInTheDocument()
-      answers[0]('Wrong')
-      await new Promise((resolve) => setTimeout(resolve, 0))
-      expect(screen.getByLabelText('Full name')).toHaveValue('Right')
     })
 
     it('asks before closing with unsaved details, but not when nothing was entered', async () => {
@@ -745,6 +746,16 @@ describe('PermitFormDialog', () => {
       await userEvent.click(await screen.findByRole('button', { name: /close without saving/i }))
       expect(onOpenChange).toHaveBeenCalledWith(false)
       expect(router.state.location.pathname).toBe('/')
+    })
+
+    it('finds the last permit of a company spelled with another hamza', async () => {
+      vi.spyOn(api, 'listPermits').mockResolvedValue({
+        items: [{ id: 3, permit_no: 'PMT-3', company: 'شركة الأمانة', derived_status: 'expired', people_count: 1, vehicle_count: 0 }],
+        total: 1, limit: 20, offset: 0,
+      } as never)
+      renderForm()
+      await userEvent.type(screen.getByLabelText(/company/i), 'شركه الامانه')
+      expect(await screen.findByRole('button', { name: /copy its details/i })).toBeEnabled()
     })
 
     it('does not read a waiting scan whose row was removed', async () => {

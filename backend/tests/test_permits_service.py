@@ -670,6 +670,12 @@ def test_a_renewal_does_not_link_to_a_deleted_permit(db_session):
     assert (read.renewed_from_id, read.renewed_from_no) == (None, None)
 
 
+def test_company_filter_joins_arabic_spellings(db_session):
+    row = _mk(db_session, company="شركة الأمانة")
+    rows, _ = svc.list_permits(db_session, company="شركه الامانه")
+    assert [r.id for r in rows] == [row.id]
+
+
 def test_soft_delete_hides_from_list(db_session):
     row = _mk(db_session)
     svc.soft_delete_permit(db_session, row.id)

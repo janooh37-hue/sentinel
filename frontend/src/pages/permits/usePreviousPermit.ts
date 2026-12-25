@@ -5,7 +5,16 @@ import { api, type PermitRead } from '@/lib/api'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { newPerson, newVehicle, type PersonRow, type VehicleRow } from './rosterRows'
 
-const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
+/** One key for the spellings of a name, as the server's search (`arabic_fold`) joins them. */
+const nameKey = (name: string): string =>
+  name
+    .replace(/\p{Mn}|\u0640/gu, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .trim()
+    .toLowerCase()
+const sameName = (a: string, b: string): boolean => nameKey(a) === nameKey(b)
 
 /** Companies matching what is typed, and the newest permit of an exact match that was not revoked. */
 export function usePreviousPermit(company: string, enabled: boolean) {

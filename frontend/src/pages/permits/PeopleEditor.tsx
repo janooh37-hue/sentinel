@@ -3,7 +3,7 @@
  * or read from several ID cards at once. Each row says which fields and which ID scan
  * it still needs. Used by the permit form and by "add people" in the detail dialog.
  */
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ClipboardPaste, Plus, ScanLine, Trash2 } from 'lucide-react'
 
@@ -59,6 +59,11 @@ export function PeopleEditor({
   const pasteId = useId()
   /** The scan each row holds now: a queued one that was replaced or removed is not read. */
   const picked = useRef(new Map<string, File>())
+  useEffect(() => {
+    const waiting = picked.current
+    // Closed: do not take the reader's time for scans nobody will see.
+    return () => waiting.clear()
+  }, [])
 
   const patch = (key: string, change: (row: PersonRow) => PersonRow): void =>
     onRows((current) => current.map((row) => (row.key === key ? change(row) : row)))

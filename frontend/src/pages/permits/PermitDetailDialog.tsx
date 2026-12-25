@@ -377,8 +377,11 @@ export function PermitDetailDialog({
   const withoutId = activePeople.filter((person) => !person.id_doc_name)
   const withoutLicence = activeVehicles.filter((vehicle) => !vehicle.license_doc_name)
   // The renewal follows on from this permit, or starts today once it has expired.
+  const comma = i18n.language === 'ar' ? '، ' : ', '
   const dayAfterEnd = permit ? periodEnd(permit.end_date, { value: 2, unit: 'day' }) : null
   const renewStart = dayAfterEnd && dayAfterEnd > todayISO() ? dayAfterEnd : todayISO()
+  const renewEnd =
+    renewValidity.value > 0 && Number.isInteger(renewValidity.value) ? periodEnd(renewStart, renewValidity) : null
   const approvalState = (permit?.approval_state ?? 'none') as PermitApprovalState
   // Only a letter that isn't already in the loop can be (re-)sent.
   const canSend =
@@ -448,11 +451,11 @@ export function PermitDetailDialog({
                   <h3 className="font-semibold">{t('permits.renew.title')}</h3>
                   <p className="text-muted-foreground">{t('permits.renew.help')}</p>
                   <ValidityPicker value={renewValidity} onChange={setRenewValidity} />
-                  {renewStart && renewValidity.value > 0 && Number.isInteger(renewValidity.value) && (
+                  {renewEnd && (
                     <p aria-live="polite">
                       {t('permits.renew.window', {
                         start: fmtLongDate(renewStart, i18n.language),
-                        end: fmtLongDate(periodEnd(renewStart, renewValidity), i18n.language),
+                        end: fmtLongDate(renewEnd, i18n.language),
                       })}
                     </p>
                   )}
@@ -472,7 +475,7 @@ export function PermitDetailDialog({
                     </Button>
                     <Button
                       type="button"
-                      disabled={!Number.isInteger(renewValidity.value) || renewValidity.value <= 0 || renew.isPending}
+                      disabled={!renewEnd || renew.isPending}
                       onClick={() => renew.mutate()}
                     >
                       {t('permits.renew.save')}
@@ -506,13 +509,13 @@ export function PermitDetailDialog({
                   <ul className="mt-1 list-disc ps-4">
                     {withoutId.length > 0 && (
                       <li>
-                        {t('permits.missing.ids', { count: withoutId.length })}: <bdi>{withoutId.map((person) => person.name).join('، ')}</bdi>
+                        {t('permits.missing.ids', { count: withoutId.length })}: <bdi>{withoutId.map((person) => person.name).join(comma)}</bdi>
                       </li>
                     )}
                     {withoutLicence.length > 0 && (
                       <li>
                         {t('permits.missing.licences', { count: withoutLicence.length })}:{' '}
-                        <bdi>{withoutLicence.map((vehicle) => vehicle.plate_no ?? t('permits.vehicle.noPlate')).join('، ')}</bdi>
+                        <bdi>{withoutLicence.map((vehicle) => vehicle.plate_no ?? t('permits.vehicle.noPlate')).join(comma)}</bdi>
                       </li>
                     )}
                   </ul>

@@ -1497,6 +1497,7 @@
       "readySend": "Ready. The letter goes to the manager once you issue it.",
       "readyDraft": "Ready. The letter stays a draft until you send it.",
       "needs": {
+        "reading": "The scan to finish reading",
         "pasted": "Add or clear the pasted list",
         "company": "Company name",
         "access": "At least one zone",

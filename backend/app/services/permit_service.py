@@ -427,7 +427,7 @@ def list_permits(
     if zone:
         stmt = stmt.where(_in_zone(zone))
     if company:
-        stmt = stmt.where(Permit.company.ilike(f"%{company}%"))
+        stmt = stmt.where(_name_match(Permit.company, company))
     if q and (q := q.strip()):
         like = f"%{q}%"
         stmt = stmt.where(

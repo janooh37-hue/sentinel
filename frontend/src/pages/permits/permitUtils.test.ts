@@ -15,6 +15,11 @@ describe('periodEnd', () => {
   ] as const)('%s for %i %s ends %s', (start, value, unit, end) => {
     expect(periodEnd(start, { value, unit })).toBe(end)
   })
+
+  it('has no end for a period no date can hold', () => {
+    expect(periodEnd('2026-12-24', { value: 100_000_000, unit: 'day' })).toBeNull()
+    expect(periodEnd('2026-12-24', { value: 9000, unit: 'year' })).toBeNull()
+  })
 })
 
 describe('todayISO', () => {
