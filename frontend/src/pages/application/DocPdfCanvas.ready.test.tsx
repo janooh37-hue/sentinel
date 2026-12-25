@@ -10,6 +10,7 @@ vi.mock('pdfjs-dist', () => ({
   getDocument: getDocumentMock,
 }))
 
+import i18n from '@/lib/i18n'
 import { clearPdfDocCache } from '@/lib/pdfDocCache'
 import DocPdfCanvas from './DocPdfCanvas'
 
@@ -18,6 +19,29 @@ describe('DocPdfCanvas readiness', () => {
     vi.restoreAllMocks()
     getDocumentMock.mockReset()
     clearPdfDocCache()
+  })
+
+  it.each([
+    ['WORD_EXTERNAL_CONTENT', 'en', 'loads linked content from another location'],
+    ['WORD_EXTERNAL_CONTENT', 'ar', 'محتوى مرتبطًا من موقع آخر'],
+    ['WORD_FILE_UNREADABLE', 'en', 'Remove its password'],
+    ['WORD_FILE_UNREADABLE', 'ar', 'أزل كلمة المرور'],
+  ])('tells the user how to fix a refused Word file (%s, %s)', async (code, language, text) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: { code, message: 'x' } }), { status: 422 }),
+        ),
+      ),
+    )
+    await i18n.changeLanguage(language)
+    try {
+      const view = render(<DocPdfCanvas pdfUrl={`/${code}-${language}.pdf`} />)
+      await waitFor(() => expect(view.container).toHaveTextContent(text))
+    } finally {
+      await i18n.changeLanguage('en')
+    }
   })
 
   it('calls onReady once after every page finishes painting', async () => {
