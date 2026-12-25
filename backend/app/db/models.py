@@ -1630,6 +1630,9 @@ class Permit(Base):
     revoke_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     book_id: Mapped[int | None] = mapped_column(Integer)
     manager_id: Mapped[int | None] = mapped_column(Integer)
+    # The permit this one renews. A renewal is its own permit with its own letter.
+    renewed_from_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    renewal_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -1650,6 +1653,7 @@ class Permit(Base):
     )
 
     __table_args__ = (
+        Index("ix_permits_renewed_from", "renewed_from_id"),
         CheckConstraint(
             "validity_unit IN ('day', 'week', 'month', 'year')",
             name="ck_permits_validity_unit",
