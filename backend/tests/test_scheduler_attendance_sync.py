@@ -51,9 +51,10 @@ def _punch_page(request):
 
 def _run_stream(provider, *, stream="punches"):
     try:
-        return scheduler_service._sync_attendance_stream(
+        count, _ = scheduler_service._sync_attendance_stream(
             provider, stream=stream, now=NOW, backfill_start=BACKFILL_START, stale_after_minutes=10
         )
+        return count
     finally:
         provider.close()
 
@@ -170,6 +171,7 @@ def test_scheduler_retries_before_writing_and_reports_streak_and_freshness_recov
         lambda _: SimpleNamespace(
             integration_enabled=True,
             initial_backfill_start_at=BACKFILL_START,
+            punch_retention_days=30,
             stale_after_minutes=10,
         ),
     )
@@ -219,12 +221,13 @@ def test_scheduler_retries_before_writing_and_reports_streak_and_freshness_recov
     scheduler_service._run_workforce_attendance_sync()
     api_db.expire_all()
     assert state.consecutive_failures == 0 and state.last_error_code is None
-    assert state.fresh_through == NOW.replace(tzinfo=None)
+    assert state.fresh_through == checked_at.replace(tzinfo=None)
     assert state.window_until is None
     assert len(api_db.scalars(select(AttendancePunch)).all()) == 1
-    assert reads[-1] == reads[0]
+    assert reads[-2] == reads[0]
+    assert reads[-1]["end_time"] == "2026-08-17 16:30:00"
     assert "sync recovered after_failures=3" in caplog.text
-    assert "punch freshness recovered" not in caplog.text
+    assert "punch freshness recovered lag_seconds=0" in caplog.text
 
     checked_at += timedelta(minutes=10)
     assert scheduler_service._run_workforce_attendance_sync()
@@ -232,6 +235,91 @@ def test_scheduler_retries_before_writing_and_reports_streak_and_freshness_recov
     assert state.fresh_through == checked_at.replace(tzinfo=None)
     assert "punch freshness recovered lag_seconds=0" in caplog.text
     assert PRIVATE not in caplog.text and "biotime.test" not in caplog.text
+
+
+def test_scheduler_drains_live_backlog_before_resumable_retention_limited_replay(
+    api_db, scheduler_sessions, monkeypatch, caplog
+):
+    checked_at = NOW
+    previous = (NOW - timedelta(hours=23)).replace(tzinfo=None)
+    api_db.add(AttendanceSyncState(provider="biotime", stream="punches", fresh_through=previous))
+    api_db.commit()
+    live_pages = []
+    history = []
+
+    def handler(request):
+        if request.method == "POST" or request.url.path == "/personnel/api/employees/":
+            return _ok(request)
+        query = request.url.params
+        page = int(query["page"])
+        if query["end_time"] < "2026-08-11":
+            history.append(dict(query))
+            if len(history) == 1:
+                return httpx.Response(503, json={"error": PRIVATE})
+            return _ok(
+                request,
+                data=[
+                    {"id": 101, "emp": 1, "punch_time": "2026-08-07 16:05:00"},
+                    {"id": 102, "emp": 1, "punch_time": "2026-08-08 08:02:00"},
+                ],
+            )
+        if query["end_time"] != "2026-08-17 16:00:00":
+            return _ok(request)
+        live_pages.append(page)
+        return httpx.Response(
+            200,
+            json={
+                "data": [{"id": page, "emp": 1, "punch_time": f"2026-08-17 15:{page:02}:00"}],
+                "next": f"?page={page + 1}" if page < 6 else None,
+            },
+        )
+
+    monkeypatch.setattr(scheduler_service, "_MAX_LIVE_PUNCH_PAGES", 4)
+    monkeypatch.setattr(scheduler_service, "datetime", SimpleNamespace(now=lambda tz: checked_at))
+    monkeypatch.setattr(
+        scheduler_service,
+        "_load_workforce_configuration",
+        lambda _: SimpleNamespace(
+            integration_enabled=True,
+            initial_backfill_start_at=NOW - timedelta(days=365),
+            punch_retention_days=10,
+            stale_after_minutes=90,
+        ),
+    )
+    monkeypatch.setattr(
+        scheduler_service,
+        "_resolve_verified_attendance_provider",
+        lambda **_: _provider(handler),
+    )
+    assert scheduler_service._run_workforce_attendance_sync()
+    api_db.expire_all()
+    live = api_db.get(AttendanceSyncState, ("biotime", "punches"))
+    assert live_pages == [1, 2, 3, 4] and not history
+    assert live.fresh_through == previous and live.cursor == "5"
+
+    checked_at += timedelta(minutes=10)
+    assert not scheduler_service._run_workforce_attendance_sync()
+    api_db.expire_all()
+    assert live_pages == [1, 2, 3, 4, 5, 6]
+    assert live.fresh_through == checked_at.replace(tzinfo=None)
+    assert live.cursor is None and live.last_error_code is None
+    assert history[0]["start_time"] == "2026-08-07 16:09:59"
+    assert "punch_replay sync failed" in caplog.text and PRIVATE not in caplog.text
+
+    checked_at += timedelta(minutes=10)
+    assert scheduler_service._run_workforce_attendance_sync()
+    api_db.expire_all()
+    assert live.fresh_through == checked_at.replace(tzinfo=None)
+    assert history == [history[0], history[0]]
+    assert set(api_db.scalars(select(AttendancePunch.external_event_id))) == {
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "102",
+    }
 
 
 @pytest.mark.parametrize(("reply", "category"), [(401, "auth"), (503, "http"), (200, "contract")])

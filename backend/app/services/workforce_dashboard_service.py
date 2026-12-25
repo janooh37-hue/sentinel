@@ -227,7 +227,9 @@ def _stream_health(
         and stale_after_value > 0
         else None
     )
-    rows = list(db.scalars(select(AttendanceSyncState)))
+    rows = db.scalars(
+        select(AttendanceSyncState).where(AttendanceSyncState.stream.in_(("people", "punches")))
+    )
     health: dict[str, dict[str, Any]] = {}
     for row in rows:
         fresh = row.fresh_through

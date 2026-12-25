@@ -7,7 +7,7 @@ provider read; the importer applies a fetched page once.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from itertools import batched
@@ -379,6 +379,7 @@ def sync_people(db: Session, *, provider: AttendanceProvider, now: datetime) -> 
 #: backfill of months walks forward in bounded steps instead of asking the
 #: provider for its whole history in a single frozen window.
 MAX_PUNCH_WINDOW = timedelta(days=7)
+PUNCH_REPLAY_STREAM = "punch_replay"
 
 
 def _terminal_contact(provider: AttendanceProvider) -> datetime | None:
@@ -439,10 +440,10 @@ def _open_or_resume_punch_window(
         and state.fresh_through is not None
         and state.last_error_code != TerminalStaleError.code
     ):
-        # BioTime filters by scan time, not upload time. Recheck normal upload
-        # lag, or a longer quiet interval when the clock buffered its scans.
-        # Once per UTC day also catch uploads that arrived behind newer scans.
-        overlap = since - timedelta(minutes=15)
+        # BioTime filters by scan time, not upload time. A clock can upload
+        # an hour's backlog alongside a current scan. Also replay quiet gaps
+        # and, once a day, the entire recent window.
+        overlap = since - timedelta(minutes=DEFAULT_STALE_AFTER_MINUTES)
         if state.last_event_at is not None:
             overlap = min(overlap, _aware_utc(state.last_event_at))
         if since.date() != until.date():
@@ -451,6 +452,133 @@ def _open_or_resume_punch_window(
     state.window_since = _naive_utc(since)
     state.window_until = _naive_utc(until)
     return since, until
+
+
+def _import_punch_facts(
+    db: Session, *, provider: str, items: Sequence[ProviderPunch], seen_at: datetime
+) -> list[AttendancePunch]:
+    """Live and historical pages share the same immutable event identities."""
+    hashes = _punch_hashes_by_external_id(
+        db, provider=provider, external_event_ids={p.external_event_id for p in items}
+    )
+    people = _provider_people_by_external_id(
+        db,
+        provider=provider,
+        external_person_ids={
+            p.external_person_id for p in items if p.external_event_id not in hashes
+        },
+    )
+    imported: list[AttendancePunch] = []
+    for item in items:
+        event_id = item.external_event_id
+        payload_hash = _normalized_punch_hash(item)
+        existing_hash = hashes.get(event_id)
+        if existing_hash is not None:
+            if existing_hash != payload_hash:
+                # A constraint failure on an earlier item still takes precedence.
+                db.flush()
+                raise ProviderContractDriftError()
+            continue
+
+        person = _provider_person_for_punch(
+            db,
+            people=people,
+            provider=provider,
+            external_person_id=item.external_person_id,
+            seen_at=seen_at,
+        )
+        punch = AttendancePunch(
+            provider=provider,
+            external_event_id=event_id,
+            provider_person_id=person.id,
+            occurred_at=_naive_utc(item.occurred_at),
+            direction=_normalize_direction(item.direction),
+            device_id=item.device_id,
+            device_name=item.device_name,
+            source_updated_at=(
+                _naive_utc(item.source_updated_at) if item.source_updated_at is not None else None
+            ),
+            imported_at=seen_at,
+            normalized_payload_hash=payload_hash,
+        )
+        db.add(punch)
+        hashes[event_id] = payload_hash
+        imported.append(punch)
+    return imported
+
+
+def reconcile_punches(
+    db: Session, *, provider: AttendanceProvider, now: datetime, backfill_start: datetime
+) -> int:
+    """Replay one older page, newest weeks first, without certifying live coverage.
+
+    The scheduler supplies the later of the configured start and retention cutoff.
+    A finished sweep rests for a week; the normal live overlap covers recent scans.
+    """
+    live = db.get(AttendanceSyncState, (provider.code, "punches"))
+    if live is None or live.fresh_through is None or live.last_error_code or live.window_until:
+        return 0
+    floor = _aware_utc(backfill_start)
+    upper = _aware_utc(live.fresh_through) - MAX_PUNCH_WINDOW
+    if upper <= floor:
+        return 0
+    state = _state(db, provider=provider.code, stream=PUNCH_REPLAY_STREAM)
+    persisted_now = _naive_utc(now)
+    if state.window_until is None:
+        if state.last_success_at and _aware_utc(
+            state.last_success_at
+        ) + MAX_PUNCH_WINDOW > _aware_utc(now):
+            return 0
+        state.window_until = _naive_utc(upper)
+        state.window_since = _naive_utc(max(floor, upper - MAX_PUNCH_WINDOW))
+    assert state.window_since is not None
+    since = _aware_utc(state.window_since)
+    until = _aware_utc(state.window_until)
+    state.last_attempt_at = persisted_now
+    if until <= floor:
+        state.cursor = state.window_since = state.window_until = None
+        _finish_success(state, now=now, imported_count=0)
+        return 0
+
+    phase = "import"
+    try:
+        page = _read_page(
+            lambda: provider.list_punches(cursor=state.cursor, since=since, until=until),
+            stream=PUNCH_REPLAY_STREAM,
+        )
+        # Keep pagination frozen if retention moved between pages, but never
+        # resurrect expired facts or accept rows outside the requested period.
+        lower = max(since, floor)
+        items = [p for p in page.items if lower <= _aware_utc(p.occurred_at) <= until]
+        with db.begin_nested():
+            imported = _import_punch_facts(
+                db, provider=provider.code, items=items, seen_at=persisted_now
+            )
+            state.cursor = page.next_cursor
+            if page.exhausted:
+                if since > floor:
+                    state.window_until = state.window_since
+                    state.window_since = _naive_utc(max(floor, since - MAX_PUNCH_WINDOW))
+                else:
+                    state.window_since = state.window_until = None
+            _finish_success(state, now=now, imported_count=len(imported))
+            db.flush()
+            phase = "enqueue"
+            for punch in imported:
+                _enqueue_imported_punch(db, punch=punch, now=now, previous_fresh=live.fresh_through)
+            db.flush()
+    except (ProviderSyncFailedError, ProviderContractDriftError) as exc:
+        _record_failure(db, state, exc, stream=PUNCH_REPLAY_STREAM)
+        raise
+    except Exception:
+        failure = ProviderSyncFailedError(
+            PUNCH_REPLAY_STREAM,
+            category="evaluation" if phase == "enqueue" else "import",
+            phase=phase,
+        )
+        _record_failure(db, state, failure, stream=PUNCH_REPLAY_STREAM)
+        raise failure from None
+    return len(imported)
 
 
 def sync_punches(
@@ -511,58 +639,10 @@ def sync_punches(
                     state.window_since = state.window_until = None
             raise TerminalStaleError()
         with db.begin_nested():
-            punch_hashes = _punch_hashes_by_external_id(
-                db,
-                provider=provider_code,
-                external_event_ids={punch.external_event_id for punch in page.items},
+            imported_punches = _import_punch_facts(
+                db, provider=provider_code, items=page.items, seen_at=persisted_now
             )
-            people = _provider_people_by_external_id(
-                db,
-                provider=provider_code,
-                external_person_ids={
-                    punch.external_person_id
-                    for punch in page.items
-                    if punch.external_event_id not in punch_hashes
-                },
-            )
-            imported_punches: list[AttendancePunch] = []
-            for provider_punch in page.items:
-                event_id = provider_punch.external_event_id
-                payload_hash = _normalized_punch_hash(provider_punch)
-                existing_hash = punch_hashes.get(event_id)
-                if existing_hash is not None:
-                    if existing_hash != payload_hash:
-                        # A constraint failure on an earlier item still takes precedence.
-                        db.flush()
-                        raise ProviderContractDriftError()
-                    continue
-
-                provider_person = _provider_person_for_punch(
-                    db,
-                    people=people,
-                    provider=provider_code,
-                    external_person_id=provider_punch.external_person_id,
-                    seen_at=persisted_now,
-                )
-                punch = AttendancePunch(
-                    provider=provider_code,
-                    external_event_id=event_id,
-                    provider_person_id=provider_person.id,
-                    occurred_at=_naive_utc(provider_punch.occurred_at),
-                    direction=_normalize_direction(provider_punch.direction),
-                    device_id=provider_punch.device_id,
-                    device_name=provider_punch.device_name,
-                    source_updated_at=(
-                        _naive_utc(provider_punch.source_updated_at)
-                        if provider_punch.source_updated_at is not None
-                        else None
-                    ),
-                    imported_at=persisted_now,
-                    normalized_payload_hash=payload_hash,
-                )
-                db.add(punch)
-                punch_hashes[event_id] = payload_hash
-                imported_punches.append(punch)
+            for punch in imported_punches:
                 if state.last_event_at is None or _aware_utc(punch.occurred_at) > _aware_utc(
                     state.last_event_at
                 ):

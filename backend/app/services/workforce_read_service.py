@@ -2867,7 +2867,9 @@ def list_failed_queue(db: Session, *, scope: WorkforceScope) -> list[AttendanceE
 
 
 def integration_status(db: Session) -> dict[str, Any]:
-    rows = list(db.scalars(select(AttendanceSyncState)))
+    rows = db.scalars(
+        select(AttendanceSyncState).where(AttendanceSyncState.stream.in_(("people", "punches")))
+    )
     streams = {
         row.stream: {
             "state": "error"
