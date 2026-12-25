@@ -100,6 +100,14 @@ class PermitPersonCreate(BaseModel):
         return value
 
 
+class PermitPeopleCreate(BaseModel):
+    """POST /permits/{id}/people/batch — add several people with one letter version."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    people: list[PermitPersonCreate] = Field(min_length=1, max_length=200)
+
+
 class PermitPersonRead(ORMBase):
     id: int
     permit_id: int
@@ -217,7 +225,7 @@ class PermitUpdate(BaseModel):
 
 
 class PermitRenew(BaseModel):
-    """POST /permits/{id}/renew — extend the permit window."""
+    """POST /permits/{id}/renew — issue the renewal as a new permit and letter."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -229,6 +237,8 @@ class PermitRevoke(BaseModel):
     """POST /permits/{id}/revoke — end a permit before its expiry."""
 
     reason: str | None = None
+    # Also end the permit that renews this one.
+    include_renewal: bool = False
 
 
 class PermitVisitCreate(BaseModel):
@@ -279,11 +289,18 @@ class PermitRead(ORMBase):
     # Basename of the attached permit scan, if any (path is never exposed).
     document_name: str | None = None
     manager_id: int | None = None
+    # The letter was never made, as opposed to one this reader cannot open.
+    letter_missing: bool = False
     book_id: int | None = None
     book_ref: str | None = None
     # The linked book's approval state, verbatim:
     # none | pending | approved | rejected | returned. None when no book.
     approval_state: str | None = None
+    # Renewal links: the permit this one renews, and the live renewal of this one.
+    renewed_from_id: int | None = None
+    renewed_from_no: str | None = None
+    renewed_by_id: int | None = None
+    renewed_by_no: str | None = None
     people: list[PermitPersonRead] = Field(default_factory=list)
     vehicles: list[PermitVehicleRead] = Field(default_factory=list)
 
@@ -307,7 +324,18 @@ class PermitListItem(ORMBase):
     has_document: bool = False
     # The 1/5 letter's book, so the register can preview the letter without
     # first fetching the full permit.
+    # The letter was never made, as opposed to one this reader cannot open.
+    letter_missing: bool = False
     book_id: int | None = None
+    # The letter's approval state; None when there is no letter the reader can open.
+    approval_state: str | None = None
+    # At-a-glance contents: the first name and plate, and scans still to attach.
+    first_person: str | None = None
+    first_plate: str | None = None
+    missing_ids: int = 0
+    missing_licences: int = 0
+    renewed_from_id: int | None = None
+    renewed_by_id: int | None = None
 
 
 class PermitListResponse(BaseModel):
@@ -329,6 +357,9 @@ class PermitSummary(BaseModel):
     people_green: int
     people_red: int
     people_work_residence: int
+    # Unexpired permits the operator has to act on, and letters awaiting the manager.
+    attention: int
+    pending: int
 
 
 class VehicleLicenceScan(BaseModel):

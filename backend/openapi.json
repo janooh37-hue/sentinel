@@ -33107,6 +33107,40 @@
             }
           },
           {
+            "name": "letter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "attention",
+                    "pending"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Letter"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "newest",
+                "expiry"
+              ],
+              "type": "string",
+              "default": "newest",
+              "title": "Sort"
+            }
+          },
+          {
             "name": "include_deleted",
             "in": "query",
             "required": false,
@@ -33373,6 +33407,40 @@
                 }
               ],
               "title": "Q"
+            }
+          },
+          {
+            "name": "letter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "attention",
+                    "pending"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Letter"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "newest",
+                "expiry"
+              ],
+              "type": "string",
+              "default": "newest",
+              "title": "Sort"
             }
           },
           {
@@ -33964,6 +34032,74 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PermitPersonCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermitRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/permits/{permit_id}/people/batch": {
+      "post": {
+        "tags": [
+          "permits"
+        ],
+        "summary": "Add People",
+        "operationId": "add_people_api_v1_permits__permit_id__people_batch_post",
+        "parameters": [
+          {
+            "name": "permit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Permit Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PermitPeopleCreate"
               }
             }
           }
@@ -82450,6 +82586,11 @@
             "title": "Has Document",
             "default": false
           },
+          "letter_missing": {
+            "type": "boolean",
+            "title": "Letter Missing",
+            "default": false
+          },
           "book_id": {
             "anyOf": [
               {
@@ -82460,6 +82601,71 @@
               }
             ],
             "title": "Book Id"
+          },
+          "approval_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval State"
+          },
+          "first_person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Person"
+          },
+          "first_plate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Plate"
+          },
+          "missing_ids": {
+            "type": "integer",
+            "title": "Missing Ids",
+            "default": 0
+          },
+          "missing_licences": {
+            "type": "integer",
+            "title": "Missing Licences",
+            "default": 0
+          },
+          "renewed_from_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewed From Id"
+          },
+          "renewed_by_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewed By Id"
           }
         },
         "type": "object",
@@ -82505,6 +82711,26 @@
           "offset"
         ],
         "title": "PermitListResponse"
+      },
+      "PermitPeopleCreate": {
+        "properties": {
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PermitPersonCreate"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "People"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "people"
+        ],
+        "title": "PermitPeopleCreate",
+        "description": "POST /permits/{id}/people/batch — add several people with one letter version."
       },
       "PermitPersonCreate": {
         "properties": {
@@ -82818,6 +83044,11 @@
             ],
             "title": "Manager Id"
           },
+          "letter_missing": {
+            "type": "boolean",
+            "title": "Letter Missing",
+            "default": false
+          },
           "book_id": {
             "anyOf": [
               {
@@ -82850,6 +83081,50 @@
               }
             ],
             "title": "Approval State"
+          },
+          "renewed_from_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewed From Id"
+          },
+          "renewed_from_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewed From No"
+          },
+          "renewed_by_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewed By Id"
+          },
+          "renewed_by_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewed By No"
           },
           "people": {
             "items": {
@@ -82902,7 +83177,7 @@
           "validity"
         ],
         "title": "PermitRenew",
-        "description": "POST /permits/{id}/renew — extend the permit window."
+        "description": "POST /permits/{id}/renew — issue the renewal as a new permit and letter."
       },
       "PermitRevoke": {
         "properties": {
@@ -82916,6 +83191,11 @@
               }
             ],
             "title": "Reason"
+          },
+          "include_renewal": {
+            "type": "boolean",
+            "title": "Include Renewal",
+            "default": false
           }
         },
         "type": "object",
@@ -82959,6 +83239,14 @@
           "people_work_residence": {
             "type": "integer",
             "title": "People Work Residence"
+          },
+          "attention": {
+            "type": "integer",
+            "title": "Attention"
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending"
           }
         },
         "type": "object",
@@ -82971,7 +83259,9 @@
           "people_active",
           "people_green",
           "people_red",
-          "people_work_residence"
+          "people_work_residence",
+          "attention",
+          "pending"
         ],
         "title": "PermitSummary",
         "description": "Dashboard-tile counts for the register."

@@ -7713,6 +7713,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/permits/{permit_id}/people/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add People */
+        post: operations["add_people_api_v1_permits__permit_id__people_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/permits/{permit_id}/people/{person_id}": {
         parameters: {
             query?: never;
@@ -21228,8 +21245,33 @@ export interface components {
              * @default false
              */
             has_document: boolean;
+            /**
+             * Letter Missing
+             * @default false
+             */
+            letter_missing: boolean;
             /** Book Id */
             book_id?: number | null;
+            /** Approval State */
+            approval_state?: string | null;
+            /** First Person */
+            first_person?: string | null;
+            /** First Plate */
+            first_plate?: string | null;
+            /**
+             * Missing Ids
+             * @default 0
+             */
+            missing_ids: number;
+            /**
+             * Missing Licences
+             * @default 0
+             */
+            missing_licences: number;
+            /** Renewed From Id */
+            renewed_from_id?: number | null;
+            /** Renewed By Id */
+            renewed_by_id?: number | null;
         };
         /** PermitListResponse */
         PermitListResponse: {
@@ -21241,6 +21283,14 @@ export interface components {
             limit: number;
             /** Offset */
             offset: number;
+        };
+        /**
+         * PermitPeopleCreate
+         * @description POST /permits/{id}/people/batch — add several people with one letter version.
+         */
+        PermitPeopleCreate: {
+            /** People */
+            people: components["schemas"]["PermitPersonCreate"][];
         };
         /** PermitPersonCreate */
         PermitPersonCreate: {
@@ -21346,12 +21396,25 @@ export interface components {
             document_name?: string | null;
             /** Manager Id */
             manager_id?: number | null;
+            /**
+             * Letter Missing
+             * @default false
+             */
+            letter_missing: boolean;
             /** Book Id */
             book_id?: number | null;
             /** Book Ref */
             book_ref?: string | null;
             /** Approval State */
             approval_state?: string | null;
+            /** Renewed From Id */
+            renewed_from_id?: number | null;
+            /** Renewed From No */
+            renewed_from_no?: string | null;
+            /** Renewed By Id */
+            renewed_by_id?: number | null;
+            /** Renewed By No */
+            renewed_by_no?: string | null;
             /** People */
             people?: components["schemas"]["PermitPersonRead"][];
             /** Vehicles */
@@ -21359,7 +21422,7 @@ export interface components {
         };
         /**
          * PermitRenew
-         * @description POST /permits/{id}/renew — extend the permit window.
+         * @description POST /permits/{id}/renew — issue the renewal as a new permit and letter.
          */
         PermitRenew: {
             validity: components["schemas"]["PermitValidityPeriod"];
@@ -21373,6 +21436,11 @@ export interface components {
         PermitRevoke: {
             /** Reason */
             reason?: string | null;
+            /**
+             * Include Renewal
+             * @default false
+             */
+            include_renewal: boolean;
         };
         /**
          * PermitSummary
@@ -21397,6 +21465,10 @@ export interface components {
             people_red: number;
             /** People Work Residence */
             people_work_residence: number;
+            /** Attention */
+            attention: number;
+            /** Pending */
+            pending: number;
         };
         /**
          * PermitUpdate
@@ -44908,6 +44980,8 @@ export interface operations {
                 zone?: string | null;
                 company?: string | null;
                 q?: string | null;
+                letter?: ("attention" | "pending") | null;
+                sort?: "newest" | "expiry";
                 include_deleted?: boolean;
                 limit?: number;
                 offset?: number;
@@ -45015,6 +45089,8 @@ export interface operations {
                 zone?: string | null;
                 company?: string | null;
                 q?: string | null;
+                letter?: ("attention" | "pending") | null;
+                sort?: "newest" | "expiry";
                 /** @description Comma-separated permit ids (order preserved) */
                 ids?: string | null;
             };
@@ -45338,6 +45414,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PermitPersonCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermitRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_people_api_v1_permits__permit_id__people_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                permit_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PermitPeopleCreate"];
             };
         };
         responses: {
