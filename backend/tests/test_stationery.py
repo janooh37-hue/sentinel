@@ -257,6 +257,11 @@ def test_a_letter_saved_on_protect_paper_moves_to_gssg_with_its_own_notes(tmp_pa
         assert text.count("G-1234") == 1
         for blip in footer._element.iter(qn("a:blip")):
             assert blip.get(qn("r:embed")) in footer.part.related_parts
+        links = [link.get(qn("r:id")) for link in footer._element.iter(qn("w:hyperlink"))]
+        assert links
+        for link in links:
+            rel = footer.part.rels[link]
+            assert rel.is_external and "gss-group.net" in rel.target_ref
 
     # A letter saved before the move to PROTECT still has its GSSG paper.
     DocxEngine(TEMPLATES).fill_general_book_path(

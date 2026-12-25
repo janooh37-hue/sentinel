@@ -16,12 +16,19 @@ _OLD_WORDMARK = "60212c649d10d75a2ffccb3f619889a4227dff90"
 
 
 def _copy_artwork(source: Any, target: Any) -> list[Any]:
-    """Use the destination package's image relationships, not the master's rIds."""
+    """Use the destination package's relationships, not the master's rIds."""
     root = deepcopy(source.element)
-    for blip in root.iter(qn("a:blip")):
-        image = source.related_parts[blip.get(qn("r:embed"))]
-        local_id, _ = target.get_or_add_image(BytesIO(image.blob))
-        blip.set(qn("r:embed"), local_id)
+    prefix = qn("r:id").removesuffix("id")  # Pictures use r:embed, links r:id.
+    for node in root.iter():
+        for name, rel_id in node.attrib.items():
+            if not name.startswith(prefix) or rel_id not in source.rels:
+                continue
+            rel = source.rels[rel_id]
+            if rel.is_external:
+                local_id = target.relate_to(rel.target_ref, rel.reltype, is_external=True)
+            else:
+                local_id, _ = target.get_or_add_image(BytesIO(rel.target_part.blob))
+            node.set(name, local_id)
     return list(root)
 
 

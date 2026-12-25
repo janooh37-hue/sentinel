@@ -1021,10 +1021,11 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     let restoredValues: Record<string, unknown> | null = null
     if (draft && (isAdminCategory || (draft.__employeeId ?? null) === (selectedEmployee ?? resumeEmployee))) {
       // Metadata is not part of the document's fields.
-      const { __attachments, ...values } = draft
+      const { __attachments, __stationery, ...values } = draft
       delete values.__employeeId
       delete values.__ownerId
       restoredValues = values
+      if (__stationery === null || __stationery === 'gssg' || __stationery === 'protect') setPickedStationery(__stationery)
       base = parseAttachmentsState(__attachments)
       if (base) attachmentsDirtyRef.current = false
     }
@@ -1067,8 +1068,9 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     if (!draftTemplate) return
     saveDraft(draftTemplate, {
       ...values, __ownerId: operator?.id, __employeeId: employeeId, __attachments: attachmentsState,
+      __stationery: pickedStationery,
     })
-  }, [draftTemplate, operator?.id, attachmentsState])
+  }, [draftTemplate, operator?.id, attachmentsState, pickedStationery])
 
   useEffect(() => {
     if (!draftTemplate) return
@@ -1130,7 +1132,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   )
 
   // Language tab: carry the values both papers print (items, delivery date,
-  // manager) into the other paper's draft, which the restore effect applies
+  // manager) and the company form into the other paper's draft, which the restore effect applies
   // once that paper's fields load. Each paper keeps its own other fields.
   const switchPaper = useCallback(
     async (id: string) => {
@@ -1143,18 +1145,18 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         })
         .catch(() => null)
       const values = form.getValues() as Record<string, unknown>
-      saveDraft(selectedTemplate, { ...values, __attachments: attachmentsState })
+      saveDraft(selectedTemplate, { ...values, __attachments: attachmentsState, __stationery: pickedStationery })
       const shared = Object.fromEntries(
         (target?.fields ?? []).filter((f) => f.id in values).map((f) => [f.id, values[f.id]]),
       )
-      saveDraft(id, { ...loadDraft(id), ...shared, __attachments: attachmentsState })
+      saveDraft(id, { ...loadDraft(id), ...shared, __attachments: attachmentsState, __stationery: pickedStationery })
       const params = new URLSearchParams(searchParams)
       params.delete('tab')
       if (id === paperChoice?.en) params.set('paper', 'en')
       else params.delete('paper')
       navigate({ pathname: serviceHref(id), search: params.toString() }, { replace: true })
     },
-    [selectedTemplate, qc, form, attachmentsState, navigate, searchParams, paperChoice],
+    [selectedTemplate, qc, form, attachmentsState, pickedStationery, navigate, searchParams, paperChoice],
   )
   const openGallery = useCallback(() => {
     if (!approvedImportBusy && !busy) navigate('/services')

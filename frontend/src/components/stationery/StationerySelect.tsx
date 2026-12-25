@@ -10,6 +10,8 @@ import type { StationeryId } from '@/lib/stationery'
 import { useFormPapers } from '@/lib/useStationery'
 import { cn } from '@/lib/utils'
 
+import { FormPapersNotice } from './FormPapersNotice'
+
 interface Props {
   value: StationeryId | null
   onChange: (value: StationeryId | null) => void
@@ -22,7 +24,8 @@ export function StationerySelect({ value, onChange, automatic, className }: Prop
   const { t } = useTranslation()
   const { data: rules } = useFormPapers()
   const id = useId()
-  if (!rules || rules.protect_only) return null
+  if (!rules) return <FormPapersNotice message={t('stationery.choiceFailed')} />
+  if (rules.protect_only) return null
   return (
     <div className={cn('flex flex-col gap-1', className)}>
       <label htmlFor={id} className="text-[0.78em] font-semibold text-muted-foreground">

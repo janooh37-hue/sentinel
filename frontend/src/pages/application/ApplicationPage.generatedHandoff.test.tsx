@@ -459,6 +459,16 @@ describe('ApplicationPage generated handoff reset', () => {
     expect(await screen.findByRole('combobox', { name: 'Company form' })).toHaveValue('protect')
   })
 
+  it('says when the company form choice did not load, and offers it after a retry', async () => {
+    const user = userEvent.setup()
+    mockedApi.getFormPapers.mockRejectedValue(new Error('503'))
+    renderPage()
+    expect(await screen.findByText(/Couldn't load the company form choice/)).toBeVisible()
+    mockedApi.getFormPapers.mockResolvedValue({ protect_only: false, forms: {} })
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('combobox', { name: 'Company form' })).toBeVisible()
+  })
+
   it('offers no company form once every form has moved to Protect', async () => {
     mockedApi.getFormPapers.mockResolvedValue({ protect_only: true, forms: {} })
     renderPage()

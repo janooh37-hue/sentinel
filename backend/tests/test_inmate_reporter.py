@@ -405,12 +405,15 @@ def test_saving_a_draft_does_not_purge_another_users_preview(
 # ---------------------------------------------------------------------------
 
 
-def test_submit_routes_to_the_configured_manager_only(api_db: Session) -> None:
+@pytest.mark.parametrize("company_form", [None, "gssg"])
+def test_submit_routes_to_the_configured_manager_only(
+    api_db: Session, company_form: str | None
+) -> None:
     _employee(api_db, "G100", "A Reporter")
     a = _user(api_db, email="a@x.ae", role=INMATE_REPORTER_ROLE, employee_id="G100")
     m = _configured_manager(api_db, email="m@x.ae")
     n = _configured_manager(api_db, email="n@x.ae", configure=False)  # noqa: F841 — alternate
-    result = _generate(api_db, user=a, fields=_complete_fields())
+    result = _generate(api_db, user=a, fields=_complete_fields(), stationery=company_form)
 
     client_a = _client(api_db, a)
     resp = client_a.post(

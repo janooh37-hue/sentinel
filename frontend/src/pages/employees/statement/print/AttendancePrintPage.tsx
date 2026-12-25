@@ -394,7 +394,7 @@ export function AttendancePrintPage(): React.JSX.Element {
       settings={settingsColumn}
       notices={notices}
       orient={settings.orient}
-      paperKey={`${search}|${judgedAt}|${loaded ? 1 : 0}|${flow.issued?.reference ?? ''}|${emp ? 1 : 0}`}
+      paperKey={`${search}|${judgedAt}|${loaded ? 1 : 0}|${flow.issued?.reference ?? ''}|${emp ? 1 : 0}|${stationery?.id ?? ''}`}
       result={(pages) => (
         <>
           <b className="text-[15px] text-primary">

@@ -250,7 +250,7 @@ export function ActivityPrintPage(): React.JSX.Element {
       settings={settingsColumn}
       notices={notices}
       orient={settings.orient}
-      paperKey={`${search}|${statement.dataUpdatedAt}|${flow.issued?.reference ?? ''}|${emp ? 1 : 0}`}
+      paperKey={`${search}|${statement.dataUpdatedAt}|${flow.issued?.reference ?? ''}|${emp ? 1 : 0}|${stationery?.id ?? ''}`}
       result={(pages) => (
         <>
           <b className="text-[15px] text-primary">{t('statementPrint.resultEntries', { count: entries })}</b>
