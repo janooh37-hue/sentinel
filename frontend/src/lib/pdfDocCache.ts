@@ -206,13 +206,16 @@ function leasePdfDoc(
   })
 }
 
-/** Class of load failure the caller can tell apart (404 = never generated). */
+/** Class of load failure the caller can tell apart (404 = never generated;
+ * `code` is the server's error code when it sent one). */
 export class PdfFetchError extends Error {
   readonly status: number
-  constructor(status: number) {
+  readonly code?: string
+  constructor(status: number, code?: string) {
     super(`HTTP ${status}`)
     this.name = 'PdfFetchError'
     this.status = status
+    this.code = code
   }
 }
 
@@ -225,7 +228,15 @@ export function leasePdfUrl(url: string, signal?: AbortSignal): Promise<PdfDocLe
     url,
     async (loadSignal) => {
       const res = await fetch(toBase64Url(url), { credentials: 'same-origin', signal: loadSignal })
-      if (!res.ok) throw new PdfFetchError(res.status)
+      if (!res.ok) {
+        let code: string | undefined
+        try {
+          code = ((await res.json()) as { error?: { code?: string } } | null)?.error?.code
+        } catch {
+          // Not the API's error envelope: the status is all there is.
+        }
+        throw new PdfFetchError(res.status, code)
+      }
       return base64ToBytes(await res.text())
     },
     signal,

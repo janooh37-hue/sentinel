@@ -29,6 +29,7 @@ from app.core.book_template_retokenize import (
     validate_book_template,
 )
 from app.core.constants import CLASSIFIED_BOOK_FORMS
+from app.core.docx_external import require_safe_docx
 from app.core.form_kind import word_draft_service
 from app.db.models import Book, BookEditSession, BookVersion, Document
 from app.services.vault_service import _safe_filename
@@ -179,6 +180,7 @@ def _install_template(src: Path, *, name: str) -> TemplateInfo:
     tmp = templates_dir() / f".tmp-{uuid.uuid4().hex}.docx"
     try:
         shutil.copy2(src, tmp)
+        require_safe_docx(tmp)
         try:
             retokenize_general_book(tmp)
             validate_book_template(tmp)
