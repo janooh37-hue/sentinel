@@ -1230,7 +1230,7 @@
     },
     "summary": {
       "active": "Active",
-      "withinDates": "Within dates",
+      "overWeekLeft": "Over 7 days left",
       "upcoming": "Upcoming",
       "expiring": "Expiring soon",
       "expired": "Expired",
@@ -1489,6 +1489,8 @@
       "previous": "Permit {{no}} for this company has {{people}} and {{vehicles}}.",
       "copy": "Copy its details",
       "copying": "Copying…",
+      "copiedOther": "People and vehicles copied from {{company}} are still on this permit.",
+      "removeCopied": "Remove them",
       "copied": "Copied",
       "endsOn": "Ends on",
       "summary": "Permit summary",

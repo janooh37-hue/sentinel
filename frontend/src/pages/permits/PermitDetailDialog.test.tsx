@@ -590,4 +590,13 @@ describe('PermitDetailDialog unsaved work', () => {
     expect(screen.getByPlaceholderText('Plate no.')).toHaveValue('B 2')
     expect(screen.getByPlaceholderText('Plate no.')).toBeEnabled()
   })
+
+  it('says a running permit without a letter is not approved, and keeps a typed revoke reason', async () => {
+    renderDetail({ derived_status: 'active', book_id: null, letter_missing: true })
+    expect(await screen.findByText('Not approved yet')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^revoke/i }))
+    await userEvent.type(screen.getByLabelText(/reason \(optional\)/i), 'Site closed')
+    await userEvent.keyboard('{Escape}')
+    expect(await screen.findByText('Close without saving?')).toBeInTheDocument()
+  })
 })

@@ -40,7 +40,7 @@ import {
   fmtLongDate,
   periodEnd,
   permitBookQuery,
-  statusTone,
+  rowStatus,
   todayISO,
   type PermitApprovalState,
 } from './permitUtils'
@@ -289,8 +289,10 @@ export function PermitDetailDialog({
     permit?.status !== 'revoked' &&
     (peopleToAdd.length > 0 || pasted.trim() !== '' || !isBlankVehicle(vehicle))
   const guard = useLeaveGuard(
-    draft || (renewOpen && renewReason.trim() !== ''),
-    addPeople.isPending || addVehicle.isPending || renew.isPending,
+    draft ||
+      (renewOpen && renewReason.trim() !== '') ||
+      (revokeOpen && revokeReason.trim() !== ''),
+    addPeople.isPending || addVehicle.isPending || renew.isPending || revoke.isPending,
   )
 
   const { release } = guard
@@ -435,9 +437,7 @@ export function PermitDetailDialog({
             <>
               {/* Badges */}
               <div className="flex flex-wrap items-center gap-2">
-                <Badge tone={statusTone(permit.derived_status)}>
-                  {t(`permits.status.${permit.derived_status}`)}
-                </Badge>
+                <Badge tone={rowStatus(t, permit).tone}>{rowStatus(t, permit).label}</Badge>
                 {permit.book_id && (
                   <Badge tone={approvalTone(approvalState)}>
                     {t(`permits.approval.${approvalState}`)}

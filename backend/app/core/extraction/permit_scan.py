@@ -177,10 +177,12 @@ _MAKES = {
     "JAC": "جاك",
 }
 _MODELS = {
+    "LAND CRUISER PRADO": "لاند كروزر برادو",
     "LAND CRUISER": "لاند كروزر",
     "HILUX": "هايلكس",
     "HIACE": "هايس",
     "COASTER": "كوستر",
+    "COROLLA CROSS": "كورولا كروس",
     "COROLLA": "كورولا",
     "CAMRY": "كامري",
     "PRADO": "برادو",

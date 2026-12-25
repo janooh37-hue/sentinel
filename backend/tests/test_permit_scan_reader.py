@@ -112,6 +112,15 @@ def test_export_and_express_are_not_the_expiry_label() -> None:
     assert "driver_name" not in fields
 
 
+def test_prado_is_not_read_as_the_land_cruiser() -> None:
+    fields = read_vehicle("Veh. Type TOYOTA LAND CRUISER PRADO")
+    assert fields["make_model"] == "تويوتا لاند كروزر برادو"
+
+
+def test_emirate_is_read_in_any_arabic_spelling() -> None:
+    assert read_vehicle("جهة الإصدار أبو ظبي")["plate_emirate"] == "أبوظبي"
+
+
 def test_a_company_owner_is_not_the_driver() -> None:
     assert "driver_name" not in read_vehicle("Owner شركة الواحة للصيانة المالك")
     assert "driver_name" not in read_vehicle("Owner: AL WAHA MAINTENANCE LLC")

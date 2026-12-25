@@ -119,10 +119,13 @@ export function periodEnd(start: string, period: PermitValidityPeriod): string |
 
 /** Status badge of a register row. A permit whose letter is not approved cannot be used
  *  yet, so its dates alone must not read as "active". */
-export function rowStatus(t: TFunction, row: PermitListItem): { tone: Tone; label: string } {
+export function rowStatus(
+  t: TFunction,
+  row: Pick<PermitListItem, 'derived_status' | 'approval_state' | 'letter_missing'>,
+): { tone: Tone; label: string } {
   const running = row.derived_status === 'active' || row.derived_status === 'expiring'
   // No letter at all is not approved either; a letter this reader cannot open says nothing.
-  if (running && (row.book_id == null || (row.approval_state && row.approval_state !== 'approved'))) {
+  if (running && (row.letter_missing || (row.approval_state && row.approval_state !== 'approved'))) {
     return { tone: 'neutral', label: t('permits.notApproved') }
   }
   return { tone: statusTone(row.derived_status), label: t(`permits.status.${row.derived_status}`) }

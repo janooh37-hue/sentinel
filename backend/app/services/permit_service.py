@@ -211,6 +211,7 @@ def to_read(
             "book_id": book_id,
             "book_ref": book_ref,
             "approval_state": approval_state,
+            "letter_missing": row.book_id is None,
             "renewed_from_id": renewed_from.id if renewed_from is not None else None,
             "renewed_from_no": renewed_from.permit_no if renewed_from is not None else None,
             "renewed_by_id": renewed_by.id if renewed_by is not None else None,
@@ -250,6 +251,7 @@ def to_list_item(
             "missing_ids": sum(1 for p in people if not p.id_doc_path),
             "missing_licences": sum(1 for v in vehicles if not v.license_doc_path),
             "approval_state": letter.approval_state if letter is not None else None,
+            "letter_missing": row.book_id is None,
             "renewed_by_id": renewed_by.id if renewed_by is not None else None,
         }
     )

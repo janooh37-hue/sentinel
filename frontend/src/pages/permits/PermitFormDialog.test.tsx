@@ -86,6 +86,7 @@ const editPermit = (access_areas: PermitRead['access_areas'], zones: PermitRead[
     revoke_reason: null,
     updated_at: null,
     document_name: null,
+    letter_missing: false,
     manager_id: null,
   }) as PermitRead
 
@@ -575,6 +576,7 @@ describe('PermitFormDialog', () => {
       let arrive = (): void => {}
       const previous = {
         ...editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }),
+        company: 'ACME',
         people: [{ id: 11, name: 'Ali', uae_id: '784-1', role: 'Electrician', nationality: null, id_doc_name: null }],
         vehicles: [],
       }
@@ -600,7 +602,21 @@ describe('PermitFormDialog', () => {
 
       await userEvent.clear(screen.getByLabelText(/company/i))
       await userEvent.type(screen.getByLabelText(/company/i), 'Beta')
-      expect(await screen.findByRole('button', { name: /copy its details/i })).toBeEnabled()
+      expect(await screen.findByText(/copied from ACME are still on this permit/i)).toBeInTheDocument()
+
+      // The second copy takes the place of the first one's rows; what was typed stays.
+      get.mockResolvedValue({
+        ...previous, company: 'Beta', people: [{ ...previous.people[0], id: 12, name: 'Bashir' }],
+      } as never)
+      await userEvent.click(await screen.findByRole('button', { name: /copy its details/i }))
+      expect(await screen.findByDisplayValue('Bashir')).toBeInTheDocument()
+      expect(screen.queryByDisplayValue('Ali')).not.toBeInTheDocument()
+      expect(screen.getByDisplayValue('Omar')).toBeInTheDocument()
+
+      await userEvent.type(screen.getByLabelText(/company/i), ' Two')
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove them' }))
+      expect(screen.queryByDisplayValue('Bashir')).not.toBeInTheDocument()
+      expect(screen.getByDisplayValue('Omar')).toBeInTheDocument()
     })
 
     it('does not offer to close while the permit is being issued', async () => {

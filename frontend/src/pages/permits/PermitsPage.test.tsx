@@ -238,7 +238,7 @@ describe('PermitsPage', () => {
       start_date: '2026-07-01', validity: { value: 1, unit: 'month' }, end_date: '2026-07-30', status: 'active',
       created_at: '2026-07-01T00:00:00', derived_status: 'expiring', duration_days: 30, days_remaining: 4,
       people_count: 3, vehicle_count: 1, has_document: false, first_person: 'Salem', first_plate: 'A 1',
-      missing_ids: 2, missing_licences: 0, approval_state: 'approved', renewed_by_id: null, book_id: 7,
+      missing_ids: 2, missing_licences: 0, approval_state: 'approved', renewed_by_id: null, letter_missing: false,
     }
     const listOnce = (over: object): void => {
       vi.mocked(api.listPermits).mockResolvedValueOnce({ items: [{ ...row, ...over }], total: 1, limit: 500, offset: 0 } as never)
@@ -265,7 +265,7 @@ describe('PermitsPage', () => {
     })
 
     it('does not call a permit active when its letter was never made', async () => {
-      listOnce({ derived_status: 'active', approval_state: null, book_id: null })
+      listOnce({ derived_status: 'active', approval_state: null, letter_missing: true })
       renderPage()
       expect(await screen.findByText('Not approved yet')).toBeInTheDocument()
     })

@@ -82405,6 +82405,11 @@
             "title": "Has Document",
             "default": false
           },
+          "letter_missing": {
+            "type": "boolean",
+            "title": "Letter Missing",
+            "default": false
+          },
           "book_id": {
             "anyOf": [
               {
@@ -82857,6 +82862,11 @@
               }
             ],
             "title": "Manager Id"
+          },
+          "letter_missing": {
+            "type": "boolean",
+            "title": "Letter Missing",
+            "default": false
           },
           "book_id": {
             "anyOf": [

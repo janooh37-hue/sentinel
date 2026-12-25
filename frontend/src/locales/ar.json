@@ -1362,7 +1362,7 @@
     },
     "summary": {
       "active": "نشِط",
-      "withinDates": "ضمن المدة",
+      "overWeekLeft": "باقي أكثر من 7 أيام",
       "upcoming": "لم يبدأ بعد",
       "expiring": "قارب على الانتهاء",
       "expired": "منتهية",
@@ -1649,6 +1649,8 @@
       "previous": "التصريح {{no}} لهذه الشركة فيه {{people}} و{{vehicles}}.",
       "copy": "انسخ بياناته",
       "copying": "جارٍ النسخ…",
+      "copiedOther": "الأشخاص والمركبات المنسوخة من {{company}} لا تزال في هذا التصريح.",
+      "removeCopied": "احذفها",
       "copied": "تم النسخ",
       "endsOn": "ينتهي في",
       "summary": "ملخص التصريح",

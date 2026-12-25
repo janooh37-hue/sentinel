@@ -655,6 +655,9 @@ def test_a_renewal_without_a_letter_does_not_count_as_renewed(db_session):
     db_session.commit()
     row = svc.get_permit(db_session, row.id)
     assert svc.to_read(row, db=db_session).renewed_by_id is None
+    assert not svc.to_read(row, db=db_session).letter_missing
+    unlettered = svc.to_read(svc.get_permit(db_session, unfinished.id), db=db_session)
+    assert unlettered.letter_missing
     # The app does not show it as the renewal, so it ends with the permit it renews.
     svc.revoke_permit(db_session, row.id)
     assert svc.get_permit(db_session, unfinished.id).status == "revoked"

@@ -14,14 +14,14 @@ const nameKey = (name: string): string =>
     .replace(/ة/g, 'ه')
     .trim()
     .toLowerCase()
-const sameName = (a: string, b: string): boolean => nameKey(a) === nameKey(b)
+export const sameName = (a: string, b: string): boolean => nameKey(a) === nameKey(b)
 
 /** Companies matching what is typed, and the newest permit of an exact match that was not revoked. */
 export function usePreviousPermit(company: string, enabled: boolean) {
   const typed = useDebouncedValue(company.trim(), 300)
   const { data } = useQuery({
     queryKey: ['permits-list', 'company', typed],
-    queryFn: () => api.listPermits({ company: typed, limit: 20 }),
+    queryFn: () => api.listPermits({ company: typed, limit: 100 }),
     enabled: enabled && typed.length >= 2,
     staleTime: 60_000,
   })

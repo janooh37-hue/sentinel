@@ -252,8 +252,7 @@ export function PermitsPage(): React.JSX.Element {
   const statusTiles: FilterTile[] = [
     { key: 'all', label: t('permits.filters.all'), count: total ?? null, tone: 'neutral' },
     { key: 'attention', label: t('permits.summary.attention'), count: summary?.attention ?? null, tone: 'warning' },
-    // By dates only: a row under it can still say its letter is not approved.
-    { key: 'active', label: t('permits.summary.withinDates'), count: summary?.active ?? null, tone: 'success' },
+    { key: 'active', label: t('permits.summary.overWeekLeft'), count: summary?.active ?? null, tone: 'success' },
     { key: 'expiring', label: t('permits.summary.expiring'), count: summary?.expiring ?? null, tone: 'warning' },
     { key: 'pending', label: t('permits.summary.pending'), count: summary?.pending ?? null, tone: 'info' },
     { key: 'upcoming', label: t('permits.summary.upcoming'), count: summary?.upcoming ?? null, tone: 'neutral' },

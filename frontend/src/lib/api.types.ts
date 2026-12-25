@@ -21195,6 +21195,11 @@ export interface components {
              * @default false
              */
             has_document: boolean;
+            /**
+             * Letter Missing
+             * @default false
+             */
+            letter_missing: boolean;
             /** Book Id */
             book_id?: number | null;
             /** Approval State */
@@ -21341,6 +21346,11 @@ export interface components {
             document_name?: string | null;
             /** Manager Id */
             manager_id?: number | null;
+            /**
+             * Letter Missing
+             * @default false
+             */
+            letter_missing: boolean;
             /** Book Id */
             book_id?: number | null;
             /** Book Ref */

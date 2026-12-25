@@ -289,6 +289,8 @@ class PermitRead(ORMBase):
     # Basename of the attached permit scan, if any (path is never exposed).
     document_name: str | None = None
     manager_id: int | None = None
+    # The letter was never made, as opposed to one this reader cannot open.
+    letter_missing: bool = False
     book_id: int | None = None
     book_ref: str | None = None
     # The linked book's approval state, verbatim:
@@ -322,6 +324,8 @@ class PermitListItem(ORMBase):
     has_document: bool = False
     # The 1/5 letter's book, so the register can preview the letter without
     # first fetching the full permit.
+    # The letter was never made, as opposed to one this reader cannot open.
+    letter_missing: bool = False
     book_id: int | None = None
     # The letter's approval state; None when there is no letter the reader can open.
     approval_state: str | None = None

@@ -42,7 +42,7 @@ import {
   type VehicleRow,
 } from './rosterRows'
 import { useLeaveGuard } from './useLeaveGuard'
-import { loadPreviousPermit, usePreviousPermit } from './usePreviousPermit'
+import { loadPreviousPermit, sameName, usePreviousPermit } from './usePreviousPermit'
 
 const LOCATION_ZONES: PermitLocationZone[] = ['green', 'red']
 type FormAccessAreas = Required<PermitAccessAreas>
@@ -72,6 +72,9 @@ function accessOf(permit: PermitRead | null | undefined): FormAccessAreas {
       }
     : { ...EMPTY_ACCESS_AREAS, work_residence: permit?.zones.includes('work_residence') ?? false }
 }
+
+const isNoAccess = (areas: FormAccessAreas): boolean =>
+  !areas.al_wathba_1.length && !areas.al_wathba_2.length && !areas.work_residence
 
 export function PermitFormDialog(props: Props): React.JSX.Element | null {
   // Mounted per opening, so a reopen starts clean or from the record's current values.
@@ -137,6 +140,13 @@ function PermitForm({
   // A permit must authorize at least one person, so create starts with one row.
   const [people, setPeople] = useState<PersonRow[]>(() => (isEdit ? [] : [newPerson()]))
   const [pasted, setPasted] = useState('')
+  // What the last copy brought, to tell it from what was typed.
+  const [copiedRows, setCopiedRows] = useState<{
+    company: string
+    keys: ReadonlySet<string>
+    access: FormAccessAreas
+    purpose: string
+  } | null>(null)
   const [vehicles, setVehicles] = useState<VehicleRow[]>([])
   const [docFile, setDocFile] = useState<File | null>(null)
   const [step, setStep] = useState<Step>('company')
@@ -196,16 +206,40 @@ function PermitForm({
     mutationFn: (id: number) => loadPreviousPermit(id),
     onSuccess: (copied) => {
       onDirty()
-      setPeople((rows) => [...rows.filter((row) => !isBlankPerson(row)), ...copied.people])
-      setVehicles((rows) => [...rows.filter((row) => !isBlankVehicle(row)), ...copied.vehicles])
-      setAccessAreas((current) =>
-        current.al_wathba_1.length || current.al_wathba_2.length || current.work_residence ? current : accessOf(copied.permit),
-      )
-      setPurpose((current) => current || (copied.permit.purpose ?? ''))
+      // A second copy takes the place of the first: only one company's details belong here.
+      const last = copiedRows
+      const access = accessOf(copied.permit)
+      const nextPurpose = copied.permit.purpose ?? ''
+      setPeople((rows) => [...rows.filter((row) => !isBlankPerson(row) && !last?.keys.has(row.key)), ...copied.people])
+      setVehicles((rows) => [...rows.filter((row) => !isBlankVehicle(row) && !last?.keys.has(row.key)), ...copied.vehicles])
+      setAccessAreas((current) => (isNoAccess(current) || current === last?.access ? access : current))
+      setPurpose((current) => (!current || current === last?.purpose ? nextPurpose : current))
+      setCopiedRows({
+        company: copied.permit.company,
+        keys: new Set([...copied.people, ...copied.vehicles].map((row) => row.key)),
+        access,
+        purpose: nextPurpose,
+      })
     },
     onError: (err) => toast.error(apiErrorMessage(err)),
   })
   const copied = copyPrevious.isSuccess && copyPrevious.variables === previous?.id
+  const copiedFromOther =
+    copiedRows !== null &&
+    !sameName(copiedRows.company, company) &&
+    [...people, ...vehicles].some((row) => copiedRows.keys.has(row.key))
+  const removeCopied = (): void => {
+    if (!copiedRows) return
+    setPeople((rows) => {
+      const left = rows.filter((row) => !copiedRows.keys.has(row.key))
+      return left.length > 0 ? left : [newPerson()]
+    })
+    setVehicles((rows) => rows.filter((row) => !copiedRows.keys.has(row.key)))
+    setAccessAreas((current) => (current === copiedRows.access ? EMPTY_ACCESS_AREAS : current))
+    setPurpose((current) => (current === copiedRows.purpose ? '' : current))
+    setCopiedRows(null)
+    copyPrevious.reset()
+  }
   const canSave = blockers.length === 0 && !copyPrevious.isPending
 
   const mutation = useMutation({
@@ -368,6 +402,14 @@ function PermitForm({
                     {companies.map((name) => <option key={name} value={name} />)}
                   </datalist>
                 </label>
+                {copiedFromOther && (
+                  <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warning-soft px-3 py-2.5 text-warning">
+                    <span className="min-w-0">{t('permits.form.copiedOther', { company: copiedRows.company })}</span>
+                    <Button type="button" variant="outline" size="sm" className="h-11 md:h-8" onClick={removeCopied}>
+                      {t('permits.form.removeCopied')}
+                    </Button>
+                  </div>
+                )}
                 {previous && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary-soft px-3 py-2.5 text-primary-on-soft">
                     <span className="min-w-0">
