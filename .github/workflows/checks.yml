@@ -247,6 +247,7 @@ jobs:
       - name: Test mng in Windows PowerShell 5.1
         env:
           PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) {
@@ -261,7 +262,11 @@ jobs:
               'mng release rehearsal: failures after a migration'
               'mng release rehearsal: interrupted runs'
           )
-          $all = @(Select-String -LiteralPath scripts/mng.Tests.ps1 -Pattern "^Describe '(.+)' \{" | ForEach-Object { $_.Matches[0].Groups[1].Value })
+          $all = @(Select-String -LiteralPath scripts/mng.Tests.ps1 -Pattern "^Describe '([^']+)' \{$" | ForEach-Object { $_.Matches[0].Groups[1].Value })
+          # A group written in another way would be missing from the list and never run.
+          $written = @(Select-String -LiteralPath scripts/mng.Tests.ps1 -Pattern '^\s*Describe\b').Count
+          if ($all.Count -ne $written) { throw "Start each group of mng.Tests.ps1 with: Describe 'name' {" }
+          if ([int]$env:PARTS -ne $slow.Count + 1) { throw 'The matrix needs one part for each slow group and one for the rest.' }
           $part = [int]$env:PART
           if ($part -le $slow.Count) {
               $runs = @(@{ Script = 'scripts/mng.Tests.ps1'; TestName = $slow[$part - 1] })
