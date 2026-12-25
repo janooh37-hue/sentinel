@@ -103,16 +103,11 @@ export function applyRosterEdits(week: FridayWeek, edits: FridayEdit[] | null): 
   })
 }
 
-/** The timesheet designation that sets a person's place when sorting. */
-export function employeeDesignation(row: FridayPerson, ar: boolean): string {
-  return (ar ? row.designation_ar || row.designation_en : row.designation_en || row.designation_ar) ?? ''
-}
-
 /**
- * Highest designation first, people without one last. The paper splits this one list into branches
+ * Highest job title first, unlisted titles last. The paper splits this one list into branches
  * and annual leave, and the group's next roster starts from it, so each part stays in order.
  */
-export function sortByDesignation(rows: readonly FridayPerson[]): FridayPerson[] {
+export function sortByTitle(rows: readonly FridayPerson[]): FridayPerson[] {
   return [...rows].sort((a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER))
 }
 

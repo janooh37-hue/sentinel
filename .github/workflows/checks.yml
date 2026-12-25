@@ -74,8 +74,10 @@ jobs:
   # Each test machine works out the scope itself. Waiting for a scope job costs every
   # full run 15 to 30 seconds; a machine without work ends after about 10.
   # Shared mode tests the Python consumers of frontend sources and fixtures once.
+  # Arm: free for public repositories like x64, with four full cores instead of four threads
+  # on two. The static jobs stay on x64, where one busy core is faster.
   backend-tests-shard:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
@@ -158,7 +160,7 @@ jobs:
 
   # Let Vitest partition discovery, so new files are covered without a path list.
   frontend-tests-shard:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
