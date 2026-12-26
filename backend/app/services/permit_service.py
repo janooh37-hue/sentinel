@@ -138,6 +138,11 @@ def _vehicle_read(v: PermitVehicle) -> PermitVehicleRead:
     )
 
 
+def edited_in_word(book: Book | None) -> bool:
+    """Whether the current letter was saved from Word. Such a version has no fields."""
+    return book is not None and bool(book.versions) and book.versions[-1].fields == {}
+
+
 def readable_book(db: Session, book_id: int | None, user: User | None) -> Book | None:
     """The permit's letter Record, or ``None`` when absent or ``user`` cannot open it.
 
@@ -1602,7 +1607,7 @@ def attach_vehicle_document(
     """Attach (or replace) a scan of the vehicle licence (mulkiya).
     Opportunistically OCR-fills the plate number and extended mulkiya fields
     when they are not already set, then regenerates the permit book if anything
-    changed and a book has been issued."""
+    changed, unless its letter was edited in Word."""
     _find_vehicle(get_permit(db, permit_id), vehicle_id)
     _check_size(data)  # before the slow read
     filled = scan_vehicle_licence(data)
@@ -1652,7 +1657,9 @@ def _save_vehicle_document(
         actor,
         {"vehicle_id": vehicle_id, "ocr_plate": bool(extracted)},
     )
-    if changed and row.book_id:
+    # A scan is an attachment: it must not replace a letter somebody wrote in Word, or
+    # take its approval away. The details it filled stay on the permit.
+    if changed and row.book_id and not edited_in_word(db.get(Book, row.book_id)):
         regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
     return get_permit(db, permit_id)
 

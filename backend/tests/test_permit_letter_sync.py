@@ -266,3 +266,35 @@ def test_suggestions_offer_the_most_used_wording_first(env):
     found = permit_service.suggestions(env)
     assert found.role == ["سائق", "كهربائي"]
     assert found.make_model == ["تويوتا"]
+
+
+def test_a_licence_upload_keeps_a_word_letter_and_its_approval(env, admin, monkeypatch):
+    permit = _permit(env, vehicles=[CAR, {**CAR, "plate_no": "555", "colour": None}])
+    known, unfilled = permit.vehicles
+
+    def change(people, vehicles):
+        vehicles.rows[2].cells[4].text = ""  # The make, which the permit already knows.
+
+    _edit_in_word(env, permit, admin, change)
+    row = permit_service.get_permit(env, permit.id)
+    assert permit_service._active_vehicles(row)[0].make_model == CAR["make_model"]
+
+    book = env.get(Book, permit.book_id)
+    book.approval_state = "approved"
+    env.commit()
+    monkeypatch.setattr(
+        permit_service, "_store_entity_file", lambda *a: "permits/licence.png", raising=True
+    )
+    monkeypatch.setattr(
+        permit_service,
+        "scan_vehicle_licence",
+        lambda data: permit_service.VehicleLicenceScan(colour="أحمر"),
+    )
+    for vehicle in (known, unfilled):
+        permit_service.attach_vehicle_document(env, permit.id, vehicle.id, "l.png", b"x")
+
+    env.expire_all()
+    assert (book.approval_state, len(book.versions)) == ("approved", 2)
+    row = permit_service.get_permit(env, permit.id)
+    assert [v.colour for v in row.vehicles] == [CAR["colour"], "أحمر"]
+    assert not any(permit_letter_sync.letter_changes(env, row, user=admin).model_dump().values())

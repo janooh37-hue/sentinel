@@ -77,11 +77,13 @@ def _match(entries: Sequence[Entry], rows: Sequence[LetterRow], keys: Sequence[K
 
 
 def _differences(entry: Entry, row: LetterRow) -> dict[str, Any]:
-    """The letter's values that are not the permit's. Spacing is not a difference."""
+    """The letter's values that are not the permit's. Spacing is not a difference, and a
+    blank cell says nothing: it must not erase what the permit already knows."""
     return {
         name: value
         for name, value in row.items()
-        if " ".join(str(value or "").split()) != " ".join(str(getattr(entry, name) or "").split())
+        if value
+        and " ".join(str(value).split()) != " ".join(str(getattr(entry, name) or "").split())
     }
 
 
@@ -91,10 +93,9 @@ def _letter(db: Session, row: Permit, user: User) -> LetterRoster | None:
     from app.services import document_service
 
     book = permit_service.readable_book(db, row.book_id, user)
-    version = book.versions[-1] if book is not None and book.versions else None
-    if version is None or version.fields != {}:
+    if book is None or not permit_service.edited_in_word(book):
         return None
-    path = document_service._authored_docx_of(db, version)
+    path = document_service._authored_docx_of(db, book.versions[-1])
     return read_permit_letter(path) if path is not None else None
 
 
