@@ -5,8 +5,11 @@ Routes (all under ``/api/v1``):
   GET    /permits/summary               — dashboard-tile counts
   GET    /permits/detailed              — full records (people+vehicles) for print
   POST   /permits                       — issue a permit
+  GET    /permits/suggestions           — wording already used, for the form
   GET    /permits/{id}                  — detail (with people)
-  PATCH  /permits/{id}                  — edit header fields
+  PATCH  /permits/{id}                  — edit header, people and vehicles
+  GET    /permits/{id}/letter-changes   — how a Word-edited letter differs
+  POST   /permits/{id}/letter-changes   — take the letter's people and vehicles
   POST   /permits/{id}/renew            — issue the renewal as a new permit
   POST   /permits/{id}/revoke           — revoke early
   POST   /permits/{id}/submit-approval  — send the 1/5 letter for approval
@@ -39,12 +42,14 @@ from app.db.models import User
 from app.db.session import get_db
 from app.schemas.permit import (
     PermitCreate,
+    PermitLetterChanges,
     PermitListResponse,
     PermitPeopleCreate,
     PermitPersonCreate,
     PermitRead,
     PermitRenew,
     PermitRevoke,
+    PermitSuggestions,
     PermitSummary,
     PermitUpdate,
     PermitVehicleCreate,
@@ -54,7 +59,7 @@ from app.schemas.permit import (
     PersonIdScan,
     VehicleLicenceScan,
 )
-from app.services import permit_service
+from app.services import permit_letter_sync, permit_service
 
 router = APIRouter(prefix="/permits", tags=["permits"])
 
@@ -195,6 +200,14 @@ def scan_emirates_id(
     return permit_service.scan_emirates_id(upload.file.read())
 
 
+@router.get("/suggestions", response_model=PermitSuggestions)
+def permit_suggestions(
+    db: Annotated[Session, Depends(get_db)],
+    _user: Annotated[User, Depends(require_capability("permits.view"))],
+) -> PermitSuggestions:
+    return permit_service.suggestions(db)
+
+
 @router.get("/{permit_id}", response_model=PermitRead)
 def get_permit(
     permit_id: int,
@@ -214,6 +227,28 @@ def update_permit(
 ) -> PermitRead:
     with record_lock("permit", permit_id):
         row = permit_service.update_permit(db, permit_id, payload, actor=user.email)
+        return permit_service.to_read(row, db=db, user=user)
+
+
+@router.get("/{permit_id}/letter-changes", response_model=PermitLetterChanges)
+def get_letter_changes(
+    permit_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_capability("permits.edit"))],
+) -> PermitLetterChanges:
+    row = permit_service.get_permit(db, permit_id)
+    return permit_letter_sync.letter_changes(db, row, user=user)
+
+
+@router.post("/{permit_id}/letter-changes", response_model=PermitRead)
+def apply_letter_changes(
+    permit_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_capability("permits.edit"))],
+) -> PermitRead:
+    """Update the permit from its letter. The letter and its approval stay as they are."""
+    with record_lock("permit", permit_id):
+        row = permit_letter_sync.apply_letter(db, permit_id, user=user)
         return permit_service.to_read(row, db=db, user=user)
 
 

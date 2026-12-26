@@ -1,0 +1,197 @@
+"""Keeps a permit's people and vehicles in step with a letter edited in Word.
+
+The letter is what gets approved and shown at the gate, so when the two differ after a
+Word edit the permit follows the letter. The letter itself is never re-issued here.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.errors import ValidationFailedError
+from app.core.permit_letter_reader import LetterRoster, LetterRow, read_permit_letter
+from app.core.record_lock import record_lock
+from app.db.models import Permit, PermitPerson, PermitVehicle, User
+from app.schemas.permit import PermitLetterChanges
+from app.services import perm_service, permit_service
+from app.services.employee_service import arabic_fold
+
+log = logging.getLogger(__name__)
+
+type Entry = PermitPerson | PermitVehicle
+type Key = Callable[[Callable[[str], Any]], str]
+
+
+@dataclass(slots=True)
+class _Match:
+    pairs: list[tuple[Entry, LetterRow]]
+    added: list[LetterRow]
+    removed: list[Entry]
+
+
+def _squash(value: object) -> str:
+    return re.sub(r"[\W_]", "", arabic_fold(str(value or "")))
+
+
+# How a letter row is recognised as an entry already on the permit, surest first, so a
+# corrected name or number changes that entry and its scan stays with it.
+_PERSON_KEYS: tuple[Key, ...] = (
+    lambda get: _squash(get("uae_id")),
+    lambda get: _squash(get("name")),
+)
+_VEHICLE_KEYS: tuple[Key, ...] = (
+    lambda get: (
+        _squash(get("plate_no"))
+        and "|".join(_squash(get(f)) for f in ("plate_no", "plate_emirate", "plate_category"))
+    ),
+    lambda get: _squash(get("plate_no")),
+    lambda get: _squash(get("traffic_no")),
+    lambda get: "" if get("plate_no") else _squash(get("make_model")),
+)
+
+
+def _entry_key(entry: Entry, key: Key) -> str:
+    return key(lambda name: getattr(entry, name))
+
+
+def _match(entries: Sequence[Entry], rows: Sequence[LetterRow], keys: Sequence[Key]) -> _Match:
+    left, waiting = list(entries), list(rows)
+    pairs: list[tuple[Entry, LetterRow]] = []
+    for key in keys:
+        for row in list(waiting):
+            wanted = key(row.get)
+            same = [entry for entry in left if wanted and _entry_key(entry, key) == wanted]
+            # Two entries that look alike cannot be told apart by the weaker keys.
+            if len(same) == 1 or (same and key is keys[0]):
+                pairs.append((same[0], row))
+                left.remove(same[0])
+                waiting.remove(row)
+    return _Match(pairs, waiting, left)
+
+
+def _differences(entry: Entry, row: LetterRow) -> dict[str, Any]:
+    """The letter's values that are not the permit's. Spacing is not a difference."""
+    return {
+        name: value
+        for name, value in row.items()
+        if " ".join(str(value or "").split()) != " ".join(str(getattr(entry, name) or "").split())
+    }
+
+
+def _letter(db: Session, row: Permit, user: User) -> LetterRoster | None:
+    """The tables of the current letter, when it was edited in Word and ``user`` may
+    read it. A letter Sentinel wrote comes from the permit, so it has nothing to add."""
+    from app.services import document_service
+
+    book = permit_service.readable_book(db, row.book_id, user)
+    version = book.versions[-1] if book is not None and book.versions else None
+    if version is None or version.fields != {}:
+        return None
+    path = document_service._authored_docx_of(db, version)
+    return read_permit_letter(path) if path is not None else None
+
+
+@dataclass(slots=True)
+class _Plan:
+    people: _Match
+    vehicles: _Match
+    unread: list[str]
+
+
+def _plan(row: Permit, letter: LetterRoster | None) -> _Plan:
+    nothing = _Match([], [], [])
+    if letter is None:
+        return _Plan(nothing, nothing, [])
+    people = permit_service._active_people(row)
+    vehicles = permit_service._active_vehicles(row)
+    plan = _Plan(
+        _match(people, letter.people, _PERSON_KEYS) if letter.people else nothing,
+        _match(vehicles, letter.vehicles, _VEHICLE_KEYS)
+        if letter.vehicles is not None
+        else nothing,
+        letter.unread,
+    )
+    if plan.unread or not letter.people:
+        # The entry that looks gone may be the row that could not be read.
+        plan.people.removed.clear()
+        plan.vehicles.removed.clear()
+    return plan
+
+
+def _name(row: LetterRow | Entry) -> str:
+    get = row.get if isinstance(row, dict) else lambda f: getattr(row, f, None)
+    return str(get("name") or get("plate_no") or get("make_model") or "—")
+
+
+def _summary(plan: _Plan) -> PermitLetterChanges:
+    def changed(match: _Match) -> list[str]:
+        return [_name(row) for entry, row in match.pairs if _differences(entry, row)]
+
+    return PermitLetterChanges(
+        people_added=[_name(row) for row in plan.people.added],
+        people_changed=changed(plan.people),
+        people_removed=[_name(entry) for entry in plan.people.removed],
+        vehicles_added=[_name(row) for row in plan.vehicles.added],
+        vehicles_changed=changed(plan.vehicles),
+        vehicles_removed=[_name(entry) for entry in plan.vehicles.removed],
+        unread=plan.unread,
+    )
+
+
+def letter_changes(db: Session, row: Permit, *, user: User) -> PermitLetterChanges:
+    if row.status == "revoked":
+        return PermitLetterChanges()
+    return _summary(_plan(row, _letter(db, row, user)))
+
+
+def apply_letter(db: Session, permit_id: int, *, user: User) -> Permit:
+    """Make the permit's people and vehicles the letter's. Scans stay with the entries
+    they belong to, and removed entries stay in the permit's history."""
+    row = permit_service.get_permit(db, permit_id)
+    if row.status == "revoked":
+        raise ValidationFailedError(
+            "PERMIT_REVOKED", "A revoked permit cannot be edited.", id=permit_id
+        )
+    plan = _plan(row, _letter(db, row, user))
+    counts = {name: len(values) for name, values in _summary(plan).model_dump().items() if values}
+    if not counts.keys() - {"unread"}:
+        return row
+    for match in (plan.people, plan.vehicles):
+        for entry, values in match.pairs:
+            permit_service._assign(entry, _differences(entry, values))
+        for entry in match.removed:
+            entry.removed_at = permit_service._utcnow()
+    row.people.extend(PermitPerson(**values) for values in plan.people.added)
+    row.vehicles.extend(PermitVehicle(**values) for values in plan.vehicles.added)
+    row.updated_at = permit_service._utcnow()
+    db.commit()
+    permit_service._audit(db, "permit.updated_from_letter", permit_id, user.email, counts)
+    return permit_service.get_permit(db, permit_id)
+
+
+def after_word_save(db: Session, book_id: int, *, user: User) -> None:
+    """Update the permit as soon as its letter is saved from Word.
+
+    The letter is already saved, so nothing here may fail that save. Whatever is left
+    undone (no right to edit permits, a row that cannot be read) is offered on the permit.
+    """
+    try:
+        permit_id = db.scalar(
+            select(Permit.id).where(Permit.book_id == book_id, Permit.deleted_at.is_(None))
+        )
+        if permit_id is None or not perm_service.has_capability(db, user, "permits.edit"):
+            return
+        with record_lock("permit", permit_id):
+            row = permit_service.get_permit(db, permit_id)
+            if row.status != "revoked" and not letter_changes(db, row, user=user).unread:
+                apply_letter(db, permit_id, user=user)
+    except Exception:
+        db.rollback()
+        log.exception("permit letter %s: reading the Word edit failed", book_id)

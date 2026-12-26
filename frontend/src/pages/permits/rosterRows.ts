@@ -3,12 +3,23 @@
  * saved. Kept apart from the editors so the form and the detail dialog share the rules
  * on what is still missing.
  */
-import type { PermitPersonCreate, PermitVehicleCreate } from '@/lib/api'
+import type { PermitPersonCreate, PermitPersonRead, PermitVehicleCreate, PermitVehicleRead } from '@/lib/api'
+
+import { EMIRATES } from './emirates'
 
 /** What the last scan of a row gave: `partial` read some fields, `failed` read none. */
 export type ScanState = 'idle' | 'reading' | 'read' | 'partial' | 'failed'
 
-export interface PersonRow {
+/** What ties a row to an entry already on the permit. New rows have none of it. */
+interface SavedEntry<T> {
+  id?: number
+  /** The entry as the permit has it, to tell what was changed. */
+  saved?: T
+  /** The scan already on the permit; `file` replaces it. */
+  docName?: string | null
+}
+
+export interface PersonRow extends SavedEntry<PermitPersonCreate> {
   key: string
   name: string
   uae_id: string
@@ -21,7 +32,7 @@ export interface PersonRow {
   filled?: Partial<Record<string, string>>
 }
 
-export interface VehicleRow {
+export interface VehicleRow extends SavedEntry<PermitVehicleCreate> {
   key: string
   plate_no: string
   plate_emirate: string
@@ -34,6 +45,8 @@ export interface VehicleRow {
   scan: ScanState
   filled?: Partial<Record<string, string>>
 }
+
+export type RowsUpdate<T> = (update: (rows: T[]) => T[]) => void
 
 let sequence = 0
 
@@ -49,10 +62,10 @@ export function newVehicle(values: Partial<VehicleRow> = {}): VehicleRow {
 }
 
 export const isBlankPerson = (row: PersonRow): boolean =>
-  !row.name.trim() && !row.uae_id.trim() && !row.role.trim() && !row.nationality.trim() && !row.file
+  row.id === undefined && !row.name.trim() && !row.uae_id.trim() && !row.role.trim() && !row.nationality.trim() && !row.file
 
 export const isBlankVehicle = (row: VehicleRow): boolean =>
-  [row.plate_no, row.plate_emirate, row.plate_category, row.traffic_no, row.make_model, row.colour, row.reg_expiry]
+  row.id === undefined && [row.plate_no, row.plate_emirate, row.plate_category, row.traffic_no, row.make_model, row.colour, row.reg_expiry]
     .every((value) => !value.trim()) && !row.file
 
 export type PersonField = 'name' | 'uaeId' | 'role'
@@ -61,9 +74,10 @@ export type PersonField = 'name' | 'uaeId' | 'role'
 export function missingFields(row: PersonRow): PersonField[] {
   if (isBlankPerson(row)) return []
   const missing: PersonField[] = []
+  // Older permits lack some of these. That must not stop an unrelated edit.
   if (!row.name.trim()) missing.push('name')
-  if (!row.uae_id.trim()) missing.push('uaeId')
-  if (!row.role.trim()) missing.push('role')
+  if (!row.uae_id.trim() && (!row.saved || row.saved.uae_id)) missing.push('uaeId')
+  if (!row.role.trim() && (!row.saved || row.saved.role)) missing.push('role')
   return missing
 }
 
@@ -71,6 +85,9 @@ export const PERSON_SCAN_FIELDS = ['name', 'uae_id', 'nationality'] as const
 export const VEHICLE_SCAN_FIELDS = [
   'plate_no', 'plate_emirate', 'plate_category', 'traffic_no', 'make_model', 'colour', 'reg_expiry',
 ] as const
+
+/** The vehicle fields that offer wording already used on permits. */
+export const VEHICLE_SUGGESTED = ['plate_category', 'make_model', 'colour'] as const
 
 type ScanFields<K extends string> = Record<K, string> & {
   file: File | null
@@ -123,6 +140,39 @@ export const vehiclePayload = (row: VehicleRow): PermitVehicleCreate => ({
   reg_expiry: row.reg_expiry || null,
 })
 
+export function savedPerson(person: PermitPersonRead): PersonRow {
+  const row = newPerson({
+    id: person.id,
+    name: person.name,
+    uae_id: person.uae_id ?? '',
+    role: person.role ?? '',
+    nationality: person.nationality ?? '',
+    docName: person.id_doc_name,
+  })
+  return { ...row, saved: personPayload(row) }
+}
+
+export function savedVehicle(vehicle: PermitVehicleRead): VehicleRow {
+  const row = newVehicle({
+    id: vehicle.id,
+    plate_no: vehicle.plate_no ?? '',
+    plate_emirate: vehicle.plate_emirate ?? '',
+    make_model: vehicle.make_model ?? '',
+    colour: vehicle.colour ?? '',
+    plate_category: vehicle.plate_category ?? '',
+    traffic_no: vehicle.traffic_no ?? '',
+    reg_expiry: vehicle.reg_expiry ?? '',
+    docName: vehicle.license_doc_name,
+  })
+  return { ...row, saved: vehiclePayload(row) }
+}
+
+export const hasScan = (row: PersonRow | VehicleRow): boolean => Boolean(row.file ?? row.docName)
+
+/** A new row, or a saved one whose details (not only its scan) were changed. */
+export const isChanged = <T extends object>(saved: T | undefined, now: T): boolean =>
+  !saved || (Object.keys(now) as (keyof T)[]).some((field) => (now[field] ?? '') !== (saved[field] ?? ''))
+
 const ID_CELL = /^784[\d\s-]{12,}$/
 const NAME_HEADING = /^(name|full name|الاسم|الاسم الكامل)$/i
 const latinDigits = (text: string): string =>
@@ -158,4 +208,41 @@ export function parsePastedPeople(text: string): PersonRow[] {
       role: rest[2] ?? '',
     })
   })
+}
+
+const PLATE_HEADING = /^(plate|plate no\.?|plate number|اللوحة|رقم اللوحة)$/i
+
+/** `2027/03/14`, `14/03/2027` or `14-3-2027`, as the date field wants it. */
+function isoDate(text: string): string {
+  const parts = latinDigits(text).split(/[-/.]/).map((part) => part.trim())
+  if (parts.length !== 3 || !parts.every((part) => /^\d+$/.test(part))) return ''
+  const [year, month, day] = parts[0].length === 4 ? parts : [parts[2], parts[1], parts[0]]
+  const iso = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`
+  const date = new Date(`${iso}T00:00:00Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(iso) ? iso : ''
+}
+
+function emirateOf(text: string): string {
+  const typed = text.trim().toLowerCase().replace(/[أإآ]/g, 'ا')
+  return EMIRATES.find(({ label }) =>
+    label.toLowerCase().replace(/[أإآ]/g, 'ا').split(' — ').includes(typed))?.value ?? ''
+}
+
+/** Vehicles pasted from a spreadsheet, in the order of the letter's vehicles table. */
+export function parsePastedVehicles(text: string): VehicleRow[] {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.split('\t').map((cell) => cell.trim()))
+    .filter((cells) => cells.some(Boolean))
+  if (lines.length > 0 && PLATE_HEADING.test(lines[0][0])) lines.shift()
+  return lines.map(([plate = '', emirate = '', category = '', traffic = '', make = '', colour = '', expiry = '']) =>
+    newVehicle({
+      plate_no: latinDigits(plate),
+      plate_emirate: emirateOf(emirate),
+      plate_category: category,
+      traffic_no: latinDigits(traffic),
+      make_model: make,
+      colour,
+      reg_expiry: isoDate(expiry),
+    }))
 }

@@ -33624,6 +33624,55 @@
         }
       }
     },
+    "/api/v1/permits/suggestions": {
+      "get": {
+        "tags": [
+          "permits"
+        ],
+        "summary": "Permit Suggestions",
+        "operationId": "permit_suggestions_api_v1_permits_suggestions_get",
+        "parameters": [
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermitSuggestions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/permits/{permit_id}": {
       "get": {
         "tags": [
@@ -33783,6 +33832,121 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/permits/{permit_id}/letter-changes": {
+      "get": {
+        "tags": [
+          "permits"
+        ],
+        "summary": "Get Letter Changes",
+        "operationId": "get_letter_changes_api_v1_permits__permit_id__letter_changes_get",
+        "parameters": [
+          {
+            "name": "permit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Permit Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermitLetterChanges"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "permits"
+        ],
+        "summary": "Apply Letter Changes",
+        "description": "Update the permit from its letter. The letter and its approval stay as they are.",
+        "operationId": "apply_letter_changes_api_v1_permits__permit_id__letter_changes_post",
+        "parameters": [
+          {
+            "name": "permit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Permit Id"
+            }
+          },
+          {
+            "name": "gssg_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gssg Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermitRead"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -82483,6 +82647,62 @@
         "title": "PermitCreate",
         "description": "POST /permits — issue a new permit."
       },
+      "PermitLetterChanges": {
+        "properties": {
+          "people_added": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "People Added"
+          },
+          "people_changed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "People Changed"
+          },
+          "people_removed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "People Removed"
+          },
+          "vehicles_added": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Vehicles Added"
+          },
+          "vehicles_changed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Vehicles Changed"
+          },
+          "vehicles_removed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Vehicles Removed"
+          },
+          "unread": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unread"
+          }
+        },
+        "type": "object",
+        "title": "PermitLetterChanges",
+        "description": "GET /permits/{id}/letter-changes — how a letter edited in Word differs from the\npermit. Each list names the people or vehicles. All empty: nothing to update."
+      },
       "PermitListItem": {
         "properties": {
           "id": {
@@ -82867,6 +83087,69 @@
         ],
         "title": "PermitPersonRead"
       },
+      "PermitPersonSave": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "uae_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uae Id"
+          },
+          "nationality": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nationality"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "PermitPersonSave",
+        "description": "A person in a permit edit: a new one, or with ``id`` one already on the permit."
+      },
       "PermitRead": {
         "properties": {
           "id": {
@@ -83211,6 +83494,55 @@
         "title": "PermitRevoke",
         "description": "POST /permits/{id}/revoke — end a permit before its expiry."
       },
+      "PermitSuggestions": {
+        "properties": {
+          "nationality": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Nationality"
+          },
+          "role": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Role"
+          },
+          "make_model": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Make Model"
+          },
+          "colour": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Colour"
+          },
+          "plate_category": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Plate Category"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nationality",
+          "role",
+          "make_model",
+          "colour",
+          "plate_category"
+        ],
+        "title": "PermitSuggestions",
+        "description": "GET /permits/suggestions — wording already used on permits, most used first."
+      },
       "PermitSummary": {
         "properties": {
           "active": {
@@ -83337,12 +83669,42 @@
               }
             ],
             "title": "Notes"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PermitPersonSave"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "People"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/PermitVehicleSave"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Vehicles"
+          },
+          "remove_people": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Remove People"
+          },
+          "remove_vehicles": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Remove Vehicles"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "PermitUpdate",
-        "description": "PATCH /permits/{id} — edit header fields (not the lifecycle status)."
+        "description": "PATCH /permits/{id} — edit the header, people and vehicles with one new letter.\n\n``people`` and ``vehicles`` carry only new and changed entries. Removals are named,\nso an entry someone else added meanwhile is never dropped by leaving it out."
       },
       "PermitValidityPeriod": {
         "properties": {
@@ -83652,6 +84014,132 @@
           "created_at"
         ],
         "title": "PermitVehicleRead"
+      },
+      "PermitVehicleSave": {
+        "properties": {
+          "plate_no": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate No"
+          },
+          "plate_emirate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Emirate"
+          },
+          "make_model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Make Model"
+          },
+          "driver_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driver Name"
+          },
+          "colour": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour"
+          },
+          "vehicle_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Type"
+          },
+          "plate_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Category"
+          },
+          "traffic_no": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traffic No"
+          },
+          "reg_expiry": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reg Expiry"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "title": "PermitVehicleSave",
+        "description": "A vehicle in a permit edit: a new one, or with ``id`` one already on the permit."
       },
       "PermitVehicleUpdate": {
         "properties": {

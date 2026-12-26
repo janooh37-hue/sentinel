@@ -328,6 +328,8 @@ export type VehicleLicenceScan = components['schemas']['VehicleLicenceScan']
 export type PersonIdScan = components['schemas']['PersonIdScan']
 
 export type PermitUpdate = components['schemas']['PermitUpdate']
+export type PermitLetterChanges = Required<components['schemas']['PermitLetterChanges']>
+export type PermitSuggestions = components['schemas']['PermitSuggestions']
 export type PermitSummary = components['schemas']['PermitSummary']
 /** Unexpired permits the operator has to act on, or whose letter awaits the manager. */
 export type PermitLetterFilter = 'attention' | 'pending'
@@ -1850,6 +1852,14 @@ export const api = {
   createPermit: (body: PermitCreate) => request<PermitRead>('POST', '/permits', body),
   updatePermit: (id: number, body: PermitUpdate) =>
     request<PermitRead>('PATCH', `/permits/${id}`, body),
+  /** How a letter edited in Word differs from the permit; all empty when it does not. */
+  getPermitLetterChanges: (id: number) =>
+    request<PermitLetterChanges>('GET', `/permits/${id}/letter-changes`),
+  /** Take the letter's people and vehicles. The letter and its approval stay as they are. */
+  applyPermitLetterChanges: (id: number) =>
+    request<PermitRead>('POST', `/permits/${id}/letter-changes`),
+  /** Wording already used on permits, offered while typing. */
+  permitSuggestions: () => request<PermitSuggestions>('GET', '/permits/suggestions'),
   renewPermit: (id: number, body: PermitRenew) =>
     request<PermitRead>('POST', `/permits/${id}/renew`, body),
   revokePermit: (id: number, body: { reason?: string; include_renewal?: boolean }) =>

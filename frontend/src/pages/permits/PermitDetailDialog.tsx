@@ -8,7 +8,7 @@
  * inline panels (not nested modals) to keep the Radix dialog stack shallow;
  * delete uses the AlertDialog-based ConfirmDialog.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Trash2, UserPlus, FileText, Upload, Car, Printer, Send } from 'lucide-react'
@@ -48,8 +48,11 @@ import { EMIRATES } from './emirates'
 import { PeopleEditor } from './PeopleEditor'
 import { ValidityPicker } from './ValidityPicker'
 import { useLeaveGuard } from './useLeaveGuard'
+import { LetterChangesNotice } from './LetterChangesNotice'
+import { RosterSuggestions } from './RosterTools'
 import { VehicleFields } from './VehiclesEditor'
 import {
+  VEHICLE_SUGGESTED,
   isBlankPerson,
   isBlankVehicle,
   missingFields,
@@ -117,6 +120,7 @@ export function PermitDetailDialog({
   const [vehicle, setVehicle] = useState<VehicleRow>(() => newVehicle())
   const [pasted, setPasted] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
+  const suggestId = useId()
   const renewPanel = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // The Renew button is in the footer and the panel is at the top of a long permit.
@@ -394,7 +398,7 @@ export function PermitDetailDialog({
 
   return (
     <DialogRoot open={open} onOpenChange={(next) => (next ? onOpenChange(true) : guard.leave(() => onOpenChange(false)))}>
-      <DialogContent className="max-w-4xl max-h-[calc(100dvh-3.5rem)]">
+      <DialogContent className="max-w-[min(80rem,calc(100%-1.5rem))] max-h-[calc(100dvh-3.5rem)]">
         <DialogHeader>
           <DialogTitle className={permit ? undefined : 'sr-only'}>
             {permit
@@ -501,6 +505,10 @@ export function PermitDetailDialog({
                     />
                   )}
                 </p>
+              )}
+
+              {canEdit && !isRevoked && permit.book_id != null && (
+                <LetterChangesNotice permitId={permitId} reference={permit.permit_no ?? undefined} onUpdated={invalidate} />
               )}
 
               {(withoutId.length > 0 || withoutLicence.length > 0) && !isRevoked && (
@@ -810,8 +818,10 @@ export function PermitDetailDialog({
                   <div className="flex flex-col gap-2.5">
                     {/* Locked while saving: the form is cleared once it is saved. */}
                     <fieldset disabled={addVehicle.isPending} className="min-w-0">
+                      <RosterSuggestions id={suggestId} fields={VEHICLE_SUGGESTED} />
                       <VehicleFields
                         row={vehicle}
+                        suggestId={suggestId}
                         onRow={(change) => setVehicle((current) => (current.key === vehicle.key ? change(current) : current))}
                         onRemove={() => setVehicle(newVehicle())}
                         removeLabel={t('permits.vehicle.clear')}

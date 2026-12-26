@@ -13,6 +13,7 @@ export const scanInputCls = 'absolute inset-0 cursor-pointer opacity-0'
 
 export function ScanSlot({
   file,
+  attached = false,
   state,
   document,
   action,
@@ -20,6 +21,8 @@ export function ScanSlot({
   onFile,
 }: {
   file: File | null
+  /** The permit already has this scan. */
+  attached?: boolean
   state: ScanState
   /** Short noun: "UAE ID", "Licence". */
   document: string
@@ -32,13 +35,13 @@ export function ScanSlot({
   const { t } = useTranslation()
   const status = state === 'reading'
     ? { icon: Loader2, tone: 'text-muted-foreground', text: t('permits.scan.reading') }
-    : !file
+    : !file && !attached
       ? needed
         ? { icon: FileWarning, tone: 'text-warning', text: t('permits.scan.missing', { document }) }
         : null
       : state === 'partial' || state === 'failed'
         ? { icon: FileWarning, tone: 'text-warning', text: t(`permits.scan.${state}`, { document }) }
-        : { icon: FileCheck2, tone: 'text-success', text: t(state === 'read' ? 'permits.scan.read' : 'permits.scan.attached', { document }) }
+        : { icon: FileCheck2, tone: 'text-success', text: t(file && state === 'read' ? 'permits.scan.read' : 'permits.scan.attached', { document }) }
   const Icon = status?.icon
 
   return (
@@ -46,11 +49,11 @@ export function ScanSlot({
       <label
         className={cn(
           'relative inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 font-medium focus-within:ring-2 focus-within:ring-ring md:min-h-8',
-          file ? 'border-border text-muted-foreground hover:text-foreground' : 'border-dashed border-border-strong text-foreground hover:bg-surface-tinted',
+          file || attached ? 'border-border text-muted-foreground hover:text-foreground' : 'border-dashed border-border-strong text-foreground hover:bg-surface-tinted',
         )}
       >
         <ScanLine className="h-3.5 w-3.5" aria-hidden />
-        {file ? t('permits.paper.replace') : action}
+        {file || attached ? t('permits.paper.replace') : action}
         <input
           type="file"
           accept="image/*,application/pdf"

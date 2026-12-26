@@ -17,7 +17,7 @@ import re
 from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import ValidationError
 from sqlalchemy import ColumnElement, Select, and_, case, false, func, or_, select
@@ -46,6 +46,7 @@ from app.schemas.permit import (
     PermitPersonCreate,
     PermitPersonRead,
     PermitRead,
+    PermitSuggestions,
     PermitUpdate,
     PermitValidityPeriod,
     PermitVehicleCreate,
@@ -833,8 +834,12 @@ def update_permit(
         raise ValidationFailedError(
             "PERMIT_REVOKED", "A revoked permit cannot be edited.", id=permit_id
         )
-    data = payload.model_dump(exclude_unset=True)
-    fields = sorted(data.keys())
+    data = payload.model_dump(
+        exclude_unset=True, exclude={"people", "vehicles", "remove_people", "remove_vehicles"}
+    )
+    fields = sorted(payload.model_fields_set)
+    # First, so an entry that is no longer there stops the whole edit.
+    _save_roster(row, payload)
     access = data.pop("access_areas", None)
     validity = data.pop("validity", None)
     start_supplied = "start_date" in data
@@ -866,6 +871,75 @@ def update_permit(
     _audit(db, "permit.updated", permit_id, actor, {"fields": fields})
     regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
     return get_permit(db, permit_id)
+
+
+def suggestions(db: Session, *, limit: int = 100) -> PermitSuggestions:
+    def used(column: Any) -> list[str]:
+        model = column.class_
+        value = func.trim(column)
+        stmt = (
+            select(value)
+            .join(Permit, Permit.id == model.permit_id)
+            .where(model.removed_at.is_(None), Permit.deleted_at.is_(None), value != "")
+            .group_by(value)
+            .order_by(func.count().desc(), value)
+            .limit(limit)
+        )
+        return list(db.scalars(stmt))
+
+    return PermitSuggestions(
+        nationality=used(PermitPerson.nationality),
+        role=used(PermitPerson.role),
+        make_model=used(PermitVehicle.make_model),
+        colour=used(PermitVehicle.colour),
+        plate_category=used(PermitVehicle.plate_category),
+    )
+
+
+def _save_roster(row: Permit, payload: PermitUpdate) -> None:
+    """Add, change and remove people and vehicles as one edit names them."""
+    now = _utcnow()
+    for entry in payload.people:
+        values = entry.model_dump(exclude={"id"})
+        if entry.id is None:
+            row.people.append(PermitPerson(**values))
+        else:
+            _assign(_active_entry(row, "person", entry.id), values)
+    for vehicle in payload.vehicles:
+        values = vehicle.model_dump(exclude={"id"}, exclude_unset=True)
+        values = {k: (v.strip() or None) if isinstance(v, str) else v for k, v in values.items()}
+        if vehicle.id is None:
+            row.vehicles.append(PermitVehicle(**values))
+        else:
+            _assign(_active_entry(row, "vehicle", vehicle.id), values)
+    for person_id in payload.remove_people:
+        _active_entry(row, "person", person_id).removed_at = now
+    for vehicle_id in payload.remove_vehicles:
+        _active_entry(row, "vehicle", vehicle_id).removed_at = now
+    if payload.remove_people and not _active_people(row):
+        raise ValidationFailedError(
+            "PERMIT_NO_PEOPLE", "A permit must authorize at least one person."
+        )
+
+
+def _assign(entry: PermitPerson | PermitVehicle, values: dict[str, Any]) -> None:
+    for field, value in values.items():
+        setattr(entry, field, value)
+
+
+def _active_entry(
+    row: Permit, kind: Literal["person", "vehicle"], entry_id: int
+) -> PermitPerson | PermitVehicle:
+    entries = _active_people(row) if kind == "person" else _active_vehicles(row)
+    entry = next((e for e in entries if e.id == entry_id), None)
+    if entry is None:
+        raise ValidationFailedError(
+            "PERMIT_ROSTER_CHANGED",
+            "Someone changed this permit meanwhile. Reopen it and try again.",
+            kind=kind,
+            entry_id=entry_id,
+        )
+    return entry
 
 
 def renew_permit(

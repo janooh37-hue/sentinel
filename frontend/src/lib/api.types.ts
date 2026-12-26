@@ -7623,6 +7623,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/permits/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Permit Suggestions */
+        get: operations["permit_suggestions_api_v1_permits_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/permits/{permit_id}": {
         parameters: {
             query?: never;
@@ -7640,6 +7657,27 @@ export interface paths {
         head?: never;
         /** Update Permit */
         patch: operations["update_permit_api_v1_permits__permit_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/permits/{permit_id}/letter-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Letter Changes */
+        get: operations["get_letter_changes_api_v1_permits__permit_id__letter_changes_get"];
+        put?: never;
+        /**
+         * Apply Letter Changes
+         * @description Update the permit from its letter. The letter and its approval stay as they are.
+         */
+        post: operations["apply_letter_changes_api_v1_permits__permit_id__letter_changes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/permits/{permit_id}/renew": {
@@ -21190,6 +21228,27 @@ export interface components {
              */
             send_for_approval: boolean;
         };
+        /**
+         * PermitLetterChanges
+         * @description GET /permits/{id}/letter-changes — how a letter edited in Word differs from the
+         *     permit. Each list names the people or vehicles. All empty: nothing to update.
+         */
+        PermitLetterChanges: {
+            /** People Added */
+            people_added?: string[];
+            /** People Changed */
+            people_changed?: string[];
+            /** People Removed */
+            people_removed?: string[];
+            /** Vehicles Added */
+            vehicles_added?: string[];
+            /** Vehicles Changed */
+            vehicles_changed?: string[];
+            /** Vehicles Removed */
+            vehicles_removed?: string[];
+            /** Unread */
+            unread?: string[];
+        };
         /** PermitListItem */
         PermitListItem: {
             /** Id */
@@ -21332,6 +21391,22 @@ export interface components {
             /** Id Doc Name */
             id_doc_name?: string | null;
         };
+        /**
+         * PermitPersonSave
+         * @description A person in a permit edit: a new one, or with ``id`` one already on the permit.
+         */
+        PermitPersonSave: {
+            /** Id */
+            id?: number | null;
+            /** Name */
+            name: string;
+            /** Uae Id */
+            uae_id?: string | null;
+            /** Nationality */
+            nationality?: string | null;
+            /** Role */
+            role?: string | null;
+        };
         /** PermitRead */
         PermitRead: {
             /** Id */
@@ -21448,6 +21523,22 @@ export interface components {
             include_renewal: boolean;
         };
         /**
+         * PermitSuggestions
+         * @description GET /permits/suggestions — wording already used on permits, most used first.
+         */
+        PermitSuggestions: {
+            /** Nationality */
+            nationality: string[];
+            /** Role */
+            role: string[];
+            /** Make Model */
+            make_model: string[];
+            /** Colour */
+            colour: string[];
+            /** Plate Category */
+            plate_category: string[];
+        };
+        /**
          * PermitSummary
          * @description Dashboard-tile counts for the register.
          */
@@ -21477,7 +21568,10 @@ export interface components {
         };
         /**
          * PermitUpdate
-         * @description PATCH /permits/{id} — edit header fields (not the lifecycle status).
+         * @description PATCH /permits/{id} — edit the header, people and vehicles with one new letter.
+         *
+         *     ``people`` and ``vehicles`` carry only new and changed entries. Removals are named,
+         *     so an entry someone else added meanwhile is never dropped by leaving it out.
          */
         PermitUpdate: {
             /** Company */
@@ -21491,6 +21585,14 @@ export interface components {
             purpose?: string | null;
             /** Notes */
             notes?: string | null;
+            /** People */
+            people?: components["schemas"]["PermitPersonSave"][];
+            /** Vehicles */
+            vehicles?: components["schemas"]["PermitVehicleSave"][];
+            /** Remove People */
+            remove_people?: number[];
+            /** Remove Vehicles */
+            remove_vehicles?: number[];
         };
         /** PermitValidityPeriod */
         PermitValidityPeriod: {
@@ -21566,6 +21668,32 @@ export interface components {
             removed_at?: string | null;
             /** License Doc Name */
             license_doc_name?: string | null;
+        };
+        /**
+         * PermitVehicleSave
+         * @description A vehicle in a permit edit: a new one, or with ``id`` one already on the permit.
+         */
+        PermitVehicleSave: {
+            /** Plate No */
+            plate_no?: string | null;
+            /** Plate Emirate */
+            plate_emirate?: string | null;
+            /** Make Model */
+            make_model?: string | null;
+            /** Driver Name */
+            driver_name?: string | null;
+            /** Colour */
+            colour?: string | null;
+            /** Vehicle Type */
+            vehicle_type?: string | null;
+            /** Plate Category */
+            plate_category?: string | null;
+            /** Traffic No */
+            traffic_no?: string | null;
+            /** Reg Expiry */
+            reg_expiry?: string | null;
+            /** Id */
+            id?: number | null;
         };
         /**
          * PermitVehicleUpdate
@@ -45197,6 +45325,37 @@ export interface operations {
             };
         };
     };
+    permit_suggestions_api_v1_permits_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermitSuggestions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_permit_api_v1_permits__permit_id__get: {
         parameters: {
             query?: never;
@@ -45277,6 +45436,72 @@ export interface operations {
                 "application/json": components["schemas"]["PermitUpdate"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermitRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_letter_changes_api_v1_permits__permit_id__letter_changes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                permit_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermitLetterChanges"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_letter_changes_api_v1_permits__permit_id__letter_changes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                permit_id: number;
+            };
+            cookie?: {
+                gssg_session?: string | null;
+            };
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

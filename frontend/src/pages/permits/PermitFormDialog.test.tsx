@@ -633,6 +633,92 @@ describe('PermitFormDialog', () => {
       expect(screen.queryByText('Close without saving?')).not.toBeInTheDocument()
     })
 
+    it('edits, adds and removes people and vehicles in one save, then attaches the new scans', async () => {
+      const permit = {
+        ...editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }),
+        people: [
+          { id: 11, name: 'Ali', uae_id: '784-1', role: 'Electrician', nationality: null, id_doc_name: 'ali.pdf' },
+          { id: 12, name: 'Omar', uae_id: '784-2', role: 'Driver', nationality: null, id_doc_name: null },
+          { id: 13, name: 'Zaid', uae_id: null, role: null, nationality: null, id_doc_name: null },
+        ],
+        vehicles: [{ id: 21, plate_no: 'A 1', make_model: 'Hilux', license_doc_name: null }],
+      } as unknown as PermitRead
+      const update = vi.mocked(api.updatePermit).mockResolvedValue({
+        ...permit, people: [permit.people[0], permit.people[2], { id: 14 }],
+      } as never)
+      const personScan = vi.mocked(api.uploadPersonDocument).mockResolvedValue({ id: 7 } as never)
+      const licence = vi.mocked(api.uploadVehicleDocument).mockResolvedValue({ id: 7 } as never)
+      vi.mocked(api.scanEmiratesId).mockResolvedValue({ name: 'New', uae_id: '784-4', nationality: null })
+      vi.mocked(api.scanVehicleLicence).mockRejectedValue(new Error('boom'))
+      update.mockClear(); personScan.mockClear(); licence.mockClear()
+      renderForm(permit)
+
+      expect(screen.getAllByLabelText('Full name')).toHaveLength(3)
+      expect(screen.getByText('2 UAE IDs missing')).toBeInTheDocument()
+      await userEvent.type(screen.getAllByLabelText('Job / trade')[0], ' lead')
+      await userEvent.click(screen.getAllByRole('button', { name: 'Remove this row' })[1])
+      await userEvent.upload(screen.getByLabelText(/scan several ids/i), scan('new.jpg'))
+      await screen.findByDisplayValue('New')
+      expect(screen.getByRole('button', { name: /save permit/i })).toBeDisabled()
+      await userEvent.type(screen.getAllByLabelText('Job / trade')[2], 'Welder')
+      await userEvent.upload(screen.getByLabelText('Scan licence'), scan('licence.jpg'))
+      await screen.findByText(/licence attached, but it could not be read/i)
+      await userEvent.click(screen.getByRole('button', { name: /save permit/i }))
+
+      await waitFor(() => expect(licence).toHaveBeenCalledWith(7, 21, expect.objectContaining({ name: 'licence.jpg' })))
+      expect(update).toHaveBeenCalledTimes(1)
+      expect(update).toHaveBeenCalledWith(7, expect.objectContaining({
+        people: [
+          { id: 11, name: 'Ali', uae_id: '784-1', role: 'Electrician lead', nationality: null },
+          { id: undefined, name: 'New', uae_id: '784-4', role: 'Welder', nationality: null },
+        ],
+        vehicles: [],
+        remove_people: [12],
+        remove_vehicles: [],
+      }))
+      expect(personScan).toHaveBeenCalledTimes(1)
+      expect(personScan).toHaveBeenCalledWith(7, 14, expect.objectContaining({ name: 'new.jpg' }))
+    })
+
+    it('attaches a missing scan without making the letter again', async () => {
+      const permit = {
+        ...editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }),
+        approval_state: 'approved',
+        people: [{ id: 11, name: 'Ali', uae_id: '784-1', role: 'Electrician', nationality: null, id_doc_name: null }],
+      } as unknown as PermitRead
+      const update = vi.mocked(api.updatePermit)
+      const upload = vi.mocked(api.uploadPersonDocument).mockResolvedValue({ id: 7 } as never)
+      vi.mocked(api.scanEmiratesId).mockResolvedValue({ name: 'Read', uae_id: '784-1', nationality: null })
+      update.mockClear(); upload.mockClear()
+      renderForm(permit)
+      expect(screen.getByText(i18n.t('permits.form.editRestart'))).toBeInTheDocument()
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan('id.jpg'))
+      expect(await screen.findByText(i18n.t('permits.form.editScansOnly'))).toBeInTheDocument()
+      const save = screen.getByRole('button', { name: /save permit/i })
+      await waitFor(() => expect(save).toBeEnabled())
+      await userEvent.click(save)
+      await waitFor(() => expect(upload).toHaveBeenCalledWith(7, 11, expect.objectContaining({ name: 'id.jpg' })))
+      expect(update).not.toHaveBeenCalled()
+    })
+
+    it('reads several licences, and adds vehicles pasted from a spreadsheet', async () => {
+      vi.mocked(api.scanVehicleLicence)
+        .mockReset()
+        .mockResolvedValueOnce({ plate_no: '111', make_model: 'Hilux' })
+        .mockResolvedValueOnce({ plate_no: '222', make_model: 'Patrol' })
+      renderForm()
+      await userEvent.upload(screen.getByLabelText(/scan several licences/i), [scan('a.jpg'), scan('b.jpg')])
+      expect(await screen.findByDisplayValue('222')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: /paste vehicles from excel/i }))
+      await userEvent.click(screen.getByLabelText(/plate no\., emirate/i))
+      await userEvent.paste('اللوحة\tالإمارة\n٣٣٣\tابوظبي\tB\t888\tنيسان\tأسود\t31/01/2028')
+      expect(screen.getByText('Add or clear the pasted list')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: /add these vehicles/i }))
+      expect(screen.getAllByLabelText('Plate no.').map((input) => (input as HTMLInputElement).value)).toEqual(['111', '222', '333'])
+      expect(screen.getAllByLabelText('Emirate')[2]).toHaveValue('أبوظبي')
+      expect(screen.getAllByLabelText('Reg. expiry')[2]).toHaveValue('2028-01-31')
+    })
+
     it('says why an edit cannot be saved', async () => {
       renderForm(editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }))
       expect(screen.queryByText('At least one zone')).not.toBeInTheDocument()

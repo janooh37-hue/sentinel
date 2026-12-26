@@ -118,6 +118,24 @@ describe('PermitDetailDialog', () => {
     expect(screen.getByText('Al Wathba 2 · Red zone')).toBeInTheDocument()
   })
 
+  it('names what only the letter has, and updates the permit from it', async () => {
+    const none = {
+      people_added: [], people_changed: [], people_removed: [],
+      vehicles_added: [], vehicles_changed: [], vehicles_removed: [], unread: [],
+    }
+    vi.spyOn(api, 'getPermitLetterChanges')
+      .mockResolvedValueOnce({ ...none, people_added: ['Khalid', 'Omar'], vehicles_added: ['67890'] })
+      .mockResolvedValue(none)
+    const apply = vi.spyOn(api, 'applyPermitLetterChanges').mockResolvedValue({ ...basePermit } as never)
+    renderDetail({ book_id: 7 })
+    const notice = await screen.findByRole('region', { name: /edited in word/i })
+    expect(notice).toHaveTextContent('People only in the letter: Khalid, Omar')
+    expect(notice).toHaveTextContent('Vehicles only in the letter: 67890')
+    await userEvent.click(within(notice).getByRole('button', { name: /update permit from letter/i }))
+    expect(apply).toHaveBeenCalledWith(99)
+    await waitFor(() => expect(notice).not.toBeInTheDocument())
+  })
+
   it('Add vehicle sends the chosen emirate', async () => {
     const addSpy = vi
       .spyOn(api, 'addPermitVehicle')
