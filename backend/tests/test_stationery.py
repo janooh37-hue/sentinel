@@ -129,6 +129,27 @@ def test_an_answer_is_never_cut_by_a_row_of_fixed_height(template_id):
                 assert template_id in _FIXED_GRIDS, (stationery, text[:80])
 
 
+@pytest.mark.parametrize("template_id", FORMS)
+def test_every_protect_page_carries_the_company_contacts(template_id):
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    path = masters_dir(TEMPLATES, "protect") / TEMPLATE_FILES[template_id]
+    for section in Document(str(path)).sections:
+        footers = [section.footer]
+        if section.different_first_page_header_footer:
+            footers.append(section.first_page_footer)
+        for footer in footers:
+            root = footer.part.element
+            # Pictures on most forms, one line of text on the release lists.
+            parts = [node.get("descr") or "" for node in root.iter(qn("wp:docPr"))]
+            parts += [node.text or "" for node in root.iter(qn("w:t"))]
+            shown = " | ".join(parts)
+            assert "Abu Dhabi, United Arab Emirates" in shown
+            assert "info@protectsecurity.ae" in shown
+            assert "protectsecurity.ae" in shown.replace("info@protectsecurity.ae", "")
+
+
 def test_an_overtime_row_prints_its_date_instead_of_the_row_number(tmp_path):
     from docx import Document
 
