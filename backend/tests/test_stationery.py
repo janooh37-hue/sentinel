@@ -108,6 +108,85 @@ def test_both_masters_exist_carry_the_same_tokens_and_are_told_apart(template_id
     assert issued_stationery(gssg) == "gssg"
 
 
+#: Dense grids: each row holds short values on one or two small lines, and a taller
+#: row would push the signatures onto another page.
+_FIXED_GRIDS = {"Employee Overtime Form", "Staff Attendance Form", "Interview Scores Form"}
+
+
+@pytest.mark.parametrize("template_id", FORMS)
+def test_an_answer_is_never_cut_by_a_row_of_fixed_height(template_id):
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    for stationery in ("protect", "gssg"):
+        path = masters_dir(TEMPLATES, stationery) / TEMPLATE_FILES[template_id]
+        for row in Document(str(path)).element.body.iter(qn("w:tr")):
+            height = row.find(f"{qn('w:trPr')}/{qn('w:trHeight')}")
+            if height is None or height.get(qn("w:hRule")) != "exact":
+                continue
+            text = "".join(t.text or "" for t in row.iter(qn("w:t")))
+            if "{{" in text:
+                assert template_id in _FIXED_GRIDS, (stationery, text[:80])
+
+
+@pytest.mark.parametrize("template_id", FORMS)
+def test_every_protect_page_carries_the_company_contacts(template_id):
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    path = masters_dir(TEMPLATES, "protect") / TEMPLATE_FILES[template_id]
+    for section in Document(str(path)).sections:
+        footers = [section.footer]
+        if section.different_first_page_header_footer:
+            footers.append(section.first_page_footer)
+        for footer in footers:
+            root = footer.part.element
+            # Pictures on most forms, one line of text on the release lists.
+            parts = [node.get("descr") or "" for node in root.iter(qn("wp:docPr"))]
+            parts += [node.text or "" for node in root.iter(qn("w:t"))]
+            shown = " | ".join(parts)
+            assert "Abu Dhabi, United Arab Emirates" in shown
+            assert "info@protectsecurity.ae" in shown
+            assert "protectsecurity.ae" in shown.replace("info@protectsecurity.ae", "")
+            for position in root.iter(qn("wp:positionV")):
+                offset = position.find(qn("wp:posOffset"))
+                if position.get("relativeFrom") == "page" and offset is not None:
+                    # A long answer stops above the contacts instead of printing over them.
+                    writing_area_end = section.page_height - section.bottom_margin
+                    assert int(offset.text) >= writing_area_end
+
+
+#: Their table starts at the page corner, so the stamp must push it clear of the scan code.
+_BELOW_THE_CODE = {"Acknowledgment Form", "Material Request Form", "Violation Form"}
+
+
+@pytest.mark.parametrize("template_id", FORMS)
+def test_the_stamped_reference_leaves_room_on_a_gssg_form(template_id):
+    """These forms have no header of their own; issuing adds a one-line ``Ref:`` header.
+
+    On a full page that line must not push the last row onto another page.
+    """
+    from docx import Document
+
+    path = masters_dir(TEMPLATES, "gssg") / TEMPLATE_FILES[template_id]
+    sections = list(Document(str(path)).sections)
+    if all(section.header.is_linked_to_previous for section in sections):
+        below = template_id in _BELOW_THE_CODE
+        assert {section.header_distance.pt for section in sections} == {36 if below else 12}
+
+
+def test_an_overtime_row_prints_its_date_instead_of_the_row_number(tmp_path):
+    from docx import Document
+
+    for stationery in ("protect", "gssg"):
+        out = tmp_path / f"{stationery}.docx"
+        DocxEngine(masters_dir(TEMPLATES, stationery)).fill(  # type: ignore[arg-type]
+            "Employee Overtime Form", {"items": [{"ot_date": "15/01/2027"}]}, out
+        )
+        table = next(t for t in Document(str(out)).tables if "Emp. ID" in t.rows[1].cells[1].text)
+        assert [table.rows[i].cells[0].text.strip() for i in (2, 3)] == ["15/01/2027", "2"]
+
+
 def test_a_lost_or_damaged_original_has_no_known_paper(tmp_path):
     damaged = tmp_path / "paper.docx"
     damaged.write_bytes(b"not a package")
