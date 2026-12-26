@@ -148,6 +148,31 @@ def test_every_protect_page_carries_the_company_contacts(template_id):
             assert "Abu Dhabi, United Arab Emirates" in shown
             assert "info@protectsecurity.ae" in shown
             assert "protectsecurity.ae" in shown.replace("info@protectsecurity.ae", "")
+            for position in root.iter(qn("wp:positionV")):
+                offset = position.find(qn("wp:posOffset"))
+                if position.get("relativeFrom") == "page" and offset is not None:
+                    # A long answer stops above the contacts instead of printing over them.
+                    writing_area_end = section.page_height - section.bottom_margin
+                    assert int(offset.text) >= writing_area_end
+
+
+#: Their table starts at the page corner, so the stamp must push it clear of the scan code.
+_BELOW_THE_CODE = {"Acknowledgment Form", "Material Request Form", "Violation Form"}
+
+
+@pytest.mark.parametrize("template_id", FORMS)
+def test_the_stamped_reference_leaves_room_on_a_gssg_form(template_id):
+    """These forms have no header of their own; issuing adds a one-line ``Ref:`` header.
+
+    On a full page that line must not push the last row onto another page.
+    """
+    from docx import Document
+
+    path = masters_dir(TEMPLATES, "gssg") / TEMPLATE_FILES[template_id]
+    sections = list(Document(str(path)).sections)
+    if all(section.header.is_linked_to_previous for section in sections):
+        below = template_id in _BELOW_THE_CODE
+        assert {section.header_distance.pt for section in sections} == {36 if below else 12}
 
 
 def test_an_overtime_row_prints_its_date_instead_of_the_row_number(tmp_path):
