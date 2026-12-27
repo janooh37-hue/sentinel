@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import type * as I18next from 'i18next'
 import { createElement } from 'react'
+import { setI18n } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import i18n, { setLanguage } from '@/lib/i18n'
@@ -14,6 +16,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.doUnmock('@/locales/ar.json')
+  vi.doUnmock('i18next')
+  setI18n(i18n)
   vi.restoreAllMocks()
   await i18n.changeLanguage('en')
 })
@@ -77,6 +81,25 @@ describe('lazy language bundles', () => {
     await fresh.loadLanguage('ar')
     expect(fresh.default.language).toBe('en')
     expect(localStorage.getItem('gssg.lang')).toBe('en')
+  })
+
+  it('reads a browser set to ar-AE, with no saved choice, as Arabic', async () => {
+    localStorage.removeItem('gssg.lang')
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['ar-AE'])
+    vi.resetModules()
+    // A fresh instance: the shared one already has a language and would not detect.
+    vi.doMock('i18next', async () => {
+      const actual = await vi.importActual<typeof I18next>('i18next')
+      return { default: actual.createInstance() }
+    })
+    const fresh = await import('@/lib/i18n')
+    expect(fresh.default.language).toBe('ar')
+    expect(document.documentElement.dir).toBe('rtl')
+  })
+
+  it('lays out a regional Arabic tag right to left', async () => {
+    await i18n.changeLanguage('ar-AE')
+    expect(document.documentElement.dir).toBe('rtl')
   })
 
   it('brings both languages with a page that prints an Arabic paper', async () => {

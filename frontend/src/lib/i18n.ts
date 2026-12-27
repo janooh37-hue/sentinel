@@ -46,13 +46,16 @@ void i18n
       order: ['localStorage', 'navigator'],
       caches: ['localStorage'],
       lookupLocalStorage: 'gssg.lang',
+      // Screens compare with 'ar' exactly, so a browser set to ar-AE is plain Arabic.
+      convertDetectedLanguage: (code: string) => (code.startsWith('ar-') ? 'ar' : code),
     },
   })
 
 function applyDir(lang: string): void {
   const root = document.documentElement
   root.lang = lang
-  root.dir = RTL_LANGS.has(lang) ? 'rtl' : 'ltr'
+  // A regional tag such as ar-AE reads in the direction of its base language.
+  root.dir = RTL_LANGS.has(lang.split('-')[0]) ? 'rtl' : 'ltr'
 }
 
 applyDir(i18n.language)
