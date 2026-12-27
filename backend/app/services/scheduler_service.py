@@ -49,6 +49,7 @@ from app.schemas.employee import (
 from app.schemas.workforce import WorkforceConfiguration
 from app.services import (
     admin_notify,
+    announce_service,
     attendance_evaluation_service,
     attendance_profile_service,
     attendance_queue_service,
@@ -726,6 +727,7 @@ def _run_notify_retry() -> None:
     with SessionLocal() as session:
         try:
             n = notify_dispatch.retry_queued(session)
+            n += announce_service.fail_interrupted_sends(session)
             if n:
                 log.info("scheduler: %d queued WhatsApp message(s) finalized", n)
         except Exception:

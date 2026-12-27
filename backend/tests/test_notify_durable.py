@@ -94,9 +94,7 @@ def test_row_is_committed_before_the_gateway_is_called(sessions, monkeypatch, wh
 
 
 @pytest.mark.parametrize("whatsapp", [True, False])
-def test_a_stop_between_send_and_save_is_unknown_and_never_resent(
-    sessions, monkeypatch, whatsapp
-):
+def test_a_stop_between_send_and_save_is_unknown_and_never_resent(sessions, monkeypatch, whatsapp):
     _channels(monkeypatch, whatsapp=whatsapp)
     calls: list[int] = []
 

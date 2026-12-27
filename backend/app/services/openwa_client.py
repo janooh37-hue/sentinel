@@ -1,9 +1,10 @@
 """Thin transport to the self-hosted OpenWA gateway.
 
 The ONLY module that knows OpenWA's HTTP shape. Sends free-form text, checks
-WhatsApp registration, reads message acks, and reports session health. One retry
-on transport error; API errors map to a result dataclass so callers never see a
-raw exception. Paths/fields follow the pinned contract in deploy/openwa/README.md.
+WhatsApp registration, reads message acks, and reports session health. A send is tried
+again only when no connection was made; a status read has one retry on any
+transport error. API errors map to a result dataclass so callers never see a raw
+exception. Paths/fields follow the pinned contract in deploy/openwa/README.md.
 """
 
 from __future__ import annotations
@@ -27,6 +28,9 @@ _PROBE_TIMEOUT = httpx.Timeout(3.0)  # status path only — keeps a dead gateway
 _transport: httpx.BaseTransport | None = None  # overridable in tests
 
 _ACK_STATE = {-1: "failed", 0: "sent", 1: "sent", 2: "delivered", 3: "read", 4: "read"}
+# The gateway refused the message without taking it, and may accept it later:
+# wrong key, session not working, too many requests, unavailable.
+_REFUSED_FOR_NOW = frozenset({401, 422, 429, 503})
 
 
 @dataclass(frozen=True)
@@ -35,6 +39,10 @@ class SendResult:
     message_id: str | None = None
     error: str | None = None
     not_registered: bool = False
+    # Certainly not taken by the gateway, and worth trying again later.
+    not_taken: bool = False
+    # The gateway may have the message although no answer came back.
+    unknown: bool = False
 
 
 @dataclass(frozen=True)
@@ -135,6 +143,24 @@ def _msg_id(data: dict[str, object]) -> str | None:
     return None
 
 
+def _post_message(url: str, payload: dict[str, object]) -> httpx.Response | SendResult:
+    """POST one send. Tried again only when no connection was made: after any other
+    transport error the gateway may already have the message."""
+    last_err = "network error"
+    for attempt in range(2):
+        try:
+            with _client() as c:
+                return c.post(url, headers=_headers(), json=payload)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+            last_err = str(e) or e.__class__.__name__
+            log.warning("openwa: could not connect (attempt %d): %s", attempt + 1, last_err)
+        except httpx.HTTPError as e:
+            error = str(e) or e.__class__.__name__
+            log.warning("openwa: no answer, outcome unknown: %s", error)
+            return SendResult(ok=False, error=error, unknown=True)
+    return SendResult(ok=False, error=last_err, not_taken=True)
+
+
 def send_to_chat(chat_id: str, text: str, mentions: list[str] | None = None) -> SendResult:
     """Send free-form text to any WhatsApp chat id (person @c.us or group @g.us)."""
     cfg = get_settings()
@@ -142,28 +168,24 @@ def send_to_chat(chat_id: str, text: str, mentions: list[str] | None = None) -> 
     payload: dict[str, object] = {"session": cfg.openwa_session, "chatId": chat_id, "text": text}
     if mentions:
         payload["mentions"] = mentions
-    last_err: str | None = None
-    for attempt in range(2):
-        try:
-            with _client() as c:
-                resp = c.post(url, headers=_headers(), json=payload)
-        except httpx.HTTPError as e:
-            last_err = str(e) or e.__class__.__name__
-            log.warning("openwa: transport error (attempt %d): %s", attempt + 1, last_err)
-            continue
-        if resp.status_code // 100 == 2:
-            data = _json_obj(resp)
-            return SendResult(ok=True, message_id=_msg_id(data))
-        body = resp.text
-        not_reg = (
-            resp.status_code == 422
-            or "not a whatsapp" in body.casefold()
-            or "not registered" in body.casefold()
-        )
-        return SendResult(
-            ok=False, error=f"HTTP {resp.status_code}: {body}", not_registered=not_reg
-        )
-    return SendResult(ok=False, error=last_err or "network error")
+    resp = _post_message(url, payload)
+    if isinstance(resp, SendResult):
+        return resp
+    if resp.status_code // 100 == 2:
+        data = _json_obj(resp)
+        return SendResult(ok=True, message_id=_msg_id(data))
+    body = resp.text
+    not_reg = (
+        resp.status_code == 422
+        or "not a whatsapp" in body.casefold()
+        or "not registered" in body.casefold()
+    )
+    return SendResult(
+        ok=False,
+        error=f"HTTP {resp.status_code}: {body}",
+        not_registered=not_reg,
+        not_taken=resp.status_code in _REFUSED_FOR_NOW,
+    )
 
 
 def send(phone: str, text: str) -> SendResult:
@@ -225,18 +247,16 @@ def send_file(
     }
     if mentions:
         payload["mentions"] = mentions
-    last_err: str | None = None
-    for _attempt in range(2):
-        try:
-            with _client() as c:
-                resp = c.post(url, headers=_headers(), json=payload)
-        except httpx.HTTPError as e:
-            last_err = str(e) or e.__class__.__name__
-            continue
-        if resp.status_code // 100 == 2:
-            return SendResult(ok=True, message_id=_msg_id(_json_obj(resp)))
-        return SendResult(ok=False, error=f"HTTP {resp.status_code}: {resp.text}")
-    return SendResult(ok=False, error=last_err or "network error")
+    resp = _post_message(url, payload)
+    if isinstance(resp, SendResult):
+        return resp
+    if resp.status_code // 100 == 2:
+        return SendResult(ok=True, message_id=_msg_id(_json_obj(resp)))
+    return SendResult(
+        ok=False,
+        error=f"HTTP {resp.status_code}: {resp.text}",
+        not_taken=resp.status_code in _REFUSED_FOR_NOW,
+    )
 
 
 def is_registered(phone: str) -> bool | None:

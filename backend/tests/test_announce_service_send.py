@@ -154,5 +154,6 @@ def test_busy_database_after_the_send_is_not_a_failed_send(db_session, monkeypat
         sent_by=1,
     )
     assert (res.sent, res.failed, sent) == (2, 0, ["1@g.us", "2@g.us"])
-    saved = db_session.query(GroupAnnouncementSend).count()
-    assert saved == (2 if busy_times == 1 else 0)
+    db_session.expire_all()
+    saved = [row.status for row in db_session.query(GroupAnnouncementSend)]
+    assert saved == (["sent", "sent"] if busy_times == 1 else ["queued", "queued"])

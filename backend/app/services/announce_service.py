@@ -7,17 +7,21 @@ Provides:
 - :class:`Attachment`, :class:`GroupSendResult`, :class:`AnnouncementResult` —
   data-transfer objects for the group-send flow.
 - :func:`groups_available` — list WhatsApp groups the connected number belongs to.
-- :func:`send_announcement` — fan-out text/file send to a list of groups with
-  per-group ``GroupAnnouncementSend`` logging and a ``GroupAnnouncement`` parent.
+- :func:`send_announcement` — fan-out text/file send to a list of groups. The
+  ``GroupAnnouncement`` parent and one ``queued`` ``GroupAnnouncementSend`` per
+  group are committed before the first call, and each is saved as it is answered.
+- :func:`fail_interrupted_sends` — close the group sends a stopped server left.
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.config import get_settings
 from app.core.pdf_merge import merge_pdfs_to_bytes
@@ -120,6 +124,99 @@ def groups_available(db: Session) -> list[openwa_client.Group]:
 # ---------------------------------------------------------------------------
 
 
+def queue_group_sends(
+    db: Session,
+    *,
+    groups: list[tuple[str, str]],
+    body: str | None,
+    attachment_kind: str,
+    attachment_name: str | None,
+    book_id: int | None,
+    sent_by: int | None,
+    idempotency_key: str | None = None,
+) -> list[GroupAnnouncementSend]:
+    """Add the announcement and its ``queued`` sends to the caller's transaction."""
+    parent = GroupAnnouncement(
+        body=body,
+        attachment_kind=attachment_kind,
+        attachment_name=attachment_name,
+        book_id=book_id,
+        sent_by=sent_by,
+        idempotency_key=idempotency_key,
+    )
+    db.add(parent)
+    db.flush()
+    rows = [
+        GroupAnnouncementSend(
+            announcement_id=parent.id,
+            group_id=group_id,
+            group_name=group_name,
+            status="queued",
+            attempts=0,
+        )
+        for group_id, group_name in groups
+    ]
+    db.add_all(rows)
+    db.flush()
+    return rows
+
+
+def deliver_to_group(
+    group_id: str, *, text: str, attachment: Attachment | None, mentions: list[str] | None
+) -> openwa_client.SendResult:
+    """One gateway call for one group. Never raises."""
+    try:
+        if attachment is not None:
+            return openwa_client.send_file(
+                group_id,
+                data=attachment.data,
+                filename=attachment.filename,
+                caption=text,
+                mentions=mentions,
+            )
+        return openwa_client.send_to_chat(group_id, text, mentions=mentions)
+    except Exception as exc:
+        return openwa_client.SendResult(ok=False, error=str(exc), unknown=True)
+
+
+def fail_interrupted_sends(db: Session, *, now: datetime | None = None) -> int:
+    """Close as ``failed``, outcome unknown, the group sends nothing is working on.
+
+    A send claimed too long ago was interrupted. A group a stopped broadcast never
+    reached is closed too: an operator's broadcast is never sent later by itself.
+    An automatic post that was not started stays queued for its own retry job.
+    """
+    waiting = GroupAnnouncementSend.status == "queued"
+    if db.scalar(select(GroupAnnouncementSend.id).where(waiting).limit(1)) is None:
+        return 0
+    stale = (now or datetime.now(UTC).replace(tzinfo=None)) - notify_dispatch.CLAIM_TIMEOUT
+    sibling = aliased(GroupAnnouncementSend)
+    last_claim = (
+        select(func.max(sibling.claimed_at))
+        .where(sibling.announcement_id == GroupAnnouncementSend.announcement_id)
+        .scalar_subquery()
+    )
+    operators_own = select(GroupAnnouncement.id).where(
+        GroupAnnouncement.idempotency_key.is_(None), GroupAnnouncement.created_at <= stale
+    )
+    closed = db.execute(
+        update(GroupAnnouncementSend)
+        .where(
+            waiting,
+            or_(
+                GroupAnnouncementSend.claimed_at <= stale,
+                GroupAnnouncementSend.claimed_at.is_(None)
+                & GroupAnnouncementSend.announcement_id.in_(operators_own)
+                & (func.coalesce(last_claim, stale) <= stale),
+            ),
+        )
+        .values(status="failed", error=notify_dispatch._OUTCOME_UNKNOWN)
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+    return int(closed.rowcount)  # type: ignore[attr-defined]
+
+
 def send_announcement(
     db: Session,
     *,
@@ -174,73 +271,37 @@ def send_announcement(
     else:
         attachment_kind = "none"
 
-    # Write the parent GroupAnnouncement row.
-    parent = GroupAnnouncement(
+    # Commit every row before the first call: a stop then leaves a trace, and no
+    # open write blocks other saves while the gateway answers.
+    rows = queue_group_sends(
+        db,
+        groups=groups,
         body=text,
         attachment_kind=attachment_kind,
         attachment_name=attachment.filename if attachment is not None else None,
         book_id=book_id,
         sent_by=sent_by,
     )
-    db.add(parent)
-    # Commit now: an open write would block every other save while the gateway answers.
+    announcement_id = rows[0].announcement_id
+    targets = [(row.id, row.group_id, row.group_name) for row in rows]
+    rows[0].claimed_at, rows[0].attempts = datetime.now(UTC).replace(tzinfo=None), 1
     db.commit()
-    announcement_id = parent.id
 
-    # Fan-out: one GroupAnnouncementSend per target group.
     results: list[GroupSendResult] = []
-    outcomes: list[dict[str, object]] = []
-    for group_id, group_name in groups:
-        try:
-            if attachment is not None:
-                send_result = openwa_client.send_file(
-                    group_id,
-                    data=attachment.data,
-                    filename=attachment.filename,
-                    caption=text,
-                    mentions=mention_ids or None,
-                )
-            else:
-                send_result = openwa_client.send_to_chat(
-                    group_id, text, mentions=mention_ids or None
-                )
-        except Exception as exc:
-            send_result_ok = False
-            send_result_msg_id: str | None = None
-            send_result_error: str | None = str(exc)
-        else:
-            send_result_ok = send_result.ok
-            send_result_msg_id = send_result.message_id
-            send_result_error = send_result.error
-
-        outcomes.append(
-            {
-                "announcement_id": announcement_id,
-                "group_id": group_id,
-                "group_name": group_name,
-                "status": "sent" if send_result_ok else "failed",
-                "provider_msg_id": send_result_msg_id,
-                "error": send_result_error,
-            }
+    for index, (row_id, group_id, group_name) in enumerate(targets):
+        sent_result = deliver_to_group(
+            group_id, text=text, attachment=attachment, mentions=mention_ids or None
         )
         results.append(
             GroupSendResult(
                 group_id=group_id,
                 group_name=group_name,
-                ok=send_result_ok,
-                error=send_result_error,
+                ok=sent_result.ok,
+                error=sent_result.error,
             )
         )
-
-    def save() -> None:
-        db.add_all(GroupAnnouncementSend(**outcome) for outcome in outcomes)
-        db.commit()
-
-    try:
-        notify_dispatch.patiently(db, save, f"save the results of announcement {announcement_id}")
-    except OperationalError:
-        # The groups have the message. An error here would make the operator send it again.
-        log.exception("results of announcement %s were not saved", announcement_id)
+        next_id = targets[index + 1][0] if index + 1 < len(targets) else None
+        _save_and_claim_next(db, row_id, sent_result, next_id)
 
     sent = sum(1 for r in results if r.ok)
     failed = len(results) - sent
@@ -250,6 +311,36 @@ def send_announcement(
         failed=failed,
         results=results,
     )
+
+
+def _save_and_claim_next(
+    db: Session, row_id: int, result: openwa_client.SendResult, next_id: int | None
+) -> None:
+    """Save one group's answer and claim the next group in the same commit."""
+
+    def save() -> None:
+        db.execute(
+            update(GroupAnnouncementSend)
+            .where(GroupAnnouncementSend.id == row_id)
+            .values(
+                status="sent" if result.ok else "failed",
+                provider_msg_id=result.message_id,
+                error=result.error,
+            )
+        )
+        if next_id is not None:
+            db.execute(
+                update(GroupAnnouncementSend)
+                .where(GroupAnnouncementSend.id == next_id)
+                .values(claimed_at=datetime.now(UTC).replace(tzinfo=None), attempts=1)
+            )
+        db.commit()
+
+    try:
+        notify_dispatch.patiently(db, save, f"save the result of group send {row_id}")
+    except OperationalError:
+        # The group has the message. An error here would make the operator send it again.
+        log.exception("result of group send %s was not saved", row_id)
 
 
 def send_direct_announcement(

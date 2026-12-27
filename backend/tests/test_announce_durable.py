@@ -1,0 +1,107 @@
+"""A group announcement is on record before it is sent, group by group."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import httpx
+import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+
+from app.config import get_settings
+from app.db.models import Base, GroupAnnouncement, GroupAnnouncementSend
+from app.db.session import attach_sqlite_pragmas
+from app.services import announce_service, notify_dispatch, openwa_client, scheduler_service
+
+GROUPS = [("1@g.us", "A"), ("2@g.us", "B"), ("3@g.us", "C")]
+
+
+class Stopped(BaseException):
+    """The process dies: nothing after the gateway call runs."""
+
+
+@pytest.fixture()
+def sessions(tmp_path, monkeypatch):
+    """A file database, so a second session sees only what was committed."""
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'announce.db'}", connect_args={"check_same_thread": False}
+    )
+    attach_sqlite_pragmas(engine, wal=False)
+    Base.metadata.create_all(engine)
+    monkeypatch.setenv("GSSG_OPENWA_ENABLED", "1")
+    get_settings.cache_clear()
+    yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    get_settings.cache_clear()
+    engine.dispose()
+
+
+def _states(sessions) -> list[tuple[str, str | None]]:
+    with sessions() as db:
+        rows = db.scalars(select(GroupAnnouncementSend).order_by(GroupAnnouncementSend.id))
+        return [(row.status, row.error) for row in rows]
+
+
+def _announce(db):
+    return announce_service.send_announcement(
+        db, groups=GROUPS, text="notice", attachment=None, book_id=None, sent_by=1
+    )
+
+
+def test_a_broadcast_stopped_halfway_keeps_what_happened(sessions, monkeypatch):
+    seen: list[list[str]] = []
+    jobs: list[int] = []
+
+    def send(chat_id, text, mentions=None):
+        seen.append([status for status, _ in _states(sessions)])
+        # The retry job running meanwhile must leave the live broadcast alone.
+        with sessions() as db:
+            jobs.append(announce_service.fail_interrupted_sends(db))
+        if chat_id == "2@g.us":
+            raise Stopped
+        return openwa_client.SendResult(ok=True, message_id="m")
+
+    monkeypatch.setattr(openwa_client, "send_to_chat", send)
+    with sessions() as db, pytest.raises(Stopped):
+        _announce(db)
+    assert seen == [["queued", "queued", "queued"], ["sent", "queued", "queued"]]
+    assert jobs == [0, 0]
+    assert [status for status, _ in _states(sessions)] == ["sent", "queued", "queued"]
+
+    with sessions() as db:
+        claimed = db.scalars(select(GroupAnnouncementSend.claimed_at)).all()
+        later = max(t for t in claimed if t) + notify_dispatch.CLAIM_TIMEOUT + timedelta(seconds=1)
+        assert announce_service.fail_interrupted_sends(db, now=later) == 2
+        assert announce_service.fail_interrupted_sends(db, now=later) == 0
+    unknown = ("failed", notify_dispatch._OUTCOME_UNKNOWN)
+    assert _states(sessions) == [("sent", None), unknown, unknown]
+
+
+def test_the_scheduler_job_closes_interrupted_sends(sessions, monkeypatch):
+    with sessions() as db:
+        parent = GroupAnnouncement(body="x", created_at=notify_dispatch._now() - timedelta(hours=1))
+        db.add(parent)
+        db.flush()
+        db.add(
+            GroupAnnouncementSend(
+                announcement_id=parent.id, group_id="1@g.us", group_name="A", status="queued"
+            )
+        )
+        db.commit()
+    monkeypatch.setattr(scheduler_service, "SessionLocal", sessions)
+    scheduler_service._run_notify_retry()
+    assert _states(sessions) == [("failed", notify_dispatch._OUTCOME_UNKNOWN)]
+
+
+def test_a_group_post_that_timed_out_is_not_posted_again(sessions, monkeypatch):
+    requests: list[httpx.Request] = []
+
+    def accept_then_time_out(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    monkeypatch.setattr(openwa_client, "_transport", httpx.MockTransport(accept_then_time_out))
+    with sessions() as db:
+        result = _announce(db)
+    assert (result.sent, result.failed, len(requests)) == (0, 3, 3)
+    assert _states(sessions) == [("failed", "timed out")] * 3
