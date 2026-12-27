@@ -133,7 +133,7 @@ async function mount(
       // destructuring it yields undefined and the mount fails silently.
       const React = (await import('/@id/react')).default
       const ReactDOM = (await import('/@id/react-dom/client')).default
-      const i18n = (await import('/src/lib/i18n.ts')).default
+      const { default: i18n, loadLanguage } = await import('/src/lib/i18n.ts')
       const { AuthContext } = await import('/src/lib/authContext.ts')
       const { AttendancePrintSheet } = await import(
         '/src/pages/employees/attendance/AttendancePrintSheet.tsx'
@@ -141,6 +141,8 @@ async function mount(
       const { ROWS } = await import('/src/pages/employees/attendance/printProofRows.ts')
       const { EMPTY_FILTER } = await import('/src/pages/employees/attendance/attendanceModel.ts')
 
+      // Only the language on screen is loaded; a bare switch would print English.
+      await loadLanguage(lang as 'en' | 'ar')
       await i18n.changeLanguage(lang)
       document.documentElement.dataset.theme = theme
       document.documentElement.dataset.fontScale = '3'

@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     # Set via env: GSSG_SECURE_COOKIES=1
     secure_cookies: bool = False
     disable_scheduler: bool = False  # GSSG_DISABLE_SCHEDULER=1 skips background jobs
+    # A sign-in unused for this long ends on the server. GSSG_SESSION_IDLE_MINUTES;
+    # 0 turns the cutoff off and leaves only the 7-day session lifetime.
+    session_idle_minutes: int = Field(default=480, ge=0)
 
     # Deployment-bound account, not a role grant. Unset means no Direct oversight.
     ledger_direct_owner: str = ""

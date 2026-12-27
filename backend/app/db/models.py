@@ -3503,12 +3503,6 @@ class UniformItem(_UniformStamped, Base):
             unique=True,
             sqlite_where=text("archived_at IS NULL"),
         ),
-        Index(
-            "uq_uniform_items_drawing_active",
-            "drawing",
-            unique=True,
-            sqlite_where=text("archived_at IS NULL"),
-        ),
         {"sqlite_autoincrement": True},
     )
 

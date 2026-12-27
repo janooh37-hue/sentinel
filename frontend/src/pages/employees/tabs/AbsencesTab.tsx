@@ -11,13 +11,14 @@ import { ACTIVITY_STATEMENT_QUERY } from '@/pages/employees/statement/statementM
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Trash2 } from 'lucide-react'
+import { CalendarClock, Trash2 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage } from '@/lib/api'
 import type { AbsenceEpisodeRead } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { EmptyState } from '@/components/ui/empty-state'
 
 interface Props {
   employeeId: string
@@ -40,7 +41,7 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
     [i18n.language],
   )
 
-  const { data: record, isLoading } = useQuery({
+  const { data: record, isLoading, error, refetch } = useQuery({
     queryKey: ['employee-absence-episodes', employeeId],
     queryFn: () => api.listEmployeeAbsenceEpisodes(employeeId),
   })
@@ -60,6 +61,19 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
     onError: (err) => toast.error(apiErrorMessage(err)),
   })
 
+  // A refused or failed read is not an employee without absences.
+  if (error) {
+    return (
+      <div className="rounded-2xl bg-surface">
+        <EmptyState
+          icon={CalendarClock}
+          message={apiErrorMessage(error)}
+          actionLabel={t('common.retry')}
+          onAction={() => void refetch()}
+        />
+      </div>
+    )
+  }
   if (!isLoading && episodes.length === 0) {
     return (
       <div className="rounded-2xl bg-surface p-12 text-center text-muted-foreground">
