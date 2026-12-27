@@ -3060,6 +3060,7 @@ def sign_book(
         signer_signature_path=str(abs_sig),
         signer_names=signer_names,
         signer_user_id=user_id,
+        new_signature=True,
         signing_snapshot=signing_snapshot,
         approval_stage=stage,
     )

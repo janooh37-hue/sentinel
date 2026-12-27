@@ -578,6 +578,7 @@ def _sync_leave_record(
                     signer_signature_path=str(signature),
                     signer_names=names,
                     signer_user_id=signer.id,
+                    new_signature=False,
                     output_dir=out_dir,
                     signing_snapshot=signed_snapshot,
                 )

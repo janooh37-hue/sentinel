@@ -133,6 +133,7 @@ def test_general_book_persists_paper_date_and_reuses_it_when_signing(
     Image.new("RGBA", (100, 40), (0, 0, 0, 0)).save(signature)
     signed = document_service.render_signed_artifact(
         db_session,
+        new_signature=True,
         version=version,
         signer_signature_path=str(signature),
         output_dir=tmp_path / "signed",

@@ -260,6 +260,7 @@ def test_phase6_windows_word_artifact_smoke() -> None:
         assert leave_book.approval_state == "none"
         leave_artifact = document_service.render_signed_artifact(
             db,
+            new_signature=True,
             version=leave_version,
             signer_signature_path=str(signature),
             signer_names=("Phase Six Manager", "مدير المرحلة السادسة"),
@@ -384,6 +385,7 @@ def test_phase6_windows_word_artifact_smoke() -> None:
 
         artifact = document_service.render_signed_artifact(
             db,
+            new_signature=True,
             version=version,
             signer_signature_path=str(signature),
             signer_names=("Phase Six Manager", "مدير المرحلة السادسة"),
@@ -520,6 +522,7 @@ def test_signature_placement_word_smoke(monkeypatch: pytest.MonkeyPatch) -> None
         assert version.manager_sig_embedded is False
         artifact = document_service.render_signed_artifact(
             db,
+            new_signature=True,
             version=version,
             signer_signature_path=str(signature),
             signer_names=("Sig Placement Manager", "مدير اختبار الموضع"),
@@ -684,6 +687,7 @@ def test_initial_approval_signature_word_smoke(
 
         artifact = document_service.render_signed_artifact(
             db_session,
+            new_signature=True,
             version=version,
             signer_signature_path=str(signature),
             converter=_real_dispatch_ex_converter,

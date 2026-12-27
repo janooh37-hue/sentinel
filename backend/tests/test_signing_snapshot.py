@@ -616,6 +616,43 @@ def test_record_handed_to_a_successor_names_the_successor(env, template, had_log
     assert "المدير القديم" not in text and OLD_TITLE not in text
 
 
+@pytest.mark.parametrize("case", ["no_name_at_first", "wrong_name_at_first"])
+@pytest.mark.parametrize(
+    "template", ["General Book", "Leave Permit Form", "Administrative Leave Form"]
+)
+def test_signing_again_takes_the_corrected_record(env, template, case):
+    nameless = case == "no_name_at_first"
+    signer = second_manager(env, *([] if nameless else ["خطأ"]))
+    manager_id = None if nameless else env.manager.id
+    if nameless:
+        settings_service.get_settings(env.db).default_manager_id = None
+        env.db.commit()
+    if template == "General Book":
+        book = generate_book(
+            env,
+            fields={"subject": "s", "body": "<p>b</p>"},
+            manager_id=manager_id,
+            current_user=env.signer,
+        )
+    else:
+        book, _leave = generate(env, template, manager_id=manager_id)
+    sign_as(env, book, signer)
+    record = env.db.query(Manager).filter_by(user_id=signer.id).one_or_none()
+    if record is None:
+        record = Manager(name_en="x", user_id=signer.id)
+        env.db.add(record)
+    record.name_ar, record.title = "الاسم الصحيح", NEW_TITLE
+    env.db.commit()
+    book_service.override_state(env.db, book.id, target_state="pending", actor=env.signer)
+    version_id = book.versions[-1].id
+    if template == "Administrative Leave Form":  # The override reopens both stages.
+        book_service.sign_book(env.db, book.id, user_id=env.branch.id, version_id=version_id)
+    book_service.sign_book(env.db, book.id, user_id=signer.id, version_id=version_id)
+    text = signed_text(env, book)
+    assert "الاسم الصحيح" in text and NEW_TITLE in text
+    assert "الثاني خطأ" not in text
+
+
 def test_both_stages_keep_the_frozen_name_for_the_old_holder_still_assigned(env):
     book, _leave = generate(env, "Administrative Leave Form")
     version_id = book.versions[-1].id

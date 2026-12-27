@@ -80,6 +80,7 @@ def test_signed_copy_keeps_doc_manager_name(db_session, tmp_path, monkeypatch):
 
     artifact = document_service.render_signed_artifact(
         db_session,
+        new_signature=True,
         version=version,
         signer_signature_path=str(sig),
         output_dir=private_output,
@@ -126,7 +127,11 @@ def test_signed_general_book_keeps_submitter_g_on_every_footer(db_session, tmp_p
     db_session.flush()
 
     artifact = document_service.render_signed_artifact(
-        db_session, version=version, signer_signature_path=str(sig), output_dir=tmp_path / "out"
+        db_session,
+        new_signature=True,
+        version=version,
+        signer_signature_path=str(sig),
+        output_dir=tmp_path / "out",
     )
 
     with zipfile.ZipFile(artifact.docx_path) as z:
@@ -302,6 +307,7 @@ def test_approval_without_manager_slot_requires_original_document(
     with pytest.raises(AppError) as error:
         document_service.render_signed_artifact(
             db_session,
+            new_signature=True,
             version=version,
             signer_signature_path=str(tmp_path / "unused-manager.png"),
         )

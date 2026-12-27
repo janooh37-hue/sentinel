@@ -824,6 +824,7 @@ def test_submitter_signs_for_an_employee_without_a_signature(env, tmp_path):
     Image.new("RGBA", (100, 40), (0, 80, 0, 255)).save(manager_png)
     artifact = document_service.render_signed_artifact(
         env.db,
+        new_signature=True,
         version=version,
         signer_signature_path=str(manager_png),
         signer_user_id=env.signer.id,

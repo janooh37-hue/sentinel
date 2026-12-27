@@ -195,6 +195,7 @@ def test_signing_uses_current_record_level_and_preserves_submitter_footer(
     Image.new("RGBA", (100, 40), (0, 0, 0, 255)).save(signature)
     signed = document_service.render_signed_artifact(
         db_session,
+        new_signature=True,
         version=version,
         signer_signature_path=str(signature),
         output_dir=tmp_path / "signed",

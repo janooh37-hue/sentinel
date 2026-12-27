@@ -3416,6 +3416,7 @@ def render_signed_artifact(
     signer_signature_path: str,
     signer_names: Sequence[str] = (),
     signer_user_id: int | None = None,
+    new_signature: bool,
     output_dir: Path | None = None,
     converter: artifact_service.PdfConverter | None = None,
     signing_snapshot: dict[str, Any] | None = None,
@@ -3429,15 +3430,15 @@ def render_signed_artifact(
 
     A version with a frozen snapshot prints the text its unsigned paper printed;
     signing adds the signature, the signing date where the form takes it and the
-    reference. The manager's name and title are read now when the paper named no
-    manager, a submit assigned another one, or the final signer is not the login
-    of the manager it names. Older versions re-read the live rows.
+    reference. Older versions re-read the live rows.
 
-    The name and title over the final signature are the signer's own: a signer
-    with a ``Manager`` row is named from it. Without one the paper keeps the
-    manager it names. What was printed is kept in the version's snapshot (or
-    added to ``signing_snapshot``, which the caller stores), and a re-render for
-    the same signer prints it again.
+    A ``new_signature`` prints the signer's current ``Manager`` row, unless the
+    signer is the login the paper named at generation: then it prints the frozen
+    name and title. A signer without a row keeps the manager the paper names,
+    read now when the paper named nobody, a submit assigned another record or
+    the record changed login. What was printed is kept in the version's snapshot
+    (or added to ``signing_snapshot``, which the caller stores), and a re-render
+    without a new signature prints it again.
 
     Reuses the version's stored ``template_id`` + ``fields`` + the book's
     employee. Does NOT allocate a ref, Book, or new version — this is a derived
@@ -3580,26 +3581,21 @@ def render_signed_artifact(
                     frozen.pop(key, None)  # Never leave the earlier manager's title.
     if frozen is not None:
         data = frozen
-    if signer_user_id is not None and approval_stage != "branch_manager":
-        signed_as = signing.get(_SIGNED_AS_KEY)
-        if isinstance(signed_as, dict) and signed_as.get("user_id") == signer_user_id:
-            # A re-render never re-reads the signer's row, which may have changed.
-            for key in ("manager_name", "manager_title"):
-                data.pop(key, None)
-                if key in signed_as:
-                    data[key] = signed_as[key]
+    signed_as: dict[str, Any] | None = None
+    if signer_user_id is not None and final:
+        if not new_signature:
+            previous = signing.get(_SIGNED_AS_KEY)
+            if isinstance(previous, dict) and previous.get("user_id") == signer_user_id:
+                # Never re-read the signer's row, which may have changed since.
+                for key in ("manager_name", "manager_title"):
+                    data.pop(key, None)
+                    if key in previous:
+                        data[key] = previous[key]
         elif isinstance(fields.get(_SIGNING_KEY), dict):
             # A paper without a snapshot gets none: that would enroll it in the sign gate.
             signed_as = {"user_id": signer_user_id} | {
                 key: data[key] for key in ("manager_name", "manager_title") if key in data
             }
-            if signing_snapshot is not None:
-                signing_snapshot[_SIGNED_AS_KEY] = signed_as
-            else:
-                version.fields = {
-                    **version.fields,
-                    _SIGNING_KEY: {**signing, _SIGNED_AS_KEY: signed_as},
-                }
     if _replayed_submitter_signs(template_id, signing, submitter_id, embed_signature):
         assert submitter_id is not None  # _replayed_submitter_signs requires it
         data["employee_sig_path"] = _submitter_sign_path(db, submitter_id)
@@ -3689,6 +3685,14 @@ def render_signed_artifact(
         ),
         converter=converter or convert_docx_to_pdf,
     )
+    if signed_as is not None:  # Recorded only for a paper that was rendered.
+        if signing_snapshot is not None:
+            signing_snapshot[_SIGNED_AS_KEY] = signed_as
+        else:
+            version.fields = {
+                **version.fields,
+                _SIGNING_KEY: {**signing, _SIGNED_AS_KEY: signed_as},
+            }
     docx_path = signed_artifact.docx_path
     if signed_artifact.conversion.status == "error":
         log.error(
