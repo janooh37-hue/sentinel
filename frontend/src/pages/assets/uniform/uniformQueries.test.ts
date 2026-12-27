@@ -64,10 +64,9 @@ describe('Uniform query cache', () => {
 })
 
 describe('uniformErrorMessage', () => {
-  it.each(['en', 'ar'])('maps drawing, stock and version conflicts in %s', async language => {
+  it.each(['en', 'ar'])('maps stock and version conflicts in %s', async language => {
     await i18n.changeLanguage(language)
     for (const [status, code, key] of [
-      [409, 'uniform_drawing_in_use', 'drawingInUse'],
       [409, 'uniform_insufficient_stock', 'insufficientStock'],
       [409, 'uniform_stale_count', 'staleCount'],
       [422, 'uniform_item_archived', 'itemArchived'],

@@ -153,18 +153,15 @@ describe('Update uniform item', () => {
       reason: 'Found one',
     }))
   })
-  it('offers its own drawing plus unused drawings and retains its selection', async () => {
+  it('offers every drawing, including ones other items show, and saves a shared one', async () => {
     mount()
     expect(await screen.findByRole('radio', { name: 'Polo shirt' })).toBeChecked()
-    expect(screen.queryByRole('radio', { name: 'Boots' })).not.toBeInTheDocument()
-    expect(screen.getAllByRole('radio')).toHaveLength(11)
-  })
-  it('still allows its own drawing when every drawing is occupied', async () => {
-    vi.mocked(api.listUniformItems).mockResolvedValue(UNIFORM_ART_KINDS.map((drawing, index) => ({ ...ITEM, id: drawing === ITEM.drawing ? ITEM.id : index + 100, drawing })))
-    mount()
-    expect(await screen.findByRole('radio', { name: 'Polo shirt' })).toBeChecked()
-    expect(screen.getAllByRole('radio')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    expect(screen.getAllByRole('radio')).toHaveLength(UNIFORM_ART_KINDS.length)
+    const user = userEvent.setup()
+    // Another item in the catalogue already shows the boots.
+    await user.click(screen.getByRole('radio', { name: 'Boots' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.updateUniformItem).toHaveBeenCalledWith(2, { drawing: 'boots' }, '1'))
   })
   it('restores a removed staged size case-insensitively with its quantity, threshold and reason', async () => {
     vi.mocked(api.addUniformSize).mockResolvedValue({ ...ITEM.sizes[0], id: 25, label: 'Tall', on_hand: 0, min_qty: 2, sort_order: 1 })
@@ -525,13 +522,14 @@ describe('Update uniform item', () => {
     expect(api.updateUniformSize).toHaveBeenCalledWith(21, { min_qty: 0 })
     expect(api.createUniformAdjustments).not.toHaveBeenCalled()
   })
-  it('keeps the drawing conflict inline and preserves the form', async () => {
-    vi.mocked(api.updateUniformItem).mockRejectedValue(new ApiError(409, 'uniform_drawing_in_use', 'Conflict'))
+  it('keeps a catalogue conflict inline and preserves the form', async () => {
+    vi.mocked(api.updateUniformItem).mockRejectedValue(new ApiError(409, 'uniform_item_name_exists', 'Conflict'))
     const { onOpenChange } = mount()
     const user = userEvent.setup()
     await user.click(await screen.findByRole('radio', { name: 'Formal shirt' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Another active item already uses this drawing. Choose another drawing.')
+    expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('assets.uniform.errors.itemNameExists'))
+    expect(screen.getByRole('radio', { name: 'Formal shirt' })).toBeChecked()
     expect(onOpenChange).not.toHaveBeenCalled()
   })
   it('uses the latest version after a partially saved update, without duplicating a staged size', async () => {
