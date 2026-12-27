@@ -8,6 +8,7 @@ import { api, ApiError, type CapabilityRead, type SessionUser } from '@/lib/api'
 
 import { AuthProvider } from './AuthProvider'
 import { adoptDraftOwner, draftKeyFor, saveDraft } from './formDrafts'
+import type * as Drafts from './formDrafts'
 import { registerPdfCachePurger } from './pdfCachePurge'
 import { syncPushSubscription } from './push'
 import { useAuth } from './authContext'
@@ -262,6 +263,7 @@ describe('AuthProvider login activity', () => {
 
 describe('AuthProvider form drafts', () => {
   const stored = (): string | null => localStorage.getItem(draftKeyFor('Report'))
+  const subject = (): unknown => JSON.parse(stored() ?? '{}').subject
 
   function SessionState(): React.JSX.Element {
     const { status, logout } = useAuth()
@@ -308,6 +310,58 @@ describe('AuthProvider form drafts', () => {
     start()
 
     await waitFor(() => expect(stored()).toBeNull())
+  })
+
+  // A second copy of the module is a second tab: its own memory, the same storage.
+  const otherTab = async (): Promise<typeof Drafts> => {
+    vi.resetModules()
+    return import('./formDrafts')
+  }
+
+  /** `/auth/me` asked now, answered when the test says so. */
+  function lateAnswer(): { answer: () => Promise<void>; refuse: () => Promise<void> } {
+    let resolve!: (me: SessionUser) => void
+    let reject!: (error: unknown) => void
+    vi.spyOn(api, 'authMe').mockReturnValue(new Promise<SessionUser>((done, failed) => { resolve = done; reject = failed }))
+    start()
+    return {
+      answer: async () => {
+        await act(async () => resolve(USER))
+        await screen.findByRole('button', { name: 'authed' })
+      },
+      refuse: async () => {
+        await act(async () => reject(new ApiError(401, 'NOT_AUTHENTICATED', 'Not signed in')))
+        await screen.findByRole('button', { name: 'anon' })
+      },
+    }
+  }
+
+  it.each(['answer', 'refuse'] as const)('keeps the next account\u2019s draft when this tab\u2019s check is late (%s)', async (late) => {
+    const thisTab = lateAnswer()
+    const tab = await otherTab()
+    tab.adoptDraftOwner(8)
+    tab.saveDraft('Report', { subject: 'Private to eight' })
+
+    await thisTab[late]()
+
+    expect(subject()).toBe('Private to eight')
+    tab.saveDraft('Report', { subject: 'Eight goes on' })
+    expect(subject(), 'the other tab can still save').toBe('Eight goes on')
+  })
+
+  it('does not reopen drafts when this tab\u2019s check answers after a sign-out elsewhere', async () => {
+    const thisTab = lateAnswer()
+    const tab = await otherTab()
+    tab.endDraftSession(USER.id)
+
+    await thisTab.answer()
+    saveDraft('Report', { subject: 'After sign-out' })
+    expect(stored()).toBeNull()
+
+    // The same account signs in there again: what this tab was told still holds.
+    tab.adoptDraftOwner(USER.id)
+    saveDraft('Report', { subject: 'Signed in again' })
+    expect(subject()).toBe('Signed in again')
   })
 
   it.each([

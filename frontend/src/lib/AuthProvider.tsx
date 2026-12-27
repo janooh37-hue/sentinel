@@ -11,7 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { closeFeedbackForm } from '@/components/feedback/feedbackFormStore'
 import { api, ApiError, type SessionUser } from '@/lib/api'
 import { AUTH_KEY, AuthContext, type AuthContextValue, type AuthStatus } from '@/lib/authContext'
-import { adoptDraftOwner, endDraftSession } from '@/lib/formDrafts'
+import { adoptDraftOwner, draftSession, endDraftSession } from '@/lib/formDrafts'
 import { purgePdfCaches } from '@/lib/pdfCachePurge'
 import { logoutWithPush, withPushDeviceLock } from '@/lib/push'
 import { markActivity } from '@/lib/useLockState'
@@ -24,16 +24,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     queryKey: AUTH_KEY,
     // A 401 means "not signed in" — resolve it to null so the query stays in a
     // success state and status derivation is a clean data-presence check.
-    // A check overtaken by sign-in or sign-out (aborted) says nothing about
-    // who owns the form drafts now. A network or server error says nothing either.
+    // A check overtaken by sign-in or sign-out, here (aborted) or in another tab
+    // (the session count moved), says nothing about who owns the form drafts
+    // now. A network or server error says nothing either.
     queryFn: async ({ signal }) => {
+      const askedAt = draftSession()
       try {
         const me = await api.authMe()
-        if (!signal.aborted) adoptDraftOwner(me.id)
+        if (!signal.aborted) adoptDraftOwner(me.id, askedAt)
         return me
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
-          if (!signal.aborted) endDraftSession()
+          if (!signal.aborted) endDraftSession(undefined, askedAt)
           return null
         }
         throw err

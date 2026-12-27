@@ -14,7 +14,8 @@
  *
  * Desktops are shared, so a draft belongs to one account (``__ownerId``) and
  * lasts 24 hours from its last change. ``AuthProvider`` names the owner; with
- * none, nothing is saved or restored.
+ * none, nothing is saved or restored. Tabs share a count of sign-ins and
+ * sign-outs, so a late answer about an earlier session changes nothing.
  *
  * Why localStorage and not the backend: the product owner asked for "if a
  * draft is saved and another book is generated, the next ref goes to the
@@ -27,6 +28,7 @@ const KEY_PREFIX = 'gssg.draft.'
 // Shared by every tab, as the session cookie is: a tab left open from an
 // earlier session can neither read nor write once the account changes.
 const OWNER_KEY = 'gssg.draft-owner'
+const SESSION_KEY = 'gssg.draft-session'
 const TTL_MS = 24 * 60 * 60 * 1000
 
 let ownerId: number | null = null
@@ -62,10 +64,31 @@ function draftKeys(): string[] {
   return keys
 }
 
-/** A session for `userId` is confirmed: drop every draft that is not a live one of theirs. */
-export function adoptDraftOwner(userId: number): void {
+/** How many sign-ins and sign-outs every tab has seen. Read it before asking
+ *  the server who is signed in, and hand it on with the answer. */
+export function draftSession(): number {
+  try {
+    return Number(window.localStorage.getItem(SESSION_KEY)) || 0
+  } catch {
+    return 0
+  }
+}
+
+function countSession(): void {
+  window.localStorage.setItem(SESSION_KEY, String(draftSession() + 1))
+}
+
+/**
+ * A session for `userId` is confirmed: drop every draft that is not a live one
+ * of theirs. Without `askedAt` this is a sign-in. With it, it is the server's
+ * answer to a question asked then; after a later sign-in or sign-out it only
+ * tells this tab who it is, and shared storage is left as it is.
+ */
+export function adoptDraftOwner(userId: number, askedAt?: number): void {
   ownerId = userId
   try {
+    if (askedAt === undefined) countSession()
+    else if (askedAt !== draftSession()) return
     window.localStorage.setItem(OWNER_KEY, String(userId))
     for (const key of draftKeys()) {
       if (!readOwned(key, userId)) window.localStorage.removeItem(key)
@@ -78,13 +101,16 @@ export function adoptDraftOwner(userId: number): void {
 /**
  * Signed out, or the session is gone: forget the owner and remove every draft.
  * `userId` is who signed out; a tab left over from an earlier session must not
- * take the drafts of the account that has since signed in.
+ * take the drafts of the account that has since signed in. Nor may a refusal
+ * of a question asked (`askedAt`) before a later sign-in or sign-out.
  */
-export function endDraftSession(userId?: number): void {
+export function endDraftSession(userId?: number, askedAt?: number): void {
   ownerId = null
   try {
+    if (askedAt !== undefined && askedAt !== draftSession()) return
     const held = window.localStorage.getItem(OWNER_KEY)
     if (userId !== undefined && held !== null && held !== String(userId)) return
+    countSession()
     window.localStorage.removeItem(OWNER_KEY)
     for (const key of draftKeys()) window.localStorage.removeItem(key)
   } catch {
