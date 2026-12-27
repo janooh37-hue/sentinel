@@ -156,23 +156,29 @@ def _run_email_sync() -> bool:
     return True
 
 
-def run_drain_once() -> int:
-    """Drain one batch of pending scan-inbox rows. Callable from the scheduler
-    job and from tests. Opens a short-lived session like _run_email_sync."""
+def _drain_scan_inbox() -> int | None:
+    """Drain one batch of pending scan-inbox rows; ``None`` when the drain failed.
+    Opens a short-lived session like _run_email_sync."""
     session = SessionLocal()
     try:
         return scan_inbox_service.drain_pending(session)
     except Exception:
         log.exception("scheduler: scan-inbox drain failed")
-        return 0
+        return None
     finally:
         session.close()
 
 
-def _run_scan_drain() -> None:
-    n = run_drain_once()
+def run_drain_once() -> int:
+    """Drain one batch for a direct caller; a failed drain counts as zero rows."""
+    return _drain_scan_inbox() or 0
+
+
+def _run_scan_drain() -> bool:
+    n = _drain_scan_inbox()
     if n:
         log.info("scheduler: scan-inbox drained %d item(s)", n)
+    return n is not None
 
 
 def _resolve_verified_attendance_provider(

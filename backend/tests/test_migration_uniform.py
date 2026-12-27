@@ -505,3 +505,44 @@ def test_holdings_and_ledger_skip_voided_and_damaged(migrated) -> None:
                 f"VALUES (1, {suit}, NULL, 1)"
             )
         )
+
+
+def test_shared_drawings_upgrade_and_downgrade(migrated) -> None:
+    config, engine = migrated
+
+    def revision() -> str:
+        with engine.connect() as connection:
+            return connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+
+    def index_sql() -> str | None:
+        with engine.connect() as connection:
+            return connection.execute(
+                text("SELECT sql FROM sqlite_master WHERE name = 'uq_uniform_items_drawing_active'")
+            ).scalar()
+
+    command.upgrade(config, "0152_uniform_shared_drawings")
+    assert index_sql() is None
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO uniform_items (name_en, name_ar, group_key, drawing, tracking) "
+                "VALUES ('Winter polo', 'x', 'winter', 'polo', 'shelf')"
+            )
+        )
+
+    # Two active polos cannot fit the old rule: refuse and change nothing.
+    with pytest.raises(RuntimeError, match=r"share a drawing \(polo\)"):
+        command.downgrade(config, "0151_armory_paper_stationery")
+    assert revision() == "0152_uniform_shared_drawings"
+    assert index_sql() is None
+
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE uniform_items SET archived_at = '2026-02-01' WHERE name_en = 'Winter polo'"
+            )
+        )
+    command.downgrade(config, "0151_armory_paper_stationery")
+    assert "archived_at IS NULL" in (index_sql() or "")
+    command.upgrade(config, "0152_uniform_shared_drawings")
+    assert index_sql() is None

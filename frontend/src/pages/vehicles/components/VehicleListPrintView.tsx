@@ -11,7 +11,7 @@ export function VehicleListPrintView(props: {
     // Own landscape page (`@page vehicle-list`); auto table layout sizes each
     // column to its content and data cells never wrap. A table wider than the
     // sheet is shrunk to fit (see the `:has(.print-vehicle-list)` rule in
-    // index.css), so the heading and table carry the reading direction.
+    // styles/print.css), so the heading and table carry the reading direction.
     <div className="hidden print:block print-vehicle-list">
       <div dir={table.direction} className="print-vehicle-list-heading">
         <h1>{title}</h1>

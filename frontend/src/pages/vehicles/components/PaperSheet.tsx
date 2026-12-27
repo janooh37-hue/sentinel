@@ -13,7 +13,7 @@
  * print near-white text onto white paper.
  *
  * Printed from the browser, the page prints this sheet and nothing around it
- * (`print-vehicle-paper` in index.css), so the paper on the printer is the
+ * (`print-vehicle-paper` in styles/print.css), so the paper on the printer is the
  * preview: letterhead, fills and all.
  */
 

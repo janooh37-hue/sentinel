@@ -35,8 +35,9 @@ class EmployeeStatsRead(BaseModel):
     leaves_allowed_days: int
     violations: int
     #: Days marked absent in the current calendar year — the record-side count,
-    #: scoped like ``leaves_taken_days`` so the figures stay comparable.
-    absence_days: int
+    #: scoped like ``leaves_taken_days`` so the figures stay comparable. ``None``
+    #: when the viewer's workforce scope does not cover the employee.
+    absence_days: int | None
     ledger_count: int
     tenure_years: float
 

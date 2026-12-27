@@ -27,7 +27,7 @@ import {
 
 import { BrandWordmark } from '@/components/shell/BrandWordmark'
 import { api, ApiError, apiErrorMessage } from '@/lib/api'
-import { setLanguage } from '@/lib/i18n'
+import { toggleLanguage } from '@/lib/i18n'
 import { useAuth } from '@/lib/authContext'
 import { copyToClipboard } from '@/lib/clipboard'
 import './LoginPage.css'
@@ -368,7 +368,7 @@ export function LoginPage(): React.JSX.Element {
         <button
           type="button"
           className="top-chrome__lang"
-          onClick={() => setLanguage(isAr ? 'en' : 'ar')}
+          onClick={toggleLanguage}
         >
           <span aria-hidden="true">🌐</span>
           <span>{t('auth.langToggle')}</span>
