@@ -72,7 +72,7 @@ async function expectNoSidewaysScroll(page: Page): Promise<void> {
     .toEqual({ document: 0, main: 0 })
 }
 
-test('sign in, look up an employee, switch language, open Services, sign out', async ({ page }) => {
+test('sign in, look up an employee, switch language, open Services, sign out', async ({ page, playwright, baseURL }) => {
   await page.goto('/')
   await page.locator('#login-email').fill(EMAIL)
   await page.locator('#login-pwd').fill(PASSWORD)
@@ -110,13 +110,22 @@ test('sign in, look up an employee, switch language, open Services, sign out', a
   await page.locator('header').getByRole('button', { name: EMAIL }).tap()
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
   stop()
+  // A copy of the session cookie, sent from outside the browser: it works until sign-out.
+  const session = (await page.context().cookies()).find((cookie) => cookie.name === 'gssg_session')
+  const copy = await playwright.request.newContext({
+    baseURL,
+    extraHTTPHeaders: { cookie: `gssg_session=${session?.value}` },
+  })
+  const withCopy = async () => (await copy.get(`/api/v1/employees/${EMPLOYEE.id}`)).status()
+  expect(await withCopy()).toBe(200)
   await page.getByRole('button', { name: 'Sign out' }).tap()
   // The sign-in page: an account picker once this browser has seen an account, else the form.
   const signInPage = page.locator('.gssg-login')
   await expect(signInPage).toBeVisible()
 
-  // The server session is gone, not just the screen.
-  expect((await page.request.get(`/api/v1/employees/${EMPLOYEE.id}`)).status()).toBe(401)
+  // The server session is gone, not just this browser's cookie.
+  await expect.poll(withCopy).toBe(401)
+  await copy.dispose()
 
   // Going back stays inside the same document, where a kept cache could repaint the record.
   await page.evaluate((name) => {
