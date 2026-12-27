@@ -352,9 +352,7 @@ def _finish(
 
     def save(values: dict[str, object], what: str) -> None:
         def write() -> None:
-            db.execute(
-                update(OutboundMessage).where(OutboundMessage.id == row_id).values(**values)
-            )
+            db.execute(update(OutboundMessage).where(OutboundMessage.id == row_id).values(**values))
             db.commit()
 
         patiently(db, write, f"save {what} of message {row_id}")
