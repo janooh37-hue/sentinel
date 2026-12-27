@@ -65411,6 +65411,11 @@
             "type": "integer",
             "title": "Sent"
           },
+          "unknown": {
+            "type": "integer",
+            "title": "Unknown",
+            "default": 0
+          },
           "skips": {
             "items": {
               "$ref": "#/components/schemas/DigestSkipOut"

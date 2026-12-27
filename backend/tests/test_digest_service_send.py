@@ -45,7 +45,7 @@ def _stub_send(monkeypatch, status="sent"):
 
     def fake(db, *, employee, body, language, event_type, event_ref, sent_by):
         calls.append(SimpleNamespace(employee=employee, body=body, event_ref=event_ref))
-        return SimpleNamespace(id=len(calls), status=status)
+        return SimpleNamespace(id=len(calls), status=status, error=None)
 
     monkeypatch.setattr(ds.notify_dispatch, "send_direct", fake)
     return calls

@@ -50,5 +50,6 @@ def send_leave_digest(
         res = ds.send_all_digests(db, month=month, sent_by=user.id)
     return DigestSendResult(
         sent=res.sent,
+        unknown=res.unknown,
         skips=[DigestSkipOut(duty_unit=s.duty_unit, reason=s.reason) for s in res.skips],
     )

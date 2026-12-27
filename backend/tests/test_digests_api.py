@@ -272,3 +272,28 @@ def test_send_all_returns_result(
 def test_send_requires_settings_edit(client: TestClient) -> None:
     r = client.post("/api/v1/digests/leave/send", json={"duty_unit": None})
     assert r.status_code in (401, 403)
+
+
+def test_send_reports_supervisors_whose_message_may_have_arrived(
+    admin_client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import notify_dispatch
+
+    monkeypatch.setattr(
+        notify_dispatch,
+        "get_settings",
+        lambda: __import__("types").SimpleNamespace(
+            openwa_enabled=False, sms_enabled=True, sms_country_code="971"
+        ),
+    )
+    monkeypatch.setattr(
+        notify_dispatch.sms_client,
+        "send",
+        lambda p, b, **_: notify_dispatch.sms_client.SendResult(
+            ok=False, error="timed out", unknown=True
+        ),
+    )
+    _seed(db_session)
+    r = admin_client.post("/api/v1/digests/leave/send", json={"duty_unit": "السرية الأولى"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["sent"], r.json().get("unknown")) == (0, 1)

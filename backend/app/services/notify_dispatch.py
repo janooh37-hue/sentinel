@@ -1005,6 +1005,11 @@ def last_status(db: Session, event_type: str, record_id: int) -> OutboundMessage
     )
 
 
+def is_outcome_unknown(message: OutboundMessage) -> bool:
+    """Failed, but it may have arrived: only a person may repeat it."""
+    return message.status == "failed" and message.error == _OUTCOME_UNKNOWN
+
+
 def record_health(ok: bool) -> None:
     """Record the OpenWA session health. Logs a warning on a True→False transition."""
     global _last_health

@@ -39,9 +39,10 @@ const PREVIEW_RESULT = {
   sample_en: 'Annual leave…',
 }
 
-const SEND_RESULT_OK = { sent: 1, skips: [] }
+const SEND_RESULT_OK = { sent: 1, unknown: 0, skips: [] }
 const SEND_RESULT_SKIP = {
   sent: 0,
+  unknown: 0,
   skips: [{ duty_unit: 'السرية الأولى', reason: 'no_supervisor' }],
 }
 
@@ -90,5 +91,19 @@ describe('LeaveDigestPanel', () => {
     await waitFor(() =>
       expect(screen.getByText(/leaveDigest\.skipped/)).toBeInTheDocument(),
     )
+  })
+
+  it('asks before repeating a send with an unknown outcome', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    vi.mocked(api.sendLeaveDigest).mockClear()
+    vi.mocked(api.sendLeaveDigest).mockResolvedValue({ sent: 0, unknown: 1, skips: [] })
+    renderPanel()
+    const send = screen.getByRole('button', { name: 'leaveDigest.sendNow' })
+    await userEvent.click(send)
+    expect(await screen.findByText('notify.outcomeUnknown')).toBeInTheDocument()
+    await userEvent.click(send)
+    expect(confirm).toHaveBeenCalledWith('notify.outcomeUnknown\nnotify.confirmResend')
+    expect(api.sendLeaveDigest).toHaveBeenCalledTimes(1)
+    confirm.mockRestore()
   })
 })

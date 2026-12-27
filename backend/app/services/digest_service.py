@@ -76,6 +76,7 @@ class DigestRunResult:
     failed: int = 0
     queued: int = 0
     skipped: int = 0
+    unknown: int = 0  # the part of ``failed`` that may have arrived
 
 
 def send_unit_digest(
@@ -112,6 +113,7 @@ def send_unit_digest(
             res.sent += 1
         elif msg.status == "failed":
             res.failed += 1
+            res.unknown += notify_dispatch.is_outcome_unknown(msg)
         elif msg.status == "queued":
             res.queued += 1
         elif msg.status == "skipped":
@@ -130,6 +132,7 @@ def send_all_digests(db: Session, *, month: date, sent_by: int | None) -> Digest
         agg.failed += r.failed
         agg.queued += r.queued
         agg.skipped += r.skipped
+        agg.unknown += r.unknown
         agg.messages.extend(r.messages)
         agg.skips.extend(r.skips)
     return agg

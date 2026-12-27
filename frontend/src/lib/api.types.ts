@@ -15615,6 +15615,11 @@ export interface components {
         DigestSendResult: {
             /** Sent */
             sent: number;
+            /**
+             * Unknown
+             * @default 0
+             */
+            unknown: number;
             /** Skips */
             skips: components["schemas"]["DigestSkipOut"][];
         };

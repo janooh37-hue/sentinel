@@ -22,4 +22,5 @@ class DigestSkipOut(BaseModel):
 
 class DigestSendResult(BaseModel):
     sent: int
+    unknown: int = 0  # may have arrived: ask before sending again
     skips: list[DigestSkipOut]

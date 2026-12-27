@@ -16,7 +16,7 @@
  * supervisor receives, so what the operator previews is what is sent.
  */
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
@@ -33,6 +33,8 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
 
   const [preview, setPreview] = useState<DigestPreview | null>(null)
   const [sendResult, setSendResult] = useState<DigestSendResult | null>(null)
+  // Units whose last send may have arrived, so a repeat is asked about first.
+  const unsure = useRef(new Set<string>())
 
   const previewMut = useMutation({
     onMutate: () => toast.loading(t('leaveDigest.previewing')),
@@ -49,8 +51,10 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
 
   const sendMut = useMutation({
     onMutate: () => toast.loading(t('leaveDigest.sending')),
-    mutationFn: () => api.sendLeaveDigest(unit),
-    onSuccess: (data, _vars, toastId) => {
+    mutationFn: (to: string) => api.sendLeaveDigest(to),
+    onSuccess: (data, to, toastId) => {
+      if (data.unknown) unsure.current.add(to)
+      else unsure.current.delete(to)
       setSendResult(data)
       setPreview(null)
       toast.success(t('leaveDigest.sendComplete'), { id: toastId })
@@ -64,6 +68,11 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
     if (skip.reason === 'no_supervisor') return t('leaveDigest.noSupervisor')
     if (skip.reason === 'no_leaves') return t('leaveDigest.noLeaves')
     return t('leaveDigest.unknownReason')
+  }
+
+  function send() {
+    if (unsure.current.has(unit) && !window.confirm(`${t('notify.outcomeUnknown')}\n${t('notify.confirmResend')}`)) return
+    sendMut.mutate(unit)
   }
 
   const sample =
@@ -97,7 +106,7 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
         </button>
         <button
           type="button"
-          onClick={() => sendMut.mutate()}
+          onClick={send}
           disabled={sendMut.isPending || previewMut.isPending}
           className="h-8 rounded-md bg-primary px-3 text-[0.82em] font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50"
         >
@@ -128,6 +137,11 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
           <p className="text-[0.84em] font-medium text-foreground" dir="auto">
             {t('leaveDigest.sent', { count: sendResult.sent })}
           </p>
+          {!!sendResult.unknown && (
+            <p role="status" className="text-[0.78em] text-destructive">
+              {t('notify.outcomeUnknown')}
+            </p>
+          )}
           {sendResult.skips.length > 0 && (
             <ul className="space-y-0.5">
               {sendResult.skips.map((skip) => (
