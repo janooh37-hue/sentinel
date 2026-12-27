@@ -2365,7 +2365,13 @@ def submit_for_approval(
             editable_fields = {
                 k: v
                 for k, v in (version.fields or {}).items()
-                if k not in ("reporter_id", "submitter_g", STATIONERY_KEY)
+                if k
+                not in (
+                    "reporter_id",
+                    "submitter_g",
+                    STATIONERY_KEY,
+                    document_service._SIGNING_KEY,
+                )
             }
             document_service.validate_inmate_report_fields(editable_fields, complete=True)
         manager_user, manager_row = resolve_inmate_report_manager(db)

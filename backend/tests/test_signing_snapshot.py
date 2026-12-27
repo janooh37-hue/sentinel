@@ -1,0 +1,309 @@
+"""Approval signs the paper that was generated, not what the profiles say now."""
+
+import logging
+import re
+import zipfile
+
+import pytest
+from PIL import Image
+
+from app.db.models import (
+    Book,
+    BookCategory,
+    Employee,
+    GeneralBookRecipient,
+    Submitter,
+    User,
+)
+from app.services import (
+    artifact_service,
+    book_service,
+    document_service,
+    settings_service,
+)
+from tests.test_leave_sign_gate import _make_gate_env, finish_signing, generate, submit
+
+OLD_TITLE = "العنوان القديم"
+NEW_TITLE = "العنوان الجديد"
+
+
+@pytest.fixture()
+def env(db_session, tmp_path, monkeypatch):
+    env = _make_gate_env(db_session, tmp_path, monkeypatch)
+    env.settings = document_service.get_settings()
+    env.employee.name_en = "Old Employee Name"
+    env.employee.name_ar = "الاسم القديم للموظف"
+    env.employee.position = "Guard"
+    env.manager.name_ar = "المدير القديم"
+    env.manager.title = OLD_TITLE
+    db_session.add(BookCategory(id="GS", prefix="GS"))
+    db_session.commit()
+    return env
+
+
+@pytest.fixture()
+def renders(env, monkeypatch):
+    """The template inputs of every render, oldest first."""
+    seen = []
+    produce = artifact_service.produce_from_template
+
+    def spy(**kwargs):
+        seen.append((kwargs["template_id"], dict(kwargs["data"])))
+        return produce(**kwargs)
+
+    monkeypatch.setattr(artifact_service, "produce_from_template", spy)
+    return seen
+
+
+def change_profiles(env):
+    env.employee.name_en = "New Employee Name"
+    env.employee.name_ar = "الاسم الجديد للموظف"
+    env.employee.position = "Supervisor"
+    env.manager.name_en = "New Manager"
+    env.manager.name_ar = "المدير الجديد"
+    env.manager.title = NEW_TITLE
+    env.db.commit()
+
+
+def paper_text(path):
+    with zipfile.ZipFile(path) as package:
+        parts = [
+            n
+            for n in package.namelist()
+            if re.fullmatch(r"word/(document|header\d|footer\d)\.xml", n)
+        ]
+        return "".join(re.sub(r"<[^>]+>", "", package.read(n).decode()) for n in parts)
+
+
+def signed_text(env, book):
+    env.db.refresh(book)
+    assert book.approval_state == "approved"
+    return paper_text(env.settings.data_dir / book.versions[-1].signed_pdf_path)
+
+
+def generate_book(env, **kwargs):
+    result = document_service.generate_document(
+        env.db,
+        employee_id=None,
+        template_id="General Book",
+        classification_code="5/1",
+        converter=lambda _: None,
+        **kwargs,
+    )
+    return env.db.get_one(Book, result.book_id)
+
+
+@pytest.mark.parametrize(
+    "template,printed,changed",
+    [
+        (
+            "Leave Permit Form",
+            ["الاسم القديم للموظف", "المدير القديم", OLD_TITLE],
+            ["الاسم الجديد للموظف", "المدير الجديد", NEW_TITLE],
+        ),
+        (
+            "Administrative Leave Form",
+            ["الاسم القديم للموظف", "المدير القديم", OLD_TITLE],
+            ["الاسم الجديد للموظف", "المدير الجديد", NEW_TITLE],
+        ),
+        (
+            "Leave Application Form",
+            ["Old Employee Name", "Guard"],
+            ["New Employee Name", "Supervisor"],
+        ),
+    ],
+)
+def test_later_profile_edits_do_not_reach_the_signed_paper(env, template, printed, changed):
+    book, _leave = generate(env, template)
+    change_profiles(env)
+    submit(env, book)
+    finish_signing(env, book)
+    text = signed_text(env, book)
+    for value in printed:
+        assert value in text
+    for value in changed:
+        assert value not in text
+
+
+def test_classified_paper_keeps_recipient_manager_and_submitter(env):
+    recipient = GeneralBookRecipient(name="الجهة القديمة")
+    env.db.add(recipient)
+    env.signer.employee_id = env.employee.id
+    env.db.commit()
+    book = generate_book(
+        env,
+        fields={"subject": "s", "body": "<p>b</p>", "recipient_id": recipient.id},
+        manager_id=env.manager.id,
+        current_user=env.signer,
+    )
+    recipient.name = "الجهة الجديدة"
+    other = Employee(id="G-OTHER", name_en="Other", status="Active")
+    env.db.add(other)
+    env.signer.employee_id = other.id
+    change_profiles(env)
+    submit(env, book)
+    finish_signing(env, book)
+    text = signed_text(env, book)
+    for value in ("الجهة القديمة", "المدير القديم", OLD_TITLE, "G-GATE"):
+        assert value in text
+    for value in ("الجهة الجديدة", "المدير الجديد", NEW_TITLE, "G-OTHER"):
+        assert value not in text
+
+
+def test_paper_without_a_manager_names_the_signer(env):
+    settings_service.get_settings(env.db).default_manager_id = None
+    env.signer.role = "admin"
+    env.db.commit()
+    book = generate_book(env, fields={"subject": "s", "body": "<p>b</p>"}, current_user=env.signer)
+    assert book.doc_manager_id is None
+    submit(env, book)
+    finish_signing(env, book)
+    text = signed_text(env, book)
+    assert "المدير القديم" in text
+    assert OLD_TITLE in text
+
+
+def test_version_without_a_snapshot_signs_from_the_live_rows(env):
+    book, _leave = generate(env)
+    version = book.versions[-1]
+    signing = {k: v for k, v in version.fields["_signing"].items() if k != "render"}
+    version.fields = {**version.fields, "_signing": signing}
+    change_profiles(env)
+    submit(env, book)
+    finish_signing(env, book)
+    text = signed_text(env, book)
+    assert "الاسم الجديد للموظف" in text
+    assert NEW_TITLE in text
+
+
+def test_snapshot_holds_text_only_and_ignores_the_client(env):
+    signature = env.settings.vault_dir
+    submitter = Submitter(name="Front Desk", stored_sig_path=str(signature / "desk.png"))
+    signature.mkdir(parents=True)
+    Image.new("RGBA", (100, 40), (0, 0, 0, 255)).save(signature / "desk.png")
+    env.db.add(submitter)
+    env.db.commit()
+    book, _leave = generate(
+        env,
+        "Leave Application Form",
+        submitter_id=submitter.id,
+        embed_signature={"employee": True},
+        fields={
+            "employee_sig_path": "data:image/png;base64,AAAA",
+            "_signing": {"render": {"data": {"name": "Forged"}, "template_sha256": "0"}},
+        },
+    )
+    render = book.versions[-1].fields["_signing"]["render"]
+    assert render["data"]["name"] == "Old Employee Name"
+    assert len(render["template_sha256"]) == 64
+    assert not [k for k in render["data"] if k.endswith("_sig_path")]
+    stored = repr(render)
+    assert str(env.settings.data_dir) not in stored
+    assert "data:image" not in stored
+
+
+def test_revision_takes_its_own_snapshot(env):
+    book = generate_book(
+        env,
+        fields={"subject": "s", "body": "<p>b</p>"},
+        manager_id=env.manager.id,
+        current_user=env.signer,
+    )
+    stale = book.versions[-1].fields
+    change_profiles(env)
+    generate_book(
+        env,
+        fields=dict(stale),  # A client sending the old snapshot back is ignored.
+        manager_id=env.manager.id,
+        current_user=env.signer,
+        revise_of_book_id=book.id,
+    )
+    env.db.refresh(book)
+    data = book.versions[-1].fields["_signing"]["render"]["data"]
+    assert data["manager_title"] == NEW_TITLE
+
+
+def test_changed_template_signs_frozen_inputs_and_logs_both_hashes(env, caplog):
+    book, _leave = generate(env)
+    version = book.versions[-1]
+    signing = dict(version.fields["_signing"])
+    current = signing["render"]["template_sha256"]
+    signing["render"] = {**signing["render"], "template_sha256": "0" * 64}
+    version.fields = {**version.fields, "_signing": signing}
+    change_profiles(env)
+    submit(env, book)
+    with caplog.at_level(logging.WARNING, logger=document_service.__name__):
+        finish_signing(env, book)
+    assert OLD_TITLE in signed_text(env, book)
+    [message] = [r.getMessage() for r in caplog.records if "Template changed" in r.getMessage()]
+    assert "0" * 64 in message and current in message
+    assert "Employee Name" not in message and "G-GATE" not in message
+
+
+def test_signing_replays_the_generation_inputs(env, renders):
+    book, _leave = generate(env, "Administrative Leave Form")
+    generated = renders[0][1]
+    change_profiles(env)
+    submit(env, book)
+    finish_signing(env, book)
+    signed = renders[-1][1]
+    approval_time = {"today", "branch_manager_notes"}
+    assert {
+        k: v
+        for k, v in signed.items()
+        if not k.endswith("_sig_path") and k not in {*approval_time, "sig1_path"}
+    } == {
+        k: v
+        for k, v in generated.items()
+        if not k.endswith("_sig_path") and k not in {*approval_time, "sig1_path"}
+    }
+
+
+def test_inmate_report_keeps_the_reporter_and_still_submits(env, monkeypatch):
+    env.db.add(Employee(id="G-REP", name_en="Reporter", name_ar="المبلغ القديم"))
+    reporter = User(
+        email="r@gate.test",
+        password_hash="x",
+        role="inmate_reporter",
+        status="active",
+        employee_id="G-REP",
+    )
+    env.db.add(reporter)
+    env.db.add(BookCategory(id="INV", prefix="INV"))
+    env.signer.employee_id = None
+    env.db.commit()
+    settings_service.get_settings(env.db)
+    monkeypatch.setattr(
+        book_service, "resolve_inmate_report_manager", lambda db: (env.signer, env.manager)
+    )
+    result = document_service.generate_document(
+        env.db,
+        employee_id=None,
+        template_id="Inmate Conduct Violations",
+        fields={
+            "report_date": "2026-10-20",
+            "report_time": "09:15",
+            "inmates": [
+                {"name": "a", "nationality": "الهند", "wing": "", "uid": "", "holding_no": ""}
+            ],
+            "violation_details": "<p>details</p>",
+        },
+        current_user=reporter,
+        converter=lambda _: None,
+    )
+    book = env.db.get_one(Book, result.book_id)
+    assert document_service.inherited_notify_employee(book) == "silent"
+    env.db.get_one(Employee, "G-REP").name_ar = "المبلغ الجديد"
+    env.db.commit()
+    book_service.submit_for_approval(
+        env.db,
+        book.id,
+        submitted_by_user_id=reporter.id,
+        approver_user_id=None,
+        reviewer_user_ids=[],
+        priority="Normal",
+    )
+    finish_signing(env, book)
+    text = signed_text(env, book)
+    assert "المبلغ القديم" in text and "المبلغ الجديد" not in text
+    assert "المدير القديم" in text

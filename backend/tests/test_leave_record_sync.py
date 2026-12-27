@@ -1048,3 +1048,35 @@ def test_admin_leave_date_sync_preserves_branch_snapshot_and_stage_decisions(
         rendered = env.db.get_one(Document, current.document_id).docx_path
         assert roles(env, rendered) == Counter({"branch_manager": 1})
     assert note in docx_text(env, rendered)
+
+
+@pytest.mark.parametrize("signed", [False, True])
+def test_date_sync_moves_only_the_dates_of_the_frozen_paper(env, signed):
+    env.employee.position = "Guard"
+    env.db.commit()
+    book, leave = generate(env)
+    if signed:
+        sign(env, book)
+    previous = book.versions[-1]
+    env.employee.name_en = "Renamed Person"
+    env.employee.position = "Supervisor"
+    env.db.commit()
+    edit(env, leave)
+    current = book.versions[-1]
+    assert current.id != previous.id
+    data = current.fields["_signing"]["render"]["data"]
+    assert (data["start_date"], data["name"], data["position"]) == (
+        "22/10/2026",
+        "Sync Employee",
+        "Guard",
+    )
+    # The previous version still describes its own paper.
+    assert previous.fields["_signing"]["render"]["data"]["start_date"] == "20/10/2026"
+    if not signed:
+        sign(env, book)
+    retained = env.db.scalar(
+        select(SignatureArtifactRevision).where(SignatureArtifactRevision.version_id == current.id)
+    )
+    printed = docx_text(env, retained.docx_path)
+    assert "25/10/2026" in printed and "Guard" in printed
+    assert "Supervisor" not in printed and "Renamed Person" not in printed

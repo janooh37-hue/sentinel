@@ -446,6 +446,11 @@ def _sync_leave_record(
         embed_signature=embed,
         current_user=None,
     )
+    frozen = document_service.replay_render_inputs(render_snapshot, data)
+    if frozen is not None:
+        # Only the leave dates move; names and titles stay as the paper printed them.
+        frozen.update((key, data[key]) for key in _DATE_KEYS[previous.template_id] if key in data)
+        data = frozen
     # Generation left ``today`` to the renderer's clock, which defaults it to
     # ``date``; pin both to the paper instead of the edit day.
     data.setdefault("today", data.get("date") or render_snapshot["issued"])
@@ -467,6 +472,12 @@ def _sync_leave_record(
         return
     # A corrected date never moves a record onto other paper.
     stationery = issued_stationery(output) or "protect"  # ``output`` was read above.
+    if snapshot is not None:
+        # The new version snapshots its own paper, never the previous one's dates.
+        fields[document_service._SIGNING_KEY] = {
+            **snapshot,
+            "render": document_service.freeze_render_inputs(previous.template_id, data, stationery),
+        }
     try:
         with db.begin_nested():
             submission_id = str(uuid4())
