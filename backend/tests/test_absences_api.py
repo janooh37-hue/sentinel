@@ -371,7 +371,7 @@ def test_register_follows_the_viewers_workforce_tier(api_db, tier, grant, linked
             )
         )
         api_db.flush()
-        api_db.add(Absence(employee_id=employee_id, date=date(2026, 7, 9)))
+        api_db.add(Absence(employee_id=employee_id, date=date(date.today().year, 7, 9)))
     viewer = _client_for(api_db, "operator", "scope@x.ae")
     user = api_db.get(User, viewer.user_id)
     user.employee_id = linked
@@ -384,3 +384,16 @@ def test_register_follows_the_viewers_workforce_tier(api_db, tier, grant, linked
 
     assert response.status_code == 200
     assert sorted(row["employee_id"] for row in response.json()["rows"]) == visible
+
+    # The employee file follows the same rule on every path that shows absences.
+    for employee_id in ("G2001", "G2002", "G2003"):
+        base = f"/api/v1/employees/{employee_id}"
+        allowed = employee_id in visible
+        for path in ("absences", "absences/episodes"):
+            assert viewer.get(f"{base}/{path}").status_code == (200 if allowed else 403)
+        detail = viewer.get(f"{base}/detail").json()
+        assert len(detail["recent_absences"]) == int(allowed)
+        assert detail["stats"]["absence_days"] == (1 if allowed else None)
+        assert ("absence" in {i["kind"] for i in detail["recent_activity"]}) is allowed
+        statement = viewer.get(f"{base}/statement/activity").json()
+        assert ("absence" in {i["kind"] for i in statement["items"]}) is allowed

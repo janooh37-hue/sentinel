@@ -26,11 +26,11 @@ from typing import Final
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.errors import NotFoundError, ValidationFailedError
+from app.api.errors import AppError, NotFoundError, ValidationFailedError
 from app.core.leave_lifecycle import TRAINING_LEAVE_TYPES, canonical_status, english_part
 from app.core.timesheet_codes import UNKNOWN_LEAVE, in_roster, is_void
 from app.db.models import Absence, Employee, Leave, TrainingEnrolment, TrainingMissedDay, User
-from app.services.workforce_scope_service import resolve_workforce_scope
+from app.services.workforce_scope_service import WorkforceScope, resolve_workforce_scope
 
 #: English leave types whose record explains an absence and therefore removes it.
 SUPERSEDING_LEAVE_TYPES: Final[frozenset[str]] = frozenset(
@@ -312,30 +312,48 @@ def list_episodes(db: Session, employee_id: str) -> list[Episode]:
     return _group_episodes(rows)
 
 
-def list_register(db: Session, viewer: User) -> list[tuple[Employee, Episode]]:
-    """The register ``viewer`` may read, newest last day first (ties: employee id).
+def _covers(scope: WorkforceScope, employee: Employee) -> bool:
+    """Whether the holder of ``scope`` may read this employee's absences.
 
-    Only a ``scoped`` workforce grant narrows it, to the people the grant covers.
-    ``self`` and ``none`` keep the whole register: a user with no grant resolves
-    to their own record alone, and ``leaves.view`` has always meant everyone.
+    Only a ``scoped`` workforce grant narrows them, to the people the grant covers.
+    ``self`` and ``none`` keep everyone: a user with no grant resolves to their
+    own record alone, and ``leaves.view`` has always meant everyone.
     """
+    return scope.workforce_access_tier != "scoped" or scope.allows_employee(
+        employee_id=employee.id,
+        department=employee.department,
+        duty_unit=employee.duty_unit,
+        duty_post=employee.duty_post,
+    )
+
+
+def may_read(db: Session, viewer: User | None, employee: Employee) -> bool:
+    """``_covers`` for one employee; ``None`` is an internal caller."""
+    return viewer is None or _covers(resolve_workforce_scope(db, viewer), employee)
+
+
+def readable_employee(db: Session, viewer: User, employee_id: str) -> Employee:
+    """The employee, or a refusal when ``viewer`` may not read their absences."""
+    employee = _get_employee_or_404(db, employee_id)
+    if not may_read(db, viewer, employee):
+        raise AppError(
+            "FORBIDDEN", "The employee is outside the assigned workforce scope.", http_status=403
+        )
+    return employee
+
+
+def list_register(db: Session, viewer: User) -> list[tuple[Employee, Episode]]:
+    """The register ``viewer`` may read, newest last day first (ties: employee id)."""
     scope = resolve_workforce_scope(db, viewer)
     pairs = db.execute(
         select(Absence, Employee)
         .join(Employee, Employee.id == Absence.employee_id)
         .order_by(Absence.employee_id, Absence.date)
     ).all()
-    narrowed = scope.workforce_access_tier == "scoped"
     out: list[tuple[Employee, Episode]] = []
     for employee, group in itertools.groupby(pairs, key=lambda pair: pair[1]):
-        if narrowed and not scope.allows_employee(
-            employee_id=employee.id,
-            department=employee.department,
-            duty_unit=employee.duty_unit,
-            duty_post=employee.duty_post,
-        ):
-            continue
-        out.extend((employee, episode) for episode in _group_episodes(row for row, _ in group))
+        if _covers(scope, employee):
+            out.extend((employee, episode) for episode in _group_episodes(row for row, _ in group))
     out.sort(key=lambda pair: (-pair[1].end.toordinal(), pair[0].id))
     return out
 
@@ -408,6 +426,8 @@ __all__ = [
     "list_for_employee",
     "list_register",
     "mark_course_days",
+    "may_read",
+    "readable_employee",
     "replace_episode",
     "supersedes_absence",
 ]

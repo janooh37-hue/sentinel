@@ -17334,7 +17334,7 @@ export interface components {
             /** Violations */
             violations: number;
             /** Absence Days */
-            absence_days: number;
+            absence_days: number | null;
             /** Ledger Count */
             ledger_count: number;
             /** Tenure Years */
