@@ -9,7 +9,7 @@
  * [{ employee_id, name, <column keys…> }].
  */
 
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { useFieldArray, useFormContext } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { EmployeePicker } from '@/pages/application/EmployeePicker'
+import { FieldLoadingContext } from '../fieldDefaults'
 import type { FieldProps, TemplateField } from '../types'
 
 type EmployeeLookup = components['schemas']['EmployeeLookupRead']
@@ -79,6 +80,7 @@ export function EmployeesTableField({
 
   const [busy, setBusy] = useState(false)
   const [lookupErr, setLookupErr] = useState<string | null>(null)
+  const holdForm = useContext(FieldLoadingContext)
 
   async function add(id: string | null): Promise<void> {
     const gid = (id ?? '').trim()
@@ -90,6 +92,7 @@ export function EmployeesTableField({
     }
     setBusy(true)
     setLookupErr(null)
+    const release = holdForm()
     try {
       const emp = await api.getEmployeeLookup(gid)
       const row: Row = { employee_id: emp.id, name: emp.name_ar || emp.name_en || '' }
@@ -105,6 +108,7 @@ export function EmployeesTableField({
       )
     } finally {
       setBusy(false)
+      release()
     }
   }
 

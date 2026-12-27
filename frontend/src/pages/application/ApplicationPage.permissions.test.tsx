@@ -63,7 +63,11 @@ vi.mock('@/lib/formDrafts', () => ({
   clearAllDrafts: vi.fn(),
   clearDraft: vi.fn(),
   loadDraft: vi.fn(() => null),
+  markDraft: vi.fn(),
+  markDraftSent: vi.fn(),
   saveDraft: vi.fn(),
+  settleDraftJob: vi.fn(),
+  unmarkDraft: vi.fn(),
 }))
 vi.mock('@/lib/useKeyboardShortcuts', () => ({ useShortcutAction: vi.fn() }))
 vi.mock('@/hooks/useEmailBasket', () => ({ useEmailBasket: () => ({ baskets: [] }) }))

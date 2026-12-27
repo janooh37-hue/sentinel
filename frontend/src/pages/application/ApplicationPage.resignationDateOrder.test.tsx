@@ -28,7 +28,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { useForm } from 'react-hook-form'
 
-import { loadDraft, saveDraft } from '@/lib/formDrafts'
+import { adoptDraftOwner, loadDraft, saveDraft } from '@/lib/formDrafts'
 import { restoreThenSeedResignationDate, todayIso } from './resignationDate'
 
 const TEMPLATE_ID = 'Resignation Letter'
@@ -52,7 +52,10 @@ function run(
 }
 
 describe('restoreThenSeedResignationDate — as called by ApplicationPage.tsx', () => {
-  beforeEach(() => window.localStorage.clear())
+  beforeEach(() => {
+    window.localStorage.clear()
+    adoptDraftOwner(7)
+  })
   afterEach(() => window.localStorage.clear())
 
   it('keeps a restored draft that already has its own resignation_date', () => {

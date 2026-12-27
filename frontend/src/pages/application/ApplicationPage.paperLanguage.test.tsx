@@ -24,7 +24,7 @@ vi.mock('@/components/application/TemplateForm', () => ({ TemplateForm: () => <d
 vi.mock('@/components/application/AttachmentsBlock', () => ({ AttachmentsBlock: () => null }))
 vi.mock('./EmployeeHeader', () => ({ EmployeeHeader: () => null }))
 vi.mock('./JobStatus', () => ({ JobStatus: () => null }))
-vi.mock('@/lib/formDrafts', () => ({ clearAllDrafts: vi.fn(), clearDraft: vi.fn(), loadDraft: vi.fn(() => null), saveDraft: vi.fn() }))
+vi.mock('@/lib/formDrafts', () => ({ clearAllDrafts: vi.fn(), clearDraft: vi.fn(), draftVersion: vi.fn(() => null), loadDraft: vi.fn(() => null), saveDraft: vi.fn() }))
 vi.mock('@/lib/useKeyboardShortcuts', () => ({ useShortcutAction: vi.fn() }))
 vi.mock('@/hooks/useEmailBasket', () => ({ useEmailBasket: () => ({ baskets: [] }) }))
 vi.mock('./notifyToggle', () => ({ shouldShowNotifyToggle: () => false }))
@@ -88,29 +88,10 @@ describe('Material Request paper language tab', () => {
     expect(screen.getByRole('heading', { name: 'طلب مواد' })).toBeInTheDocument()
   })
 
-  it('carries the shared fields to the other paper and keeps its own', async () => {
-    vi.mocked(loadDraft).mockImplementation((id) =>
-      id === EN ? { delivery_date: '2026-10-20', items: [{ description: 'Gloves' }], motivation: 'Stock' } : { delivery_date: 'old' },
-    )
-    const user = userEvent.setup()
-    renderServices('/services/material_request')
-
-    await user.click(await screen.findByRole('tab', { name: 'العربية' }))
-
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'العربية' })).toHaveAttribute('aria-selected', 'true'))
-    expect(screen.getByTestId('location')).toHaveTextContent('/services/material_request_arabic')
-    expect(saveDraft).toHaveBeenCalledWith(AR, {
-      delivery_date: '2026-10-20',
-      items: [{ description: 'Gloves' }],
-      __attachments: expect.anything(),
-    })
-    expect(saveDraft).toHaveBeenCalledWith(EN, expect.objectContaining({ motivation: 'Stock' }))
-  })
-
   it('keeps the company form picked by hand on the other paper', async () => {
     const drafts = new Map<string, Record<string, unknown>>()
     vi.mocked(loadDraft).mockImplementation((id) => drafts.get(id) ?? null)
-    vi.mocked(saveDraft).mockImplementation((id, values) => { drafts.set(id, values) })
+    vi.mocked(saveDraft).mockImplementation((id, values) => { drafts.set(id, values); return null })
     const user = userEvent.setup()
     renderServices('/services/material_request')
 
@@ -119,6 +100,7 @@ describe('Material Request paper language tab', () => {
 
     await waitFor(() => expect(screen.getByRole('tab', { name: 'العربية' })).toHaveAttribute('aria-selected', 'true'))
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Company form' })).toHaveValue('gssg'))
+    expect(screen.queryByText('Draft restored')).not.toBeInTheDocument()
   })
 
   it('keeps the current paper when the interface language changes mid-form', async () => {

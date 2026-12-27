@@ -5,16 +5,24 @@
  * manual effect-driven state.
  */
 
-import { useCallback } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect } from 'react'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
 import { closeFeedbackForm } from '@/components/feedback/feedbackFormStore'
 import { api, ApiError, type SessionUser } from '@/lib/api'
 import { AUTH_KEY, AuthContext, type AuthContextValue, type AuthStatus } from '@/lib/authContext'
+import { adoptDraftOwner, draftSession, endDraftSession, SESSION_KEY } from '@/lib/formDrafts'
 import { purgePdfCaches } from '@/lib/pdfCachePurge'
 import { logoutWithPush, withPushDeviceLock } from '@/lib/push'
 import { markActivity } from '@/lib/useLockState'
 
+
+/** Drops what was read for one account, so that the next does not see it. */
+function forgetAccountData(queryClient: QueryClient): void {
+  queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'auth-me' })
+  closeFeedbackForm()
+  purgePdfCaches()
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const queryClient = useQueryClient()
@@ -23,11 +31,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     queryKey: AUTH_KEY,
     // A 401 means "not signed in" — resolve it to null so the query stays in a
     // success state and status derivation is a clean data-presence check.
-    queryFn: async () => {
+    // A check overtaken by sign-in or sign-out, here (aborted) or in another tab
+    // (the session count moved), says nothing about who owns the form drafts
+    // now. A network or server error says nothing either.
+    queryFn: async ({ signal }) => {
+      const askedAt = draftSession()
+      // Before the answer is published: nothing of an earlier account's stays.
+      const answered = (id?: number): void => {
+        const before = queryClient.getQueryData<SessionUser | null>(AUTH_KEY)?.id
+        if (before !== undefined && before !== id) forgetAccountData(queryClient)
+      }
       try {
-        return await api.authMe()
+        const me = await api.authMe()
+        if (!signal.aborted) {
+          answered(me.id)
+          adoptDraftOwner(me.id, askedAt)
+        }
+        return me
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) return null
+        if (err instanceof ApiError && err.status === 401) {
+          if (!signal.aborted) {
+            answered()
+            endDraftSession(undefined, askedAt)
+          }
+          return null
+        }
         throw err
       }
     },
@@ -35,6 +63,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
     staleTime: 5 * 60_000,
   })
   const refetchMe = query.refetch
+
+  // Tabs share the session cookie: after a sign-in or sign-out elsewhere, ask
+  // who is signed in now. What is on screen stays until the answer says otherwise.
+  useEffect(() => {
+    const askAgain = (event: StorageEvent): void => {
+      if (event.key !== SESSION_KEY) return
+      // A question still out was asked before the change.
+      void queryClient.cancelQueries({ queryKey: AUTH_KEY }).then(() => refetchMe())
+    }
+    window.addEventListener('storage', askAgain)
+    return () => window.removeEventListener('storage', askAgain)
+  }, [queryClient, refetchMe])
 
   const status: AuthStatus = query.isPending ? 'loading' : query.data ? 'authed' : 'anon'
   const user = query.data ?? null
@@ -45,9 +85,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       markActivity()
       // An /auth/me request from the previous session must not repaint it.
       await queryClient.cancelQueries({ queryKey: AUTH_KEY })
-      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'auth-me' })
-      closeFeedbackForm()
-      purgePdfCaches()
+      forgetAccountData(queryClient)
+      adoptDraftOwner(me.id)
       queryClient.setQueryData(AUTH_KEY, me)
       return me
     }),
@@ -64,9 +103,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       } finally {
         await queryClient.cancelQueries({ queryKey: AUTH_KEY })
         queryClient.setQueryData(AUTH_KEY, null)
-        queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'auth-me' })
-        closeFeedbackForm()
-        purgePdfCaches()
+        forgetAccountData(queryClient)
+        endDraftSession(userId)
       }
     })
   }, [queryClient])
@@ -77,6 +115,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
 
   const setUser = useCallback(
     (next: SessionUser): void => {
+      adoptDraftOwner(next.id)
       queryClient.setQueryData(AUTH_KEY, next)
     },
     [queryClient],

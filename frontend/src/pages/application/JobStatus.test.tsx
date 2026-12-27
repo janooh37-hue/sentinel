@@ -45,6 +45,23 @@ describe('JobStatus failed job messages', () => {
     expect(screen.queryByText(rawMessage)).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['en', en.application.attachments.stagedMissing],
+    ['ar', ar.application.attachments.stagedMissing],
+  ])('tells the user to attach a purged upload again in %s', async (language, message) => {
+    await i18n.changeLanguage(language)
+    vi.mocked(api.getJob).mockResolvedValue({
+      job_id: 'j1',
+      status: 'failed',
+      error_code: 'STAGED_ATTACHMENT_MISSING',
+      error_message: "Staged attachment 'abc' is missing or expired",
+    })
+    render(<JobStatus jobId="j1" />)
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.queryByText(/STAGED_ATTACHMENT_MISSING|'abc'/)).not.toBeInTheDocument()
+  })
+
   it('keeps the server message for other error codes', async () => {
     vi.mocked(api.getJob).mockResolvedValue({
       job_id: 'j1',

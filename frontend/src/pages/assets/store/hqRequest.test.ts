@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { loadDraft } from '@/lib/formDrafts'
+import { adoptDraftOwner, loadDraft } from '@/lib/formDrafts'
 import { canOpenHqMaterialRequest, openHqMaterialRequest } from './hqRequest'
 
-beforeEach(() => window.localStorage.clear())
+beforeEach(() => {
+  window.localStorage.clear()
+  adoptDraftOwner(7)
+})
 
 describe('canOpenHqMaterialRequest', () => {
   const granted = (caps: string[]) => (cap: string) => caps.includes(cap)
@@ -26,11 +29,12 @@ describe('openHqMaterialRequest', () => {
     ])
 
     expect(loadDraft('Material Request Form')).toEqual({
+      __ownerId: 7,
       items: [
         { sno: '1', code: 'ST-0001', description: 'Gloves', unit: 'Box', qty: '4', quantity: '4', remarks: '' },
         { sno: '2', code: 'ST-0002', description: 'Tea', unit: 'Pack', qty: '12', quantity: '12', remarks: '' },
       ],
     })
-    expect(navigate).toHaveBeenCalledWith('/services/material_request?paper=en')
+    expect(navigate).toHaveBeenCalledWith('/services/material_request?paper=en', { state: { carriedDraft: true } })
   })
 })
