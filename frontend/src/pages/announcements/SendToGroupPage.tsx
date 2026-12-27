@@ -16,6 +16,7 @@ import { toast } from '@/lib/toast'
 import { AlertTriangle, MessageCircle, QrCode, Unlink } from 'lucide-react'
 
 import { api, type AnnouncementOut, type GroupSendOut } from '@/lib/api'
+import { isOutcomeUnknown } from '@/lib/smsDelivery'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useGatewayStatus, type GatewayState } from '@/lib/useGatewayStatus'
 import { FileDropzone } from './FileDropzone'
@@ -29,6 +30,17 @@ import { PhonePreview, WebChatWindow, type PreviewAttachment } from './MessagePr
 import { applyMentions, type MentionTarget } from './mention'
 
 type AttachMode = 'none' | 'book' | 'upload'
+
+/** Why a recipient shows ✗: a message that may have arrived is not called failed. */
+function SendFailure({ error }: { error?: string | null }): React.JSX.Element {
+  const { t } = useTranslation()
+  const maybeArrived = isOutcomeUnknown({ status: 'failed', error })
+  return (
+    <span className="text-muted-foreground" title={maybeArrived ? undefined : (error ?? undefined)}>
+      — {t(maybeArrived ? 'notify.outcomeUnknown' : 'sendToGroup.groupSendFailed')}
+    </span>
+  )
+}
 
 export function SendToGroupPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -764,11 +776,7 @@ export function SendToGroupPage(): React.JSX.Element {
                 <span dir="auto" className="text-foreground">
                   {row.group_name}
                 </span>
-                {!row.ok && (
-                  <span className="text-muted-foreground" title={row.error ?? undefined}>
-                    — {t('sendToGroup.groupSendFailed')}
-                  </span>
-                )}
+                {!row.ok && <SendFailure error={row.error} />}
               </li>
             ))}
           </ul>
@@ -787,11 +795,7 @@ export function SendToGroupPage(): React.JSX.Element {
                   {row.ok && row.fell_back && (
                     <span className="text-muted-foreground">{t('sendToGroup.direct.fellBack')}</span>
                   )}
-                  {!row.ok && (
-                    <span className="text-muted-foreground" title={row.error ?? undefined}>
-                      — {t('sendToGroup.groupSendFailed')}
-                    </span>
-                  )}
+                  {!row.ok && <SendFailure error={row.error} />}
                 </li>
               ))}
             </ul>

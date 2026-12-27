@@ -431,4 +431,26 @@ describe('SendToGroupPage', () => {
     expect(await screen.findByText('Ahmed')).toBeInTheDocument()
     expect(screen.getByText('sendToGroup.direct.tag')).toBeInTheDocument()
   })
+
+  it('says a recipient with an unknown outcome may have the message, not that it failed', async () => {
+    const unknown = 'Interrupted while sending; outcome unknown'
+    vi.mocked(api.sendAnnouncement).mockResolvedValue({
+      announcement_id: 1,
+      sent: 0,
+      failed: 2,
+      results: [{ group_id: 'g1', group_name: 'Alpha group', ok: false, error: unknown }],
+      direct_results: [
+        { employee_id: 'G-1023', employee_name: 'Ahmed', ok: false, fell_back: false, error: unknown },
+      ],
+    })
+    renderPage()
+    await screen.findByText('Alpha')
+    await userEvent.type(screen.getByRole('textbox', { name: 'sendToGroup.message' }), 'Hello')
+    await userEvent.click(screen.getByRole('button', { name: 'stub-add-direct' }))
+    await userEvent.click(screen.getByRole('button', { name: 'sendToGroup.send' }))
+    await userEvent.click(screen.getByRole('button', { name: 'sendToGroup.confirmSend.send' }))
+    await screen.findByText('Ahmed')
+    expect(screen.queryAllByText(/notify\.outcomeUnknown/)).toHaveLength(2)
+    expect(screen.queryByText(/sendToGroup\.groupSendFailed/)).not.toBeInTheDocument()
+  })
 })
