@@ -70614,7 +70614,14 @@
             "title": "Violations"
           },
           "absence_days": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Absence Days"
           },
           "ledger_count": {

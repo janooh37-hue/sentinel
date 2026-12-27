@@ -133,8 +133,7 @@ _ITEM_EDITABLE = frozenset(
 def _write(db: Session) -> Iterator[None]:
     """Lock, read, check and write as one serial step; roll back on any failure.
 
-    A unique-index race on the active drawing becomes the same 409 as the
-    service check; any other residual constraint violation is a 409 too.
+    A residual constraint violation is a 409.
     """
     begin_immediate_if_idle(db)
     try:
@@ -143,8 +142,6 @@ def _write(db: Session) -> Iterator[None]:
     except IntegrityError as exc:
         db.rollback()
         message = str(exc.orig)
-        if "uniform_items.drawing" in message:
-            raise _drawing_in_use() from exc
         if "ck_uniform_sizes_on_hand" in message:
             raise ConflictError(
                 "uniform_insufficient_stock", "Not enough stock on the shelf."
@@ -155,12 +152,6 @@ def _write(db: Session) -> Iterator[None]:
     except BaseException:
         db.rollback()
         raise
-
-
-def _drawing_in_use(drawing: str | None = None) -> ConflictError:
-    return ConflictError(
-        "uniform_drawing_in_use", "Another active item already uses this drawing.", drawing=drawing
-    )
 
 
 def _not_future(value: dt.date, field: str) -> dt.date:
@@ -380,11 +371,6 @@ def _name_taken(db: Session, name_en: str, *, exclude_id: int | None = None) -> 
     return db.scalar(stmt) is not None
 
 
-def _require_drawing_free(db: Session, drawing: str, *, exclude_id: int | None = None) -> None:
-    if drawing in uniform_repo.used_drawings(db, exclude_item_id=exclude_id):
-        raise _drawing_in_use(drawing)
-
-
 def _unique_labels(labels: Sequence[str]) -> list[str]:
     cleaned = [_clean_label(label) for label in labels]
     seen: set[str] = set()
@@ -428,7 +414,6 @@ def create_item(
                 "An active item already has this name.",
                 name_en=clean_en,
             )
-        _require_drawing_free(db, kind)
         highest = db.scalar(select(UniformItem.sort_order).order_by(UniformItem.sort_order.desc()))
         row = UniformItem(
             name_en=clean_en,
@@ -493,15 +478,16 @@ def update_item(
     with _write(db):
         row = _get_item(db, item_id)
         _require_version(row, if_match)
-        if row.archived_at is None:
-            if "name_en" in data and _name_taken(db, data["name_en"], exclude_id=row.id):
-                raise ConflictError(
-                    "uniform_item_name_exists",
-                    "An active item already has this name.",
-                    name_en=data["name_en"],
-                )
-            if "drawing" in data and data["drawing"] != row.drawing:
-                _require_drawing_free(db, data["drawing"], exclude_id=row.id)
+        if (
+            row.archived_at is None
+            and "name_en" in data
+            and _name_taken(db, data["name_en"], exclude_id=row.id)
+        ):
+            raise ConflictError(
+                "uniform_item_name_exists",
+                "An active item already has this name.",
+                name_en=data["name_en"],
+            )
         before = {key: getattr(row, key) for key in data}
         for key, value in data.items():
             setattr(row, key, value)
@@ -524,7 +510,7 @@ def _item_holds(db: Session, item_id: int) -> int:
 
 
 def archive_item(db: Session, item_id: int, *, actor: str | None = None) -> UniformItem:
-    """Archive when the shelf is empty and nobody holds it; frees its drawing."""
+    """Archive when the shelf is empty and nobody holds it."""
     with _write(db):
         row = _get_item(db, item_id)
         if row.archived_at is not None:

@@ -10,7 +10,6 @@ from threading import Barrier
 
 import pytest
 from sqlalchemy import create_engine, func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.errors import AppError
@@ -640,47 +639,29 @@ def test_create_item_rules(db: Session) -> None:
     assert _code(exc) == "uniform_item_name_exists"
 
 
-def test_drawing_in_use_on_create_and_update(db: Session) -> None:
-    polo = _polo(db)
-    with pytest.raises(AppError) as exc:
+def test_active_garments_may_share_a_drawing(db: Session) -> None:
+    _polo(db)
+    # One more than the twelve drawings, every one of them a polo.
+    for number in range(12):
         svc.create_item(
-            db, name_en="Polo two", name_ar="قميص", group_key="guard", drawing="polo", sizes=["M"]
+            db,
+            name_en=f"Polo {number}",
+            name_ar="قميص",
+            group_key="guard",
+            drawing="polo",
+            sizes=["M"],
         )
-    assert (_status(exc), _code(exc)) == (409, "uniform_drawing_in_use")
     cap = svc.create_item(
         db, name_en="Cap", name_ar="قبعة", group_key="guard", drawing="cap", sizes=["one"]
     )
-    with pytest.raises(AppError) as exc:
-        svc.update_item(db, cap.id, {"drawing": "polo"}, if_match=svc.item_etag(cap))
-    assert (_status(exc), _code(exc)) == (409, "uniform_drawing_in_use")
-    # Keeping one's own drawing is always allowed.
-    kept = svc.update_item(
-        db, polo.id, {"drawing": "polo", "name_en": "Guard polo"}, if_match=svc.item_etag(polo)
-    )
-    assert (kept.drawing, kept.name_en, kept.version) == ("polo", "Guard polo", 2)
-
-
-def test_drawing_index_race_maps_to_409(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-    _polo(db)
-    monkeypatch.setattr(uniform_repo, "used_drawings", lambda *_a, **_k: set())
-    with pytest.raises(AppError) as exc:
-        svc.create_item(
-            db, name_en="Polo two", name_ar="قميص", group_key="guard", drawing="polo", sizes=["M"]
+    moved = svc.update_item(db, cap.id, {"drawing": "polo"}, if_match=svc.item_etag(cap))
+    assert moved.drawing == "polo"
+    assert (
+        db.scalar(
+            select(func.count()).select_from(UniformItem).where(UniformItem.drawing == "polo")
         )
-    assert (_status(exc), _code(exc)) == (409, "uniform_drawing_in_use")
-    assert isinstance(exc.value.__cause__, IntegrityError)
-    assert db.scalar(select(func.count()).select_from(UniformItem)) == 1
-
-
-def test_archive_and_delete_free_the_drawing(db: Session) -> None:
-    polo = _polo(db)
-    svc.archive_item(db, polo.id)
-    again = svc.create_item(
-        db, name_en="Polo", name_ar="قميص", group_key="guard", drawing="polo", sizes=["M"]
+        == 14
     )
-    svc.delete_item(db, again.id)
-    third = _polo(db)
-    assert third.drawing == "polo"
 
 
 def test_update_item_version_and_tracking(db: Session) -> None:

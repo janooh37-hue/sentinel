@@ -35,7 +35,7 @@ const schema = z.object({
   sizes: z.array(z.string().trim().min(1, 'assets.uniform.sizeRequired').max(16, 'assets.uniform.errors.invalidSizeLabel')).min(1, 'assets.uniform.sizesRequired'),
   newSize: z.string(),
   preset: z.enum(['letters', 'shoe', 'waist', 'one']),
-  drawing: z.enum(UNIFORM_ART_KINDS).nullable(),
+  drawing: z.enum(UNIFORM_ART_KINDS),
 })
 type Values = z.input<typeof schema>
 
@@ -60,16 +60,15 @@ function AddItemForm({ items, mutation, refreshFailed, onRetry, onOpenChange }: 
   const editable = useCapabilities().has('uniform.edit')
   const id = useId()
   const [reviewSize, setReviewSize] = useState(false)
-  const occupied = new Set(items.filter(item => !item.archived_at).map(item => item.drawing))
-  const available = UNIFORM_ART_GROUPS.flatMap(group => UNIFORM_ART_LABELS.filter(art => art.group === group.id && !occupied.has(art.kind)).map(art => art.kind))
+  // Drawings may repeat; a new item still starts on one no active item shows.
+  const shown = new Set(items.filter(item => !item.archived_at).map(item => item.drawing))
+  const drawings = UNIFORM_ART_GROUPS.flatMap(group => UNIFORM_ART_LABELS.filter(art => art.group === group.id).map(art => art.kind))
   const { control, register, handleSubmit, getValues, setValue, setError, clearErrors, formState: { errors } } = useForm<Values, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema),
-    defaultValues: { name_en: '', name_ar: '', description_en: '', description_ar: '', group_key: '', default_qty: '2', sizes: [...presets.letters], newSize: '', preset: 'letters', drawing: available[0] ?? null },
+    defaultValues: { name_en: '', name_ar: '', description_en: '', description_ar: '', group_key: '', default_qty: '2', sizes: [...presets.letters], newSize: '', preset: 'letters', drawing: drawings.find(kind => !shown.has(kind)) ?? drawings[0] },
   })
   const sizes = useWatch({ control, name: 'sizes' })
   const drawing = useWatch({ control, name: 'drawing' })
-  const pendingSize = !!useWatch({ control, name: 'newSize' }).trim()
-  const reason = !available.length || !drawing || !available.includes(drawing) ? t('assets.uniform.saveDisabledReason') : ''
   const busy = mutation.isPending
   function stage(): boolean {
     if (!editable || busy) return false
@@ -91,7 +90,7 @@ function AddItemForm({ items, mutation, refreshFailed, onRetry, onOpenChange }: 
       return
     }
     void handleSubmit(values => {
-      if (!editable || busy || reason || !values.drawing || !values.group_key) return
+      if (!editable || busy || !values.group_key) return
       mutation.mutate({ name_en: values.name_en, name_ar: values.name_ar, description_en: values.description_en || null, description_ar: values.description_ar || null, group_key: values.group_key, drawing: values.drawing, default_qty: Number(values.default_qty), sizes: values.sizes }, { onSuccess: () => { toast.success(t('assets.uniform.itemSaved')); onOpenChange(false) } })
     })(event)
   }}>
@@ -113,9 +112,9 @@ function AddItemForm({ items, mutation, refreshFailed, onRetry, onOpenChange }: 
           <div className="flex items-end gap-2"><div className="min-w-0 max-w-[200px] flex-1 space-y-1.5"><label htmlFor={`${id}-size`} className="text-sm font-medium">{t('assets.uniform.addSize')}</label><Input id={`${id}-size`} {...register('newSize', { onChange: () => setReviewSize(false) })} className="min-h-11" dir="ltr" maxLength={16} aria-invalid={!!errors.newSize} aria-describedby={`${id}-size-error`} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); stage() } }} /></div><Button type="button" variant="secondary" className="min-h-11" onClick={stage}>{t('assets.uniform.add')}</Button></div>
           <p id={`${id}-size-error`} role={errors.newSize ? 'alert' : undefined} className="text-xs text-destructive-text">{errors.newSize?.message ? t(errors.newSize.message) : ''}</p>{fieldError('sizes')}
         </section>
-        <div className="mt-5"><DrawingPicker items={items} value={drawing} onChange={value => setValue('drawing', value)} disabled={busy || !editable} /></div>
+        <div className="mt-5"><DrawingPicker value={drawing} onChange={value => setValue('drawing', value)} disabled={busy || !editable} /></div>
       </fieldset>
     </DialogBody>
-    <DialogFooter><p id={`${id}-reason`} role="status" className="me-auto text-sm text-muted-foreground">{reason}{reviewSize && <span className="block">{t('assets.uniform.sizeStaged')}</span>}</p><Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => onOpenChange(false)}>{t('assets.uniform.cancel')}</Button><Button type="submit" className="min-h-11" disabled={(!!reason && !pendingSize) || busy || !editable} aria-describedby={`${id}-reason`}>{t('assets.uniform.save')}</Button></DialogFooter>
+    <DialogFooter><p id={`${id}-reason`} role="status" className="me-auto text-sm text-muted-foreground">{reviewSize && t('assets.uniform.sizeStaged')}</p><Button type="button" variant="secondary" className="min-h-11" disabled={busy} onClick={() => onOpenChange(false)}>{t('assets.uniform.cancel')}</Button><Button type="submit" className="min-h-11" disabled={busy || !editable} aria-describedby={`${id}-reason`}>{t('assets.uniform.save')}</Button></DialogFooter>
   </form>
 }
