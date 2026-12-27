@@ -96,6 +96,7 @@ def test_row_is_committed_before_the_gateway_is_called(sessions, monkeypatch, wh
 @pytest.mark.parametrize("whatsapp", [True, False])
 def test_a_stop_between_send_and_save_is_unknown_and_never_resent(sessions, monkeypatch, whatsapp):
     _channels(monkeypatch, whatsapp=whatsapp)
+    channel = "whatsapp" if whatsapp else "sms"
     calls: list[int] = []
 
     def die() -> None:
@@ -106,8 +107,10 @@ def test_a_stop_between_send_and_save_is_unknown_and_never_resent(sessions, monk
     with sessions() as db, pytest.raises(Stopped):
         _press_send(db)
     (row,) = _rows(sessions)
-    assert (row.status, row.channel) == ("queued", None)
+    assert (row.status, row.channel) == ("queued", channel)
 
+    # The other channel is switched on today: the row keeps the one that was used.
+    _channels(monkeypatch, whatsapp=not whatsapp)
     with sessions() as db:
         # A claim this young may still be on its way: left alone.
         assert notify_dispatch.retry_queued(db) == 0
@@ -117,10 +120,92 @@ def test_a_stop_between_send_and_save_is_unknown_and_never_resent(sessions, monk
     (row,) = _rows(sessions)
     assert (row.status, row.channel, row.error) == (
         "failed",
-        "whatsapp" if whatsapp else "sms",
+        channel,
         notify_dispatch._OUTCOME_UNKNOWN,
     )
     assert calls == [1]
+
+
+@pytest.mark.parametrize(
+    ("how", "reason"),
+    [
+        ("number_not_registered", "not_on_whatsapp"),
+        ("send_says_not_registered", "not_on_whatsapp"),
+        ("retry_gives_up", "whatsapp_unrecoverable"),
+    ],
+)
+def test_a_stop_after_the_fall_back_is_an_interrupted_sms(sessions, monkeypatch, how, reason):
+    _channels(monkeypatch, whatsapp=True)
+    if how == "number_not_registered":
+        monkeypatch.setattr(openwa_client, "is_registered", lambda phone: False)
+    elif how == "send_says_not_registered":
+        refused = openwa_client.SendResult(ok=False, not_registered=True)
+        monkeypatch.setattr(openwa_client, "send", lambda phone, text, **_: refused)
+
+    def die() -> None:
+        raise Stopped
+
+    _gateway(monkeypatch, False, die)
+    with sessions() as db, pytest.raises(Stopped):
+        if how == "retry_gives_up":
+            row = _queued("x")
+            row.attempts = 1
+            row.created_at = notify_dispatch._now() - timedelta(hours=1)
+            db.add(row)
+            db.commit()
+            notify_dispatch.retry_queued(db)
+        else:
+            _press_send(db)
+    (row,) = _rows(sessions)
+    assert (row.status, row.channel, row.fell_back, row.fallback_reason) == (
+        "queued",
+        "sms",
+        True,
+        reason,
+    )
+
+    with sessions() as db:
+        later = row.claimed_at + notify_dispatch.CLAIM_TIMEOUT + timedelta(seconds=1)
+        assert notify_dispatch.retry_queued(db, now=later) == 1
+    (row,) = _rows(sessions)
+    assert (row.status, row.channel, row.fell_back, row.error) == (
+        "failed",
+        "sms",
+        True,
+        notify_dispatch._OUTCOME_UNKNOWN,
+    )
+
+
+def test_a_row_queued_again_is_released_and_retried(sessions, monkeypatch):
+    _channels(monkeypatch, whatsapp=True)
+    answers = [
+        openwa_client.SendResult(ok=False, error="503"),
+        openwa_client.SendResult(ok=True, message_id="m1"),
+    ]
+    monkeypatch.setattr(openwa_client, "send", lambda phone, text, **_: answers.pop(0))
+    with sessions() as db:
+        _press_send(db)
+    (row,) = _rows(sessions)
+    assert (row.status, row.channel, row.claimed_at) == ("queued", "whatsapp", None)
+    with sessions() as db:
+        assert notify_dispatch.retry_queued(db, now=row.next_retry_at) == 1
+    assert [r.status for r in _rows(sessions)] == ["sent"]
+
+
+def test_a_claim_of_the_old_code_ends_unknown_with_no_guessed_channel(sessions, monkeypatch):
+    _channels(monkeypatch, whatsapp=False)
+    with sessions() as db:
+        row = _queued("x")
+        row.channel = None  # how the old code claimed: no channel and no time
+        db.add(row)
+        db.commit()
+        assert notify_dispatch.retry_queued(db) == 1
+    (row,) = _rows(sessions)
+    assert (row.status, row.error, row.channel) == (
+        "failed",
+        notify_dispatch._OUTCOME_UNKNOWN,
+        None,
+    )
 
 
 def test_retry_job_runs_during_a_manual_send(sessions, monkeypatch):

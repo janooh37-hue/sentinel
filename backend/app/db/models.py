@@ -1844,7 +1844,8 @@ class OutboundMessage(Base):
     """One row per outbound notification attempt across all channels.
 
     Unifies the retired sms_messages / whatsapp_messages logs. ``channel`` is the
-    channel actually used; NULL when the attempt failed before routing (no phone).
+    channel actually used, saved before its gateway call; NULL when the attempt
+    failed before routing (no phone) or an older claim was interrupted.
     ``status`` is queued|sent|failed|skipped; ``skipped`` (with ``skip_reason``
     default_off|user_off) logs an automatic send suppressed by the event default
     or the operator's switch, and is terminal like ``sent``. ``delivery_state`` is
@@ -1852,8 +1853,8 @@ class OutboundMessage(Base):
     Pending|Delivered|Failed). ``fell_back``/``fallback_reason`` record a WhatsApp→SMS
     downgrade.
     ``attempts``/``next_retry_at`` drive the bounded WhatsApp retry queue.
-    A ``queued`` row with no channel is claimed by the sender that set
-    ``claimed_at``. ``idempotency_key`` names the message to the SMS gateway.
+    A ``queued`` row with ``claimed_at`` is claimed by the sender that set it; one
+    without it is waiting. ``idempotency_key`` names the message to the SMS gateway.
     """
 
     __tablename__ = "outbound_messages"
