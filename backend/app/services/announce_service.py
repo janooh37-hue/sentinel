@@ -381,7 +381,8 @@ def send_direct_announcement(
             except notify_dispatch.NotifyDisabledError:
                 raise  # config-level: no channel enabled — identical for every recipient
             except Exception as exc:
-                results.append(DirectSendResult(emp.id, name, ok=False, error=str(exc)))
+                db.rollback()  # or every later employee fails on the same session
+                results.append(DirectSendResult(emp_id, name, ok=False, error=str(exc)))
                 continue
             results.append(
                 DirectSendResult(
@@ -410,5 +411,6 @@ def send_direct_announcement(
             )
             results.append(DirectSendResult(emp.id, name, ok=row.status == "sent", error=row.error))
         except Exception as exc:
-            results.append(DirectSendResult(emp.id, name, ok=False, error=str(exc)))
+            db.rollback()
+            results.append(DirectSendResult(emp_id, name, ok=False, error=str(exc)))
     return results

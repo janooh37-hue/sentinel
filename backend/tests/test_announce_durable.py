@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import timedelta
 
 import httpx
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
 
 from app.config import get_settings
@@ -139,3 +140,69 @@ def test_a_file_sent_to_one_employee_is_on_record_before_the_call(sessions, monk
         assert notify_dispatch.retry_queued(db, now=later) == 1
         row = db.scalars(select(OutboundMessage)).one()
         assert (row.status, row.error) == ("failed", notify_dispatch._OUTCOME_UNKNOWN)
+
+
+def _busy_quickly(sessions) -> sqlite3.Connection:
+    """A second writer's connection; the app's own gives up after 100 ms, not 5 s."""
+    engine = sessions.kw["bind"]
+    event.listen(engine, "connect", lambda c, _: c.execute("PRAGMA busy_timeout=100"))
+    engine.dispose()
+    return sqlite3.connect(engine.url.database, isolation_level=None)
+
+
+def _two_employees(sessions, monkeypatch) -> None:
+    with sessions() as db:
+        for number in (1, 2):
+            db.add(
+                Employee(
+                    id=f"G{number}",
+                    name_en=f"N{number}",
+                    contact=f"050123456{number}",
+                    status="Active",
+                )
+            )
+        db.commit()
+    monkeypatch.setattr(openwa_client, "is_registered", lambda phone: True)
+
+
+_PDF = announce_service.Attachment(filename="x.pdf", data=b"%PDF")
+
+
+def _direct(db, attachment):
+    try:
+        return announce_service.send_direct_announcement(
+            db, employee_ids=["G1", "G2"], text="t", attachment=attachment, sent_by=1
+        )
+    except Exception as exc:
+        pytest.fail(f"the broadcast stopped: {exc!r}")
+
+
+@pytest.mark.parametrize("attachment", [None, _PDF], ids=["text", "file"])
+def test_a_busy_database_fails_one_employee_not_the_broadcast(sessions, monkeypatch, attachment):
+    _two_employees(sessions, monkeypatch)
+    lock = _busy_quickly(sessions)
+    called: list[str] = []
+
+    def answer(chat_id, *_args, **_kwargs):
+        called.append(chat_id)
+        return openwa_client.SendResult(ok=True, message_id="m")
+
+    monkeypatch.setattr(openwa_client, "send", answer)
+    monkeypatch.setattr(openwa_client, "send_file", answer)
+    log_row, tries = notify_dispatch._log_row, []
+
+    def busy_once(db, **kw):
+        tries.append(1)
+        if len(tries) == 2:
+            lock.execute("ROLLBACK")
+        return log_row(db, **kw)
+
+    monkeypatch.setattr(notify_dispatch, "_log_row", busy_once)
+    lock.execute("BEGIN IMMEDIATE")
+    with sessions() as db:
+        results = _direct(db, attachment)
+    lock.close()
+
+    assert [(r.employee_id, r.ok) for r in results] == [("G1", False), ("G2", True)]
+    assert "locked" in results[0].error
+    assert len(called) == 1
