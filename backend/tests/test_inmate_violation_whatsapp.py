@@ -692,3 +692,37 @@ def test_each_claim_in_a_retry_run_has_its_own_time(
         select(GroupAnnouncementSend.claimed_at).order_by(GroupAnnouncementSend.id)
     ).all()
     assert claims[0] < claims[1]
+
+
+def test_the_approval_callback_makes_a_first_attempt_only(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _gateway_answers(env, monkeypatch, _REFUSED)
+    _approved_post(env)
+    scheduler_service._run_notify_retry()  # the scheduler got there first
+    post = _post(env.db)
+    post.next_retry_at = notify_dispatch._now() - timedelta(seconds=1)  # due: the job's turn
+    env.db.commit()
+
+    _run_queued(env)
+
+    assert (len(calls), _post(env.db).attempts) == (1, 1)
+
+
+def test_a_post_just_put_off_is_not_claimed_again(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _gateway_answers(env, monkeypatch, _REFUSED)
+    _approved_post(env)
+    env.queued.clear()
+    real = inmate_violation_whatsapp._attempt
+
+    def after_another_sender(db: Session, row_id: int, *, now: datetime) -> bool:
+        with Session(env.db.get_bind()) as other:  # between the job's list and its claim
+            real(other, row_id, now=now)
+        return real(db, row_id, now=now)
+
+    monkeypatch.setattr(inmate_violation_whatsapp, "_attempt", after_another_sender)
+    inmate_violation_whatsapp.retry_due(env.db)
+
+    assert (len(calls), _post(env.db).attempts) == (1, 1)

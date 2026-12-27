@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Select, event, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, event, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -181,14 +181,17 @@ def _unclaimed() -> Select[int]:
 
 
 def deliver(version_id: int) -> None:
-    """Make the attempt that follows an approval."""
+    """Make the first attempt at a post, unless the retry job already has."""
     from app.db import session as session_mod
     from app.services import notify_dispatch
 
     try:
         with session_mod.SessionLocal() as db:
             row_id = db.scalar(
-                _unclaimed().where(GroupAnnouncement.idempotency_key == f"{KEY_PREFIX}{version_id}")
+                _unclaimed().where(
+                    GroupAnnouncement.idempotency_key == f"{KEY_PREFIX}{version_id}",
+                    func.coalesce(GroupAnnouncementSend.attempts, 0) == 0,
+                )
             )
             if row_id is not None:
                 _attempt(db, row_id, now=notify_dispatch._now())
@@ -279,7 +282,7 @@ def _attempt(db: Session, row_id: int, *, now: datetime) -> bool:
         db,
         row_id,
         attempts,
-        claimed_at=now,
+        now=now,
         attempts=attempts + 1,
         group_id=group[0],
         group_name=group[1],
@@ -325,14 +328,25 @@ def _attempt(db: Session, row_id: int, *, now: datetime) -> bool:
     return outcome["status"] != "queued"
 
 
-def _claim(db: Session, row_id: int, seen: int, /, **values: object) -> bool:
-    """:func:`_update_unclaimed`, committed."""
-    claimed = _update_unclaimed(db, row_id, seen, **values)
+def _claim(db: Session, row_id: int, seen: int, /, *, now: datetime, **values: object) -> bool:
+    """Claim a due post: :func:`_update_unclaimed`, committed."""
+    due = or_(
+        GroupAnnouncementSend.next_retry_at.is_(None),
+        GroupAnnouncementSend.next_retry_at <= now,
+    )
+    claimed = _update_unclaimed(db, row_id, seen, due, claimed_at=now, **values)
     db.commit()
     return claimed
 
 
-def _update_unclaimed(db: Session, row_id: int, seen: int, /, **values: object) -> bool:
+def _update_unclaimed(
+    db: Session,
+    row_id: int,
+    seen: int,
+    /,
+    *conditions: ColumnElement[bool],
+    **values: object,
+) -> bool:
     """Update a row still queued, unclaimed and tried ``seen`` times."""
     claim = db.execute(
         update(GroupAnnouncementSend)
@@ -341,6 +355,7 @@ def _update_unclaimed(db: Session, row_id: int, seen: int, /, **values: object) 
             GroupAnnouncementSend.status == "queued",
             GroupAnnouncementSend.claimed_at.is_(None),
             func.coalesce(GroupAnnouncementSend.attempts, 0) == seen,
+            *conditions,
         )
         .values(**values)
     )
