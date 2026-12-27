@@ -776,8 +776,10 @@ def revoke_session(db: Session, raw_token: str, device: LogoutRequest | None = N
             AuthSessionModel.token_hash == security.hash_token(raw_token)
         )
     ).scalar_one_or_none()
-    if row is None or row.revoked:
+    if row is None:
         return
+    # An already revoked session still signs its device out: an idle timeout
+    # revokes before the user can press Sign out.
     if device:
         if device.expected_user_id != row.user_id:
             raise AppError("SESSION_CHANGED", "Another account is signed in.", http_status=409)
