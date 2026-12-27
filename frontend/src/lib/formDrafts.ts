@@ -28,7 +28,8 @@ const KEY_PREFIX = 'gssg.draft.'
 // Shared by every tab, as the session cookie is: a tab left open from an
 // earlier session can neither read nor write once the account changes.
 const OWNER_KEY = 'gssg.draft-owner'
-const SESSION_KEY = 'gssg.draft-session'
+/** Another tab signed in or out when this key changes. */
+export const SESSION_KEY = 'gssg.draft-session'
 const TTL_MS = 24 * 60 * 60 * 1000
 
 let ownerId: number | null = null
@@ -113,7 +114,9 @@ export function endDraftSession(userId?: number, askedAt?: number): void {
     if (userId !== undefined && held !== null && held !== String(userId)) return
     window.localStorage.removeItem(OWNER_KEY)
     for (const key of draftKeys()) window.localStorage.removeItem(key)
-    countSession()
+    // Tabs ask again on each count. A sign-out is always news; a refusal only
+    // while someone was still recorded, or refused tabs would ask each other forever.
+    if (askedAt === undefined || held !== null) countSession()
   } catch {
     // ignore
   }

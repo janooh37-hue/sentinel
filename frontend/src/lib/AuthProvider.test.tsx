@@ -364,6 +364,105 @@ describe('AuthProvider form drafts', () => {
     expect(subject()).toBe('Signed in again')
   })
 
+  /** What the browser tells this tab after another one wrote `key`. */
+  const fromAnotherTab = (key: string): void => {
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue: localStorage.getItem(key) }))
+    })
+  }
+
+  function WhoAmI(): React.JSX.Element {
+    const { status, user } = useAuth()
+    return <output>{status === 'authed' ? `account ${user!.id}` : status}</output>
+  }
+
+  /** Renders with something already read for the first account. */
+  function startAs(): QueryClient {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(['ledger'], 'for account 7')
+    render(
+      <QueryClientProvider client={client}>
+        <AuthProvider>
+          <WhoAmI />
+        </AuthProvider>
+      </QueryClientProvider>,
+    )
+    return client
+  }
+
+  const gone = new ApiError(401, 'NOT_AUTHENTICATED', 'Not signed in')
+
+  it.each([
+    ['another account', 'account 8'],
+    ['nobody', 'anon'],
+  ])('shows %s after another tab changes who is signed in', async (who, shown) => {
+    const authMe = vi.spyOn(api, 'authMe').mockResolvedValue(USER)
+    const client = startAs()
+    await screen.findByText('account 7')
+    const tab = await otherTab()
+
+    if (who === 'nobody') {
+      tab.endDraftSession(USER.id)
+      authMe.mockRejectedValue(gone)
+    } else {
+      tab.adoptDraftOwner(8)
+      authMe.mockResolvedValue({ ...USER, id: 8 })
+    }
+    fromAnotherTab('gssg.draft-session')
+
+    expect(await screen.findByText(shown)).toBeVisible()
+    expect(client.getQueryData(['ledger']), 'what was read for account 7').toBeUndefined()
+  })
+
+  it('stays as it is while asking, and when the same account only signed in again', async () => {
+    const authMe = vi.spyOn(api, 'authMe').mockResolvedValue(USER)
+    const client = startAs()
+    await screen.findByText('account 7')
+    const tab = await otherTab()
+    tab.adoptDraftOwner(USER.id)
+    let answer!: (me: SessionUser) => void
+    authMe.mockReturnValue(new Promise<SessionUser>((done) => { answer = done }))
+
+    // Drafts and settings are written all the time; only the session count asks.
+    fromAnotherTab('gssg.lang')
+    fromAnotherTab('gssg.draft-session')
+    await waitFor(() => expect(authMe).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('status'), 'while asking').toHaveTextContent('account 7')
+    await act(async () => answer(USER))
+
+    expect(screen.getByRole('status')).toHaveTextContent('account 7')
+    expect(stored()).not.toBeNull()
+    expect(client.getQueryData(['ledger'])).toBe('for account 7')
+  })
+
+  it('asks again when the change arrives before the first answer', async () => {
+    const authMe = vi.spyOn(api, 'authMe').mockReturnValueOnce(new Promise<SessionUser>(() => {}))
+    startAs()
+    await waitFor(() => expect(authMe).toHaveBeenCalledTimes(1))
+    const tab = await otherTab()
+    tab.adoptDraftOwner(8)
+    authMe.mockResolvedValue({ ...USER, id: 8 })
+
+    fromAnotherTab('gssg.draft-session')
+
+    expect(await screen.findByText('account 8')).toBeVisible()
+  })
+
+  it('does not set the other tabs asking again when its own refusal is old news', async () => {
+    const authMe = vi.spyOn(api, 'authMe').mockResolvedValue(USER)
+    startAs()
+    await screen.findByText('account 7')
+    const tab = await otherTab()
+    tab.endDraftSession(USER.id)
+    const count = localStorage.getItem('gssg.draft-session')
+    authMe.mockRejectedValue(gone)
+
+    fromAnotherTab('gssg.draft-session')
+    await screen.findByText('anon')
+
+    expect(localStorage.getItem('gssg.draft-session'), 'a count the other tabs would answer').toBe(count)
+  })
+
   it.each([
     ['the server fails', new ApiError(503, 'HTTP_503', 'Unavailable')],
     ['the network fails', new TypeError('Failed to fetch')],
