@@ -18,7 +18,9 @@ def send_client(api_db, monkeypatch):
     monkeypatch.setenv("GSSG_SMS_ENABLED", "1")
     get_settings.cache_clear()
     monkeypatch.setattr(
-        sms_client, "send", lambda phone, body: sms_client.SendResult(ok=True, message_id="sent")
+        sms_client,
+        "send",
+        lambda phone, body, **_: sms_client.SendResult(ok=True, message_id="sent"),
     )
     user = User(email="send-template@test.ae", password_hash="x", role="operator", status="active")
     api_db.add(user)

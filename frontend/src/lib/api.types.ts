@@ -15610,11 +15610,21 @@ export interface components {
         DigestSendRequest: {
             /** Duty Unit */
             duty_unit?: string | null;
+            /**
+             * Repeat
+             * @default false
+             */
+            repeat: boolean;
         };
         /** DigestSendResult */
         DigestSendResult: {
             /** Sent */
             sent: number;
+            /**
+             * Unknown
+             * @default 0
+             */
+            unknown: number;
             /** Skips */
             skips: components["schemas"]["DigestSkipOut"][];
         };

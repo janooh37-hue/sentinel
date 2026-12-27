@@ -56944,6 +56944,11 @@
               }
             ],
             "title": "Duty Unit"
+          },
+          "repeat": {
+            "type": "boolean",
+            "title": "Repeat",
+            "default": false
           }
         },
         "type": "object",
@@ -56954,6 +56959,11 @@
           "sent": {
             "type": "integer",
             "title": "Sent"
+          },
+          "unknown": {
+            "type": "integer",
+            "title": "Unknown",
+            "default": 0
           },
           "skips": {
             "items": {

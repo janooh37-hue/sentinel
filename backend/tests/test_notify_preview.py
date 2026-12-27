@@ -202,7 +202,7 @@ def revision_env(api_db, preview_client, monkeypatch, tmp_path):
         monkeypatch.setattr(module, "get_settings", lambda: settings)
     monkeypatch.setattr(notify_dispatch, "_autosend_enabled", lambda _: True)
     monkeypatch.setattr(
-        sms_client, "send", lambda phone, text: sms_client.SendResult(ok=True, message_id="m1")
+        sms_client, "send", lambda phone, text, **_: sms_client.SendResult(ok=True, message_id="m1")
     )
     clock = message_template_service.datetime
     for module in (document_service, book_service, notify_dispatch):

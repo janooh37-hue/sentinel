@@ -257,3 +257,33 @@ def test_send_file_includes_mentions():
 )
 def test_mention_chat_ids(raws, expected):
     assert openwa_client.mention_chat_ids(raws) == expected
+
+
+@pytest.mark.parametrize(
+    ("answer", "not_taken", "unknown", "calls"),
+    [
+        (httpx.ConnectTimeout, True, False, 2),
+        (httpx.ReadTimeout, False, True, 1),
+        (httpx.RemoteProtocolError, False, True, 1),
+        (422, True, False, 1),
+        (503, True, False, 1),
+        (500, False, False, 1),
+    ],
+)
+def test_send_says_whether_the_gateway_may_have_the_message(answer, not_taken, unknown, calls):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        if isinstance(answer, int):
+            return httpx.Response(answer, text="no")
+        raise answer("boom", request=request)
+
+    _mock(handler)
+    for send in (
+        lambda: openwa_client.send_to_chat("1@g.us", "hi"),
+        lambda: openwa_client.send_file("1@g.us", data=b"x", filename="x.pdf", caption="hi"),
+    ):
+        seen.clear()
+        result = send()
+        assert (result.not_taken, result.unknown, len(seen)) == (not_taken, unknown, calls)

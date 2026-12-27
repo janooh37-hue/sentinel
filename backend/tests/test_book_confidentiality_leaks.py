@@ -352,11 +352,24 @@ def test_non_general_violation_never_queues_or_delivers_whatsapp(records, monkey
     resolve_pdf = Mock()
     send = Mock()
     monkeypatch.setattr(announce_service, "resolve_version_pdf", resolve_pdf)
-    monkeypatch.setattr(announce_service, "send_announcement", send)
+    monkeypatch.setattr(announce_service, "deliver_to_group", send)
     whatsapp.queue_send(records.db, version)
     assert not records.db.info.get(whatsapp._PENDING)
     # Delivery must also recheck: approval may have queued it while General.
-    whatsapp._deliver(records.db, version.id)
+    (row,) = announce_service.queue_group_sends(
+        records.db,
+        groups=[("test-group", "Group")],
+        body=None,
+        attachment_kind="book",
+        attachment_name=None,
+        book_id=book.id,
+        sent_by=None,
+        idempotency_key=f"{whatsapp.KEY_PREFIX}{version.id}",
+    )
+    records.db.commit()
+    assert whatsapp.retry_due(records.db) == 1
+    records.db.refresh(row)
+    assert (row.status, row.error) == ("failed", "The record is no longer general")
     resolve_pdf.assert_not_called()
     send.assert_not_called()
 
