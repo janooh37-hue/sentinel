@@ -259,6 +259,7 @@ def _attempt(db: Session, row_id: int, *, now: datetime) -> bool:
         return True
     assert group is not None and version is not None and book is not None
 
+    book_id = book.id  # nothing of the record is read once the post may be out
     text = caption(book, version)
     attachment, pdf_error = None, ""
     try:
@@ -311,7 +312,6 @@ def _attempt(db: Session, row_id: int, *, now: datetime) -> bool:
             )
         db.commit()
 
-    book_id = book.id
     notify_dispatch.patiently(db, save, f"save the outcome of group send {row_id}")
     if not result.ok:
         log.warning(

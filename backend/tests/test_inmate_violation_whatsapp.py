@@ -19,7 +19,7 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_optional_user
@@ -36,6 +36,7 @@ from app.db.models import (
     Manager,
     User,
 )
+from app.db import session as session_mod
 from app.db.session import get_db
 from app.main import create_app
 from app.services import (
@@ -650,3 +651,20 @@ def test_a_reapproval_while_the_post_is_being_ended_is_not_lost(
     inmate_violation_whatsapp.retry_due(env.db)
     inmate_violation_whatsapp.retry_due(env.db, now=notify_dispatch._now() + timedelta(hours=1))
     assert (len(env.sends), _post(env.db).status) == (1, "sent")
+
+
+def test_a_sent_post_is_recorded_without_reading_the_record_again(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book_id = _approved_post(env).id
+
+    def send_while_the_record_goes(*_args: Any, **_kwargs: Any) -> openwa_client.SendResult:
+        env.db.execute(delete(Book).where(Book.id == book_id))
+        env.db.commit()
+        return openwa_client.SendResult(ok=True, message_id="m1")
+
+    monkeypatch.setattr(openwa_client, "send_file", send_while_the_record_goes)
+    # A session that reloads after a commit shows any later read of the record.
+    monkeypatch.setattr(session_mod, "SessionLocal", sessionmaker(bind=env.db.get_bind()))
+    _run_queued(env)
+    assert _post(env.db).status == "sent"
