@@ -2,8 +2,11 @@
 
 The target group is a single organization-global ``AppSetting``; unset means
 the feature is off. Every approval site calls :func:`queue_send` before its
-own commit; the send runs only after that commit lands, on a background
-thread, so a WhatsApp failure can never fail or roll back the approval.
+own commit, which saves a ``queued`` group send together with the approval. It
+is sent after that commit, on a background thread, so a WhatsApp failure can
+never fail or roll back the approval. :func:`retry_due` sends what is still
+queued: a post the gateway certainly did not take is tried again, within
+``_MAX_ATTEMPTS`` and ``_RETRY_WINDOW``; one it may have taken never is.
 """
 
 from __future__ import annotations
@@ -11,23 +14,39 @@ from __future__ import annotations
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime, timedelta
+from typing import TYPE_CHECKING
 
-from sqlalchemy import event, select
+from sqlalchemy import Select, event, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db.models import AppSetting, AuditLog, Book, BookVersion
+from app.db.models import (
+    AppSetting,
+    AuditLog,
+    Book,
+    BookVersion,
+    GroupAnnouncement,
+    GroupAnnouncementSend,
+)
 from app.services import notify_format as nf
+
+if TYPE_CHECKING:
+    from app.services.openwa_client import SendResult
 
 log = logging.getLogger(__name__)
 
 TEMPLATE_ID = "Inmate Conduct Violations"
 SETTING_KEY = "settings.inmate_violation_whatsapp_group"
+# Audited when a post is sent. Before 0153 it was written ahead of the only
+# attempt, so a version that has it is never queued again.
 SENT_ACTION = "inmate_violation.whatsapp_sent"
+KEY_PREFIX = "inmate_violation:"  # + version id: one post per approved version
 _PENDING = "inmate_violation_whatsapp_pending"
+_MAX_ATTEMPTS = 6
+_RETRY_WINDOW = timedelta(hours=12)  # an older post is no longer news
+_RETRY_STEP = timedelta(minutes=5)  # doubles after every failed attempt
 
-# One worker serializes deliveries, so the claim-then-send dedupe below cannot race.
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="icv-whatsapp")
 
 
@@ -65,20 +84,43 @@ def set_group(db: Session, group: tuple[str, str] | None, *, actor: str | None) 
 
 
 def queue_send(db: Session, version: BookVersion) -> None:
-    """Schedule the group post for *version* once the caller's commit succeeds.
+    """Queue the group post for *version* in the caller's own transaction.
 
     No-op unless the version is an approved Inmate Conduct Violations record,
-    OpenWA is enabled, and a group is configured.
+    OpenWA is enabled, a group is configured and the version was never queued.
     """
     if version.template_id != TEMPLATE_ID or version.status != "approved":
         return
     book = db.get(Book, version.book_id)
     if book is None or book.confidentiality != "general":
         return
-    if not get_settings().openwa_enabled or get_group(db) is None:
+    group = get_group(db)
+    if not get_settings().openwa_enabled or group is None:
         return
     if version.id is None:
         db.flush()
+    key = f"{KEY_PREFIX}{version.id}"
+    queued = select(GroupAnnouncement.id).where(GroupAnnouncement.idempotency_key == key)
+    posted_before = select(AuditLog.id).where(
+        AuditLog.action == SENT_ACTION,
+        AuditLog.entity_type == "book_version",
+        AuditLog.entity_id == str(version.id),
+    )
+    if db.scalar(queued) is not None or db.scalar(posted_before.limit(1)) is not None:
+        return
+
+    from app.services import announce_service
+
+    announce_service.queue_group_sends(
+        db,
+        groups=[group],
+        body=None,  # the caption and the PDF are built at each attempt
+        attachment_kind="book",
+        attachment_name=None,
+        book_id=book.id,
+        sent_by=None,
+        idempotency_key=key,
+    )
     db.info.setdefault(_PENDING, set()).add(version.id)
 
 
@@ -93,67 +135,204 @@ def _after_rollback(session: Session) -> None:
     session.info.pop(_PENDING, None)
 
 
+def _unclaimed() -> Select[tuple[int]]:
+    return (
+        select(GroupAnnouncementSend.id)
+        .join(GroupAnnouncement, GroupAnnouncement.id == GroupAnnouncementSend.announcement_id)
+        .where(
+            GroupAnnouncementSend.status == "queued",
+            GroupAnnouncementSend.claimed_at.is_(None),
+        )
+    )
+
+
 def deliver(version_id: int) -> None:
-    """Send the version's signed PDF to the configured group, at most once."""
+    """Make the attempt that follows an approval."""
     from app.db import session as session_mod
+    from app.services import notify_dispatch
 
     try:
         with session_mod.SessionLocal() as db:
-            _deliver(db, version_id)
+            row_id = db.scalar(
+                _unclaimed().where(GroupAnnouncement.idempotency_key == f"{KEY_PREFIX}{version_id}")
+            )
+            if row_id is not None:
+                _attempt(db, row_id, now=notify_dispatch._now())
     except Exception:
         log.exception("inmate violation WhatsApp send failed for version %s", version_id)
 
 
-def _deliver(db: Session, version_id: int) -> None:
-    from app.services import announce_service
+def retry_due(db: Session, *, now: datetime | None = None) -> int:
+    """Attempt the queued posts that are due; return how many are finished."""
+    from app.services import notify_dispatch
 
+    now = now or notify_dispatch._now()
+    due = db.scalars(
+        _unclaimed().where(
+            GroupAnnouncement.idempotency_key.startswith(KEY_PREFIX),
+            or_(
+                GroupAnnouncementSend.next_retry_at.is_(None),
+                GroupAnnouncementSend.next_retry_at <= now,
+            ),
+        )
+    ).all()
+    finished = 0
+    for row_id in due:
+        try:
+            finished += _attempt(db, row_id, now=now)
+        except Exception:
+            db.rollback()  # or every later post fails on the same session
+            log.exception("inmate violation WhatsApp retry failed for send %s", row_id)
+    return finished
+
+
+def _attempt(db: Session, row_id: int, *, now: datetime) -> bool:
+    """Claim one queued post, check it may still go out, and send it.
+
+    True when this call finished the row.
+    """
+    from app.services import announce_service, notify_dispatch, openwa_client
+
+    row = db.get(GroupAnnouncementSend, row_id, populate_existing=True)
+    if row is None or row.status != "queued" or row.claimed_at is not None:
+        return False
+    parent = db.get_one(GroupAnnouncement, row.announcement_id, populate_existing=True)
+    assert parent.idempotency_key is not None  # only automatic posts are attempted
+    version_id = int(parent.idempotency_key.removeprefix(KEY_PREFIX))
+    version = db.get(BookVersion, version_id, populate_existing=True)
+    book = None if version is None else db.get(Book, version.book_id, populate_existing=True)
     group = get_group(db)
-    version = db.get(BookVersion, version_id)
-    if group is None or not get_settings().openwa_enabled or version is None:
-        return
-    if version.status != "approved" or version.template_id != TEMPLATE_ID:
-        return
-    claimed = db.scalar(
-        select(AuditLog.id).where(
-            AuditLog.action == SENT_ACTION,
-            AuditLog.entity_type == "book_version",
-            AuditLog.entity_id == str(version_id),
+    announcement_id, attempts = parent.id, row.attempts or 0
+    deadline = parent.created_at + _RETRY_WINDOW
+
+    reason = _no_longer_due(group, version, book)
+    if reason is None and now > deadline:
+        reason = "Gave up: too long since the approval"
+    if reason is not None:
+        log.warning("inmate violation WhatsApp post for version %s ended: %s", version_id, reason)
+        return _claim(db, row_id, attempts, status="failed", error=reason)
+    assert group is not None and version is not None and book is not None
+
+    text = caption(book, version)
+    attachment, pdf_error = None, ""
+    try:
+        filename, data = announce_service.resolve_version_pdf(db, book, version)
+        attachment = announce_service.Attachment(filename=filename, data=data)
+    except Exception as exc:
+        db.rollback()
+        pdf_error = f"PDF not ready: {exc}"
+
+    db.execute(
+        update(GroupAnnouncement)
+        .where(GroupAnnouncement.id == announcement_id)
+        .values(body=text, attachment_name=attachment.filename if attachment else None)
+    )
+    if not _claim(
+        db,
+        row_id,
+        attempts,
+        claimed_at=now,
+        attempts=attempts + 1,
+        group_id=group[0],
+        group_name=group[1],
+    ):
+        return False
+
+    result = (
+        openwa_client.SendResult(ok=False, error=pdf_error, not_taken=True)
+        if attachment is None
+        else announce_service.deliver_to_group(
+            group[0], text=text, attachment=attachment, mentions=None
         )
     )
-    if claimed is not None:
-        return
-    book = db.get(Book, version.book_id)
-    assert book is not None  # FK
-    if book.confidentiality != "general":
-        return
-    filename, data = announce_service.resolve_version_pdf(db, book, version)
-    # ponytail: claim before sending = at-most-once; a failed send is logged
-    # (GroupAnnouncementSend row) but never retried automatically.
-    db.add(
-        AuditLog(
-            actor=None,
-            action=SENT_ACTION,
-            entity_type="book_version",
-            entity_id=str(version_id),
-            payload=json.dumps({"book_id": book.id, "group_id": group[0]}),
+    outcome = _outcome(result, attempts=attempts + 1, now=now, deadline=deadline)
+
+    def save() -> None:
+        db.execute(
+            update(GroupAnnouncementSend)
+            .where(GroupAnnouncementSend.id == row_id)
+            .values(**outcome)
         )
+        if result.ok:
+            db.add(
+                AuditLog(
+                    actor=None,
+                    action=SENT_ACTION,
+                    entity_type="book_version",
+                    entity_id=str(version_id),
+                    payload=json.dumps({"book_id": book_id, "group_id": group[0]}),
+                )
+            )
+        db.commit()
+
+    book_id = book.id
+    notify_dispatch.patiently(db, save, f"save the outcome of group send {row_id}")
+    if not result.ok:
+        log.warning(
+            "inmate violation WhatsApp send to %s %s for version %s: %s",
+            group[0],
+            "will be retried" if outcome["status"] == "queued" else "failed",
+            version_id,
+            result.error,
+        )
+    return outcome["status"] != "queued"
+
+
+def _claim(db: Session, row_id: int, seen: int, /, **values: object) -> bool:
+    """Update a row still queued, unclaimed and tried ``seen`` times, and commit."""
+    claim = db.execute(
+        update(GroupAnnouncementSend)
+        .where(
+            GroupAnnouncementSend.id == row_id,
+            GroupAnnouncementSend.status == "queued",
+            GroupAnnouncementSend.claimed_at.is_(None),
+            func.coalesce(GroupAnnouncementSend.attempts, 0) == seen,
+        )
+        .values(**values)
     )
     db.commit()
-    result = announce_service.send_announcement(
-        db,
-        groups=[group],
-        text=caption(book, version),
-        attachment=announce_service.Attachment(filename=filename, data=data),
-        book_id=book.id,
-        sent_by=None,
-    )
-    if result.failed:
-        log.warning(
-            "inmate violation WhatsApp send to %s failed for version %s: %s",
-            group[0],
-            version_id,
-            result.results[0].error,
-        )
+    return bool(claim.rowcount)  # type: ignore[attr-defined]
+
+
+def _no_longer_due(
+    group: tuple[str, str] | None, version: BookVersion | None, book: Book | None
+) -> str | None:
+    """Why the post must not go out, or None."""
+    if not get_settings().openwa_enabled:
+        return "WhatsApp is turned off"
+    if group is None:
+        return "No WhatsApp group is configured"
+    if (
+        version is None
+        or book is None
+        or version.status != "approved"
+        or version.template_id != TEMPLATE_ID
+        or book.voided_at is not None
+        or book.deleted_at is not None
+    ):
+        return "The record is no longer approved"
+    if book.confidentiality != "general":
+        return "The record is no longer general"
+    return None
+
+
+def _outcome(
+    result: SendResult, *, attempts: int, now: datetime, deadline: datetime
+) -> dict[str, object]:
+    """The row values that record one attempt."""
+    if result.ok:
+        return {"status": "sent", "provider_msg_id": result.message_id, "error": None}
+    if not result.not_taken:
+        return {"status": "failed", "error": result.error}
+    retry_at = now + _RETRY_STEP * 2 ** (attempts - 1)
+    if attempts >= _MAX_ATTEMPTS or retry_at > deadline:
+        return {"status": "failed", "error": f"Gave up after {attempts} attempts: {result.error}"}
+    return {
+        "status": "queued",
+        "claimed_at": None,
+        "next_retry_at": retry_at,
+        "error": result.error,
+    }
 
 
 def _isolate(value: str) -> str:

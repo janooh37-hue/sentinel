@@ -59,6 +59,7 @@ from app.services import (
     employee_service,
     friday_attendance,
     holiday_announcements,
+    inmate_violation_whatsapp,
     notification_service,
     notify_dispatch,
     openwa_client,
@@ -728,6 +729,7 @@ def _run_notify_retry() -> None:
         try:
             n = notify_dispatch.retry_queued(session)
             n += announce_service.fail_interrupted_sends(session)
+            n += inmate_violation_whatsapp.retry_due(session)
             if n:
                 log.info("scheduler: %d queued WhatsApp message(s) finalized", n)
         except Exception:
