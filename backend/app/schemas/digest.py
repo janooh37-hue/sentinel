@@ -13,7 +13,7 @@ class DigestPreview(BaseModel):
 
 class DigestSendRequest(BaseModel):
     duty_unit: str | None = None
-    repeat: bool = False  # the operator confirmed sending this unit's digest again
+    repeat: bool = False  # the operator confirmed sending this month's digest again
 
 
 class DigestSkipOut(BaseModel):

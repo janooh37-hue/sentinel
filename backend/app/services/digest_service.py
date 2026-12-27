@@ -8,6 +8,8 @@ touching resolution.
 from __future__ import annotations
 
 import calendar
+import hashlib
+import threading
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -79,18 +81,34 @@ class DigestRunResult:
     unknown: int = 0  # the part of ``failed`` that may have arrived
 
 
+# Hold it from the check for an earlier digest until the messages are saved, so that
+# two senders cannot both find none. One process sends, as everywhere in the app.
+SEND_LOCK = threading.Lock()
+
+
 def _digest_ref(duty_unit: str, month: date) -> str:
-    return f"leave_digest:{month:%Y-%m}:{duty_unit}"[:64]
+    """The unit and month in the 64 characters of ``event_ref``; a name too long for
+    them ends in its hash, so that two such units stay apart."""
+    ref = f"leave_digest:{month:%Y-%m}:{duty_unit}"
+    if len(ref) <= 64:
+        return ref
+    return f"{ref[:51]}:{hashlib.sha256(duty_unit.encode()).hexdigest()[:12]}"
 
 
-def may_have_been_sent(db: Session, duty_unit: str, month: date) -> bool:
-    """Whether the unit's digest for *month* went out, or may have."""
+def _mapped_units(db: Session) -> list[str]:
+    return list(db.scalars(select(DutySupervisor.duty_unit).distinct()))
+
+
+def may_have_been_sent(db: Session, duty_unit: str | None, month: date) -> bool:
+    """Whether a digest for *month* went out, or may have, to the unit or, for
+    ``None``, to any mapped unit."""
+    units = _mapped_units(db) if duty_unit is None else [duty_unit]
     return any(
         message.status in ("sent", "queued") or notify_dispatch.is_outcome_unknown(message)
         for message in db.scalars(
             select(OutboundMessage).where(
                 OutboundMessage.event_type == "leave_digest",
-                OutboundMessage.event_ref == _digest_ref(duty_unit, month),
+                OutboundMessage.event_ref.in_([_digest_ref(unit, month) for unit in units]),
             )
         )
     )
@@ -141,9 +159,8 @@ def send_unit_digest(
 
 def send_all_digests(db: Session, *, month: date, sent_by: int | None) -> DigestRunResult:
     """Send the monthly digest to every mapped duty unit and aggregate results."""
-    units = list(db.scalars(select(DutySupervisor.duty_unit).distinct()))
     agg = DigestRunResult()
-    for unit in units:
+    for unit in _mapped_units(db):
         r = send_unit_digest(db, unit, month=month, sent_by=sent_by)
         agg.sent += r.sent
         agg.failed += r.failed

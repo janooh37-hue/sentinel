@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import pytest
@@ -164,6 +166,7 @@ def test_send_unit_returns_result(
     assert r.json()["sent"] == 1
 
 
+@pytest.mark.parametrize("unit", ["السرية الأولى", None])
 @pytest.mark.parametrize(
     ("first", "asks"),
     [
@@ -178,6 +181,7 @@ def test_a_unit_digest_is_repeated_only_on_confirmation(
     monkeypatch: pytest.MonkeyPatch,
     first: dict[str, object],
     asks: bool,
+    unit: str | None,
 ) -> None:
     from types import SimpleNamespace
 
@@ -193,17 +197,65 @@ def test_a_unit_digest_is_repeated_only_on_confirmation(
 
     monkeypatch.setattr(notify_dispatch.sms_client, "send", send)
     _seed(db_session)
-    url, unit = "/api/v1/digests/leave/send", {"duty_unit": "السرية الأولى"}
+    url, request = "/api/v1/digests/leave/send", {"duty_unit": unit}
 
-    assert admin_client.post(url, json=unit).status_code == 200
-    again = admin_client.post(url, json=unit)
+    assert admin_client.post(url, json=request).status_code == 200
+    again = admin_client.post(url, json=request)
     if asks:
         assert again.status_code == 409
         assert again.json()["error"]["code"] == "DIGEST_ALREADY_SENT"
         assert len(calls) == 1
-        again = admin_client.post(url, json={**unit, "repeat": True})
+        again = admin_client.post(url, json={**request, "repeat": True})
     assert again.status_code == 200
     assert len(calls) == 2
+
+
+def test_two_operators_at_once_send_one_digest(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from app.services import digest_service, notify_dispatch
+
+    cfg = SimpleNamespace(openwa_enabled=False, sms_enabled=True, sms_country_code="971")
+    monkeypatch.setattr(notify_dispatch, "get_settings", lambda: cfg)
+    calls: list[int] = []
+
+    def send(*_args: object, **_kwargs: object) -> notify_dispatch.sms_client.SendResult:
+        calls.append(1)
+        return notify_dispatch.sms_client.SendResult(ok=True, message_id="m")
+
+    monkeypatch.setattr(notify_dispatch.sms_client, "send", send)
+    real = digest_service.may_have_been_sent
+
+    def slow_check(*args: object) -> bool:
+        found = real(*args)  # type: ignore[arg-type]
+        time.sleep(0.3)  # the other operator presses Send here
+        return found
+
+    monkeypatch.setattr(digest_service, "may_have_been_sent", slow_check)
+    _seed(api_db)
+    user = _user(api_db, email="two@x.ae")
+
+    def press(_: int) -> int:
+        with session_mod.SessionLocal() as db:
+            answer = _client(db, db.get_one(User, user.id)).post(
+                "/api/v1/digests/leave/send", json={"duty_unit": "السرية الأولى"}
+            )
+            return answer.status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(press, range(2))) == [200, 409]
+    assert len(calls) == 1
+
+
+def test_two_long_unit_names_keep_their_own_digests() -> None:
+    from app.services.digest_service import _digest_ref
+
+    month = date(2026, 7, 1)
+    first, second = (_digest_ref("A" * 60 + end, month) for end in "12")
+    assert first != second and max(len(first), len(second)) <= 64
+    assert _digest_ref("السرية الأولى", month) == "leave_digest:2026-07:السرية الأولى"
 
 
 def test_send_all_returns_result(
