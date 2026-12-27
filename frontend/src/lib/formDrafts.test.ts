@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { adoptDraftOwner, clearDraft, draftKeyFor, draftSession, draftVersion, endDraftSession, loadDraft, saveDraft } from './formDrafts'
+import {
+  adoptDraftOwner, clearDraft, draftKeyFor, draftSession, draftVersion, endDraftSession, loadDraft, markDraft,
+  markDraftSent, saveDraft,
+} from './formDrafts'
 
 const FORM = 'Report'
 const HOUR = 60 * 60 * 1000
@@ -106,6 +109,38 @@ describe('form drafts', () => {
     full.mockRestore()
 
     expect(window.localStorage.getItem(draftKeyFor(FORM))).toBeNull()
+  })
+
+  it('lets a job file only the version that was sent', () => {
+    adoptDraftOwner(7)
+    const sent = saveDraft(FORM, { subject: 'Sent' })
+    markDraftSent(FORM, sent, 'save')
+    saveDraft(FORM, { subject: 'Typed since' })
+
+    markDraft(FORM, sent, 'save', 'job-1')
+
+    expect(loadDraft(FORM)).not.toHaveProperty('__job')
+    expect(loadDraft(FORM)).toMatchObject({ subject: 'Typed since', __sent: ['job-1'] })
+  })
+
+  it('keeps the job\u2019s mark when the same text is saved again', () => {
+    adoptDraftOwner(7)
+    const sent = saveDraft(FORM, { subject: 'Sent' })
+    markDraftSent(FORM, sent, 'save')
+    markDraft(FORM, sent, 'save', 'job-1')
+
+    saveDraft(FORM, { subject: 'Sent' })
+
+    expect(loadDraft(FORM)).toMatchObject({ __job: 'job-1', __sent: ['job-1'] })
+  })
+
+  it('does not hand a doubt about one employee\u2019s form to another\u2019s', () => {
+    adoptDraftOwner(7)
+    markDraftSent(FORM, saveDraft(FORM, { subject: 'Leave', __employeeId: 'G1' }), 'save')
+
+    saveDraft(FORM, { subject: 'Leave', __employeeId: 'G2' })
+
+    expect(loadDraft(FORM)).not.toHaveProperty('__sent')
   })
 
   it('stops a tab left from an earlier session once another tab changes the account', () => {

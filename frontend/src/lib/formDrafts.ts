@@ -17,8 +17,12 @@
  * none, nothing is saved or restored. Tabs share a count of sign-ins and
  * sign-outs, so a late answer about an earlier session changes nothing.
  *
- * A draft a Save job is filing carries that job's id (``__job``) until the job
- * ends. The mark is part of the draft and goes wherever the draft goes.
+ * Two marks say what became of a Save. ``__sent`` lists the Saves of this draft
+ * whose outcome is unknown: one is added as the request goes out, takes the
+ * job's id once accepted, and leaves only when the server refuses it or the job
+ * ends. It stays through every change, and while it is there the form warns
+ * that it may already have been saved. ``__job`` names the job filing exactly
+ * this text, so a later visit can ask it; newer text drops it.
  *
  * Why localStorage and not the backend: the product owner asked for "if a
  * draft is saved and another book is generated, the next ref goes to the
@@ -141,14 +145,17 @@ export function loadDraft(templateId: string): Record<string, unknown> | null {
   }
 }
 
-/** A draft's version is what it holds, its author included and a job's mark
- *  not. Null: no draft. */
+/** A draft's version is what it holds, its author included and the marks of a
+ *  Save not. Null: no draft. */
 export function draftVersion(templateId: string): string | null {
   const draft = loadDraft(templateId)
   if (!draft) return null
   delete draft.__job
+  delete draft.__sent
   return JSON.stringify(draft)
 }
+
+const sentOf = (draft: Record<string, unknown> | null): string[] => (draft?.__sent as string[] | undefined) ?? []
 
 /** Returns the version written, or null when nothing was. */
 export function saveDraft(
@@ -161,11 +168,16 @@ export function saveDraft(
     if (owner === null || (values.__ownerId !== undefined && values.__ownerId !== owner)) return null
     const content: Record<string, unknown> = { ...values, __ownerId: owner }
     delete content.__job
+    delete content.__sent
+    const held = loadDraft(templateId)
     // The same text stays with the job that is filing it; newer text does not.
-    const job = draftVersion(templateId) === JSON.stringify(content) ? loadDraft(templateId)?.__job : undefined
+    const job = draftVersion(templateId) === JSON.stringify(content) ? held?.__job : undefined
+    // A doubt about an earlier Save stays with the form through every change.
+    // Another employee's form is another draft.
+    const sent = (held?.__employeeId ?? null) === (content.__employeeId ?? null) ? held?.__sent : undefined
     window.localStorage.setItem(
       keyFor(templateId),
-      JSON.stringify({ ...content, __job: job, __savedAt: Date.now() }),
+      JSON.stringify({ ...content, __job: job, __sent: sent, __savedAt: Date.now() }),
     )
     return draftVersion(templateId)
   } catch {
@@ -187,28 +199,50 @@ export function clearDraft(templateId: string, version: string | null): void {
   }
 }
 
-/** Sets or drops the mark, leaving the time of the last change as it was. */
-function writeJob(templateId: string, jobId: string | undefined): void {
+/** Sets or drops the marks, leaving the time of the last change as it was. */
+function writeMarks(templateId: string, sent: string[], job: unknown): void {
   try {
     const key = keyFor(templateId)
     const draft = JSON.parse(window.localStorage.getItem(key) ?? 'null') as Record<string, unknown>
-    window.localStorage.setItem(key, JSON.stringify({ ...draft, __job: jobId }))
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({ ...draft, __job: job, __sent: sent.length ? sent : undefined }),
+    )
   } catch {
     // ignore
   }
 }
 
-/** A Save of `version` was accepted: the draft stays until `jobId` ends. */
-export function markDraft(templateId: string, version: string | null, jobId: string): void {
-  if (version !== null && draftVersion(templateId) === version) writeJob(templateId, jobId)
+/** A Save of `version` is about to be asked for, under the name `send`. */
+export function markDraftSent(templateId: string, version: string | null, send: string): void {
+  if (version === null || draftVersion(templateId) !== version) return
+  const draft = loadDraft(templateId)
+  writeMarks(templateId, [...sentOf(draft), send], draft?.__job)
 }
 
-/** `jobId` ended: the draft it filed goes, and one it failed to file is an
- *  ordinary draft again. A newer draft carries no mark and stays as it is. */
+/** The server accepted `send`: the draft stays until `jobId` ends. Only the
+ *  version that was sent is filed by it. */
+export function markDraft(templateId: string, version: string | null, send: string, jobId: string): void {
+  const draft = loadDraft(templateId)
+  if (!draft) return
+  const job = version !== null && draftVersion(templateId) === version ? jobId : draft.__job
+  writeMarks(templateId, sentOf(draft).map((name) => (name === send ? jobId : name)), job)
+}
+
+/** The server refused `send`, so nothing was saved by it. */
+export function unmarkDraft(templateId: string, send: string): void {
+  const draft = loadDraft(templateId)
+  if (draft) writeMarks(templateId, sentOf(draft).filter((name) => name !== send), draft.__job)
+}
+
+/** `jobId` ended, so it is in doubt no longer: the text it filed goes, and any
+ *  other draft stays. */
 export function settleDraftJob(templateId: string, jobId: string, filed: boolean): void {
-  if (loadDraft(templateId)?.__job !== jobId) return
-  if (filed) clearDraft(templateId, draftVersion(templateId))
-  else writeJob(templateId, undefined)
+  const draft = loadDraft(templateId)
+  if (!draft) return
+  const filing = draft.__job === jobId
+  if (filing && filed) clearDraft(templateId, draftVersion(templateId))
+  else writeMarks(templateId, sentOf(draft).filter((name) => name !== jobId), filing ? undefined : draft.__job)
 }
 
 /** Returns the localStorage key for a template — exported for tests. */

@@ -131,8 +131,10 @@ vi.mock('@/lib/formDrafts', () => ({
   draftVersion: vi.fn(() => null),
   loadDraft: vi.fn(() => null),
   markDraft: vi.fn(),
+  markDraftSent: vi.fn(),
   saveDraft: vi.fn(() => 'written'),
   settleDraftJob: vi.fn(),
+  unmarkDraft: vi.fn(),
 }))
 vi.mock('@/lib/useKeyboardShortcuts', () => ({
   useShortcutAction: vi.fn(),

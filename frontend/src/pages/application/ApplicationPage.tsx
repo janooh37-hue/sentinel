@@ -90,7 +90,10 @@ import {
 } from '@/components/application/attachmentsState'
 import type { AttachmentsState } from '@/components/application/attachmentsState'
 import { ApiError, CONFIDENTIALITY_LEVELS } from '@/lib/api'
-import { clearDraft, draftVersion, loadDraft, markDraft, saveDraft, settleDraftJob } from '@/lib/formDrafts'
+import {
+  clearDraft, draftVersion, loadDraft, markDraft, markDraftSent, saveDraft, settleDraftJob, unmarkDraft,
+} from '@/lib/formDrafts'
+import { isFinalError } from '@/lib/smsDelivery'
 import { wordTemplateState } from '@/components/application/wordTemplateState'
 import { addToBasket, basketLabel, countByFormKind, type EmailBasketItem } from '@/lib/emailBasket'
 import { violationDetailsAr } from '@/lib/violationTypes'
@@ -584,7 +587,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     cancelDraftWrite()
     pending?.run()
   }, [cancelDraftWrite])
-  const markDraftSent = (): void => {
+  const holdSentVersion = (): void => {
     flushDraftWrite()
     sentVersionRef.current = heldVersionRef.current
   }
@@ -600,7 +603,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     clearDraft(draftIdOf(templateId), heldVersionRef.current)
   }, [cancelDraftWrite])
   const [draftRestored, setDraftRestored] = useState(false)
-  // The restored draft was sent to a job whose result cannot be known.
+  // The draft was sent to be saved and the outcome is not known.
   const [maybeSaved, setMaybeSaved] = useState(false)
   const invalidateReview = useCallback(() => {
     if (!activeJobId || previewJobStatus === 'queued') return
@@ -738,7 +741,14 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   // The mounted preview owns the save notice; handleJobDone resolves it.
   const generateMutation = useMutation({
     mutationFn: (body: DocumentGenerateRequest) => api.generateDocument(body),
-    onSuccess: (resp, payload) => {
+    // Marked before the request goes: its answer may be lost, or the page gone.
+    onMutate: (payload) => {
+      if (!payload.commit) return undefined
+      const sent = { name: String(Math.random()), version: sentVersionRef.current }
+      markDraftSent(draftIdOf(payload.template_id), sent.version, sent.name)
+      return sent
+    },
+    onSuccess: (resp, payload, sent) => {
       if (!payload.commit) {
         setReview(payload)
         setPreviewRevision(reviseBookId)
@@ -755,16 +765,28 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       setSubmitError(null)
       // The server now has this document, and the job may still fail. What was
       // sent stays, marked, so a later visit asks the job before offering it.
-      if (payload.commit) {
+      if (sent) {
         flushDraftWrite()
-        markDraft(draftIdOf(payload.template_id), sentVersionRef.current, resp.job_id)
+        markDraft(draftIdOf(payload.template_id), sent.version, sent.name, resp.job_id)
       }
     },
-    onError: (err, sent) => {
+    onError: (err, payload, sent) => {
       pendingCommitRef.current = false
       pendingNotificationRef.current = undefined
       // What changed while the Save waited is not in the preview.
-      if (sent.commit) retireOutdatedPreview()
+      if (payload.commit) retireOutdatedPreview()
+      // A Save that was not refused may have gone through.
+      if (sent && !isFinalError(err)) {
+        if (sent.version !== null) {
+          setMaybeSaved(true)
+          setDraftRestored(true)
+        }
+        const message = t('application.draft.maybeSaved')
+        setSubmitError(message)
+        toast.error(message)
+        return
+      }
+      if (sent) unmarkDraft(draftIdOf(payload.template_id), sent.name)
       if (err instanceof ApiError && err.code === 'LEAVE_ALREADY_ISSUED') {
         const ref = String(err.details.ref_number ?? '')
         const message = t('application.leaveAlreadyIssuedNoRef')
@@ -811,7 +833,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   // Navigate only while the submitting form is mounted. Word itself opens
   // from the user's click on the session page, not from an async callback.
   const createWordBook = (body: WordBookCreate): void => {
-    markDraftSent()
+    holdSentVersion()
     wordSessionMutation.mutate(body, {
       onSuccess: ({ book_id }) => navigate(
         `/books/${book_id}/word`,
@@ -921,7 +943,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     // Still the previewed values, so the version taken now holds nothing newer,
     // however the form has since spelled an empty one.
     if (retireOutdatedPreview()) return
-    markDraftSent()
+    holdSentVersion()
     pendingCommitRef.current = true
     pendingNotificationRef.current = showNotifyEmployee
       ? notifyEmployee ? 'enabled' : 'skipped'
@@ -1150,6 +1172,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
           })
         }
         removeSentDraft(selectedTemplate)
+        settleDraftJob(draftIdOf(selectedTemplate), job.job_id, true)
         setDraftRestored(false)
         // The committed doc carries the merged attachments — clear the block
         // alongside the draft so a follow-up save can't re-send dead tokens.
@@ -1210,6 +1233,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       delete values.__employeeId
       delete values.__ownerId
       delete values.__job
+      delete values.__sent
       // An unfinished leave with no type yet keeps the one the sick note set.
       if (pendingInjection?.document_type === 'sick_leave') delete values.leave_type
       // The other paper's own fields stay in storage, out of this form and its requests.
@@ -1228,8 +1252,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       if (!handedOver?.moved) openedRef.current = true
       restoredRef.current = true
       heldVersionRef.current = draftVersion(draftIdOf(selectedTemplate))
-      // Still marked: the job could not be asked.
-      const unanswered = typeof draft.__job === 'string'
+      // A Save of it went out and nothing has said how it ended.
+      const unanswered = !!draft.__sent
       setMaybeSaved(unanswered)
       if (!carriedDraft || unanswered) setDraftRestored(true)
     }
@@ -1972,7 +1996,10 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                           {t('application.checkFields')} {invalidFields.map((field) => isAr ? field.label_ar : field.label_en).join(isAr ? '، ' : ', ')}
                         </p>
                       )}
-                      {submitError && <p role="alert" className="mt-4 text-sm text-destructive-text">{submitError}</p>}
+                      {/* The notice above already says that a Save is in doubt. */}
+                      {submitError && !(draftRestored && submitError === t('application.draft.maybeSaved')) && (
+                        <p role="alert" className="mt-4 text-sm text-destructive-text">{submitError}</p>
+                      )}
                       <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t pt-4">
                         <p role="status" className="min-w-0 flex-[1_1_16rem] text-sm leading-relaxed text-muted-foreground">
                           {uploading ? t('application.attachments.uploading')

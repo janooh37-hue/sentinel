@@ -815,6 +815,194 @@ describe('ApplicationPage drafts a Save job still holds', () => {
     expect(screen.queryByText(en.application.draft.maybeSaved)).not.toBeInTheDocument()
   })
 
+  /** Types a form and asks to Save it; `commit` is how the server answers that. */
+  async function askToSave(commit: () => Promise<never>): Promise<{ user: UserEvent; view: RenderResult }> {
+    const user = userEvent.setup()
+    const view = open()
+    await user.type(await subject(), 'Gate report')
+    await preview(user)
+    vi.mocked(api.generateDocument).mockImplementationOnce(commit)
+    await user.click(await screen.findByRole('button', { name: /^Save/ }))
+    await waitFor(() => expect(api.generateDocument).toHaveBeenCalledTimes(2))
+    jobs.polled = true
+    return { user, view }
+  }
+
+  const lost = (): Promise<never> => Promise.reject(new TypeError('Failed to fetch'))
+  const unanswered = (): Promise<never> => new Promise(() => {})
+  const warning = (): HTMLElement | null => screen.queryByText(en.application.draft.maybeSaved)
+
+  /** Opens the form again, as a new load of the app. */
+  async function comeBack(view: RenderResult): Promise<RenderResult> {
+    view.unmount()
+    jobs.polled = true
+    const next = open()
+    await answered()
+    return next
+  }
+
+  it.each([
+    ['the answer is lost', lost],
+    ['the server fails', () => Promise.reject(new ApiError(502, 'BAD_GATEWAY', 'Bad gateway'))],
+  ])('says the form may be saved when %s, then and on the next visit', async (_case, answer) => {
+    jobs.polled = false
+    const { view } = await askToSave(answer)
+
+    await waitFor(() => expect(screen.getAllByText(en.application.draft.maybeSaved).length).toBeGreaterThan(0))
+    expect(screen.queryByText(en.errors.network)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Save/ })).toBeEnabled()
+
+    await comeBack(view)
+    expect(await subject()).toHaveValue('Gate report')
+    expect(warning()).toBeVisible()
+  })
+
+  it('warns after a refresh before the answer to Save', async () => {
+    jobs.polled = false
+    const { view } = await askToSave(unanswered)
+
+    await comeBack(view)
+
+    expect(await subject()).toHaveValue('Gate report')
+    expect(warning()).toBeVisible()
+  })
+
+  it('warns on leaving and returning before the answer, and still asks the job afterwards', async () => {
+    jobs.polled = false
+    let accept = (): void => {}
+    await askToSave(() => new Promise<never>((resolve) => {
+      accept = () => resolve({ job_id: 'job-2' } as never)
+    }))
+
+    act(() => void router.go!('/services'))
+    act(() => void router.go!('/services/demo'))
+    expect(await answered()).toHaveValue('Gate report')
+    expect(warning()).toBeVisible()
+
+    await act(async () => accept())
+    server.set('job-2', 'done')
+    act(() => void router.go!('/services'))
+    act(() => void router.go!('/services/demo'))
+    await waitFor(async () => expect(await answered()).toHaveValue(''))
+  })
+
+  it('leaves an ordinary draft when the server refuses the Save', async () => {
+    jobs.polled = false
+    let refuse = (): void => {}
+    const { view } = await askToSave(() => new Promise<never>((_resolve, reject) => {
+      refuse = () => reject(new ApiError(422, 'VALIDATION', 'Refused by the server'))
+    }))
+    expect(stored(), 'while it is asked').toContain('__sent')
+
+    await act(async () => refuse())
+
+    expect(screen.getAllByText('Refused by the server').length).toBeGreaterThan(0)
+    expect(stored()).not.toContain('__sent')
+    await comeBack(view)
+    expect(screen.getByText('Draft restored')).toBeVisible()
+    expect(warning()).not.toBeInTheDocument()
+  })
+
+  it('marks no draft for a preview, only for a Save', async () => {
+    const user = userEvent.setup()
+    open()
+    await user.type(await subject(), 'Gate report')
+    await pastAutosave()
+    vi.mocked(api.generateDocument).mockImplementationOnce(lost)
+    const submit = screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!
+    jobs.polled = false
+    await user.click(submit)
+    await waitFor(() => expect(screen.getAllByText(en.errors.network).length).toBeGreaterThan(0))
+    expect(stored()).not.toContain('__sent')
+
+    await preview(user)
+    expect(stored()).not.toContain('__sent')
+    vi.mocked(api.generateDocument).mockImplementationOnce(unanswered)
+    await user.click(await screen.findByRole('button', { name: /^Save/ }))
+    await waitFor(() => expect(stored()).toContain('__sent'))
+  })
+
+  it('keeps the warning through typing, another preview and the next visits', async () => {
+    jobs.polled = false
+    const { user, view } = await askToSave(lost)
+    await user.click(screen.getByRole('button', { name: 'Fields' }))
+    expect(screen.getAllByText(en.application.draft.maybeSaved), 'said once').toHaveLength(1)
+    await user.type(await subject(), '!')
+    await pastAutosave()
+    jobs.polled = false
+    jobs.clear()
+    await user.click(screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!)
+    await waitFor(() => expect(jobs.has('job-2')).toBe(true))
+    finishJob('job-2', { status: 'done' })
+    await user.click(screen.getByRole('button', { name: 'Fields' }))
+    expect(warning(), 'this visit').toBeInTheDocument()
+
+    const next = await comeBack(view)
+    expect(await subject()).toHaveValue('Gate report!')
+    expect(warning(), 'the next').toBeVisible()
+    await user.type(await subject(), '?')
+    await pastAutosave()
+    await comeBack(next)
+    expect(warning(), 'and the one after').toBeVisible()
+  })
+
+  it('keeps the warning when text is typed after a job that could not be asked', async () => {
+    await saveAndLeave()
+    server.set('job-2', new ApiError(404, 'JOB_NOT_FOUND', 'gone'))
+    const user = userEvent.setup()
+    const view = open()
+    await user.type(await answered(), '!')
+    await pastAutosave()
+
+    await comeBack(view)
+
+    expect(await subject()).toHaveValue('Gate report!')
+    expect(warning()).toBeVisible()
+  }, 15_000)
+
+  it('drops the warning once the form is filed', async () => {
+    jobs.polled = false
+    const { user, view } = await askToSave(lost)
+    const next = await comeBack(view)
+    expect(warning()).toBeVisible()
+
+    jobs.polled = false
+    jobs.clear()
+    vi.mocked(api.generateDocument).mockResolvedValueOnce({ job_id: 'job-3' } as never)
+    vi.mocked(api.generateDocument).mockResolvedValueOnce({ job_id: 'job-4' } as never)
+    await user.click(screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!)
+    await waitFor(() => expect(jobs.has('job-3')).toBe(true))
+    finishJob('job-3', { status: 'done' })
+    await user.click(await screen.findByRole('button', { name: /^Save/ }))
+    await waitFor(() => expect(jobs.has('job-4')).toBe(true))
+    finishJob('job-4', { status: 'done' })
+
+    expect(stored()).toBeNull()
+    expect(warning()).not.toBeInTheDocument()
+    server.set('job-4', 'done')
+    jobs.polled = true
+    next.unmount()
+    open()
+    expect(await answered()).toHaveValue('')
+    expect(warning()).not.toBeInTheDocument()
+  })
+
+  it('drops the warning with a discarded draft', async () => {
+    jobs.polled = false
+    const { user, view } = await askToSave(lost)
+    const next = await comeBack(view)
+    expect(warning()).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Discard draft' }))
+    await user.type(await subject(), 'Fresh')
+    await pastAutosave()
+    await comeBack(next)
+
+    expect(await subject()).toHaveValue('Fresh')
+    expect(screen.getByText('Draft restored')).toBeVisible()
+    expect(warning()).not.toBeInTheDocument()
+  })
+
   it('lets the mark end with its draft', async () => {
     await saveAndLeave()
     expect(stored() ?? '', 'the mark').toContain('job-2')
