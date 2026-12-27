@@ -954,7 +954,11 @@ def finish_word_session(
                 assert emp is not None  # _resolve_signer already raised if missing
                 names = [n for n in (emp.name_ar, emp.name_en) if n]
                 signed_artifact = document_service.render_signed_artifact(
-                    db, version=version, signer_signature_path=sig, signer_names=names
+                    db,
+                    version=version,
+                    signer_signature_path=sig,
+                    signer_names=names,
+                    new_signature=True,
                 )
                 signed_primary = signed_artifact.conversion.pdf_path or signed_artifact.docx_path
                 if signed_primary.suffix.lower() != ".pdf" and book.merged_attachment_paths:

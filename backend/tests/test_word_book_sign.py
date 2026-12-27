@@ -71,7 +71,7 @@ def test_signed_artifact_keeps_word_body(
     # PDF conversion is environment-dependent — force the docx fallback path.
     monkeypatch.setattr(document_service, "convert_docx_to_pdf", lambda p: None)
     artifact = document_service.render_signed_artifact(
-        db_session, version=word_version, signer_signature_path=_sig(tmp_path)
+        db_session, new_signature=True, version=word_version, signer_signature_path=_sig(tmp_path)
     )
     signed = artifact.docx_path
     assert signed.suffix == ".docx"  # conversion stubbed out
@@ -102,7 +102,10 @@ def test_sign_raises_when_authored_docx_missing(
     Path(doc.docx_path).unlink()
     with pytest.raises(AppError) as ei:
         document_service.render_signed_artifact(
-            db_session, version=word_version, signer_signature_path=_sig(tmp_path)
+            db_session,
+            new_signature=True,
+            version=word_version,
+            signer_signature_path=_sig(tmp_path),
         )
     assert ei.value.code == "SOURCE_DOCX_MISSING"
 
@@ -121,7 +124,10 @@ def test_sign_raises_when_stamp_fails(
     monkeypatch.setattr(docx_engine_mod, "stamp_signature_above_name", lambda *a, **k: False)
     with pytest.raises(AppError) as ei:
         document_service.render_signed_artifact(
-            db_session, version=word_version, signer_signature_path=_sig(tmp_path)
+            db_session,
+            new_signature=True,
+            version=word_version,
+            signer_signature_path=_sig(tmp_path),
         )
     assert ei.value.code == "SIGNATURE_STAMP_FAILED"
 
@@ -194,7 +200,7 @@ def test_rich_versions_still_rerender(
     db_session.commit()
     monkeypatch.setattr(document_service, "convert_docx_to_pdf", lambda p: None)
     artifact = document_service.render_signed_artifact(
-        db_session, version=word_version, signer_signature_path=_sig(tmp_path)
+        db_session, new_signature=True, version=word_version, signer_signature_path=_sig(tmp_path)
     )
     leftover = artifact.docx_path
     text = docx_to_text(leftover)
@@ -280,7 +286,7 @@ def test_authored_manager_signature_floats_in_keep_together_templates(
     db_session.commit()
 
     artifact = document_service.render_signed_artifact(
-        db_session, version=version, signer_signature_path=_sig(tmp_path)
+        db_session, new_signature=True, version=version, signer_signature_path=_sig(tmp_path)
     )
     signed = artifact.docx_path
     text = docx_to_text(signed)

@@ -2337,7 +2337,13 @@ def submit_for_approval(
             editable_fields = {
                 k: v
                 for k, v in (version.fields or {}).items()
-                if k not in ("reporter_id", "submitter_g", STATIONERY_KEY)
+                if k
+                not in (
+                    "reporter_id",
+                    "submitter_g",
+                    STATIONERY_KEY,
+                    document_service._SIGNING_KEY,
+                )
             }
             document_service.validate_inmate_report_fields(editable_fields, complete=True)
         manager_user, manager_row = resolve_inmate_report_manager(db)
@@ -3026,6 +3032,7 @@ def sign_book(
         signer_signature_path=str(abs_sig),
         signer_names=signer_names,
         signer_user_id=user_id,
+        new_signature=True,
         signing_snapshot=signing_snapshot,
         approval_stage=stage,
     )
