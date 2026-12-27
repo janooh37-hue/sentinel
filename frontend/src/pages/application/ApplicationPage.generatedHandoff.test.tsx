@@ -670,7 +670,9 @@ describe('ApplicationPage generated handoff reset', () => {
     }))
     expect(toast.error).toHaveBeenCalledWith(en.application.toast.generateFailed, { id: 'loading-toast', description: 'boom' })
     expect(toast.success).not.toHaveBeenCalled()
-    expect(clearDraft).not.toHaveBeenCalled()
+    // Accepting the save removed the draft; the failure writes it back.
+    expect(vi.mocked(saveDraft).mock.invocationCallOrder.at(-1))
+      .toBeGreaterThan(vi.mocked(clearDraft).mock.invocationCallOrder.at(-1)!)
     expect(screen.queryByTestId('saved-actions')).not.toBeInTheDocument()
   })
 
@@ -683,7 +685,6 @@ describe('ApplicationPage generated handoff reset', () => {
     expect(screen.queryByRole('button', { name: 'Stop waiting for preview' })).toBeNull()
 
     expect(toast.warning).toHaveBeenCalledWith(en.application.jobStatus.unknown, { id: 'loading-toast' })
-    expect(clearDraft).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Fields' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'New form' })).toBeNull()
     await act(async () => jobStatusState.handlers.get('job-2')?.(completedSavedJob('job-2')))

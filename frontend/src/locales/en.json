@@ -7750,6 +7750,10 @@
     "clearSearch": "Clear search",
     "noServices": "No services are available for this account.",
     "employeeChangeHint": "Choosing a different employee clears the fields and attachments.",
+    "draft": {
+      "restored": "Draft restored",
+      "discard": "Discard draft"
+    },
     "checkFields": "Check these fields:",
     "revising": "Revising record",
     "reviseHint": "Saving adds a new version under the same reference.",

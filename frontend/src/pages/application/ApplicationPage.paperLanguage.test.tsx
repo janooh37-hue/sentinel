@@ -102,7 +102,9 @@ describe('Material Request paper language tab', () => {
     expect(saveDraft).toHaveBeenCalledWith(AR, {
       delivery_date: '2026-10-20',
       items: [{ description: 'Gloves' }],
+      __employeeId: null,
       __attachments: expect.anything(),
+      __confidentiality: 'general',
     })
     expect(saveDraft).toHaveBeenCalledWith(EN, expect.objectContaining({ motivation: 'Stock' }))
   })
@@ -119,6 +121,7 @@ describe('Material Request paper language tab', () => {
 
     await waitFor(() => expect(screen.getByRole('tab', { name: 'العربية' })).toHaveAttribute('aria-selected', 'true'))
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Company form' })).toHaveValue('gssg'))
+    expect(screen.queryByText('Draft restored')).not.toBeInTheDocument()
   })
 
   it('keeps the current paper when the interface language changes mid-form', async () => {

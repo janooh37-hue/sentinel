@@ -7,6 +7,7 @@ import { openFeedbackForm, useFeedbackFormState } from '@/components/feedback/fe
 import { api, ApiError, type CapabilityRead, type SessionUser } from '@/lib/api'
 
 import { AuthProvider } from './AuthProvider'
+import { adoptDraftOwner, draftKeyFor, saveDraft } from './formDrafts'
 import { registerPdfCachePurger } from './pdfCachePurge'
 import { syncPushSubscription } from './push'
 import { useAuth } from './authContext'
@@ -256,5 +257,67 @@ describe('AuthProvider login activity', () => {
     expect(client.getQueryData(capabilityCatalogKey(nextUser.id))).toEqual([
       { ...entry, id: 'leaves.view', domain: 'leaves' },
     ])
+  })
+})
+
+describe('AuthProvider form drafts', () => {
+  const stored = (): string | null => localStorage.getItem(draftKeyFor('Report'))
+
+  function SessionState(): React.JSX.Element {
+    const { status, logout } = useAuth()
+    return <button type="button" onClick={() => void logout()}>{status}</button>
+  }
+
+  function start(): void {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <AuthProvider>
+          <SessionState />
+        </AuthProvider>
+      </QueryClientProvider>,
+    )
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    adoptDraftOwner(USER.id)
+    saveDraft('Report', { subject: 'Unfinished' })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('keeps the draft for its owner and removes it at sign-out', async () => {
+    vi.spyOn(api, 'authMe').mockResolvedValue(USER)
+    vi.spyOn(api, 'logout').mockResolvedValue(undefined)
+    start()
+    const button = await screen.findByRole('button', { name: 'authed' })
+    expect(stored()).not.toBeNull()
+
+    await userEvent.click(button)
+
+    await waitFor(() => expect(stored()).toBeNull())
+  })
+
+  it.each([
+    ['another account holds the session', () => Promise.resolve({ ...USER, id: 8 })],
+    ['the session is gone', () => Promise.reject(new ApiError(401, 'NOT_AUTHENTICATED', 'Not signed in'))],
+  ])('removes the draft when %s', async (_case, authMe) => {
+    vi.spyOn(api, 'authMe').mockImplementation(authMe)
+    start()
+
+    await waitFor(() => expect(stored()).toBeNull())
+  })
+
+  it.each([
+    ['the server fails', new ApiError(503, 'HTTP_503', 'Unavailable')],
+    ['the network fails', new TypeError('Failed to fetch')],
+  ])('keeps the draft when %s', async (_case, error) => {
+    vi.spyOn(api, 'authMe').mockRejectedValue(error)
+    start()
+
+    await screen.findByRole('button', { name: 'anon' })
+    expect(stored()).not.toBeNull()
   })
 })

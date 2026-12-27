@@ -89,8 +89,8 @@ import {
   visibleAttachmentSlots,
 } from '@/components/application/attachmentsState'
 import type { AttachmentsState } from '@/components/application/attachmentsState'
-import { ApiError } from '@/lib/api'
-import { clearAllDrafts, clearDraft, loadDraft, saveDraft } from '@/lib/formDrafts'
+import { ApiError, CONFIDENTIALITY_LEVELS } from '@/lib/api'
+import { clearDraft, loadDraft, saveDraft } from '@/lib/formDrafts'
 import { addToBasket, basketLabel, countByFormKind, type EmailBasketItem } from '@/lib/emailBasket'
 import { violationDetailsAr } from '@/lib/violationTypes'
 import { useEmailBasket } from '@/hooks/useEmailBasket'
@@ -225,21 +225,12 @@ function StandardApplicationPage(): React.JSX.Element {
   const { slug } = useParams()
   const [params] = useSearchParams()
   const [sequence, setSequence] = useState(0)
+  const operatorId = useContext(AuthContext)?.user?.id
 
-  // Keep local drafts across paper switches, not after leaving Services.
-  useEffect(() => {
-    let armed = false
-    const id = window.setTimeout(() => { armed = true }, 0)
-    return () => {
-      window.clearTimeout(id)
-      if (armed) clearAllDrafts()
-    }
-  }, [])
-
-  // A new destination or employee gets its own form, upload callbacks and jobs.
+  // A new destination, employee or account gets its own form, upload callbacks and jobs.
   return (
     <ServiceWorkspace
-      key={JSON.stringify([slug, params.get('employee_id'), sequence])}
+      key={JSON.stringify([operatorId, slug, params.get('employee_id'), sequence])}
       restart={() => setSequence((value) => value + 1)}
     />
   )
@@ -279,6 +270,10 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     return s?.injectedAttachment
   })
 
+  // Values brought over by the other paper's tab or the Store's HQ request are
+  // not a return to an unfinished draft, so no notice announces them.
+  const [carriedDraft] = useState(() => !!(location.state as { carriedDraft?: boolean } | null)?.carriedDraft)
+
   // Revise mode — "Revise & regenerate" links to `/services/<slug>?revise=<id>`.
   // We prefill the originating form and thread `revise_of_book_id` into the
   // committed save so it regenerates a NEW version under the same ref. The API
@@ -289,7 +284,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const [preferArabicPaper] = useState(isAr && !reviseParam)
   const reviseBookId = /^\d+$/.test(reviseParam) ? Number(reviseParam) : null
   useEffect(() => {
-    if (pendingInjection || pendingAttachment) {
+    if (pendingInjection || pendingAttachment || carriedDraft) {
       navigate(location.pathname + location.search, { replace: true, state: {} })
     }
     // Run once on mount only.
@@ -521,10 +516,22 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const [attachmentsState, setAttachmentsState] = useState<AttachmentsState>(
     emptyAttachmentsState,
   )
-  // True only after a USER attach/remove or company form pick — gates the persist-on-change path so
-  // programmatic resets (template switch, restore, post-save clear) can't
-  // resurrect a draft that clearDraft just removed.
+  // True only after a USER attach/remove or choice outside the form fields — gates the
+  // persist-on-change path so programmatic resets (template switch, restore,
+  // post-save clear) can't resurrect a draft that clearDraft just removed.
   const draftDirtyRef = useRef(false)
+  // The autosave that is still waiting out its delay.
+  const draftWrite = useRef<{ timer: number; run: () => void } | null>(null)
+  const cancelDraftWrite = useCallback(() => {
+    window.clearTimeout(draftWrite.current?.timer)
+    draftWrite.current = null
+  }, [])
+  // A saved or discarded form must not come back from a waiting autosave.
+  const removeDraft = useCallback((templateId: string) => {
+    cancelDraftWrite()
+    clearDraft(templateId)
+  }, [cancelDraftWrite])
+  const [draftRestored, setDraftRestored] = useState(false)
   const invalidateReview = useCallback(() => {
     if (!activeJobId || previewJobStatus === 'queued') return
     setPreviewChanged(previewJobStatus === 'done' && !saveComplete)
@@ -647,6 +654,9 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       setLastSaved(null)
       setActiveTab('preview')
       setSubmitError(null)
+      // The server now owns this document. Leaving before the job ends must not
+      // offer it again; a failed job writes the draft back.
+      if (payload.commit) removeDraft(payload.template_id)
     },
     onError: (err) => {
       pendingCommitRef.current = false
@@ -683,7 +693,8 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       // next book. Critically it stops a once-unticked Report "توقيع الآن"
       // (sign=false) from persisting and silently defaulting every later report
       // to unsigned. Mirrors the non-word path (handleJobDone → clearDraft).
-      if (selectedTemplate) clearDraft(selectedTemplate)
+      if (selectedTemplate) removeDraft(selectedTemplate)
+      setDraftRestored(false)
       draftDirtyRef.current = false
       setAttachmentsState(emptyAttachmentsState())
     },
@@ -900,6 +911,18 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
 
   const handlePreview = submitForm()
 
+  // Never overwrite an unread draft while loading a schema or revising a record.
+  const schemaReady = !!schemaQuery.data
+  const draftTemplate = schemaReady && reviseBookId === null && !lastSaved && !saveComplete ? selectedTemplate : null
+  const writeDraft = useCallback((values: Record<string, unknown>, employeeId: string | null) => {
+    if (!draftTemplate) return
+    saveDraft(draftTemplate, {
+      ...values, __ownerId: operator?.id, __employeeId: employeeId, __attachments: attachmentsState,
+      __stationery: pickedStationery, __confidentiality: confidentiality,
+      __classification: pickedClassificationCode,
+    })
+  }, [draftTemplate, operator?.id, attachmentsState, pickedStationery, confidentiality, pickedClassificationCode])
+
   // JobStatus calls this with the final job payload once polling resolves.
   // Save-mode toasts the new ref + clears the draft; preview-mode is silent
   // beyond the inline PDF render. Books-list invalidation always runs so
@@ -916,6 +939,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
           pendingCommitRef.current = false
           pendingCommitToastRef.current = undefined
           pendingNotificationRef.current = undefined
+          writeDraft(form.getValues(), selectedEmployee)
         }
         return
       }
@@ -961,7 +985,8 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
             reference: job.documents?.find((document) => document.role === 'primary')?.ref_number ?? undefined,
           })
         }
-        clearDraft(selectedTemplate)
+        removeDraft(selectedTemplate)
+        setDraftRestored(false)
         // The committed doc carries the merged attachments — clear the block
         // alongside the draft so a follow-up save can't re-send dead tokens.
         draftDirtyRef.current = false
@@ -987,7 +1012,8 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         }
       }
     },
-    [qc, selectedTemplate, t, i18n.language, setReviseParam, reviseBookId, stationery, ledgerReturn, navigate],
+    [qc, selectedTemplate, t, i18n.language, setReviseParam, reviseBookId, stationery, ledgerReturn, navigate,
+      removeDraft, writeDraft, form, selectedEmployee],
   )
 
   // Restore the draft once the template + schema-query are in hand. Running
@@ -995,8 +1021,6 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   // ready and the fields are registered. Depending on schemaQuery.data
   // (not the derived ``schema`` object — that's recomputed every render and
   // would loop) keeps the effect stable.
-  const schemaReady = !!schemaQuery.data
-
   const reviseAppliedRef = useRef(false)
   useEffect(() => {
     if (!selectedTemplate || !schemaReady || saveComplete) return
@@ -1023,13 +1047,17 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     let restoredValues: Record<string, unknown> | null = null
     if (draft && (isAdminCategory || (draft.__employeeId ?? null) === (selectedEmployee ?? resumeEmployee))) {
       // Metadata is not part of the document's fields.
-      const { __attachments, __stationery, ...values } = draft
+      const { __attachments, __stationery, __confidentiality, __classification, ...values } = draft
       delete values.__employeeId
       delete values.__ownerId
       restoredValues = values
       if (__stationery === null || __stationery === 'gssg' || __stationery === 'protect') setPickedStationery(__stationery)
+      const level = CONFIDENTIALITY_LEVELS.find((value) => value === __confidentiality)
+      if (level) setConfidentiality(level)
+      if (typeof __classification === 'string') setClassificationCode(__classification)
       base = parseAttachmentsState(__attachments)
       if (base) draftDirtyRef.current = false
+      if (!carriedDraft) setDraftRestored(true)
     }
     // Restore the draft into the form (if any), then prefill the Resignation
     // Letter's date to today — restoreThenSeedResignationDate owns that
@@ -1064,42 +1092,43 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTemplate, schemaReady, reviseFields])
 
-  // Never overwrite an unread draft while loading a schema or revising a record.
-  const draftTemplate = schemaReady && reviseBookId === null && !lastSaved ? selectedTemplate : null
-  const writeDraft = useCallback((values: Record<string, unknown>, employeeId: string | null) => {
-    if (!draftTemplate) return
-    saveDraft(draftTemplate, {
-      ...values, __ownerId: operator?.id, __employeeId: employeeId, __attachments: attachmentsState,
-      __stationery: pickedStationery,
-    })
-  }, [draftTemplate, operator?.id, attachmentsState, pickedStationery])
+  // Leaving inside the autosave delay must not lose the last words. Declared
+  // before the autosave effect so it runs before that effect's cleanup.
+  useEffect(() => () => {
+    const pending = draftWrite.current
+    cancelDraftWrite()
+    pending?.run()
+  }, [cancelDraftWrite])
 
   useEffect(() => {
     if (!draftTemplate) return
-    let timer: number | undefined
     const persist = (values: Record<string, unknown>): void => {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => writeDraft(values, selectedEmployee), 400)
+      cancelDraftWrite()
+      const run = (): void => {
+        draftWrite.current = null
+        writeDraft(values, selectedEmployee)
+      }
+      draftWrite.current = { timer: window.setTimeout(run, 400), run }
     }
     const subscription = form.watch((values) => {
       persist(values as Record<string, unknown>)
     })
-    // Attach/remove and a company form pick re-run this effect. Persist right
+    // Attach/remove and a choice outside the fields re-run this effect. Persist right
     // away — but only for USER changes, so the post-save programmatic clear
     // doesn't write a fresh draft over the one clearDraft just removed.
     if (draftDirtyRef.current) {
       persist(form.getValues() as Record<string, unknown>)
     }
     return () => {
-      window.clearTimeout(timer)
+      cancelDraftWrite()
       subscription.unsubscribe()
     }
-  }, [draftTemplate, form, selectedEmployee, writeDraft])
+  }, [draftTemplate, form, selectedEmployee, writeDraft, cancelDraftWrite])
 
   const handleSelectEmployee = (id: string | null): void => {
     if (id === selectedEmployee) return
     if (selectedEmployee && selectedTemplate) {
-      clearDraft(selectedTemplate)
+      removeDraft(selectedTemplate)
       const params = new URLSearchParams(searchParams)
       if (id) params.set('employee_id', id)
       else params.delete('employee_id')
@@ -1147,18 +1176,23 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         })
         .catch(() => null)
       const values = form.getValues() as Record<string, unknown>
-      saveDraft(selectedTemplate, { ...values, __attachments: attachmentsState, __stationery: pickedStationery })
+      cancelDraftWrite()
+      writeDraft(values, selectedEmployee)
       const shared = Object.fromEntries(
         (target?.fields ?? []).filter((f) => f.id in values).map((f) => [f.id, values[f.id]]),
       )
-      saveDraft(id, { ...loadDraft(id), ...shared, __attachments: attachmentsState, __stationery: pickedStationery })
+      saveDraft(id, {
+        ...loadDraft(id), ...shared, __employeeId: selectedEmployee, __attachments: attachmentsState,
+        __stationery: pickedStationery, __confidentiality: confidentiality,
+      })
       const params = new URLSearchParams(searchParams)
       params.delete('tab')
       if (id === paperChoice?.en) params.set('paper', 'en')
       else params.delete('paper')
-      navigate({ pathname: serviceHref(id), search: params.toString() }, { replace: true })
+      navigate({ pathname: serviceHref(id), search: params.toString() }, { replace: true, state: { carriedDraft: true } })
     },
-    [selectedTemplate, qc, form, attachmentsState, pickedStationery, navigate, searchParams, paperChoice],
+    [selectedTemplate, qc, form, attachmentsState, pickedStationery, confidentiality, selectedEmployee,
+      navigate, searchParams, paperChoice, writeDraft, cancelDraftWrite],
   )
   const openGallery = useCallback(() => {
     if (!approvedImportBusy && !busy) navigate('/services')
@@ -1602,7 +1636,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                     <PreviewActions
                       onEditFields={() => setActiveTab('fields')}
                       onNewForm={() => {
-                        clearDraft(selectedTemplate)
+                        removeDraft(selectedTemplate)
                         const params = new URLSearchParams(searchParams)
                         params.delete('tab')
                         params.delete('employee_id')
@@ -1639,6 +1673,24 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                       }}
                     >
                       <fieldset disabled={generateMutation.isPending || wordSessionMutation.isPending} className="min-w-0">
+                      {draftRestored && draftTemplate && (
+                        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md border border-hairline bg-surface-tinted px-3 py-1.5">
+                          <p role="status" className="min-w-0 text-sm text-foreground">{t('application.draft.restored')}</p>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={busy}
+                            className="pointer-coarse:min-h-[44px]"
+                            onClick={() => {
+                              removeDraft(draftTemplate)
+                              restart()
+                            }}
+                          >
+                            {t('application.draft.discard')}
+                          </Button>
+                        </div>
+                      )}
                       {!isAdminCategory && (
                         <EmployeeHeader selectedId={selectedEmployee} onSelect={handleSelectEmployee} />
                       )}
@@ -1651,7 +1703,10 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                         onExtractionConsumed={() => setPendingInjection(undefined)}
                         classificationCode={classificationCode}
                         onClassificationChange={(code) => {
-                          if (code !== classificationCode) invalidateReview()
+                          if (code !== classificationCode) {
+                            invalidateReview()
+                            draftDirtyRef.current = true
+                          }
                           setClassificationCode(code)
                         }}
                         isClassificationAllowed={scoped ? (code) => has(`books.category.${code}`) : undefined}
@@ -1680,6 +1735,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                           {reviseBookId === null && (
                             <ConfidentialitySelect value={confidentiality} onChange={(level) => {
                               if (level !== confidentiality) invalidateReview()
+                              draftDirtyRef.current = true
                               setConfidentiality(level)
                             }} className="w-full sm:w-64" />
                           )}
