@@ -482,6 +482,49 @@ def send_direct(
     return _route(db, base=base, cfg=cfg, wait=wait)
 
 
+def send_direct_file(
+    db: Session,
+    *,
+    employee: Employee,
+    phone: str,
+    filename: str,
+    data: bytes,
+    caption: str,
+    language: str,
+    sent_by: int | None,
+) -> OutboundMessage:
+    """WhatsApp a file to one employee, recorded like any other message.
+
+    WhatsApp only, as SMS cannot carry a file. Never retried: the file is not kept.
+    """
+
+    def send(message: OutboundMessage) -> dict[str, object]:
+        result = openwa_client.send_file(
+            openwa_client._chat_id(message.phone),
+            data=data,
+            filename=filename,
+            caption=message.body or "",
+        )
+        return {
+            "channel": "whatsapp",
+            "attempts": 1,
+            "status": "sent" if result.ok else "failed",
+            "provider_msg_id": result.message_id,
+            "error": _OUTCOME_UNKNOWN if result.unknown else result.error,
+        }
+
+    base: dict[str, object] = dict(
+        employee_id=employee.id,
+        event_type="announcement_direct",
+        event_ref=f"announcement_direct:{employee.id}",
+        language=language,
+        phone=phone,
+        body=caption,
+        sent_by=sent_by,
+    )
+    return _send_now(db, base=base, send=send)
+
+
 def leave_status_event(leave: Leave) -> str | None:
     """The event matching a leave's current canonical status, or ``None``."""
     event = _LEAVE_STATUS_EVENTS.get(leave_lifecycle.canonical_status(leave.status))

@@ -10,7 +10,13 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from app.config import get_settings
-from app.db.models import Base, GroupAnnouncement, GroupAnnouncementSend
+from app.db.models import (
+    Base,
+    Employee,
+    GroupAnnouncement,
+    GroupAnnouncementSend,
+    OutboundMessage,
+)
 from app.db.session import attach_sqlite_pragmas
 from app.services import announce_service, notify_dispatch, openwa_client, scheduler_service
 
@@ -105,3 +111,31 @@ def test_a_group_post_that_timed_out_is_not_posted_again(sessions, monkeypatch):
         result = _announce(db)
     assert (result.sent, result.failed, len(requests)) == (0, 3, 3)
     assert _states(sessions) == [("failed", "timed out")] * 3
+
+
+def test_a_file_sent_to_one_employee_is_on_record_before_the_call(sessions, monkeypatch):
+    with sessions() as db:
+        db.add(Employee(id="G1", name_en="One", contact="0501234567", status="Active"))
+        db.commit()
+    seen: list[tuple[str, str | None]] = []
+
+    def die(chat_id, **_):
+        with sessions() as db:
+            seen.extend((r.status, r.body) for r in db.scalars(select(OutboundMessage)))
+        raise Stopped
+
+    monkeypatch.setattr(openwa_client, "send_file", die)
+    with sessions() as db, pytest.raises(Stopped):
+        announce_service.send_direct_announcement(
+            db,
+            employee_ids=["G1"],
+            text="see file",
+            attachment=announce_service.Attachment(filename="x.pdf", data=b"%PDF"),
+            sent_by=1,
+        )
+    assert seen == [("queued", "see file")]
+    with sessions() as db:
+        later = notify_dispatch._now() + notify_dispatch.CLAIM_TIMEOUT + timedelta(seconds=1)
+        assert notify_dispatch.retry_queued(db, now=later) == 1
+        row = db.scalars(select(OutboundMessage)).one()
+        assert (row.status, row.error) == ("failed", notify_dispatch._OUTCOME_UNKNOWN)

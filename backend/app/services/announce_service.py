@@ -356,8 +356,8 @@ def send_direct_announcement(
     Text-only sends go through notify_dispatch.send_direct — the standard
     WhatsApp-first / SMS-fallback router with outbound_messages logging.
     With an attachment the file goes to the employee's personal chat via
-    openwa_client.send_file with the text as caption (WhatsApp only — SMS
-    cannot carry a file).
+    notify_dispatch.send_direct_file with the text as caption (WhatsApp only —
+    SMS cannot carry a file), logged in outbound_messages too.
     """
     results: list[DirectSendResult] = []
     for emp_id in employee_ids:
@@ -398,13 +398,17 @@ def send_direct_announcement(
             results.append(DirectSendResult(emp.id, name, ok=False, error="no valid phone number"))
             continue
         try:
-            res = openwa_client.send_file(
-                openwa_client._chat_id(phone),
-                data=attachment.data,
+            row = notify_dispatch.send_direct_file(
+                db,
+                employee=emp,
+                phone=phone,
                 filename=attachment.filename,
+                data=attachment.data,
                 caption=text,
+                language=lang,
+                sent_by=sent_by,
             )
-            results.append(DirectSendResult(emp.id, name, ok=res.ok, error=res.error))
+            results.append(DirectSendResult(emp.id, name, ok=row.status == "sent", error=row.error))
         except Exception as exc:
             results.append(DirectSendResult(emp.id, name, ok=False, error=str(exc)))
     return results
