@@ -20,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       windows: ${{ steps.plan.outputs.windows }}
+      browser: ${{ steps.plan.outputs.frontend == 'true' || steps.plan.outputs.backend == 'full' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -227,6 +228,54 @@ jobs:
     steps:
       - name: Require every shard
         run: test "${{ needs.frontend-tests-shard.result }}" = success
+
+  # The journey that runs against a real backend: a production build in Chromium and WebKit,
+  # in front of FastAPI on an empty database with synthetic people. Not a required PR context,
+  # but a failure fails the canonical push run.
+  e2e-smoke:
+    needs: scope
+    if: needs.scope.outputs.browser == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.21"
+          enable-cache: false
+      - run: uv pip install --system --compile-bytecode -r requirements.txt
+        working-directory: .
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/pnpm-lock.yaml') }}
+      # Downloads only what the cache lacks; the system libraries are installed every time.
+      - run: pnpm exec playwright install --with-deps --only-shell chromium webkit
+      - name: Real-API journey
+        env:
+          E2E_REAL_API: "1"
+        run: pnpm exec playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-smoke-traces
+          path: frontend/test-results
+          retention-days: 7
 
   # Each generator compares to its committed artifact in the job that already
   # has its dependencies. Preserve the required deploy/branch-protection context.

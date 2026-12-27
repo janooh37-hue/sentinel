@@ -188,6 +188,7 @@ function stubs(lang: Lang, aa: number, rich: boolean, theme: 'light' | 'dark'): 
     '/scan-inbox/count': rich
       ? { awaiting_confirmation: 2, unrouted: 1, total: 3 }
       : { awaiting_confirmation: 0, unrouted: 0, total: 0 },
+    '/book-post/notices': { items: [], total: 0, has_earlier: false },
     '/ledger/unread-recent': rich ? { items: UNREAD_ITEMS, total_unread: 12 } : { items: [], total_unread: 0 },
     '/ledger/unread-count': { count: rich ? 12 : 0 },
     '/ledger/flag-count': { count: rich ? 2 : 0 },
@@ -383,6 +384,30 @@ const press = (c: Cell, loc: Locator): Promise<void> =>
 const pressAt = (page: Page, c: Cell, x: number, y: number): Promise<void> =>
   c.touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y)
 
+/** Resolves when the CSS animations on `loc` itself have ended (the drawer sliding in). */
+const animationsDone = (loc: Locator): Promise<void> =>
+  loc.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished))
+  })
+
+/** Resolves once no scroll position has changed for several frames: a fling has run out. */
+const scrollSettled = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    const read = (): string => Array.from(document.querySelectorAll('*'), (el) => `${el.scrollTop},${el.scrollLeft}`).join()
+    let last = read()
+    let still = 0
+    const frame = (): void => {
+      const now = read()
+      still = now === last ? still + 1 : 0
+      last = now
+      if (still >= 6) resolve()
+      else requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+    return promise
+  })
+
 /** A real touch stream (touchstart, many touchmoves, touchend) through CDP — not a scrollTop assignment. */
 async function touchDrag(
   h: Harness,
@@ -398,11 +423,12 @@ async function touchDrag(
       type: 'touchMove',
       touchPoints: [{ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }],
     })
-    await h.page.waitForTimeout(16)
+    // One move per rendered frame, the pace of a finger.
+    await h.page.evaluate(() => new Promise(requestAnimationFrame))
   }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await cdp.detach()
-  await h.page.waitForTimeout(350) // let any fling settle
+  await scrollSettled(h.page)
 }
 
 const isPhoneHeader = (c: Cell): boolean => c.w < MD
@@ -1132,7 +1158,7 @@ test.describe('navigation drawer', () => {
         await press(cc, burger)
         const drawer = dialogOf(h, 'menu')
         await hard(drawer).toBeVisible()
-        await page.waitForTimeout(450) // slide-in animation
+        await animationsDone(drawer)
         const d = await rectOf(drawer)
         expect(d.x, 'drawer start edge on screen').toBeGreaterThanOrEqual(-EPS)
         expect(d.r, 'drawer end edge on screen').toBeLessThanOrEqual(vw + EPS)
@@ -1172,7 +1198,7 @@ test.describe('navigation drawer', () => {
         // Tap on the scrim strip beside the drawer closes it, and focus is back on the button.
         await press(cc, burger)
         await hard(drawer).toBeVisible()
-        await page.waitForTimeout(450)
+        await animationsDone(drawer)
         const db = await rectOf(drawer)
         const stripX = cc.lang === 'ar' ? db.x / 2 : (db.r + vw) / 2
         await pressAt(page, cc, stripX, vh / 2)
@@ -1182,7 +1208,7 @@ test.describe('navigation drawer', () => {
         // The Close button too.
         await press(cc, burger)
         await hard(drawer).toBeVisible()
-        await page.waitForTimeout(450)
+        await animationsDone(drawer)
         await press(cc, close)
         await expect(drawer, 'the Close button closes the drawer').toBeHidden()
         await expect(burger, 'Close returns focus to the menu button').toBeFocused()
@@ -1347,9 +1373,8 @@ test.describe('TopNav destinations strip scrolls on touch and shows it', () => {
         await strip.evaluate((el, dirSign) => {
           el.scrollLeft = dirSign * (el.scrollWidth - el.clientWidth)
         }, rtl ? -1 : 1)
-        await page.waitForTimeout(150)
-        expect(await stripPaintsCue(page, strip, behind), `cue on the ${behind} edge: destinations are hidden past it at the end`).toBe(true)
-        expect(await stripPaintsCue(page, strip, ahead), `no cue on the ${ahead} edge at the end`).toBe(false)
+        await expect.poll(() => stripPaintsCue(page, strip, behind), `cue on the ${behind} edge: destinations are hidden past it at the end`).toBe(true)
+        await expect.poll(() => stripPaintsCue(page, strip, ahead), `no cue on the ${ahead} edge at the end`).toBe(false)
         if (dir) await page.screenshot({ path: `${dir}/topnav-strip-${c.w}x${c.h}-${c.lang}-aa${c.aa}${c.theme ? `-${c.theme}` : ''}-end.png`, clip: { x: 0, y: 0, width: c.w, height: Math.min(c.h, 140) } })
         expect(h.unmocked).toEqual([])
       } finally {
@@ -1550,7 +1575,7 @@ test.describe('keyboard: Tab order and focus in the header panels', () => {
         await page.keyboard.press('Enter')
         const drawer = dialogOf(h, 'menu')
         await hard(drawer).toBeVisible()
-        await page.waitForTimeout(450)
+        await animationsDone(drawer)
         const n = await tagTabbables(drawer)
         hard(n, 'drawer has tabbable controls').toBeGreaterThan(9)
         // Focus opens on the dialog itself (not a tabbable control): the first Tab then enters at control 0.
@@ -1599,7 +1624,7 @@ test.describe('keyboard: Tab order and focus in the header panels', () => {
         await page.keyboard.press('Enter')
         const drawer = dialogOf(h, 'menu')
         await hard(drawer).toBeVisible()
-        await page.waitForTimeout(450)
+        await animationsDone(drawer)
         const n = await tagTabbables(drawer)
         hard(n, 'drawer has tabbable controls').toBeGreaterThan(9)
         // Radix focuses the first tabbable (Close) when the drawer opens.
