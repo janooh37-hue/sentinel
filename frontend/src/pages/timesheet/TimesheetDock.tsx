@@ -8,7 +8,7 @@
  * opens its panel **upward over the grid**. The upward direction is the whole
  * point: A3's premise is that the page never scrolls and only the grid does, so
  * a panel may not push the grid down, and reaching a download may never mean
- * scrolling past 275 employees. `.ts-panelhost` / `.ts-panel` in `index.css` own
+ * scrolling past 275 employees. `.ts-panelhost` / `.ts-panel` in `styles/timesheet.css` own
  * that geometry from one declaration; nothing here names a physical side.
  *
  * One host, one open panel — posts, codes, employee, release. `ui.panel` is the
