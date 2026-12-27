@@ -65,16 +65,26 @@ export async function loadLanguage(lang: Lang): Promise<void> {
   i18n.addResourceBundle(lang, 'translation', withEveryPluralForm(lang, bundle))
 }
 
+// The switch asked for last and still downloading. No earlier one may apply.
+let pending: Lang | null = null
+
 /** Switch once the language has arrived; a failed download keeps the current one. */
 export function setLanguage(lang: Lang): void {
-  if (i18n.hasResourceBundle(lang, 'translation')) {
-    void i18n.changeLanguage(lang)
-    return
+  pending = lang
+  const finish = (failed: boolean): void => {
+    if (pending !== lang) return
+    pending = null
+    if (failed) toast.error(i18n.t('common.loadError'))
+    else void i18n.changeLanguage(lang)
   }
-  void loadLanguage(lang).then(
-    () => i18n.changeLanguage(lang),
-    () => toast.error(i18n.t('common.loadError')),
-  )
+  if (i18n.hasResourceBundle(lang, 'translation')) finish(false)
+  else void loadLanguage(lang).then(() => finish(false), () => finish(true))
+}
+
+/** A second press while the other language is still downloading takes the first back. */
+export function toggleLanguage(): void {
+  const heading = pending ?? (i18n.language.startsWith('ar') ? 'ar' : 'en')
+  setLanguage(heading === 'ar' ? 'en' : 'ar')
 }
 
 export default i18n
