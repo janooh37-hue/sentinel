@@ -179,6 +179,7 @@ def _send_now(
     """Record the message as claimed, send it while the caller waits, save the outcome.
 
     If the process stops in between, the retry job reports the outcome as unknown.
+    When the outcome cannot be saved, a detached row says so to the caller.
     Never inside an ``Outbox``: the row has to be committed before the send.
     """
     key = str(uuid4())
@@ -194,7 +195,16 @@ def _send_now(
     message = OutboundMessage(
         phone=row.phone, body=row.body, attempts=0, error=None, idempotency_key=key
     )
-    _finish(db, row.id, message, send)
+    row_id = row.id
+    try:
+        _finish(db, row_id, message, send)
+    except OperationalError:
+        # It may be with the recipient: read as failed, it would be sent again. The
+        # row stays claimed, and the retry job records the same outcome later.
+        log.exception("outcome of message %s was not saved", row_id)
+        return OutboundMessage(
+            **base, id=row_id, fell_back=False, status="failed", error=_OUTCOME_UNKNOWN
+        )
     return row
 
 

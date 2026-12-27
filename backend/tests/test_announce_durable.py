@@ -206,3 +206,26 @@ def test_a_busy_database_fails_one_employee_not_the_broadcast(sessions, monkeypa
     assert [(r.employee_id, r.ok) for r in results] == [("G1", False), ("G2", True)]
     assert "locked" in results[0].error
     assert len(called) == 1
+
+
+@pytest.mark.parametrize("attachment", [None, _PDF], ids=["text", "file"])
+def test_a_direct_message_whose_outcome_cannot_be_saved_is_not_failed(
+    sessions, monkeypatch, attachment
+):
+    """Saying it failed would make the operator send a second copy."""
+    _two_employees(sessions, monkeypatch)
+    lock = _busy_quickly(sessions)
+    monkeypatch.setattr(notify_dispatch, "_WRITE_TRIES", 1)
+
+    def answer_then_block(*_args, **_kwargs):
+        if not lock.in_transaction:
+            lock.execute("BEGIN IMMEDIATE")
+        return openwa_client.SendResult(ok=True, message_id="m")
+
+    monkeypatch.setattr(openwa_client, "send", answer_then_block)
+    monkeypatch.setattr(openwa_client, "send_file", answer_then_block)
+    with sessions() as db:
+        first = _direct(db, attachment)[0]
+    lock.close()
+
+    assert (first.ok, first.error) == (False, "Interrupted while sending; outcome unknown")
