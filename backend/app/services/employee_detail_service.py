@@ -34,6 +34,7 @@ from app.schemas.employee import EmployeeRead
 from app.schemas.employee_activity import DUTY_LOCATION_EVENT_TYPES
 from app.schemas.employee_completeness import CompletenessRead
 from app.services import (
+    absence_service,
     document_service,
     duty_cover_activity_service,
     ledger_service,
@@ -96,6 +97,7 @@ def get_employee_detail(
 
     tenure_years = _tenure_years(emp.doj)
     can_view_violations = user is None or perm_service.has_capability(db, user, "violations.view")
+    can_view_absences = absence_service.may_read(db, user, emp)
     doc_filters = document_filters(emp.id)
     ledger_filters = ledger_filters_for(db, emp.id, user)
 
@@ -138,12 +140,16 @@ def get_employee_detail(
     )
     # Absence rows are day-level facts; the stat is the current calendar year,
     # same scoping as ``leaves_taken_days``.
-    absence_days = int(
-        db.execute(
-            select(func.count(models.Absence.id))
-            .where(models.Absence.employee_id == emp.id)
-            .where(func.extract("year", models.Absence.date) == current_year)
-        ).scalar_one()
+    absence_days = (
+        int(
+            db.execute(
+                select(func.count(models.Absence.id))
+                .where(models.Absence.employee_id == emp.id)
+                .where(func.extract("year", models.Absence.date) == current_year)
+            ).scalar_one()
+        )
+        if can_view_absences
+        else None
     )
 
     ledger_count = int(
@@ -217,15 +223,19 @@ def get_employee_detail(
         for violation in recent_violations
     ]
 
-    recent_absences = [
-        sx.RecentAbsenceRead.model_validate(a)
-        for a in db.scalars(
-            select(models.Absence)
-            .where(models.Absence.employee_id == emp.id)
-            .order_by(models.Absence.date.desc())
-            .limit(RECENT_LIMIT)
-        )
-    ]
+    recent_absences = (
+        [
+            sx.RecentAbsenceRead.model_validate(a)
+            for a in db.scalars(
+                select(models.Absence)
+                .where(models.Absence.employee_id == emp.id)
+                .order_by(models.Absence.date.desc())
+                .limit(RECENT_LIMIT)
+            )
+        ]
+        if can_view_absences
+        else []
+    )
 
     recent_ledger = [
         sx.RecentLedgerRead.model_validate(le)

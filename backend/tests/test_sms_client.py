@@ -2,6 +2,7 @@ import base64
 import json
 
 import httpx
+import pytest
 
 from app.services import sms_client as sc
 
@@ -157,3 +158,35 @@ def test_get_delivery_retries_once_then_fails(monkeypatch):
     res = sc.get_delivery("sms-9")
     assert res.ok is False
     assert calls["n"] == 2  # initial + one retry
+
+
+@pytest.mark.parametrize(
+    "error", [httpx.ReadTimeout, httpx.ReadError, httpx.RemoteProtocolError, httpx.WriteTimeout]
+)
+def test_send_is_not_repeated_when_the_phone_may_have_the_message(monkeypatch, error):
+    _settings(monkeypatch)
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        raise error("no answer", request=request)
+
+    monkeypatch.setattr(sc, "_transport", httpx.MockTransport(handler))
+    res = sc.send("+971501234567", "hi")
+    assert (res.ok, res.unknown, len(calls)) == (False, True, 1)
+
+
+def test_send_tries_again_with_the_same_id_after_a_connect_timeout(monkeypatch):
+    _settings(monkeypatch)
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        if len(bodies) == 1:
+            raise httpx.ConnectTimeout("slow", request=request)
+        return httpx.Response(200, json={"id": "key-1"})
+
+    monkeypatch.setattr(sc, "_transport", httpx.MockTransport(handler))
+    res = sc.send("+971501234567", "hi", message_id="key-1")
+    assert res.ok is True
+    assert [b["id"] for b in bodies] == ["key-1", "key-1"]

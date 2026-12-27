@@ -417,7 +417,7 @@ export function VehicleFinesReportPage(): React.JSX.Element {
 
             {/* The document. `print:block` is what puts the paper on the
                 printer from a phone as well as from a desk; PaperSheet's own
-                print rules (index.css) give it the page. */}
+                print rules (styles/print.css) give it the page. */}
             <section
               aria-labelledby={paperHeadingId}
               className="hidden overflow-hidden rounded-xl border border-border bg-surface md:block print:block print:rounded-none print:border-0"

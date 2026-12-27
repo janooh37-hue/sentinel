@@ -191,14 +191,6 @@ def list_items(db: Session, *, include_archived: bool = False) -> list[UniformIt
     return list(db.scalars(stmt))
 
 
-def used_drawings(db: Session, *, exclude_item_id: int | None = None) -> set[str]:
-    """Drawings taken by non-archived items, optionally ignoring one item."""
-    stmt = select(UniformItem.drawing).where(UniformItem.archived_at.is_(None))
-    if exclude_item_id is not None:
-        stmt = stmt.where(UniformItem.id != exclude_item_id)
-    return set(db.scalars(stmt))
-
-
 def low_stock_size_ids(db: Session) -> list[int]:
     """Active sizes at or below their alert level."""
     stmt = (

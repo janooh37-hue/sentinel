@@ -16,6 +16,7 @@ import { toast } from '@/lib/toast'
 import { AlertTriangle, MessageCircle, QrCode, Unlink } from 'lucide-react'
 
 import { api, type AnnouncementOut, type GroupSendOut } from '@/lib/api'
+import { isFinalError, isOutcomeUnknown } from '@/lib/smsDelivery'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useGatewayStatus, type GatewayState } from '@/lib/useGatewayStatus'
 import { FileDropzone } from './FileDropzone'
@@ -29,6 +30,40 @@ import { PhonePreview, WebChatWindow, type PreviewAttachment } from './MessagePr
 import { applyMentions, type MentionTarget } from './mention'
 
 type AttachMode = 'none' | 'book' | 'upload'
+
+interface RecipientResult {
+  ok: boolean
+  error?: string | null
+}
+
+const maybeArrived = ({ ok, error }: RecipientResult): boolean =>
+  !ok && isOutcomeUnknown({ status: 'failed', error })
+
+/** The server counts a message that may have arrived as failed; staff see it apart. */
+function ResultCounts({ result }: { result: AnnouncementOut }): React.JSX.Element {
+  const { t } = useTranslation()
+  const recipients: RecipientResult[] = [...result.results, ...(result.direct_results ?? [])]
+  const unknown = recipients.filter(maybeArrived).length
+  const failed = result.failed - unknown
+  return (
+    <div className="mb-3 flex gap-4 text-[0.88em] font-semibold">
+      <span className="text-green-600">{t('sendToGroup.resultSent', { count: result.sent })}</span>
+      {failed > 0 && <span className="text-destructive">{t('sendToGroup.resultFailed', { count: failed })}</span>}
+      {unknown > 0 && <span className="text-destructive">{t('sendToGroup.resultUnknown', { count: unknown })}</span>}
+    </div>
+  )
+}
+
+/** Why a recipient shows ✗: a message that may have arrived is not called failed. */
+function SendFailure({ error }: { error?: string | null }): React.JSX.Element {
+  const { t } = useTranslation()
+  const unknown = maybeArrived({ ok: false, error })
+  return (
+    <span className="text-muted-foreground" title={unknown ? undefined : (error ?? undefined)}>
+      — {t(unknown ? 'notify.outcomeUnknown' : 'sendToGroup.groupSendFailed')}
+    </span>
+  )
+}
 
 export function SendToGroupPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -163,7 +198,7 @@ export function SendToGroupPage(): React.JSX.Element {
         toast.error(t('sendToGroup.recordChanged'), { id: toastId })
         return
       }
-      toast.error(t('sendToGroup.sendError'), { id: toastId })
+      toast.error(t(isFinalError(error) ? 'sendToGroup.sendError' : 'notify.outcomeUnknown'), { id: toastId })
     },
   })
 
@@ -743,12 +778,7 @@ export function SendToGroupPage(): React.JSX.Element {
       {/* Result panel */}
       {result && (
         <div className="mt-8 rounded-lg border border-border bg-surface p-4">
-          <div className="mb-3 flex gap-4 text-[0.88em] font-semibold">
-            <span className="text-green-600">{t('sendToGroup.resultSent', { count: result.sent })}</span>
-            {result.failed > 0 && (
-              <span className="text-destructive">{t('sendToGroup.resultFailed', { count: result.failed })}</span>
-            )}
-          </div>
+          <ResultCounts result={result} />
           <ul className="space-y-1">
             {result.results.map((row: GroupSendOut) => (
               <li
@@ -764,11 +794,7 @@ export function SendToGroupPage(): React.JSX.Element {
                 <span dir="auto" className="text-foreground">
                   {row.group_name}
                 </span>
-                {!row.ok && (
-                  <span className="text-muted-foreground" title={row.error ?? undefined}>
-                    — {t('sendToGroup.groupSendFailed')}
-                  </span>
-                )}
+                {!row.ok && <SendFailure error={row.error} />}
               </li>
             ))}
           </ul>
@@ -787,11 +813,7 @@ export function SendToGroupPage(): React.JSX.Element {
                   {row.ok && row.fell_back && (
                     <span className="text-muted-foreground">{t('sendToGroup.direct.fellBack')}</span>
                   )}
-                  {!row.ok && (
-                    <span className="text-muted-foreground" title={row.error ?? undefined}>
-                      — {t('sendToGroup.groupSendFailed')}
-                    </span>
-                  )}
+                  {!row.ok && <SendFailure error={row.error} />}
                 </li>
               ))}
             </ul>

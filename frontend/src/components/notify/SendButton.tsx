@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { sendNotify, getNotifyStatus, type NotifyStatus } from '../../lib/api'
-import { SENDING_POLL_MS, isFinalError, isOutcomeUnknown, skippedLabelKey, smsDeliveryTone } from '../../lib/smsDelivery'
+import { OUTCOME_UNKNOWN, SENDING_POLL_MS, isFinalError, isOutcomeUnknown, skippedLabelKey, smsDeliveryTone } from '../../lib/smsDelivery'
 import { useCapabilities } from '../../lib/useCapabilities'
 import { Button } from '@/components/ui/button'
 
@@ -65,28 +65,29 @@ export function SendButton({ eventType, recordId }: Props) {
     if (accepted && !window.confirm(t('notify.confirmResend'))) return
     setBusy(true)
     setError(null)
+    // A failure is kept too: an unknown outcome must be asked about before a repeat.
+    const keep = (res: Pick<NotifyStatus, 'status' | 'channel' | 'error' | 'fell_back'>): void => setLast({
+      ...(last as NotifyStatus),
+      ...res,
+      delivery_state: null,
+      created_at: new Date().toISOString(),
+      event_type: eventType,
+      event_ref: `${eventType}:${recordId}`,
+      fallback_reason: null,
+      language: last?.language ?? 'ar',
+      id: last?.id ?? 0,
+    })
     try {
       const res = await sendNotify(eventType, recordId)
-      if (res.status === 'sent' || res.status === 'queued') {
-        setLast({
-          ...(last as NotifyStatus),
-          status: res.status as NotifyStatus['status'],
-          channel: (res.channel as NotifyStatus['channel']) ?? null,
-          delivery_state: null,
-          error: null,
-          created_at: new Date().toISOString(),
-          event_type: eventType,
-          event_ref: `${eventType}:${recordId}`,
-          fell_back: res.fell_back,
-          fallback_reason: null,
-          language: last?.language ?? 'ar',
-          id: last?.id ?? 0,
-        })
-      } else {
-        setError(res.error ?? t('notify.failed'))
-      }
-    } catch {
-      setError(t('notify.failed'))
+      keep({
+        status: res.status as NotifyStatus['status'],
+        channel: (res.channel as NotifyStatus['channel']) ?? null,
+        error: res.error,
+        fell_back: res.fell_back,
+      })
+    } catch (reason) {
+      if (isFinalError(reason)) setError(t('notify.failed'))
+      else keep({ status: 'failed', channel: null, error: OUTCOME_UNKNOWN, fell_back: false })
     } finally {
       setBusy(false)
     }

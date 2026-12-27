@@ -9710,7 +9710,8 @@
     "noLeaves": "no annual leave this month",
     "unknownReason": "unknown reason",
     "previewError": "Could not load the preview. Please try again.",
-    "sendError": "Could not send the digest. Please try again."
+    "sendError": "Could not send the digest. Please try again.",
+    "confirmRepeat": "This month's digest was already sent to this unit, or may have arrived. Send it again?"
   },
   "sendToGroup": {
     "title": "Send to Group",
@@ -9728,6 +9729,7 @@
     "send": "Send",
     "resultSent": "Sent: {{count}}",
     "resultFailed": "Failed: {{count}}",
+    "resultUnknown": "May have arrived: {{count}}",
     "sendError": "Could not send the announcement. Please try again.",
     "recordChanged": "Nothing was sent. The record changed. Choose it again to review the new PDF.",
     "needContent": "Type a message or add an attachment",

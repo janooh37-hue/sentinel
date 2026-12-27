@@ -1,0 +1,650 @@
+{
+  "engine": null,
+  "unused_masters": [],
+  "entries": [
+    {
+      "form": "Acknowledgment Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-GS_300-003_Acknowledgment_Form_.docx",
+      "template_sha256": "d914f6250d0852afeee23284e40a9ab7fca241519ffae70da4a7fd748b5e8d18",
+      "docx_text_sha256": "7e46a430f6a91df64a2799b520bb15c0d63e93881b682207dfcdf49c80ea1d54"
+    },
+    {
+      "form": "Acknowledgment Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-GS_300-003_Acknowledgment_Form_.docx",
+      "template_sha256": "fef3c3b06bf3825f148e1382bf1bde837d5276a08882fbb84bc8b97c7d6c808e",
+      "docx_text_sha256": "21581fab82188c4932f91a0831fadab4094314ab3bffbbd38eb8900c633b7760"
+    },
+    {
+      "form": "Salary Transfer Request",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-024_Salary_Transfer_Request_Form.docx",
+      "template_sha256": "9a4141d4f1b29e5f68c2eea90143dd923dc34954a14e380ed141431586480c45",
+      "docx_text_sha256": "134ee891438258548f2ff1bde2bd7560f6e4ea398304176e5ad1b6d9d1a37340"
+    },
+    {
+      "form": "Salary Transfer Request",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-024_Salary_Transfer_Request_Form.docx",
+      "template_sha256": "7679d2a2cc7a07407b6b5fe0b4ff66e520831970c0433607867e3308f661b823",
+      "docx_text_sha256": "b0dcd02b5d8af9f913db635a832fac8cae94ee2ce96be6fc2136cfc098c87ce2"
+    },
+    {
+      "form": "Salary Deduction Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-013_Salary_Deduction_Form_.docx",
+      "template_sha256": "1d33674f99ccf52e61c7dc5944ef33aeb85472a5a95223ffa45a1ed2631ae1a7",
+      "docx_text_sha256": "8597b3abecacd41aecd84437b5908a19c82c0cbec3d00d98ed22936b4fa797f6"
+    },
+    {
+      "form": "Salary Deduction Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-013_Salary_Deduction_Form_.docx",
+      "template_sha256": "519dce5a9919079cffb7ae0e7faed2c30d83391abe4cd67201f41620af025019",
+      "docx_text_sha256": "1fb4e5313cf911edbe3a0cca69b30a6e4afbcc49aa09cc8bfd79bb8ab145cd43"
+    },
+    {
+      "form": "Violation Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-NAT_300-004_Violation_Form.docx",
+      "template_sha256": "5eb4eb0f447166c80bc24dbf0cb871879d9aecf87dac813bcd2609e6d404f7fb",
+      "docx_text_sha256": "cf6e9ff73e472dbe61f045ea45c5443e27cfc99806bafb32d9e825705218eb9a"
+    },
+    {
+      "form": "Violation Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-NAT_300-004_Violation_Form.docx",
+      "template_sha256": "b0a39ea8c9aca0db0adc9f831b07de8f59c750e79dc5bd42e637ba14484d3c93",
+      "docx_text_sha256": "97aa767f88f32250b9b22535a7ec5ab769e6f15dac8b2af3a50061271d78e699"
+    },
+    {
+      "form": "Employee Clearance Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-009_Employee_Clearance_Form_.docx",
+      "template_sha256": "4a92e51b739afcafd3d3ac0c60142206aa3ec1e0246598d98bfbd355be0bb49d",
+      "docx_text_sha256": "bb75c607b0650775c3699ecd08a8e21425785e12be714d4dd9779529a2a25b69"
+    },
+    {
+      "form": "Employee Clearance Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-009_Employee_Clearance_Form_.docx",
+      "template_sha256": "422df4af95e9c154e54dc8d72aea4828ff65eda808402bdd4de3927f16dfabe2",
+      "docx_text_sha256": "2e7c8aa7aec16a8d3208b17c8d9ae3a10694c989b076810895e359f19db19fa4"
+    },
+    {
+      "form": "Leave Application Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-003_Leave_Application_Form.docx",
+      "template_sha256": "29be03a3150ec816454bfd1f3ed21d7c1e6803eb1eefb98615cfd6b28737fc5f",
+      "docx_text_sha256": "b297ea8ff378a9393d23c81c04c78aee0664cc3fdc2adc3372b404558624321a"
+    },
+    {
+      "form": "Leave Application Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-003_Leave_Application_Form.docx",
+      "template_sha256": "b7671d162c79644ead1f66bd26546f751391a4c611f6c65c04374f214bd10080",
+      "docx_text_sha256": "e7425a6af43ef2eb8f99533369e69dd66e3c8c775d10964d6081bf10dc55a3bf"
+    },
+    {
+      "form": "Passport Release Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-004_Passport_Release_Form.docx",
+      "template_sha256": "4ce79e4f92de1516c49ad310ee6c1b45bd3027af7b27bb33cb3c75ea36b259b1",
+      "docx_text_sha256": "f4f46d9e0e57a6f82611ee74441aed84fe7e3628093db0edd5900d32731a5a6b"
+    },
+    {
+      "form": "Passport Release Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-004_Passport_Release_Form.docx",
+      "template_sha256": "0edfdcede0c0d1f4f1edc76923e72dc9c23a68f6c88cf66259d210640e3b5c45",
+      "docx_text_sha256": "73f0797fbe46d9d9a5f37af0c593db9bd52de8d2ac160a14aef9af0156794638"
+    },
+    {
+      "form": "Duty Resumption Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-016_Duty_Resumption_Form.docx",
+      "template_sha256": "fc06ef5a3648283639aecacddacbbd0f8ed69735da9fe89d08c87569397226df",
+      "docx_text_sha256": "2ec2d286cb2bfdb069bf410a619f043ab3ebb39b070b19b88ea1b232eb8004a0"
+    },
+    {
+      "form": "Duty Resumption Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-016_Duty_Resumption_Form.docx",
+      "template_sha256": "04eeb02303970a971372861cf013065c390cf58b92bbe7c167f403f204f3fdab",
+      "docx_text_sha256": "69fbb51e23721741e885ab0571c43a40c19744c064d51c7aaa17dd129e19cc52"
+    },
+    {
+      "form": "Material Request Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-NAT_300-004_Material_Request_Form__MRF__.docx",
+      "template_sha256": "b226106e0b735861eccf58ef89e648954c572676393e411ef0f494bfeaafb4d6",
+      "docx_text_sha256": "4461ff83c965fc5718ae5dc88ed9326b3652f25b74236f73e2174dfc120cab14"
+    },
+    {
+      "form": "Material Request Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-NAT_300-004_Material_Request_Form__MRF__.docx",
+      "template_sha256": "47595be8bcdfec0e4a72825a20178b54e911eebe4b1980e6ba7349f880c972c9",
+      "docx_text_sha256": "145261da108ed59d836495a63a538321aae827d25d81849713f7a91bfb3dde46"
+    },
+    {
+      "form": "Material Request Form (Arabic)",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-NAT_300-004_Material_Request_Form_AR.docx",
+      "template_sha256": "0d6989555d86428ea35f87bb7ebcfe4c045315365571c2b6e353d5bd0d5a5a62",
+      "docx_text_sha256": "df18ba5d53c08f1b8223906d2f7c3bb87aba8a69b5782b33a3fa89eeacbd731d"
+    },
+    {
+      "form": "Material Request Form (Arabic)",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-NAT_300-004_Material_Request_Form_AR.docx",
+      "template_sha256": "81662818f2e16e184a42cf341c8b7b8539ddde7235b4fef978491ec3216db549",
+      "docx_text_sha256": "16c935a99f126a39d9cd127f955ef516bad327d8e166e516dcd5cf96bd3fd775"
+    },
+    {
+      "form": "General Book",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-GS_300-003_General_Book.docx",
+      "template_sha256": "1e60dcca1f78e12898196c0f07f88c8c6187049df1a05c3a63becf1351dd103e",
+      "docx_text_sha256": "929fd910a06246d9a1e8162ce1b458a5d0139047e6f5ffd520a66b71ee3fd202"
+    },
+    {
+      "form": "General Book",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-GS_300-003_General_Book.docx",
+      "template_sha256": "d2aa7321ba41f7ce7ca2a2354b03343aac8c958b20ea928ba08eefaec3692d11",
+      "docx_text_sha256": "8727f7158e5ac009f3975608992486226f6e1dae756441778fb3aba3314072ec"
+    },
+    {
+      "form": "Security Permit",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-GS_300-003_Security_Permit.docx",
+      "template_sha256": "123d24ed819bb8ba320a3bffc2064aa9ccded544797fb55722afcd4d394da7ca",
+      "docx_text_sha256": "e9713ae2bc983c4c2e2e28217b8efef9d5cf8fe0ddcaa1d037bc31691eb0fb14"
+    },
+    {
+      "form": "Security Permit",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-GS_300-003_Security_Permit.docx",
+      "template_sha256": "99f7dfc3843abd8e1b6e44327b7df24ae6a4235b552dde9253ac73dd6592b13e",
+      "docx_text_sha256": "f4ac732d322e18fb05c8764d70a22dfba42681cd70e52f38a0e0b2c8eb807ebf"
+    },
+    {
+      "form": "HR Request Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR 300-014_HR Request Form.docx",
+      "template_sha256": "c00b685f36ee90d606d5fb182ed8a0f8888e9a0070946ae2c2e04d4e6e6a7bfc",
+      "docx_text_sha256": "e09930a497cd8462117fe645cad89d1b3e7f10318de7773dd18e5b640013b6da"
+    },
+    {
+      "form": "HR Request Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR 300-014_HR Request Form.docx",
+      "template_sha256": "b8e14d14b0487cc823d56a5fbbf83f63b6a1b15452633f260bb52b3e8e32256a",
+      "docx_text_sha256": "364646c2e19f4f0848507539d068282ba894c77ec5813c2fb6129fc7189b6abe"
+    },
+    {
+      "form": "Resignation Declaration",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-010_Employee_Resignation_Form_.docx",
+      "template_sha256": "35993766556d0f120a4af836116ad2feaf6f061383e99bca7a051d7f07288abe",
+      "docx_text_sha256": "4076f1dc368e32c21fcf4895dedc7cf1a6fe85a2a98d76c6178b40ba4238ffca"
+    },
+    {
+      "form": "Resignation Declaration",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-010_Employee_Resignation_Form_.docx",
+      "template_sha256": "4f734385b322798a0a9ef3a663a863eaccb8d31c27c62d456327d37833a4ce5b",
+      "docx_text_sha256": "a082f7982287bb928cd7057ae1b8ac2015bfae724de400c9a43d0e64e9f4f09e"
+    },
+    {
+      "form": "Resignation Letter",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_301-010_Employee_Resignation_Form_.docx",
+      "template_sha256": "e1d209ff5d43f1f3f61187ed3b9c7acd621ab7f622fb0ccd0848dea16e911fe1",
+      "docx_text_sha256": "f0d41042228a26c8ae84a8136a5c84a2141a1efff829d7f42bc157eaaf2d8ceb"
+    },
+    {
+      "form": "Resignation Letter",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_301-010_Employee_Resignation_Form_.docx",
+      "template_sha256": "1f208e1ef5f4d01d48d2b4e501e3a20285d93aa90ea8c8fd7c5ec23ffedec552",
+      "docx_text_sha256": "75449e1b1289abfe3280c18054dc522ce9383ac6d2ed5fb598ae00912a216724"
+    },
+    {
+      "form": "Leave Undertaking",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_301-003_Leave_Application_Form.docx",
+      "template_sha256": "0ca84929263f266fea666f405a1575921c6f519a743e49a1522a25a3b400a1f7",
+      "docx_text_sha256": "de4d1358e2f1e909ae67126e72e232aec61dac173aefe0fa3f8b184305906345"
+    },
+    {
+      "form": "Leave Undertaking",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_301-003_Leave_Application_Form.docx",
+      "template_sha256": "a9e2a45a52c851c22ca9ac3e06c453769f7983a47ca367348a0c3b749f74e821",
+      "docx_text_sha256": "2783762622e9fbce94cea26f0be4d15ecda26c32d997844d480af3c10ce77da8"
+    },
+    {
+      "form": "Leave Permit Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_301-004_Leave_permit_Form.docx",
+      "template_sha256": "e9e5927617e338bb2a12ab9d1ef3ea25c7e2a8c62c580edd2ff41863fb99a58e",
+      "docx_text_sha256": "713b1269a272b23f49a4ae9ca94809c2479e3922834becf4b4e2ccae94b97eb6"
+    },
+    {
+      "form": "Leave Permit Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_301-004_Leave_permit_Form.docx",
+      "template_sha256": "47606f653226d6f78c832178e2fdb888ec95a2be681749956cd91518d4bcf639",
+      "docx_text_sha256": "668255a6275f58d1c19cd18a4a16714267ae90aaab8a1b5dba4236072f3d9328"
+    },
+    {
+      "form": "Administrative Leave Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_301-005_Administrative_leave_Form.docx",
+      "template_sha256": "d69d72ab0c453e59eaa008da83b1376a08a73bd59c58742c40b0769d735c3e97",
+      "docx_text_sha256": "d359c22da75b4f455c7a21055272b54b69f9348cbeec845fe33fb6440270f7c1"
+    },
+    {
+      "form": "Administrative Leave Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_301-005_Administrative_leave_Form.docx",
+      "template_sha256": "5ee189f68fde07cb5744afd1d188520214e678f60ffeca9cb82db2d86b8d48b3",
+      "docx_text_sha256": "93696da5bac181bbab7bae896136137b129417a6d50457644864c8c8762d7ba6"
+    },
+    {
+      "form": "Warning Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-NAT_301-004_Warning_Form.docx",
+      "template_sha256": "6528491dcba3499ecc87d4ff6a29d6c1313058a8eb797c582cdefc330b2ab964",
+      "docx_text_sha256": "ba2bf93e5d9d7d5f3a8c4229048c27fe76f4d752a6ca6d311bf4fecccbb689ef"
+    },
+    {
+      "form": "Warning Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-NAT_301-004_Warning_Form.docx",
+      "template_sha256": "7204ad42000293ffb08e9661da83ce84d0c7c51e90af99a94bf16075dac8f265",
+      "docx_text_sha256": "58757eb6480302cc0dc18840d7f57803608696311637a472b869fbe3e6051b51"
+    },
+    {
+      "form": "Passport Release List",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-004b_Passport_Release_List.docx",
+      "template_sha256": "9a966dbd22642c90506c231c11e1863a86bcb17f4af6ba81f1414e0738a95c24",
+      "docx_text_sha256": "74c6982b8b033c510461a4b165c296ff8802d8fa8a347e29f41dbc158aa1c7c5"
+    },
+    {
+      "form": "Passport Release List",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-004b_Passport_Release_List.docx",
+      "template_sha256": "1e54d29b7c464d6b3df7b003d64dba3ef912a51c76f6661bd7bc598a43da4fed",
+      "docx_text_sha256": "24868267fd31d3adff69a11136dcca9aeaa36e12bafca7eee1509add68655631"
+    },
+    {
+      "form": "Work ID Release List",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-004c_Work_ID_Release_List.docx",
+      "template_sha256": "0a7af034018b8c90cf493616db84d5dc0ac1d1cd086e82c2d048e7480cf6c614",
+      "docx_text_sha256": "bb7b37f4dbf6ae2ef528408f5df2d9a16df8a23cf82221ea2b6504dab48664c5"
+    },
+    {
+      "form": "Work ID Release List",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-004c_Work_ID_Release_List.docx",
+      "template_sha256": "1d14fc4d04fb1a1020e3a5ecd2e0ef1fbd9d222f0a5c67e668f6f24593ef32eb",
+      "docx_text_sha256": "6cd7f1331bfd30e5f42f095d24a9d1ba2df4fb1ffc72506a0784a76d2461ec5a"
+    },
+    {
+      "form": "UAE ID Release List",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-004d_UAE_ID_Release_List.docx",
+      "template_sha256": "85edf0b4a66dd1c5024e55f323be77a23a08021aa35392311e5bb1ded10af3c0",
+      "docx_text_sha256": "68bb1c2642a549d3032b84cb62c6789336d9d2dcb067ddf495d2371e1b889a8c"
+    },
+    {
+      "form": "UAE ID Release List",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-004d_UAE_ID_Release_List.docx",
+      "template_sha256": "757b1ed0178c98a4eff1fd274df629d30b2640e8ab8f56e52fbba349b846777b",
+      "docx_text_sha256": "d44ad1246a69b1e4be04b49b8aff4aa2b7a0f842389881bdea55a0f5036582b4"
+    },
+    {
+      "form": "Report",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-GS_300-004_Report.docx",
+      "template_sha256": "af2854942980758c039cbcaea285f806be80e776534a7d1b5fb8ee4b5c4e8676",
+      "docx_text_sha256": "5b96162437e436f71d36f83f7850bb9e22a85a48fa3a440528555e392d092885"
+    },
+    {
+      "form": "Report",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-GS_300-004_Report.docx",
+      "template_sha256": "c7f0380a942db7e2c141335d1355e8e02c6c65c6c88eb3695eddc49ca4c8d746",
+      "docx_text_sha256": "de7a71649f219ceb09719b1fa592028d854af5f00ff7f686e2c77aa734f1749a"
+    },
+    {
+      "form": "Inmate Conduct Violations",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-NAT_300-005_Inmate_Conduct_Violations.docx",
+      "template_sha256": "1008fc1bc3519ced8064811bb0c622d445d21f83f7f741cab5c35832307d7dcf",
+      "docx_text_sha256": "e1b965df0c0c0fcafd0b8cf75499727783b4444e193e085116ea829fc2dcde0b"
+    },
+    {
+      "form": "Inmate Conduct Violations",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-NAT_300-005_Inmate_Conduct_Violations.docx",
+      "template_sha256": "cd0c7dd55ccda572266f2e364d78c2579cf927bf4fdc3fff4ac0f50db4b19a6b",
+      "docx_text_sha256": "9daa59e217b409842db5a3b7ce5d634786643934a7f20f0d36fdd015062d4ee9"
+    },
+    {
+      "form": "Vehicle Fines",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-VF_300-001_Vehicle_Fines.docx",
+      "template_sha256": "018998e05021dc17b18e9dc5fe748a591dc5423a5f9feb52d94e97785b557853",
+      "docx_text_sha256": "f02cb2a33b9961eee7ccb05997b46b8784910278ca8963db40c1671a5d0b73fe"
+    },
+    {
+      "form": "Vehicle Fines",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-VF_300-001_Vehicle_Fines.docx",
+      "template_sha256": "841a8fa2d2ee1ef81ae6b824972f6422132c5b425e3811f3d16b1afd3ce32855",
+      "docx_text_sha256": "8fb86bddd64ae7019870af4fa91ced8089ad388cb610f43e964f198fdefe8f7d"
+    },
+    {
+      "form": "Vehicle Accident Report",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-VA_300-001_Vehicle_Accident_Report.docx",
+      "template_sha256": "4f2a48e5ccb85b5e3c5f2444c776201d8329e5cdf153047ab1bd340b76fd5a80",
+      "docx_text_sha256": "ca36d83029c7f53128c91ad621f8164dfc6c2b0815bdd6e12425fbd2a28e455f"
+    },
+    {
+      "form": "Vehicle Accident Report",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-VA_300-001_Vehicle_Accident_Report.docx",
+      "template_sha256": "d28d609c7d9869091f11a6f0cded816ed357855719371f4d32926f3c6cc4d7ad",
+      "docx_text_sha256": "0c3ba15dbee0aab2c53f8447232b74a6d943977507026166cead4cf9423c158e"
+    },
+    {
+      "form": "Vehicle Mileage Log",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-GS_300-005_Vehicle_Mileage_Log.docx",
+      "template_sha256": "3b712d235e32e153c6fc73cbb31cfd8269617dab97e2b4d6fc7aa68d2db213c0",
+      "docx_text_sha256": "1d8fd13f42fa131920470569f716ecf4c88c1ec3aaf0f91095c9a753d68f59cc"
+    },
+    {
+      "form": "Vehicle Mileage Log",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-GS_300-005_Vehicle_Mileage_Log.docx",
+      "template_sha256": "cf3ce5237d6d2d8e9314eb78fc8e6848a48654bb91fe2fba473288b2705c3a19",
+      "docx_text_sha256": "85a274141026c14dcec64da419ba4cd0aecc4d84ed9ffbbdc8ee863b073db8f0"
+    },
+    {
+      "form": "Manpower Requisition Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-001_Manpower_Requisition_Form.docx",
+      "template_sha256": "da86e03a74c23c3aeb25db1cf83a655aa3aef5665fd24a8aacd554c992aab033",
+      "docx_text_sha256": "c883da77415f90989003f3d3eec65a5c70b76d4ba0fae60f1e265d2bbce7c892"
+    },
+    {
+      "form": "Manpower Requisition Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-001_Manpower_Requisition_Form.docx",
+      "template_sha256": "c8370415302f711f0e31dc1ae2a40e7e6d4769485eb909cffbb2a726fe2a1efd",
+      "docx_text_sha256": "f94320cc2c055f9ba70d8d8dce780a46ab27bbe7aee1d689d091c4691c501a93"
+    },
+    {
+      "form": "Employment Application Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-002_Employment_Application_Form.docx",
+      "template_sha256": "ed371b37f3741b436ed1420a98b617e945ae5a69a750f54946682ff52f18985b",
+      "docx_text_sha256": "ab6f17ff9e259f4f7233841f2d76d8062ee91539acc7792174e64b42dc8b6d94"
+    },
+    {
+      "form": "Employment Application Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-002_Employment_Application_Form.docx",
+      "template_sha256": "4908dfa78edccab882ab2f478fafd560268e1910311f135fa4c9faa5842553c7",
+      "docx_text_sha256": "af71e36f443a23e4b464f790a15f1c0f27a0eabcbe83a24c80adf9acf59f3a06"
+    },
+    {
+      "form": "Interview Assessment Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-005_Interview_Assessment_Form.docx",
+      "template_sha256": "f1a8c5471f2bafe84f6d08d5afb7dc80f4276e38a69aea82c519b1a105192169",
+      "docx_text_sha256": "42d44dd013909414659515fba23ca1b356c0137bc234443af8329bf28d9afe75"
+    },
+    {
+      "form": "Interview Assessment Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-005_Interview_Assessment_Form.docx",
+      "template_sha256": "aeaba11db910b9f3859552b85e1cce5beb0e48beaad5497a06b4fa5f371ec733",
+      "docx_text_sha256": "4a7af6d2f789bc882841764092a52e35480f7e8ebdac36c4b917996ba4a31b95"
+    },
+    {
+      "form": "Employment Offer Letter",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-006_Employment_Offer_Letter.docx",
+      "template_sha256": "e8a81c2148f353b984fd771abece265b79639cacb65a417719d1c5a919df9134",
+      "docx_text_sha256": "9df9b2b6385b942a7c661d77c60c5a0e70d44aa82263a8a0129212f680f2ce39"
+    },
+    {
+      "form": "Employment Offer Letter",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-006_Employment_Offer_Letter.docx",
+      "template_sha256": "a045c1cd99cd0d176d22e939f01b989e80d2befedc756ef5cd126d53967b937f",
+      "docx_text_sha256": "e736073abd896426e151e287b67e85e532bc96a430779354cf6420b51d852ba2"
+    },
+    {
+      "form": "Employee Performance Appraisal Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-007_Employee_Performance_Appraisal_Form.docx",
+      "template_sha256": "aeaed2cdbe11da322a398cd9ae0bb1eed6fe387a1377aa86fedff592a0639fa5",
+      "docx_text_sha256": "32949f53b68fd31edef1fcd6724fe3c8911a062f7013cf28b95947deac201e98"
+    },
+    {
+      "form": "Employee Performance Appraisal Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-007_Employee_Performance_Appraisal_Form.docx",
+      "template_sha256": "41b261d01ec032b73e48703ed523dddc311607ae798c1c26664f122217360b59",
+      "docx_text_sha256": "10f8260441fc51381784fb5a99c765a6bb5b11a7e016b97e12c634f496dad9ba"
+    },
+    {
+      "form": "Employee Job Description",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-010B_Employee_Job_Description.docx",
+      "template_sha256": "f1efcd75aafb3c5a797895aad277557afa81fd81f820c9931772a511ed4a037a",
+      "docx_text_sha256": "cfb40ecd206d9fbca75185f4fb0aedab6878775e7bd8d9b8e7e5afbcf35fec4f"
+    },
+    {
+      "form": "Employee Job Description",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-010B_Employee_Job_Description.docx",
+      "template_sha256": "2c4e49517d73a59d78566ebe1bfa7dfb8847eead25cc34122e10edf7b2c52aac",
+      "docx_text_sha256": "0895b238a3f05af1da3c7d8785943a6bb121171e41552825414a9f23a18d9118"
+    },
+    {
+      "form": "Interview Scores Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-012_Interview_Scores_Form.docx",
+      "template_sha256": "33609909ce7668148472c41a0ae1c9362d055389ec71c4252f126a1697ead3da",
+      "docx_text_sha256": "591c575c68200e8fa1b5e858c536bdaf6f2665dba6228302468b7cefb0eb3bc0"
+    },
+    {
+      "form": "Interview Scores Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-012_Interview_Scores_Form.docx",
+      "template_sha256": "7c93d8498d6ace6da3c762fa67aa23dba72cb41ccd8daa68d538e84efda5deb1",
+      "docx_text_sha256": "bd2895ca745dbe64dbe0e625d4e21a871dd7e00437d78e98c8cc43aab0afd615"
+    },
+    {
+      "form": "Staff Attendance Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-015_Staff_Attendance_Form.docx",
+      "template_sha256": "034d4073c9c42cc3b6670e621e154c75623ef48cce162408c2d621e37a1d4060",
+      "docx_text_sha256": "a21616f396c77bd859b118f174f4a5f76020493573aa6dd81f0f908264dc6c43"
+    },
+    {
+      "form": "Staff Attendance Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-015_Staff_Attendance_Form.docx",
+      "template_sha256": "977f294e50b21478cc7a1673162dcecf936edfddfef69e874b636996ef8ca81c",
+      "docx_text_sha256": "d8623f8a1916a964b47c2da8ce45e8bfb9d6ed801dc3f4d73c67bfff0f110640"
+    },
+    {
+      "form": "Leave Encashment Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-017_Leave_Encashment_Form.docx",
+      "template_sha256": "3ce2b98a7d72c8c52de9247174729d8db0a3715dd974d5d3af731d9edb94cab6",
+      "docx_text_sha256": "d498e76cf68cc98bbb486cafaea3baa338ffed59bff5ad167c82f9e25f9e6f96"
+    },
+    {
+      "form": "Leave Encashment Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-017_Leave_Encashment_Form.docx",
+      "template_sha256": "c4a9dd36eff5d9ed8868c0c02d2ab34005e6b5a6e9a7115efb9165a4360892f2",
+      "docx_text_sha256": "f4ec98ff9298fb3316af8f3de39287d448a5fb9dcd640a07c0a41c6793500338"
+    },
+    {
+      "form": "Loan Request Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-018_Loan_Request_Form.docx",
+      "template_sha256": "3b113015266ce81c907f207ed9e5a1c44e855b0e9416e56e077418f7d867e3fe",
+      "docx_text_sha256": "f0d999d07a7c4f5122e89c5246b056efb626e7c79bd8b063b910d1fe562df903"
+    },
+    {
+      "form": "Loan Request Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-018_Loan_Request_Form.docx",
+      "template_sha256": "584d064feb4a29efe526a5d65683c2c0fed5f5a812e404395dd098e887e639ac",
+      "docx_text_sha256": "dadf03a280bbd79d03478d4cebe7c5c4b2d05fff3b2883466ff53c38fc44e9f1"
+    },
+    {
+      "form": "Employee Information Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-019_Employee_Information_Form.docx",
+      "template_sha256": "d4d41720d88b6cd3d0a77850394016049298c0869bb6b0b13a51dfda5660265d",
+      "docx_text_sha256": "5bfd640fa33e04e077cd2e20ac9f9f316d8998cb168dc1f12aecd5fc2af97136"
+    },
+    {
+      "form": "Employee Information Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-019_Employee_Information_Form.docx",
+      "template_sha256": "71c9bb89240cdca6a6155c1fc1af134486f260617953d28af95d71c323f343be",
+      "docx_text_sha256": "d5911cf379e62d7ed84414c4a71c463dcf02fbab8d3f4082d76e70b40ef0551f"
+    },
+    {
+      "form": "Employee Exit Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-011_Employee_Exit_Form.docx",
+      "template_sha256": "d45a12221a1798a7cfd3c4c2eaeea4c952c96373fa166404ab543df7ae54a0a8",
+      "docx_text_sha256": "9d28b8004e461d42c4b49a06a2dfcd1a5e4aa69ccde595037c528c8ee968b501"
+    },
+    {
+      "form": "Employee Exit Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-011_Employee_Exit_Form.docx",
+      "template_sha256": "7a9b9ac58e2e3f080e1c454f444e07d704d0393d977aff4abf51d7086037f978",
+      "docx_text_sha256": "6d0cbdffb17c583ce0eb7bf81f6e89efa4ad8934b333a78afa7420da4a2faa4a"
+    },
+    {
+      "form": "Employee Exit Form – Project or Contract",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-021_Employee_Exit_Form_Project_Contract.docx",
+      "template_sha256": "a227e6fb91d082240fc45ca7c675c5955597fb8c9f15c5c9cc0823ea081efb8d",
+      "docx_text_sha256": "124e3d6aa088637d767ba789b45915bbef46da1f1d2172aa3ca377fc52d37b8f"
+    },
+    {
+      "form": "Employee Exit Form – Project or Contract",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-021_Employee_Exit_Form_Project_Contract.docx",
+      "template_sha256": "d6f4d9b232677864258f01b7b7551c444602c08c5a40eb896f4aa957a40d57bd",
+      "docx_text_sha256": "ef9e6884dbb38cd73bd9fa75e4faf859ddd1d02e71ee7b5953a1449a285c9f40"
+    },
+    {
+      "form": "Salary Advance Request Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-022_Salary_Advance_Request_Form.docx",
+      "template_sha256": "1cd255cd165ea2c2eca2c00a81724fed46dd5a58d530bd22778b1c2ef324ad67",
+      "docx_text_sha256": "ca80f8d52cf75e68c2da05055d1cf531857d5a26951ffcbe455768eb8d7f44b6"
+    },
+    {
+      "form": "Salary Advance Request Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-022_Salary_Advance_Request_Form.docx",
+      "template_sha256": "75f7699be6f0e249de6e434a436432efe802a17596bf93ffe0539ce688decba8",
+      "docx_text_sha256": "cb025715435a4f0a54c3453a8a12a18d29f71a1db46e608045aca74152ebfdc9"
+    },
+    {
+      "form": "Breach of Discipline Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-023_Breach_of_Discipline_Form.docx",
+      "template_sha256": "a7f8bcd6eaa79d7619aba81f7e61b9b95e1ee710d850ac7e8ce1ee1c5db2eecc",
+      "docx_text_sha256": "d3aa0210720793e6468bee44b5b134cc823c15a056cd660417d543814651738e"
+    },
+    {
+      "form": "Breach of Discipline Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-023_Breach_of_Discipline_Form.docx",
+      "template_sha256": "da9d0cb10b3d203fa9a1d9d369d1c8ad3f366df0559272557108432b8f919c58",
+      "docx_text_sha256": "6d1a2da26a2e06c5dff74e8685356d6c81bd6a048964a1b5e07346ae5b57cce6"
+    },
+    {
+      "form": "Promotion and Salary Increment Request Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-025_Promotion_Salary_Increment_Form.docx",
+      "template_sha256": "ff75359d42332a4097ccb675563aa06f5006a3ad6615c9e1d209c202761546ed",
+      "docx_text_sha256": "4abfb3d172fe3e9e2079b3dd94e0c3ceeadbb1d1444f4b1b0950c13f34705acc"
+    },
+    {
+      "form": "Promotion and Salary Increment Request Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-025_Promotion_Salary_Increment_Form.docx",
+      "template_sha256": "6130eb59d3edfc116ed4b3ea19730899d72d6f4992e911cbe73f5c616924b542",
+      "docx_text_sha256": "5675aebac46b3da34f93cae43ee97bd96146ed46e089864b2c3389b8fcd412b0"
+    },
+    {
+      "form": "Allowance Request Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-026_Allowance_Request_Form.docx",
+      "template_sha256": "4d99894f14b67726b01d66e523ac844ee7634811ccd6c196f478c265a390c8e3",
+      "docx_text_sha256": "edb34f496367a22cacced91eae077a86d0ce4e570a5226684a380eb8830c99a0"
+    },
+    {
+      "form": "Allowance Request Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-026_Allowance_Request_Form.docx",
+      "template_sha256": "9e1c28520b8e79a9028423ed8c7fe14949e553066b680d3f7609c4d9be941b0e",
+      "docx_text_sha256": "c0b2c7e185c0d74bd1cbd5ad2ccbe020d0a814dd15563d0bbc2f0aa5c3e2d310"
+    },
+    {
+      "form": "Employee Overtime Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-027_Employee_Overtime_Form.docx",
+      "template_sha256": "9ca029a3059d6a38ed78c3d87c540a5b779bac514396a589c1cba0ea69d46671",
+      "docx_text_sha256": "d7c96c605bfb47bae2ea02967f18adce904f331fab3c4a892cef5869ea1980b8"
+    },
+    {
+      "form": "Employee Overtime Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-027_Employee_Overtime_Form.docx",
+      "template_sha256": "c9673baeadf6f43affdeae70fc174709b4d036ef15384664feddabbf106ac48d",
+      "docx_text_sha256": "72beff8064983974c9bbd35b88b6d81ae57ea9b6b76786ccafeb6f9e38cddb9c"
+    },
+    {
+      "form": "Expense Claim Form",
+      "paper": "protect",
+      "template": "backend/templates/GSSG-HR_300-028_Expense_Claim_Form.docx",
+      "template_sha256": "b2ef2da6abfefb9b9399aca7083b252eec4f62b48a304f159453a110a01aa538",
+      "docx_text_sha256": "b3a2acfba5df61a53a368bc4804d3da766db7cd269d36c47ac74b7724e32c662"
+    },
+    {
+      "form": "Expense Claim Form",
+      "paper": "gssg",
+      "template": "backend/templates/gssg/GSSG-HR_300-028_Expense_Claim_Form.docx",
+      "template_sha256": "6849eec4eaa27ce210d654bc6dafe29aeb6118b935e17b60f82349112e4b8364",
+      "docx_text_sha256": "7aa6814e24c3119aa8f120f4544c85b4e23c0633f93c5cb1200946b594842cad"
+    }
+  ]
+}

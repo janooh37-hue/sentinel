@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api._responses import content_disposition, maybe_base64
 from app.api.deps import get_current_user, require_capability
+from app.api.openapi import sends_etag
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas import armory as s
@@ -240,6 +241,7 @@ def list_armory_guards(
 
 
 @router.get("/guards/{employee_id}", response_model=s.ArmoryGuardRead)
+@sends_etag
 def get_armory_guard(employee_id: str, db: _Db, response: Response) -> s.ArmoryGuardRead:
     guard = guards.get_guard(db, employee_id)
     response.headers["ETag"] = core.etag(guard.qualification.version)
@@ -247,6 +249,7 @@ def get_armory_guard(employee_id: str, db: _Db, response: Response) -> s.ArmoryG
 
 
 @router.put("/guards/{employee_id}", response_model=s.ArmoryGuardRead, dependencies=_EDIT)
+@sends_etag
 def save_armory_qualification(
     employee_id: str,
     payload: s.ArmoryQualificationUpsert,

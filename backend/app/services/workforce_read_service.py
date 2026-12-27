@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from bisect import bisect_left, bisect_right
 from calendar import monthrange
 from collections import defaultdict
@@ -93,7 +94,11 @@ from app.services.workforce_access_service import (
     require_organization,
 )
 from app.services.workforce_etag import etag_for, row_etag
-from app.services.workforce_scope_service import WorkforceScope, scope_allows
+from app.services.workforce_scope_service import (
+    WorkforceScope,
+    scope_allows,
+    scope_allows_clause,
+)
 from app.services.workforce_seed_service import SHIFT_FRIDAY_DUTY, SHIFT_OFFICE
 
 
@@ -2388,36 +2393,43 @@ def get_attendance_case(db: Session, *, scope: WorkforceScope, case_id: int) -> 
     return get_attendance_case_snapshot(db, scope=scope, case_id=case_id).body
 
 
-def list_duty_assignment_events(db: Session, *, scope: WorkforceScope) -> list[dict[str, Any]]:
-    rows = list(
-        db.scalars(select(DutyAssignmentEvent).order_by(DutyAssignmentEvent.effective_at.desc()))
-    )
-    result: list[dict[str, Any]] = []
-    for row in rows:
-        if not scope_allows(
-            scope,
-            employee_id=row.employee_id,
-            department=row.to_department,
-            duty_unit=row.to_unit,
-            duty_post=row.to_post,
-        ):
-            continue
-        result.append(
-            {
-                "id": row.id,
-                "employee_id": row.employee_id,
-                "event_type": row.event_type,
-                "from_department": row.from_department,
-                "from_unit": row.from_unit,
-                "from_post": row.from_post,
-                "to_department": row.to_department,
-                "to_unit": row.to_unit,
-                "to_post": row.to_post,
-                "effective_at": row.effective_at,
-                "reason": row.reason,
-            }
+def list_duty_assignment_events(
+    db: Session, *, scope: WorkforceScope, offset: int = 0, limit: int | None = None
+) -> list[dict[str, Any]]:
+    """Visible events, newest first; ``offset`` and ``limit`` are applied by the database."""
+    query = (
+        select(DutyAssignmentEvent)
+        .where(
+            scope_allows_clause(
+                scope,
+                employee_id=DutyAssignmentEvent.employee_id,
+                department=DutyAssignmentEvent.to_department,
+                duty_unit=DutyAssignmentEvent.to_unit,
+                duty_post=DutyAssignmentEvent.to_post,
+            )
         )
-    return result
+        # The id breaks ties, so consecutive pages neither repeat nor skip a row.
+        .order_by(DutyAssignmentEvent.effective_at.desc(), DutyAssignmentEvent.id.desc())
+        # A cursor position past SQLite's integer range is simply past the end.
+        .offset(min(offset, sys.maxsize))
+        .limit(limit)
+    )
+    return [
+        {
+            "id": row.id,
+            "employee_id": row.employee_id,
+            "event_type": row.event_type,
+            "from_department": row.from_department,
+            "from_unit": row.from_unit,
+            "from_post": row.from_post,
+            "to_department": row.to_department,
+            "to_unit": row.to_unit,
+            "to_post": row.to_post,
+            "effective_at": row.effective_at,
+            "reason": row.reason,
+        }
+        for row in db.scalars(query)
+    ]
 
 
 def list_shift_overrides(db: Session, *, scope: WorkforceScope) -> list[WorkShiftOverride]:

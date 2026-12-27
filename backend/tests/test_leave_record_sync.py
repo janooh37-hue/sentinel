@@ -1,6 +1,8 @@
 """Leaves date edits append artifacts without restarting the record's workflow."""
 
 import json
+import re
+import zipfile
 from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
@@ -822,6 +824,7 @@ def test_submitter_signs_for_an_employee_without_a_signature(env, tmp_path):
     Image.new("RGBA", (100, 40), (0, 80, 0, 255)).save(manager_png)
     artifact = document_service.render_signed_artifact(
         env.db,
+        new_signature=True,
         version=version,
         signer_signature_path=str(manager_png),
         signer_user_id=env.signer.id,
@@ -1048,3 +1051,91 @@ def test_admin_leave_date_sync_preserves_branch_snapshot_and_stage_decisions(
         rendered = env.db.get_one(Document, current.document_id).docx_path
         assert roles(env, rendered) == Counter({"branch_manager": 1})
     assert note in docx_text(env, rendered)
+
+
+@pytest.mark.parametrize("signed", [False, True])
+def test_date_sync_moves_only_the_dates_of_the_frozen_paper(env, signed):
+    env.employee.position = "Guard"
+    env.db.commit()
+    book, leave = generate(env)
+    if signed:
+        sign(env, book)
+    previous = book.versions[-1]
+    env.employee.name_en = "Renamed Person"
+    env.employee.position = "Supervisor"
+    env.db.commit()
+    edit(env, leave)
+    current = book.versions[-1]
+    assert current.id != previous.id
+    data = current.fields["_signing"]["render"]["data"]
+    assert (data["start_date"], data["name"], data["position"]) == (
+        "22/10/2026",
+        "Sync Employee",
+        "Guard",
+    )
+    # The previous version still describes its own paper.
+    assert previous.fields["_signing"]["render"]["data"]["start_date"] == "20/10/2026"
+    if not signed:
+        sign(env, book)
+    retained = env.db.scalar(
+        select(SignatureArtifactRevision).where(SignatureArtifactRevision.version_id == current.id)
+    )
+    printed = docx_text(env, retained.docx_path)
+    assert "25/10/2026" in printed and "Guard" in printed
+    assert "Supervisor" not in printed and "Renamed Person" not in printed
+
+
+@pytest.mark.parametrize("template", ["Leave Permit Form", "Administrative Leave Form"])
+def test_date_correction_reprints_the_name_that_signed(env, monkeypatch, template):
+    second = User(email="second@sync.test", password_hash="x", role="manager", status="active")
+    env.db.add(second)
+    env.db.flush()
+    row = Manager(name_ar="المدير الثاني", title="مسمى التوقيع", user_id=second.id)
+    env.db.add(row)
+    env.db.commit()
+    papers = []
+    render = document_service.render_signed_artifact
+
+    def keep(*args, **kwargs):
+        artifact = render(*args, **kwargs)
+        papers.append(artifact.docx_path)
+        return artifact
+
+    monkeypatch.setattr(document_service, "render_signed_artifact", keep)
+    book, leave = generate(env, template=template)
+    staged = template == "Administrative Leave Form"
+    book_service.submit_for_approval(
+        env.db,
+        book.id,
+        submitted_by_user_id=env.signer.id,
+        approver_user_id=second.id,
+        branch_approver_user_id=env.branch.id if staged else None,
+        priority="Normal",
+        reviewer_user_ids=[],
+    )
+    version = book.versions[-1]
+    if staged:
+        book_service.sign_book(env.db, book.id, user_id=env.branch.id, version_id=version.id)
+    book_service.sign_book(env.db, book.id, user_id=second.id, version_id=version.id)
+    row.title, row.user_id = "مسمى لاحق", None
+    env.db.commit()
+    # Leaves does not offer date edits on a signed record of these forms today;
+    # call the synchronization boundary itself, as the mapping test above does.
+    old_start, old_end, old_days = leave.start_date, leave.end_date, leave.days
+    leave.start_date = leave.end_date = date(2026, 10, 22)
+    leave.days = 1
+    leave_record_sync.sync_leave_record(
+        env.db,
+        leave,
+        old_start=old_start,
+        old_end=old_end,
+        old_days=old_days,
+        actor=env.signer.email,
+    )
+    env.db.commit()
+    assert book.versions[-1].id != version.id
+    with zipfile.ZipFile(papers[-1]) as package:
+        xml = package.read("word/document.xml").decode()
+    printed = re.sub(r"<[^>]+>", "", xml)
+    assert "المدير الثاني" in printed and "مسمى التوقيع" in printed
+    assert "مسمى لاحق" not in printed and "Sync Manager" not in printed

@@ -21,7 +21,8 @@ import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
-import { api, type DigestPreview, type DigestSendResult, type DigestSkipOut } from '@/lib/api'
+import { api, ApiError, type DigestPreview, type DigestSendResult, type DigestSkipOut } from '@/lib/api'
+import { isFinalError } from '@/lib/smsDelivery'
 
 interface Props {
   /** Active duty unit (Arabic name). Must not be UNASSIGNED. */
@@ -49,14 +50,20 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
 
   const sendMut = useMutation({
     onMutate: () => toast.loading(t('leaveDigest.sending')),
-    mutationFn: () => api.sendLeaveDigest(unit),
-    onSuccess: (data, _vars, toastId) => {
+    mutationFn: (repeat: boolean) => api.sendLeaveDigest(unit, repeat),
+    onSuccess: (data, _repeat, toastId) => {
       setSendResult(data)
       setPreview(null)
       toast.success(t('leaveDigest.sendComplete'), { id: toastId })
     },
-    onError: (_err, _vars, toastId) => {
-      toast.error(t('leaveDigest.sendError'), { id: toastId })
+    onError: (error, _repeat, toastId) => {
+      // The server knows every earlier send, from any tab, person or lost answer.
+      if (error instanceof ApiError && error.code === 'DIGEST_ALREADY_SENT') {
+        toast.dismiss(toastId)
+        if (window.confirm(t('leaveDigest.confirmRepeat'))) sendMut.mutate(true)
+        return
+      }
+      toast.error(t(isFinalError(error) ? 'leaveDigest.sendError' : 'notify.outcomeUnknown'), { id: toastId })
     },
   })
 
@@ -97,7 +104,7 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
         </button>
         <button
           type="button"
-          onClick={() => sendMut.mutate()}
+          onClick={() => sendMut.mutate(false)}
           disabled={sendMut.isPending || previewMut.isPending}
           className="h-8 rounded-md bg-primary px-3 text-[0.82em] font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50"
         >
@@ -128,6 +135,11 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
           <p className="text-[0.84em] font-medium text-foreground" dir="auto">
             {t('leaveDigest.sent', { count: sendResult.sent })}
           </p>
+          {!!sendResult.unknown && (
+            <p role="status" className="text-[0.78em] text-destructive">
+              {t('notify.outcomeUnknown')}
+            </p>
+          )}
           {sendResult.skips.length > 0 && (
             <ul className="space-y-0.5">
               {sendResult.skips.map((skip) => (

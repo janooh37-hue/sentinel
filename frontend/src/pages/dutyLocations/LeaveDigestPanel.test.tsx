@@ -19,16 +19,17 @@ vi.mock('react-i18next', () => ({
   }, i18n: { language: 'ar' } }),
 }))
 vi.mock('@/lib/toast', () => ({ toast: { loading: vi.fn(() => 'pending-digest'), dismiss: vi.fn(), success: vi.fn(), error: vi.fn() } }))
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (original) => ({
+  ...(await original<typeof import('@/lib/api')>()),
   api: {
     previewLeaveDigest: vi.fn(),
     sendLeaveDigest: vi.fn(),
   },
-  apiErrorMessage: (e: unknown) => String(e),
 }))
 
 import userEvent from '@testing-library/user-event'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
+import { toast } from '@/lib/toast'
 import { LeaveDigestPanel } from './LeaveDigestPanel'
 
 const PREVIEW_RESULT = {
@@ -39,9 +40,10 @@ const PREVIEW_RESULT = {
   sample_en: 'Annual leave…',
 }
 
-const SEND_RESULT_OK = { sent: 1, skips: [] }
+const SEND_RESULT_OK = { sent: 1, unknown: 0, skips: [] }
 const SEND_RESULT_SKIP = {
   sent: 0,
+  unknown: 0,
   skips: [{ duty_unit: 'السرية الأولى', reason: 'no_supervisor' }],
 }
 
@@ -90,5 +92,36 @@ describe('LeaveDigestPanel', () => {
     await waitFor(() =>
       expect(screen.getByText(/leaveDigest\.skipped/)).toBeInTheDocument(),
     )
+  })
+
+  it.each([true, false])('sends a digest again only when the operator confirms (%s)', async (agrees) => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(agrees)
+    vi.mocked(api.sendLeaveDigest).mockClear()
+    vi.mocked(api.sendLeaveDigest).mockRejectedValueOnce(new ApiError(409, 'DIGEST_ALREADY_SENT', 'Sent'))
+    renderPanel()
+    await userEvent.click(screen.getByRole('button', { name: 'leaveDigest.sendNow' }))
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith('leaveDigest.confirmRepeat'))
+    if (agrees) expect(await screen.findByText(/leaveDigest\.sent:1/)).toBeInTheDocument()
+    expect(vi.mocked(api.sendLeaveDigest).mock.calls.map(([, repeat]) => repeat)).toEqual(agrees ? [false, true] : [false])
+    confirm.mockRestore()
+  })
+
+  it.each([
+    [new TypeError('Failed to fetch'), 'notify.outcomeUnknown'],
+    [new ApiError(502, 'HTTP_502', 'Bad gateway'), 'notify.outcomeUnknown'],
+    [new ApiError(403, 'FORBIDDEN', 'No'), 'leaveDigest.sendError'],
+  ])('says after %s: %s', async (error, message) => {
+    vi.mocked(toast.error).mockClear()
+    vi.mocked(api.sendLeaveDigest).mockRejectedValueOnce(error)
+    renderPanel()
+    await userEvent.click(screen.getByRole('button', { name: 'leaveDigest.sendNow' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message, { id: 'pending-digest' }))
+  })
+
+  it('says when a digest may have arrived', async () => {
+    vi.mocked(api.sendLeaveDigest).mockResolvedValue({ sent: 0, unknown: 1, skips: [] })
+    renderPanel()
+    await userEvent.click(screen.getByRole('button', { name: 'leaveDigest.sendNow' }))
+    expect(await screen.findByText('notify.outcomeUnknown')).toBeInTheDocument()
   })
 })

@@ -16,10 +16,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user
 from app.db import session as session_mod
-from app.db.models import Absence, Base, Employee, Leave, User
+from app.db.models import Absence, Base, Employee, Leave, User, UserWorkforceScope
 from app.db.session import attach_sqlite_pragmas, get_db
 from app.main import create_app
 from app.services import perm_service
+from app.services.workforce_scope_service import resolve_workforce_scope
 
 
 @pytest.fixture()
@@ -340,3 +341,59 @@ def test_viewer_can_read_but_not_write(viewer_client, client):
     )
     assert denied_put.status_code == 403
     assert denied_put.json()["error"]["details"]["capability"] == "leaves.edit"
+
+
+@pytest.mark.parametrize(
+    ("tier", "grant", "linked", "visible"),
+    [
+        # A grant narrows to the people it covers, plus the viewer's own record.
+        ("scoped", {"scope_kind": "duty_unit", "duty_unit": "Gate"}, "G2003", ["G2001", "G2003"]),
+        ("scoped", {"scope_kind": "department", "department": "Ops"}, None, ["G2002"]),
+        ("organization", {"scope_kind": "organization"}, None, ["G2001", "G2002", "G2003"]),
+        # Without a grant the register is unchanged: leaves.view covers everyone.
+        ("self", None, "G2003", ["G2001", "G2002", "G2003"]),
+        ("none", None, None, ["G2001", "G2002", "G2003"]),
+    ],
+)
+def test_register_follows_the_viewers_workforce_tier(api_db, tier, grant, linked, visible):
+    for employee_id, department, unit in (
+        ("G2001", None, "Gate"),
+        ("G2002", "Ops", "Tower"),
+        ("G2003", "Admin", "Office"),
+    ):
+        api_db.add(
+            Employee(
+                id=employee_id,
+                name_en=employee_id,
+                name_ar="حارس",
+                department=department,
+                duty_unit=unit,
+            )
+        )
+        api_db.flush()
+        api_db.add(Absence(employee_id=employee_id, date=date(date.today().year, 7, 9)))
+    viewer = _client_for(api_db, "operator", "scope@x.ae")
+    user = api_db.get(User, viewer.user_id)
+    user.employee_id = linked
+    if grant:
+        api_db.add(UserWorkforceScope(user_id=user.id, created_by_user_id=user.id, **grant))
+    api_db.commit()
+    assert resolve_workforce_scope(api_db, user).workforce_access_tier == tier
+
+    response = viewer.get("/api/v1/absences/episodes")
+
+    assert response.status_code == 200
+    assert sorted(row["employee_id"] for row in response.json()["rows"]) == visible
+
+    # The employee file follows the same rule on every path that shows absences.
+    for employee_id in ("G2001", "G2002", "G2003"):
+        base = f"/api/v1/employees/{employee_id}"
+        allowed = employee_id in visible
+        for path in ("absences", "absences/episodes"):
+            assert viewer.get(f"{base}/{path}").status_code == (200 if allowed else 403)
+        detail = viewer.get(f"{base}/detail").json()
+        assert len(detail["recent_absences"]) == int(allowed)
+        assert detail["stats"]["absence_days"] == (1 if allowed else None)
+        assert ("absence" in {i["kind"] for i in detail["recent_activity"]}) is allowed
+        statement = viewer.get(f"{base}/statement/activity").json()
+        assert ("absence" in {i["kind"] for i in statement["items"]}) is allowed

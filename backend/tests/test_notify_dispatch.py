@@ -74,7 +74,7 @@ def test_registered_sends_whatsapp(db_session, leave, monkeypatch):
 def test_not_registered_falls_back_to_sms(db_session, leave, monkeypatch):
     monkeypatch.setattr(openwa_client, "is_registered", lambda p: False)
     monkeypatch.setattr(
-        sms_client, "send", lambda p, t: sms_client.SendResult(ok=True, message_id="s1")
+        sms_client, "send", lambda p, t, **_: sms_client.SendResult(ok=True, message_id="s1")
     )
     row = notify_dispatch.send_for_event(db_session, "leave_approved", leave.id, sent_by=None)
     assert row.channel == "sms" and row.fell_back and row.fallback_reason == "not_on_whatsapp"
@@ -95,7 +95,7 @@ def test_retry_window_expiry_routes_to_sms(db_session, leave, monkeypatch):
         openwa_client, "send", lambda p, t: openwa_client.SendResult(ok=False, error="503")
     )
     monkeypatch.setattr(
-        sms_client, "send", lambda p, t: sms_client.SendResult(ok=True, message_id="s2")
+        sms_client, "send", lambda p, t, **_: sms_client.SendResult(ok=True, message_id="s2")
     )
     row = notify_dispatch.send_for_event(db_session, "leave_approved", leave.id, sent_by=None)
     # Force the row past the retry window
@@ -117,7 +117,7 @@ def test_openwa_disabled_sends_sms_without_fellback(db_session, leave, monkeypat
     monkeypatch.setenv("GSSG_OPENWA_ENABLED", "0")
     get_settings.cache_clear()
     monkeypatch.setattr(
-        sms_client, "send", lambda p, t: sms_client.SendResult(ok=True, message_id="s3")
+        sms_client, "send", lambda p, t, **_: sms_client.SendResult(ok=True, message_id="s3")
     )
     row = notify_dispatch.send_for_event(db_session, "leave_approved", leave.id, sent_by=None)
     assert row.channel == "sms" and row.fell_back is False
@@ -132,7 +132,7 @@ def test_send_time_not_registered_falls_back_to_sms(db_session, leave, monkeypat
         lambda p, t: openwa_client.SendResult(ok=False, not_registered=True),
     )
     monkeypatch.setattr(
-        sms_client, "send", lambda p, t: sms_client.SendResult(ok=True, message_id="s")
+        sms_client, "send", lambda p, t, **_: sms_client.SendResult(ok=True, message_id="s")
     )
     row = notify_dispatch.send_for_event(db_session, "leave_approved", leave.id, sent_by=None)
     assert (
@@ -838,7 +838,7 @@ def test_background_attempt_falls_back_and_requeues_like_a_direct_send(
 ):
     monkeypatch.setattr(openwa_client, "is_registered", lambda p: False)
     monkeypatch.setattr(
-        sms_client, "send", lambda p, t: sms_client.SendResult(ok=True, message_id="s9")
+        sms_client, "send", lambda p, t, **_: sms_client.SendResult(ok=True, message_id="s9")
     )
     row = notify_dispatch.send_for_event(
         db_session, "leave_approved", leave.id, sent_by=None, wait=False
@@ -891,8 +891,9 @@ def test_message_is_never_sent_twice_when_its_outcome_cannot_be_saved(
         notify_dispatch.deliver_queued(db_session, row.id)
     assert len(gateway) == 1
     monkeypatch.setattr(db_session, "commit", real)
+    later = datetime.now(UTC).replace(tzinfo=None) + notify_dispatch.CLAIM_TIMEOUT
     for _ in range(2):
-        notify_dispatch.retry_queued(db_session)
+        notify_dispatch.retry_queued(db_session, now=later)
     assert len(gateway) == 1
     db_session.expire_all()
     assert row.status == ("sent" if busy == 3 else "failed")

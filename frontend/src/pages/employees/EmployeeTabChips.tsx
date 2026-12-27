@@ -24,8 +24,8 @@ interface Counts {
   /** Authorized books + eligible filed PDFs; null hides the chip badge while vault data is unavailable. */
   documents: number | null
   leaves: string
-  /** Absence days recorded this calendar year (stats.absence_days). */
-  absences: number
+  /** Absence days recorded this calendar year (stats.absence_days); null when the viewer may not see them. */
+  absences: number | null
   violations: number
   messages: number
   profileGaps: number

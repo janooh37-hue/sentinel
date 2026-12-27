@@ -32,6 +32,7 @@ vi.mock('@/lib/useCapabilities', () => ({
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
+import { ApiError } from '@/lib/api'
 import { AbsencesTab } from './AbsencesTab'
 
 const RECORD = {
@@ -96,6 +97,13 @@ describe('AbsencesTab', () => {
     renderTab()
     expect(await screen.findByText('Jul 9, 2026')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+  })
+
+  it('says the absences are not available instead of claiming there are none', async () => {
+    listEmployeeAbsenceEpisodes.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Outside scope.'))
+    renderTab()
+    expect(await screen.findByText("You don't have permission for this")).toBeInTheDocument()
+    expect(screen.queryByText('No absences recorded yet.')).not.toBeInTheDocument()
   })
 
   it('renders the empty state when nothing is recorded', async () => {

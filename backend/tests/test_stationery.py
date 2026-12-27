@@ -401,6 +401,7 @@ def test_a_signed_copy_keeps_the_paper_that_was_reviewed(generation, db_session,
         db_session.commit()
         signed = document_service.render_signed_artifact(
             db_session,
+            new_signature=True,
             version=version,
             signer_signature_path=str(signature),
             output_dir=tmp_path / "signed",

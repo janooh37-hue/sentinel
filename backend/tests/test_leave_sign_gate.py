@@ -688,7 +688,8 @@ def test_stage_signature_inherits_previous_signing_snapshot(gate_env, monkeypatc
     monkeypatch.setattr(word_book_service, "get_settings", document_service.get_settings)
     book, _leave = generate(env, "Administrative Leave Form", notify_employee=False)
     original = book.versions[-1]
-    expected = dict(original.fields["_signing"])
+    before = dict(original.fields["_signing"])
+    expected = {k: v for k, v in before.items() if k != "render"}
     version = _word_revision(env, book)
     image = tmp_path / "branch.png"
     Image.new("RGBA", (100, 40), (255, 0, 0, 255)).save(image)
@@ -700,9 +701,10 @@ def test_stage_signature_inherits_previous_signing_snapshot(gate_env, monkeypatc
         note="Checked",
     )
     assert {key: snapshot[key] for key in expected} == expected
+    assert "render" not in snapshot  # The earlier paper's text is not the revision's.
     assert snapshot["notify_employee"] is False
     assert snapshot["stages"]["branch_manager"]["user_id"] == env.branch.id
-    assert original.fields["_signing"] == expected
+    assert original.fields["_signing"] == before
     assert version.fields == {}
 
 

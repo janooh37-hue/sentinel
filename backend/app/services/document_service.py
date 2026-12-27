@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import hashlib
 import json
 import logging
 import shutil
@@ -61,6 +62,7 @@ from app.core.stationery import (
     STATIONERY_KEY,
     Stationery,
     issued_stationery,
+    masters_dir,
     new_stationery,
 )
 from app.core.vault_manager import Vault
@@ -399,6 +401,14 @@ _LEGACY_SUBMITTER_AUTO_SIGN_FORMS: frozenset[str] = frozenset({"Employee Clearan
 # signing snapshot (issue date, employee/submitter embed, notify choice).
 _SIGNING_KEY = "_signing"
 
+# Key inside that snapshot: the text the paper printed and the hash of the
+# template it was printed from. Approval signs from these, not from live rows.
+_RENDER_KEY = "render"
+
+# Key inside that snapshot: who signed last, and the name and title printed over
+# their signature.
+_SIGNED_AS_KEY = "signed_as"
+
 # Chain forms whose ``{{ today }}`` is the manager's signing date, not the
 # issue date (the issue date rides ``date``/``request_date``).
 _MANAGER_SIGN_DATE_FORMS: frozenset[str] = frozenset(
@@ -426,6 +436,56 @@ def inherited_notify_employee(book: Book) -> notify_format.NotifyChoice:
             choice = snapshot.get("notify_employee", True)
             return choice if choice in (True, False, None, "silent") else True
     return "silent"
+
+
+def _is_signing_time_input(key: str) -> bool:
+    """A template input the snapshot never stores; signing takes it from the live rows.
+
+    Signature images, their size and boldness are signing-time choices, and
+    ``body_html`` is the stored ``body`` field again, pasted images included.
+    """
+    return key.endswith("_sig_path") or key in (
+        "sig1_path",
+        "sig2_path",
+        "_sig_size_mm",
+        "_sig_boldness",
+        "body_html",
+    )
+
+
+def _template_sha256(template_id: str, stationery: Stationery) -> str:
+    path = masters_dir(get_settings().templates_dir, stationery) / TEMPLATE_FILES[template_id]
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def freeze_render_inputs(
+    template_id: str, data: Mapping[str, Any], stationery: Stationery
+) -> dict[str, Any]:
+    """The snapshot of a rendered paper: its text inputs and template hash."""
+    return {
+        "data": {key: value for key, value in data.items() if not _is_signing_time_input(key)},
+        "template_sha256": _template_sha256(template_id, stationery),
+    }
+
+
+def replay_render_inputs(
+    signing: Mapping[str, Any], data: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """The frozen paper with today's signatures, or None without a snapshot.
+
+    ``data`` is what the live rows give now. Only its signing-time inputs and the
+    branch manager's approval-time note and date are taken from it.
+    """
+    render = signing.get(_RENDER_KEY)
+    if not isinstance(render, dict):
+        return None
+    frozen = dict(render["data"])
+    frozen.update((key, value) for key, value in data.items() if _is_signing_time_input(key))
+    stages = signing.get("stages")
+    if isinstance(stages, dict) and "branch_manager" in stages:
+        frozen["branch_manager_notes"] = data.get("branch_manager_notes")
+        frozen["today"] = data.get("today")
+    return frozen
 
 
 def _has_submitter_picker(template_id: str) -> bool:
@@ -2407,9 +2467,9 @@ def generate_document(
         revise_book=revise_book,
     )
 
-    # Forms re-rendered into a manager slot need frozen generation-time issue
-    # dates and employee/submitter choices. Auto forms without a manager slot
-    # retain their authoritative original DOCX when approved instead.
+    # Forms re-rendered into a manager slot need frozen generation-time inputs,
+    # issue dates and employee/submitter choices. Auto forms without a manager
+    # slot retain their authoritative original DOCX when approved instead.
     fields = {k: v for k, v in fields.items() if k not in {_SIGNING_KEY, STATIONERY_KEY}}
     if stationery is not None:
         fields[STATIONERY_KEY] = stationery  # A revision starts from this choice.
@@ -2419,12 +2479,10 @@ def generate_document(
             for k, v in fields.items()
             if k not in {"branch_manager_notes", "branch_manager_sig_path"}
         }
-    if (
-        commit
-        and signing_path in {"chain", "in_app"}
-        and template_id != "Inmate Conduct Violations"
-    ):
-        if revise_book is not None:
+    if commit and signing_path in {"chain", "in_app"}:
+        if template_id == "Inmate Conduct Violations":
+            notify_employee = "silent"  # The paper is about inmates, not an employee.
+        elif revise_book is not None:
             # The revise screen hides the notify switch, so the request flag carries
             # no choice: keep the newest snapshot's ("silent" when none: revisions
             # never notified).
@@ -2515,6 +2573,10 @@ def generate_document(
         chosen=stationery,
         rules=settings_service.get_paper_rules(db),
     )
+    if _SIGNING_KEY in fields:
+        # Set here, not by the renderer's clock, so the signed copy prints the same time.
+        data.setdefault("now_time", _arabic_clock(datetime.now()))
+        fields[_SIGNING_KEY][_RENDER_KEY] = freeze_render_inputs(template_id, data, paper)
     primary_artifact = artifact_service.produce_from_template(
         template_id=template_id,
         data=primary_data,
@@ -3310,16 +3372,18 @@ def freeze_stage_signature(
     fields = version.fields or {}
     raw_signing = fields.get(_SIGNING_KEY)
     if not isinstance(raw_signing, dict):
-        raw_signing = next(
+        inherited: dict[str, Any] = next(
             (
                 snapshot
                 for earlier in reversed(version.book.versions)
                 if earlier.version_no < version.version_no
                 and isinstance(snapshot := (earlier.fields or {}).get(_SIGNING_KEY), dict)
             ),
-            None,
+            {},
         )
-    signing: dict[str, Any] = dict(raw_signing) if isinstance(raw_signing, dict) else {}
+        # A revision is its own paper: it never signs from an earlier one's inputs.
+        raw_signing = {k: v for k, v in inherited.items() if k not in (_RENDER_KEY, _SIGNED_AS_KEY)}
+    signing: dict[str, Any] = dict(raw_signing)
     raw_stages = signing.get("stages")
     stages = dict(raw_stages) if isinstance(raw_stages, dict) else {}
     root = get_settings().data_dir
@@ -3348,9 +3412,10 @@ def render_signed_artifact(
     signer_signature_path: str,
     signer_names: Sequence[str] = (),
     signer_user_id: int | None = None,
+    new_signature: bool,
     output_dir: Path | None = None,
     converter: artifact_service.PdfConverter | None = None,
-    signing_snapshot: Mapping[str, Any] | None = None,
+    signing_snapshot: dict[str, Any] | None = None,
     approval_stage: str | None = None,
 ) -> artifact_service.ArtifactResult:
     """Produce the approved artifact, adding the signer's manager signature only
@@ -3358,6 +3423,12 @@ def render_signed_artifact(
     DOCX unchanged, preserving all signatures and generation-time content.
     Return the retained ``ArtifactResult`` (DOCX + PDF conversion outcome);
     callers keep their existing publication and paired-artifact behavior.
+
+    A version with a frozen snapshot prints the text its unsigned paper printed,
+    except the manager block: it is read now from the final signer's ``Manager``
+    row (the one the book names, if it is theirs), or from the book's manager
+    when they have none. A re-render without a new signature prints that block as
+    it was signed.
 
     Reuses the version's stored ``template_id`` + ``fields`` + the book's
     employee. Does NOT allocate a ref, Book, or new version — this is a derived
@@ -3428,29 +3499,69 @@ def render_signed_artifact(
         else None
     )
 
-    def _data(manager_id: int | None) -> dict[str, Any]:
-        return _build_template_data(
-            db,
-            template_id=template_id,
-            employee=employee,
-            employee_id=book.employee_id,
-            fields=fields,
-            # The manager chosen at generation is recorded on book.doc_manager_id,
-            # NOT in version.fields — re-render with it so the signed copy keeps the
-            # same verifier name/title (else the {{ manager_name }} cell renders
-            # blank; SC-0425 regression).
-            manager_id=manager_id,
-            submitter_id=submitter_id,
-            embed_signature=embed_signature,
-            current_user=None,
+    # A branch stage is not the final signature: a named manager block already
+    # belongs to the assigned project manager. An unnamed one takes the branch signer.
+    final = approval_stage != "branch_manager"
+    block_signer = signer_user_id
+    if not final and book.doc_manager_id is not None:
+        block_signer = next(
+            (
+                step.assignee_user_id
+                for step in version.approval_steps
+                if step.stage_label == "project_manager"
+            ),
+            None,
         )
-
-    data = _data(book.doc_manager_id)
-    if not str(data.get("manager_name") or "").strip() and signer_user_id is not None:
-        # No manager on the paper: name the signer so the signature has an anchor.
-        signer_manager_id = db.scalar(select(Manager.id).where(Manager.user_id == signer_user_id))
-        if signer_manager_id is not None:
-            data = _data(signer_manager_id)
+    own_ids = (
+        []
+        if block_signer is None
+        else db.scalars(
+            select(Manager.id)
+            .where(Manager.user_id == block_signer)
+            .order_by(Manager.active.desc(), Manager.id)
+        ).all()
+    )
+    manager_id = book.doc_manager_id
+    if own_ids and manager_id not in own_ids:
+        manager_id = own_ids[0]
+    data = _build_template_data(
+        db,
+        template_id=template_id,
+        employee=employee,
+        employee_id=book.employee_id,
+        fields=fields,
+        # The manager chosen at generation is recorded on book.doc_manager_id,
+        # NOT in version.fields — re-render with it so the signed copy keeps the
+        # same verifier name/title (else the {{ manager_name }} cell renders
+        # blank; SC-0425 regression).
+        manager_id=manager_id,
+        submitter_id=submitter_id,
+        embed_signature=embed_signature,
+        current_user=None,
+    )
+    frozen = replay_render_inputs(signing, data)
+    if frozen is not None:
+        for key in ("manager_name", "manager_title"):
+            if key in data:
+                frozen[key] = data[key]
+            else:
+                frozen.pop(key, None)  # Never leave an earlier manager's title.
+        data = frozen
+    signed_as: dict[str, Any] | None = None
+    if signer_user_id is not None and final:
+        if not new_signature:
+            previous = signing.get(_SIGNED_AS_KEY)
+            if isinstance(previous, dict) and previous.get("user_id") == signer_user_id:
+                # Never re-read the signer's row, which may have changed since.
+                for key in ("manager_name", "manager_title"):
+                    data.pop(key, None)
+                    if key in previous:
+                        data[key] = previous[key]
+        elif isinstance(fields.get(_SIGNING_KEY), dict):
+            # A paper without a snapshot gets none: that would enroll it in the sign gate.
+            signed_as = {"user_id": signer_user_id} | {
+                key: data[key] for key in ("manager_name", "manager_title") if key in data
+            }
     if _replayed_submitter_signs(template_id, signing, submitter_id, embed_signature):
         assert submitter_id is not None  # _replayed_submitter_signs requires it
         data["employee_sig_path"] = _submitter_sign_path(db, submitter_id)
@@ -3471,7 +3582,7 @@ def render_signed_artifact(
         data["today"] = signed_on.strftime("%d/%m/%Y")
     # Inject the approver's signature into the manager signature slot.
     data["sig1_path"] = "" if approval_stage == "branch_manager" else signer_signature_path
-    if template_id in CLASSIFIED_BOOK_FORMS:
+    if frozen is None and template_id in CLASSIFIED_BOOK_FORMS:
         # No current_user here: the footer keeps the submitter's G-number, as
         # printed on the unsigned paper.
         from app.services import book_service
@@ -3482,7 +3593,8 @@ def render_signed_artifact(
     # REQUEST session (mirrors the generate path) so the adapter never opens a
     # second session.
     if (
-        template_id in CLASSIFIED_BOOK_FORMS
+        frozen is None
+        and template_id in CLASSIFIED_BOOK_FORMS
         and data.get("recipient_id") is not None
         and not data.get("recipient_name")
     ):
@@ -3513,6 +3625,17 @@ def render_signed_artifact(
         chosen=cast(Stationery | None, fields.get(STATIONERY_KEY)),
         rules=settings_service.get_paper_rules(db),
     )
+    if frozen is not None:
+        generated_from = signing[_RENDER_KEY]["template_sha256"]
+        signing_from = _template_sha256(template_id, stationery)
+        if generated_from != signing_from:
+            log.warning(
+                "Template changed since generation for version %s: generated from %s, "
+                "signing with %s",
+                version.id,
+                generated_from,
+                signing_from,
+            )
     signed_artifact = artifact_service.produce_from_template(
         template_id=template_id,
         data=data,
@@ -3528,6 +3651,14 @@ def render_signed_artifact(
         ),
         converter=converter or convert_docx_to_pdf,
     )
+    if signed_as is not None:  # Recorded only for a paper that was rendered.
+        if signing_snapshot is not None:
+            signing_snapshot[_SIGNED_AS_KEY] = signed_as
+        else:
+            version.fields = {
+                **version.fields,
+                _SIGNING_KEY: {**signing, _SIGNED_AS_KEY: signed_as},
+            }
     docx_path = signed_artifact.docx_path
     if signed_artifact.conversion.status == "error":
         log.error(

@@ -325,7 +325,7 @@ export function DutyLocationsPage(): React.JSX.Element {
                       unit={resolvedActiveKey}
                       posts={postsForUnit(workingEmployees, resolvedActiveKey)}
                     />
-                    <LeaveDigestPanel unit={resolvedActiveKey} />
+                    <LeaveDigestPanel key={resolvedActiveKey} unit={resolvedActiveKey} />
                   </CapabilityGate>
                 )}
               </section>
