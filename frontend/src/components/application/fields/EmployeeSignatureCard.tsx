@@ -22,7 +22,7 @@
  *    it never translates and never mirrors (dir="ltr").
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { Controller, useFormContext, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -31,6 +31,7 @@ import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { SignatureDrawPanel } from '@/components/signature/SignatureDrawPanel'
+import { FieldDefaultContext } from '../fieldDefaults'
 import { api, type SubmitterRead, apiErrorMessage } from '@/lib/api'
 import { invalidateSignatures } from '@/lib/globalRefresh'
 
@@ -55,6 +56,7 @@ export function EmployeeSignatureCard({
   const { t } = useTranslation()
   const qc = useQueryClient()
   const { control, setValue, getValues } = useFormContext()
+  const noteDefault = useContext(FieldDefaultContext)
   const [replaceMode, setReplaceMode] = useState(false)
 
   const query = useQuery({
@@ -118,7 +120,9 @@ export function EmployeeSignatureCard({
     if (hasSaved === undefined) return // still loading
     if (defaultedFor.current === employeeId && getValues(embedName) !== undefined) return
     defaultedFor.current = employeeId
+    noteDefault(embedName, hasSaved)
     setValue(embedName, hasSaved, { shouldDirty: false })
+    noteDefault(name, undefined)
     setValue(name, undefined)
     // Spec'd reset: the draw pad never stays open across an employee switch.
     setReplaceMode(false)

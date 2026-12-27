@@ -12,7 +12,7 @@
  * the form never sends an id the Select cannot show.
  */
 
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { Controller, useFormContext } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
@@ -33,6 +33,7 @@ import type { SubmitterRead } from '@/lib/api'
 import { useIdentity } from '@/lib/useIdentity'
 import { SubmitterManagerDialog } from '../SubmitterManagerDialog'
 import type { FieldProps } from '../types'
+import { FieldDefaultContext } from '../fieldDefaults'
 
 // Radix Select items cannot carry '' — this sentinel stands for "No selection".
 const NONE_VALUE = '__none__'
@@ -62,6 +63,7 @@ export function SubmitterPickerField({
   } = useFormContext()
 
   const { identity } = useIdentity()
+  const noteDefault = useContext(FieldDefaultContext)
 
   const {
     data: submitters = [],
@@ -82,8 +84,10 @@ export function SubmitterPickerField({
     if (kind !== 'interviewer' || currentValue != null) return
     if (!identity?.linked || !identity.employee_id) return
     const match = submitters.find((s) => s.employee_id === identity.employee_id)
-    if (match) setValue(name, String(match.id))
-  }, [kind, identity, submitters, name, currentValue, setValue])
+    if (!match) return
+    noteDefault(name, String(match.id))
+    setValue(name, String(match.id))
+  }, [kind, identity, submitters, name, currentValue, setValue, noteDefault])
 
   // A stored id whose row is gone (deleted submitter, stale draft) shows as empty
   // yet would still be sent and rejected. Drop it once the list has loaded.

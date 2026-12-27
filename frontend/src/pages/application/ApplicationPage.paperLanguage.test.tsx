@@ -105,8 +105,11 @@ describe('Material Request paper language tab', () => {
       __employeeId: null,
       __attachments: expect.anything(),
       __confidentiality: 'general',
+      __link: expect.any(Number),
     })
-    expect(saveDraft).toHaveBeenCalledWith(EN, expect.objectContaining({ motivation: 'Stock' }))
+    // Both papers now hold the same text, so their drafts name the same link.
+    const link = vi.mocked(saveDraft).mock.calls.find(([id]) => id === AR)![1].__link
+    expect(saveDraft).toHaveBeenCalledWith(EN, expect.objectContaining({ motivation: 'Stock', __link: link }))
   })
 
   it('keeps the company form picked by hand on the other paper', async () => {

@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, type RenderResult } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import type { UseFormReturn } from 'react-hook-form'
@@ -34,16 +34,20 @@ vi.mock('@/lib/api', async (original) => {
 })
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ isLoading: false, has: () => true }) }))
 vi.mock('@/lib/applicationFormSchema', () => ({ buildZodSchema: () => z.object({ subject: z.string().optional() }) }))
+const controls = vi.hoisted((): { form?: UseFormReturn } => ({}))
 vi.mock('@/components/application/TemplateForm', () => ({
   TemplateForm: ({ form, onClassificationChange }: {
     form: UseFormReturn
     onClassificationChange: (code: string) => void
-  }) => (
-    <>
-      <label>Subject<input {...form.register('subject')} /></label>
-      <button type="button" onClick={() => onClassificationChange('1/2')}>Set classification</button>
-    </>
-  ),
+  }) => {
+    Object.assign(controls, { form })
+    return (
+      <>
+        <label>Subject<input {...form.register('subject')} /></label>
+        <button type="button" onClick={() => onClassificationChange('1/2')}>Set classification</button>
+      </>
+    )
+  },
 }))
 vi.mock('@/components/application/AttachmentsBlock', () => ({ AttachmentsBlock: () => null }))
 vi.mock('./EmployeeHeader', () => ({ EmployeeHeader: () => null }))
@@ -64,6 +68,12 @@ const AR_PAPER = 'Material Request Form (Arabic)'
 const OFFICER = { id: 7, role: 'operator', scoped_role: null } as SessionUser
 const OTHER = { ...OFFICER, id: 8 }
 
+const router: { go?: NavigateFunction } = {}
+function Navigator(): null {
+  Object.assign(router, { go: useNavigate() })
+  return null
+}
+
 function tree(client: QueryClient, user: SessionUser, route: string): React.JSX.Element {
   return (
     <AuthContext.Provider value={{ user } as AuthContextValue}>
@@ -73,6 +83,7 @@ function tree(client: QueryClient, user: SessionUser, route: string): React.JSX.
             <Route path="/services/:slug?" element={<ApplicationPage />} />
             <Route path="/books/:id/word" element={<div>Word session</div>} />
           </Routes>
+          <Navigator />
         </MemoryRouter>
       </QueryClientProvider>
     </AuthContext.Provider>
@@ -393,5 +404,100 @@ describe('ApplicationPage drafts', () => {
       expect.objectContaining({ description: en.application.attachments.stagedMissing }),
     )
     error.mockRestore()
+  })
+
+  it.each(['filed', 'discarded'])('keeps work typed only on the other paper when this one is %s', async (end) => {
+    const user = userEvent.setup()
+    const arabic = open('/services/material_request')
+    await subject()
+    await user.click(screen.getByRole('tab', { name: 'العربية' }))
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'العربية' })).toHaveAttribute('aria-selected', 'true'))
+    await user.type(await subject(), 'Arabic work')
+    arabic.unmount()
+
+    const english = open('/services/material_request')
+    await user.type(await subject(), 'Other request')
+    if (end === 'filed') {
+      await startSave(user)
+      finishJob('job-2', { status: 'done' })
+    } else {
+      english.unmount()
+      open('/services/material_request')
+      await user.click(await screen.findByRole('button', { name: 'Discard draft' }))
+    }
+
+    expect(stored(EN_PAPER)).toBeNull()
+    expect(storedSubject(AR_PAPER), 'the Arabic paper').toBe('Arabic work')
+  })
+
+  it('does not tie the papers together when the switch carried no text', async () => {
+    // The Arabic paper's own field, which the English paper does not have.
+    saveDraft(AR_PAPER, { reason: 'Arabic only' })
+    const user = userEvent.setup()
+    const first = open('/services/material_request')
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Level' }), 'personal')
+    await user.click(screen.getByRole('tab', { name: 'العربية' }))
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'العربية' })).toHaveAttribute('aria-selected', 'true'))
+    await subject()
+    await user.click(screen.getByRole('tab', { name: 'English' }))
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'English' })).toHaveAttribute('aria-selected', 'true'))
+    first.unmount()
+    open('/services/material_request')
+
+    await user.click(await screen.findByRole('button', { name: 'Discard draft' }))
+
+    expect(stored(EN_PAPER)).toBeNull()
+    expect(JSON.parse(stored(AR_PAPER) ?? '{}').reason, 'the Arabic paper').toBe('Arabic only')
+  })
+
+  it('saves the change that reopens a filed form', async () => {
+    const user = userEvent.setup()
+    const view = open()
+    await user.type(await subject(), 'Filed')
+    await startSave(user)
+    finishJob('job-2', { status: 'done' })
+    await user.click(screen.getByRole('button', { name: en.application.tabs.fields }))
+    await pastAutosave()
+    expect(stored(), 'the filed form').toBeNull()
+
+    await user.click(await subject())
+    await user.paste(' second letter')
+    view.unmount()
+
+    expect(storedSubject()).toBe('Filed second letter')
+  })
+
+  it('does not write a record being revised over the form\u2019s unfinished draft', async () => {
+    const user = userEvent.setup()
+    // Seen once already, so the record's fields answer at once the second time.
+    open('/services/demo?revise=50')
+    await waitFor(async () => expect(await subject()).toHaveValue('Filed text'))
+    act(() => { void router.go!('/services/demo') })
+    await waitFor(async () => expect(await subject()).toHaveValue(''))
+    await user.type(await subject(), 'My work')
+    await pastAutosave()
+
+    act(() => { void router.go!('/services/demo?revise=50') })
+    await waitFor(async () => expect(await subject()).toHaveValue('Filed text'))
+    await pastAutosave()
+
+    expect(storedSubject()).toBe('My work')
+  })
+
+  it('saves what a control writes by itself only after the user has acted in the form', async () => {
+    const user = userEvent.setup()
+    open()
+    await subject()
+
+    act(() => controls.form!.setValue('subject', 'Before'))
+    await pastAutosave()
+    expect(stored(), 'before any action').toBeNull()
+
+    await user.click(await subject())
+    // A server answer arriving long after the click that asked for it.
+    await pastAutosave()
+    act(() => controls.form!.setValue('subject', 'After'))
+    await pastAutosave()
+    expect(storedSubject(), 'after an action').toBe('After')
   })
 })

@@ -21,6 +21,7 @@ import { useLeaveDateMath } from '@/lib/useLeaveDateMath'
 import { ExtractionDropzone } from '@/components/extraction/ExtractionDropzone'
 import { ExtractionReviewPanel } from '@/components/extraction/ExtractionReviewPanel'
 import { CapabilityGate } from '@/components/shell/CapabilityGate'
+import { Button } from '@/components/ui/button'
 import type { ExtractionResponse } from '@/lib/extraction'
 import type { TemplateDetailResponse, TemplateField } from './types'
 import { findViolationOthersField } from './templateFieldHelpers'
@@ -423,12 +424,14 @@ export function TemplateForm({
     enabled: !!wordMode,
   })
 
-  // A restored draft can name a template that has since left the library.
+  // A restored draft can name a template that has since left the library, or
+  // arrive while the library cannot be read. The picker names it either way.
+  const templateUnlisted =
+    !!templateName && !wordTemplatesQuery.data?.some((tpl) => tpl.name === templateName)
+  const libraryMissing =
+    !!templateName && !wordTemplatesQuery.isFetching && !wordTemplatesQuery.data
   const templateGone =
-    !!templateName &&
-    !wordTemplatesQuery.isFetching &&
-    !!wordTemplatesQuery.data &&
-    !wordTemplatesQuery.data.some((tpl) => tpl.name === templateName)
+    templateUnlisted && !wordTemplatesQuery.isFetching && !!wordTemplatesQuery.data
 
   const tableSchemaQuery = useQuery({
     queryKey: ['word-template-table', templateName],
@@ -532,7 +535,7 @@ export function TemplateForm({
               aria-label={t('books.word.templatePicker')}
             >
               <option value="">{t('books.word.templateNone')}</option>
-              {templateGone && (
+              {templateUnlisted && (
                 <option value={templateName} disabled>
                   {templateName.replace(/\.docx$/i, '')}
                 </option>
@@ -570,7 +573,14 @@ export function TemplateForm({
               ⚙
             </button>
           </div>
-          {templateGone ? (
+          {libraryMissing ? (
+            <div role="alert" className="mt-1 flex flex-wrap items-center gap-2 text-sm text-destructive-text">
+              {t('common.loadError')}
+              <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-[44px]" onClick={() => void wordTemplatesQuery.refetch()}>
+                {t('common.retry')}
+              </Button>
+            </div>
+          ) : templateGone ? (
             <p role="alert" className="mt-1 text-sm text-destructive-text">
               {t('books.word.templateUnavailable')}
             </p>

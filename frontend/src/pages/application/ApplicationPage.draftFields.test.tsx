@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as ApiModule from '@/lib/api'
-import { api, type JobStatusResponse, type SessionUser } from '@/lib/api'
+import { api, ApiError, type JobStatusResponse, type SessionUser } from '@/lib/api'
 import { AuthContext, type AuthContextValue } from '@/lib/authContext'
 import type * as AuthModule from '@/lib/authContext'
 import { adoptDraftOwner, draftKeyFor, endDraftSession, saveDraft } from '@/lib/formDrafts'
@@ -15,8 +15,9 @@ import en from '@/locales/en.json'
 import { ApplicationPage } from './ApplicationPage'
 
 const SAVED_SIG = 'data:image/png;base64,SAVED'
-const DRAWN_SIG = 'data:image/png;base64,DRAWN'
-const OFFICER = vi.hoisted(() => ({ id: 7, role: 'operator', scoped_role: null }))
+// Valid base64: saving to the profile reads it back.
+const DRAWN_SIG = 'data:image/png;base64,RFJBV04='
+const OFFICER = vi.hoisted(() => ({ id: 7, role: 'operator', scoped_role: null, employee_id: 'G7' }))
 
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof ApiModule>()
@@ -30,8 +31,11 @@ vi.mock('@/lib/api', async (original) => {
       getFormPapers: async () => ({ protect_only: false, forms: {} }),
       generateDocument: vi.fn(),
       createWordBook: vi.fn(),
-      getEmployeeSignature: async () => ({ dataUrl: 'data:image/png;base64,SAVED', updatedAt: null }),
-      listSubmitters: async () => [],
+      getEmployeeSignature: vi.fn(),
+      uploadSignature: vi.fn(),
+      lookupEmployees: async () => ({ items: [{ id: 'G1', name_en: 'Person one' }, { id: 'G2', name_en: 'Person two' }], total: 2 }),
+      getEmployeeLookup: vi.fn(),
+      listSubmitters: vi.fn(),
       listBookClassifications: async () => ({ items: [] }),
       listWordTemplates: vi.fn(),
       getWordTemplateTable: async () => ({ has_table: true, columns: ['Item'] }),
@@ -47,7 +51,10 @@ vi.mock('@/components/application/AttachmentsBlock', () => ({ AttachmentsBlock: 
 vi.mock('@/components/application/WordTemplateManager', () => ({ WordTemplateManager: () => null }))
 vi.mock('@/components/signature/SignatureDrawPanel', () => ({
   SignatureDrawPanel: ({ onUse }: { onUse: (dataUrl: string, save: boolean) => void }) => (
-    <button type="button" onClick={() => onUse('data:image/png;base64,DRAWN', false)}>Use drawn signature</button>
+    <>
+      <button type="button" onClick={() => onUse('data:image/png;base64,RFJBV04=', false)}>Use drawn signature</button>
+      <button type="button" onClick={() => onUse('data:image/png;base64,RFJBV04=', true)}>Save drawn signature to profile</button>
+    </>
   ),
 }))
 vi.mock('@/components/extraction/ExtractionDropzone', () => ({
@@ -91,6 +98,7 @@ const SALARY = 'Salary Transfer Request'
 const MATERIAL = 'Material Request Form'
 const BOOK = 'General Book'
 const RESIGNATION = 'Resignation Letter'
+const RELEASE = 'Passport Release List'
 const field = (id: string, type: string) => ({ id, type, label_en: id, label_ar: id, required: false })
 const FIELDS: Record<string, ReturnType<typeof field>[]> = {
   [LEAVE]: [
@@ -104,6 +112,7 @@ const FIELDS: Record<string, ReturnType<typeof field>[]> = {
   [MATERIAL]: [field('items', 'items_table')],
   [BOOK]: [field('subject', 'text'), field('body', 'arabic_rich_full')],
   [RESIGNATION]: [field('reason', 'arabic_rich')],
+  [RELEASE]: [field('items', 'employees_table'), field('interviewer_id', 'interviewer_picker'), field('note', 'arabic_rich')],
 }
 
 const newClient = (): QueryClient => new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -127,6 +136,20 @@ const draft = (template: string): Record<string, unknown> => JSON.parse(window.l
 const pastAutosave = (): Promise<void> => act(() => new Promise<void>((resolve) => setTimeout(resolve, 500)))
 const embed = (): Promise<HTMLElement> => screen.findByRole('checkbox', { name: en.empSig.embed })
 const textbox = (name: string): Promise<HTMLElement> => screen.findByRole('textbox', { name: new RegExp(`^${name}`) })
+const templatePicker = (): HTMLElement => screen.getByRole('combobox', { name: en.books.word.templatePicker })
+const people = (): unknown[] => (draft(RELEASE).items as { employee_id: string }[] | undefined)?.map((row) => row.employee_id) ?? []
+
+/** A server answer the test releases when it chooses to. */
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+async function addPerson(user: ReturnType<typeof userEvent.setup>, id: string): Promise<void> {
+  await user.click(await screen.findByRole('combobox', { name: /employee/i }))
+  await user.click(await screen.findByRole('option', { name: new RegExp(id) }))
+}
 
 const finishJob = (id: string, status: 'done' | 'failed'): void => {
   act(() => jobs.get(id)?.({ job_id: id, status, documents: [{ role: 'primary' }] } as JobStatusResponse))
@@ -148,7 +171,7 @@ beforeEach(() => {
   vi.mocked(api.listTemplates).mockResolvedValue({
     items: Object.keys(FIELDS).map((id) => ({
       id, name_en: id, name_ar: id, notifies_employee: false,
-      category: id === LEAVE || id === SALARY ? 'personnel' : 'admin',
+      category: id === LEAVE || id === SALARY || id === RESIGNATION ? 'personnel' : 'admin',
     })),
   } as never)
   vi.mocked(api.getTemplateFields).mockImplementation(async (id) => ({
@@ -158,6 +181,10 @@ beforeEach(() => {
   vi.mocked(api.generateDocument).mockImplementation(async () => ({ job_id: `job-${++job}` }))
   vi.mocked(api.createWordBook).mockResolvedValue({ book_id: 99 } as never)
   vi.mocked(api.listWordTemplates).mockResolvedValue([{ name: 'Tools.docx', kind: 'custom' }] as never)
+  vi.mocked(api.getEmployeeSignature).mockResolvedValue({ dataUrl: SAVED_SIG, updatedAt: null })
+  vi.mocked(api.uploadSignature).mockResolvedValue(undefined as never)
+  vi.mocked(api.getEmployeeLookup).mockImplementation(async (id) => ({ id, name_en: id }) as never)
+  vi.mocked(api.listSubmitters).mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -318,5 +345,138 @@ describe('ApplicationPage drafts with the real fields', () => {
     expect(api.createWordBook, 'submit with a missing template').not.toHaveBeenCalled()
     await user.selectOptions(picker, 'Tools.docx')
     expect((await screen.findByRole('table')).querySelector('input')).toHaveValue('Radio')
+  })
+
+  it('saves a person the server resolves after the click that added them', async () => {
+    const submitters = deferred<never[]>()
+    vi.mocked(api.listSubmitters).mockReturnValue(submitters.promise)
+    const lookup = deferred<never>()
+    vi.mocked(api.getEmployeeLookup).mockReturnValue(lookup.promise)
+    const user = userEvent.setup()
+    const first = open(RELEASE)
+    await user.click(await screen.findByText('interviewer_id'))
+    // The interviewer field fills itself in once its list arrives.
+    await act(async () => submitters.resolve([{ id: 3, name: 'Me', employee_id: 'G7' }] as never))
+    await pastAutosave()
+    expect(window.localStorage.getItem(draftKeyFor(RELEASE)), 'draft after a tap and a late default').toBeNull()
+
+    await addPerson(user, 'G1')
+    await pastAutosave()
+    await act(async () => lookup.resolve({ id: 'G1', name_en: 'Person one' } as never))
+    await pastAutosave()
+    expect(people(), 'people stored after the lookup').toEqual(['G1'])
+    first.unmount()
+
+    open(RELEASE)
+    expect(await screen.findByRole('button', { name: /G1$/ }), 'restored row').toBeVisible()
+  })
+
+  it('saves a signature drawn to the profile once the upload returns, not the late tick before it', async () => {
+    saveDraft(LEAVE, { total_days: '3', __employeeId: 'G1' })
+    const signature = deferred<{ dataUrl: string; updatedAt: null }>()
+    vi.mocked(api.getEmployeeSignature).mockReturnValueOnce(signature.promise)
+    const upload = deferred<never>()
+    vi.mocked(api.uploadSignature).mockReturnValue(upload.promise)
+    const user = userEvent.setup()
+    open(LEAVE, '?employee_id=G2')
+    await user.click(await screen.findByText('total_days'))
+    await act(async () => signature.resolve({ dataUrl: SAVED_SIG, updatedAt: null }))
+    await waitFor(async () => expect(await embed()).toBeChecked())
+    await pastAutosave()
+    expect(draft(LEAVE).__employeeId, 'draft after a tap and the late signature tick').toBe('G1')
+
+    await user.click(screen.getByRole('button', { name: en.empSig.replace }))
+    await user.click(screen.getByRole('button', { name: 'Save drawn signature to profile' }))
+    await waitFor(() => expect(api.uploadSignature).toHaveBeenCalled())
+    await pastAutosave()
+    await act(async () => upload.resolve(undefined as never))
+    await pastAutosave()
+
+    expect(draft(LEAVE)).toMatchObject({ __employeeId: 'G2', employee_sig_path: DRAWN_SIG })
+  })
+
+  it('keeps another employee\u2019s draft when the editor only reports that it is still empty', async () => {
+    saveDraft(RESIGNATION, { reason: '<p>G1 reason</p>', __employeeId: 'G1' })
+    const user = userEvent.setup()
+    open(RESIGNATION, '?employee_id=G2')
+    await screen.findByTestId('rich-editor')
+    await user.click(screen.getByTestId('rich-editor'))
+
+    // What the phone toolbar toggle does before it rebuilds the editor.
+    act(() => { editor.type('') })
+    await pastAutosave()
+
+    expect(draft(RESIGNATION).__employeeId).toBe('G1')
+  })
+
+  it('writes a restored draft back when a control corrects it by itself', async () => {
+    saveDraft(RELEASE, { items: [], interviewer_id: '99' })
+    vi.mocked(api.listSubmitters).mockResolvedValue([{ id: 3, name: 'Me', employee_id: 'G5' }] as never)
+    open(RELEASE)
+
+    // Submitter 99 has been deleted: the field drops it with no action from anyone.
+    await waitFor(() => expect(draft(RELEASE).interviewer_id).toBe(''))
+  })
+
+  it('saves the first change after filing, and nothing of the filed form before it', async () => {
+    const user = userEvent.setup()
+    open(RELEASE)
+    await addPerson(user, 'G1')
+    await screen.findByRole('button', { name: /G1$/ })
+    act(() => { editor.type('<p>For renewal</p>') })
+    await pastAutosave()
+    expect(people()).toEqual(['G1'])
+    await save(user, 'done')
+
+    await user.click(screen.getByRole('button', { name: en.application.tabs.fields }))
+    await screen.findByRole('button', { name: /G1$/ })
+    // What the phone toolbar toggle does: the editor reports the filed text again.
+    act(() => { editor.type('<p>For renewal</p>') })
+    await pastAutosave()
+    expect(window.localStorage.getItem(draftKeyFor(RELEASE)), 'the filed form').toBeNull()
+
+    await addPerson(user, 'G2')
+    await screen.findByRole('button', { name: /G2$/ })
+    await pastAutosave()
+    expect(people(), 'the reopened form').toEqual(['G1', 'G2'])
+  })
+
+  it.each(['cannot be read', 'is still loading'])('names the chosen template and will not submit while the list %s', async (state) => {
+    saveDraft(BOOK, { subject: 'Old letter', __template: 'Tools.docx', __classification: '1/2' })
+    vi.mocked(api.listWordTemplates).mockImplementation(async () => {
+      if (state === 'cannot be read') throw new ApiError(403, 'FORBIDDEN', 'no')
+      return new Promise<never>(() => {})
+    })
+    const user = userEvent.setup()
+    open(BOOK)
+    await screen.findByText('Draft restored')
+    await pastAutosave()
+    expect(templatePicker(), 'the shown choice').toHaveValue('Tools.docx')
+
+    await user.click(screen.getByRole('button', { name: en.application.startWord }))
+    await pastAutosave()
+
+    expect(api.createWordBook, 'submit on a template nobody can see').not.toHaveBeenCalled()
+    const message = state === 'cannot be read' ? en.common.loadError : en.common.loading
+    expect(screen.getAllByText(message, { exact: false }).length).toBeGreaterThan(0)
+    // Choosing again is the way out while the list is away.
+    await user.selectOptions(templatePicker(), '')
+    await user.click(screen.getByRole('button', { name: en.application.startWord }))
+    await waitFor(() => expect(api.createWordBook).toHaveBeenCalled())
+    expect(vi.mocked(api.createWordBook).mock.calls[0]![0].template_name).toBeUndefined()
+  })
+
+  it('submits on the chosen template once the list loads on retry', async () => {
+    saveDraft(BOOK, { subject: 'Old letter', __template: 'Tools.docx', __classification: '1/2' })
+    vi.mocked(api.listWordTemplates).mockRejectedValueOnce(new ApiError(500, 'SERVER_ERROR', 'no'))
+    const user = userEvent.setup()
+    open(BOOK)
+
+    await user.click(await screen.findByRole('button', { name: en.common.retry }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: en.common.retry })).not.toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: en.application.startWord }))
+
+    await waitFor(() => expect(api.createWordBook).toHaveBeenCalled())
+    expect(vi.mocked(api.createWordBook).mock.calls[0]![0].template_name).toBe('Tools.docx')
   })
 })
