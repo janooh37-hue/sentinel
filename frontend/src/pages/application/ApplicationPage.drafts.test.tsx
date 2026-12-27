@@ -13,6 +13,7 @@ import { AuthContext, type AuthContextValue } from '@/lib/authContext'
 import { adoptDraftOwner, draftKeyFor, endDraftSession, saveDraft } from '@/lib/formDrafts'
 import { toast } from '@/lib/toast'
 import en from '@/locales/en.json'
+import { openHqMaterialRequest } from '@/pages/assets/store/hqRequest'
 import { ApplicationPage } from './ApplicationPage'
 
 vi.mock('@/lib/api', async (original) => {
@@ -33,17 +34,22 @@ vi.mock('@/lib/api', async (original) => {
   }
 })
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ isLoading: false, has: () => true }) }))
-vi.mock('@/lib/applicationFormSchema', () => ({ buildZodSchema: () => z.object({ subject: z.string().optional() }) }))
+// Keeps unknown keys, so a payload shows everything the form holds.
+vi.mock('@/lib/applicationFormSchema', () => ({ buildZodSchema: () => z.looseObject({ subject: z.string().optional() }) }))
 const controls = vi.hoisted((): { form?: UseFormReturn } => ({}))
 vi.mock('@/components/application/TemplateForm', () => ({
-  TemplateForm: ({ form, onClassificationChange }: {
+  TemplateForm: ({ form, schema, onClassificationChange }: {
     form: UseFormReturn
+    schema: { fields: { id: string }[] }
     onClassificationChange: (code: string) => void
   }) => {
     Object.assign(controls, { form })
     return (
       <>
         <label>Subject<input {...form.register('subject')} /></label>
+        {schema.fields.filter((field) => field.id === 'motivation' || field.id === 'reason').map((field) => (
+          <label key={field.id}>{field.id}<input {...form.register(field.id)} /></label>
+        ))}
         <button type="button" onClick={() => onClassificationChange('1/2')}>Set classification</button>
       </>
     )
@@ -117,7 +123,11 @@ beforeEach(() => {
     meta: {},
     needs_manager: false,
     needs_submitter: false,
-    fields: id === 'General Book' ? [{ id: 'body', type: 'arabic_rich_full' }] : [{ id: 'subject', type: 'text' }],
+    // Each paper has one field the other lacks; `items` is shared and has no control here.
+    fields: id === 'General Book' ? [{ id: 'body', type: 'arabic_rich_full' }]
+      : id === EN_PAPER ? [{ id: 'subject', type: 'text' }, { id: 'items', type: 'items_table' }, { id: 'motivation', type: 'text' }]
+      : id === AR_PAPER ? [{ id: 'subject', type: 'text' }, { id: 'items', type: 'items_table' }, { id: 'reason', type: 'text' }]
+      : [{ id: 'subject', type: 'text' }],
     attachment_slots: [],
   }) as never)
   let job = 0
@@ -151,14 +161,27 @@ async function startSave(user: UserEvent): Promise<void> {
   await waitFor(() => expect(jobs.has('job-2')).toBe(true))
 }
 
-/** Types on the English paper, then carries it to the Arabic one: both have a draft. */
+type Paper = 'English' | 'العربية'
+const otherThan = (paper: Paper): Paper => (paper === 'English' ? 'العربية' : 'English')
+const routeOf = (paper: Paper): string =>
+  paper === 'English' ? '/services/material_request?paper=en' : '/services/material_request_arabic'
+const box = (name: string): Promise<HTMLElement> => screen.findByRole('textbox', { name })
+const shared = (): Record<string, unknown> => JSON.parse(stored(EN_PAPER) ?? '{}')
+
+async function switchTo(user: UserEvent, paper: Paper): Promise<void> {
+  await user.click(screen.getByRole('tab', { name: paper }))
+  await waitFor(() => expect(screen.getByRole('tab', { name: paper })).toHaveAttribute('aria-selected', 'true'))
+  await box(paper === 'English' ? 'motivation' : 'reason')
+}
+
+/** Text in the shared field and in each paper's own, ending on the Arabic paper. */
 async function fillBothPapers(user: UserEvent): Promise<void> {
   await user.type(await subject(), 'Gloves')
-  await user.click(screen.getByRole('tab', { name: 'العربية' }))
-  await waitFor(() => expect(screen.getByRole('tab', { name: 'العربية' })).toHaveAttribute('aria-selected', 'true'))
+  await user.type(await box('motivation'), 'Stock')
+  await switchTo(user, 'العربية')
+  await user.type(await box('reason'), 'Shortage')
   await pastAutosave()
-  expect(storedSubject(EN_PAPER)).toBe('Gloves')
-  expect(storedSubject(AR_PAPER)).toBe('Gloves')
+  expect(shared()).toMatchObject({ subject: 'Gloves', motivation: 'Stock', reason: 'Shortage' })
 }
 
 describe('ApplicationPage drafts', () => {
@@ -291,46 +314,101 @@ describe('ApplicationPage drafts', () => {
     expect(storedSubject('General Book'), 'draft of the next account').toBe('Eight')
   })
 
-  it('removes both papers when the request is saved', async () => {
+  it.each(['English', 'العربية'] as const)('shows the newer text on both papers after leaving and returning, begun on %s', async (first) => {
     const user = userEvent.setup()
-    const view = open('/services/material_request')
-    await fillBothPapers(user)
-    await startSave(user)
-    finishJob('job-2', { status: 'done' })
+    const view = open(routeOf(first))
+    await user.type(await subject(), 'Old')
+    await switchTo(user, otherThan(first))
+    expect(await subject()).toHaveValue('Old')
+    await user.clear(await subject())
+    await user.type(await subject(), 'New')
     view.unmount()
 
-    expect(stored(EN_PAPER), 'English paper after save').toBeNull()
-    expect(stored(AR_PAPER), 'Arabic paper after save').toBeNull()
+    open(routeOf(first))
+    expect(await subject(), 'on returning').toHaveValue('New')
+    expect(screen.getByText('Draft restored')).toBeVisible()
+    await switchTo(user, otherThan(first))
+    expect(await subject(), 'on the other paper').toHaveValue('New')
+    await switchTo(user, first)
+    expect(await subject(), 'back again').toHaveValue('New')
+    expect(stored(AR_PAPER), 'a second draft').toBeNull()
   })
 
-  it('removes both papers when the draft is discarded', async () => {
+  it('keeps a shared field cleared on the other paper', async () => {
     const user = userEvent.setup()
-    const first = open('/services/material_request')
+    const view = open(routeOf('English'))
+    await user.type(await subject(), 'Gloves')
+    await switchTo(user, 'العربية')
+    await user.clear(await subject())
+    await switchTo(user, 'English')
+    expect(await subject()).toHaveValue('')
+    view.unmount()
+
+    open(routeOf('العربية'))
+    expect(await subject(), 'after leaving').toHaveValue('')
+  })
+
+  it('carries each paper\u2019s own field round trip and never sends it from the other', async () => {
+    const user = userEvent.setup()
+    const view = open(routeOf('English'))
+    await fillBothPapers(user)
+    const sent = (): unknown => vi.mocked(api.generateDocument).mock.calls.at(-1)![0].fields
+
+    await preview(user)
+    expect(sent(), 'from the Arabic paper').toEqual({ subject: 'Gloves', reason: 'Shortage' })
+    await user.click(screen.getByRole('button', { name: en.application.tabs.fields }))
+    await switchTo(user, 'English')
+    expect(await box('motivation')).toHaveValue('Stock')
+    await user.clear(await box('motivation'))
+    await switchTo(user, 'العربية')
+    expect(await box('reason')).toHaveValue('Shortage')
+    view.unmount()
+
+    open(routeOf('English'))
+    expect(await box('motivation'), 'a cleared own field').toHaveValue('')
+    await user.click(screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!)
+    await waitFor(() => expect(api.generateDocument).toHaveBeenCalledTimes(2))
+    expect(sent(), 'from the English paper').toEqual({ subject: 'Gloves', motivation: '' })
+    expect(shared().reason).toBe('Shortage')
+  })
+
+  it.each([
+    ['filed', 'English'], ['filed', 'العربية'], ['discarded', 'English'], ['discarded', 'العربية'],
+  ] as const)('removes the one draft when it is %s from the %s paper', async (end, paper) => {
+    const user = userEvent.setup()
+    const first = open(routeOf('English'))
     await fillBothPapers(user)
     first.unmount()
-    open('/services/material_request')
+    const view = open(routeOf(paper))
+    await screen.findByText('Draft restored')
 
-    await user.click(await screen.findByRole('button', { name: 'Discard draft' }))
+    if (end === 'filed') {
+      await startSave(user)
+      finishJob('job-2', { status: 'done' })
+    } else {
+      await user.click(screen.getByRole('button', { name: 'Discard draft' }))
+    }
+    await pastAutosave()
+    view.unmount()
 
-    expect(stored(EN_PAPER), 'English paper after discard').toBeNull()
-    expect(stored(AR_PAPER), 'Arabic paper after discard').toBeNull()
+    expect(stored(EN_PAPER)).toBeNull()
+    expect(stored(AR_PAPER)).toBeNull()
   })
 
-  it('removes both papers on New form', async () => {
+  it('removes the one draft on New form', async () => {
     const user = userEvent.setup()
-    open('/services/material_request')
+    open(routeOf('English'))
     await fillBothPapers(user)
     await preview(user)
 
     await user.click(await screen.findByRole('button', { name: en.application.newForm }))
 
-    expect(stored(EN_PAPER), 'English paper after New form').toBeNull()
-    expect(stored(AR_PAPER), 'Arabic paper after New form').toBeNull()
+    expect(stored(EN_PAPER)).toBeNull()
   })
 
-  it('puts both papers back when the save job fails', async () => {
+  it('writes the whole draft back when the save job fails', async () => {
     const user = userEvent.setup()
-    const view = open('/services/material_request')
+    const view = open(routeOf('English'))
     await fillBothPapers(user)
     await startSave(user)
     expect(stored(EN_PAPER)).toBeNull()
@@ -338,42 +416,40 @@ describe('ApplicationPage drafts', () => {
     finishJob('job-2', { status: 'failed' })
     view.unmount()
 
-    expect(storedSubject(AR_PAPER), 'current paper after a failed job').toBe('Gloves')
-    expect(storedSubject(EN_PAPER), 'other paper after a failed job').toBe('Gloves')
+    expect(shared()).toMatchObject({ subject: 'Gloves', motivation: 'Stock', reason: 'Shortage' })
   })
 
-  it('keeps the other paper\u2019s draft when an untouched form switches paper', async () => {
-    saveDraft(AR_PAPER, { subject: 'Arabic work' })
+  it.each(['no draft', 'another employee\u2019s draft'])('writes nothing when an untouched form switches paper, with %s', async (state) => {
+    if (state !== 'no draft') saveDraft(EN_PAPER, { subject: 'Theirs', __employeeId: 'G1' })
+    const before = stored(EN_PAPER)
     const user = userEvent.setup()
-    open('/services/material_request')
+    const view = open(routeOf('English'))
     await subject()
 
-    await user.click(screen.getByRole('tab', { name: 'العربية' }))
-
-    await waitFor(async () => expect(await subject()).toHaveValue('Arabic work'))
-    expect(screen.getByText('Draft restored')).toBeVisible()
+    await switchTo(user, 'العربية')
+    await switchTo(user, 'English')
     await pastAutosave()
-    expect(storedSubject(AR_PAPER)).toBe('Arabic work')
+    view.unmount()
+
+    expect(stored(EN_PAPER)).toBe(before)
+    expect(stored(AR_PAPER)).toBeNull()
   })
 
-  it('stops a paper switch that another tab\u2019s sign-in overtook', async () => {
-    let release = (): void => {}
-    const fields = vi.mocked(api.getTemplateFields).getMockImplementation()!
-    vi.mocked(api.getTemplateFields).mockImplementation(async (id) => {
-      if (id === AR_PAPER) await new Promise<void>((resolve) => { release = resolve })
-      return fields(id)
-    })
+  it('opens the Store\u2019s HQ request on the English paper', async () => {
     const user = userEvent.setup()
-    open('/services/material_request')
-    await user.type(await subject(), 'Private')
-    await user.click(screen.getByRole('tab', { name: 'العربية' }))
+    open()
+    await subject()
 
-    window.localStorage.setItem('gssg.draft-owner', String(OTHER.id))
-    await act(async () => release())
-    await pastAutosave()
+    act(() => openHqMaterialRequest(router.go!, [{ code: 'C1', description: 'Gloves', unit: 'box', qty: 2 }]))
 
-    expect(screen.getByRole('tab', { name: 'English' }), 'paper after the account changed').toHaveAttribute('aria-selected', 'true')
-    expect(stored(AR_PAPER)).toBeNull()
+    await box('motivation')
+    expect(screen.getByRole('tab', { name: 'English' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByText('Draft restored')).not.toBeInTheDocument()
+    await switchTo(user, 'العربية')
+    await preview(user)
+    expect(vi.mocked(api.generateDocument).mock.calls[0]![0].fields).toMatchObject({
+      items: [{ code: 'C1', description: 'Gloves', qty: '2' }],
+    })
   })
 
   it('says which step to take when the server no longer has an upload', async () => {
@@ -404,58 +480,6 @@ describe('ApplicationPage drafts', () => {
       expect.objectContaining({ description: en.application.attachments.stagedMissing }),
     )
     error.mockRestore()
-  })
-
-  it.each(['filed', 'discarded'])('keeps work typed only on the other paper when this one is %s', async (end) => {
-    const user = userEvent.setup()
-    const arabic = open('/services/material_request')
-    await subject()
-    await user.click(screen.getByRole('tab', { name: 'العربية' }))
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'العربية' })).toHaveAttribute('aria-selected', 'true'))
-    await user.type(await subject(), 'Arabic work')
-    arabic.unmount()
-
-    const english = open('/services/material_request')
-    await user.type(await subject(), 'Other request')
-    if (end === 'filed') {
-      await startSave(user)
-      finishJob('job-2', { status: 'done' })
-    } else {
-      english.unmount()
-      open('/services/material_request')
-      await user.click(await screen.findByRole('button', { name: 'Discard draft' }))
-    }
-
-    expect(stored(EN_PAPER)).toBeNull()
-    expect(storedSubject(AR_PAPER), 'the Arabic paper').toBe('Arabic work')
-  })
-
-  it('neither blanks nor ties a separate paper when the switch has nothing to put there', async () => {
-    const file = { kind: 'staged', token: 'a'.repeat(32) + '.pdf', filename: 'x.pdf', size: 9 }
-    saveDraft(AR_PAPER, { subject: 'Arabic subject', __attachments: { slots: {}, extras: [file] } })
-    const user = userEvent.setup()
-    const first = open('/services/material_request')
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Level' }), 'personal')
-    await user.click(screen.getByRole('tab', { name: 'العربية' }))
-    await waitFor(async () => expect(await subject()).toHaveValue('Arabic subject'))
-    expect(JSON.parse(stored(AR_PAPER)!), 'the Arabic paper after the switch').toMatchObject({
-      subject: 'Arabic subject', __confidentiality: 'personal', __attachments: { extras: [file] },
-    })
-    first.unmount()
-
-    open('/services/material_request')
-    await user.click(await screen.findByRole('button', { name: 'Discard draft' }))
-    expect(stored(EN_PAPER)).toBeNull()
-    expect(storedSubject(AR_PAPER), 'the Arabic paper after discarding the English one').toBe('Arabic subject')
-
-    // Once text has crossed, clearing it crosses too.
-    await user.type(await subject(), 'Gloves')
-    await user.click(screen.getByRole('tab', { name: 'العربية' }))
-    await waitFor(async () => expect(await subject()).toHaveValue('Gloves'))
-    await user.clear(await subject())
-    await user.click(screen.getByRole('tab', { name: 'English' }))
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'English' })).toHaveAttribute('aria-selected', 'true'))
-    expect(await subject(), 'the English paper after the clearing').toHaveValue('')
   })
 
   it('saves the change that reopens a filed form', async () => {
@@ -502,8 +526,12 @@ describe('ApplicationPage drafts', () => {
     expect(stored(), 'before any action').toBeNull()
 
     await user.click(await subject())
-    // A server answer arriving long after the click that asked for it.
+    // Something empty reported, as the editor does: nothing changed since that action.
+    act(() => controls.form!.setValue('untouched', ''))
     await pastAutosave()
+    expect(stored(), 'nothing changed since the action').toBeNull()
+
+    // A server answer arriving long after the click that asked for it.
     act(() => controls.form!.setValue('subject', 'After'))
     await pastAutosave()
     expect(storedSubject(), 'after an action').toBe('After')

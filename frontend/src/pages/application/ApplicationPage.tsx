@@ -90,7 +90,7 @@ import {
 } from '@/components/application/attachmentsState'
 import type { AttachmentsState } from '@/components/application/attachmentsState'
 import { ApiError, CONFIDENTIALITY_LEVELS } from '@/lib/api'
-import { clearDraft, isDraftOwner, loadDraft, saveDraft } from '@/lib/formDrafts'
+import { clearDraft, loadDraft, saveDraft } from '@/lib/formDrafts'
 import { addToBasket, basketLabel, countByFormKind, type EmailBasketItem } from '@/lib/emailBasket'
 import { violationDetailsAr } from '@/lib/violationTypes'
 import { useEmailBasket } from '@/hooks/useEmailBasket'
@@ -133,7 +133,7 @@ import {
   seedReportDateTime,
   todayIso,
 } from './resignationDate'
-import { differs, hasText, held, isSet, snapshot, type FormSnapshot } from './draftChange'
+import { differs, held, paperValues, snapshot, type FormSnapshot } from './draftChange'
 import { FieldDefaultContext } from '@/components/application/fieldDefaults'
 
 type InmateEntryMode = 'create' | 'upload' | 'stats'
@@ -179,11 +179,11 @@ const PAPER_LANGUAGES = [
   { en: 'Material Request Form', ar: 'Material Request Form (Arabic)' },
 ] as const
 
-/** The other paper of a two-paper service, or null. */
-function otherPaper(templateId: string): string | null {
-  const pair = PAPER_LANGUAGES.find((p) => p.en === templateId || p.ar === templateId)
-  return pair ? (pair.en === templateId ? pair.ar : pair.en) : null
-}
+const paperPairOf = (templateId: string | null): (typeof PAPER_LANGUAGES)[number] | null =>
+  PAPER_LANGUAGES.find((p) => p.en === templateId || p.ar === templateId) ?? null
+
+/** The two papers of a service share one draft, under the English id. */
+const draftIdOf = (templateId: string): string => paperPairOf(templateId)?.en ?? templateId
 
 /** Segmented tab: the shared underline trigger reshaped into a pill (as on Permits). */
 const paperTabCls =
@@ -495,8 +495,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       pendingCommitToastRef.current = undefined
     }
   }, [activeJobId, activeTab, t])
-  const paperPair =
-    PAPER_LANGUAGES.find((p) => p.en === selectedTemplate || p.ar === selectedTemplate) ?? null
+  const paperPair = paperPairOf(selectedTemplate)
   // The tab needs both papers allowed; a revision stays on its book's paper.
   const paperChoice =
     paperPair &&
@@ -540,8 +539,6 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const changedRef = useRef(false)
   // The form holds the stored draft it restored.
   const restoredRef = useRef(false)
-  // Shared by the drafts of two papers that hold the same carried text.
-  const linkRef = useRef<number | undefined>(undefined)
   const ownsDraft = useCallback(
     () => mayDraft && (changedRef.current || restoredRef.current),
     [mayDraft],
@@ -552,20 +549,17 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     window.clearTimeout(draftWrite.current?.timer)
     draftWrite.current = null
   }, [])
-  // A saved or discarded form must not come back from a waiting autosave, or
-  // through the other paper it shares text with. Returns that paper's draft.
-  const removeDraft = useCallback((templateId: string): [string, Record<string, unknown>] | null => {
+  // A saved or discarded form must not come back from a waiting autosave.
+  // Returns the draft it removed.
+  const removeDraft = useCallback((templateId: string): Record<string, unknown> | null => {
     cancelDraftWrite()
     if (!ownsDraft()) return null
-    const other = otherPaper(templateId)
-    const linked = other && linkRef.current !== undefined ? loadDraft(other) : null
-    clearDraft(templateId, operator?.id)
-    if (!other || !linked || linked.__link !== linkRef.current) return null
-    clearDraft(other, operator?.id)
-    return [other, linked]
+    const removed = loadDraft(draftIdOf(templateId))
+    clearDraft(draftIdOf(templateId), operator?.id)
+    return removed
   }, [cancelDraftWrite, ownsDraft, operator?.id])
-  // The other paper's draft, removed by an accepted Save and due back if it fails.
-  const removedPaperRef = useRef<[string, Record<string, unknown>] | null>(null)
+  // Removed by an accepted Save and due back if its job fails.
+  const removedDraftRef = useRef<Record<string, unknown> | null>(null)
   const [draftRestored, setDraftRestored] = useState(false)
   const invalidateReview = useCallback(() => {
     if (!activeJobId || previewJobStatus === 'queued') return
@@ -603,7 +597,6 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const settleDraft = useCallback(() => {
     changedRef.current = false
     restoredRef.current = false
-    linkRef.current = undefined
     baselineRef.current = snapshot(form.getValues())
   }, [form])
 
@@ -699,7 +692,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       setSubmitError(null)
       // The server now owns this document. Leaving before the job ends must not
       // offer it again; a failed job writes the draft back.
-      if (payload.commit) removedPaperRef.current = removeDraft(payload.template_id)
+      if (payload.commit) removedDraftRef.current = removeDraft(payload.template_id)
     },
     onError: (err) => {
       pendingCommitRef.current = false
@@ -966,14 +959,18 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   // Never overwrite an unread draft while loading a schema or revising a record.
   const schemaReady = !!schemaQuery.data
   const draftTemplate = schemaReady && mayDraft && reviseBookId === null ? selectedTemplate : null
-  const writeDraft = useCallback((values: Record<string, unknown>, employeeId: string | null) => {
+  const writeDraft = useCallback((values: Record<string, unknown>, employeeId: string | null, removed?: Record<string, unknown> | null) => {
     if (!draftTemplate) return
-    saveDraft(draftTemplate, {
-      ...values, __ownerId: operator?.id, __employeeId: employeeId, __attachments: attachmentsState,
+    const draftId = draftIdOf(draftTemplate)
+    // A shared draft keeps what only the other paper has a field for.
+    const others = paperPairOf(draftTemplate) &&
+      paperValues((removed ?? loadDraft(draftId)) ?? {}, schemaQuery.data?.fields ?? [], false)
+    saveDraft(draftId, {
+      ...others, ...values, __ownerId: operator?.id, __employeeId: employeeId, __attachments: attachmentsState,
       __stationery: pickedStationery, __confidentiality: confidentiality,
-      __classification: pickedClassificationCode, __template: templateName, __link: linkRef.current,
+      __classification: pickedClassificationCode, __template: templateName,
     })
-  }, [draftTemplate, operator?.id, attachmentsState, pickedStationery, confidentiality, pickedClassificationCode, templateName])
+  }, [draftTemplate, schemaQuery.data, operator?.id, attachmentsState, pickedStationery, confidentiality, pickedClassificationCode, templateName])
 
   // JobStatus calls this with the final job payload once polling resolves.
   // Save-mode toasts the new ref + clears the draft; preview-mode is silent
@@ -993,10 +990,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
           pendingCommitRef.current = false
           pendingCommitToastRef.current = undefined
           pendingNotificationRef.current = undefined
-          if (ownsDraft()) {
-            writeDraft(form.getValues(), selectedEmployee)
-            if (removedPaperRef.current) saveDraft(...removedPaperRef.current)
-          }
+          if (ownsDraft()) writeDraft(form.getValues(), selectedEmployee, removedDraftRef.current)
         }
         return
       }
@@ -1092,7 +1086,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       }
       return
     }
-    const saved = pendingAttachment || pendingInjection ? null : loadDraft(selectedTemplate)
+    const saved = pendingAttachment || pendingInjection ? null : loadDraft(draftIdOf(selectedTemplate))
     const draft = saved?.__ownerId != null && saved.__ownerId !== operator?.id ? null : saved
     // A picker selection has no URL parameter. Only resume it for the same
     // operator; an explicit employee link or an incoming scan always wins.
@@ -1104,17 +1098,17 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     let restoredValues: Record<string, unknown> | null = null
     if (draft && (isAdminCategory || (draft.__employeeId ?? null) === (selectedEmployee ?? resumeEmployee))) {
       // Metadata is not part of the document's fields.
-      const { __attachments, __stationery, __confidentiality, __classification, __template, __link, ...values } = draft
+      const { __attachments, __stationery, __confidentiality, __classification, __template, ...values } = draft
       delete values.__employeeId
       delete values.__ownerId
-      restoredValues = values
+      // The other paper's own fields stay in storage, out of this form and its requests.
+      restoredValues = paperPair ? paperValues(values, schemaQuery.data?.fields ?? []) : values
       if (__stationery === null || __stationery === 'gssg' || __stationery === 'protect') setPickedStationery(__stationery)
       const level = CONFIDENTIALITY_LEVELS.find((value) => value === __confidentiality)
       if (level) setConfidentiality(level)
       if (typeof __classification === 'string') setClassificationCode(__classification)
       if (typeof __template === 'string') setTemplateName(__template)
       base = parseAttachmentsState(__attachments)
-      if (typeof __link === 'number') linkRef.current = __link
       openedRef.current = true
       restoredRef.current = true
       if (!carriedDraft) setDraftRestored(true)
@@ -1238,57 +1232,16 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     [employeeIdFromUrl, navigate],
   )
 
-  // Language tab: carry the values both papers print (items, delivery date,
-  // manager) and the company form into the other paper's draft, which the restore effect applies
-  // once that paper's fields load. Each paper keeps its own other fields.
-  const switchPaper = useCallback(
-    async (id: string) => {
-      if (!selectedTemplate || id === selectedTemplate) return
-      // False where storage is unavailable: the switch must still work there.
-      const author = operator?.id
-      const held = author !== undefined && isDraftOwner(author)
-      const target = await qc
-        .fetchQuery({
-          queryKey: ['template-fields', id],
-          queryFn: () => api.getTemplateFields(id),
-          staleTime: Infinity,
-        })
-        .catch(() => null)
-      // The account may have changed while the other paper loaded, here or in another tab.
-      if (held && !isDraftOwner(author)) return
-      // An untouched form has nothing to carry, and must not replace either draft.
-      const carries = ownsDraft()
-      if (carries) {
-        const values = form.getValues() as Record<string, unknown>
-        const shared = Object.fromEntries(
-          (target?.fields ?? []).filter((f) => f.id in values).map((f) => [f.id, values[f.id]]),
-        )
-        const kept = loadDraft(id)
-        // Unless the two are already one piece of work, nothing left unset here
-        // replaces what the other paper holds.
-        const tied = linkRef.current !== undefined && kept?.__link === linkRef.current
-        const carried = Object.fromEntries(Object.entries({
-          ...shared, __attachments: attachmentsState, __stationery: pickedStationery, __confidentiality: confidentiality,
-        }).filter(([key, value]) => tied || kept?.[key] === undefined || isSet(value)))
-        // Written text now on both papers makes them one piece of work.
-        const carriesText = hasText(shared)
-        if (carriesText) linkRef.current ??= Date.now()
-        cancelDraftWrite()
-        writeDraft(values, selectedEmployee)
-        saveDraft(id, {
-          ...kept, ...carried, __ownerId: author, __employeeId: selectedEmployee,
-          ...(carriesText && { __link: linkRef.current }),
-        })
-      }
-      const params = new URLSearchParams(searchParams)
-      params.delete('tab')
-      if (id === paperChoice?.en) params.set('paper', 'en')
-      else params.delete('paper')
-      navigate({ pathname: serviceHref(id), search: params.toString() }, { replace: true, state: { carriedDraft: carries } })
-    },
-    [selectedTemplate, qc, form, attachmentsState, pickedStationery, confidentiality, selectedEmployee,
-      navigate, searchParams, paperChoice, writeDraft, cancelDraftWrite, ownsDraft, operator?.id],
-  )
+  // Language tab: both papers share one draft, so nothing is copied. Leaving this
+  // one writes what is still waiting, and the other restores it.
+  const switchPaper = (id: string): void => {
+    if (!selectedTemplate || id === selectedTemplate) return
+    const params = new URLSearchParams(searchParams)
+    params.delete('tab')
+    if (id === paperChoice?.en) params.set('paper', 'en')
+    else params.delete('paper')
+    navigate({ pathname: serviceHref(id), search: params.toString() }, { replace: true, state: { carriedDraft: ownsDraft() } })
+  }
   const openGallery = useCallback(() => {
     if (!approvedImportBusy && !busy) navigate('/services')
   }, [approvedImportBusy, busy, navigate])
@@ -1551,7 +1504,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                 </button>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {paperChoice && selectedTemplate && (
-                    <Tabs value={selectedTemplate} onValueChange={(id) => { if (!busy) void switchPaper(id) }}>
+                    <Tabs value={selectedTemplate} onValueChange={(id) => { if (!busy) switchPaper(id) }}>
                       <TabsList
                         aria-label={t('application.paperLanguage')}
                         className="inline-flex gap-1 rounded-lg border border-border bg-surface-tinted p-0.5 sm:p-1 [[data-theme=dark]_&]:bg-background"
@@ -1763,6 +1716,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                       onInputCapture={openDraftGate}
                       onKeyDownCapture={openDraftGate}
                       onPointerDownCapture={openDraftGate}
+                      onClickCapture={openDraftGate}
                       onDropCapture={openDraftGate}
                       onSubmit={(event) => {
                         event.preventDefault()

@@ -88,30 +88,6 @@ describe('Material Request paper language tab', () => {
     expect(screen.getByRole('heading', { name: 'طلب مواد' })).toBeInTheDocument()
   })
 
-  it('carries the shared fields to the other paper and keeps its own', async () => {
-    vi.mocked(loadDraft).mockImplementation((id) =>
-      id === EN ? { delivery_date: '2026-10-20', items: [{ description: 'Gloves' }], motivation: 'Stock' } : { delivery_date: 'old' },
-    )
-    const user = userEvent.setup()
-    renderServices('/services/material_request')
-
-    await user.click(await screen.findByRole('tab', { name: 'العربية' }))
-
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'العربية' })).toHaveAttribute('aria-selected', 'true'))
-    expect(screen.getByTestId('location')).toHaveTextContent('/services/material_request_arabic')
-    expect(saveDraft).toHaveBeenCalledWith(AR, {
-      delivery_date: '2026-10-20',
-      items: [{ description: 'Gloves' }],
-      __employeeId: null,
-      __attachments: expect.anything(),
-      __confidentiality: 'general',
-      __link: expect.any(Number),
-    })
-    // Both papers now hold the same text, so their drafts name the same link.
-    const link = vi.mocked(saveDraft).mock.calls.find(([id]) => id === AR)![1].__link
-    expect(saveDraft).toHaveBeenCalledWith(EN, expect.objectContaining({ motivation: 'Stock', __link: link }))
-  })
-
   it('keeps the company form picked by hand on the other paper', async () => {
     const drafts = new Map<string, Record<string, unknown>>()
     vi.mocked(loadDraft).mockImplementation((id) => drafts.get(id) ?? null)

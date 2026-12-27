@@ -23,13 +23,6 @@ export const snapshot = (values: Record<string, unknown>): FormSnapshot =>
 export const differs = (a: FormSnapshot, b: FormSnapshot): boolean =>
   Object.keys({ ...a, ...b }).some((key) => a[key] !== b[key])
 
-/** Whether the values hold anything written. A table row's serial number is not. */
-export function hasText(value: unknown): boolean {
-  if (typeof value === 'string') return value.trim() !== ''
-  return typeof value === 'object' && value !== null &&
-    Object.entries(value).some(([key, item]) => key !== 'sno' && hasText(item))
-}
-
-/** Whether a carried value says something. The default record level does not. */
-export const isSet = (value: unknown): boolean =>
-  typeof value === 'number' || (value !== 'general' && hasText(value))
+/** The values a paper has a field for, or with `own` false, those it has none for. */
+export const paperValues = (values: Record<string, unknown>, fields: readonly { id: string }[], own = true): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(values).filter(([key]) => fields.some((field) => field.id === key) === own))

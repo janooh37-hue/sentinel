@@ -1,6 +1,6 @@
 /** Unfinished forms with the real field controls and the real draft storage. */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, type RenderResult } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, type RenderResult } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -369,6 +369,17 @@ describe('ApplicationPage drafts with the real fields', () => {
 
     open(RELEASE)
     expect(await screen.findByRole('button', { name: /G1$/ }), 'restored row').toBeVisible()
+  })
+
+  it('saves a person added by a click that comes with no pointer or key event', async () => {
+    // How some assistive tools activate a control.
+    open(RELEASE)
+    fireEvent.click(await screen.findByRole('combobox', { name: /employee/i }))
+    fireEvent.click(await screen.findByRole('option', { name: /G1/ }))
+    await screen.findByRole('button', { name: /G1$/ })
+    await pastAutosave()
+
+    expect(people()).toEqual(['G1'])
   })
 
   it('saves a signature drawn to the profile once the upload returns, not the late tick before it', async () => {

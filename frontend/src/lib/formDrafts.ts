@@ -2,7 +2,8 @@
  * formDrafts — per-template localStorage persistence for the Services form.
  *
  * Keyed by ``template_id`` so each form keeps its own draft independently;
- * the same key is loaded on mount and cleared on save. Storage exceptions
+ * the same key is loaded on mount and cleared on save. The two papers of one
+ * service (Material Request) share the English id's draft. Storage exceptions
  * (private browsing, quota exceeded, JSON corruption) all degrade silently
  * to "no draft" rather than blocking the form.
  *
@@ -59,15 +60,6 @@ function draftKeys(): string[] {
     if (k && k.startsWith(KEY_PREFIX)) keys.push(k)
   }
   return keys
-}
-
-/** Whether `userId` still holds the signed-in session, in this tab and every other. */
-export function isDraftOwner(userId: number): boolean {
-  try {
-    return currentOwner() === userId
-  } catch {
-    return false
-  }
 }
 
 /** A session for `userId` is confirmed: drop every draft that is not a live one of theirs. */
