@@ -37,7 +37,7 @@ from pydantic import AwareDatetime
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker as _make_sm
 
-from app.api.deps import COOKIE_NAME, get_current_user
+from app.api.deps import COOKIE_NAME, get_current_user, passive_session
 from app.api.errors import AppError
 from app.core.security import hash_token
 from app.db.models import User
@@ -82,7 +82,7 @@ def _session_counts(
 ) -> NotificationCounts | None:
     """Authorize the originating session before every cache read or computation."""
     with open_session() as session:
-        user = auth_service.resolve_session_hash(session, token_hash)
+        user = auth_service.resolve_session_hash(session, token_hash, touch=False)
         try:
             user = get_current_user(request, user, session)
         except AppError:
@@ -159,6 +159,7 @@ def _frame(counts: NotificationCounts) -> str:
 
 
 @router.get("/stream")
+@passive_session
 async def stream(
     request: Request,
     db: Annotated[Session, Depends(get_db)],

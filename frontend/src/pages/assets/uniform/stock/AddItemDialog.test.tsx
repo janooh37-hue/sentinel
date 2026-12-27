@@ -7,7 +7,6 @@ import { api, ApiError, type UniformItemRead } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { UNIFORM_ART_KINDS } from '@/components/uniformArtCatalog'
 import { AddItemDialog } from './AddItemDialog'
-import { DrawingPicker } from './DrawingPicker'
 
 import { uniformKeys } from '../uniformQueries'
 const state = vi.hoisted(() => ({ editable: true }))
@@ -34,31 +33,19 @@ beforeEach(async () => {
   vi.spyOn(api, 'createUniformItem').mockResolvedValue({ ...item, id: 2, tracking: 'shelf' })
 })
 describe('Add item catalogue', () => {
-  it('hides occupied drawings instead of disabling tiles', () => {
-    render(<I18nextProvider i18n={i18n}><DrawingPicker items={[item]} value="polo" onChange={vi.fn()} /></I18nextProvider>)
-    expect(screen.queryByRole('radio', { name: 'Suit' })).not.toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'Polo shirt' })).toBeEnabled()
-    expect(screen.getByRole('radio', { name: 'Polo shirt' })).toBeChecked()
-    expect(screen.getByRole('radio', { name: 'Polo shirt' }).closest('label')?.querySelector('[data-selected-checkmark]')).toBeVisible()
-    expect(screen.getByRole('radio', { name: 'Boots' }).closest('label')?.querySelector('[data-selected-checkmark]')).toBeNull()
-  })
-  it('frees an archived drawing and preselects the first visible grouped drawing', async () => {
-    vi.mocked(api.listUniformItems).mockResolvedValue([{ ...item, archived_at: '2026-01-01' }])
+  it('offers every drawing and starts on one no active item shows', async () => {
+    vi.mocked(api.listUniformItems).mockResolvedValue([{ ...item, drawing: 'polo' }])
     mount()
-    expect(await screen.findByRole('radio', { name: 'Suit' })).toBeEnabled()
-    expect(screen.getByRole('radio', { name: 'Polo shirt' })).toBeChecked()
+    expect(await screen.findAllByRole('radio')).toHaveLength(UNIFORM_ART_KINDS.length)
+    expect(screen.getByRole('radio', { name: 'Polo shirt' })).not.toBeChecked()
+    expect(screen.getAllByRole('radio').filter(radio => (radio as HTMLInputElement).checked)).toHaveLength(1)
   })
-  it.each(['en', 'ar'])('explains exhausted drawings accessibly in %s and guards submit', async language => {
-    await i18n.changeLanguage(language)
+  it('creates a garment on a drawing another one already shows', async () => {
     vi.mocked(api.listUniformItems).mockResolvedValue(UNIFORM_ART_KINDS.map((drawing, index) => ({ ...item, id: index + 1, drawing })))
     mount()
-    await screen.findByText(i18n.t('assets.uniform.noDrawing'))
-    const save = screen.getByRole('button', { name: i18n.t('assets.uniform.save') })
-    expect(save).toBeDisabled()
-    expect(save).toHaveAccessibleDescription(i18n.t('assets.uniform.saveDisabledReason'))
-    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
-    fireEvent.submit(save.closest('form')!)
-    expect(api.createUniformItem).not.toHaveBeenCalled()
+    const user = await fill()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.createUniformItem).toHaveBeenCalledWith(expect.objectContaining({ drawing: 'polo' })))
   })
   it('requires names, explicit group and positive whole quantity; stages trimmed sizes without submitting', async () => {
     mount()
@@ -169,21 +156,6 @@ describe('Add item catalogue', () => {
     await waitFor(() => expect(close).toHaveBeenCalledWith(false))
     expect(api.createUniformItem).toHaveBeenCalledWith(expect.objectContaining({ sizes: ['Tall'] }))
   })
-  it('allows pending size review while unavailable drawings still prevent creation', async () => {
-    vi.mocked(api.listUniformItems).mockResolvedValue(UNIFORM_ART_KINDS.map((drawing, index) => ({ ...item, id: index + 1, drawing })))
-    const close = mount()
-    const user = userEvent.setup()
-    const field = await screen.findByLabelText('Add size')
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-    await user.type(field, 'Tall')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(screen.getByRole('button', { name: 'Remove size Tall' })).toBeInTheDocument()
-    expect(field).toHaveValue('')
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-    fireEvent.submit(field.closest('form')!)
-    expect(api.createUniformItem).not.toHaveBeenCalled()
-    expect(close).not.toHaveBeenCalled()
-  })
   it('treats whitespace-only pending text as empty without adding a size', async () => {
     const close = mount()
     const user = await fill()
@@ -206,13 +178,13 @@ describe('Add item catalogue', () => {
     expect(api.createUniformItem).not.toHaveBeenCalled()
   })
   it('submits trimmed bilingual descriptions and keeps entered fields on server errors', async () => {
-    vi.mocked(api.createUniformItem).mockRejectedValue(new ApiError(409, 'uniform_drawing_in_use', 'Conflict'))
+    vi.mocked(api.createUniformItem).mockRejectedValue(new ApiError(409, 'uniform_item_name_exists', 'Conflict'))
     const close = mount()
     const user = await fill()
     await user.type(screen.getByLabelText('Description in English'), '  Field use  ')
     await user.type(screen.getByLabelText('Description in Arabic'), '  للاستخدام الميداني  ')
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Another active item already uses this drawing. Choose another drawing.')
+    expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('assets.uniform.errors.itemNameExists'))
     expect(close).not.toHaveBeenCalled()
     expect(api.createUniformItem).toHaveBeenCalledWith(expect.objectContaining({ description_en: 'Field use', description_ar: 'للاستخدام الميداني' }))
     expect(screen.getByLabelText('Name in English')).toHaveValue('  Field shirt  ')
