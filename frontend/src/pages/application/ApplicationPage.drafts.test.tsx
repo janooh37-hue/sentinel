@@ -200,6 +200,24 @@ describe('ApplicationPage drafts', () => {
     expect(screen.getByText('Draft restored')).toBeVisible()
   })
 
+  it.each([
+    ['closed or reloaded', () => window.dispatchEvent(new Event('pagehide'))],
+    ['hidden', () => {
+      const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+      document.dispatchEvent(new Event('visibilitychange'))
+      hidden.mockRestore()
+    }],
+  ])('writes the last words at once when the page is %s', async (_case, leave) => {
+    const user = userEvent.setup()
+    open()
+    await user.type(await subject(), 'Gate report')
+
+    // No React cleanup runs for either, and nothing waits out the delay.
+    act(() => { leave() })
+
+    expect(storedSubject()).toBe('Gate report')
+  })
+
   it('discards a restored draft and does not bring it back', async () => {
     const user = userEvent.setup()
     const first = open()

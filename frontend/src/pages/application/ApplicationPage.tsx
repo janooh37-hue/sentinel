@@ -549,6 +549,11 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     window.clearTimeout(draftWrite.current?.timer)
     draftWrite.current = null
   }, [])
+  const flushDraftWrite = useCallback(() => {
+    const pending = draftWrite.current
+    cancelDraftWrite()
+    pending?.run()
+  }, [cancelDraftWrite])
   // A saved or discarded form must not come back from a waiting autosave.
   // Returns the draft it removed.
   const removeDraft = useCallback((templateId: string): Record<string, unknown> | null => {
@@ -1148,13 +1153,22 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTemplate, schemaReady, reviseFields])
 
-  // Leaving inside the autosave delay must not lose the last words. Declared
-  // before the autosave effect so it runs before that effect's cleanup.
-  useEffect(() => () => {
-    const pending = draftWrite.current
-    cancelDraftWrite()
-    pending?.run()
-  }, [cancelDraftWrite])
+  // Leaving inside the autosave delay must not lose the last words. A reload, a
+  // closed tab or a phone putting the page away runs no cleanup, so those write
+  // at once too; localStorage finishes inside the event. Declared before the
+  // autosave effect so it runs before that effect's cleanup.
+  useEffect(() => {
+    const flushWhenHidden = (): void => {
+      if (document.visibilityState === 'hidden') flushDraftWrite()
+    }
+    window.addEventListener('pagehide', flushDraftWrite)
+    document.addEventListener('visibilitychange', flushWhenHidden)
+    return () => {
+      window.removeEventListener('pagehide', flushDraftWrite)
+      document.removeEventListener('visibilitychange', flushWhenHidden)
+      flushDraftWrite()
+    }
+  }, [flushDraftWrite])
 
   useEffect(() => {
     if (!draftTemplate) return
