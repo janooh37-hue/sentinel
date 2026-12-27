@@ -493,3 +493,95 @@ def test_inmate_report_keeps_the_reporter_and_still_submits(env, monkeypatch):
     text = signed_text(env, book)
     assert "المبلغ القديم" in text and "المبلغ الجديد" not in text
     assert "المدير القديم" in text
+
+
+def second_manager(env, *titles):
+    """Another signing account with one signer row per title."""
+    user = User(email="second@gate.test", password_hash="x", role="manager", status="active")
+    env.db.add(user)
+    env.db.flush()
+    env.db.add_all(
+        Manager(name_en=f"Second {title}", name_ar=f"الثاني {title}", title=title, user_id=user.id)
+        for title in titles
+    )
+    env.db.commit()
+    return user
+
+
+def sign_as(env, book, user):
+    """Submit to ``user`` through the service, then sign every stage."""
+    version = book.versions[-1]
+    staged = version.template_id == "Administrative Leave Form"
+    book_service.submit_for_approval(
+        env.db,
+        book.id,
+        submitted_by_user_id=env.signer.id,
+        approver_user_id=user.id,
+        branch_approver_user_id=env.branch.id if staged else None,
+        priority="Normal",
+        reviewer_user_ids=[],
+    )
+    if staged:
+        book_service.sign_book(env.db, book.id, user_id=env.branch.id, version_id=version.id)
+    book_service.sign_book(env.db, book.id, user_id=user.id, version_id=version.id)
+    return signed_text(env, book)
+
+
+@pytest.mark.parametrize(
+    "template,named,signer,titled",
+    [
+        ("General Book", "المدير القديم", "الثاني مسمى", True),
+        ("Leave Permit Form", "المدير القديم", "الثاني مسمى", True),
+        ("Administrative Leave Form", "المدير القديم", "الثاني مسمى", True),
+        ("Passport Release Form", "Gate Manager", "Second مسمى", False),
+    ],
+)
+def test_manager_chosen_at_submit_is_named_over_their_signature(
+    env, template, named, signer, titled
+):
+    env.db.add(Manager(name_en="Branch Row", name_ar="صف الفرع", user_id=env.branch.id))
+    env.db.commit()
+    if template == "General Book":
+        book = generate_book(
+            env,
+            fields={"subject": "s", "body": "<p>b</p>"},
+            manager_id=env.manager.id,
+            current_user=env.signer,
+        )
+    elif template == "Passport Release Form":
+        result = document_service.generate_document(
+            env.db,
+            employee_id=env.employee.id,
+            template_id=template,
+            fields={},
+            manager_id=env.manager.id,
+            current_user=env.signer,
+            converter=lambda _: None,
+        )
+        book = env.db.get_one(Book, result.book_id)
+    else:
+        book, _leave = generate(env, template)
+    text = sign_as(env, book, second_manager(env, "مسمى"))
+    assert signer in text
+    assert named not in text
+    assert "صف الفرع" not in text  # The branch stage does not take the manager's block.
+    if titled:
+        assert "مسمى" in text and OLD_TITLE not in text
+
+
+def test_signer_with_several_records_is_named_from_one_of_them(env):
+    book, _leave = generate(env)
+    text = sign_as(env, book, second_manager(env, "أول", "ثان"))
+    assert "الثاني أول" in text
+    assert "المدير القديم" not in text and OLD_TITLE not in text
+
+
+def test_version_without_a_snapshot_names_the_manager_who_signs(env):
+    book, _leave = generate(env)
+    version = book.versions[-1]
+    signing = {k: v for k, v in version.fields["_signing"].items() if k != "render"}
+    version.fields = {**version.fields, "_signing": signing}
+    env.db.commit()
+    text = sign_as(env, book, second_manager(env, "مسمى"))
+    assert "الثاني مسمى" in text
+    assert "المدير القديم" not in text and OLD_TITLE not in text

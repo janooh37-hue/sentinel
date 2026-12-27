@@ -3424,8 +3424,12 @@ def render_signed_artifact(
     A version with a frozen snapshot prints the text its unsigned paper printed;
     signing adds the signature, the signing date where the form takes it and the
     reference. The manager's name and title are read now when the paper named no
-    manager, or a submit assigned another one. Older versions re-read the live
-    rows.
+    manager, a submit assigned another one, or the final signer is not the login
+    of the manager it names. Older versions re-read the live rows.
+
+    The name and title over the final signature are the signer's own: a signer
+    with a ``Manager`` row is named from it. Without one the paper keeps the
+    manager it names.
 
     Reuses the version's stored ``template_id`` + ``fields`` + the book's
     employee. Does NOT allocate a ref, Book, or new version — this is a derived
@@ -3519,12 +3523,18 @@ def render_signed_artifact(
     unnamed = not str(printed.get("manager_name") or "").strip()
     reassigned = frozen is not None and book.doc_manager_id != frozen.get("_manager_id")
     stale = unnamed or reassigned
-    # No manager on the paper: name the signer so the signature has an anchor. A
-    # snapshot paper may have had its manager assigned at submit; that one wins.
-    if stale and signer_user_id is not None and (frozen is None or book.doc_manager_id is None):
-        signer_manager_id = db.scalar(select(Manager.id).where(Manager.user_id == signer_user_id))
-        if signer_manager_id is not None:
-            data = _data(signer_manager_id)
+    # The final signature goes under the signer's own name. A branch stage is not
+    # final: it names its signer only when the paper has no name to anchor on.
+    if signer_user_id is not None and (unnamed or approval_stage != "branch_manager"):
+        own_ids = db.scalars(
+            select(Manager.id)
+            .where(Manager.user_id == signer_user_id)
+            .order_by(Manager.active.desc(), Manager.id)
+        ).all()
+        named_id = book.doc_manager_id if frozen is None or stale else frozen.get("_manager_id")
+        if own_ids and named_id not in own_ids:
+            stale = True
+            data = _data(book.doc_manager_id if book.doc_manager_id in own_ids else own_ids[0])
     if frozen is not None:
         if stale:
             for key in ("manager_name", "manager_title"):
