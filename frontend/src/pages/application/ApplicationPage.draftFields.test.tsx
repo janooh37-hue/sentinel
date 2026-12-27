@@ -672,6 +672,22 @@ describe('ApplicationPage drafts with the real fields', () => {
     expect(window.localStorage.getItem(draftKeyFor(LEAVE)), 'filed form').toBeNull()
   })
 
+  it('reads the template list again on a new visit, even while the old one counts as fresh', async () => {
+    saveDraft(BOOK, { subject: 'Old letter', __template: 'Tools.docx', __classification: '1/2' })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+    client.setQueryData(['word-templates'], [{ name: 'Tools.docx', kind: 'custom' }], { updatedAt: Date.now() - 1_000 })
+    const user = userEvent.setup()
+    open(BOOK, '', client)
+    await screen.findByText('Draft restored')
+    await pastAutosave()
+
+    // Without that read the restored name would wait for good, with no Retry.
+    await user.click(screen.getByRole('button', { name: en.application.startWord }))
+
+    await waitFor(() => expect(api.createWordBook).toHaveBeenCalled())
+    expect(vi.mocked(api.createWordBook).mock.calls[0]![0].template_name).toBe('Tools.docx')
+  })
+
   it('submits on the chosen template once the list loads on retry', async () => {
     saveDraft(BOOK, { subject: 'Old letter', __template: 'Tools.docx', __classification: '1/2' })
     vi.mocked(api.listWordTemplates).mockRejectedValueOnce(new ApiError(500, 'SERVER_ERROR', 'no'))

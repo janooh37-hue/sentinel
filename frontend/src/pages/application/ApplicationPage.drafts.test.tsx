@@ -382,6 +382,26 @@ describe('ApplicationPage drafts', () => {
     expect(screen.getByText(en.application.previewChanged)).toBeVisible()
   })
 
+  it('removes what was sent, not what the form has written since', async () => {
+    const user = userEvent.setup()
+    open()
+    await user.type(await subject(), 'Sent text')
+    await preview(user)
+    let accept = (): void => {}
+    vi.mocked(api.generateDocument).mockImplementationOnce(() => new Promise((resolve) => {
+      accept = () => resolve({ job_id: 'job-2' })
+    }))
+    await user.click(await screen.findByRole('button', { name: /^Save/ }))
+    await waitFor(() => expect(api.generateDocument).toHaveBeenCalledTimes(2))
+
+    // A late server answer fills a value while the same form waits.
+    act(() => controls.form!.setValue('subject', 'Sent text, and a late value'))
+    await pastAutosave()
+    await act(async () => accept())
+
+    expect(storedSubject()).toBe('Sent text, and a late value')
+  })
+
   it.each(['done', 'failed'] as const)('leaves a draft written since an accepted save alone when the job is %s', async (status) => {
     const user = userEvent.setup()
     open()
