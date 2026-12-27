@@ -394,6 +394,38 @@ describe('ApplicationPage drafts', () => {
     expect(storedSubject()).toBe('Typed')
   })
 
+  it('does not file a preview that a value moved past as it became ready', async () => {
+    const user = userEvent.setup()
+    open()
+    await user.type(await subject(), 'Sent text')
+    await user.click(screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!)
+    await waitFor(() => expect(jobs.has('job-1')).toBe(true))
+    // Both land before the page has taken in that the preview is ready.
+    act(() => {
+      finishJob('job-1', { status: 'done' })
+      controls.form!.setValue('subject', 'Sent text, and a late value')
+    })
+
+    await user.click(await screen.findByRole('button', { name: /^Save/ }))
+
+    expect(api.generateDocument, 'Save of the outdated preview').toHaveBeenCalledTimes(1)
+    expect(screen.getByText(en.application.previewChanged)).toBeVisible()
+  })
+
+  it('keeps the preview on screen when a value arrives while Save is running', async () => {
+    const user = userEvent.setup()
+    open()
+    await user.type(await subject(), 'Sent text')
+    await preview(user)
+    vi.mocked(api.generateDocument).mockImplementationOnce(() => new Promise(() => {}))
+    await user.click(await screen.findByRole('button', { name: /^Save/ }))
+    await waitFor(() => expect(api.generateDocument).toHaveBeenCalledTimes(2))
+
+    act(() => controls.form!.setValue('subject', 'Sent text, and a late value'))
+
+    expect(screen.queryByText(en.application.previewChanged), 'preview retired mid-Save').not.toBeInTheDocument()
+  })
+
   it('takes Save away when a value arrived while a failed Save waited', async () => {
     const user = userEvent.setup()
     open()
