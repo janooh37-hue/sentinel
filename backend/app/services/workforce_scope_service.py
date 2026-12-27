@@ -349,6 +349,7 @@ def scope_allows_clause(
 
     Change the two together.
     """
+    number = func.trim(employee_id, STRIP_CHARS)
     hierarchy = tuple(
         func.trim(column, STRIP_CHARS) for column in (department, duty_unit, duty_post)
     )
@@ -365,13 +366,14 @@ def scope_allows_clause(
         if entry.scope_kind == "organization":
             legs.append(true())
         elif entry.scope_kind == "self":
-            legs.append(employee_id == entry.employee_id)
+            legs.append(number == entry.employee_id)
         else:
             legs.append(and_(*matches(entry.department, entry.duty_unit, entry.duty_post)))
     requested = matches(
         scope.requested_department, scope.requested_duty_unit, scope.requested_duty_post
     )
-    return and_(or_(false(), *legs), *requested)
+    # A blank employee number is inside no grant, an organization-wide one included.
+    return and_(number != "", or_(false(), *legs), *requested)
 
 
 def encode_cursor(payload: Mapping[str, object]) -> str:

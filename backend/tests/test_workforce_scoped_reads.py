@@ -343,6 +343,24 @@ def _messy_duty_events(db, actor_id: int) -> list[DutyAssignmentEvent]:
 def test_duty_event_pages_filtered_in_sql_match_the_scope_predicate(db_session) -> None:
     actor = _user(db_session, email="duty-event-pages@test.ae")
     events = _messy_duty_events(db_session, actor.id)
+    # An employee number is trimmed like the hierarchy; a blank one is in no scope.
+    odd = [_employee(number, department="Operations") for number in (" G-PAGE-2\t", "\u00a0")]
+    db_session.add_all(odd)
+    db_session.flush()
+    newest = [
+        DutyAssignmentEvent(
+            employee_id=row.id,
+            event_type="manual_change",
+            to_department="Operations",
+            to_unit="Gate 1",
+            effective_at=datetime(2026, 9, 1),
+            actor_user_id=actor.id,
+        )
+        for row in odd
+    ]
+    db_session.add_all(newest)
+    db_session.commit()
+    events = sorted([*events, *newest], key=lambda row: (row.effective_at, row.id), reverse=True)
     department = WorkforceScopeEntry(scope_kind="department", department="Operations")
     unit = WorkforceScopeEntry(scope_kind="duty_unit", duty_unit="Gate 1")
     pinned_unit = WorkforceScopeEntry(
