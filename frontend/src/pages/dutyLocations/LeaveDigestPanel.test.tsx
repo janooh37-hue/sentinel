@@ -94,6 +94,31 @@ describe('LeaveDigestPanel', () => {
     )
   })
 
+  it.each([
+    ['the answer was lost', () => vi.mocked(api.sendLeaveDigest).mockRejectedValueOnce(new TypeError('Failed to fetch')), 'asks'],
+    ['a later send was skipped', () => vi.mocked(api.sendLeaveDigest)
+      .mockResolvedValueOnce({ sent: 0, unknown: 1, skips: [] }).mockResolvedValueOnce(SEND_RESULT_SKIP), 'asks'],
+    ['the only send was skipped', () => vi.mocked(api.sendLeaveDigest).mockResolvedValueOnce(SEND_RESULT_SKIP), 'sends'],
+    ['a repeat arrived', () => vi.mocked(api.sendLeaveDigest)
+      .mockResolvedValueOnce({ sent: 0, unknown: 1, skips: [] }).mockResolvedValueOnce(SEND_RESULT_OK), 'sends'],
+  ] as const)('next send when %s', async (_when, answers, next) => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.mocked(api.sendLeaveDigest).mockClear()
+    answers()
+    const repeated = _when === 'a later send was skipped' || _when === 'a repeat arrived'
+    renderPanel()
+    const send = screen.getByRole('button', { name: 'leaveDigest.sendNow' })
+    for (let sent = 1; sent <= (repeated ? 2 : 1); sent += 1) {
+      await userEvent.click(send)
+      await waitFor(() => expect(api.sendLeaveDigest).toHaveBeenCalledTimes(sent))
+      await waitFor(() => expect(send).toBeEnabled())
+    }
+    confirm.mockClear()
+    await userEvent.click(send)
+    expect(confirm).toHaveBeenCalledTimes(next === 'asks' ? 1 : 0)
+    confirm.mockRestore()
+  })
+
   it('asks before repeating a send with an unknown outcome', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     vi.mocked(api.sendLeaveDigest).mockClear()

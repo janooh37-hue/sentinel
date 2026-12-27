@@ -28,8 +28,8 @@ interface Props {
   unit: string
 }
 
-/** Set while a unit's last digest this month may have arrived, so that a repeat is
- *  asked about first. It outlives the panel, which unmounts with the selected unit. */
+/** Set while a digest this month may have reached the unit's supervisor, so that a
+ *  repeat is asked about first. It outlives the panel, which unmounts with its unit. */
 const unsureKey = (unit: string): string => `gssg.digest-unsure.${new Date().toISOString().slice(0, 7)}.${unit}`
 
 export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
@@ -52,17 +52,22 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
   })
 
   const sendMut = useMutation({
-    onMutate: () => toast.loading(t('leaveDigest.sending')),
+    onMutate: (to) => {
+      // Before the request: its answer may never come back.
+      const wasUnsure = window.sessionStorage.getItem(unsureKey(to)) !== null
+      window.sessionStorage.setItem(unsureKey(to), '1')
+      return { wasUnsure, toastId: toast.loading(t('leaveDigest.sending')) }
+    },
     mutationFn: (to: string) => api.sendLeaveDigest(to),
-    onSuccess: (data, to, toastId) => {
-      if (data.unknown) window.sessionStorage.setItem(unsureKey(to), '1')
-      else window.sessionStorage.removeItem(unsureKey(to))
+    onSuccess: (data, to, { wasUnsure, toastId }) => {
+      // Sending nothing now says nothing about an earlier unknown send.
+      if (!data.unknown && (data.sent > 0 || !wasUnsure)) window.sessionStorage.removeItem(unsureKey(to))
       setSendResult(data)
       setPreview(null)
       toast.success(t('leaveDigest.sendComplete'), { id: toastId })
     },
-    onError: (_err, _vars, toastId) => {
-      toast.error(t('leaveDigest.sendError'), { id: toastId })
+    onError: (_err, _to, context) => {
+      toast.error(t('leaveDigest.sendError'), { id: context?.toastId })
     },
   })
 
