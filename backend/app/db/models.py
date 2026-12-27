@@ -1852,6 +1852,8 @@ class OutboundMessage(Base):
     Pending|Delivered|Failed). ``fell_back``/``fallback_reason`` record a WhatsApp→SMS
     downgrade.
     ``attempts``/``next_retry_at`` drive the bounded WhatsApp retry queue.
+    A ``queued`` row with no channel is claimed by the sender that set
+    ``claimed_at``. ``idempotency_key`` names the message to the SMS gateway.
     """
 
     __tablename__ = "outbound_messages"
@@ -1876,10 +1878,18 @@ class OutboundMessage(Base):
     skip_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
     sent_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     __table_args__ = (
         Index("ix_outbound_messages_event", "event_type", "event_ref"),
         Index("ix_outbound_messages_retry", "status", "next_retry_at"),
+        Index(
+            "ux_outbound_messages_idempotency_key",
+            "idempotency_key",
+            unique=True,
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+        ),
     )
 
 
@@ -1916,10 +1926,26 @@ class GroupAnnouncement(Base):
     book_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sent_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    # Set for an automatic post, so that it is queued once ever.
+    idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    __table_args__ = (
+        Index(
+            "ux_group_announcements_idempotency_key",
+            "idempotency_key",
+            unique=True,
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
 
 
 class GroupAnnouncementSend(Base):
-    """One row per target group for a GroupAnnouncement (WhatsApp only)."""
+    """One row per target group for a GroupAnnouncement (WhatsApp only).
+
+    Saved as ``queued`` before anything is sent; ``claimed_at`` is set just
+    before its call. ``attempts``/``next_retry_at`` drive an automatic post's
+    retries; NULL on rows written before they existed.
+    """
 
     __tablename__ = "group_announcement_sends"
 
@@ -1927,10 +1953,13 @@ class GroupAnnouncementSend(Base):
     announcement_id: Mapped[int] = mapped_column(Integer)  # FK omitted (app-side integrity)
     group_id: Mapped[str] = mapped_column(String(64))
     group_name: Mapped[str] = mapped_column(String(256))
-    status: Mapped[str] = mapped_column(String(16))  # 'sent' | 'failed'
+    status: Mapped[str] = mapped_column(String(16))  # 'queued' | 'sent' | 'failed'
     provider_msg_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    attempts: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    next_retry_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     __table_args__ = (Index("ix_group_announcement_sends_ann", "announcement_id"),)
 
