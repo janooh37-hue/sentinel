@@ -122,7 +122,9 @@ def test_the_windows_command_line_does_not_change(
 
     args = _launch_args(monkeypatch, _WINDOWS)
 
-    work = Path(args[-1].removeprefix("file://")).parent
+    # The native path argument: stripping "file://" from the URI is wrong on Windows.
+    out = next(a for a in args if a.startswith("--print-to-pdf=")).split("=", 1)[1]
+    work = Path(out).parent
     assert args == [
         "browser",
         "--headless",
