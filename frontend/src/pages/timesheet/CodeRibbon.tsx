@@ -6,7 +6,7 @@
  * swatch"). `aria-pressed` carries the armed state and the `<kbd>` teaches the
  * keyboard shortcut that does the same thing faster.
  *
- * No colour is named here. A swatch renders `data-code={slug}` and `index.css`
+ * No colour is named here. A swatch renders `data-code={slug}` and `styles/timesheet.css`
  * resolves the workbook's own fill, which is what keeps the dark-theme remap a
  * one-file change (UI spec §3.2).
  *

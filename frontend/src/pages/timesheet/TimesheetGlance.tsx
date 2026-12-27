@@ -27,7 +27,7 @@
  *    second `code-badge-<slug>` in the document while the bottom Codes panel
  *    prints the same eight badges from the same index.
  *
- * No colour is named here. A badge renders `data-code={slug}` and `index.css`
+ * No colour is named here. A badge renders `data-code={slug}` and `styles/timesheet.css`
  * resolves the workbook's own conditional format (UI spec §3.2), so this is a
  * third surface reading the same fills rather than a third palette.
  */

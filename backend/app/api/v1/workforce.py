@@ -109,6 +109,33 @@ def _scope_fingerprint(scope: object) -> str:
     return hashlib.sha256(repr(scope).encode("utf-8")).hexdigest()
 
 
+def _cursor_position(
+    *,
+    endpoint: str,
+    scope: object,
+    filters: dict[str, object],
+    cursor: str | None,
+) -> tuple[dict[str, str], int]:
+    """The identity a cursor for this query must carry, and the offset it points at."""
+    try:
+        decoded = decode_cursor(cursor)
+    except ValueError as exc:
+        raise ValidationFailedError("INVALID_CURSOR", "Cursor is invalid.") from exc
+    identity = {
+        "endpoint": endpoint,
+        "scope": _scope_fingerprint(scope),
+        "filters": json.dumps(filters, sort_keys=True, separators=(",", ":"), default=str),
+    }
+    if decoded is None:
+        return identity, 0
+    if any(decoded.get(key) != value for key, value in identity.items()):
+        raise ValidationFailedError("INVALID_CURSOR", "Cursor does not belong to this query.")
+    position = decoded.get("position")
+    if not isinstance(position, int) or position < 0:
+        raise ValidationFailedError("INVALID_CURSOR", "Cursor is invalid.")
+    return identity, position
+
+
 def _cursor_page[T](
     rows: list[T],
     *,
@@ -118,36 +145,13 @@ def _cursor_page[T](
     limit: int,
     cursor: str | None,
 ) -> tuple[list[T], str | None]:
-    try:
-        decoded = decode_cursor(cursor)
-    except ValueError as exc:
-        raise ValidationFailedError("INVALID_CURSOR", "Cursor is invalid.") from exc
-    filter_blob = json.dumps(filters, sort_keys=True, separators=(",", ":"), default=str)
-    scope_id = _scope_fingerprint(scope)
-    offset = 0
-    if decoded is not None:
-        if (
-            decoded.get("endpoint") != endpoint
-            or decoded.get("scope") != scope_id
-            or decoded.get("filters") != filter_blob
-        ):
-            raise ValidationFailedError("INVALID_CURSOR", "Cursor does not belong to this query.")
-        position = decoded.get("position")
-        if not isinstance(position, int) or position < 0:
-            raise ValidationFailedError("INVALID_CURSOR", "Cursor is invalid.")
-        offset = position
-    items = rows[offset : offset + limit]
+    identity, offset = _cursor_position(
+        endpoint=endpoint, scope=scope, filters=filters, cursor=cursor
+    )
     next_cursor = None
     if offset + limit < len(rows):
-        next_cursor = encode_cursor(
-            {
-                "endpoint": endpoint,
-                "scope": scope_id,
-                "filters": filter_blob,
-                "position": offset + limit,
-            }
-        )
-    return items, next_cursor
+        next_cursor = encode_cursor({**identity, "position": offset + limit})
+    return rows[offset : offset + limit], next_cursor
 
 
 def _set_etag(response: Response, tag: str) -> None:
@@ -740,11 +744,17 @@ def get_duty_assignment_events(
     cursor: str | None = None,
 ) -> dict[str, Any]:
     scope = _scope(db, user)
-    rows = workforce_read_service.list_duty_assignment_events(db, scope=scope)
-    items, next_cursor = _cursor_page(
-        rows, endpoint="duty-events", scope=scope, filters={}, limit=limit, cursor=cursor
+    identity, offset = _cursor_position(
+        endpoint="duty-events", scope=scope, filters={}, cursor=cursor
     )
-    return {"items": items, "next_cursor": next_cursor}
+    # One row past the page says whether another page follows, without a count.
+    rows = workforce_read_service.list_duty_assignment_events(
+        db, scope=scope, offset=offset, limit=limit + 1
+    )
+    next_cursor = None
+    if len(rows) > limit:
+        next_cursor = encode_cursor({**identity, "position": offset + limit})
+    return {"items": rows[:limit], "next_cursor": next_cursor}
 
 
 @router.get(

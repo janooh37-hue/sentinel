@@ -103,6 +103,10 @@ vi.mock('@/pages/assets/uniform/UniformPage', () => ({
   UniformPage: () => <div>uniform-page</div>,
 }))
 vi.mock('@/lib/routeLoaders', () => ({
+  loadAbsencesPage: () => Promise.resolve({ default: () => <div>absences-page</div> }),
+  // The Armory route cases below render the real page.
+  loadArmoryPage: () =>
+    import('@/pages/assets/armory/ArmoryPage').then((m) => ({ default: m.ArmoryPage })),
   loadAccessRequestsPage: () => Promise.resolve({ default: () => <div>access-page</div> }),
   loadApplicationPage: () => Promise.resolve({ default: () => <>
     <div>application-page</div>

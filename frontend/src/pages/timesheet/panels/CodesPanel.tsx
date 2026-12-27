@@ -7,7 +7,7 @@
  * same eight numbers for its always-visible strip, over the same 275 rows, so
  * they arrive as a prop rather than being recomputed here once per render.
  *
- * No colour is named here. A glyph renders `data-code={slug}` and `index.css`
+ * No colour is named here. A glyph renders `data-code={slug}` and `styles/timesheet.css`
  * resolves the workbook's own fill (UI spec §3.2).
  */
 

@@ -255,7 +255,7 @@ class RequestTimingMiddleware:
 
 
 @asynccontextmanager
-async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Boot the scheduler on startup; drain it and the EVG worker on exit."""
     # Reconcile role_permissions with the in-code presets so capabilities added
     # to a role preset after the initial seed (e.g. books.approve added to manager)
@@ -280,7 +280,11 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         # G-number get the {{ submitter_g }} token (no-op once fixed).
         book_template_service.ensure_submitter_footers()
     except Exception:
-        log.warning("startup seeding failed", exc_info=True)
+        # Keep serving: /system/health stays up and /system/ready answers 503.
+        log.exception("startup seeding failed")
+        app.state.startup_ready = False
+    else:
+        app.state.startup_ready = True
     scheduler_service.start()
     try:
         yield

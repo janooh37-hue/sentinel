@@ -326,7 +326,7 @@ fts_query.has_nul(text: str) -> bool
 
 Builds SQLite FTS5 `MATCH` expressions from user text as quoted *literals*, so
 `E-40817`, `2026/1043`, `a OR b` or `col:x` are data, never FTS5 syntax. Used by
-Records search (`book_service._fts_query_books`, AND + last-token prefix) and ledger
+Records search (`book_fts.fts_query_books`, AND + last-token prefix) and ledger
 search (`search_service.search`, one phrase). `None` means "no full-text match":
 blank text, or text containing a NUL, which cannot be quoted. Callers must check
 `has_nul` on the raw input before any normalisation.

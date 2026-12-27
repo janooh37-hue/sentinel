@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,8 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import COOKIE_NAME
 from app.core.roles import INMATE_REPORTER_ROLE
-from app.db.models import PushSubscription
+from app.core.security import hash_token
+from app.db.models import AuthSession, PushSubscription
 from app.db.session import get_db
 from app.main import create_app
 from app.services import auth_service, push_service
@@ -395,6 +397,28 @@ def test_logout_revokes_only_the_signed_in_accounts_device(api_db: Session) -> N
     assert client.post(logout, json=payload).status_code == 204
     assert list(api_db.scalars(select(PushSubscription.endpoint))) == [_WNS]
     assert client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_signing_out_after_an_idle_timeout_still_removes_the_device(api_db: Session) -> None:
+    user = make_user(api_db)
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: api_db
+    client = TestClient(app)
+    token = auth_service.start_session(api_db, user)
+    client.cookies.set(COOKIE_NAME, token)
+    _subscribe(api_db, user.id, _FCM)
+    session = api_db.scalar(select(AuthSession).where(AuthSession.token_hash == hash_token(token)))
+    assert session is not None
+    session.last_seen_at = auth_service._utcnow() - timedelta(days=1)
+    api_db.commit()
+    # Any request ends the idle session, so it is already revoked when the user signs out.
+    assert client.get("/api/v1/auth/me").status_code == 401
+    assert session.revoked
+
+    payload = {"expected_user_id": user.id, "push_endpoint": _FCM}
+    assert client.post("/api/v1/auth/logout", json=payload).status_code == 204
+
+    assert list(api_db.scalars(select(PushSubscription.endpoint))) == []
 
 
 def test_old_account_cannot_remove_a_reclaimed_shared_subscription(api_db: Session) -> None:
