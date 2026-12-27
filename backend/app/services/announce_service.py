@@ -31,6 +31,9 @@ from app.services import document_service, notify_dispatch, openwa_client
 
 log = logging.getLogger(__name__)
 
+# A group a broadcast never reached: it is certain that nothing was sent.
+_NOT_SENT = "Interrupted before sending; not sent"
+
 
 class BookPdfError(RuntimeError):
     """Raised when a book's served PDF cannot be resolved.
@@ -188,10 +191,11 @@ def deliver_to_group(
 
 
 def fail_interrupted_sends(db: Session, *, now: datetime | None = None) -> int:
-    """Close as ``failed``, outcome unknown, the group sends nothing is working on.
+    """Close as ``failed`` the group sends nothing is working on.
 
-    A send claimed too long ago was interrupted. A group a stopped broadcast never
-    reached is closed too: an operator's broadcast is never sent later by itself.
+    A send claimed too long ago was interrupted: its outcome is unknown. A group a
+    stopped broadcast never reached is closed as not sent: an operator's broadcast
+    is never sent later by itself.
     An automatic post that was not started stays queued for its own retry job.
     """
     waiting = GroupAnnouncementSend.status == "queued"
@@ -207,22 +211,26 @@ def fail_interrupted_sends(db: Session, *, now: datetime | None = None) -> int:
     operators_own = select(GroupAnnouncement.id).where(
         GroupAnnouncement.idempotency_key.is_(None), GroupAnnouncement.created_at <= stale
     )
-    closed = db.execute(
-        update(GroupAnnouncementSend)
-        .where(
-            waiting,
-            or_(
-                GroupAnnouncementSend.claimed_at <= stale,
-                GroupAnnouncementSend.claimed_at.is_(None)
-                & GroupAnnouncementSend.announcement_id.in_(operators_own)
-                & (func.coalesce(last_claim, stale) <= stale),
-            ),
-        )
-        .values(status="failed", error=notify_dispatch._OUTCOME_UNKNOWN)
-        .execution_options(synchronize_session=False)
+    interrupted = GroupAnnouncementSend.claimed_at <= stale
+    never_reached = (
+        GroupAnnouncementSend.claimed_at.is_(None)
+        & GroupAnnouncementSend.announcement_id.in_(operators_own)
+        & (func.coalesce(last_claim, stale) <= stale)
     )
+    closed = 0
+    for which, error in (
+        (interrupted, notify_dispatch._OUTCOME_UNKNOWN),
+        (never_reached, _NOT_SENT),
+    ):
+        result = db.execute(
+            update(GroupAnnouncementSend)
+            .where(waiting, which)
+            .values(status="failed", error=error)
+            .execution_options(synchronize_session=False)
+        )
+        closed += int(result.rowcount)  # type: ignore[attr-defined]
     db.commit()
-    return int(closed.rowcount)  # type: ignore[attr-defined]
+    return closed
 
 
 def send_announcement(
@@ -309,7 +317,13 @@ def send_announcement(
             )
         )
         next_id = targets[index + 1][0] if index + 1 < len(targets) else None
-        _save_and_claim_next(db, row_id, sent_result, next_id)
+        if not _save_and_claim_next(db, row_id, sent_result, next_id):
+            # Without its claim on record, a group must not be sent to.
+            results += [
+                GroupSendResult(group_id=gid, group_name=name, ok=False, error=_NOT_SENT)
+                for _, gid, name in targets[index + 1 :]
+            ]
+            break
 
     sent = sum(1 for r in results if r.ok)
     failed = len(results) - sent
@@ -323,8 +337,11 @@ def send_announcement(
 
 def _save_and_claim_next(
     db: Session, row_id: int, result: openwa_client.SendResult, next_id: int | None
-) -> None:
-    """Save one group's answer and claim the next group in the same commit."""
+) -> bool:
+    """Save one group's answer and claim the next group in the same commit.
+
+    False when the database stayed busy and neither was recorded.
+    """
 
     def save() -> None:
         db.execute(
@@ -349,6 +366,8 @@ def _save_and_claim_next(
     except OperationalError:
         # The group has the message. An error here would make the operator send it again.
         log.exception("result of group send %s was not saved", row_id)
+        return False
+    return True
 
 
 def send_direct_announcement(

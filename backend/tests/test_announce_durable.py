@@ -80,8 +80,11 @@ def test_a_broadcast_stopped_halfway_keeps_what_happened(sessions, monkeypatch):
         later = max(t for t in claimed if t) + notify_dispatch.CLAIM_TIMEOUT + timedelta(seconds=1)
         assert announce_service.fail_interrupted_sends(db, now=later) == 2
         assert announce_service.fail_interrupted_sends(db, now=later) == 0
-    unknown = ("failed", notify_dispatch._OUTCOME_UNKNOWN)
-    assert _states(sessions) == [("sent", None), unknown, unknown]
+    assert _states(sessions) == [
+        ("sent", None),
+        ("failed", notify_dispatch._OUTCOME_UNKNOWN),
+        ("failed", "Interrupted before sending; not sent"),  # never reached
+    ]
 
 
 def test_the_scheduler_job_closes_interrupted_sends(sessions, monkeypatch):
@@ -97,7 +100,7 @@ def test_the_scheduler_job_closes_interrupted_sends(sessions, monkeypatch):
         db.commit()
     monkeypatch.setattr(scheduler_service, "SessionLocal", sessions)
     scheduler_service._run_notify_retry()
-    assert _states(sessions) == [("failed", notify_dispatch._OUTCOME_UNKNOWN)]
+    assert _states(sessions) == [("failed", "Interrupted before sending; not sent")]
 
 
 def test_a_group_post_that_timed_out_is_not_posted_again(sessions, monkeypatch):

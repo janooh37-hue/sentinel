@@ -153,7 +153,13 @@ def test_busy_database_after_the_send_is_not_a_failed_send(db_session, monkeypat
         book_id=None,
         sent_by=1,
     )
-    assert (res.sent, res.failed, sent) == (2, 0, ["1@g.us", "2@g.us"])
+    # A group whose claim is not on record is not sent to: it could not be told
+    # apart later from one that was never reached.
+    reached = ["1@g.us", "2@g.us"] if busy_times == 1 else ["1@g.us"]
+    assert (res.sent, res.failed, sent) == (len(reached), 2 - len(reached), reached)
+    assert [r.error for r in res.results[len(reached) :]] == (
+        [] if busy_times == 1 else ["Interrupted before sending; not sent"]
+    )
     db_session.expire_all()
     saved = [row.status for row in db_session.query(GroupAnnouncementSend)]
     assert saved == (["sent", "sent"] if busy_times == 1 else ["queued", "queued"])
