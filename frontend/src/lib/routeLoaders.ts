@@ -5,8 +5,23 @@
  * instant.
  */
 
+import { loadLanguage } from '@/lib/i18n'
+
+/**
+ * For pages holding official papers or bilingual text: those are written in both
+ * languages whatever the screen is set to, so both bundles arrive with the page.
+ */
+const withBothLanguages = <T>(page: Promise<T>): Promise<T> =>
+  Promise.all([page, loadLanguage('en'), loadLanguage('ar')]).then(([loaded]) => loaded)
+
 export const loadApplicationPage = () =>
-  import('@/pages/application/ApplicationPage').then((m) => ({ default: m.ApplicationPage }))
+  withBothLanguages(import('@/pages/application/ApplicationPage')).then((m) => ({
+    default: m.ApplicationPage,
+  }))
+export const loadAbsencesPage = () =>
+  withBothLanguages(import('@/pages/absences/AbsencesPage')).then((m) => ({ default: m.AbsencesPage }))
+export const loadArmoryPage = () =>
+  withBothLanguages(import('@/pages/assets/armory/ArmoryPage')).then((m) => ({ default: m.ArmoryPage }))
 export const loadBooksPage = () =>
   import('@/pages/books/BooksPage').then((m) => ({ default: m.BooksPage }))
 export const loadApprovalsPage = () =>
@@ -14,7 +29,7 @@ export const loadApprovalsPage = () =>
 export const loadBookRecordPage = () =>
   import('@/pages/books/BookRecordPage').then((m) => ({ default: m.BookRecordPage }))
 export const loadLeavesPage = () =>
-  import('@/pages/leaves/LeavesPage').then((m) => ({ default: m.LeavesPage }))
+  withBothLanguages(import('@/pages/leaves/LeavesPage')).then((m) => ({ default: m.LeavesPage }))
 export const loadPermitsPage = () =>
   import('@/pages/permits/PermitsPage').then((m) => ({ default: m.PermitsPage }))
 export const loadStoreDashboardPage = () =>
@@ -42,9 +57,13 @@ export const loadStoreDisposalsPage = () =>
 export const loadStoreMovementsPage = () =>
   import('@/pages/assets/store/StoreMovementsPage').then((m) => ({ default: m.StoreMovementsPage }))
 export const loadVehiclesHubPage = () =>
-  import('@/pages/vehicles/VehiclesHubPage').then((m) => ({ default: m.VehiclesHubPage }))
+  withBothLanguages(import('@/pages/vehicles/VehiclesHubPage')).then((m) => ({
+    default: m.VehiclesHubPage,
+  }))
 export const loadVehicleDetailPage = () =>
-  import('@/pages/vehicles/VehicleDetailPage').then((m) => ({ default: m.VehicleDetailPage }))
+  withBothLanguages(import('@/pages/vehicles/VehicleDetailPage')).then((m) => ({
+    default: m.VehicleDetailPage,
+  }))
 export const loadVehicleEditPage = () =>
   import('@/pages/vehicles/VehicleEditPage').then((m) => ({ default: m.VehicleEditPage }))
 export const loadVehicleImportPage = () =>
@@ -52,11 +71,11 @@ export const loadVehicleImportPage = () =>
     default: m.VehicleImportPage,
   }))
 export const loadVehicleFinesLetterPage = () =>
-  import('@/pages/vehicles/VehicleFinesLetterPage').then((m) => ({
+  withBothLanguages(import('@/pages/vehicles/VehicleFinesLetterPage')).then((m) => ({
     default: m.VehicleFinesLetterPage,
   }))
 export const loadVehicleFinesReportPage = () =>
-  import('@/pages/vehicles/VehicleFinesReportPage').then((m) => ({
+  withBothLanguages(import('@/pages/vehicles/VehicleFinesReportPage')).then((m) => ({
     default: m.VehicleFinesReportPage,
   }))
 export const loadVehicleFinesPage = () =>
@@ -64,11 +83,11 @@ export const loadVehicleFinesPage = () =>
     default: m.VehicleFinesPage,
   }))
 export const loadVehicleAccidentsPage = () =>
-  import('@/pages/vehicles/VehicleAccidentsPage').then((m) => ({
+  withBothLanguages(import('@/pages/vehicles/VehicleAccidentsPage')).then((m) => ({
     default: m.VehicleAccidentsPage,
   }))
 export const loadVehicleAccidentLetterPage = () =>
-  import('@/pages/vehicles/VehicleAccidentLetterPage').then((m) => ({
+  withBothLanguages(import('@/pages/vehicles/VehicleAccidentLetterPage')).then((m) => ({
     default: m.VehicleAccidentLetterPage,
   }))
 export const loadVehicleMaintenancePage = () =>
@@ -76,7 +95,7 @@ export const loadVehicleMaintenancePage = () =>
     default: m.VehicleMaintenancePage,
   }))
 export const loadVehicleMovementsPage = () =>
-  import('@/pages/vehicles/VehicleMovementsPage').then((m) => ({
+  withBothLanguages(import('@/pages/vehicles/VehicleMovementsPage')).then((m) => ({
     default: m.VehicleMovementsPage,
   }))
 export const loadVehicleRenewalsPage = () =>
@@ -86,7 +105,7 @@ export const loadVehicleRenewalsPage = () =>
 export const loadLedgerPage = () =>
   import('@/pages/ledger/LedgerPage').then((m) => ({ default: m.LedgerPage }))
 export const loadSettingsPage = () =>
-  import('@/pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+  withBothLanguages(import('@/pages/settings/SettingsPage')).then((m) => ({ default: m.SettingsPage }))
 export const loadDashboardPage = () =>
   import('@/pages/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage }))
 export const loadAttendancePage = () =>
@@ -106,11 +125,11 @@ export const loadEmployeeDetailPage = () =>
 export const loadEmployeeEditPage = () =>
   import('@/pages/employees/EmployeeEditPage').then((m) => ({ default: m.EmployeeEditPage }))
 export const loadActivityPrintPage = () =>
-  import('@/pages/employees/statement/print/ActivityPrintPage').then((m) => ({
+  withBothLanguages(import('@/pages/employees/statement/print/ActivityPrintPage')).then((m) => ({
     default: m.ActivityPrintPage,
   }))
 export const loadAttendancePrintPage = () =>
-  import('@/pages/employees/statement/print/AttendancePrintPage').then((m) => ({
+  withBothLanguages(import('@/pages/employees/statement/print/AttendancePrintPage')).then((m) => ({
     default: m.AttendancePrintPage,
   }))
 export const loadTimesheetPage = () =>
@@ -124,7 +143,9 @@ export const loadPermissionsPage = () =>
 export const loadExpiryPage = () =>
   import('@/pages/expiry/ExpiryPage').then((m) => ({ default: m.ExpiryPage }))
 export const loadFeedbackInboxPage = () =>
-  import('@/pages/feedbackInbox/FeedbackInboxPage').then((m) => ({ default: m.FeedbackInboxPage }))
+  withBothLanguages(import('@/pages/feedbackInbox/FeedbackInboxPage')).then((m) => ({
+    default: m.FeedbackInboxPage,
+  }))
 export const loadIntakePage = () =>
   import('@/pages/intake/IntakePage').then((m) => ({ default: m.IntakePage }))
 export const loadDutyLocationsPage = () =>
@@ -134,7 +155,7 @@ export const loadDutyLocationsPage = () =>
 export const loadFridayDutyPage = () =>
   import('@/pages/fridayDuty/FridayDutyPage').then((m) => ({ default: m.FridayDutyPage }))
 export const loadTemporaryDutyServicePage = () =>
-  import('@/pages/dutyLocations/TemporaryDutyServicePage').then((m) => ({
+  withBothLanguages(import('@/pages/dutyLocations/TemporaryDutyServicePage')).then((m) => ({
     default: m.TemporaryDutyServicePage,
   }))
 export const loadScanInboxPage = () =>

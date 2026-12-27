@@ -37,6 +37,7 @@ from sqlalchemy.orm import Session
 from app.api._responses import maybe_base64
 from app.api.deps import get_current_user, require_capability
 from app.api.errors import AppError, NotFoundError, ValidationFailedError
+from app.api.openapi import sends_etag
 from app.config import get_settings
 from app.core import signature as signature_core
 from app.core.employee_completeness import TRACKED_FIELDS, missing_fields
@@ -985,7 +986,12 @@ def delete_employee_photo(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/{employee_id}/photo", response_class=FileResponse)
+@router.get(
+    "/{employee_id}/photo",
+    response_class=FileResponse,
+    responses={304: {"description": "Not Modified"}},
+)
+@sends_etag
 def get_employee_photo(
     employee_id: str,
     request: Request,

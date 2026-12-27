@@ -6,7 +6,7 @@
  *
  * Two hosts: the Report view shows it on screen as a 1:1 preview (`onScreen`),
  * and the Register view mounts it paper-only while the browser prints
- * (Ctrl+P). `print-leave-report` takes its own named @page (index.css) with
+ * (Ctrl+P). `print-leave-report` takes its own named @page (styles/print.css) with
  * the page counter; everything around it carries `data-print-hide`.
  *
  * The sheet pins its own ink and paper (not theme tokens): a dark-theme

@@ -20,8 +20,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, and_, false, func, or_, select, true
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.core.roles import ADMIN_ROLE
 from app.db.models import UserWorkforceScope
@@ -32,6 +32,9 @@ if TYPE_CHECKING:
 
 ScopeKind = Literal["organization", "department", "duty_unit", "duty_post", "self"]
 _PERSISTED_SCOPE_KINDS = frozenset({"organization", "department", "duty_unit", "duty_post"})
+# Hierarchy values are compared after Python str.strip(); SQLite trim() defaults to
+# the ASCII space, so SQL comparisons pass it these characters.
+STRIP_CHARS = "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 
 
 def normalize_scope_value(value: str | None) -> str | None:
@@ -101,7 +104,11 @@ def normalize_scope_entry(
         if any((normalized_department, normalized_unit, normalized_post)):
             raise ValueError("organization scope cannot carry hierarchy values")
     elif normalized_kind == "department":
-        if normalized_department is None or normalized_unit is not None or normalized_post is not None:
+        if (
+            normalized_department is None
+            or normalized_unit is not None
+            or normalized_post is not None
+        ):
             raise ValueError("department scope requires only department")
     elif normalized_kind == "duty_unit":
         if normalized_unit is None or normalized_post is not None:
@@ -140,9 +147,15 @@ class WorkforceScope:
             "entries",
             tuple(sorted(set(self.entries), key=_entry_sort_key)),
         )
-        object.__setattr__(self, "requested_department", normalize_scope_value(self.requested_department))
-        object.__setattr__(self, "requested_duty_unit", normalize_scope_value(self.requested_duty_unit))
-        object.__setattr__(self, "requested_duty_post", normalize_scope_value(self.requested_duty_post))
+        object.__setattr__(
+            self, "requested_department", normalize_scope_value(self.requested_department)
+        )
+        object.__setattr__(
+            self, "requested_duty_unit", normalize_scope_value(self.requested_duty_unit)
+        )
+        object.__setattr__(
+            self, "requested_duty_post", normalize_scope_value(self.requested_duty_post)
+        )
 
     @property
     def is_organization(self) -> bool:
@@ -307,7 +320,6 @@ def intersect_workforce_scope(
     )
 
 
-
 def scope_allows(
     scope: WorkforceScope,
     *,
@@ -323,6 +335,45 @@ def scope_allows(
         duty_unit=duty_unit,
         duty_post=duty_post,
     )
+
+
+def scope_allows_clause(
+    scope: WorkforceScope,
+    *,
+    employee_id: InstrumentedAttribute[str],
+    department: InstrumentedAttribute[str | None],
+    duty_unit: InstrumentedAttribute[str | None],
+    duty_post: InstrumentedAttribute[str | None],
+) -> ColumnElement[bool]:
+    """:meth:`WorkforceScope.allows_employee` as SQL, for queries that page in the database.
+
+    Change the two together.
+    """
+    number = func.trim(employee_id, STRIP_CHARS)
+    hierarchy = tuple(
+        func.trim(column, STRIP_CHARS) for column in (department, duty_unit, duty_post)
+    )
+
+    def matches(*values: str | None) -> list[ColumnElement[bool]]:
+        return [
+            column == value
+            for column, value in zip(hierarchy, values, strict=True)
+            if value is not None
+        ]
+
+    legs: list[ColumnElement[bool]] = []
+    for entry in scope.entries:
+        if entry.scope_kind == "organization":
+            legs.append(true())
+        elif entry.scope_kind == "self":
+            legs.append(number == entry.employee_id)
+        else:
+            legs.append(and_(*matches(entry.department, entry.duty_unit, entry.duty_post)))
+    requested = matches(
+        scope.requested_department, scope.requested_duty_unit, scope.requested_duty_post
+    )
+    # A blank employee number is inside no grant, an organization-wide one included.
+    return and_(number != "", or_(false(), *legs), *requested)
 
 
 def encode_cursor(payload: Mapping[str, object]) -> str:
@@ -358,6 +409,7 @@ def decode_cursor(cursor: str | None) -> dict[str, object] | None:
 
 
 __all__ = [
+    "STRIP_CHARS",
     "ScopeKind",
     "WorkforceScope",
     "WorkforceScopeEntry",
@@ -368,4 +420,5 @@ __all__ = [
     "normalize_scope_value",
     "resolve_workforce_scope",
     "scope_allows",
+    "scope_allows_clause",
 ]
