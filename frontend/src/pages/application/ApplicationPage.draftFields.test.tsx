@@ -1,7 +1,7 @@
 /** Unfinished forms with the real field controls and the real draft storage. */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, type RenderResult } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -68,8 +68,18 @@ vi.mock('@/components/extraction/ExtractionReviewPanel', () => ({
   ),
 }))
 vi.mock('./EmployeeHeader', () => ({
-  EmployeeHeader: ({ selectedId, onSelect }: { selectedId: string | null; onSelect?: (id: string) => void }) =>
-    selectedId ? null : <button type="button" onClick={() => onSelect?.('G1')}>Pick employee</button>,
+  EmployeeHeader: ({ selectedId, onSelect }: { selectedId: string | null; onSelect?: (id: string | null) => void }) =>
+    selectedId ? (
+      <>
+        {['G1', 'G2'].map((id) => <button key={id} type="button" onClick={() => onSelect?.(id)}>{`Change to ${id}`}</button>)}
+        <button type="button" onClick={() => onSelect?.(null)}>Clear employee</button>
+      </>
+    ) : (
+      <>
+        <button type="button" onClick={() => onSelect?.('G1')}>Pick employee</button>
+        <button type="button" onClick={() => onSelect?.('G2')}>Pick G2</button>
+      </>
+    ),
 }))
 // The real editor is an iframe: what is typed there never reaches the form's events.
 const editor = vi.hoisted((): { type: (html: string) => void } => ({ type: () => {} }))
@@ -584,6 +594,54 @@ describe('ApplicationPage drafts with the real fields', () => {
     expect(screen.queryByRole('button', { name: /^Save/ }), 'Save without the late person').not.toBeInTheDocument()
     await pastAutosave()
     expect(people()).toEqual(['G1', 'G2'])
+  })
+
+  const pick = async (user: UserEvent, name: string): Promise<void> => {
+    await user.click(await screen.findByRole('button', { name }))
+  }
+
+  it('keeps the unfinished form while the picker moves to another employee and back', async () => {
+    const user = userEvent.setup()
+    open(LEAVE, '?employee_id=G1')
+    await user.type(await textbox('total_days'), '3')
+    await pastAutosave()
+
+    await pick(user, 'Change to G2')
+    await waitFor(async () => expect(await textbox('total_days')).toHaveValue(''))
+    await embed()
+    await pastAutosave()
+    expect(draft(LEAVE), 'after only choosing G2').toMatchObject({ __employeeId: 'G1', total_days: '3' })
+
+    await pick(user, 'Change to G1')
+    await waitFor(async () => expect(await textbox('total_days')).toHaveValue('3'))
+    expect(screen.getByText('Draft restored')).toBeVisible()
+
+    await pick(user, 'Change to G2')
+    await user.type(await textbox('total_days'), '5')
+    await pick(user, 'Change to G1')
+
+    await waitFor(async () => expect(await textbox('total_days')).toHaveValue(''))
+    await pastAutosave()
+    expect(draft(LEAVE), 'the second form, changed').toMatchObject({ __employeeId: 'G2', total_days: '5' })
+  })
+
+  it.each(['Pick G2', 'Pick employee'])('keeps the unfinished form through a cleared picker and %s', async (next) => {
+    saveDraft(LEAVE, { total_days: '3', __employeeId: 'G1' })
+    const user = userEvent.setup()
+    // Opened without an employee, so the draft names one.
+    open(LEAVE)
+    await waitFor(async () => expect(await textbox('total_days')).toHaveValue('3'))
+
+    await pick(user, 'Clear employee')
+    await screen.findByRole('button', { name: 'Pick employee' })
+    await pastAutosave()
+    expect(draft(LEAVE), 'after clearing').toMatchObject({ __employeeId: 'G1', total_days: '3' })
+    await pick(user, next)
+    await embed()
+    await pastAutosave()
+
+    expect(draft(LEAVE), 'after the next pick').toMatchObject({ __employeeId: 'G1', total_days: '3' })
+    expect(await textbox('total_days')).toHaveValue(next === 'Pick G2' ? '' : '3')
   })
 
   it('submits on the chosen template once the list loads on retry', async () => {

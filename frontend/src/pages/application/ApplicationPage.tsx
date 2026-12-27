@@ -306,7 +306,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
 
   // Page state
   const [selectedEmployee, setSelectedEmployee] = useState<string | null>(
-    employeeIdFromUrl,
+    employeeIdFromUrl || null,
   )
   const [requestedTab, setActiveTab] = useSearchParam('tab', { fallback: 'fields' })
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
@@ -1150,7 +1150,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     const draft = saved?.__ownerId != null && saved.__ownerId !== operator?.id ? null : saved
     // A picker selection has no URL parameter. Only resume it for the same
     // operator; an explicit employee link or an incoming scan always wins.
-    const resumeEmployee = !selectedEmployee && !isAdminCategory && !scoped && operator &&
+    const resumeEmployee = employeeIdFromUrl === null && !isAdminCategory && !scoped && operator &&
       draft?.__ownerId === operator.id && typeof draft.__employeeId === 'string'
       ? draft.__employeeId : null
     if (resumeEmployee) setSelectedEmployee(resumeEmployee)
@@ -1269,14 +1269,17 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
 
   const handleSelectEmployee = (id: string | null): void => {
     if (id === selectedEmployee) return
-    if (selectedEmployee && selectedTemplate) {
-      discardDraft(selectedTemplate)
+    // Another employee gets their own form, as by a link, and the stored draft
+    // waits until that one is changed. So does a form with nothing of its own
+    // when the draft is somebody's: giving it an employee must not replace it.
+    const untouched = mayDraft && !changedRef.current && !restoredRef.current
+    if (selectedEmployee || (untouched && selectedTemplate && loadDraft(draftIdOf(selectedTemplate))?.__employeeId)) {
       const params = new URLSearchParams(searchParams)
-      if (id) params.set('employee_id', id)
-      else params.delete('employee_id')
+      // Empty, not absent: a cleared picker does not resume the draft's employee.
+      params.set('employee_id', id ?? '')
       params.delete('tab')
       setSearchParams(params, { replace: true })
-      if (id === employeeIdFromUrl) restart()
+      if ((id ?? '') === employeeIdFromUrl) restart()
     } else {
       // The first pick is not a form field. Save the current values with it
       // before changing the selection cancels any pending field autosave.
