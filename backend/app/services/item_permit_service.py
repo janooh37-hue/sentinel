@@ -8,10 +8,10 @@ The 1/5 letter is regenerated on create and every update through the shared
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from sqlalchemy import ColumnElement, Select, case, func, or_, select, text
@@ -20,7 +20,8 @@ from sqlalchemy.sql.elements import TextClause
 
 from app.api.errors import NotFoundError, ValidationFailedError
 from app.core.permit_letter import build_item_permit_letter_html
-from app.db.models import AuditLog, Book, Employee, ItemPermit, User
+from app.db.models import Book, Employee, ItemPermit, User
+from app.db.repos.audit_repo import append_audit
 from app.schemas.item_permit import (
     ItemPermitCreate,
     ItemPermitRead,
@@ -41,16 +42,16 @@ def _utcnow() -> datetime:
 def _audit(
     db: Session, action: str, permit_id: int, actor: str | None, payload: dict[str, Any]
 ) -> None:
-    db.add(
-        AuditLog(
-            actor=actor,
-            action=action,
-            entity_type="item_permit",
-            entity_id=str(permit_id),
-            payload=json.dumps(payload),
-        )
+    """Stage an audit row; the commit that saves the change saves it too."""
+    append_audit(
+        db,
+        action=action,
+        entity_type="item_permit",
+        entity_id=permit_id,
+        actor=actor,
+        payload=payload,
+        ensure_ascii=True,  # the form permit history is already stored in
     )
-    db.commit()
 
 
 def _require_employee(db: Session, employee_id: str) -> None:
@@ -174,51 +175,71 @@ def _read(row: ItemPermit, book: Book | None, user: User | None) -> ItemPermitRe
 # ─── letter ────────────────────────────────────────────────────────────────────
 
 
-def _submit_book(db: Session, row: ItemPermit, *, user: User) -> None:
+def _submit_book(db: Session, permit_id: int, book_id: int, *, user: User) -> None:
     """Best-effort submit (auto paths): a failure leaves the book a draft and
     audits why — the permit mutation itself stands."""
     actor = user.email
-    if row.book_id is None:
-        _audit(db, "item_permit.book_submit_failed", row.id, actor, {"error": "NO_BOOK"})
-        return
     try:
-        permit_service.submit_letter_book(db, row.book_id, actor=actor, record_access_user=user)
-    except ValidationFailedError as exc:
-        log.warning("item permit %s: book submit failed: %s", row.id, exc.message)
-        _audit(db, "item_permit.book_submit_failed", row.id, actor, {"error": exc.code})
-        return
-    _audit(db, "item_permit.book_submitted", row.id, actor, {"book_id": row.book_id})
+        permit_service.submit_letter_book(
+            db,
+            book_id,
+            actor=actor,
+            record_access_user=user,
+            audit=partial(
+                _audit, db, "item_permit.book_submitted", permit_id, actor, {"book_id": book_id}
+            ),
+        )
+    except Exception as exc:
+        failed = partial(_audit, db, "item_permit.book_submit_failed", permit_id, actor)
+        permit_service.audit_letter_failure(db, failed, exc)
+        if not isinstance(exc, ValidationFailedError):
+            raise
+        log.warning("item permit %s: book submit failed: %s", permit_id, exc.message)
 
 
 def _regenerate_book(db: Session, row: ItemPermit, *, user: User, submit: bool = False) -> None:
     actor = user.email
-    emp = row.employee
-    body = build_item_permit_letter_html(
-        zones=row.zones,
-        site=row.site,
-        items=row.items,
-        employee={
-            "id": emp.id,
-            "title": emp.position_ar or emp.position or "",
-            "name": emp.name_ar or emp.name_en,
-        },
-    )
-    book_id, prior_state = permit_service.regenerate_letter_book(
-        db,
-        book_id=row.book_id,
-        manager_id=row.manager_id,
-        subject="تصريح إدخال مواد",
-        body=body,
-        recipient=row.recipient,
-        actor=actor,
-        record_access_user=user,
-    )
+    permit_id = row.id
+
+    def save_with_letter(book_id: int) -> None:
+        if row.book_id is None:
+            row.book_id = book_id
+        _audit(db, "item_permit.book_generated", permit_id, actor, {"book_id": row.book_id})
+
+    try:
+        emp = row.employee
+        body = build_item_permit_letter_html(
+            zones=row.zones,
+            site=row.site,
+            items=row.items,
+            employee={
+                "id": emp.id,
+                "title": emp.position_ar or emp.position or "",
+                "name": emp.name_ar or emp.name_en,
+            },
+        )
+        _, prior_state = permit_service.regenerate_letter_book(
+            db,
+            book_id=row.book_id,
+            manager_id=row.manager_id,
+            subject="تصريح إدخال مواد",
+            body=body,
+            recipient=row.recipient,
+            actor=actor,
+            record_access_user=user,
+            before_commit=save_with_letter,
+        )
+    except Exception as exc:
+        failed = partial(_audit, db, "item_permit.book_generate_failed", permit_id, actor)
+        permit_service.audit_letter_failure(db, failed, exc)
+        raise
     if row.book_id is None:
-        row.book_id = book_id
+        # No Record category is configured, so the document was saved without one.
+        _audit(db, "item_permit.book_generate_failed", permit_id, actor, {"error": "NO_BOOK"})
         db.commit()
-    _audit(db, "item_permit.book_generated", row.id, actor, {"book_id": row.book_id})
+        return
     if submit or prior_state in ("pending", "approved"):
-        _submit_book(db, row, user=user)
+        _submit_book(db, permit_id, row.book_id, user=user)
 
 
 def _authorize_live_letter(db: Session, row: ItemPermit, user: User) -> bool:
@@ -250,9 +271,10 @@ def create_item_permit(db: Session, payload: ItemPermitCreate, *, user: User) ->
         manager_id=payload.manager_id,
     )
     db.add(row)
+    db.flush()  # assign row.id for the audit row
+    _audit(db, "item_permit.created", row.id, actor, {"employee_id": row.employee_id})
     db.commit()
     db.refresh(row)
-    _audit(db, "item_permit.created", row.id, actor, {"employee_id": row.employee_id})
     _regenerate_book(db, get_item_permit(db, row.id), user=user, submit=payload.send_for_approval)
     return get_item_permit(db, row.id)
 
@@ -271,9 +293,9 @@ def update_item_permit(
     for field, value in data.items():
         setattr(row, field, value)
     row.updated_at = _utcnow()
+    _audit(db, "item_permit.updated", permit_id, actor, {"fields": sorted(data)})
     db.commit()
     db.refresh(row)  # reload `employee` after an employee_id change
-    _audit(db, "item_permit.updated", permit_id, actor, {"fields": sorted(data)})
     if regenerate:
         _regenerate_book(db, row, user=user)
     return get_item_permit(db, permit_id)
@@ -288,8 +310,15 @@ def submit_item_permit_book(db: Session, permit_id: int, *, user: User) -> ItemP
         raise ValidationFailedError(
             "ITEM_PERMIT_NO_BOOK", "This permit has no generated letter to submit.", id=permit_id
         )
-    permit_service.submit_letter_book(db, row.book_id, actor=actor, record_access_user=user)
-    _audit(db, "item_permit.book_submitted", permit_id, actor, {"book_id": row.book_id})
+    permit_service.submit_letter_book(
+        db,
+        row.book_id,
+        actor=actor,
+        record_access_user=user,
+        audit=partial(
+            _audit, db, "item_permit.book_submitted", permit_id, actor, {"book_id": row.book_id}
+        ),
+    )
     return get_item_permit(db, permit_id)
 
 
@@ -298,5 +327,5 @@ def soft_delete_item_permit(db: Session, permit_id: int, *, user: User) -> None:
     row = get_item_permit(db, permit_id)
     _authorize_live_letter(db, row, user)
     row.deleted_at = _utcnow()
-    db.commit()
     _audit(db, "item_permit.deleted", permit_id, actor, {})
+    db.commit()
