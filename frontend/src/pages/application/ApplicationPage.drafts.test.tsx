@@ -8,9 +8,10 @@ import { z } from 'zod'
 import type { UseFormReturn } from 'react-hook-form'
 
 import type * as ApiModule from '@/lib/api'
-import { api, type JobStatusResponse, type SessionUser } from '@/lib/api'
+import { api, ApiError, type JobStatusResponse, type SessionUser } from '@/lib/api'
 import { AuthContext, type AuthContextValue } from '@/lib/authContext'
-import { adoptDraftOwner, draftKeyFor, endDraftSession } from '@/lib/formDrafts'
+import { adoptDraftOwner, draftKeyFor, endDraftSession, saveDraft } from '@/lib/formDrafts'
+import { toast } from '@/lib/toast'
 import en from '@/locales/en.json'
 import { ApplicationPage } from './ApplicationPage'
 
@@ -25,6 +26,8 @@ vi.mock('@/lib/api', async (original) => {
       getTemplateFields: vi.fn(),
       generateDocument: vi.fn(),
       createWordBook: vi.fn(),
+      getBook: vi.fn(),
+      getBookVersionFields: vi.fn(),
       getFormPapers: async () => ({ protect_only: false, forms: {} }),
     },
   }
@@ -53,6 +56,10 @@ vi.mock('./JobStatus', () => ({
 }))
 vi.mock('@/lib/useKeyboardShortcuts', () => ({ useShortcutAction: vi.fn() }))
 vi.mock('@/hooks/useEmailBasket', () => ({ useEmailBasket: () => ({ baskets: [] }) }))
+vi.mock('@/components/books/SavedRecordActions', () => ({ SavedRecordActions: () => null }))
+
+const EN_PAPER = 'Material Request Form'
+const AR_PAPER = 'Material Request Form (Arabic)'
 
 const OFFICER = { id: 7, role: 'operator', scoped_role: null } as SessionUser
 const OTHER = { ...OFFICER, id: 8 }
@@ -90,6 +97,8 @@ beforeEach(() => {
     items: [
       { id: 'Demo', name_en: 'Demo form', name_ar: 'نموذج', category: 'admin', notifies_employee: false },
       { id: 'General Book', name_en: 'General Book', name_ar: 'كتاب عام', category: 'admin', notifies_employee: false },
+      { id: EN_PAPER, name_en: 'Material request', name_ar: 'طلب مواد', category: 'admin', notifies_employee: false },
+      { id: AR_PAPER, name_en: 'Material request (Arabic)', name_ar: 'طلب مواد', category: 'admin', notifies_employee: false },
     ],
   } as never)
   vi.mocked(api.getSettings).mockResolvedValue({ sms_autosend_enabled: false } as never)
@@ -97,12 +106,14 @@ beforeEach(() => {
     meta: {},
     needs_manager: false,
     needs_submitter: false,
-    fields: id === 'General Book' ? [{ id: 'body', type: 'arabic_rich_full' }] : [],
+    fields: id === 'General Book' ? [{ id: 'body', type: 'arabic_rich_full' }] : [{ id: 'subject', type: 'text' }],
     attachment_slots: [],
   }) as never)
   let job = 0
   vi.mocked(api.generateDocument).mockImplementation(async () => ({ job_id: `job-${++job}` }))
   vi.mocked(api.createWordBook).mockResolvedValue({ book_id: 99 } as never)
+  vi.mocked(api.getBook).mockResolvedValue({ id: 50, ref_number: 'R/50', versions: [{ id: 1 }] } as never)
+  vi.mocked(api.getBookVersionFields).mockResolvedValue({ fields: { subject: 'Filed text' } } as never)
 })
 
 afterEach(() => {
@@ -110,13 +121,33 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function startSave(user: UserEvent): Promise<void> {
+const storedSubject = (template?: string): unknown => JSON.parse(stored(template) ?? '{}').subject
+
+const finishJob = (id: string, job: Partial<JobStatusResponse>): void => {
+  act(() => jobs.get(id)?.({ job_id: id, documents: [{ role: 'primary' }], ...job } as JobStatusResponse))
+}
+
+async function preview(user: UserEvent): Promise<void> {
   const preview = screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!
   await user.click(preview)
   await waitFor(() => expect(jobs.has('job-1')).toBe(true))
-  act(() => jobs.get('job-1')?.({ job_id: 'job-1', status: 'done', documents: [{ role: 'primary' }] } as JobStatusResponse))
-  await user.click(await screen.findByRole('button', { name: 'Save to Records' }))
+  finishJob('job-1', { status: 'done' })
+}
+
+async function startSave(user: UserEvent): Promise<void> {
+  await preview(user)
+  await user.click(await screen.findByRole('button', { name: /^Save/ }))
   await waitFor(() => expect(jobs.has('job-2')).toBe(true))
+}
+
+/** Types on the English paper, then carries it to the Arabic one: both have a draft. */
+async function fillBothPapers(user: UserEvent): Promise<void> {
+  await user.type(await subject(), 'Gloves')
+  await user.click(screen.getByRole('tab', { name: 'العربية' }))
+  await waitFor(() => expect(screen.getByRole('tab', { name: 'العربية' })).toHaveAttribute('aria-selected', 'true'))
+  await pastAutosave()
+  expect(storedSubject(EN_PAPER)).toBe('Gloves')
+  expect(storedSubject(AR_PAPER)).toBe('Gloves')
 }
 
 describe('ApplicationPage drafts', () => {
@@ -196,11 +227,171 @@ describe('ApplicationPage drafts', () => {
     open('/services/general_book')
     await user.click(await screen.findByRole('button', { name: 'Set classification' }))
     await user.type(await subject(), 'Letter')
+    await pastAutosave()
+    expect(storedSubject('General Book')).toBe('Letter')
+    await user.type(await subject(), ' 2')
 
     await user.click(screen.getByRole('button', { name: en.application.startWord }))
 
     expect(await screen.findByText('Word session')).toBeVisible()
     await pastAutosave()
-    expect(stored('General Book')).toBeNull()
+    expect(stored('General Book'), 'draft after the book went to Word').toBeNull()
+  })
+
+  it.each(['done', 'failed'] as const)('leaves an unrelated draft alone when a revision save is %s', async (status) => {
+    saveDraft('Demo', { subject: 'Unrelated unfinished work' })
+    const user = userEvent.setup()
+    const view = open('/services/demo?revise=50')
+    await waitFor(async () => expect(await subject()).toHaveValue('Filed text'))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Company form' }), 'GSSG')
+    await startSave(user)
+    finishJob('job-2', {
+      status,
+      book_id: 60,
+      documents: [{ role: 'primary', document_id: 9, ref_number: 'R/60' }] as never,
+    })
+    // The form stays on screen; what is typed next still belongs to the record.
+    await user.click(screen.getByRole('button', { name: en.application.tabs.fields }))
+    await user.type(await subject(), ' more')
+    await pastAutosave()
+    view.unmount()
+
+    expect(storedSubject(), 'unrelated draft after the revision').toBe('Unrelated unfinished work')
+  })
+
+  it('does not let a late Word hand-off remove the next account\u2019s draft', async () => {
+    let finish = (): void => {}
+    vi.mocked(api.createWordBook).mockImplementation(() => new Promise((resolve) => {
+      finish = () => resolve({ book_id: 99 } as never)
+    }))
+    const user = userEvent.setup()
+    const client = newClient()
+    const view = render(tree(client, OFFICER, '/services/general_book'))
+    await user.click(await screen.findByRole('button', { name: 'Set classification' }))
+    await user.type(await subject(), 'Letter')
+    await user.click(screen.getByRole('button', { name: en.application.startWord }))
+    await waitFor(() => expect(api.createWordBook).toHaveBeenCalled())
+
+    act(() => adoptDraftOwner(OTHER.id))
+    view.rerender(tree(client, OTHER, '/services/general_book'))
+    saveDraft('General Book', { subject: 'Eight' })
+    await act(async () => finish())
+
+    expect(storedSubject('General Book'), 'draft of the next account').toBe('Eight')
+  })
+
+  it('removes both papers when the request is saved', async () => {
+    const user = userEvent.setup()
+    const view = open('/services/material_request')
+    await fillBothPapers(user)
+    await startSave(user)
+    finishJob('job-2', { status: 'done' })
+    view.unmount()
+
+    expect(stored(EN_PAPER), 'English paper after save').toBeNull()
+    expect(stored(AR_PAPER), 'Arabic paper after save').toBeNull()
+  })
+
+  it('removes both papers when the draft is discarded', async () => {
+    const user = userEvent.setup()
+    const first = open('/services/material_request')
+    await fillBothPapers(user)
+    first.unmount()
+    open('/services/material_request')
+
+    await user.click(await screen.findByRole('button', { name: 'Discard draft' }))
+
+    expect(stored(EN_PAPER), 'English paper after discard').toBeNull()
+    expect(stored(AR_PAPER), 'Arabic paper after discard').toBeNull()
+  })
+
+  it('removes both papers on New form', async () => {
+    const user = userEvent.setup()
+    open('/services/material_request')
+    await fillBothPapers(user)
+    await preview(user)
+
+    await user.click(await screen.findByRole('button', { name: en.application.newForm }))
+
+    expect(stored(EN_PAPER), 'English paper after New form').toBeNull()
+    expect(stored(AR_PAPER), 'Arabic paper after New form').toBeNull()
+  })
+
+  it('puts both papers back when the save job fails', async () => {
+    const user = userEvent.setup()
+    const view = open('/services/material_request')
+    await fillBothPapers(user)
+    await startSave(user)
+    expect(stored(EN_PAPER)).toBeNull()
+
+    finishJob('job-2', { status: 'failed' })
+    view.unmount()
+
+    expect(storedSubject(AR_PAPER), 'current paper after a failed job').toBe('Gloves')
+    expect(storedSubject(EN_PAPER), 'other paper after a failed job').toBe('Gloves')
+  })
+
+  it('keeps the other paper\u2019s draft when an untouched form switches paper', async () => {
+    saveDraft(AR_PAPER, { subject: 'Arabic work' })
+    const user = userEvent.setup()
+    open('/services/material_request')
+    await subject()
+
+    await user.click(screen.getByRole('tab', { name: 'العربية' }))
+
+    await waitFor(async () => expect(await subject()).toHaveValue('Arabic work'))
+    expect(screen.getByText('Draft restored')).toBeVisible()
+    await pastAutosave()
+    expect(storedSubject(AR_PAPER)).toBe('Arabic work')
+  })
+
+  it('stops a paper switch that another tab\u2019s sign-in overtook', async () => {
+    let release = (): void => {}
+    const fields = vi.mocked(api.getTemplateFields).getMockImplementation()!
+    vi.mocked(api.getTemplateFields).mockImplementation(async (id) => {
+      if (id === AR_PAPER) await new Promise<void>((resolve) => { release = resolve })
+      return fields(id)
+    })
+    const user = userEvent.setup()
+    open('/services/material_request')
+    await user.type(await subject(), 'Private')
+    await user.click(screen.getByRole('tab', { name: 'العربية' }))
+
+    window.localStorage.setItem('gssg.draft-owner', String(OTHER.id))
+    await act(async () => release())
+    await pastAutosave()
+
+    expect(screen.getByRole('tab', { name: 'English' }), 'paper after the account changed').toHaveAttribute('aria-selected', 'true')
+    expect(stored(AR_PAPER)).toBeNull()
+  })
+
+  it('says which step to take when the server no longer has an upload', async () => {
+    vi.mocked(api.createWordBook).mockRejectedValue(
+      new ApiError(422, 'STAGED_ATTACHMENT_MISSING', "Staged attachment 'abc' is missing or expired"),
+    )
+    const user = userEvent.setup()
+    open('/services/general_book')
+    await user.click(await screen.findByRole('button', { name: 'Set classification' }))
+    await user.type(await subject(), 'Letter')
+
+    await user.click(screen.getByRole('button', { name: en.application.startWord }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(en.application.attachments.stagedMissing)
+  })
+
+  it('words the failed-save notice the same way for a purged upload', async () => {
+    const error = vi.spyOn(toast, 'error')
+    const user = userEvent.setup()
+    open()
+    await user.type(await subject(), 'Gate report')
+    await startSave(user)
+
+    finishJob('job-2', { status: 'failed', error_code: 'STAGED_ATTACHMENT_MISSING', error_message: 'raw' })
+
+    expect(error).toHaveBeenCalledWith(
+      en.application.toast.generateFailed,
+      expect.objectContaining({ description: en.application.attachments.stagedMissing }),
+    )
+    error.mockRestore()
   })
 })

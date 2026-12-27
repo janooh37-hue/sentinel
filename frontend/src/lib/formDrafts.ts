@@ -61,6 +61,15 @@ function draftKeys(): string[] {
   return keys
 }
 
+/** Whether `userId` still holds the signed-in session, in this tab and every other. */
+export function isDraftOwner(userId: number): boolean {
+  try {
+    return currentOwner() === userId
+  } catch {
+    return false
+  }
+}
+
 /** A session for `userId` is confirmed: drop every draft that is not a live one of theirs. */
 export function adoptDraftOwner(userId: number): void {
   ownerId = userId
@@ -124,8 +133,14 @@ export function saveDraft(
   }
 }
 
-export function clearDraft(templateId: string): void {
+/**
+ * Removes a draft for the signed-in account only: a tab left from an earlier
+ * session, or a caller naming another `author`, removes nothing.
+ */
+export function clearDraft(templateId: string, author?: number): void {
   try {
+    const owner = currentOwner()
+    if (owner === null || (author !== undefined && author !== owner)) return
     window.localStorage.removeItem(keyFor(templateId))
   } catch {
     // ignore

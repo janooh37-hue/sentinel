@@ -158,14 +158,16 @@ export function JobStatus({
           <p className="text-sm font-medium text-foreground">
             {t('application.jobStatus.failed')}
           </p>
-          {job?.error_code && (
+          {job?.error_code && job.error_code !== 'STAGED_ATTACHMENT_MISSING' && (
             <p className="mt-1 font-mono text-xs text-muted-foreground">{job.error_code}</p>
           )}
           {job?.error_message && (
             <p className="mt-1 text-xs text-destructive">
-              {job?.error_code === 'LEAVE_ALREADY_ISSUED'
+              {job.error_code === 'LEAVE_ALREADY_ISSUED'
                 ? t('application.leaveAlreadyIssuedNoRef')
-                : job.error_message}
+                : job.error_code === 'STAGED_ATTACHMENT_MISSING'
+                  ? t('application.attachments.stagedMissing')
+                  : job.error_message}
             </p>
           )}
         </div>

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { adoptDraftOwner, draftKeyFor, endDraftSession, loadDraft, saveDraft } from './formDrafts'
+import { adoptDraftOwner, clearDraft, draftKeyFor, endDraftSession, loadDraft, saveDraft } from './formDrafts'
 
 const FORM = 'Report'
 const HOUR = 60 * 60 * 1000
@@ -62,6 +62,23 @@ describe('form drafts', () => {
     adoptDraftOwner(8)
     saveDraft(FORM, { subject: 'Typed by seven', __ownerId: 7 })
 
+    expect(window.localStorage.getItem(draftKeyFor(FORM))).toBeNull()
+  })
+
+  it('lets only the signed-in account remove a draft', () => {
+    adoptDraftOwner(7)
+    // The other tab signs in as account 8 and types.
+    window.localStorage.setItem('gssg.draft-owner', '8')
+    window.localStorage.setItem(draftKeyFor(FORM), JSON.stringify({ subject: 'Eight', __ownerId: 8, __savedAt: Date.now() }))
+
+    clearDraft(FORM)
+    expect(window.localStorage.getItem(draftKeyFor(FORM)), 'stale tab').not.toBeNull()
+
+    adoptDraftOwner(8)
+    clearDraft(FORM, 7)
+    expect(window.localStorage.getItem(draftKeyFor(FORM)), 'late callback of account 7').not.toBeNull()
+
+    clearDraft(FORM, 8)
     expect(window.localStorage.getItem(draftKeyFor(FORM))).toBeNull()
   })
 

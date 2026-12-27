@@ -1252,6 +1252,7 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   ACCOUNT_LOCKED: 'auth.errLocked',
   DOCX_LOCKED_AFTER_SIGNING: 'errors.forbidden.docxLockedAfterSigning',
   TEMPLATE_SESSION_NOT_FOUND: 'books.word.templateSessionNotFound',
+  STAGED_ATTACHMENT_MISSING: 'application.attachments.stagedMissing',
   WORD_EXTERNAL_CONTENT: 'books.word.externalContent',
   WORD_FILE_UNREADABLE: 'books.word.fileUnreadable',
   SECRET_CLEARANCE_REQUIRED: 'errors.forbidden.secretClearance',

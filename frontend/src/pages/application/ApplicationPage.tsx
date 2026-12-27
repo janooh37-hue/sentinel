@@ -90,7 +90,7 @@ import {
 } from '@/components/application/attachmentsState'
 import type { AttachmentsState } from '@/components/application/attachmentsState'
 import { ApiError, CONFIDENTIALITY_LEVELS } from '@/lib/api'
-import { clearDraft, loadDraft, saveDraft } from '@/lib/formDrafts'
+import { clearDraft, isDraftOwner, loadDraft, saveDraft } from '@/lib/formDrafts'
 import { addToBasket, basketLabel, countByFormKind, type EmailBasketItem } from '@/lib/emailBasket'
 import { violationDetailsAr } from '@/lib/violationTypes'
 import { useEmailBasket } from '@/hooks/useEmailBasket'
@@ -176,6 +176,12 @@ const taskTerms: Record<string, string> = {
 const PAPER_LANGUAGES = [
   { en: 'Material Request Form', ar: 'Material Request Form (Arabic)' },
 ] as const
+
+/** The stored drafts that hold one piece of work: a two-paper service has both. */
+function draftForms(templateId: string): readonly string[] {
+  const pair = PAPER_LANGUAGES.find((p) => p.en === templateId || p.ar === templateId)
+  return pair ? [pair.en, pair.ar] : [templateId]
+}
 
 /** Segmented tab: the shared underline trigger reshaped into a pill (as on Permits). */
 const paperTabCls =
@@ -516,21 +522,41 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const [attachmentsState, setAttachmentsState] = useState<AttachmentsState>(
     emptyAttachmentsState,
   )
-  // True only after a USER attach/remove or choice outside the form fields — gates the
-  // persist-on-change path so programmatic resets (template switch, restore,
-  // post-save clear) can't resurrect a draft that clearDraft just removed.
-  const draftDirtyRef = useRef(false)
+  // A revision works on a filed record, so it never owns the stored draft, not
+  // even once its save has ended revise mode.
+  const [mayDraft] = useState(reviseBookId === null)
+  // Autosave starts only once the user changes something here: defaults, seeded
+  // dates, prefill and the signature tick are not their work.
+  const changedRef = useRef(false)
+  // The form holds the stored draft it restored.
+  const restoredRef = useRef(false)
+  const ownsDraft = useCallback(
+    () => mayDraft && (changedRef.current || restoredRef.current),
+    [mayDraft],
+  )
+  // True while one of the user's own events on the form is being handled, so a
+  // control that calls setValue for them counts. `change` is left out: Radix
+  // dispatches it by itself when a value is set.
+  const actingRef = useRef(false)
+  const noteUserAction = useCallback(() => {
+    actingRef.current = true
+    window.setTimeout(() => { actingRef.current = false }, 0)
+  }, [])
   // The autosave that is still waiting out its delay.
   const draftWrite = useRef<{ timer: number; run: () => void } | null>(null)
   const cancelDraftWrite = useCallback(() => {
     window.clearTimeout(draftWrite.current?.timer)
     draftWrite.current = null
   }, [])
-  // A saved or discarded form must not come back from a waiting autosave.
+  // A saved or discarded form must not come back from a waiting autosave, or
+  // through its other paper language.
   const removeDraft = useCallback((templateId: string) => {
     cancelDraftWrite()
-    clearDraft(templateId)
-  }, [cancelDraftWrite])
+    if (!ownsDraft()) return
+    for (const id of draftForms(templateId)) clearDraft(id, operator?.id)
+  }, [cancelDraftWrite, ownsDraft, operator?.id])
+  // The other paper's draft, removed by an accepted Save and due back if it fails.
+  const removedPapersRef = useRef<[string, Record<string, unknown> | null][]>([])
   const [draftRestored, setDraftRestored] = useState(false)
   const invalidateReview = useCallback(() => {
     if (!activeJobId || previewJobStatus === 'queued') return
@@ -544,7 +570,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     setNotifyDefault(undefined)
   }, [activeJobId, previewJobStatus, saveComplete])
   const handleAttachmentsChange = useCallback((next: AttachmentsState) => {
-    draftDirtyRef.current = true
+    changedRef.current = true
     invalidateReview()
     setAttachmentsState(next)
   }, [invalidateReview])
@@ -656,7 +682,12 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       setSubmitError(null)
       // The server now owns this document. Leaving before the job ends must not
       // offer it again; a failed job writes the draft back.
-      if (payload.commit) removeDraft(payload.template_id)
+      if (payload.commit) {
+        removedPapersRef.current = draftForms(payload.template_id)
+          .filter((id) => id !== payload.template_id)
+          .map((id) => [id, loadDraft(id)])
+        removeDraft(payload.template_id)
+      }
     },
     onError: (err) => {
       pendingCommitRef.current = false
@@ -695,7 +726,8 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       // to unsigned. Mirrors the non-word path (handleJobDone → clearDraft).
       if (selectedTemplate) removeDraft(selectedTemplate)
       setDraftRestored(false)
-      draftDirtyRef.current = false
+      changedRef.current = false
+      restoredRef.current = false
       setAttachmentsState(emptyAttachmentsState())
     },
     onError: (err) => {
@@ -847,6 +879,11 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
           toast.error(t('application.attachments.requiredHint', { slot: firstMissingSlotLabel }))
           return
         }
+        const library = qc.getQueryData<{ name: string }[]>(['word-templates'])
+        if (templateName && library && !library.some((tpl) => tpl.name === templateName)) {
+          setSubmitError(t('books.word.templateUnavailable'))
+          return
+        }
         const attachmentSpecs = toGenerateSpecs(filterStateToSlots(attachmentsState, visibleSlots))
         const managerField = schema?.fields.find((f) => f.type === 'manager_picker')
         const recipientField = schema?.fields.find((f) => f.type === 'recipient_picker')
@@ -913,15 +950,15 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
 
   // Never overwrite an unread draft while loading a schema or revising a record.
   const schemaReady = !!schemaQuery.data
-  const draftTemplate = schemaReady && reviseBookId === null && !lastSaved && !saveComplete ? selectedTemplate : null
+  const draftTemplate = schemaReady && mayDraft && !lastSaved && !saveComplete ? selectedTemplate : null
   const writeDraft = useCallback((values: Record<string, unknown>, employeeId: string | null) => {
     if (!draftTemplate) return
     saveDraft(draftTemplate, {
       ...values, __ownerId: operator?.id, __employeeId: employeeId, __attachments: attachmentsState,
       __stationery: pickedStationery, __confidentiality: confidentiality,
-      __classification: pickedClassificationCode,
+      __classification: pickedClassificationCode, __template: templateName,
     })
-  }, [draftTemplate, operator?.id, attachmentsState, pickedStationery, confidentiality, pickedClassificationCode])
+  }, [draftTemplate, operator?.id, attachmentsState, pickedStationery, confidentiality, pickedClassificationCode, templateName])
 
   // JobStatus calls this with the final job payload once polling resolves.
   // Save-mode toasts the new ref + clears the draft; preview-mode is silent
@@ -934,12 +971,19 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         if (pendingCommitRef.current) {
           toast.error(t('application.toast.generateFailed'), {
             id: pendingCommitToastRef.current,
-            description: job.error_message ?? undefined,
+            description: job.error_code === 'STAGED_ATTACHMENT_MISSING'
+              ? t('application.attachments.stagedMissing')
+              : job.error_message ?? undefined,
           })
           pendingCommitRef.current = false
           pendingCommitToastRef.current = undefined
           pendingNotificationRef.current = undefined
-          writeDraft(form.getValues(), selectedEmployee)
+          if (ownsDraft()) {
+            writeDraft(form.getValues(), selectedEmployee)
+            for (const [id, values] of removedPapersRef.current) {
+              if (values) saveDraft(id, values)
+            }
+          }
         }
         return
       }
@@ -989,7 +1033,8 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         setDraftRestored(false)
         // The committed doc carries the merged attachments — clear the block
         // alongside the draft so a follow-up save can't re-send dead tokens.
-        draftDirtyRef.current = false
+        changedRef.current = false
+        restoredRef.current = false
         setAttachmentsState(emptyAttachmentsState())
         // Save complete — flip the pending flag back so the Save-book hint
         // and button label reflect "this preview is the committed doc"
@@ -1013,7 +1058,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       }
     },
     [qc, selectedTemplate, t, i18n.language, setReviseParam, reviseBookId, stationery, ledgerReturn, navigate,
-      removeDraft, writeDraft, form, selectedEmployee],
+      removeDraft, writeDraft, ownsDraft, form, selectedEmployee],
   )
 
   // Restore the draft once the template + schema-query are in hand. Running
@@ -1047,7 +1092,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     let restoredValues: Record<string, unknown> | null = null
     if (draft && (isAdminCategory || (draft.__employeeId ?? null) === (selectedEmployee ?? resumeEmployee))) {
       // Metadata is not part of the document's fields.
-      const { __attachments, __stationery, __confidentiality, __classification, ...values } = draft
+      const { __attachments, __stationery, __confidentiality, __classification, __template, ...values } = draft
       delete values.__employeeId
       delete values.__ownerId
       restoredValues = values
@@ -1055,17 +1100,20 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       const level = CONFIDENTIALITY_LEVELS.find((value) => value === __confidentiality)
       if (level) setConfidentiality(level)
       if (typeof __classification === 'string') setClassificationCode(__classification)
+      if (typeof __template === 'string') setTemplateName(__template)
       base = parseAttachmentsState(__attachments)
-      if (base) draftDirtyRef.current = false
+      restoredRef.current = true
       if (!carriedDraft) setDraftRestored(true)
     }
     // Restore the draft into the form (if any), then prefill the Resignation
     // Letter's date to today — restoreThenSeedResignationDate owns that
     // ordering as one call, so there is no separate restore/seed sequence
     // left here for a future edit to reorder or make unconditional.
+    // Field controls have already filled their defaults (child effects run
+    // first); the draft wins over them, and they fill what it never held.
     restoreThenSeedResignationDate(
       form,
-      restoredValues,
+      restoredValues && { ...form.getValues(), ...restoredValues },
       !!schemaQuery.data?.fields?.some((f) => f.id === 'resignation_date'),
       todayIso(),
     )
@@ -1110,13 +1158,16 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       }
       draftWrite.current = { timer: window.setTimeout(run, 400), run }
     }
-    const subscription = form.watch((values) => {
-      persist(values as Record<string, unknown>)
+    const subscription = form.watch((values, { type }) => {
+      // `change` is an input reporting the user; a setValue has no type and is
+      // theirs only inside their own event.
+      if (type === 'change' || actingRef.current) changedRef.current = true
+      if (changedRef.current) persist(values as Record<string, unknown>)
     })
     // Attach/remove and a choice outside the fields re-run this effect. Persist right
     // away — but only for USER changes, so the post-save programmatic clear
     // doesn't write a fresh draft over the one clearDraft just removed.
-    if (draftDirtyRef.current) {
+    if (changedRef.current) {
       persist(form.getValues() as Record<string, unknown>)
     }
     return () => {
@@ -1138,6 +1189,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     } else {
       // The first pick is not a form field. Save the current values with it
       // before changing the selection cancels any pending field autosave.
+      changedRef.current = true
       writeDraft(form.getValues(), id)
       setSelectedEmployee(id)
     }
@@ -1168,6 +1220,9 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const switchPaper = useCallback(
     async (id: string) => {
       if (!selectedTemplate || id === selectedTemplate) return
+      // False where storage is unavailable: the switch must still work there.
+      const author = operator?.id
+      const held = author !== undefined && isDraftOwner(author)
       const target = await qc
         .fetchQuery({
           queryKey: ['template-fields', id],
@@ -1175,24 +1230,30 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
           staleTime: Infinity,
         })
         .catch(() => null)
-      const values = form.getValues() as Record<string, unknown>
-      cancelDraftWrite()
-      writeDraft(values, selectedEmployee)
-      const shared = Object.fromEntries(
-        (target?.fields ?? []).filter((f) => f.id in values).map((f) => [f.id, values[f.id]]),
-      )
-      saveDraft(id, {
-        ...loadDraft(id), ...shared, __employeeId: selectedEmployee, __attachments: attachmentsState,
-        __stationery: pickedStationery, __confidentiality: confidentiality,
-      })
+      // The account may have changed while the other paper loaded, here or in another tab.
+      if (held && !isDraftOwner(author)) return
+      // An untouched form has nothing to carry, and must not replace either draft.
+      const carries = ownsDraft()
+      if (carries) {
+        const values = form.getValues() as Record<string, unknown>
+        cancelDraftWrite()
+        writeDraft(values, selectedEmployee)
+        const shared = Object.fromEntries(
+          (target?.fields ?? []).filter((f) => f.id in values).map((f) => [f.id, values[f.id]]),
+        )
+        saveDraft(id, {
+          ...loadDraft(id), ...shared, __ownerId: author, __employeeId: selectedEmployee,
+          __attachments: attachmentsState, __stationery: pickedStationery, __confidentiality: confidentiality,
+        })
+      }
       const params = new URLSearchParams(searchParams)
       params.delete('tab')
       if (id === paperChoice?.en) params.set('paper', 'en')
       else params.delete('paper')
-      navigate({ pathname: serviceHref(id), search: params.toString() }, { replace: true, state: { carriedDraft: true } })
+      navigate({ pathname: serviceHref(id), search: params.toString() }, { replace: true, state: { carriedDraft: carries } })
     },
     [selectedTemplate, qc, form, attachmentsState, pickedStationery, confidentiality, selectedEmployee,
-      navigate, searchParams, paperChoice, writeDraft, cancelDraftWrite],
+      navigate, searchParams, paperChoice, writeDraft, cancelDraftWrite, ownsDraft, operator?.id],
   )
   const openGallery = useCallback(() => {
     if (!approvedImportBusy && !busy) navigate('/services')
@@ -1665,6 +1726,12 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                   ) : schema && (
                     <form
                       noValidate
+                      onInputCapture={noteUserAction}
+                      onClickCapture={noteUserAction}
+                      onKeyDownCapture={noteUserAction}
+                      onPointerDownCapture={noteUserAction}
+                      onPointerUpCapture={noteUserAction}
+                      onDropCapture={noteUserAction}
                       onSubmit={(event) => {
                         event.preventDefault()
                         if (busy || startsWord) return
@@ -1705,7 +1772,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                         onClassificationChange={(code) => {
                           if (code !== classificationCode) {
                             invalidateReview()
-                            draftDirtyRef.current = true
+                            changedRef.current = true
                           }
                           setClassificationCode(code)
                         }}
@@ -1717,7 +1784,10 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                           if (mode !== 'word') setTemplateName(null)
                         }}
                         templateName={templateName}
-                        onTemplateNameChange={setTemplateName}
+                        onTemplateNameChange={(name) => {
+                          changedRef.current = true
+                          setTemplateName(name)
+                        }}
                       />
 
                       {/* Attachments — named slots from the form policy plus
@@ -1735,13 +1805,13 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                           {reviseBookId === null && (
                             <ConfidentialitySelect value={confidentiality} onChange={(level) => {
                               if (level !== confidentiality) invalidateReview()
-                              draftDirtyRef.current = true
+                              changedRef.current = true
                               setConfidentiality(level)
                             }} className="w-full sm:w-64" />
                           )}
                           <StationerySelect value={stationery} onChange={(choice) => {
                             invalidateReview()
-                            draftDirtyRef.current = true
+                            changedRef.current = true
                             setPickedStationery(choice)
                           }} automatic={automaticStationery} className="w-full sm:w-64" />
                         </div>

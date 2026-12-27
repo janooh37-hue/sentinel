@@ -386,7 +386,7 @@ describe('ApplicationPage generated handoff reset', () => {
         original_name: 'evidence.pdf',
       }],
     })))
-    expect(clearDraft).toHaveBeenCalledWith(templateId)
+    expect(clearDraft).toHaveBeenCalledWith(templateId, 8)
     expect(await screen.findByText('Word session')).toBeVisible()
   })
 
@@ -654,6 +654,7 @@ describe('ApplicationPage generated handoff reset', () => {
   it('replaces the save loading toast on a failed job without clearing the draft', async () => {
     const user = userEvent.setup()
     renderPage()
+    await user.type(await screen.findByRole('textbox', { name: 'Notes' }), 'Gate')
     await waitFor(() => expect(screen.getAllByRole('button', { name: /^Preview$/ })
       .some((button) => !button.hasAttribute('disabled'))).toBe(true))
     const preview = screen.getAllByRole('button', { name: /^Preview$/ })
@@ -679,6 +680,7 @@ describe('ApplicationPage generated handoff reset', () => {
   it('retains the pending save through an interruption and settles without regenerating', async () => {
     const user = userEvent.setup()
     renderPage()
+    await user.type(await screen.findByRole('textbox', { name: 'Notes' }), 'Gate')
     await startPendingSave(user)
 
     await act(async () => jobStatusState.stopped.get('job-2')?.())
@@ -690,7 +692,7 @@ describe('ApplicationPage generated handoff reset', () => {
     await act(async () => jobStatusState.handlers.get('job-2')?.(completedSavedJob('job-2')))
     expect(await screen.findByTestId('saved-actions')).toHaveTextContent('saved:42')
     expect(mockedApi.generateDocument).toHaveBeenCalledTimes(2)
-    expect(clearDraft).toHaveBeenCalledWith('Demo')
+    expect(clearDraft).toHaveBeenCalledWith('Demo', 8)
   })
 
   it('dismisses the pending save toast on unmount', async () => {

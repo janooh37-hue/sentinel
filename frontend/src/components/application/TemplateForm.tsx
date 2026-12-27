@@ -423,6 +423,13 @@ export function TemplateForm({
     enabled: !!wordMode,
   })
 
+  // A restored draft can name a template that has since left the library.
+  const templateGone =
+    !!templateName &&
+    !wordTemplatesQuery.isFetching &&
+    !!wordTemplatesQuery.data &&
+    !wordTemplatesQuery.data.some((tpl) => tpl.name === templateName)
+
   const tableSchemaQuery = useQuery({
     queryKey: ['word-template-table', templateName],
     queryFn: () => api.getWordTemplateTable(templateName!),
@@ -525,6 +532,11 @@ export function TemplateForm({
               aria-label={t('books.word.templatePicker')}
             >
               <option value="">{t('books.word.templateNone')}</option>
+              {templateGone && (
+                <option value={templateName} disabled>
+                  {templateName.replace(/\.docx$/i, '')}
+                </option>
+              )}
               {(['base', 'custom'] as const).map((kind) => {
                 const group = (wordTemplatesQuery.data ?? []).filter((tpl) => tpl.kind === kind)
                 if (group.length === 0) return null
@@ -558,7 +570,11 @@ export function TemplateForm({
               ⚙
             </button>
           </div>
-          {templateName && (
+          {templateGone ? (
+            <p role="alert" className="mt-1 text-sm text-destructive-text">
+              {t('books.word.templateUnavailable')}
+            </p>
+          ) : templateName && (
             <p className="mt-1 text-[0.72em] text-muted-foreground">
               {t('books.word.managerWithTemplate')}
             </p>
@@ -570,17 +586,17 @@ export function TemplateForm({
             onSelectedTemplateNameChange={onTemplateNameChange}
           />
           {/* Table grid — only when template has a table */}
-          {templateName && tableSchemaQuery.isPending && (
+          {templateName && !templateGone && tableSchemaQuery.isPending && (
             <p className="mt-2 text-[0.75em] text-muted-foreground">
               {t('books.word.tableGrid.loading')}
             </p>
           )}
-          {templateName && tableSchemaQuery.isError && (
+          {templateName && !templateGone && tableSchemaQuery.isError && (
             <p className="mt-2 text-[0.75em] text-destructive">
               {t('books.word.tableGrid.error')}
             </p>
           )}
-          {templateName && tableSchemaQuery.data?.has_table && (
+          {templateName && !templateGone && tableSchemaQuery.data?.has_table && (
             <div className="mt-3">
               <TableGridField
                 name="table_rows"
