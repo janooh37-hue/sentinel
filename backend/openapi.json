@@ -56944,6 +56944,11 @@
               }
             ],
             "title": "Duty Unit"
+          },
+          "repeat": {
+            "type": "boolean",
+            "title": "Repeat",
+            "default": false
           }
         },
         "type": "object",

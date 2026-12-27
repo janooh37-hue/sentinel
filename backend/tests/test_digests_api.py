@@ -164,6 +164,48 @@ def test_send_unit_returns_result(
     assert r.json()["sent"] == 1
 
 
+@pytest.mark.parametrize(
+    ("first", "asks"),
+    [
+        ({"ok": True, "message_id": "m"}, True),
+        ({"ok": False, "error": "timed out", "unknown": True}, True),
+        ({"ok": False, "error": "refused"}, False),
+    ],
+)
+def test_a_unit_digest_is_repeated_only_on_confirmation(
+    admin_client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    first: dict[str, object],
+    asks: bool,
+) -> None:
+    from types import SimpleNamespace
+
+    from app.services import notify_dispatch
+
+    cfg = SimpleNamespace(openwa_enabled=False, sms_enabled=True, sms_country_code="971")
+    monkeypatch.setattr(notify_dispatch, "get_settings", lambda: cfg)
+    calls: list[int] = []
+
+    def send(*_args: object, **_kwargs: object) -> notify_dispatch.sms_client.SendResult:
+        calls.append(1)
+        return notify_dispatch.sms_client.SendResult(**first)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(notify_dispatch.sms_client, "send", send)
+    _seed(db_session)
+    url, unit = "/api/v1/digests/leave/send", {"duty_unit": "السرية الأولى"}
+
+    assert admin_client.post(url, json=unit).status_code == 200
+    again = admin_client.post(url, json=unit)
+    if asks:
+        assert again.status_code == 409
+        assert again.json()["error"]["code"] == "DIGEST_ALREADY_SENT"
+        assert len(calls) == 1
+        again = admin_client.post(url, json={**unit, "repeat": True})
+    assert again.status_code == 200
+    assert len(calls) == 2
+
+
 def test_send_all_returns_result(
     admin_client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

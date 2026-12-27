@@ -21,17 +21,13 @@ import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
-import { api, type DigestPreview, type DigestSendResult, type DigestSkipOut } from '@/lib/api'
+import { api, ApiError, type DigestPreview, type DigestSendResult, type DigestSkipOut } from '@/lib/api'
 import { isFinalError } from '@/lib/smsDelivery'
 
 interface Props {
   /** Active duty unit (Arabic name). Must not be UNASSIGNED. */
   unit: string
 }
-
-/** Set while a digest this month may have reached the unit's supervisor, so that a
- *  repeat is asked about first. It outlives the panel, which unmounts with its unit. */
-const unsureKey = (unit: string): string => `gssg.digest-unsure.${new Date().toISOString().slice(0, 7)}.${unit}`
 
 export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -53,22 +49,21 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
   })
 
   const sendMut = useMutation({
-    onMutate: (to) => {
-      // Before the request: its answer may never come back.
-      const wasUnsure = window.sessionStorage.getItem(unsureKey(to)) !== null
-      window.sessionStorage.setItem(unsureKey(to), '1')
-      return { wasUnsure, toastId: toast.loading(t('leaveDigest.sending')) }
-    },
-    mutationFn: (to: string) => api.sendLeaveDigest(to),
-    onSuccess: (data, to, { wasUnsure, toastId }) => {
-      // Sending nothing now says nothing about an earlier unknown send.
-      if (!data.unknown && (data.sent > 0 || !wasUnsure)) window.sessionStorage.removeItem(unsureKey(to))
+    onMutate: () => toast.loading(t('leaveDigest.sending')),
+    mutationFn: (repeat: boolean) => api.sendLeaveDigest(unit, repeat),
+    onSuccess: (data, _repeat, toastId) => {
       setSendResult(data)
       setPreview(null)
       toast.success(t('leaveDigest.sendComplete'), { id: toastId })
     },
-    onError: (error, _to, context) => {
-      toast.error(t(isFinalError(error) ? 'leaveDigest.sendError' : 'notify.outcomeUnknown'), { id: context?.toastId })
+    onError: (error, _repeat, toastId) => {
+      // The server knows every earlier send, from any tab, person or lost answer.
+      if (error instanceof ApiError && error.code === 'DIGEST_ALREADY_SENT') {
+        toast.dismiss(toastId)
+        if (window.confirm(t('leaveDigest.confirmRepeat'))) sendMut.mutate(true)
+        return
+      }
+      toast.error(t(isFinalError(error) ? 'leaveDigest.sendError' : 'notify.outcomeUnknown'), { id: toastId })
     },
   })
 
@@ -76,11 +71,6 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
     if (skip.reason === 'no_supervisor') return t('leaveDigest.noSupervisor')
     if (skip.reason === 'no_leaves') return t('leaveDigest.noLeaves')
     return t('leaveDigest.unknownReason')
-  }
-
-  function send() {
-    if (window.sessionStorage.getItem(unsureKey(unit)) && !window.confirm(`${t('notify.outcomeUnknown')}\n${t('notify.confirmResend')}`)) return
-    sendMut.mutate(unit)
   }
 
   const sample =
@@ -114,7 +104,7 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
         </button>
         <button
           type="button"
-          onClick={send}
+          onClick={() => sendMut.mutate(false)}
           disabled={sendMut.isPending || previewMut.isPending}
           className="h-8 rounded-md bg-primary px-3 text-[0.82em] font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50"
         >

@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.constants import ARABIC_MONTHS
-from app.db.models import DutySupervisor, Employee, Leave
+from app.db.models import DutySupervisor, Employee, Leave, OutboundMessage
 from app.services import duty_supervisor_service, leave_service, notify_dispatch
 from app.services import notify_format as nf
 
@@ -79,6 +79,23 @@ class DigestRunResult:
     unknown: int = 0  # the part of ``failed`` that may have arrived
 
 
+def _digest_ref(duty_unit: str, month: date) -> str:
+    return f"leave_digest:{month:%Y-%m}:{duty_unit}"[:64]
+
+
+def may_have_been_sent(db: Session, duty_unit: str, month: date) -> bool:
+    """Whether the unit's digest for *month* went out, or may have."""
+    return any(
+        message.status in ("sent", "queued") or notify_dispatch.is_outcome_unknown(message)
+        for message in db.scalars(
+            select(OutboundMessage).where(
+                OutboundMessage.event_type == "leave_digest",
+                OutboundMessage.event_ref == _digest_ref(duty_unit, month),
+            )
+        )
+    )
+
+
 def send_unit_digest(
     db: Session, duty_unit: str, *, month: date, sent_by: int | None
 ) -> DigestRunResult:
@@ -96,7 +113,7 @@ def send_unit_digest(
     if not pairs:
         res.skips.append(DigestSkip(duty_unit, "no_leaves"))
         return res
-    ref = f"leave_digest:{month:%Y-%m}:{duty_unit}"[:64]
+    ref = _digest_ref(duty_unit, month)
     for sup in supervisors:
         lang = "ar" if (sup.msg_language or "ar") == "ar" else "en"
         body = render_leave_digest(duty_unit, month, pairs, lang)

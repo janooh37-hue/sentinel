@@ -15610,6 +15610,11 @@ export interface components {
         DigestSendRequest: {
             /** Duty Unit */
             duty_unit?: string | null;
+            /**
+             * Repeat
+             * @default false
+             */
+            repeat: boolean;
         };
         /** DigestSendResult */
         DigestSendResult: {

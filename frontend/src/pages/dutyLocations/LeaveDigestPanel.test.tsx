@@ -6,7 +6,7 @@
  *  - Send: clicking Send now calls sendLeaveDigest and shows the sent count
  *  - Skip rendering: skips are shown with reason label
  */
-import { render, screen, waitFor, type RenderResult } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 
@@ -47,9 +47,9 @@ const SEND_RESULT_SKIP = {
   skips: [{ duty_unit: 'السرية الأولى', reason: 'no_supervisor' }],
 }
 
-function renderPanel(): RenderResult {
+function renderPanel(): void {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  render(
     <QueryClientProvider client={qc}>
       <LeaveDigestPanel unit="السرية الأولى" />
     </QueryClientProvider>,
@@ -57,7 +57,6 @@ function renderPanel(): RenderResult {
 }
 
 beforeEach(() => {
-  window.sessionStorage.clear()
   vi.mocked(api.previewLeaveDigest).mockResolvedValue(PREVIEW_RESULT)
   vi.mocked(api.sendLeaveDigest).mockResolvedValue(SEND_RESULT_OK)
 })
@@ -95,28 +94,15 @@ describe('LeaveDigestPanel', () => {
     )
   })
 
-  it.each([
-    ['the answer was lost', () => vi.mocked(api.sendLeaveDigest).mockRejectedValueOnce(new TypeError('Failed to fetch')), 'asks'],
-    ['a later send was skipped', () => vi.mocked(api.sendLeaveDigest)
-      .mockResolvedValueOnce({ sent: 0, unknown: 1, skips: [] }).mockResolvedValueOnce(SEND_RESULT_SKIP), 'asks'],
-    ['the only send was skipped', () => vi.mocked(api.sendLeaveDigest).mockResolvedValueOnce(SEND_RESULT_SKIP), 'sends'],
-    ['a repeat arrived', () => vi.mocked(api.sendLeaveDigest)
-      .mockResolvedValueOnce({ sent: 0, unknown: 1, skips: [] }).mockResolvedValueOnce(SEND_RESULT_OK), 'sends'],
-  ] as const)('next send when %s', async (_when, answers, next) => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  it.each([true, false])('sends a digest again only when the operator confirms (%s)', async (agrees) => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(agrees)
     vi.mocked(api.sendLeaveDigest).mockClear()
-    answers()
-    const repeated = _when === 'a later send was skipped' || _when === 'a repeat arrived'
+    vi.mocked(api.sendLeaveDigest).mockRejectedValueOnce(new ApiError(409, 'DIGEST_ALREADY_SENT', 'Sent'))
     renderPanel()
-    const send = screen.getByRole('button', { name: 'leaveDigest.sendNow' })
-    for (let sent = 1; sent <= (repeated ? 2 : 1); sent += 1) {
-      await userEvent.click(send)
-      await waitFor(() => expect(api.sendLeaveDigest).toHaveBeenCalledTimes(sent))
-      await waitFor(() => expect(send).toBeEnabled())
-    }
-    confirm.mockClear()
-    await userEvent.click(send)
-    expect(confirm).toHaveBeenCalledTimes(next === 'asks' ? 1 : 0)
+    await userEvent.click(screen.getByRole('button', { name: 'leaveDigest.sendNow' }))
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith('leaveDigest.confirmRepeat'))
+    if (agrees) expect(await screen.findByText(/leaveDigest\.sent:1/)).toBeInTheDocument()
+    expect(vi.mocked(api.sendLeaveDigest).mock.calls.map(([, repeat]) => repeat)).toEqual(agrees ? [false, true] : [false])
     confirm.mockRestore()
   })
 
@@ -132,19 +118,10 @@ describe('LeaveDigestPanel', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message, { id: 'pending-digest' }))
   })
 
-  it('asks before repeating a send with an unknown outcome', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    vi.mocked(api.sendLeaveDigest).mockClear()
+  it('says when a digest may have arrived', async () => {
     vi.mocked(api.sendLeaveDigest).mockResolvedValue({ sent: 0, unknown: 1, skips: [] })
-    const panel = renderPanel()
-    await userEvent.click(screen.getByRole('button', { name: 'leaveDigest.sendNow' }))
-    expect(await screen.findByText('notify.outcomeUnknown')).toBeInTheDocument()
-    // Another unit was selected in between, which takes the panel away.
-    panel.unmount()
     renderPanel()
     await userEvent.click(screen.getByRole('button', { name: 'leaveDigest.sendNow' }))
-    expect(confirm).toHaveBeenCalledWith('notify.outcomeUnknown\nnotify.confirmResend')
-    expect(api.sendLeaveDigest).toHaveBeenCalledTimes(1)
-    confirm.mockRestore()
+    expect(await screen.findByText('notify.outcomeUnknown')).toBeInTheDocument()
   })
 })

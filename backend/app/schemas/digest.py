@@ -13,6 +13,7 @@ class DigestPreview(BaseModel):
 
 class DigestSendRequest(BaseModel):
     duty_unit: str | None = None
+    repeat: bool = False  # the operator confirmed sending this unit's digest again
 
 
 class DigestSkipOut(BaseModel):
@@ -22,5 +23,5 @@ class DigestSkipOut(BaseModel):
 
 class DigestSendResult(BaseModel):
     sent: int
-    unknown: int = 0  # may have arrived: ask before sending again
+    unknown: int = 0  # not confirmed, but may have arrived
     skips: list[DigestSkipOut]

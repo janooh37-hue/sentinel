@@ -9704,7 +9704,8 @@
     "noLeaves": "no annual leave this month",
     "unknownReason": "unknown reason",
     "previewError": "Could not load the preview. Please try again.",
-    "sendError": "Could not send the digest. Please try again."
+    "sendError": "Could not send the digest. Please try again.",
+    "confirmRepeat": "This month's digest was already sent to this unit, or may have arrived. Send it again?"
   },
   "sendToGroup": {
     "title": "Send to Group",
