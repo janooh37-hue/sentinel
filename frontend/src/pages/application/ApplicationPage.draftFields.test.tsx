@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, type RenderResult } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as ApiModule from '@/lib/api'
@@ -31,6 +31,8 @@ vi.mock('@/lib/api', async (original) => {
       getFormPapers: async () => ({ protect_only: false, forms: {} }),
       generateDocument: vi.fn(),
       createWordBook: vi.fn(),
+      getBook: vi.fn(),
+      getBookVersionFields: vi.fn(),
       getEmployeeSignature: vi.fn(),
       uploadSignature: vi.fn(),
       lookupEmployees: async () => ({ items: [{ id: 'G1', name_en: 'Person one' }, { id: 'G2', name_en: 'Person two' }], total: 2 }),
@@ -127,11 +129,19 @@ const FIELDS: Record<string, ReturnType<typeof field>[]> = {
 
 const newClient = (): QueryClient => new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
+/** Lets a test follow a link the page itself does not hold. */
+const router = {} as { go: NavigateFunction }
+function Navigator(): null {
+  Object.assign(router, { go: useNavigate() })
+  return null
+}
+
 function open(template: string, search = '', client = newClient(), state?: object): RenderResult {
   return render(
     <AuthContext.Provider value={{ user: OFFICER as SessionUser } as AuthContextValue}>
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[{ pathname: serviceHref(template), search, state }]}>
+          <Navigator />
           <Routes>
             <Route path="/services/:slug?" element={<ApplicationPage />} />
             <Route path="/books/:id/word" element={<div>Word session</div>} />
@@ -711,6 +721,52 @@ describe('ApplicationPage drafts with the real fields', () => {
     expect(vi.mocked(api.generateDocument).mock.calls.at(-1)![0]).toMatchObject({
       employee_id: 'G1', attachments: [{ slot_key: 'medical_certificate', staged_token: 'scan-1' }],
     })
+  })
+
+  it.each(['filed', 'changed'])('does not take a %s scan form to the next employee', async (state) => {
+    const user = userEvent.setup()
+    open(LEAVE, '?employee_id=G1', newClient(), intakeScan())
+    await embed()
+    if (state === 'filed') {
+      await save(user, 'done')
+      await user.click(screen.getByRole('button', { name: 'Fields' }))
+    } else await user.type(await textbox('total_days'), '4')
+
+    await pick(user, 'Change to G2')
+    await embed()
+    await user.type(await textbox('total_days'), '2')
+    await pastAutosave()
+
+    expect(draft(LEAVE)).toMatchObject({ total_days: '2', __employeeId: 'G2' })
+    expect(draft(LEAVE).__attachments, 'no certificate of the other employee').toEqual({ slots: {}, extras: [] })
+  })
+
+  it('opens a revision afresh after its earlier save and a visit to another employee', async () => {
+    vi.mocked(api.getBook).mockResolvedValue({ id: 12, versions: [{ id: 1 }], approval_state: 'none' } as never)
+    vi.mocked(api.getBookVersionFields).mockResolvedValue({ fields: { iban: 'FILED' } })
+    const user = userEvent.setup()
+    open(SALARY, '?employee_id=G1&revise=12')
+    await waitFor(async () => expect(await textbox('iban')).toHaveValue('FILED'))
+    await user.click(previewButton())
+    await waitFor(() => expect(jobs.has('job-1')).toBe(true))
+    finishJob('job-1', 'done')
+    await user.click(await screen.findByRole('button', { name: /^Save/ }))
+    await waitFor(() => expect(jobs.has('job-2')).toBe(true))
+    // A filed record, so the revision is over.
+    act(() => jobs.get('job-2')?.({
+      job_id: 'job-2', status: 'done', book_id: 12, documents: [{ role: 'primary', document_id: 9, ref_number: 'R/12' }],
+    } as JobStatusResponse))
+    await user.click(screen.getByRole('button', { name: 'Fields' }))
+    await pick(user, 'Change to G2')
+    await pick(user, 'Change to G1')
+    await user.type(await textbox('iban'), 'MINE')
+    await pastAutosave()
+
+    act(() => { void router.go(`${serviceHref(SALARY)}?employee_id=G1&revise=12`) })
+    await waitFor(async () => expect(await textbox('iban')).toHaveValue('FILED'))
+    await pastAutosave()
+
+    expect(draft(SALARY), 'the unfinished form').toMatchObject({ iban: 'MINE' })
   })
 
   it('keeps another employee\u2019s unfinished form until the scan\u2019s form is changed', async () => {
