@@ -1208,7 +1208,11 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     if (base || pendingAttachment) {
       setAttachmentsState(attachmentsWithSeed(base, slots, pendingAttachment))
     }
-    if (pendingAttachment) setPendingAttachment(undefined)
+    if (pendingAttachment) {
+      // A scan handed over by Intake is the officer's work: keep it from the start.
+      if (slots.some((slot) => slot.key === pendingAttachment.slotKey)) changedRef.current = true
+      setPendingAttachment(undefined)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTemplate, schemaReady, reviseFields])
 

@@ -109,7 +109,7 @@ const MATERIAL = 'Material Request Form'
 const BOOK = 'General Book'
 const RESIGNATION = 'Resignation Letter'
 const RELEASE = 'Passport Release List'
-const field = (id: string, type: string) => ({ id, type, label_en: id, label_ar: id, required: false })
+const field = (id: string, type: string, options?: string[]) => ({ id, type, options, label_en: id, label_ar: id, required: false })
 const FIELDS: Record<string, ReturnType<typeof field>[]> = {
   [LEAVE]: [
     field('start_date', 'date'),
@@ -127,11 +127,11 @@ const FIELDS: Record<string, ReturnType<typeof field>[]> = {
 
 const newClient = (): QueryClient => new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
-function open(template: string, search = '', client = newClient()): RenderResult {
+function open(template: string, search = '', client = newClient(), state?: object): RenderResult {
   return render(
     <AuthContext.Provider value={{ user: OFFICER as SessionUser } as AuthContextValue}>
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[`${serviceHref(template)}${search}`]}>
+        <MemoryRouter initialEntries={[{ pathname: serviceHref(template), search, state }]}>
           <Routes>
             <Route path="/services/:slug?" element={<ApplicationPage />} />
             <Route path="/books/:id/word" element={<div>Word session</div>} />
@@ -642,6 +642,34 @@ describe('ApplicationPage drafts with the real fields', () => {
 
     expect(draft(LEAVE), 'after the next pick').toMatchObject({ __employeeId: 'G1', total_days: '3' })
     expect(await textbox('total_days')).toHaveValue(next === 'Pick G2' ? '' : '3')
+  })
+
+  it('keeps a certificate handed over by Intake when the officer leaves before typing', async () => {
+    vi.mocked(api.getTemplateFields).mockImplementation(async (id) => ({
+      meta: {}, needs_manager: false, needs_submitter: false,
+      fields: [...FIELDS[id]!, field('leave_type', 'select', ['Annual Leave', 'Sick Leave'])],
+      attachment_slots: [{ key: 'medical_certificate', label_en: 'Certificate', label_ar: 'شهادة', required: false }],
+    }) as never)
+    const user = userEvent.setup()
+    const first = open(LEAVE, '?employee_id=G1', newClient(), {
+      injectedExtraction: { document_type: 'sick_leave', fields: { total_days: '4' } },
+      injectedAttachment: { slotKey: 'medical_certificate', staged: { token: 'scan-1', filename: 'certificate.pdf', size: 9 } },
+    })
+    await embed()
+    first.unmount()
+
+    expect(draft(LEAVE)).toMatchObject({
+      leave_type: 'Sick Leave', __attachments: { slots: { medical_certificate: { token: 'scan-1' } } },
+    })
+    expect(draft(LEAVE).total_days || '', 'a value the officer never accepted').toBe('')
+
+    open(LEAVE, '?employee_id=G1')
+    await embed()
+    await save(user, 'done')
+    expect(vi.mocked(api.generateDocument).mock.calls.at(-1)![0].attachments).toEqual([
+      expect.objectContaining({ slot_key: 'medical_certificate', staged_token: 'scan-1' }),
+    ])
+    expect(window.localStorage.getItem(draftKeyFor(LEAVE)), 'filed form').toBeNull()
   })
 
   it('submits on the chosen template once the list loads on retry', async () => {
