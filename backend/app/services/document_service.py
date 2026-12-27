@@ -1667,10 +1667,6 @@ def _build_template_data(
     # linked-mailbox/default-manager chain.
     is_scoped_generator = current_user is not None and is_scoped_role(current_user)
     manager = None if is_scoped_generator else resolve_manager(db, explicit_manager_id=manager_id)
-    # The signer the paper names, and that record's login; a submit may later
-    # assign another one, and the record may be handed to a successor.
-    data["_manager_id"] = manager.id if manager is not None else None
-    data["_manager_user_id"] = manager.user_id if manager is not None else None
     if manager is not None:
         manager_record = {
             "name_en": manager.name_en,
@@ -3428,17 +3424,11 @@ def render_signed_artifact(
     Return the retained ``ArtifactResult`` (DOCX + PDF conversion outcome);
     callers keep their existing publication and paired-artifact behavior.
 
-    A version with a frozen snapshot prints the text its unsigned paper printed;
-    signing adds the signature, the signing date where the form takes it and the
-    reference. Older versions re-read the live rows.
-
-    A ``new_signature`` prints the signer's current ``Manager`` row, unless the
-    signer is the login the paper named at generation: then it prints the frozen
-    name and title. A signer without a row keeps the manager the paper names,
-    read now when the paper named nobody, a submit assigned another record or
-    the record changed login. What was printed is kept in the version's snapshot
-    (or added to ``signing_snapshot``, which the caller stores), and a re-render
-    without a new signature prints it again.
+    A version with a frozen snapshot prints the text its unsigned paper printed,
+    except the manager block: it is read now from the final signer's ``Manager``
+    row (the one the book names, if it is theirs), or from the book's manager
+    when they have none. A re-render without a new signature prints that block as
+    it was signed.
 
     Reuses the version's stored ``template_id`` + ``fields`` + the book's
     employee. Does NOT allocate a ref, Book, or new version — this is a derived
@@ -3509,35 +3499,12 @@ def render_signed_artifact(
         else None
     )
 
-    def _data(manager_id: int | None) -> dict[str, Any]:
-        return _build_template_data(
-            db,
-            template_id=template_id,
-            employee=employee,
-            employee_id=book.employee_id,
-            fields=fields,
-            # The manager chosen at generation is recorded on book.doc_manager_id,
-            # NOT in version.fields — re-render with it so the signed copy keeps the
-            # same verifier name/title (else the {{ manager_name }} cell renders
-            # blank; SC-0425 regression).
-            manager_id=manager_id,
-            submitter_id=submitter_id,
-            embed_signature=embed_signature,
-            current_user=None,
-        )
-
-    data = _data(book.doc_manager_id)
-    frozen = replay_render_inputs(signing, data)
-    printed = data if frozen is None else frozen
-    unnamed = not str(printed.get("manager_name") or "").strip()
-    # A branch stage is not the final signature: the manager block is not its own.
+    # A branch stage is not the final signature: a named manager block already
+    # belongs to the assigned project manager. An unnamed one takes the branch signer.
     final = approval_stage != "branch_manager"
-    # The manager block belongs to the final signer: at the branch stage, that is
-    # the assigned project manager.
-    block_signer = (
-        signer_user_id
-        if final
-        else next(
+    block_signer = signer_user_id
+    if not final and book.doc_manager_id is not None:
+        block_signer = next(
             (
                 step.assignee_user_id
                 for step in version.approval_steps
@@ -3545,41 +3512,40 @@ def render_signed_artifact(
             ),
             None,
         )
+    own_ids = (
+        []
+        if block_signer is None
+        else db.scalars(
+            select(Manager.id)
+            .where(Manager.user_id == block_signer)
+            .order_by(Manager.active.desc(), Manager.id)
+        ).all()
     )
-    named_login_signs = (
-        frozen is not None
-        and not unnamed
-        and block_signer is not None
-        and block_signer == frozen.get("_manager_user_id")
+    manager_id = book.doc_manager_id
+    if own_ids and manager_id not in own_ids:
+        manager_id = own_ids[0]
+    data = _build_template_data(
+        db,
+        template_id=template_id,
+        employee=employee,
+        employee_id=book.employee_id,
+        fields=fields,
+        # The manager chosen at generation is recorded on book.doc_manager_id,
+        # NOT in version.fields — re-render with it so the signed copy keeps the
+        # same verifier name/title (else the {{ manager_name }} cell renders
+        # blank; SC-0425 regression).
+        manager_id=manager_id,
+        submitter_id=submitter_id,
+        embed_signature=embed_signature,
+        current_user=None,
     )
-    if not named_login_signs:
-        stale = unnamed
-        if frozen is not None and not stale:
-            named = (
-                db.get(Manager, book.doc_manager_id) if book.doc_manager_id is not None else None
-            )
-            stale = book.doc_manager_id != frozen.get("_manager_id") or (
-                named is not None and named.user_id != frozen.get("_manager_user_id")
-            )
-        # The final signature goes under the signer's own name. A branch stage
-        # names its signer only when the paper has no name to anchor on.
-        if signer_user_id is not None and (unnamed or final):
-            own_ids = db.scalars(
-                select(Manager.id)
-                .where(Manager.user_id == signer_user_id)
-                .order_by(Manager.active.desc(), Manager.id)
-            ).all()
-            if own_ids:
-                stale = True
-                if book.doc_manager_id not in own_ids:
-                    data = _data(own_ids[0])
-        if frozen is not None and stale:
-            for key in ("manager_name", "manager_title"):
-                if key in data:
-                    frozen[key] = data[key]
-                else:
-                    frozen.pop(key, None)  # Never leave the earlier manager's title.
+    frozen = replay_render_inputs(signing, data)
     if frozen is not None:
+        for key in ("manager_name", "manager_title"):
+            if key in data:
+                frozen[key] = data[key]
+            else:
+                frozen.pop(key, None)  # Never leave an earlier manager's title.
         data = frozen
     signed_as: dict[str, Any] | None = None
     if signer_user_id is not None and final:

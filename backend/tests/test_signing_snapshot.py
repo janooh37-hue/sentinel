@@ -106,13 +106,13 @@ def generate_book(env, **kwargs):
     [
         (
             "Leave Permit Form",
-            ["الاسم القديم للموظف", "المدير القديم", OLD_TITLE],
-            ["الاسم الجديد للموظف", "المدير الجديد", NEW_TITLE],
+            ["الاسم القديم للموظف", "المدير الجديد", NEW_TITLE],
+            ["الاسم الجديد للموظف", "المدير القديم", OLD_TITLE],
         ),
         (
             "Administrative Leave Form",
-            ["الاسم القديم للموظف", "المدير القديم", OLD_TITLE],
-            ["الاسم الجديد للموظف", "المدير الجديد", NEW_TITLE],
+            ["الاسم القديم للموظف", "المدير الجديد", NEW_TITLE],
+            ["الاسم الجديد للموظف", "المدير القديم", OLD_TITLE],
         ),
         (
             "Leave Application Form",
@@ -121,7 +121,7 @@ def generate_book(env, **kwargs):
         ),
     ],
 )
-def test_later_profile_edits_do_not_reach_the_signed_paper(env, template, printed, changed):
+def test_later_profile_edits_reach_only_the_signers_own_block(env, template, printed, changed):
     book, _leave = generate(env, template)
     change_profiles(env)
     submit(env, book)
@@ -152,9 +152,9 @@ def test_classified_paper_keeps_recipient_manager_and_submitter(env):
     submit(env, book)
     finish_signing(env, book)
     text = signed_text(env, book)
-    for value in ("الجهة القديمة", "المدير القديم", OLD_TITLE, "G-GATE"):
+    for value in ("الجهة القديمة", "المدير الجديد", NEW_TITLE, "G-GATE"):
         assert value in text
-    for value in ("الجهة الجديدة", "المدير الجديد", NEW_TITLE, "G-OTHER"):
+    for value in ("الجهة الجديدة", "المدير القديم", OLD_TITLE, "G-OTHER"):
         assert value not in text
 
 
@@ -242,7 +242,7 @@ def test_changed_template_signs_frozen_inputs_and_logs_both_hashes(env, caplog):
     submit(env, book)
     with caplog.at_level(logging.WARNING, logger=document_service.__name__):
         finish_signing(env, book)
-    assert OLD_TITLE in signed_text(env, book)
+    assert "الاسم القديم للموظف" in signed_text(env, book)
     [message] = [r.getMessage() for r in caplog.records if "Template changed" in r.getMessage()]
     assert "0" * 64 in message and current in message
     assert "Employee Name" not in message and "G-GATE" not in message
@@ -255,16 +255,13 @@ def test_signing_replays_the_generation_inputs(env, renders):
     submit(env, book)
     finish_signing(env, book)
     signed = renders[-1][1]
-    approval_time = {"today", "branch_manager_notes"}
+    signing_time = {"today", "branch_manager_notes", "sig1_path", "manager_name", "manager_title"}
     assert {
-        k: v
-        for k, v in signed.items()
-        if not k.endswith("_sig_path") and k not in {*approval_time, "sig1_path"}
+        k: v for k, v in signed.items() if not k.endswith("_sig_path") and k not in signing_time
     } == {
-        k: v
-        for k, v in generated.items()
-        if not k.endswith("_sig_path") and k not in {*approval_time, "sig1_path"}
+        k: v for k, v in generated.items() if not k.endswith("_sig_path") and k not in signing_time
     }
+    assert (signed["manager_name"], signed["manager_title"]) == ("المدير الجديد", NEW_TITLE)
 
 
 def fleet_paper_corrected_by_admin(env: FleetEnv, default: Manager) -> Book:
@@ -316,7 +313,7 @@ def test_fleet_paper_names_the_manager_assigned_at_submit(fleet_env, forwarded):
     assert ("مسمى المدير المباشر" in text) is not forwarded
 
 
-def test_title_edit_of_the_assigned_manager_does_not_change_the_paper(fleet_env):
+def test_title_edit_of_the_assigned_manager_reaches_the_signed_paper(fleet_env):
     env = fleet_env
     line = env.db.query(Manager).filter_by(user_id=env.line.id).one()
     line.title = OLD_TITLE
@@ -325,8 +322,8 @@ def test_title_edit_of_the_assigned_manager_does_not_change_the_paper(fleet_env)
     line.name_ar, line.title = "المدير الجديد", NEW_TITLE
     env.db.commit()
     text = fleet_signed_text(env, book, env.line)
-    assert "المدير المباشر" in text and OLD_TITLE in text
-    assert "المدير الجديد" not in text and NEW_TITLE not in text
+    assert "المدير الجديد" in text and NEW_TITLE in text
+    assert "المدير المباشر" not in text and OLD_TITLE not in text
 
 
 def test_inmate_paper_names_the_manager_assigned_at_submit(env, monkeypatch):
@@ -508,10 +505,21 @@ def second_manager(env, *titles):
     return user
 
 
+def sign_stages(env, book, user):
+    """Sign every stage; the text of each stage's paper, the signed one last."""
+    version = book.versions[-1]
+    papers = []
+    if version.template_id == "Administrative Leave Form":
+        book_service.sign_book(env.db, book.id, user_id=env.branch.id, version_id=version.id)
+        env.db.refresh(book)
+        papers.append(paper_text(env.settings.data_dir / book.doc_path))
+    book_service.sign_book(env.db, book.id, user_id=user.id, version_id=version.id)
+    return [*papers, signed_text(env, book)]
+
+
 def sign_as(env, book, user):
     """Submit to ``user`` through the service, then sign every stage."""
-    version = book.versions[-1]
-    staged = version.template_id == "Administrative Leave Form"
+    staged = book.versions[-1].template_id == "Administrative Leave Form"
     book_service.submit_for_approval(
         env.db,
         book.id,
@@ -521,24 +529,25 @@ def sign_as(env, book, user):
         priority="Normal",
         reviewer_user_ids=[],
     )
-    if staged:
-        book_service.sign_book(env.db, book.id, user_id=env.branch.id, version_id=version.id)
-    book_service.sign_book(env.db, book.id, user_id=user.id, version_id=version.id)
-    return signed_text(env, book)
+    return sign_stages(env, book, user)
 
 
 @pytest.mark.parametrize(
-    "template,named,signer,titled",
+    "case",
     [
-        ("General Book", "المدير القديم", "الثاني مسمى", True),
-        ("Leave Permit Form", "المدير القديم", "الثاني مسمى", True),
-        ("Administrative Leave Form", "المدير القديم", "الثاني مسمى", True),
-        ("Passport Release Form", "Gate Manager", "Second مسمى", False),
+        "named_manager_edited",
+        "chosen_at_submit",
+        "record_handed_on",
+        "login_handed_on",
+        "signed_again",
+        "signer_without_record",
+        "rendered_again",
     ],
 )
-def test_manager_chosen_at_submit_is_named_over_their_signature(
-    env, template, named, signer, titled
-):
+@pytest.mark.parametrize(
+    "template", ["General Book", "Leave Permit Form", "Administrative Leave Form"]
+)
+def test_signed_paper_names_the_signer(env, template, case):
     env.db.add(Manager(name_en="Branch Row", name_ar="صف الفرع", user_id=env.branch.id))
     env.db.commit()
     if template == "General Book":
@@ -548,30 +557,66 @@ def test_manager_chosen_at_submit_is_named_over_their_signature(
             manager_id=env.manager.id,
             current_user=env.signer,
         )
-    elif template == "Passport Release Form":
-        result = document_service.generate_document(
-            env.db,
-            employee_id=env.employee.id,
-            template_id=template,
-            fields={},
-            manager_id=env.manager.id,
-            current_user=env.signer,
-            converter=lambda _: None,
-        )
-        book = env.db.get_one(Book, result.book_id)
     else:
         book, _leave = generate(env, template)
-    text = sign_as(env, book, second_manager(env, "مسمى"))
-    assert signer in text
-    assert named not in text
-    assert "صف الفرع" not in text  # The branch stage does not take the manager's block.
-    if titled:
-        assert "مسمى" in text and OLD_TITLE not in text
+    signer = env.signer
+    old, new = ("المدير القديم", OLD_TITLE), ("الخلف", NEW_TITLE)
+    expected, absent = new, old
+
+    def correct_the_record():
+        env.manager.name_ar, env.manager.title = new
+        env.db.commit()
+
+    def account():
+        user = User(email="next@gate.test", password_hash="x", role="admin", status="active")
+        env.db.add(user)
+        env.db.commit()
+        return user
+
+    if case == "chosen_at_submit":
+        signer = second_manager(env, "مسمى")
+        expected = ("الثاني مسمى", "مسمى")
+    elif case == "record_handed_on":
+        signer = account()
+        env.manager.user_id = signer.id
+        correct_the_record()
+    elif case == "login_handed_on":
+        env.db.add(Employee(id="G-NEXT", name_en="Next"))
+        env.signer.employee_id = "G-NEXT"
+        correct_the_record()
+    elif case == "signer_without_record":
+        signer = account()  # The paper keeps naming the record, read now.
+        correct_the_record()
+    elif case == "named_manager_edited":
+        correct_the_record()
+
+    papers = sign_as(env, book, signer)
+    if case == "signed_again":
+        correct_the_record()
+        book_service.override_state(env.db, book.id, target_state="pending", actor=env.signer)
+        papers = sign_stages(env, book, signer)
+    elif case == "rendered_again":
+        correct_the_record()
+        artifact = document_service.render_signed_artifact(
+            env.db,
+            version=book.versions[-1],
+            signer_signature_path=str(book_service.user_signature_service.resolve_signature(None)),
+            signer_user_id=signer.id,
+            new_signature=False,
+        )
+        papers = [paper_text(artifact.docx_path)]
+        expected, absent = old, new  # As signed, whatever the record says now.
+
+    for text in papers:
+        for value in expected:
+            assert value in text
+        for value in (*absent, "صف الفرع"):
+            assert value not in text
 
 
 def test_signer_with_several_records_is_named_from_one_of_them(env):
     book, _leave = generate(env)
-    text = sign_as(env, book, second_manager(env, "أول", "ثان"))
+    text = sign_as(env, book, second_manager(env, "أول", "ثان"))[-1]
     assert "الثاني أول" in text
     assert "المدير القديم" not in text and OLD_TITLE not in text
 
@@ -582,91 +627,6 @@ def test_version_without_a_snapshot_names_the_manager_who_signs(env):
     signing = {k: v for k, v in version.fields["_signing"].items() if k != "render"}
     version.fields = {**version.fields, "_signing": signing}
     env.db.commit()
-    text = sign_as(env, book, second_manager(env, "مسمى"))
+    text = sign_as(env, book, second_manager(env, "مسمى"))[-1]
     assert "الثاني مسمى" in text
     assert "المدير القديم" not in text and OLD_TITLE not in text
-
-
-@pytest.mark.parametrize("had_login", [True, False], ids=["from_a_login", "from_no_login"])
-@pytest.mark.parametrize(
-    "template", ["General Book", "Leave Permit Form", "Administrative Leave Form"]
-)
-def test_record_handed_to_a_successor_names_the_successor(env, template, had_login):
-    if not had_login:
-        env.manager.user_id = None
-        env.db.commit()
-    if template == "General Book":
-        book = generate_book(
-            env,
-            fields={"subject": "s", "body": "<p>b</p>"},
-            manager_id=env.manager.id,
-            current_user=env.signer,
-        )
-    else:
-        book, _leave = generate(env, template)
-    successor = User(email="next@gate.test", password_hash="x", role="manager", status="active")
-    env.db.add(successor)
-    env.db.flush()
-    env.manager.name_en = env.manager.name_ar = "الخلف"
-    env.manager.title = NEW_TITLE
-    env.manager.user_id = successor.id
-    env.db.commit()
-    text = sign_as(env, book, successor)
-    assert "الخلف" in text and NEW_TITLE in text
-    assert "المدير القديم" not in text and OLD_TITLE not in text
-
-
-@pytest.mark.parametrize("case", ["no_name_at_first", "wrong_name_at_first"])
-@pytest.mark.parametrize(
-    "template", ["General Book", "Leave Permit Form", "Administrative Leave Form"]
-)
-def test_signing_again_takes_the_corrected_record(env, template, case):
-    nameless = case == "no_name_at_first"
-    signer = second_manager(env, *([] if nameless else ["خطأ"]))
-    manager_id = None if nameless else env.manager.id
-    if nameless:
-        settings_service.get_settings(env.db).default_manager_id = None
-        env.db.commit()
-    if template == "General Book":
-        book = generate_book(
-            env,
-            fields={"subject": "s", "body": "<p>b</p>"},
-            manager_id=manager_id,
-            current_user=env.signer,
-        )
-    else:
-        book, _leave = generate(env, template, manager_id=manager_id)
-    sign_as(env, book, signer)
-    record = env.db.query(Manager).filter_by(user_id=signer.id).one_or_none()
-    if record is None:
-        record = Manager(name_en="x", user_id=signer.id)
-        env.db.add(record)
-    record.name_ar, record.title = "الاسم الصحيح", NEW_TITLE
-    env.db.commit()
-    book_service.override_state(env.db, book.id, target_state="pending", actor=env.signer)
-    version_id = book.versions[-1].id
-    if template == "Administrative Leave Form":  # The override reopens both stages.
-        book_service.sign_book(env.db, book.id, user_id=env.branch.id, version_id=version_id)
-    book_service.sign_book(env.db, book.id, user_id=signer.id, version_id=version_id)
-    text = signed_text(env, book)
-    assert "الاسم الصحيح" in text and NEW_TITLE in text
-    assert "الثاني خطأ" not in text
-
-
-def test_both_stages_keep_the_frozen_name_for_the_old_holder_still_assigned(env):
-    book, _leave = generate(env, "Administrative Leave Form")
-    version_id = book.versions[-1].id
-    submit(env, book)  # The project stage goes to the named login.
-    successor = User(email="next@gate.test", password_hash="x", role="manager", status="active")
-    env.db.add(successor)
-    env.db.flush()
-    env.manager.name_ar, env.manager.title = "الخلف", NEW_TITLE
-    env.manager.user_id = successor.id
-    env.db.commit()
-    book_service.sign_book(env.db, book.id, user_id=env.branch.id, version_id=version_id)
-    env.db.refresh(book)
-    stage_one = paper_text(env.settings.data_dir / book.doc_path)
-    book_service.sign_book(env.db, book.id, user_id=env.signer.id, version_id=version_id)
-    for text in (stage_one, signed_text(env, book)):
-        assert "المدير القديم" in text and OLD_TITLE in text
-        assert "الخلف" not in text and NEW_TITLE not in text
