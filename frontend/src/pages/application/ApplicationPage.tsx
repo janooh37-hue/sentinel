@@ -1052,12 +1052,14 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     return { draft, resumeEmployee, restores }
   }
 
-  // A draft this form would restore may still carry the mark of a Save that had
-  // not ended when its page was left. The job is asked first, once per visit.
+  // A draft may still carry the mark of a Save that had not ended when its page
+  // was left. The job is asked first, once per visit, when this form would
+  // restore that draft, or has a scan from Intake that any draft would keep out.
   const [checkingJob, setCheckingJob] = useState<string | null>()
   if (checkingJob === undefined && selectedTemplate) {
     const { draft, restores } = readRestore(mayDraft ? loadDraft(draftIdOf(selectedTemplate)) : null)
-    setCheckingJob(restores && typeof draft?.__job === 'string' ? draft.__job : null)
+    const asks = restores || (!!pendingAttachment && !handedOver?.moved)
+    setCheckingJob(asks && typeof draft?.__job === 'string' ? draft.__job : null)
   }
   // Without an answer the mark stays, and the restored form says so.
   const endJobCheck = (job?: JobStatusResponse): void => {

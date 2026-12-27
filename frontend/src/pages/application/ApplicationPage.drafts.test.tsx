@@ -829,10 +829,41 @@ describe('ApplicationPage drafts a Save job still holds', () => {
     clock.mockRestore()
   })
 
-  it('makes only the form that holds the draft wait for the job', async () => {
+  const forEmployees = (): void => {
     vi.mocked(api.listTemplates).mockResolvedValue({
       items: [{ id: 'Demo', name_en: 'Demo form', name_ar: 'نموذج', category: 'personnel', notifies_employee: false }],
     } as never)
+  }
+
+  it.each(['done', 'failed'] as const)('asks before a certificate from Intake meets a held draft whose job is %s', async (status) => {
+    forEmployees()
+    vi.mocked(api.getTemplateFields).mockResolvedValue({
+      meta: {},
+      needs_manager: false,
+      needs_submitter: false,
+      fields: [{ id: 'subject', type: 'text' }],
+      attachment_slots: [{ key: 'medical_certificate', label_en: 'Certificate', label_ar: 'شهادة', required: false }],
+    } as never)
+    await saveAndLeave('/services/demo?employee_id=G1')
+    server.set('job-2', status)
+
+    const view = open('/services')
+    act(() => {
+      void router.go!('/services/demo?employee_id=G2', {
+        state: { injectedAttachment: { slotKey: 'medical_certificate', staged: { token: 'scan-1', filename: 'c.pdf', size: 9 } } },
+      })
+    })
+    expect(await answered()).toHaveValue('')
+    view.unmount()
+
+    // A filed draft makes way for the certificate; an unfiled one is not replaced.
+    expect(JSON.parse(stored() ?? '{}')).toMatchObject(status === 'done'
+      ? { __employeeId: 'G2', __attachments: { slots: { medical_certificate: { token: 'scan-1' } } } }
+      : { __employeeId: 'G1', subject: 'Gate report' })
+  })
+
+  it('makes only the form that holds the draft wait for the job', async () => {
+    forEmployees()
     await saveAndLeave('/services/demo?employee_id=G1')
 
     const other = open('/services/demo?employee_id=G2')
