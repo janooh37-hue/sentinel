@@ -22,7 +22,8 @@ def test_send_text_to_each_group(db_session, monkeypatch):
         a.openwa_client,
         "send_to_chat",
         lambda cid, txt, mentions=None: (
-            calls.append((cid, txt)) or a.openwa_client.SendResult(ok=True, message_id="m", error=None)
+            calls.append((cid, txt))
+            or a.openwa_client.SendResult(ok=True, message_id="m", error=None)
         ),
     )
     res = a.send_announcement(

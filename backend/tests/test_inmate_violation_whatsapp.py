@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.api.deps import get_optional_user
 from app.config import get_settings
 from app.core.roles import ADMIN_ROLE, MANAGER_ROLE, OPERATOR_ROLE
+from app.db import session as session_mod
 from app.db.models import (
     AuditLog,
     Book,
@@ -36,7 +37,6 @@ from app.db.models import (
     Manager,
     User,
 )
-from app.db import session as session_mod
 from app.db.session import get_db
 from app.main import create_app
 from app.services import (
