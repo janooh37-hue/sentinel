@@ -585,3 +585,51 @@ def test_version_without_a_snapshot_names_the_manager_who_signs(env):
     text = sign_as(env, book, second_manager(env, "مسمى"))
     assert "الثاني مسمى" in text
     assert "المدير القديم" not in text and OLD_TITLE not in text
+
+
+@pytest.mark.parametrize("had_login", [True, False], ids=["from_a_login", "from_no_login"])
+@pytest.mark.parametrize(
+    "template", ["General Book", "Leave Permit Form", "Administrative Leave Form"]
+)
+def test_record_handed_to_a_successor_names_the_successor(env, template, had_login):
+    if not had_login:
+        env.manager.user_id = None
+        env.db.commit()
+    if template == "General Book":
+        book = generate_book(
+            env,
+            fields={"subject": "s", "body": "<p>b</p>"},
+            manager_id=env.manager.id,
+            current_user=env.signer,
+        )
+    else:
+        book, _leave = generate(env, template)
+    successor = User(email="next@gate.test", password_hash="x", role="manager", status="active")
+    env.db.add(successor)
+    env.db.flush()
+    env.manager.name_en = env.manager.name_ar = "الخلف"
+    env.manager.title = NEW_TITLE
+    env.manager.user_id = successor.id
+    env.db.commit()
+    text = sign_as(env, book, successor)
+    assert "الخلف" in text and NEW_TITLE in text
+    assert "المدير القديم" not in text and OLD_TITLE not in text
+
+
+def test_both_stages_keep_the_frozen_name_for_the_old_holder_still_assigned(env):
+    book, _leave = generate(env, "Administrative Leave Form")
+    version_id = book.versions[-1].id
+    submit(env, book)  # The project stage goes to the named login.
+    successor = User(email="next@gate.test", password_hash="x", role="manager", status="active")
+    env.db.add(successor)
+    env.db.flush()
+    env.manager.name_ar, env.manager.title = "الخلف", NEW_TITLE
+    env.manager.user_id = successor.id
+    env.db.commit()
+    book_service.sign_book(env.db, book.id, user_id=env.branch.id, version_id=version_id)
+    env.db.refresh(book)
+    stage_one = paper_text(env.settings.data_dir / book.doc_path)
+    book_service.sign_book(env.db, book.id, user_id=env.signer.id, version_id=version_id)
+    for text in (stage_one, signed_text(env, book)):
+        assert "المدير القديم" in text and OLD_TITLE in text
+        assert "الخلف" not in text and NEW_TITLE not in text

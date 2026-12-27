@@ -1667,8 +1667,10 @@ def _build_template_data(
     # linked-mailbox/default-manager chain.
     is_scoped_generator = current_user is not None and is_scoped_role(current_user)
     manager = None if is_scoped_generator else resolve_manager(db, explicit_manager_id=manager_id)
-    # The signer the paper names; a submit may later assign another one.
+    # The signer the paper names, and that record's login; a submit may later
+    # assign another one, and the record may be handed to a successor.
     data["_manager_id"] = manager.id if manager is not None else None
+    data["_manager_user_id"] = manager.user_id if manager is not None else None
     if manager is not None:
         manager_record = {
             "name_en": manager.name_en,
@@ -3527,27 +3529,56 @@ def render_signed_artifact(
     frozen = replay_render_inputs(signing, data)
     printed = data if frozen is None else frozen
     unnamed = not str(printed.get("manager_name") or "").strip()
-    reassigned = frozen is not None and book.doc_manager_id != frozen.get("_manager_id")
-    stale = unnamed or reassigned
-    # The final signature goes under the signer's own name. A branch stage is not
-    # final: it names its signer only when the paper has no name to anchor on.
-    if signer_user_id is not None and (unnamed or approval_stage != "branch_manager"):
-        own_ids = db.scalars(
-            select(Manager.id)
-            .where(Manager.user_id == signer_user_id)
-            .order_by(Manager.active.desc(), Manager.id)
-        ).all()
-        # A paper naming another manager than ``doc_manager_id`` is already stale.
-        if own_ids and book.doc_manager_id not in own_ids:
-            stale = True
-            data = _data(own_ids[0])
-    if frozen is not None:
-        if stale:
+    # A branch stage is not the final signature: the manager block is not its own.
+    final = approval_stage != "branch_manager"
+    # The manager block belongs to the final signer: at the branch stage, that is
+    # the assigned project manager.
+    block_signer = (
+        signer_user_id
+        if final
+        else next(
+            (
+                step.assignee_user_id
+                for step in version.approval_steps
+                if step.stage_label == "project_manager"
+            ),
+            None,
+        )
+    )
+    named_login_signs = (
+        frozen is not None
+        and not unnamed
+        and block_signer is not None
+        and block_signer == frozen.get("_manager_user_id")
+    )
+    if not named_login_signs:
+        stale = unnamed
+        if frozen is not None and not stale:
+            named = (
+                db.get(Manager, book.doc_manager_id) if book.doc_manager_id is not None else None
+            )
+            stale = book.doc_manager_id != frozen.get("_manager_id") or (
+                named is not None and named.user_id != frozen.get("_manager_user_id")
+            )
+        # The final signature goes under the signer's own name. A branch stage
+        # names its signer only when the paper has no name to anchor on.
+        if signer_user_id is not None and (unnamed or final):
+            own_ids = db.scalars(
+                select(Manager.id)
+                .where(Manager.user_id == signer_user_id)
+                .order_by(Manager.active.desc(), Manager.id)
+            ).all()
+            if own_ids:
+                stale = True
+                if book.doc_manager_id not in own_ids:
+                    data = _data(own_ids[0])
+        if frozen is not None and stale:
             for key in ("manager_name", "manager_title"):
                 if key in data:
                     frozen[key] = data[key]
                 else:
                     frozen.pop(key, None)  # Never leave the earlier manager's title.
+    if frozen is not None:
         data = frozen
     if signer_user_id is not None and approval_stage != "branch_manager":
         signed_as = signing.get(_SIGNED_AS_KEY)
