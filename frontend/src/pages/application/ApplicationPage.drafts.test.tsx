@@ -430,24 +430,32 @@ describe('ApplicationPage drafts', () => {
     expect(storedSubject(AR_PAPER), 'the Arabic paper').toBe('Arabic work')
   })
 
-  it('does not tie the papers together when the switch carried no text', async () => {
-    // The Arabic paper's own field, which the English paper does not have.
-    saveDraft(AR_PAPER, { reason: 'Arabic only' })
+  it('neither blanks nor ties a separate paper when the switch has nothing to put there', async () => {
+    const file = { kind: 'staged', token: 'a'.repeat(32) + '.pdf', filename: 'x.pdf', size: 9 }
+    saveDraft(AR_PAPER, { subject: 'Arabic subject', __attachments: { slots: {}, extras: [file] } })
     const user = userEvent.setup()
     const first = open('/services/material_request')
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Level' }), 'personal')
     await user.click(screen.getByRole('tab', { name: 'العربية' }))
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'العربية' })).toHaveAttribute('aria-selected', 'true'))
-    await subject()
+    await waitFor(async () => expect(await subject()).toHaveValue('Arabic subject'))
+    expect(JSON.parse(stored(AR_PAPER)!), 'the Arabic paper after the switch').toMatchObject({
+      subject: 'Arabic subject', __confidentiality: 'personal', __attachments: { extras: [file] },
+    })
+    first.unmount()
+
+    open('/services/material_request')
+    await user.click(await screen.findByRole('button', { name: 'Discard draft' }))
+    expect(stored(EN_PAPER)).toBeNull()
+    expect(storedSubject(AR_PAPER), 'the Arabic paper after discarding the English one').toBe('Arabic subject')
+
+    // Once text has crossed, clearing it crosses too.
+    await user.type(await subject(), 'Gloves')
+    await user.click(screen.getByRole('tab', { name: 'العربية' }))
+    await waitFor(async () => expect(await subject()).toHaveValue('Gloves'))
+    await user.clear(await subject())
     await user.click(screen.getByRole('tab', { name: 'English' }))
     await waitFor(() => expect(screen.getByRole('tab', { name: 'English' })).toHaveAttribute('aria-selected', 'true'))
-    first.unmount()
-    open('/services/material_request')
-
-    await user.click(await screen.findByRole('button', { name: 'Discard draft' }))
-
-    expect(stored(EN_PAPER)).toBeNull()
-    expect(JSON.parse(stored(AR_PAPER) ?? '{}').reason, 'the Arabic paper').toBe('Arabic only')
+    expect(await subject(), 'the English paper after the clearing').toHaveValue('')
   })
 
   it('saves the change that reopens a filed form', async () => {

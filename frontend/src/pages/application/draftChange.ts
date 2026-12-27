@@ -29,3 +29,7 @@ export function hasText(value: unknown): boolean {
   return typeof value === 'object' && value !== null &&
     Object.entries(value).some(([key, item]) => key !== 'sno' && hasText(item))
 }
+
+/** Whether a carried value says something. The default record level does not. */
+export const isSet = (value: unknown): boolean =>
+  typeof value === 'number' || (value !== 'general' && hasText(value))

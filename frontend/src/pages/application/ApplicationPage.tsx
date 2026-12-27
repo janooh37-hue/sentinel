@@ -133,7 +133,7 @@ import {
   seedReportDateTime,
   todayIso,
 } from './resignationDate'
-import { differs, hasText, held, snapshot, type FormSnapshot } from './draftChange'
+import { differs, hasText, held, isSet, snapshot, type FormSnapshot } from './draftChange'
 import { FieldDefaultContext } from '@/components/application/fieldDefaults'
 
 type InmateEntryMode = 'create' | 'upload' | 'stats'
@@ -1263,14 +1263,20 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         const shared = Object.fromEntries(
           (target?.fields ?? []).filter((f) => f.id in values).map((f) => [f.id, values[f.id]]),
         )
+        const kept = loadDraft(id)
+        // Unless the two are already one piece of work, nothing left unset here
+        // replaces what the other paper holds.
+        const tied = linkRef.current !== undefined && kept?.__link === linkRef.current
+        const carried = Object.fromEntries(Object.entries({
+          ...shared, __attachments: attachmentsState, __stationery: pickedStationery, __confidentiality: confidentiality,
+        }).filter(([key, value]) => tied || kept?.[key] === undefined || isSet(value)))
         // Written text now on both papers makes them one piece of work.
         const carriesText = hasText(shared)
         if (carriesText) linkRef.current ??= Date.now()
         cancelDraftWrite()
         writeDraft(values, selectedEmployee)
         saveDraft(id, {
-          ...loadDraft(id), ...shared, __ownerId: author, __employeeId: selectedEmployee,
-          __attachments: attachmentsState, __stationery: pickedStationery, __confidentiality: confidentiality,
+          ...kept, ...carried, __ownerId: author, __employeeId: selectedEmployee,
           ...(carriesText && { __link: linkRef.current }),
         })
       }
