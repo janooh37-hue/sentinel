@@ -16,13 +16,14 @@ from fastapi import FastAPI
 from starlette.datastructures import State
 
 from app import main
+from app.api.openapi import DescribedFastAPI
 
 _build = main.create_app
 _templates: dict[tuple[object, ...], FastAPI] = {}
 _overrides: ContextVar[dict[Any, Any]] = ContextVar("dependency_overrides")
 
 
-class _Template(FastAPI):
+class _Template(DescribedFastAPI):
     """The app that the shared routes ask for overrides: answer with the caller's."""
 
     @property
@@ -30,7 +31,7 @@ class _Template(FastAPI):
         return _overrides.get({})
 
 
-class _TestApp(FastAPI):
+class _TestApp(DescribedFastAPI):
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         token = _overrides.set(self.dependency_overrides)
         try:

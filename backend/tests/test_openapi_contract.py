@@ -2,16 +2,68 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from fastapi import Depends
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
+from app.api.deps import COOKIE_NAME, require_capability
 from app.main import create_app
+
+Operation = tuple[str, str, dict[str, Any]]
 
 
 @pytest.fixture(scope="module")
 def schema() -> dict[str, Any]:
     return create_app().openapi()
+
+
+def _operations(schema: dict[str, Any]) -> Iterator[Operation]:
+    for path, item in schema["paths"].items():
+        for method, operation in item.items():
+            yield method.upper(), path, operation
+
+
+def test_declared_security_matches_who_is_turned_away(
+    db_session: Session, schema: dict[str, Any]
+) -> None:
+    """Call every operation signed out: exactly the cookie-secured ones refuse."""
+    client = TestClient(create_app())
+    wrong = []
+    for method, path, operation in _operations(schema):
+        client.cookies.clear()
+        answer = client.request(method, re.sub(r"\{[^}]+\}", "1", path))
+        # A HEAD answer has no body to read the code from.
+        refused = answer.status_code == 401 and (
+            method == "HEAD" or answer.json()["error"]["code"] == "NOT_AUTHENTICATED"
+        )
+        declared = operation["security"]
+        if declared != ([{"sessionCookie": []}] if refused else []):
+            wrong.append((method, path, declared, answer.status_code))
+
+    assert wrong == []
+    assert schema["components"]["securitySchemes"] == {
+        "sessionCookie": {"type": "apiKey", "in": "cookie", "name": COOKIE_NAME}
+    }
+
+
+def test_a_new_route_is_classified_from_its_dependencies() -> None:
+    app = create_app()
+
+    @app.get("/api/v1/new-open")
+    def new_open() -> None: ...
+
+    @app.get("/api/v1/new-gated", dependencies=[Depends(require_capability("vehicles.view"))])
+    def new_gated() -> None: ...
+
+    paths = app.openapi()["paths"]
+
+    assert paths["/api/v1/new-open"]["get"]["security"] == []
+    assert paths["/api/v1/new-gated"]["get"]["security"] == [{"sessionCookie": []}]
 
 
 def test_notification_stream_is_an_event_stream(schema: dict[str, Any]) -> None:

@@ -22,6 +22,7 @@ from app import __version__
 from app.api import dav
 from app.api.deps import COOKIE_NAME, get_current_user
 from app.api.errors import AppError, NotFoundError, install_handlers
+from app.api.openapi import DescribedFastAPI
 from app.api.v1 import absences as absences_v1
 from app.api.v1 import announcements as announcements_v1
 from app.api.v1 import armory as armory_v1
@@ -365,7 +366,7 @@ def create_app() -> FastAPI:
     configure_logging(settings)
     log = logging.getLogger(__name__)
 
-    app = FastAPI(
+    app = DescribedFastAPI(
         title="GSSG Manager",
         version=__version__,
         docs_url="/api/docs" if settings.dev_mode else None,
