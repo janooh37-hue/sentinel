@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   adoptDraftOwner, clearDraft, draftKeyFor, draftSession, draftVersion, endDraftSession, loadDraft, markDraft,
-  markDraftSent, saveDraft,
+  markDraftSent, saveDraft, settleDraftJob, unmarkDraft,
 } from './formDrafts'
 
 const FORM = 'Report'
@@ -132,6 +132,30 @@ describe('form drafts', () => {
     saveDraft(FORM, { subject: 'Sent' })
 
     expect(loadDraft(FORM)).toMatchObject({ __job: 'job-1', __sent: ['job-1'] })
+  })
+
+  it('lasts a day from the last change, not from saving the same text again', () => {
+    adoptDraftOwner(7)
+    saveDraft(FORM, { subject: 'Gate report' })
+    vi.advanceTimersByTime(23 * 60 * 60 * 1000)
+    saveDraft(FORM, { subject: 'Gate report' })
+    vi.advanceTimersByTime(2 * 60 * 60 * 1000)
+
+    expect(loadDraft(FORM)).toBeNull()
+  })
+
+  it.each(['is refused', 'fails'])('keeps the doubt about a lost Save when a second one %s', (end) => {
+    adoptDraftOwner(7)
+    const sent = saveDraft(FORM, { subject: 'Sent' })
+    markDraftSent(FORM, sent, 'lost')
+    markDraftSent(FORM, sent, 'second')
+    if (end === 'is refused') unmarkDraft(FORM, 'second')
+    else {
+      markDraft(FORM, sent, 'second', 'job-2')
+      settleDraftJob(FORM, 'job-2', false)
+    }
+
+    expect(loadDraft(FORM)).toMatchObject({ subject: 'Sent', __sent: ['lost'] })
   })
 
   it('does not hand a doubt about one employee\u2019s form to another\u2019s', () => {

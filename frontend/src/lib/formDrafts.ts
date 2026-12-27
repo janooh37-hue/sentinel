@@ -169,15 +169,16 @@ export function saveDraft(
     const content: Record<string, unknown> = { ...values, __ownerId: owner }
     delete content.__job
     delete content.__sent
-    const held = loadDraft(templateId)
-    // The same text stays with the job that is filing it; newer text does not.
-    const job = draftVersion(templateId) === JSON.stringify(content) ? held?.__job : undefined
+    // The same text keeps its age and stays with the job that is filing it.
+    const version = JSON.stringify(content)
+    if (draftVersion(templateId) === version) return version
     // A doubt about an earlier Save stays with the form through every change.
     // Another employee's form is another draft.
+    const held = loadDraft(templateId)
     const sent = (held?.__employeeId ?? null) === (content.__employeeId ?? null) ? held?.__sent : undefined
     window.localStorage.setItem(
       keyFor(templateId),
-      JSON.stringify({ ...content, __job: job, __sent: sent, __savedAt: Date.now() }),
+      JSON.stringify({ ...content, __sent: sent, __savedAt: Date.now() }),
     )
     return draftVersion(templateId)
   } catch {
