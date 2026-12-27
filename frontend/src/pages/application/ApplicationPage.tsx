@@ -203,6 +203,12 @@ function adaptSchema(raw: Awaited<ReturnType<typeof api.getTemplateFields>>): Te
   }
 }
 
+/** What Intake passes in router state with a scan. */
+interface IntakeHandover {
+  injectedExtraction?: ExtractionResponse
+  injectedAttachment?: { slotKey: string; staged: StagedAttachmentRead }
+}
+
 // Field types whose components span the full form width and carry many columns;
 // the form track widens to accommodate them.
 const WIDE_FIELD_TYPES = new Set([
@@ -263,21 +269,20 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
 
   // Consume injected extraction once on mount; clear history state so a refresh
   // or back-navigation doesn't re-trigger the panel.
-  const [pendingInjection, setPendingInjection] = useState<ExtractionResponse | undefined>(() => {
-    const s = location.state as { injectedExtraction?: ExtractionResponse } | null
-    return s?.injectedExtraction
+  const [handedOver] = useState((): IntakeHandover | undefined => {
+    const s = location.state as IntakeHandover | null
+    return s?.injectedExtraction || s?.injectedAttachment
+      ? { injectedExtraction: s.injectedExtraction, injectedAttachment: s.injectedAttachment }
+      : undefined
   })
+  const [pendingInjection, setPendingInjection] = useState(handedOver?.injectedExtraction)
   // Intake scan auto-carry — the IntakePanel stages the scan and passes a token
   // in router state so ApplicationPage can seed the medical_certificate slot once
   // the form schema loads (Task 4).
-  const [pendingAttachment, setPendingAttachment] = useState<
-    { slotKey: string; staged: StagedAttachmentRead } | undefined
-  >(() => {
-    const s = location.state as {
-      injectedAttachment?: { slotKey: string; staged: StagedAttachmentRead }
-    } | null
-    return s?.injectedAttachment
-  })
+  const [pendingAttachment, setPendingAttachment] = useState(handedOver?.injectedAttachment)
+  // Until the scan is filed. While no draft holds it either, a form started over
+  // for another employee takes it along.
+  const unfiledScanRef = useRef(handedOver)
 
   // Values brought over by the other paper's tab or the Store's HQ request are
   // not a return to an unfinished draft, so no notice announces them.
@@ -614,6 +619,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
 
   // Filed: these values are the record's now, and only a change to them is new work.
   const settleDraft = useCallback(() => {
+    unfiledScanRef.current = undefined
     changedRef.current = false
     restoredRef.current = false
     baselineRef.current = snapshot(form.getValues())
@@ -1146,11 +1152,12 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       }
       return
     }
-    const saved = pendingAttachment || pendingInjection ? null : loadDraft(draftIdOf(selectedTemplate))
+    const saved = loadDraft(draftIdOf(selectedTemplate))
     const draft = saved?.__ownerId != null && saved.__ownerId !== operator?.id ? null : saved
     // A picker selection has no URL parameter. Only resume it for the same
     // operator; an explicit employee link or an incoming scan always wins.
-    const resumeEmployee = employeeIdFromUrl === null && !isAdminCategory && !scoped && operator &&
+    const scanned = !!(pendingAttachment || pendingInjection)
+    const resumeEmployee = !scanned && employeeIdFromUrl === null && !isAdminCategory && !scoped && operator &&
       draft?.__ownerId === operator.id && typeof draft.__employeeId === 'string'
       ? draft.__employeeId : null
     if (resumeEmployee) setSelectedEmployee(resumeEmployee)
@@ -1161,6 +1168,8 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       const { __attachments, __stationery, __confidentiality, __classification, __template, ...values } = draft
       delete values.__employeeId
       delete values.__ownerId
+      // A sick note on top of an unfinished leave makes it a sick leave.
+      if (pendingInjection?.document_type === 'sick_leave') delete values.leave_type
       // The other paper's own fields stay in storage, out of this form and its requests.
       restoredValues = paperPair ? paperValues(values, schemaQuery.data?.fields ?? []) : values
       if (__stationery === null || __stationery === 'gssg' || __stationery === 'protect') setPickedStationery(__stationery)
@@ -1209,8 +1218,11 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       setAttachmentsState(attachmentsWithSeed(base, slots, pendingAttachment))
     }
     if (pendingAttachment) {
-      // A scan handed over by Intake is the officer's work: keep it from the start.
-      if (slots.some((slot) => slot.key === pendingAttachment.slotKey)) changedRef.current = true
+      // A scan handed over by Intake is the officer's work: keep it from the
+      // start, unless that would replace a draft this form does not hold.
+      if ((restoredRef.current || !saved) && slots.some((slot) => slot.key === pendingAttachment.slotKey)) {
+        changedRef.current = true
+      }
       setPendingAttachment(undefined)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1282,7 +1294,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       // Empty, not absent: a cleared picker does not resume the draft's employee.
       params.set('employee_id', id ?? '')
       params.delete('tab')
-      setSearchParams(params, { replace: true })
+      setSearchParams(params, { replace: true, state: changedRef.current ? undefined : unfiledScanRef.current })
       if ((id ?? '') === employeeIdFromUrl) restart()
     } else {
       // The first pick is not a form field. Save the current values with it

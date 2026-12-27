@@ -644,17 +644,66 @@ describe('ApplicationPage drafts with the real fields', () => {
     expect(await textbox('total_days')).toHaveValue(next === 'Pick G2' ? '' : '3')
   })
 
-  it('keeps a certificate handed over by Intake when the officer leaves before typing', async () => {
+  /** A sick note handed over by Intake, on a leave form that can hold it. */
+  function intakeScan(): object {
     vi.mocked(api.getTemplateFields).mockImplementation(async (id) => ({
       meta: {}, needs_manager: false, needs_submitter: false,
       fields: [...FIELDS[id]!, field('leave_type', 'select', ['Annual Leave', 'Sick Leave'])],
       attachment_slots: [{ key: 'medical_certificate', label_en: 'Certificate', label_ar: 'شهادة', required: false }],
     }) as never)
-    const user = userEvent.setup()
-    const first = open(LEAVE, '?employee_id=G1', newClient(), {
+    return {
       injectedExtraction: { document_type: 'sick_leave', fields: { total_days: '4' } },
       injectedAttachment: { slotKey: 'medical_certificate', staged: { token: 'scan-1', filename: 'certificate.pdf', size: 9 } },
+    }
+  }
+  const scanAttached = { slots: { medical_certificate: { token: 'scan-1' } } }
+
+  it('puts a scan from Intake on top of the unfinished form of the same employee', async () => {
+    saveDraft(LEAVE, { total_days: '9', leave_type: 'Annual Leave', __employeeId: 'G1' })
+    const view = open(LEAVE, '?employee_id=G1', newClient(), intakeScan())
+    await embed()
+
+    expect(await textbox('total_days'), 'the unfinished form').toHaveValue('9')
+    expect(screen.getByText('Draft restored')).toBeVisible()
+    view.unmount()
+    expect(draft(LEAVE)).toMatchObject({ total_days: '9', leave_type: 'Sick Leave', __attachments: scanAttached })
+  })
+
+  it('keeps another employee\u2019s unfinished form until the scan\u2019s form is changed', async () => {
+    saveDraft(LEAVE, { total_days: '9', __employeeId: 'G2' })
+    const scan = intakeScan()
+    const first = open(LEAVE, '?employee_id=G1', newClient(), scan)
+    await embed()
+    await pastAutosave()
+    first.unmount()
+    expect(draft(LEAVE), 'nothing changed').toMatchObject({ total_days: '9', __employeeId: 'G2' })
+
+    const user = userEvent.setup()
+    const second = open(LEAVE, '?employee_id=G1', newClient(), scan)
+    await embed()
+    await user.type(await textbox('total_days'), '4')
+    second.unmount()
+    expect(draft(LEAVE)).toMatchObject({ total_days: '4', __employeeId: 'G1', __attachments: scanAttached })
+  })
+
+  it('takes an unmatched scan to the employee picked for it, past another\u2019s unfinished form', async () => {
+    saveDraft(LEAVE, { total_days: '9', __employeeId: 'G1' })
+    const user = userEvent.setup()
+    open(LEAVE, '', newClient(), intakeScan())
+
+    await user.click(await screen.findByRole('button', { name: 'Pick G2' }))
+    await embed()
+    await save(user, 'done')
+
+    expect(vi.mocked(api.generateDocument).mock.calls.at(-1)![0]).toMatchObject({
+      employee_id: 'G2', attachments: [{ slot_key: 'medical_certificate', staged_token: 'scan-1' }],
     })
+    expect(draft(LEAVE), 'the unfinished form').toMatchObject({ total_days: '9', __employeeId: 'G1' })
+  })
+
+  it('keeps a certificate handed over by Intake when the officer leaves before typing', async () => {
+    const user = userEvent.setup()
+    const first = open(LEAVE, '?employee_id=G1', newClient(), intakeScan())
     await embed()
     first.unmount()
 
