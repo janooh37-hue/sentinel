@@ -571,9 +571,7 @@ describe('ApplicationPage drafts with the real fields', () => {
     expect(window.localStorage.getItem(draftKeyFor(RESIGNATION)), 'filed form').toBeNull()
   })
 
-  it('does not file a preview asked for before a person finished loading', async () => {
-    const post = deferred<{ job_id: string }>()
-    vi.mocked(api.generateDocument).mockReturnValueOnce(post.promise)
+  it('holds Preview while a person is still loading', async () => {
     const lookup = deferred<never>()
     vi.mocked(api.getEmployeeLookup).mockImplementation(async (id) => (
       id === 'G2' ? lookup.promise : ({ id, name_en: id } as never)
@@ -583,17 +581,18 @@ describe('ApplicationPage drafts with the real fields', () => {
     await addPerson(user, 'G1')
     await screen.findByRole('button', { name: /G1$/ })
     await addPerson(user, 'G2')
-    await user.click(previewButton())
-    await waitFor(() => expect(api.generateDocument).toHaveBeenCalled())
+
+    expect(previewButton(), 'Preview without the late person').toBeDisabled()
+    expect(screen.getByText(en.common.loading)).toBeVisible()
 
     await act(async () => lookup.resolve({ id: 'G2', name_en: 'G2' } as never))
-    await act(async () => post.resolve({ job_id: 'job-0' }))
-    await waitFor(() => expect(jobs.has('job-0')).toBe(true))
-    finishJob('job-0', 'done')
-
-    expect(screen.queryByRole('button', { name: /^Save/ }), 'Save without the late person').not.toBeInTheDocument()
+    expect(previewButton()).toBeEnabled()
     await pastAutosave()
     expect(people()).toEqual(['G1', 'G2'])
+    await save(user, 'done')
+    expect(vi.mocked(api.generateDocument).mock.calls.at(-1)![0].fields.items).toMatchObject([
+      { employee_id: 'G1' }, { employee_id: 'G2' },
+    ])
   })
 
   const pick = async (user: UserEvent, name: string): Promise<void> => {

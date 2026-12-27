@@ -135,7 +135,7 @@ import {
   todayIso,
 } from './resignationDate'
 import { differs, held, paperValues, snapshot, type FormSnapshot } from './draftChange'
-import { FieldDefaultContext } from '@/components/application/fieldDefaults'
+import { FieldDefaultContext, FieldLoadingContext } from '@/components/application/fieldDefaults'
 
 type InmateEntryMode = 'create' | 'upload' | 'stats'
 
@@ -322,6 +322,12 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     useState<JobStatusResponse['status'] | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
+  // Fields still fetching what they are about to put in the form.
+  const [loadingFields, setLoadingFields] = useState(0)
+  const holdForm = useCallback(() => {
+    setLoadingFields((count) => count + 1)
+    return () => setLoadingFields((count) => count - 1)
+  }, [])
   const [previewChanged, setPreviewChanged] = useState(false)
   const [saveComplete, setSaveComplete] = useState(false)
   const [review, setReview] = useState<DocumentGenerateRequest | null>(null)
@@ -803,7 +809,8 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     })
   }
 
-  const busy = uploading || generateMutation.isPending || wordSessionMutation.isPending || previewJobStatus === 'queued'
+  const busy = uploading || loadingFields > 0 || generateMutation.isPending || wordSessionMutation.isPending ||
+    previewJobStatus === 'queued'
   const failedQuery = [schemaQuery, reviseBookQuery, reviseFieldsQuery].find((query) => query.isError)
   const awaitingRevision = reviseBookId !== null && !reviseFields
   useEffect(() => {
@@ -1840,6 +1847,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                         <EmployeeHeader selectedId={selectedEmployee} onSelect={handleSelectEmployee} />
                       )}
                       <FieldDefaultContext.Provider value={noteFieldDefault}>
+                      <FieldLoadingContext.Provider value={holdForm}>
                         <TemplateForm
                           templateId={selectedTemplate}
                           schema={schema}
@@ -1870,6 +1878,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                             setTemplateSince(0)
                           }}
                         />
+                      </FieldLoadingContext.Provider>
                       </FieldDefaultContext.Provider>
 
                       {/* Attachments — named slots from the form policy plus
@@ -1907,6 +1916,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                       <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t pt-4">
                         <p role="status" className="min-w-0 flex-[1_1_16rem] text-sm leading-relaxed text-muted-foreground">
                           {uploading ? t('application.attachments.uploading')
+                            : loadingFields > 0 ? t('common.loading')
                             : !isAdminCategory && !selectedEmployee ? t('application.noEmployeeSelected')
                             : startsWord && firstMissingSlot ? t('application.attachments.requiredHint', { slot: firstMissingSlotLabel })
                             : startsWord ? t('application.wordHint')
