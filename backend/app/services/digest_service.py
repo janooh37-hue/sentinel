@@ -86,10 +86,14 @@ class DigestRunResult:
 SEND_LOCK = threading.Lock()
 
 
+def _full_ref(duty_unit: str, month: date) -> str:
+    return f"leave_digest:{month:%Y-%m}:{duty_unit}"
+
+
 def _digest_ref(duty_unit: str, month: date) -> str:
     """The unit and month in the 64 characters of ``event_ref``; a name too long for
     them ends in its hash, so that two such units stay apart."""
-    ref = f"leave_digest:{month:%Y-%m}:{duty_unit}"
+    ref = _full_ref(duty_unit, month)
     if len(ref) <= 64:
         return ref
     return f"{ref[:51]}:{hashlib.sha256(duty_unit.encode()).hexdigest()[:12]}"
@@ -103,12 +107,16 @@ def may_have_been_sent(db: Session, duty_unit: str | None, month: date) -> bool:
     """Whether a digest for *month* went out, or may have, to the unit or, for
     ``None``, to any mapped unit."""
     units = _mapped_units(db) if duty_unit is None else [duty_unit]
+    # Before 0153 a long reference was only cut, without the hash.
+    refs = {
+        ref for unit in units for ref in (_digest_ref(unit, month), _full_ref(unit, month)[:64])
+    }
     return any(
         message.status in ("sent", "queued") or notify_dispatch.is_outcome_unknown(message)
         for message in db.scalars(
             select(OutboundMessage).where(
                 OutboundMessage.event_type == "leave_digest",
-                OutboundMessage.event_ref.in_([_digest_ref(unit, month) for unit in units]),
+                OutboundMessage.event_ref.in_(refs),
             )
         )
     )

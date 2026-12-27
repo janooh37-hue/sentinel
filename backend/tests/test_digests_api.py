@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user
 from app.db import session as session_mod
-from app.db.models import Base, Employee, Leave, User
+from app.db.models import Base, Employee, Leave, OutboundMessage, User
 from app.db.session import attach_sqlite_pragmas, get_db
 from app.main import create_app
 from app.services import duty_supervisor_service as dsv
@@ -249,13 +249,35 @@ def test_two_operators_at_once_send_one_digest(
     assert len(calls) == 1
 
 
-def test_two_long_unit_names_keep_their_own_digests() -> None:
-    from app.services.digest_service import _digest_ref
+def test_long_unit_names_keep_their_own_digests(db_session: Session) -> None:
+    from app.services.digest_service import _digest_ref, may_have_been_sent
 
     month = date(2026, 7, 1)
-    first, second = (_digest_ref("A" * 60 + end, month) for end in "12")
-    assert first != second and max(len(first), len(second)) <= 64
+    first, second = "A" * 60 + "1", "A" * 60 + "2"
+    assert len(_digest_ref(first, month)) <= 64
     assert _digest_ref("السرية الأولى", month) == "leave_digest:2026-07:السرية الأولى"
+
+    _seed(db_session)
+
+    def sent(ref: str) -> None:
+        db_session.add(
+            OutboundMessage(
+                employee_id="SUP",
+                event_type="leave_digest",
+                event_ref=ref,
+                language="ar",
+                phone="+971501112222",
+                status="sent",
+            )
+        )
+        db_session.commit()
+
+    sent(_digest_ref(first, month))
+    assert may_have_been_sent(db_session, first, month)
+    assert not may_have_been_sent(db_session, second, month)
+
+    sent(f"leave_digest:2026-07:{second}"[:64])  # as written before this format
+    assert may_have_been_sent(db_session, second, month)
 
 
 def test_send_all_returns_result(
