@@ -87,12 +87,13 @@ function countSession(): void {
 export function adoptDraftOwner(userId: number, askedAt?: number): void {
   ownerId = userId
   try {
-    if (askedAt === undefined) countSession()
-    else if (askedAt !== draftSession()) return
-    window.localStorage.setItem(OWNER_KEY, String(userId))
+    if (askedAt !== undefined && askedAt !== draftSession()) return
+    // Removals come before writes, which a full storage refuses.
     for (const key of draftKeys()) {
       if (!readOwned(key, userId)) window.localStorage.removeItem(key)
     }
+    window.localStorage.setItem(OWNER_KEY, String(userId))
+    if (askedAt === undefined) countSession()
   } catch {
     // ignore
   }
@@ -110,9 +111,9 @@ export function endDraftSession(userId?: number, askedAt?: number): void {
     if (askedAt !== undefined && askedAt !== draftSession()) return
     const held = window.localStorage.getItem(OWNER_KEY)
     if (userId !== undefined && held !== null && held !== String(userId)) return
-    countSession()
     window.localStorage.removeItem(OWNER_KEY)
     for (const key of draftKeys()) window.localStorage.removeItem(key)
+    countSession()
   } catch {
     // ignore
   }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { adoptDraftOwner, clearDraft, draftKeyFor, draftVersion, endDraftSession, loadDraft, saveDraft } from './formDrafts'
+import { adoptDraftOwner, clearDraft, draftKeyFor, draftSession, draftVersion, endDraftSession, loadDraft, saveDraft } from './formDrafts'
 
 const FORM = 'Report'
 const HOUR = 60 * 60 * 1000
@@ -89,6 +89,23 @@ describe('form drafts', () => {
     clearDraft(FORM, mine)
 
     expect(loadDraft(FORM)).toMatchObject({ __ownerId: 8 })
+  })
+
+  it.each([
+    ['sign-out', () => endDraftSession(7)],
+    ['a refused session', () => endDraftSession(undefined, draftSession())],
+    ['another account signing in', () => adoptDraftOwner(8)],
+  ])('still removes the drafts on %s when storage takes no more writes', (_case, end) => {
+    adoptDraftOwner(7)
+    saveDraft(FORM, { subject: 'Private' })
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+
+    end()
+    full.mockRestore()
+
+    expect(window.localStorage.getItem(draftKeyFor(FORM))).toBeNull()
   })
 
   it('stops a tab left from an earlier session once another tab changes the account', () => {
