@@ -434,9 +434,19 @@ def inherited_notify_employee(book: Book) -> notify_format.NotifyChoice:
     return "silent"
 
 
-def _is_signature_input(key: str) -> bool:
-    """A template input holding a signature image or its file path."""
-    return key.endswith("_sig_path") or key in ("sig1_path", "sig2_path")
+def _is_signing_time_input(key: str) -> bool:
+    """A template input the snapshot never stores; signing takes it from the live rows.
+
+    Signature images, their size and boldness are signing-time choices, and
+    ``body_html`` is the stored ``body`` field again, pasted images included.
+    """
+    return key.endswith("_sig_path") or key in (
+        "sig1_path",
+        "sig2_path",
+        "_sig_size_mm",
+        "_sig_boldness",
+        "body_html",
+    )
 
 
 def _template_sha256(template_id: str, stationery: Stationery) -> str:
@@ -449,7 +459,7 @@ def freeze_render_inputs(
 ) -> dict[str, Any]:
     """The snapshot of a rendered paper: its text inputs and template hash."""
     return {
-        "data": {key: value for key, value in data.items() if not _is_signature_input(key)},
+        "data": {key: value for key, value in data.items() if not _is_signing_time_input(key)},
         "template_sha256": _template_sha256(template_id, stationery),
     }
 
@@ -459,14 +469,14 @@ def replay_render_inputs(
 ) -> dict[str, Any] | None:
     """The frozen paper with today's signatures, or None without a snapshot.
 
-    ``data`` is what the live rows give now. Only its signature images and the
+    ``data`` is what the live rows give now. Only its signing-time inputs and the
     branch manager's approval-time note and date are taken from it.
     """
     render = signing.get(_RENDER_KEY)
     if not isinstance(render, dict):
         return None
     frozen = dict(render["data"])
-    frozen.update((key, value) for key, value in data.items() if _is_signature_input(key))
+    frozen.update((key, value) for key, value in data.items() if _is_signing_time_input(key))
     stages = signing.get("stages")
     if isinstance(stages, dict) and "branch_manager" in stages:
         frozen["branch_manager_notes"] = data.get("branch_manager_notes")
@@ -1653,6 +1663,8 @@ def _build_template_data(
     # linked-mailbox/default-manager chain.
     is_scoped_generator = current_user is not None and is_scoped_role(current_user)
     manager = None if is_scoped_generator else resolve_manager(db, explicit_manager_id=manager_id)
+    # The signer the paper names; a submit may later assign another one.
+    data["_manager_id"] = manager.id if manager is not None else None
     if manager is not None:
         manager_record = {
             "name_en": manager.name_en,
@@ -3410,9 +3422,10 @@ def render_signed_artifact(
     callers keep their existing publication and paired-artifact behavior.
 
     A version with a frozen snapshot prints the text its unsigned paper printed;
-    signing adds the signature, the signing date where the form takes it, the
-    reference, and the signer's name when the paper named no manager. Older
-    versions re-read the live rows.
+    signing adds the signature, the signing date where the form takes it and the
+    reference. The manager's name and title are read now when the paper named no
+    manager, or a submit assigned another one. Older versions re-read the live
+    rows.
 
     Reuses the version's stored ``template_id`` + ``fields`` + the book's
     employee. Does NOT allocate a ref, Book, or new version — this is a derived
@@ -3504,17 +3517,21 @@ def render_signed_artifact(
     frozen = replay_render_inputs(signing, data)
     printed = data if frozen is None else frozen
     unnamed = not str(printed.get("manager_name") or "").strip()
+    reassigned = frozen is not None and book.doc_manager_id != frozen.get("_manager_id")
+    stale = unnamed or reassigned
     # No manager on the paper: name the signer so the signature has an anchor. A
     # snapshot paper may have had its manager assigned at submit; that one wins.
-    if unnamed and signer_user_id is not None and (frozen is None or book.doc_manager_id is None):
+    if stale and signer_user_id is not None and (frozen is None or book.doc_manager_id is None):
         signer_manager_id = db.scalar(select(Manager.id).where(Manager.user_id == signer_user_id))
         if signer_manager_id is not None:
             data = _data(signer_manager_id)
     if frozen is not None:
-        if unnamed:
-            frozen.update(
-                (key, data[key]) for key in ("manager_name", "manager_title") if key in data
-            )
+        if stale:
+            for key in ("manager_name", "manager_title"):
+                if key in data:
+                    frozen[key] = data[key]
+                else:
+                    frozen.pop(key, None)  # Never leave the earlier manager's title.
         data = frozen
     if _replayed_submitter_signs(template_id, signing, submitter_id, embed_signature):
         assert submitter_id is not None  # _replayed_submitter_signs requires it

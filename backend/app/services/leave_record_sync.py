@@ -476,7 +476,9 @@ def _sync_leave_record(
         # The new version snapshots its own paper, never the previous one's dates.
         fields[document_service._SIGNING_KEY] = {
             **snapshot,
-            "render": document_service.freeze_render_inputs(previous.template_id, data, stationery),
+            document_service._RENDER_KEY: document_service.freeze_render_inputs(
+                previous.template_id, data, stationery
+            ),
         }
     try:
         with db.begin_nested():
