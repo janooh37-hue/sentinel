@@ -94,6 +94,18 @@ def test_a_configured_browser_is_used_and_never_swapped_for_another(
     assert sheet_pdf_service.find_browser() is None
 
 
+@pytest.mark.parametrize("configured", ["./my-browser", "my-browser"])
+def test_a_relative_configured_browser_is_not_looked_up_on_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, configured: str
+) -> None:
+    # A bare name handed to Popen is searched on PATH and may start another program.
+    chosen = _file(tmp_path / "my-browser")
+    monkeypatch.chdir(tmp_path)
+    _settings(monkeypatch, configured)
+
+    assert str(sheet_pdf_service.find_browser()) == str(chosen)
+
+
 def _launch_args(monkeypatch: pytest.MonkeyPatch, host: SimpleNamespace) -> list[str]:
     seen: list[str] = []
 

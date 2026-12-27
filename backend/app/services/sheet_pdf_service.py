@@ -80,8 +80,10 @@ def find_browser() -> Path | None:
     standard Windows install locations; elsewhere Chromium, Chrome or Edge on
     ``PATH``, then Playwright's Chromium."""
     if configured := get_settings().pdf_browser_path:
-        # An explicit choice is never swapped for another browser.
-        if (exe := Path(configured)).is_file():
+        # An explicit choice is never swapped for another browser. Absolute, or
+        # "./name" becomes a bare "name" that the launch searches PATH for. Links
+        # are not followed: a snap browser is a link that must keep its name.
+        if (exe := Path(configured).absolute()).is_file():
             return exe
         log.warning("GSSG_PDF_BROWSER_PATH is not a file: %s", configured)
         return None
