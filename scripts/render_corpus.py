@@ -5,6 +5,9 @@ synthetic data only.
     python scripts/render_corpus.py --out DIR --with-word-pdf      Windows with Word: PDFs too
     python scripts/render_corpus.py --out DIR --compare BASE.json  exit 1 on any difference
 
+Each Word call runs in the app's PDF worker under a time limit: a stuck one is
+ended with its Word, that form is reported as failed and the run goes on.
+
 The reference is a `--with-word-pdf` run on a Windows Word host: keep its whole
 folder (manifest and PDFs). Comparing a later run with that manifest checks the
 templates, DOCX text, page counts, PDF text and, page by page, what is drawn.
@@ -13,12 +16,13 @@ fixes what the corpus covers, and `--compare` with it checks the DOCX only.
 
 The forms come from ``TEMPLATE_FILES`` and the masters from
 ``scripts/templates.lock.json``. Exit status 1 when a form fails to render, keeps
-a template token, or differs from the baseline.
+a template token, Word fails or hangs, or it differs from the baseline.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -27,6 +31,7 @@ import sys
 import tempfile
 import unicodedata
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -37,6 +42,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 if __name__ == "__main__":
     # Set before the app is imported. Nothing here reads application data.
     os.environ.setdefault("GSSG_DATA_DIR", str(Path(tempfile.gettempdir()) / "gssg-render-corpus"))
+    os.environ.pop("GSSG_INLINE_PDF", None)  # inline Word calls have no time limit
 
 import pymupdf  # noqa: E402
 from docxtpl import DocxTemplate  # noqa: E402
@@ -47,9 +53,11 @@ from app.core import word_pdf  # noqa: E402
 from app.core.constants import TEMPLATE_FILES  # noqa: E402
 from app.core.docx_engine import DocxEngine  # noqa: E402
 from app.core.stationery import masters_dir  # noqa: E402
+from app.services import _pdf_executor  # noqa: E402
 from app.services.document_service import GENERAL_BOOK_BODY_SENTINEL  # noqa: E402
 
 PAPERS = ("protect", "gssg")
+WORD_TIMEOUT_S = 120  # per Word call, as for the app's own conversions
 
 _TEXT_PARTS = re.compile(r"word/(document|header\d*|footer\d*|footnotes|endnotes)\.xml")
 _MARKERS = re.compile(r"\{\{|\}\}|\{%|%\}|\{#")
@@ -290,9 +298,17 @@ def render_case(case: Case, out: Path, signature: Path) -> dict[str, Any]:
     }
 
 
+def in_word[T](call: Callable[..., T], *args: object) -> T:
+    """Run *call* in the PDF worker; a stuck worker is ended, and its Word with it."""
+    try:
+        return _pdf_executor.run_in_worker(call, *args, timeout=WORD_TIMEOUT_S)
+    except TimeoutError:
+        raise TimeoutError(f"Word did not finish within {WORD_TIMEOUT_S} s") from None
+
+
 def pdf_facts(docx: Path) -> dict[str, Any]:
     """Convert with Word; the page count and a hash of the normalised text."""
-    pdf = word_pdf.convert(docx)
+    pdf = in_word(word_pdf.convert, docx)
     if pdf is None:
         raise RuntimeError("Word produced no PDF")
     with pymupdf.open(pdf) as doc:
@@ -387,9 +403,15 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 entries.append(entry)
         if args.with_word_pdf:
-            engine = f"Microsoft Word {word_pdf.word_version()}"
+            try:
+                engine = f"Microsoft Word {in_word(word_pdf.word_version)}"
+            except Exception as error:
+                problems.append(f"Word version: {error}")
     finally:
-        word_pdf.quit_word()
+        if args.with_word_pdf:
+            # A Word that will not quit is ended; the manifest is still written.
+            with contextlib.suppress(TimeoutError):
+                in_word(word_pdf.quit_word)
 
     manifest = {"engine": engine, "unused_masters": unused_masters(), "entries": entries}
     (out / "manifest.json").write_text(
