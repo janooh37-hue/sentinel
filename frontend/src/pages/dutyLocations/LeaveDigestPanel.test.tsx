@@ -6,7 +6,7 @@
  *  - Send: clicking Send now calls sendLeaveDigest and shows the sent count
  *  - Skip rendering: skips are shown with reason label
  */
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, type RenderResult } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 
@@ -46,9 +46,9 @@ const SEND_RESULT_SKIP = {
   skips: [{ duty_unit: 'السرية الأولى', reason: 'no_supervisor' }],
 }
 
-function renderPanel(): void {
+function renderPanel(): RenderResult {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  return render(
     <QueryClientProvider client={qc}>
       <LeaveDigestPanel unit="السرية الأولى" />
     </QueryClientProvider>,
@@ -56,6 +56,7 @@ function renderPanel(): void {
 }
 
 beforeEach(() => {
+  window.sessionStorage.clear()
   vi.mocked(api.previewLeaveDigest).mockResolvedValue(PREVIEW_RESULT)
   vi.mocked(api.sendLeaveDigest).mockResolvedValue(SEND_RESULT_OK)
 })
@@ -97,11 +98,13 @@ describe('LeaveDigestPanel', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     vi.mocked(api.sendLeaveDigest).mockClear()
     vi.mocked(api.sendLeaveDigest).mockResolvedValue({ sent: 0, unknown: 1, skips: [] })
-    renderPanel()
-    const send = screen.getByRole('button', { name: 'leaveDigest.sendNow' })
-    await userEvent.click(send)
+    const panel = renderPanel()
+    await userEvent.click(screen.getByRole('button', { name: 'leaveDigest.sendNow' }))
     expect(await screen.findByText('notify.outcomeUnknown')).toBeInTheDocument()
-    await userEvent.click(send)
+    // Another unit was selected in between, which takes the panel away.
+    panel.unmount()
+    renderPanel()
+    await userEvent.click(screen.getByRole('button', { name: 'leaveDigest.sendNow' }))
     expect(confirm).toHaveBeenCalledWith('notify.outcomeUnknown\nnotify.confirmResend')
     expect(api.sendLeaveDigest).toHaveBeenCalledTimes(1)
     confirm.mockRestore()

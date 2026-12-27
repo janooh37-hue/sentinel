@@ -16,7 +16,7 @@
  * supervisor receives, so what the operator previews is what is sent.
  */
 
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
@@ -28,13 +28,15 @@ interface Props {
   unit: string
 }
 
+/** Set while a unit's last digest this month may have arrived, so that a repeat is
+ *  asked about first. It outlives the panel, which unmounts with the selected unit. */
+const unsureKey = (unit: string): string => `gssg.digest-unsure.${new Date().toISOString().slice(0, 7)}.${unit}`
+
 export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
 
   const [preview, setPreview] = useState<DigestPreview | null>(null)
   const [sendResult, setSendResult] = useState<DigestSendResult | null>(null)
-  // Units whose last send may have arrived, so a repeat is asked about first.
-  const unsure = useRef(new Set<string>())
 
   const previewMut = useMutation({
     onMutate: () => toast.loading(t('leaveDigest.previewing')),
@@ -53,8 +55,8 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
     onMutate: () => toast.loading(t('leaveDigest.sending')),
     mutationFn: (to: string) => api.sendLeaveDigest(to),
     onSuccess: (data, to, toastId) => {
-      if (data.unknown) unsure.current.add(to)
-      else unsure.current.delete(to)
+      if (data.unknown) window.sessionStorage.setItem(unsureKey(to), '1')
+      else window.sessionStorage.removeItem(unsureKey(to))
       setSendResult(data)
       setPreview(null)
       toast.success(t('leaveDigest.sendComplete'), { id: toastId })
@@ -71,7 +73,7 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
   }
 
   function send() {
-    if (unsure.current.has(unit) && !window.confirm(`${t('notify.outcomeUnknown')}\n${t('notify.confirmResend')}`)) return
+    if (window.sessionStorage.getItem(unsureKey(unit)) && !window.confirm(`${t('notify.outcomeUnknown')}\n${t('notify.confirmResend')}`)) return
     sendMut.mutate(unit)
   }
 
