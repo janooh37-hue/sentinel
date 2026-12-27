@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from datetime import timedelta
 
+import httpx
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -227,3 +229,23 @@ def test_two_threads_deliver_the_same_row_once(sessions, monkeypatch, second_is_
         thread.join(timeout=30)
     assert (errors, sent) == ([], [1])
     assert [r.status for r in _rows(sessions)] == ["sent"]
+
+
+def test_an_sms_timeout_after_the_phone_accepted_is_sent_once(sessions, monkeypatch):
+    _channels(monkeypatch, whatsapp=False)
+    monkeypatch.setenv("GSSG_SMS_GATEWAY_URL", "http://phone")
+    get_settings.cache_clear()
+    requests: list[dict[str, object]] = []
+
+    def accept_then_time_out(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    monkeypatch.setattr(sms_client, "_transport", httpx.MockTransport(accept_then_time_out))
+    with sessions() as db:
+        row = _press_send(db)
+        assert (row.status, row.error) == ("failed", notify_dispatch._OUTCOME_UNKNOWN)
+        assert [r["id"] for r in requests] == [row.idempotency_key]
+        notify_dispatch.retry_queued(db, now=row.created_at + timedelta(days=1))
+        assert not notify_dispatch._may_auto_send(db, "announcement_direct", "G1")
+    assert len(requests) == 1

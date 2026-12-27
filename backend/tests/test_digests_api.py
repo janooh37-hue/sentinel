@@ -153,7 +153,7 @@ def test_send_unit_returns_result(
     monkeypatch.setattr(
         notify_dispatch.sms_client,
         "send",
-        lambda p, b: __import__("types").SimpleNamespace(ok=True, message_id="m", error=None),
+        lambda p, b, **_: notify_dispatch.sms_client.SendResult(ok=True, message_id="m"),
     )
     _seed(db_session)
     r = admin_client.post(
@@ -180,7 +180,7 @@ def test_send_all_returns_result(
     monkeypatch.setattr(
         notify_dispatch.sms_client,
         "send",
-        lambda p, b: __import__("types").SimpleNamespace(ok=True, message_id="m", error=None),
+        lambda p, b, **_: notify_dispatch.sms_client.SendResult(ok=True, message_id="m"),
     )
     # Seed unit 1 — same structure as _seed() but inline for two units.
     dsv.add_mapping(db_session, "السرية الأولى", "مسؤول سرية")

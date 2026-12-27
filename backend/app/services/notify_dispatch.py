@@ -160,12 +160,15 @@ def _any_channel_enabled(cfg: object) -> bool:
 
 
 def _attempt_sms(message: OutboundMessage) -> dict[str, object]:
-    result = sms_client.send(message.phone, message.body or "")
+    result = sms_client.send(
+        message.phone, message.body or "", message_id=message.idempotency_key
+    )
     return {
         "channel": "sms",
         "status": "sent" if result.ok else "failed",
         "provider_msg_id": result.message_id,
-        "error": result.error,
+        # Never resent by itself: a person is asked to confirm first.
+        "error": _OUTCOME_UNKNOWN if result.unknown else result.error,
     }
 
 

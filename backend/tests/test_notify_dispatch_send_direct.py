@@ -55,7 +55,7 @@ def test_send_direct_sms_path_logs_row(db_session, monkeypatch):
     monkeypatch.setattr(
         nd.sms_client,
         "send",
-        lambda phone, body: SimpleNamespace(ok=True, message_id="m1", error=None),
+        lambda phone, body, **_: nd.sms_client.SendResult(ok=True, message_id="m1"),
     )
     row = nd.send_direct(
         db_session,
