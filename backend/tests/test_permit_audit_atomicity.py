@@ -17,6 +17,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.errors import ValidationFailedError
 from app.core.clock import organization_today
 from app.db.models import (
     AuditLog,
@@ -326,3 +327,26 @@ def test_letter_saved_without_a_pdf_is_recorded_as_failed(
     assert _letter_rows_added_by(lambda: edit(db, rows[0], "A")) == [ok]
     monkeypatch.setattr(document_service, "convert_docx_to_pdf", _no_pdf)
     assert _letter_rows_added_by(lambda: edit(db, rows[0], "B")) == no_pdf
+
+
+@pytest.mark.parametrize("kind", ["permit", "item_permit"])
+def test_refused_send_is_recorded_once_whether_automatic_or_by_hand(db: Session, kind: str) -> None:
+    manager = Manager(name_en="No Login")
+    db.add(manager)
+    db.commit()
+    make = _permit if kind == "permit" else _item_permit
+    refused = (f"{kind}.book_submit_failed", {"error": "APPROVER_REQUIRED"})
+
+    row = make(db, manager_id=manager.id, send_for_approval=True)
+    permit_id, book_id = row.id, row.book_id
+    assert [r for r in _audit_rows(db) if "submit" in r[0]] == [refused]
+
+    with pytest.raises(ValidationFailedError, match="No signing manager"):
+        if kind == "permit":
+            permit_service.submit_permit_book(db, permit_id, actor="op@x.ae")
+        else:
+            item_permit_service.submit_item_permit_book(db, permit_id, user=_operator(db))
+    db.rollback()  # what closing the request's session does
+
+    assert [r for r in _audit_rows(db) if "submit" in r[0]] == [refused, refused]
+    assert db.get_one(Book, book_id).approval_state == "none"

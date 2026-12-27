@@ -188,12 +188,9 @@ def _submit_book(db: Session, permit_id: int, book_id: int, *, user: User) -> No
             audit=partial(
                 _audit, db, "item_permit.book_submitted", permit_id, actor, {"book_id": book_id}
             ),
+            audit_failed=partial(_audit, db, "item_permit.book_submit_failed", permit_id, actor),
         )
-    except Exception as exc:
-        failed = partial(_audit, db, "item_permit.book_submit_failed", permit_id, actor)
-        permit_service.audit_letter_failure(db, failed, exc)
-        if not isinstance(exc, ValidationFailedError):
-            raise
+    except ValidationFailedError as exc:
         log.warning("item permit %s: book submit failed: %s", permit_id, exc.message)
 
 
@@ -320,6 +317,7 @@ def submit_item_permit_book(db: Session, permit_id: int, *, user: User) -> ItemP
         audit=partial(
             _audit, db, "item_permit.book_submitted", permit_id, actor, {"book_id": row.book_id}
         ),
+        audit_failed=partial(_audit, db, "item_permit.book_submit_failed", permit_id, actor),
     )
     return get_item_permit(db, permit_id)
 

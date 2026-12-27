@@ -559,6 +559,7 @@ def submit_letter_book(
     *,
     actor: str | None,
     audit: Callable[[], None],
+    audit_failed: Callable[[dict[str, Any]], None],
     record_access_user: User | None = None,
 ) -> None:
     """Send a permit-style letter into the book approval chain (shared by the
@@ -567,7 +568,9 @@ def submit_letter_book(
     no login account); the auto paths catch it, the manual path surfaces it.
 
     ``audit`` stages the caller's audit row. The submission's own commit saves
-    it, so neither is stored without the other."""
+    it, so neither is stored without the other. ``audit_failed`` records why a
+    send failed, on every path, before the error is re-raised. A refused access
+    check is not a send and records nothing."""
     from app.services import book_service
 
     if record_access_user is not None:
@@ -575,18 +578,18 @@ def submit_letter_book(
             db, record_access_user, book_service.get_book(db, book_id), write=True
         )
 
-    submitter = db.scalar(select(User).where(User.email == actor)) if actor else None
-    if submitter is None:
-        raise ValidationFailedError(
-            "SUBMITTER_UNRESOLVED", "Could not resolve the submitting user account."
-        )
-    # Sessions run expire_on_commit=False. Refresh the collection defensively so
-    # submission always resolves the just-generated current revision.
-    book = db.get(Book, book_id)
-    if book is not None:
-        db.expire(book, ["versions"])
-    audit()
     try:
+        submitter = db.scalar(select(User).where(User.email == actor)) if actor else None
+        if submitter is None:
+            raise ValidationFailedError(
+                "SUBMITTER_UNRESOLVED", "Could not resolve the submitting user account."
+            )
+        # Sessions run expire_on_commit=False. Refresh the collection defensively so
+        # submission always resolves the just-generated current revision.
+        book = db.get(Book, book_id)
+        if book is not None:
+            db.expire(book, ["versions"])
+        audit()
         book_service.submit_for_approval(
             db,
             book_id,
@@ -595,8 +598,8 @@ def submit_letter_book(
             reviewer_user_ids=[],
             submitted_by_user_id=submitter.id,
         )
-    except Exception:
-        db.rollback()  # the staged audit row must not reach a later commit
+    except Exception as exc:
+        audit_letter_failure(db, audit_failed, exc)  # also drops the staged audit row
         raise
 
 
@@ -640,12 +643,9 @@ def _submit_book(db: Session, permit_id: int, book_id: int, *, actor: str | None
             audit=partial(
                 _audit, db, "permit.book_submitted", permit_id, actor, {"book_id": book_id}
             ),
+            audit_failed=partial(_audit, db, "permit.book_submit_failed", permit_id, actor),
         )
-    except Exception as exc:
-        failed = partial(_audit, db, "permit.book_submit_failed", permit_id, actor)
-        audit_letter_failure(db, failed, exc)
-        if not isinstance(exc, ValidationFailedError):
-            raise
+    except ValidationFailedError as exc:
         log.warning("permit %s: book submit failed: %s", permit_id, exc.message)
 
 
@@ -899,6 +899,7 @@ def submit_permit_book(db: Session, permit_id: int, *, actor: str | None = None)
         audit=partial(
             _audit, db, "permit.book_submitted", permit_id, actor, {"book_id": row.book_id}
         ),
+        audit_failed=partial(_audit, db, "permit.book_submit_failed", permit_id, actor),
     )
     return get_permit(db, permit_id)
 
