@@ -38,9 +38,12 @@ export function sendingPoll(
   return messages?.some((m) => m.status === 'queued') ? SENDING_POLL_MS : false
 }
 
-/** The server stopped mid-send, so the message may have arrived (`notify_dispatch._OUTCOME_UNKNOWN`). */
+/** The stored `notify_dispatch._OUTCOME_UNKNOWN`. */
+export const OUTCOME_UNKNOWN = 'Interrupted while sending; outcome unknown'
+
+/** The server stopped mid-send, or its answer was lost, so the message may have arrived. */
 export function isOutcomeUnknown(m: { status: string; error?: string | null }): boolean {
-  return m.status === 'failed' && m.error === 'Interrupted while sending; outcome unknown'
+  return m.status === 'failed' && m.error === OUTCOME_UNKNOWN
 }
 
 /** i18n key explaining why a message was not sent. */

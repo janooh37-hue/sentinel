@@ -16,7 +16,7 @@ import { toast } from '@/lib/toast'
 import { AlertTriangle, MessageCircle, QrCode, Unlink } from 'lucide-react'
 
 import { api, type AnnouncementOut, type GroupSendOut } from '@/lib/api'
-import { isOutcomeUnknown } from '@/lib/smsDelivery'
+import { isFinalError, isOutcomeUnknown } from '@/lib/smsDelivery'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useGatewayStatus, type GatewayState } from '@/lib/useGatewayStatus'
 import { FileDropzone } from './FileDropzone'
@@ -175,7 +175,7 @@ export function SendToGroupPage(): React.JSX.Element {
         toast.error(t('sendToGroup.recordChanged'), { id: toastId })
         return
       }
-      toast.error(t('sendToGroup.sendError'), { id: toastId })
+      toast.error(t(isFinalError(error) ? 'sendToGroup.sendError' : 'notify.outcomeUnknown'), { id: toastId })
     },
   })
 

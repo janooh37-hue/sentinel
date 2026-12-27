@@ -78,6 +78,22 @@ describe('SendButton', () => {
     confirm.mockRestore()
   })
 
+  it('asks before a repeat when the answer to a send was lost', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    status.mockResolvedValue({ enabled: true, last: null })
+    vi.mocked(sendNotify).mockClear()
+    vi.mocked(sendNotify).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    render(<SendButton eventType="leave_approved" recordId={1} />)
+    await wait(0)
+    await act(async () => { fireEvent.click(screen.getByRole('button')) })
+    expect(screen.getByRole('status')).toHaveTextContent('notify.outcomeUnknown')
+    await act(async () => { fireEvent.click(screen.getByRole('button')) })
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('notify.outcomeUnknown'))
+    expect(sendNotify).toHaveBeenCalledTimes(1)
+    vi.mocked(sendNotify).mockClear()
+    confirm.mockRestore()
+  })
+
   it('keeps a manual send with an unknown outcome, so the next press asks first', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     status.mockResolvedValue({ enabled: true, last: null })
