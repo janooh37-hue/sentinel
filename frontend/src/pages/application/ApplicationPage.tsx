@@ -241,17 +241,26 @@ function StandardApplicationPage(): React.JSX.Element {
   const [params] = useSearchParams()
   const [sequence, setSequence] = useState(0)
   const operatorId = useContext(AuthContext)?.user?.id
+  const place = JSON.stringify([operatorId, slug, params.get('employee_id'), sequence])
+  const revision = params.get('revise') ?? ''
+  // A saved revision drops `revise` from the address and stays on its form.
+  const [filed, setFiled] = useState<{ place: string; revision: string } | null>(null)
+  if (filed && (filed.place !== place || (revision && revision !== filed.revision))) setFiled(null)
 
-  // A new destination, employee or account gets its own form, upload callbacks and jobs.
+  // A new destination, employee, account or revision gets its own form, upload callbacks and jobs.
   return (
     <ServiceWorkspace
-      key={JSON.stringify([operatorId, slug, params.get('employee_id'), sequence])}
+      key={place + (revision || (filed?.place === place ? filed.revision : ''))}
       restart={() => setSequence((value) => value + 1)}
+      onRevisionFiled={() => setFiled({ place, revision })}
     />
   )
 }
 
-function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Element {
+function ServiceWorkspace({ restart, onRevisionFiled }: {
+  restart: () => void
+  onRevisionFiled: () => void
+}): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const { has, isLoading: capabilitiesLoading } = useCapabilities()
@@ -293,7 +302,6 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   // committed save so it regenerates a NEW version under the same ref. The API
   // authorizes the book; the URL only selects it.
   const [reviseParam, setReviseParam] = useSearchParam('revise')
-  const [initialRevision, setInitialRevision] = useState(reviseParam)
   // Interface language is a default for a new paper, never a command to replace it.
   const [preferArabicPaper] = useState(isAr && !reviseParam)
   const reviseBookId = /^\d+$/.test(reviseParam) ? Number(reviseParam) : null
@@ -375,9 +383,6 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const [lastSaved, setLastSaved] = useState<
     (SavedGeneration & { notification?: NotificationChoice }) | null
   >(null)
-  useEffect(() => {
-    if (initialRevision !== reviseParam && !saveComplete) restart()
-  }, [initialRevision, reviseParam, restart, saveComplete])
   const [approvedImport, setApprovedImport] = useState<(ApprovedViolationImportRead & { reportMonth: string }) | null>(null)
   const [approvedImportBusy, setApprovedImportBusy] = useState(false)
   const approvedImportSuccessRef = useRef<HTMLHeadingElement | null>(null)
@@ -1026,7 +1031,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
 
   // Never overwrite an unread draft while loading a schema or revising a record.
   const schemaReady = !!schemaQuery.data
-  const draftTemplate = schemaReady && mayDraft && reviseBookId === null ? selectedTemplate : null
+  const draftTemplate = schemaReady && mayDraft ? selectedTemplate : null
   const writeDraft = useCallback((values: Record<string, unknown>, employeeId: string | null, removed?: Record<string, unknown> | null) => {
     if (!draftTemplate) return
     const draftId = draftIdOf(draftTemplate)
@@ -1129,14 +1134,14 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         // SECOND save would hit the BOOK_NOT_REVISABLE guard. Clear it now (only
         // for committed saves, not previews) so subsequent saves behave normally.
         if (saved && reviseBookId !== null) {
-          setInitialRevision('')
+          onRevisionFiled()
           setReviseParam(null)
           // Its fields go with it; the form still on screen keeps the choice.
           setPickedStationery(stationery)
         }
       }
     },
-    [qc, selectedTemplate, t, i18n.language, setReviseParam, reviseBookId, stationery, ledgerReturn, navigate,
+    [qc, selectedTemplate, t, i18n.language, setReviseParam, onRevisionFiled, reviseBookId, stationery, ledgerReturn, navigate,
       removeSentDraft, writeDraft, ownsDraft, draftTemplate, settleDraft, form, selectedEmployee, retireOutdatedPreview],
   )
 
@@ -1237,8 +1242,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
 
   // Leaving inside the autosave delay must not lose the last words. A reload, a
   // closed tab or a phone putting the page away runs no cleanup, so those write
-  // at once too; localStorage finishes inside the event. Declared before the
-  // autosave effect so it runs before that effect's cleanup.
+  // at once too; localStorage finishes inside the event.
   useEffect(() => {
     const flushWhenHidden = (): void => {
       if (document.visibilityState === 'hidden') flushDraftWrite()
@@ -1284,10 +1288,8 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     if (changedRef.current) {
       persist(form.getValues() as Record<string, unknown>)
     }
-    return () => {
-      cancelDraftWrite()
-      subscription.unsubscribe()
-    }
+    // A waiting write stays: a newer one replaces it, or leaving runs it.
+    return () => subscription.unsubscribe()
   }, [draftTemplate, form, selectedEmployee, writeDraft, cancelDraftWrite])
 
   const handleSelectEmployee = (id: string | null): void => {

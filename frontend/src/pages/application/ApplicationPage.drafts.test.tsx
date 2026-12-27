@@ -363,6 +363,37 @@ describe('ApplicationPage drafts', () => {
     expect(storedSubject(template)).toBe('Sent text and more')
   })
 
+  it('keeps words typed just before going forward to a revision', async () => {
+    const user = userEvent.setup()
+    open()
+    await subject()
+    act(() => { void router.go!('/services/demo?revise=50') })
+    await waitFor(async () => expect(await subject()).toHaveValue('Filed text'))
+    act(() => { void router.go!(-1) })
+    await waitFor(async () => expect(await subject()).toHaveValue(''))
+    await user.type(await subject(), 'Typed')
+
+    act(() => { void router.go!(1) })
+
+    await waitFor(async () => expect(await subject()).toHaveValue('Filed text'))
+    await pastAutosave()
+    expect(storedSubject()).toBe('Typed')
+  })
+
+  it('keeps words still waiting to be written when the fields are read again', async () => {
+    const user = userEvent.setup()
+    const client = newClient()
+    const view = render(tree(client, OFFICER, '/services/demo'))
+    await user.type(await subject(), 'Typed')
+    vi.mocked(api.getTemplateFields).mockImplementation(() => new Promise(() => {}))
+
+    await act(async () => { void client.resetQueries({ queryKey: ['template-fields'] }) })
+    await pastAutosave()
+    view.unmount()
+
+    expect(storedSubject()).toBe('Typed')
+  })
+
   it('takes Save away when a value arrived while a failed Save waited', async () => {
     const user = userEvent.setup()
     open()
