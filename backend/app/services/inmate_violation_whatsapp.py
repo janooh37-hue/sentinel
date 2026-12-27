@@ -265,6 +265,7 @@ def _attempt(db: Session, row_id: int, *, now: datetime) -> bool:
 
     book_id = book.id  # nothing of the record is read once the post may be out
     text = caption(book, version)
+    prepared = (group, text, version.signed_pdf_path, version.signed_at)
     attachment, pdf_error = None, ""
     try:
         filename, data = announce_service.resolve_version_pdf(db, book, version)
@@ -278,6 +279,19 @@ def _attempt(db: Session, row_id: int, *, now: datetime) -> bool:
         .where(GroupAnnouncement.id == announcement_id)
         .values(body=text, attachment_name=attachment.filename if attachment else None)
     )
+    # Building the PDF takes time. That write holds the database, so what shows now
+    # stays true until the claim: a record made secret, voided or scanned again
+    # since the first look is not posted. The row stays queued for the next run.
+    reason, group_now, version, book = look()
+    if (
+        reason is not None
+        or version is None
+        or book is None
+        or (group_now, caption(book, version), version.signed_pdf_path, version.signed_at)
+        != prepared
+    ):
+        db.rollback()
+        return False
     if not _claim(
         db,
         row_id,

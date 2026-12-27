@@ -452,6 +452,37 @@ def test_two_threads_post_once(env: Any, monkeypatch: pytest.MonkeyPatch) -> Non
     assert _post(env.db).status == "sent"
 
 
+@pytest.mark.parametrize(
+    ("change", "after"),
+    [("secret", ("failed", 0)), ("new scan", ("sent", 1))],
+)
+def test_a_record_changed_while_its_pdf_is_built_is_not_posted(
+    env: Any, monkeypatch: pytest.MonkeyPatch, change: str, after: tuple[str, int]
+) -> None:
+    book = _approved_post(env)
+    book_id, version_id = book.id, book.versions[-1].id
+    real = announce_service.resolve_version_pdf
+
+    def resolve(db: Session, book_: Book, version: BookVersion) -> tuple[str, bytes]:
+        built = real(db, book_, version)
+        with session_mod.SessionLocal() as other:
+            if change == "secret":
+                other.get_one(Book, book_id).confidentiality = "secret"
+            else:
+                other.get_one(BookVersion, version_id).signed_at = datetime(2030, 1, 1)
+            other.commit()
+        return built
+
+    monkeypatch.setattr(announce_service, "resolve_version_pdf", resolve)
+    _run_queued(env)
+    assert env.sends == []
+    assert (_post(env.db).status, _post(env.db).attempts) == ("queued", 0)
+
+    monkeypatch.setattr(announce_service, "resolve_version_pdf", real)
+    assert inmate_violation_whatsapp.retry_due(env.db) == 1
+    assert (_post(env.db).status, len(env.sends)) == after
+
+
 def test_a_pdf_that_cannot_be_built_is_tried_again(
     env: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
