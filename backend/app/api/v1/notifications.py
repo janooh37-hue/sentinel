@@ -158,7 +158,11 @@ def _frame(counts: NotificationCounts) -> str:
     return f"event: counts\ndata: {counts.model_dump_json()}\n\n"
 
 
-@router.get("/stream")
+@router.get(
+    "/stream",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+)
 @passive_session
 async def stream(
     request: Request,
