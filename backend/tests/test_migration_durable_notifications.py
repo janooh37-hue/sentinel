@@ -46,9 +46,7 @@ def test_upgrade_keeps_old_rows_and_downgrade_removes_the_columns(tmp_path, monk
     command.upgrade(config, "0153_durable_notifications")
     for table, added in _ADDED.items():
         assert columns(table) == before[table][0] | added
-        assert all(
-            c["nullable"] for c in inspect(engine).get_columns(table) if c["name"] in added
-        )
+        assert all(c["nullable"] for c in inspect(engine).get_columns(table) if c["name"] in added)
     assert "ux_outbound_messages_idempotency_key" in indexes("outbound_messages")
     assert "ux_group_announcements_idempotency_key" in indexes("group_announcements")
     insert = text(

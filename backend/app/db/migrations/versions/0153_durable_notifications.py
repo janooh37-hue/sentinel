@@ -5,6 +5,7 @@ column is nullable, so rows written before this keep their meaning.
 """
 
 from collections.abc import Sequence
+from typing import Any
 
 import sqlalchemy as sa
 from alembic import op
@@ -14,7 +15,7 @@ down_revision: str | Sequence[str] | None = "0152_uniform_shared_drawings"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_COLUMNS: tuple[tuple[str, str, sa.types.TypeEngine], ...] = (
+_COLUMNS: tuple[tuple[str, str, sa.types.TypeEngine[Any]], ...] = (
     ("outbound_messages", "claimed_at", sa.DateTime()),
     ("outbound_messages", "idempotency_key", sa.String(36)),
     ("group_announcements", "idempotency_key", sa.String(64)),

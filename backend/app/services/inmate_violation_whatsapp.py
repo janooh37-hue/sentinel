@@ -135,7 +135,7 @@ def _after_rollback(session: Session) -> None:
     session.info.pop(_PENDING, None)
 
 
-def _unclaimed() -> Select[tuple[int]]:
+def _unclaimed() -> Select[int]:
     return (
         select(GroupAnnouncementSend.id)
         .join(GroupAnnouncement, GroupAnnouncement.id == GroupAnnouncementSend.announcement_id)
