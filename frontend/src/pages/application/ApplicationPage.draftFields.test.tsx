@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, type RenderResult } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as ApiModule from '@/lib/api'
@@ -130,9 +130,9 @@ const FIELDS: Record<string, ReturnType<typeof field>[]> = {
 const newClient = (): QueryClient => new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
 /** Lets a test follow a link the page itself does not hold. */
-const router = {} as { go: NavigateFunction }
+const router = {} as { go: NavigateFunction; at: Location }
 function Navigator(): null {
-  Object.assign(router, { go: useNavigate() })
+  Object.assign(router, { go: useNavigate(), at: useLocation() })
   return null
 }
 
@@ -651,6 +651,23 @@ describe('ApplicationPage drafts with the real fields', () => {
 
     expect(draft(LEAVE), 'after the next pick').toMatchObject({ __employeeId: 'G1', total_days: '3' })
     expect(await textbox('total_days')).toHaveValue(next === 'Pick G2' ? '' : '3')
+  })
+
+  it('offers the form again after a refresh when its employee was picked after clearing another', async () => {
+    const user = userEvent.setup()
+    const first = open(LEAVE, '?employee_id=G1')
+    await embed()
+    await pick(user, 'Clear employee')
+    await user.type(await textbox('total_days'), '6')
+    await pick(user, 'Pick G2')
+    await pastAutosave()
+    const { search, state } = router.at
+    first.unmount()
+
+    open(LEAVE, search, newClient(), state as object)
+    await waitFor(async () => expect(await textbox('total_days')).toHaveValue('6'))
+    expect(screen.getByText('Draft restored')).toBeVisible()
+    expect(draft(LEAVE)).toMatchObject({ __employeeId: 'G2', total_days: '6' })
   })
 
   /** A sick note handed over by Intake, on a leave form that can hold it. */

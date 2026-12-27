@@ -300,6 +300,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   // Values brought over by the other paper's tab or the Store's HQ request are
   // not a return to an unfinished draft, so no notice announces them.
   const [carriedDraft] = useState(() => !!(location.state as { carriedDraft?: boolean } | null)?.carriedDraft)
+  // After a refresh: the draft's employee was picked on this page, after clearing another.
+  const [employeePicked] = useState(() => !!(location.state as { employeePicked?: boolean } | null)?.employeePicked)
 
   // Revise mode — "Revise & regenerate" links to `/services/<slug>?revise=<id>`.
   // We prefill the originating form and thread `revise_of_book_id` into the
@@ -1173,7 +1175,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     // A picker selection has no URL parameter. Only resume it for the same
     // operator; an explicit employee link or an incoming scan always wins.
     const scanned = !!(pendingAttachment || pendingInjection)
-    const resumeEmployee = !scanned && employeeIdFromUrl === null && !isAdminCategory && !scoped && operator &&
+    const resumeEmployee = !scanned && (employeeIdFromUrl === null || employeePicked) && !isAdminCategory && !scoped && operator &&
       draft?.__ownerId === operator.id && typeof draft.__employeeId === 'string'
       ? draft.__employeeId : null
     if (resumeEmployee) setSelectedEmployee(resumeEmployee)
@@ -1324,6 +1326,10 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       changedRef.current = true
       writeDraft(form.getValues(), id)
       setSelectedEmployee(id)
+      // The address still says "cleared", and changing it would start the form over.
+      if (employeeIdFromUrl === '') {
+        setSearchParams(searchParams, { replace: true, state: { ...location.state as object | null, employeePicked: true } })
+      }
     }
   }
 
