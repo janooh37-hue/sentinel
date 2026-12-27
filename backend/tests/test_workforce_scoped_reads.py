@@ -14,7 +14,12 @@ from app.db.workforce_models import (
 )
 from app.services import perm_service, workforce_read_service
 from app.services.workforce_access_service import organization_scope
-from app.services.workforce_scope_service import WorkforceScope, WorkforceScopeEntry
+from app.services.workforce_scope_service import (
+    WorkforceScope,
+    WorkforceScopeEntry,
+    decode_cursor,
+    encode_cursor,
+)
 from tests.test_workforce_api_permissions import _client, _scope, _user
 
 
@@ -305,3 +310,133 @@ def test_duty_event_reads_filter_captured_destination_for_all_scope_tiers(db_ses
         )
         == 2
     )
+
+
+def _messy_duty_events(db, actor_id: int) -> list[DutyAssignmentEvent]:
+    """Every destination shape a grant can meet, newest first, with tied timestamps."""
+    first = _employee("G-PAGE-1", department="Operations")
+    second = _employee("G-PAGE-2", department="Finance")
+    db.add_all([first, second])
+    db.flush()
+    events = []
+    for department in (None, "Operations", "\u00a0Operations\t", "Finance", "  "):
+        for unit in (None, "Gate 1", "\u3000Gate 1 ", "Gate 2"):
+            for post in (None, "North", "North\r\n", "South"):
+                if post is not None and unit is None:
+                    continue
+                events.append(
+                    DutyAssignmentEvent(
+                        employee_id=(first if len(events) % 3 else second).id,
+                        event_type="manual_change",
+                        to_department=department,
+                        to_unit=unit,
+                        to_post=post,
+                        effective_at=datetime(2026, 8, 1) + timedelta(hours=len(events) // 4),
+                        actor_user_id=actor_id,
+                    )
+                )
+    db.add_all(events)
+    db.commit()
+    return sorted(events, key=lambda row: (row.effective_at, row.id), reverse=True)
+
+
+def test_duty_event_pages_filtered_in_sql_match_the_scope_predicate(db_session) -> None:
+    actor = _user(db_session, email="duty-event-pages@test.ae")
+    events = _messy_duty_events(db_session, actor.id)
+    # An employee number is trimmed like the hierarchy; a blank one is in no scope.
+    odd = [_employee(number, department="Operations") for number in (" G-PAGE-2\t", "\u00a0")]
+    db_session.add_all(odd)
+    db_session.flush()
+    newest = [
+        DutyAssignmentEvent(
+            employee_id=row.id,
+            event_type="manual_change",
+            to_department="Operations",
+            to_unit="Gate 1",
+            effective_at=datetime(2026, 9, 1),
+            actor_user_id=actor.id,
+        )
+        for row in odd
+    ]
+    db_session.add_all(newest)
+    db_session.commit()
+    events = sorted([*events, *newest], key=lambda row: (row.effective_at, row.id), reverse=True)
+    department = WorkforceScopeEntry(scope_kind="department", department="Operations")
+    unit = WorkforceScopeEntry(scope_kind="duty_unit", duty_unit="Gate 1")
+    pinned_unit = WorkforceScopeEntry(
+        scope_kind="duty_unit", department="Finance", duty_unit="Gate 2"
+    )
+    post = WorkforceScopeEntry(scope_kind="duty_post", duty_unit="Gate 2", duty_post="North")
+    own = WorkforceScopeEntry(scope_kind="self", employee_id="G-PAGE-2")
+    everyone = WorkforceScopeEntry(scope_kind="organization")
+    scopes = [
+        WorkforceScope(),
+        *(WorkforceScope(entries=(entry,)) for entry in (department, unit, pinned_unit, post)),
+        WorkforceScope(entries=(own, post)),
+        WorkforceScope(entries=(everyone,)),
+        WorkforceScope(entries=(everyone,), requested_department="Operations"),
+        WorkforceScope(entries=(department,), requested_duty_unit="Gate 1"),
+        WorkforceScope(entries=(unit,), requested_duty_post="North"),
+    ]
+
+    for scope in scopes:
+        expected = [
+            row.id
+            for row in events
+            if scope.allows_employee(
+                employee_id=row.employee_id,
+                department=row.to_department,
+                duty_unit=row.to_unit,
+                duty_post=row.to_post,
+            )
+        ]
+        paged = [
+            row["id"]
+            for offset in range(0, len(events), 7)
+            for row in workforce_read_service.list_duty_assignment_events(
+                db_session, scope=scope, offset=offset, limit=7
+            )
+        ]
+        assert paged == expected, scope
+
+
+def test_duty_event_endpoint_loads_one_page_and_keeps_its_cursor(api_db) -> None:
+    admin = _user(api_db, email="duty-event-cursor@test.ae", role="admin")
+    expected = [row.id for row in _messy_duty_events(api_db, admin.id)]
+    client = _client(api_db, admin)
+    api_db.expunge_all()
+    loaded: list[int] = []
+
+    def record(row: DutyAssignmentEvent, _context: object) -> None:
+        loaded.append(row.id)
+
+    event.listen(DutyAssignmentEvent, "load", record)
+    try:
+        first = client.get("/api/v1/workforce/duty-assignment-events?limit=5")
+    finally:
+        event.remove(DutyAssignmentEvent, "load", record)
+    assert first.status_code == 200, first.text
+    assert [row["id"] for row in first.json()["items"]] == expected[:5]
+    assert len(loaded) == 6
+
+    seen = [row["id"] for row in first.json()["items"]]
+    cursor = first.json()["next_cursor"]
+    assert decode_cursor(cursor) | {"scope": "", "position": 0} == {
+        "endpoint": "duty-events",
+        "filters": "{}",
+        "scope": "",
+        "position": 0,
+    }
+    assert decode_cursor(cursor)["position"] == 5
+    while cursor is not None:
+        page = client.get(
+            "/api/v1/workforce/duty-assignment-events", params={"limit": 5, "cursor": cursor}
+        ).json()
+        seen += [row["id"] for row in page["items"]]
+        cursor = page["next_cursor"]
+    assert seen == expected
+
+    past_the_end = encode_cursor({**decode_cursor(first.json()["next_cursor"]), "position": 2**70})
+    assert client.get(
+        "/api/v1/workforce/duty-assignment-events", params={"cursor": past_the_end}
+    ).json() == {"items": [], "next_cursor": None}
