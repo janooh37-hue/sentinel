@@ -544,3 +544,105 @@ def test_a_revised_and_approved_version_posts_once(env: Any) -> None:
     inmate_violation_whatsapp.deliver(revision.id)
     scheduler_service._run_notify_retry()
     assert len(env.sends) == 2
+
+
+def _scan_approved(env: Any) -> Book:
+    """Approved by filing a signed scan, so it can be unfiled and filed again."""
+    _configure(env.db)
+    _, mgr = _manager_user(env.db)
+    book = _generate(env.db, mgr, approve=False)
+    _file_scan(env, book)
+    return book
+
+
+def _file_scan(env: Any, book: Book) -> None:
+    data = _write_pdf(get_settings().data_dir / "scan.docx").read_bytes()
+    book_service.add_attachment(env.db, book.id, "a.pdf", data, as_signed=True)
+
+
+@pytest.mark.parametrize("cause", ["unapproved", "group", "refused"])
+def test_an_alert_that_ended_undelivered_is_posted_on_reapproval(
+    env: Any, monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    real = openwa_client.send_file
+    if cause == "refused":
+        _gateway_answers(env, monkeypatch, _REFUSED)
+    book = _scan_approved(env)
+    if cause == "refused":
+        _run_queued(env)  # tried once and certainly not taken
+        assert (_post(env.db).status, _post(env.db).attempts) == ("queued", 1)
+        monkeypatch.setattr(openwa_client, "send_file", real)
+    env.queued.clear()
+    if cause == "group":
+        inmate_violation_whatsapp.set_group(env.db, None, actor="test")
+    else:
+        book_service.unfile_signed_copy(env.db, book.id)
+    inmate_violation_whatsapp.retry_due(env.db, now=notify_dispatch._now() + timedelta(hours=1))
+    assert _post(env.db).status == "failed"
+    if cause == "group":
+        inmate_violation_whatsapp.set_group(env.db, GROUP, actor="test")
+        book_service.unfile_signed_copy(env.db, book.id)
+    parent = env.db.get_one(GroupAnnouncement, _post(env.db).announcement_id)
+    parent.created_at -= timedelta(hours=13)  # the first window is over
+    env.db.commit()
+
+    _file_scan(env, book)
+    _run_queued(env)
+
+    post = _post(env.db)
+    assert (len(env.sends), post.status, post.attempts, post.error) == (1, "sent", 1, None)
+
+
+@pytest.mark.parametrize("ending", ["sent", "unknown", "stopped"])
+def test_an_alert_that_may_have_arrived_is_not_posted_again(
+    env: Any, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    calls: list[int] = []
+
+    def answer(*_args: Any, **_kwargs: Any) -> openwa_client.SendResult:
+        calls.append(1)
+        if ending == "stopped":
+            raise _Stopped
+        return openwa_client.SendResult(ok=ending == "sent", unknown=ending == "unknown")
+
+    monkeypatch.setattr(openwa_client, "send_file", answer)
+    book = _scan_approved(env)
+    version_id = book.versions[-1].id
+    if ending == "stopped":
+        with pytest.raises(_Stopped):
+            inmate_violation_whatsapp.deliver(version_id)
+        env.queued.clear()
+        later = _post(env.db).claimed_at + notify_dispatch.CLAIM_TIMEOUT + timedelta(seconds=1)
+        announce_service.fail_interrupted_sends(env.db, now=later)
+    else:
+        _run_queued(env)
+    ended = _post(env.db).status
+
+    book_service.unfile_signed_copy(env.db, book.id)
+    _file_scan(env, book)
+    _run_queued(env)
+    inmate_violation_whatsapp.retry_due(env.db, now=notify_dispatch._now() + timedelta(hours=1))
+
+    assert (len(calls), _post(env.db).status) == (1, ended)
+
+
+def test_a_reapproval_while_the_post_is_being_ended_is_not_lost(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = _scan_approved(env)
+    env.queued.clear()
+    book_service.unfile_signed_copy(env.db, book.id)
+    real = inmate_violation_whatsapp._no_longer_due
+    approved_again: list[int] = []
+
+    def check(*args: Any) -> str | None:
+        reason = real(*args)
+        if not approved_again:  # between the job's look and its write
+            approved_again.append(1)
+            _file_scan(env, book)
+        return reason
+
+    monkeypatch.setattr(inmate_violation_whatsapp, "_no_longer_due", check)
+    inmate_violation_whatsapp.retry_due(env.db)
+    inmate_violation_whatsapp.retry_due(env.db, now=notify_dispatch._now() + timedelta(hours=1))
+    assert (len(env.sends), _post(env.db).status) == (1, "sent")

@@ -52,7 +52,7 @@ _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="icv-whatsapp")
 
 def get_group(db: Session) -> tuple[str, str] | None:
     """The configured ``(group_id, group_name)``, or None when the feature is off."""
-    row = db.get(AppSetting, SETTING_KEY)
+    row = db.get(AppSetting, SETTING_KEY, populate_existing=True)
     value = json.loads(row.value) if row is not None else None
     if not isinstance(value, dict) or not value.get("id"):
         return None
@@ -87,7 +87,8 @@ def queue_send(db: Session, version: BookVersion) -> None:
     """Queue the group post for *version* in the caller's own transaction.
 
     No-op unless the version is an approved Inmate Conduct Violations record,
-    OpenWA is enabled, a group is configured and the version was never queued.
+    OpenWA is enabled, a group is configured and the version was never queued,
+    or its post ended with certainly nothing delivered.
     """
     if version.template_id != TEMPLATE_ID or version.status != "approved":
         return
@@ -101,27 +102,60 @@ def queue_send(db: Session, version: BookVersion) -> None:
         db.flush()
     key = f"{KEY_PREFIX}{version.id}"
     queued = select(GroupAnnouncement.id).where(GroupAnnouncement.idempotency_key == key)
-    posted_before = select(AuditLog.id).where(
-        AuditLog.action == SENT_ACTION,
-        AuditLog.entity_type == "book_version",
-        AuditLog.entity_id == str(version.id),
-    )
-    if db.scalar(queued) is not None or db.scalar(posted_before.limit(1)) is not None:
-        return
+    announcement_id = db.scalar(queued)
+    if announcement_id is not None:
+        if not _revive(db, announcement_id):
+            return
+    else:
+        posted_before = select(AuditLog.id).where(
+            AuditLog.action == SENT_ACTION,
+            AuditLog.entity_type == "book_version",
+            AuditLog.entity_id == str(version.id),
+        )
+        if db.scalar(posted_before.limit(1)) is not None:
+            return
 
-    from app.services import announce_service
+        from app.services import announce_service
 
-    announce_service.queue_group_sends(
-        db,
-        groups=[group],
-        body=None,  # the caption and the PDF are built at each attempt
-        attachment_kind="book",
-        attachment_name=None,
-        book_id=book.id,
-        sent_by=None,
-        idempotency_key=key,
-    )
+        announce_service.queue_group_sends(
+            db,
+            groups=[group],
+            body=None,  # the caption and the PDF are built at each attempt
+            attachment_kind="book",
+            attachment_name=None,
+            book_id=book.id,
+            sent_by=None,
+            idempotency_key=key,
+        )
     db.info.setdefault(_PENDING, set()).add(version.id)
+
+
+def _revive(db: Session, announcement_id: int) -> bool:
+    """Queue again a post that ended with certainly nothing delivered.
+
+    A post keeps ``claimed_at`` once the gateway may have taken it, or after its
+    last attempt. A failed one without it was never attempted, or every attempt
+    was refused before the record or the settings stopped it.
+    """
+    revived = db.execute(
+        update(GroupAnnouncementSend)
+        .where(
+            GroupAnnouncementSend.announcement_id == announcement_id,
+            GroupAnnouncementSend.status == "failed",
+            GroupAnnouncementSend.claimed_at.is_(None),
+        )
+        .values(status="queued", attempts=0, next_retry_at=None, error=None)
+    )
+    if not revived.rowcount:  # type: ignore[attr-defined]
+        return False
+    from app.services import notify_dispatch
+
+    db.execute(  # the retry window runs from here again
+        update(GroupAnnouncement)
+        .where(GroupAnnouncement.id == announcement_id)
+        .values(created_at=notify_dispatch._now())
+    )
+    return True
 
 
 @event.listens_for(Session, "after_commit")
@@ -199,18 +233,30 @@ def _attempt(db: Session, row_id: int, *, now: datetime) -> bool:
     parent = db.get_one(GroupAnnouncement, row.announcement_id, populate_existing=True)
     assert parent.idempotency_key is not None  # only automatic posts are attempted
     version_id = int(parent.idempotency_key.removeprefix(KEY_PREFIX))
-    version = db.get(BookVersion, version_id, populate_existing=True)
-    book = None if version is None else db.get(Book, version.book_id, populate_existing=True)
-    group = get_group(db)
     announcement_id, attempts = parent.id, row.attempts or 0
     deadline = parent.created_at + _RETRY_WINDOW
 
-    reason = _no_longer_due(group, version, book)
-    if reason is None and now > deadline:
-        reason = "Gave up: too long since the approval"
+    def look() -> tuple[str | None, tuple[str, str] | None, BookVersion | None, Book | None]:
+        version = db.get(BookVersion, version_id, populate_existing=True)
+        book = None if version is None else db.get(Book, version.book_id, populate_existing=True)
+        group = get_group(db)
+        reason = _no_longer_due(group, version, book)
+        if reason is None and now > deadline:
+            reason = "Gave up: too long since the approval"
+        return reason, group, version, book
+
+    reason, group, version, book = look()
     if reason is not None:
+        if not _update_unclaimed(db, row_id, attempts, status="failed", error=reason):
+            return False
+        # That write holds the database: an approval saved since the first look
+        # shows now, and a later one finds the post ended and queues it again.
+        if look()[0] is None:
+            db.rollback()
+            return False
+        db.commit()
         log.warning("inmate violation WhatsApp post for version %s ended: %s", version_id, reason)
-        return _claim(db, row_id, attempts, status="failed", error=reason)
+        return True
     assert group is not None and version is not None and book is not None
 
     text = caption(book, version)
@@ -279,7 +325,14 @@ def _attempt(db: Session, row_id: int, *, now: datetime) -> bool:
 
 
 def _claim(db: Session, row_id: int, seen: int, /, **values: object) -> bool:
-    """Update a row still queued, unclaimed and tried ``seen`` times, and commit."""
+    """:func:`_update_unclaimed`, committed."""
+    claimed = _update_unclaimed(db, row_id, seen, **values)
+    db.commit()
+    return claimed
+
+
+def _update_unclaimed(db: Session, row_id: int, seen: int, /, **values: object) -> bool:
+    """Update a row still queued, unclaimed and tried ``seen`` times."""
     claim = db.execute(
         update(GroupAnnouncementSend)
         .where(
@@ -290,7 +343,6 @@ def _claim(db: Session, row_id: int, seen: int, /, **values: object) -> bool:
         )
         .values(**values)
     )
-    db.commit()
     return bool(claim.rowcount)  # type: ignore[attr-defined]
 
 
@@ -329,6 +381,7 @@ def _outcome(
         return {"status": "failed", "error": f"Gave up after {attempts} attempts: {result.error}"}
     return {
         "status": "queued",
+        # Certainly not taken. ``_revive`` relies on the claim being cleared.
         "claimed_at": None,
         "next_retry_at": retry_at,
         "error": result.error,
