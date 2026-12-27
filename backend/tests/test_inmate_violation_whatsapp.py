@@ -10,7 +10,7 @@ from __future__ import annotations
 import io
 import threading
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -668,3 +668,27 @@ def test_a_sent_post_is_recorded_without_reading_the_record_again(
     monkeypatch.setattr(session_mod, "SessionLocal", sessionmaker(bind=env.db.get_bind()))
     _run_queued(env)
     assert _post(env.db).status == "sent"
+
+
+def test_each_claim_in_a_retry_run_has_its_own_time(
+    env: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A long run must not stamp a late claim as old enough to be interrupted."""
+    _configure(env.db)
+    _, mgr = _manager_user(env.db)
+    _generate(env.db, mgr, approve=True)
+    _generate(env.db, mgr, approve=True)
+    env.queued.clear()
+    start = notify_dispatch._now()
+    ticks: list[int] = []
+
+    def clock() -> datetime:
+        ticks.append(1)
+        return start + timedelta(minutes=len(ticks))
+
+    monkeypatch.setattr(notify_dispatch, "_now", clock)
+    assert inmate_violation_whatsapp.retry_due(env.db) == 2
+    claims = env.db.scalars(
+        select(GroupAnnouncementSend.claimed_at).order_by(GroupAnnouncementSend.id)
+    ).all()
+    assert claims[0] < claims[1]

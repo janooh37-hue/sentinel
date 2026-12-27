@@ -200,20 +200,21 @@ def retry_due(db: Session, *, now: datetime | None = None) -> int:
     """Attempt the queued posts that are due; return how many are finished."""
     from app.services import notify_dispatch
 
-    now = now or notify_dispatch._now()
+    started = now or notify_dispatch._now()
     due = db.scalars(
         _unclaimed().where(
             GroupAnnouncement.idempotency_key.startswith(KEY_PREFIX),
             or_(
                 GroupAnnouncementSend.next_retry_at.is_(None),
-                GroupAnnouncementSend.next_retry_at <= now,
+                GroupAnnouncementSend.next_retry_at <= started,
             ),
         )
     ).all()
     finished = 0
     for row_id in due:
         try:
-            finished += _attempt(db, row_id, now=now)
+            # Each claim is timed when it is made: an earlier post can take minutes.
+            finished += _attempt(db, row_id, now=now or notify_dispatch._now())
         except Exception:
             db.rollback()  # or every later post fails on the same session
             log.exception("inmate violation WhatsApp retry failed for send %s", row_id)
