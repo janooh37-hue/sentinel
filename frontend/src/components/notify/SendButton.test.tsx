@@ -77,4 +77,24 @@ describe('SendButton', () => {
     expect(sendNotify).not.toHaveBeenCalled()
     confirm.mockRestore()
   })
+
+  it('keeps a manual send with an unknown outcome, so the next press asks first', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    status.mockResolvedValue({ enabled: true, last: null })
+    vi.mocked(sendNotify).mockResolvedValue({
+      status: 'failed',
+      channel: null,
+      fell_back: false,
+      message_id: null,
+      error: 'Interrupted while sending; outcome unknown',
+    })
+    render(<SendButton eventType="leave_approved" recordId={1} />)
+    await wait(0)
+    await act(async () => { fireEvent.click(screen.getByRole('button')) })
+    expect(screen.getByRole('status')).toHaveTextContent('notify.outcomeUnknown')
+    await act(async () => { fireEvent.click(screen.getByRole('button')) })
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('notify.outcomeUnknown'))
+    expect(sendNotify).toHaveBeenCalledTimes(1)
+    confirm.mockRestore()
+  })
 })

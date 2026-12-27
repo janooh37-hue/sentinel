@@ -67,24 +67,21 @@ export function SendButton({ eventType, recordId }: Props) {
     setError(null)
     try {
       const res = await sendNotify(eventType, recordId)
-      if (res.status === 'sent' || res.status === 'queued') {
-        setLast({
-          ...(last as NotifyStatus),
-          status: res.status as NotifyStatus['status'],
-          channel: (res.channel as NotifyStatus['channel']) ?? null,
-          delivery_state: null,
-          error: null,
-          created_at: new Date().toISOString(),
-          event_type: eventType,
-          event_ref: `${eventType}:${recordId}`,
-          fell_back: res.fell_back,
-          fallback_reason: null,
-          language: last?.language ?? 'ar',
-          id: last?.id ?? 0,
-        })
-      } else {
-        setError(res.error ?? t('notify.failed'))
-      }
+      // A failure is kept too: an unknown outcome must be asked about before a repeat.
+      setLast({
+        ...(last as NotifyStatus),
+        status: res.status as NotifyStatus['status'],
+        channel: (res.channel as NotifyStatus['channel']) ?? null,
+        delivery_state: null,
+        error: res.error,
+        created_at: new Date().toISOString(),
+        event_type: eventType,
+        event_ref: `${eventType}:${recordId}`,
+        fell_back: res.fell_back,
+        fallback_reason: null,
+        language: last?.language ?? 'ar',
+        id: last?.id ?? 0,
+      })
     } catch {
       setError(t('notify.failed'))
     } finally {
