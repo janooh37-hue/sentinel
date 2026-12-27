@@ -437,8 +437,11 @@ describe('SendToGroupPage', () => {
     vi.mocked(api.sendAnnouncement).mockResolvedValue({
       announcement_id: 1,
       sent: 0,
-      failed: 2,
-      results: [{ group_id: 'g1', group_name: 'Alpha group', ok: false, error: unknown }],
+      failed: 3,
+      results: [
+        { group_id: 'g1', group_name: 'Alpha group', ok: false, error: unknown },
+        { group_id: 'g2', group_name: 'Beta group', ok: false, error: 'HTTP 500' },
+      ],
       direct_results: [
         { employee_id: 'G-1023', employee_name: 'Ahmed', ok: false, fell_back: false, error: unknown },
       ],
@@ -451,6 +454,8 @@ describe('SendToGroupPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'sendToGroup.confirmSend.send' }))
     await screen.findByText('Ahmed')
     expect(screen.queryAllByText(/notify\.outcomeUnknown/)).toHaveLength(2)
-    expect(screen.queryByText(/sendToGroup\.groupSendFailed/)).not.toBeInTheDocument()
+    expect(screen.queryAllByText(/sendToGroup\.groupSendFailed/)).toHaveLength(1)
+    expect(screen.getByText('sendToGroup.resultFailed:1')).toBeInTheDocument()
+    expect(screen.getByText('sendToGroup.resultUnknown:2')).toBeInTheDocument()
   })
 })

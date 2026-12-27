@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
 import { api, type DigestPreview, type DigestSendResult, type DigestSkipOut } from '@/lib/api'
+import { isFinalError } from '@/lib/smsDelivery'
 
 interface Props {
   /** Active duty unit (Arabic name). Must not be UNASSIGNED. */
@@ -66,8 +67,8 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
       setPreview(null)
       toast.success(t('leaveDigest.sendComplete'), { id: toastId })
     },
-    onError: (_err, _to, context) => {
-      toast.error(t('leaveDigest.sendError'), { id: context?.toastId })
+    onError: (error, _to, context) => {
+      toast.error(t(isFinalError(error) ? 'leaveDigest.sendError' : 'notify.outcomeUnknown'), { id: context?.toastId })
     },
   })
 

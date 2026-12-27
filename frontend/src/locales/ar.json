@@ -10461,6 +10461,7 @@
     "send": "إرسال",
     "resultSent": "تم الإرسال: {{count}}",
     "resultFailed": "فشل: {{count}}",
+    "resultUnknown": "ربما وصلت: {{count}}",
     "sendError": "تعذّر إرسال الإعلان. حاول مرة أخرى.",
     "recordChanged": "لم يُرسل شيء. تغيّر السجل. اختره مرة أخرى لمراجعة ملف PDF الجديد.",
     "needContent": "اكتب رسالة أو أضف مرفقًا",

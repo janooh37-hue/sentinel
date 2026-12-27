@@ -31,13 +31,36 @@ import { applyMentions, type MentionTarget } from './mention'
 
 type AttachMode = 'none' | 'book' | 'upload'
 
+interface RecipientResult {
+  ok: boolean
+  error?: string | null
+}
+
+const maybeArrived = ({ ok, error }: RecipientResult): boolean =>
+  !ok && isOutcomeUnknown({ status: 'failed', error })
+
+/** The server counts a message that may have arrived as failed; staff see it apart. */
+function ResultCounts({ result }: { result: AnnouncementOut }): React.JSX.Element {
+  const { t } = useTranslation()
+  const recipients: RecipientResult[] = [...result.results, ...(result.direct_results ?? [])]
+  const unknown = recipients.filter(maybeArrived).length
+  const failed = result.failed - unknown
+  return (
+    <div className="mb-3 flex gap-4 text-[0.88em] font-semibold">
+      <span className="text-green-600">{t('sendToGroup.resultSent', { count: result.sent })}</span>
+      {failed > 0 && <span className="text-destructive">{t('sendToGroup.resultFailed', { count: failed })}</span>}
+      {unknown > 0 && <span className="text-destructive">{t('sendToGroup.resultUnknown', { count: unknown })}</span>}
+    </div>
+  )
+}
+
 /** Why a recipient shows ✗: a message that may have arrived is not called failed. */
 function SendFailure({ error }: { error?: string | null }): React.JSX.Element {
   const { t } = useTranslation()
-  const maybeArrived = isOutcomeUnknown({ status: 'failed', error })
+  const unknown = maybeArrived({ ok: false, error })
   return (
-    <span className="text-muted-foreground" title={maybeArrived ? undefined : (error ?? undefined)}>
-      — {t(maybeArrived ? 'notify.outcomeUnknown' : 'sendToGroup.groupSendFailed')}
+    <span className="text-muted-foreground" title={unknown ? undefined : (error ?? undefined)}>
+      — {t(unknown ? 'notify.outcomeUnknown' : 'sendToGroup.groupSendFailed')}
     </span>
   )
 }
@@ -755,12 +778,7 @@ export function SendToGroupPage(): React.JSX.Element {
       {/* Result panel */}
       {result && (
         <div className="mt-8 rounded-lg border border-border bg-surface p-4">
-          <div className="mb-3 flex gap-4 text-[0.88em] font-semibold">
-            <span className="text-green-600">{t('sendToGroup.resultSent', { count: result.sent })}</span>
-            {result.failed > 0 && (
-              <span className="text-destructive">{t('sendToGroup.resultFailed', { count: result.failed })}</span>
-            )}
-          </div>
+          <ResultCounts result={result} />
           <ul className="space-y-1">
             {result.results.map((row: GroupSendOut) => (
               <li

@@ -19,16 +19,17 @@ vi.mock('react-i18next', () => ({
   }, i18n: { language: 'ar' } }),
 }))
 vi.mock('@/lib/toast', () => ({ toast: { loading: vi.fn(() => 'pending-digest'), dismiss: vi.fn(), success: vi.fn(), error: vi.fn() } }))
-vi.mock('@/lib/api', () => ({
+vi.mock('@/lib/api', async (original) => ({
+  ...(await original<typeof import('@/lib/api')>()),
   api: {
     previewLeaveDigest: vi.fn(),
     sendLeaveDigest: vi.fn(),
   },
-  apiErrorMessage: (e: unknown) => String(e),
 }))
 
 import userEvent from '@testing-library/user-event'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
+import { toast } from '@/lib/toast'
 import { LeaveDigestPanel } from './LeaveDigestPanel'
 
 const PREVIEW_RESULT = {
@@ -117,6 +118,18 @@ describe('LeaveDigestPanel', () => {
     await userEvent.click(send)
     expect(confirm).toHaveBeenCalledTimes(next === 'asks' ? 1 : 0)
     confirm.mockRestore()
+  })
+
+  it.each([
+    [new TypeError('Failed to fetch'), 'notify.outcomeUnknown'],
+    [new ApiError(502, 'HTTP_502', 'Bad gateway'), 'notify.outcomeUnknown'],
+    [new ApiError(403, 'FORBIDDEN', 'No'), 'leaveDigest.sendError'],
+  ])('says after %s: %s', async (error, message) => {
+    vi.mocked(toast.error).mockClear()
+    vi.mocked(api.sendLeaveDigest).mockRejectedValueOnce(error)
+    renderPanel()
+    await userEvent.click(screen.getByRole('button', { name: 'leaveDigest.sendNow' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message, { id: 'pending-digest' }))
   })
 
   it('asks before repeating a send with an unknown outcome', async () => {
