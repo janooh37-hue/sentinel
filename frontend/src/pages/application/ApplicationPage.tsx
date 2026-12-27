@@ -1177,12 +1177,15 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     if (resumeEmployee) setSelectedEmployee(resumeEmployee)
     let base: AttachmentsState | null = null
     let restoredValues: Record<string, unknown> | null = null
-    if (draft && (isAdminCategory || (draft.__employeeId ?? null) === (selectedEmployee ?? resumeEmployee))) {
+    // A sick note is no part of another kind of leave: the scan opens its own form.
+    const otherLeave = pendingInjection?.document_type === 'sick_leave' &&
+      !!draft?.leave_type && draft.leave_type !== 'Sick Leave'
+    if (draft && !otherLeave && (isAdminCategory || (draft.__employeeId ?? null) === (selectedEmployee ?? resumeEmployee))) {
       // Metadata is not part of the document's fields.
       const { __attachments, __stationery, __confidentiality, __classification, __template, ...values } = draft
       delete values.__employeeId
       delete values.__ownerId
-      // A sick note on top of an unfinished leave makes it a sick leave.
+      // An unfinished leave with no type yet keeps the one the sick note set.
       if (pendingInjection?.document_type === 'sick_leave') delete values.leave_type
       // The other paper's own fields stay in storage, out of this form and its requests.
       restoredValues = paperPair ? paperValues(values, schemaQuery.data?.fields ?? []) : values
@@ -1301,9 +1304,9 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     if (id === selectedEmployee) return
     // Another employee gets their own form, as by a link, and the stored draft
     // waits until that one is changed. So does a form with nothing of its own
-    // when the draft is somebody's: giving it an employee must not replace it.
+    // beside a stored draft: giving it an employee must not replace that.
     const untouched = mayDraft && !changedRef.current && !restoredRef.current
-    if (selectedEmployee || (untouched && selectedTemplate && loadDraft(draftIdOf(selectedTemplate))?.__employeeId)) {
+    if (selectedEmployee || (untouched && selectedTemplate && loadDraft(draftIdOf(selectedTemplate)))) {
       const params = new URLSearchParams(searchParams)
       // Empty, not absent: a cleared picker does not resume the draft's employee.
       params.set('employee_id', id ?? '')

@@ -657,8 +657,12 @@ describe('ApplicationPage drafts with the real fields', () => {
   }
   const scanAttached = { slots: { medical_certificate: { token: 'scan-1' } } }
 
-  it('puts a scan from Intake on top of the unfinished form of the same employee', async () => {
-    saveDraft(LEAVE, { total_days: '9', leave_type: 'Annual Leave', __employeeId: 'G1' })
+  it.each([
+    ['no leave type', {}],
+    ['an empty leave type', { leave_type: '' }],
+    ['a sick leave', { leave_type: 'Sick Leave' }],
+  ])('puts a scan from Intake on top of the same employee\u2019s unfinished form with %s', async (_, kind) => {
+    saveDraft(LEAVE, { total_days: '9', ...kind, __employeeId: 'G1' })
     const view = open(LEAVE, '?employee_id=G1', newClient(), intakeScan())
     await embed()
 
@@ -666,6 +670,26 @@ describe('ApplicationPage drafts with the real fields', () => {
     expect(screen.getByText('Draft restored')).toBeVisible()
     view.unmount()
     expect(draft(LEAVE)).toMatchObject({ total_days: '9', leave_type: 'Sick Leave', __attachments: scanAttached })
+  })
+
+  it.each(['matched by Intake', 'picked by the officer'])('gives a sick note its own form beside an unfinished annual leave, employee %s', async (how) => {
+    const picked = how === 'picked by the officer'
+    saveDraft(LEAVE, { total_days: '14', leave_type: 'Annual Leave', ...(picked ? {} : { __employeeId: 'G1' }) })
+    const before = draft(LEAVE)
+    const user = userEvent.setup()
+    open(LEAVE, picked ? '' : '?employee_id=G1', newClient(), intakeScan())
+    if (picked) await user.click(await screen.findByRole('button', { name: 'Pick employee' }))
+    await embed()
+    await pastAutosave()
+
+    expect(draft(LEAVE), 'the annual leave').toEqual(before)
+    expect(await textbox('total_days')).toHaveValue('')
+
+    await user.type(await textbox('total_days'), '4')
+    await pastAutosave()
+    expect(draft(LEAVE), 'the sick note, changed').toMatchObject({
+      total_days: '4', leave_type: 'Sick Leave', __employeeId: 'G1', __attachments: scanAttached,
+    })
   })
 
   it('leaves the next employee\u2019s unfinished form as it was when the scan comes along', async () => {
