@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterator
 from typing import Any
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.api.deps import COOKIE_NAME, require_capability
+from app.api.errors import ErrorBody, ErrorEnvelope
 from app.main import create_app
 
 Operation = tuple[str, str, dict[str, Any]]
@@ -26,6 +28,26 @@ def _operations(schema: dict[str, Any]) -> Iterator[Operation]:
     for path, item in schema["paths"].items():
         for method, operation in item.items():
             yield method.upper(), path, operation
+
+
+def test_every_validation_error_is_the_envelope(schema: dict[str, Any]) -> None:
+    refs = {
+        operation["responses"]["422"]["content"]["application/json"]["schema"]["$ref"]
+        for _, _, operation in _operations(schema)
+        if "422" in operation["responses"]
+    }
+    assert refs == {"#/components/schemas/ErrorEnvelope"}
+    assert "HTTPValidationError" not in json.dumps(schema)
+
+
+def test_a_real_validation_error_matches_the_declared_envelope(db_session: Session) -> None:
+    answer = TestClient(create_app()).post("/api/v1/auth/login", json={})
+
+    assert answer.status_code == 422
+    body = answer.json()
+    assert set(body) == set(ErrorEnvelope.model_fields)
+    assert set(body["error"]) == set(ErrorBody.model_fields)
+    ErrorEnvelope.model_validate(body, strict=True)
 
 
 def test_declared_security_matches_who_is_turned_away(

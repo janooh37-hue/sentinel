@@ -14,8 +14,10 @@ from fastapi.routing import APIRoute
 from starlette.routing import BaseRoute
 
 from app.api.deps import COOKIE_NAME, get_current_user
+from app.api.errors import ErrorEnvelope
 
 _SESSION_SCHEME = "sessionCookie"
+_REF = "#/components/schemas/{model}"
 
 
 def _requires_session(dependant: Dependant) -> bool:
@@ -26,10 +28,18 @@ def _requires_session(dependant: Dependant) -> bool:
 
 def _describe(schema: dict[str, Any], routes: Sequence[BaseRoute]) -> None:
     components = schema.setdefault("components", {})
+    models = components.setdefault("schemas", {})
+    envelope = ErrorEnvelope.model_json_schema(ref_template=_REF)
+    models.update(envelope.pop("$defs"))
+    models[ErrorEnvelope.__name__] = envelope
+    # FastAPI's default 422 body, which the app never sends.
+    models.pop("HTTPValidationError", None)
+    models.pop("ValidationError", None)
     components["securitySchemes"] = {
         _SESSION_SCHEME: {"type": "apiKey", "in": "cookie", "name": COOKIE_NAME}
     }
 
+    default_422 = {"$ref": _REF.format(model="HTTPValidationError")}
     for route in routes:
         if not isinstance(route, APIRoute) or not route.include_in_schema:
             continue
@@ -46,6 +56,11 @@ def _describe(schema: dict[str, Any], routes: Sequence[BaseRoute]) -> None:
                 ]
                 if parameters:
                     operation["parameters"] = parameters
+            responses = operation["responses"]
+            if "422" in responses:
+                body = responses["422"]["content"]["application/json"]
+                if body["schema"] == default_422:
+                    body["schema"] = {"$ref": _REF.format(model=ErrorEnvelope.__name__)}
 
 
 class DescribedFastAPI(FastAPI):

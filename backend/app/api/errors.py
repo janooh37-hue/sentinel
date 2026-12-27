@@ -21,9 +21,22 @@ from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 log = logging.getLogger(__name__)
+
+
+class ErrorBody(BaseModel):
+    code: str
+    message: str
+    details: dict[str, Any]
+
+
+class ErrorEnvelope(BaseModel):
+    """The body of every error answer, as published in the OpenAPI document."""
+
+    error: ErrorBody
 
 
 class AppError(Exception):
@@ -161,6 +174,8 @@ def install_handlers(app: FastAPI) -> None:
 __all__ = [
     "AppError",
     "ConflictError",
+    "ErrorBody",
+    "ErrorEnvelope",
     "EvgError",
     "NotFoundError",
     "ValidationFailedError",
