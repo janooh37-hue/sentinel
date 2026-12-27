@@ -11,6 +11,7 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
+import pymupdf
 import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -126,6 +127,16 @@ def _fail_audit(db: Session, action: str | None = None) -> None:
 def _audit_rows(db: Session) -> list[tuple[str, dict[str, Any]]]:
     rows = db.scalars(select(AuditLog).order_by(AuditLog.id))
     return [(row.action, json.loads(row.payload)) for row in rows]
+
+
+def _edit_permit(db: Session, row: Permit, text_: str) -> object:
+    return permit_service.update_permit(db, row.id, PermitUpdate(company=text_))
+
+
+def _edit_item_permit(db: Session, row: ItemPermit, text_: str) -> object:
+    return item_permit_service.update_item_permit(
+        db, row.id, ItemPermitUpdate(site=text_), user=_operator(db)
+    )
 
 
 def _person(name: str) -> PermitPersonCreate:
@@ -276,3 +287,42 @@ def test_letter_is_not_sent_without_its_audit_row(db: Session, kind: str) -> Non
     assert db.get_one(Book, book_id).approval_state == "none"
     assert db.scalars(select(BookApprovalStep)).all() == []
     assert f"{kind}.book_submitted" not in [action for action, _ in _audit_rows(db)]
+
+
+def _write_pdf(docx_path: Any) -> Any:
+    path = docx_path.with_suffix(".pdf")
+    with pymupdf.open() as pdf:
+        pdf.new_page()
+        pdf.save(path)
+    return path
+
+
+def _no_pdf(_docx_path: Any) -> None:
+    return None
+
+
+@pytest.mark.parametrize("kind", ["permit", "item_permit"])
+def test_letter_saved_without_a_pdf_is_recorded_as_failed(
+    db: Session, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    make = _permit if kind == "permit" else _item_permit
+    edit = _edit_permit if kind == "permit" else _edit_item_permit
+    generated, failed = f"{kind}.book_generated", f"{kind}.book_generate_failed"
+
+    def _letter_rows_added_by(step: Callable[[], object]) -> list[tuple[str, dict[str, Any]]]:
+        seen = len(_audit_rows(db))
+        step()
+        return [row for row in _audit_rows(db)[seen:] if row[0] in (generated, failed)]
+
+    rows: list[Any] = []
+    added = _letter_rows_added_by(lambda: rows.append(make(db)))  # the fixture makes no PDF
+    book_id = rows[0].book_id
+    ok = (generated, {"book_id": book_id})
+    no_pdf = [ok, (failed, {"error": "GENERATION_PDF_FAILED"})]
+    assert added == no_pdf
+
+    # Each new version is judged on its own file, not on the one before it.
+    monkeypatch.setattr(document_service, "convert_docx_to_pdf", _write_pdf)
+    assert _letter_rows_added_by(lambda: edit(db, rows[0], "A")) == [ok]
+    monkeypatch.setattr(document_service, "convert_docx_to_pdf", _no_pdf)
+    assert _letter_rows_added_by(lambda: edit(db, rows[0], "B")) == no_pdf

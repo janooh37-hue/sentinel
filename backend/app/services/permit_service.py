@@ -33,6 +33,7 @@ from app.core.permit_validity import period_end
 from app.core.record_lock import record_lock
 from app.db.models import (
     Book,
+    Document,
     Permit,
     PermitPerson,
     PermitVehicle,
@@ -616,6 +617,17 @@ def audit_letter_failure(
         log.exception("could not audit a failed permit letter step")
 
 
+def audit_letter_without_pdf(
+    db: Session, audit: Callable[[dict[str, Any]], None], book_id: int
+) -> None:
+    """Also record a failure when the letter just generated has no PDF (shared
+    with item permits). The conversion fails without raising, so the letter is
+    still saved. Call inside the letter's transaction."""
+    version = db.get_one(Book, book_id).versions[-1]
+    if db.get_one(Document, version.document_id).pdf_path is None:
+        audit({"error": "GENERATION_PDF_FAILED"})
+
+
 def _submit_book(db: Session, permit_id: int, book_id: int, *, actor: str | None) -> None:
     """Send the permit's letter into the book approval chain. Best-effort on the
     auto paths: a failure (e.g. the manager has no login account) leaves the
@@ -795,6 +807,8 @@ def regenerate_permit_book(
         if permit.book_id is None:
             permit.book_id = book_id
         _audit(db, "permit.book_generated", permit_id, actor, {"book_id": permit.book_id})
+        failed = partial(_audit, db, "permit.book_generate_failed", permit_id, actor)
+        audit_letter_without_pdf(db, failed, book_id)
 
     try:
         people, vehicles = _letter_dicts(permit)

@@ -205,6 +205,8 @@ def _regenerate_book(db: Session, row: ItemPermit, *, user: User, submit: bool =
         if row.book_id is None:
             row.book_id = book_id
         _audit(db, "item_permit.book_generated", permit_id, actor, {"book_id": row.book_id})
+        failed = partial(_audit, db, "item_permit.book_generate_failed", permit_id, actor)
+        permit_service.audit_letter_without_pdf(db, failed, book_id)
 
     try:
         emp = row.employee
