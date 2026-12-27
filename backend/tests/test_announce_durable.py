@@ -173,10 +173,10 @@ def _two_employees(sessions, monkeypatch) -> None:
 _PDF = announce_service.Attachment(filename="x.pdf", data=b"%PDF")
 
 
-def _direct(db, attachment):
+def _direct(db, attachment, employee_ids=("G1", "G2")):
     try:
         return announce_service.send_direct_announcement(
-            db, employee_ids=["G1", "G2"], text="t", attachment=attachment, sent_by=1
+            db, employee_ids=list(employee_ids), text="t", attachment=attachment, sent_by=1
         )
     except Exception as exc:
         pytest.fail(f"the broadcast stopped: {exc!r}")
@@ -230,7 +230,7 @@ def test_a_direct_message_whose_outcome_cannot_be_saved_is_not_failed(
     monkeypatch.setattr(openwa_client, "send", answer_then_block)
     monkeypatch.setattr(openwa_client, "send_file", answer_then_block)
     with sessions() as db:
-        first = _direct(db, attachment)[0]
+        first = _direct(db, attachment, ["G1"])[0]
     lock.close()
 
     assert (first.ok, first.error) == (False, "Interrupted while sending; outcome unknown")
