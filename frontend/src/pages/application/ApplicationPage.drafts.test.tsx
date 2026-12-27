@@ -15,6 +15,7 @@ import { toast } from '@/lib/toast'
 import en from '@/locales/en.json'
 import { openHqMaterialRequest } from '@/pages/assets/store/hqRequest'
 import { ApplicationPage } from './ApplicationPage'
+import type * as JobStatusModule from './JobStatus'
 
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof ApiModule>()
@@ -29,6 +30,8 @@ vi.mock('@/lib/api', async (original) => {
       createWordBook: vi.fn(),
       getBook: vi.fn(),
       getBookVersionFields: vi.fn(),
+      getJob: vi.fn(),
+      getEmployeeLookup: vi.fn(),
       getFormPapers: async () => ({ protect_only: false, forms: {} }),
     },
   }
@@ -57,13 +60,19 @@ vi.mock('@/components/application/TemplateForm', () => ({
 }))
 vi.mock('@/components/application/AttachmentsBlock', () => ({ AttachmentsBlock: () => null }))
 vi.mock('./EmployeeHeader', () => ({ EmployeeHeader: () => null }))
-const jobs = vi.hoisted(() => new Map<string, (job: JobStatusResponse) => void>())
-vi.mock('./JobStatus', () => ({
-  JobStatus: ({ jobId, onDone }: { jobId: string; onDone: (job: JobStatusResponse) => void }) => {
-    jobs.set(jobId, onDone)
-    return null
-  },
-}))
+const jobs = vi.hoisted(() => Object.assign(new Map<string, (job: JobStatusResponse) => void>(), { polled: false }))
+// A test ends jobs by hand, or lets the real component ask `api.getJob`.
+vi.mock('./JobStatus', async (original) => {
+  const { JobStatus } = await original<typeof JobStatusModule>()
+  return {
+    JobStatus: (props: Parameters<typeof JobStatus>[0]) => {
+      if (jobs.polled) return <JobStatus {...props} />
+      jobs.set(props.jobId, props.onDone!)
+      return null
+    },
+  }
+})
+vi.mock('./DocPreview', () => ({ DocPreview: () => null }))
 vi.mock('@/lib/useKeyboardShortcuts', () => ({ useShortcutAction: vi.fn() }))
 vi.mock('@/hooks/useEmailBasket', () => ({ useEmailBasket: () => ({ baskets: [] }) }))
 vi.mock('@/components/books/SavedRecordActions', () => ({ SavedRecordActions: () => null }))
@@ -249,29 +258,20 @@ describe('ApplicationPage drafts', () => {
     expect(stored()).toBeNull()
   })
 
-  it('does not offer a document again once its save was accepted', async () => {
-    const user = userEvent.setup()
-    const view = open()
-    await user.type(await subject(), 'Gate report')
-    await pastAutosave()
-    await startSave(user)
-
-    view.unmount()
-
-    expect(stored()).toBeNull()
-  })
-
   it('keeps the draft when the save job fails', async () => {
     const user = userEvent.setup()
     const view = open()
     await user.type(await subject(), 'Gate report')
     await startSave(user)
+    expect(storedSubject(), 'while the job runs').toBe('Gate report')
 
-    act(() => jobs.get('job-2')?.({ job_id: 'job-2', status: 'failed' } as JobStatusResponse))
+    finishJob('job-2', { status: 'failed' })
+    expect(stored()).not.toContain('job-2')
     view.unmount()
     open()
 
     expect(await subject()).toHaveValue('Gate report')
+    expect(screen.getByText('Draft restored')).toBeVisible()
   })
 
   it('does not bring back a book that went to Word inside the autosave delay', async () => {
@@ -586,12 +586,11 @@ describe('ApplicationPage drafts', () => {
     expect(stored(EN_PAPER)).toBeNull()
   })
 
-  it('writes the whole draft back when the save job fails', async () => {
+  it('keeps the whole draft when the save job fails', async () => {
     const user = userEvent.setup()
     const view = open(routeOf('English'))
     await fillBothPapers(user)
     await startSave(user)
-    expect(stored(EN_PAPER)).toBeNull()
 
     finishJob('job-2', { status: 'failed' })
     view.unmount()
@@ -715,5 +714,135 @@ describe('ApplicationPage drafts', () => {
     act(() => controls.form!.setValue('subject', 'After'))
     await pastAutosave()
     expect(storedSubject(), 'after an action').toBe('After')
+  })
+})
+
+describe('ApplicationPage drafts a Save job still holds', () => {
+  /** What `GET /jobs/{id}` answers. */
+  const server = new Map<string, JobStatusResponse['status'] | Error>()
+
+  beforeEach(() => {
+    jobs.polled = true
+    server.clear()
+    server.set('job-1', 'done').set('job-2', 'running')
+    vi.mocked(api.getJob).mockImplementation(async (id) => {
+      const status = server.get(id)!
+      if (status instanceof Error) throw status
+      return { job_id: id, status, documents: [{ role: 'primary' }] } as JobStatusResponse
+    })
+  })
+
+  afterEach(() => {
+    jobs.polled = false
+  })
+
+  /** Files a form and leaves Services while its job still runs. */
+  async function saveAndLeave(route = '/services/demo'): Promise<void> {
+    const user = userEvent.setup()
+    const view = open(route)
+    await user.type(await subject(), 'Gate report')
+    await pastAutosave()
+    await user.click(screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!)
+    await user.click(await screen.findByRole('button', { name: /^Save/ }))
+    await waitFor(() => expect(api.getJob).toHaveBeenCalledWith('job-2'))
+    view.unmount()
+    vi.mocked(api.getJob).mockClear()
+  }
+
+  /** The job can take a few polls to answer, or to be given up on. */
+  const answered = (): Promise<HTMLElement> => screen.findByRole('textbox', { name: 'Subject' }, { timeout: 5000 })
+
+  it.each(['failed', 'done'] as const)('asks before offering a form whose job has %s since it was left', async (status) => {
+    await saveAndLeave()
+    server.set('job-2', status)
+
+    open()
+
+    expect(await answered()).toHaveValue(status === 'failed' ? 'Gate report' : '')
+    expect(api.getJob).toHaveBeenCalledWith('job-2')
+    if (status === 'failed') {
+      expect(screen.getByText('Draft restored')).toBeVisible()
+      expect(stored()).not.toContain('job-2')
+    } else {
+      await pastAutosave()
+      expect(stored()).toBeNull()
+    }
+  })
+
+  it.each(['failed', 'done'] as const)('holds the form back while the job runs, until it is %s', async (status) => {
+    await saveAndLeave()
+
+    open()
+    await waitFor(() => expect(api.getJob).toHaveBeenCalledWith('job-2'))
+    await pastAutosave()
+    expect(screen.queryByRole('textbox', { name: 'Subject' }), 'a second filing').not.toBeInTheDocument()
+    expect(screen.getByText(en.common.loading)).toBeVisible()
+    server.set('job-2', status)
+
+    expect(await answered()).toHaveValue(status === 'failed' ? 'Gate report' : '')
+  })
+
+  it.each([
+    ['the server no longer knows the job', new ApiError(404, 'JOB_NOT_FOUND', 'gone')],
+    ['the request is refused', new ApiError(403, 'FORBIDDEN', 'no')],
+    ['the network is down', new TypeError('Failed to fetch')],
+  ])('offers the form with a warning when %s', async (_case, answer) => {
+    await saveAndLeave()
+    server.set('job-2', answer)
+
+    const view = open()
+
+    expect(await answered()).toHaveValue('Gate report')
+    expect(screen.getByText(en.application.draft.maybeSaved)).toBeVisible()
+    // Looking at it settles nothing: the next visit asks again.
+    await pastAutosave()
+    view.unmount()
+    server.set('job-2', 'done')
+    open()
+    expect(await answered()).toHaveValue('')
+  }, 15_000)
+
+  it.each(['failed', 'done'] as const)('leaves newer text alone when the job is %s', async (status) => {
+    await saveAndLeave()
+    open()
+    await waitFor(() => expect(api.getJob).toHaveBeenCalledWith('job-2'))
+    // Another tab starts the next document.
+    saveDraft('Demo', { subject: 'Next document' })
+    server.set('job-2', status)
+
+    expect(await answered()).toHaveValue('Next document')
+    expect(storedSubject()).toBe('Next document')
+    expect(screen.queryByText(en.application.draft.maybeSaved)).not.toBeInTheDocument()
+  })
+
+  it('lets the mark end with its draft', async () => {
+    await saveAndLeave()
+    expect(stored() ?? '', 'the mark').toContain('job-2')
+    const later = Date.now() + 24 * 60 * 60 * 1000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
+
+    open()
+
+    expect(await subject()).toHaveValue('')
+    expect(api.getJob).not.toHaveBeenCalled()
+    expect(stored()).toBeNull()
+    clock.mockRestore()
+  })
+
+  it('makes only the form that holds the draft wait for the job', async () => {
+    vi.mocked(api.listTemplates).mockResolvedValue({
+      items: [{ id: 'Demo', name_en: 'Demo form', name_ar: 'نموذج', category: 'personnel', notifies_employee: false }],
+    } as never)
+    await saveAndLeave('/services/demo?employee_id=G1')
+
+    const other = open('/services/demo?employee_id=G2')
+    expect(await subject()).toHaveValue('')
+    expect(api.getJob).not.toHaveBeenCalled()
+    other.unmount()
+
+    open('/services/demo?employee_id=G1')
+    await waitFor(() => expect(api.getJob).toHaveBeenCalledWith('job-2'))
+    server.set('job-2', 'failed')
+    expect(await answered()).toHaveValue('Gate report')
   })
 })

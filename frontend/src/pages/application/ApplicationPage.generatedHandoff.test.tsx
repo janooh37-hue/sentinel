@@ -18,7 +18,7 @@ import { api, ApiError } from '@/lib/api'
 import { ApplicationPage } from './ApplicationPage'
 import { messageTemplatesApi } from '@/lib/messageTemplates'
 import type * as MessageTemplatesModule from '@/lib/messageTemplates'
-import { clearDraft, loadDraft, saveDraft } from '@/lib/formDrafts'
+import { clearDraft, loadDraft, saveDraft, settleDraftJob } from '@/lib/formDrafts'
 
 const jobStatusState = vi.hoisted(() => ({
   handlers: new Map<string, (job: JobStatusResponse) => void>(),
@@ -130,7 +130,9 @@ vi.mock('@/lib/formDrafts', () => ({
   clearDraft: vi.fn(),
   draftVersion: vi.fn(() => null),
   loadDraft: vi.fn(() => null),
+  markDraft: vi.fn(),
   saveDraft: vi.fn(() => 'written'),
+  settleDraftJob: vi.fn(),
 }))
 vi.mock('@/lib/useKeyboardShortcuts', () => ({
   useShortcutAction: vi.fn(),
@@ -281,7 +283,8 @@ describe('ApplicationPage generated handoff reset', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Switch employee' }))
     const saved = vi.mocked(saveDraft).mock.lastCall?.[1]
     page.unmount()
-    vi.mocked(loadDraft).mockReturnValueOnce(saved ?? null)
+    // Read twice on a visit: for a waiting job, then to restore.
+    vi.mocked(loadDraft).mockReturnValueOnce(saved ?? null).mockReturnValueOnce(saved ?? null)
     renderPage('/services/demo')
     expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue('Check dates')
     const preview = screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!
@@ -295,10 +298,11 @@ describe('ApplicationPage generated handoff reset', () => {
     ['/services/demo', 11, false],
     ['/services/demo?employee_id=G1', 8, false],
   ] as const)('resumes the picker selection only for its operator and employee (%s, %s)', async (route, owner, resume) => {
-    vi.mocked(loadDraft).mockReturnValueOnce({
+    const draft = (): Record<string, unknown> => ({
       __ownerId: owner, __employeeId: 'G2', notes: 'In progress',
       __attachments: { slots: {}, extras: [{ kind: 'staged', token: 'upload-token', filename: 'work.pdf', size: 42 }] },
     })
+    vi.mocked(loadDraft).mockReturnValueOnce(draft()).mockReturnValueOnce(draft())
     renderPage(route)
     expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue(resume ? 'In progress' : '')
     expect(screen.getByRole('button', { name: `Add test attachment (${resume ? 1 : 0})` })).toBeVisible()
@@ -672,9 +676,8 @@ describe('ApplicationPage generated handoff reset', () => {
     }))
     expect(toast.error).toHaveBeenCalledWith(en.application.toast.generateFailed, { id: 'loading-toast', description: 'boom' })
     expect(toast.success).not.toHaveBeenCalled()
-    // Accepting the save removed the draft; the failure writes it back.
-    expect(vi.mocked(saveDraft).mock.invocationCallOrder.at(-1))
-      .toBeGreaterThan(vi.mocked(clearDraft).mock.invocationCallOrder.at(-1)!)
+    expect(clearDraft).not.toHaveBeenCalled()
+    expect(settleDraftJob).toHaveBeenCalledWith('Demo', 'job-2', false)
     expect(screen.queryByTestId('saved-actions')).not.toBeInTheDocument()
   })
 

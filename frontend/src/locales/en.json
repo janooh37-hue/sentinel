@@ -7753,7 +7753,8 @@
     "employeeChangeHint": "Choosing a different employee clears the fields and attachments.",
     "draft": {
       "restored": "Draft restored",
-      "discard": "Discard draft"
+      "discard": "Discard draft",
+      "maybeSaved": "This form may already have been saved. Check Records before saving again."
     },
     "checkFields": "Check these fields:",
     "revising": "Revising record",

@@ -90,7 +90,7 @@ import {
 } from '@/components/application/attachmentsState'
 import type { AttachmentsState } from '@/components/application/attachmentsState'
 import { ApiError, CONFIDENTIALITY_LEVELS } from '@/lib/api'
-import { clearDraft, draftVersion, loadDraft, saveDraft } from '@/lib/formDrafts'
+import { clearDraft, draftVersion, loadDraft, markDraft, saveDraft, settleDraftJob } from '@/lib/formDrafts'
 import { wordTemplateState } from '@/components/application/wordTemplateState'
 import { addToBasket, basketLabel, countByFormKind, type EmailBasketItem } from '@/lib/emailBasket'
 import { violationDetailsAr } from '@/lib/violationTypes'
@@ -599,9 +599,9 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     cancelDraftWrite()
     clearDraft(draftIdOf(templateId), heldVersionRef.current)
   }, [cancelDraftWrite])
-  // Removed by an accepted Save and due back if its job fails.
-  const removedDraftRef = useRef<Record<string, unknown> | null>(null)
   const [draftRestored, setDraftRestored] = useState(false)
+  // The restored draft was sent to a job whose result cannot be known.
+  const [maybeSaved, setMaybeSaved] = useState(false)
   const invalidateReview = useCallback(() => {
     if (!activeJobId || previewJobStatus === 'queued') return
     setPreviewChanged(previewJobStatus === 'done' && !saveComplete)
@@ -753,11 +753,11 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       setLastSaved(null)
       setActiveTab('preview')
       setSubmitError(null)
-      // The server now owns this document. Leaving before the job ends must not
-      // offer it again; a failed job writes the draft back.
+      // The server now has this document, and the job may still fail. What was
+      // sent stays, marked, so a later visit asks the job before offering it.
       if (payload.commit) {
-        removedDraftRef.current = loadDraft(draftIdOf(payload.template_id))
-        removeSentDraft(payload.template_id)
+        flushDraftWrite()
+        markDraft(draftIdOf(payload.template_id), sentVersionRef.current, resp.job_id)
       }
     },
     onError: (err, sent) => {
@@ -1035,15 +1035,45 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
 
   const handlePreview = submitForm()
 
+  // What this form takes from a stored draft.
+  const readRestore = (saved: Record<string, unknown> | null) => {
+    const draft = saved?.__ownerId != null && saved.__ownerId !== operator?.id ? null : saved
+    // A picker selection has no URL parameter. Only resume it for the same
+    // operator; an explicit employee link or an incoming scan always wins.
+    const scanned = !!(pendingAttachment || pendingInjection)
+    const resumeEmployee = !scanned && (employeeIdFromUrl === null || employeePicked) && !isAdminCategory && !scoped && operator &&
+      draft?.__ownerId === operator.id && typeof draft.__employeeId === 'string'
+      ? draft.__employeeId : null
+    // A sick note is no part of another kind of leave: the scan opens its own form.
+    const otherLeave = pendingInjection?.document_type === 'sick_leave' &&
+      !!draft?.leave_type && draft.leave_type !== 'Sick Leave'
+    const restores = !!draft && !otherLeave &&
+      (isAdminCategory || (draft.__employeeId ?? null) === (selectedEmployee ?? resumeEmployee))
+    return { draft, resumeEmployee, restores }
+  }
+
+  // A draft this form would restore may still carry the mark of a Save that had
+  // not ended when its page was left. The job is asked first, once per visit.
+  const [checkingJob, setCheckingJob] = useState<string | null>()
+  if (checkingJob === undefined && selectedTemplate) {
+    const { draft, restores } = readRestore(mayDraft ? loadDraft(draftIdOf(selectedTemplate)) : null)
+    setCheckingJob(restores && typeof draft?.__job === 'string' ? draft.__job : null)
+  }
+  // Without an answer the mark stays, and the restored form says so.
+  const endJobCheck = (job?: JobStatusResponse): void => {
+    if (job && selectedTemplate) settleDraftJob(draftIdOf(selectedTemplate), job.job_id, job.status === 'done')
+    setCheckingJob(null)
+  }
+
   // Never overwrite an unread draft while loading a schema or revising a record.
   const schemaReady = !!schemaQuery.data
-  const draftTemplate = schemaReady && mayDraft ? selectedTemplate : null
-  const writeDraft = useCallback((values: Record<string, unknown>, employeeId: string | null, removed?: Record<string, unknown> | null) => {
+  const draftTemplate = schemaReady && mayDraft && !checkingJob ? selectedTemplate : null
+  const writeDraft = useCallback((values: Record<string, unknown>, employeeId: string | null) => {
     if (!draftTemplate) return
     const draftId = draftIdOf(draftTemplate)
     // A shared draft keeps what only the other paper has a field for.
     const others = paperPairOf(draftTemplate) &&
-      paperValues((removed ?? loadDraft(draftId)) ?? {}, schemaQuery.data?.fields ?? [], false)
+      paperValues(loadDraft(draftId) ?? {}, schemaQuery.data?.fields ?? [], false)
     heldVersionRef.current = saveDraft(draftId, {
       ...others, ...values, __ownerId: operator?.id, __employeeId: employeeId, __attachments: attachmentsState,
       __stationery: pickedStationery, __confidentiality: confidentiality,
@@ -1069,10 +1099,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
           pendingCommitRef.current = false
           pendingCommitToastRef.current = undefined
           pendingNotificationRef.current = undefined
-          // A draft stored meanwhile is newer than the one the Save removed.
-          if (ownsDraft() && draftTemplate && !loadDraft(draftIdOf(draftTemplate))) {
-            writeDraft(form.getValues(), selectedEmployee, removedDraftRef.current)
-          }
+          if (selectedTemplate) settleDraftJob(draftIdOf(selectedTemplate), job.job_id, false)
         }
         return
       }
@@ -1148,7 +1175,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       }
     },
     [qc, selectedTemplate, t, i18n.language, setReviseParam, onRevisionFiled, reviseBookId, stationery, ledgerReturn, navigate,
-      removeSentDraft, writeDraft, ownsDraft, draftTemplate, settleDraft, form, selectedEmployee, retireOutdatedPreview],
+      removeSentDraft, settleDraft, retireOutdatedPreview],
   )
 
   // Restore the draft once the template + schema-query are in hand. Running
@@ -1158,7 +1185,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   // would loop) keeps the effect stable.
   const reviseAppliedRef = useRef(false)
   useEffect(() => {
-    if (!selectedTemplate || !schemaReady || saveComplete) return
+    if (!selectedTemplate || !schemaReady || saveComplete || checkingJob) return
     // In revise mode the version snapshot is authoritative — apply it once the
     // schema is ready (fields registered) and don't fall through to a stale
     // localStorage draft. `reviseFields` is a dep so a snapshot that resolves
@@ -1171,24 +1198,16 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       return
     }
     const saved = loadDraft(draftIdOf(selectedTemplate))
-    const draft = saved?.__ownerId != null && saved.__ownerId !== operator?.id ? null : saved
-    // A picker selection has no URL parameter. Only resume it for the same
-    // operator; an explicit employee link or an incoming scan always wins.
-    const scanned = !!(pendingAttachment || pendingInjection)
-    const resumeEmployee = !scanned && (employeeIdFromUrl === null || employeePicked) && !isAdminCategory && !scoped && operator &&
-      draft?.__ownerId === operator.id && typeof draft.__employeeId === 'string'
-      ? draft.__employeeId : null
+    const { draft, resumeEmployee, restores } = readRestore(saved)
     if (resumeEmployee) setSelectedEmployee(resumeEmployee)
     let base: AttachmentsState | null = null
     let restoredValues: Record<string, unknown> | null = null
-    // A sick note is no part of another kind of leave: the scan opens its own form.
-    const otherLeave = pendingInjection?.document_type === 'sick_leave' &&
-      !!draft?.leave_type && draft.leave_type !== 'Sick Leave'
-    if (draft && !otherLeave && (isAdminCategory || (draft.__employeeId ?? null) === (selectedEmployee ?? resumeEmployee))) {
+    if (draft && restores) {
       // Metadata is not part of the document's fields.
       const { __attachments, __stationery, __confidentiality, __classification, __template, ...values } = draft
       delete values.__employeeId
       delete values.__ownerId
+      delete values.__job
       // An unfinished leave with no type yet keeps the one the sick note set.
       if (pendingInjection?.document_type === 'sick_leave') delete values.leave_type
       // The other paper's own fields stay in storage, out of this form and its requests.
@@ -1207,7 +1226,10 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       if (!handedOver?.moved) openedRef.current = true
       restoredRef.current = true
       heldVersionRef.current = draftVersion(draftIdOf(selectedTemplate))
-      if (!carriedDraft) setDraftRestored(true)
+      // Still marked: the job could not be asked.
+      const unanswered = typeof draft.__job === 'string'
+      setMaybeSaved(unanswered)
+      if (!carriedDraft || unanswered) setDraftRestored(true)
     }
     // Restore the draft into the form (if any), then prefill the Resignation
     // Letter's date to today — restoreThenSeedResignationDate owns that
@@ -1252,7 +1274,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       setPendingAttachment(undefined)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedTemplate, schemaReady, reviseFields])
+  }, [selectedTemplate, schemaReady, reviseFields, checkingJob])
 
   // Leaving inside the autosave delay must not lose the last words. A reload, a
   // closed tab or a phone putting the page away runs no cleanup, so those write
@@ -1828,8 +1850,21 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                 <div>
                   {failedQuery ? (
                     <LoadError retry={() => void failedQuery.refetch()} />
-                  ) : schemaQuery.isLoading || awaitingRevision ? (
-                    <p role="status" className="py-6 text-sm text-muted-foreground">{t('common.loading')}</p>
+                  ) : schemaQuery.isLoading || awaitingRevision || checkingJob ? (
+                    <>
+                      <p role="status" className="py-6 text-sm text-muted-foreground">{t('common.loading')}</p>
+                      {checkingJob && (
+                        // It asks as it does on the preview; only the answer is used.
+                        <div hidden>
+                          <JobStatus
+                            jobId={checkingJob}
+                            onDone={endJobCheck}
+                            onFailed={endJobCheck}
+                            onPollingStopped={() => endJobCheck()}
+                          />
+                        </div>
+                      )}
+                    </>
                   ) : schema && (
                     <form
                       noValidate
@@ -1848,7 +1883,9 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                       <fieldset disabled={generateMutation.isPending || wordSessionMutation.isPending} className="min-w-0">
                       {draftRestored && draftTemplate && (
                         <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md border border-hairline bg-surface-tinted px-3 py-1.5">
-                          <p role="status" className="min-w-0 text-sm text-foreground">{t('application.draft.restored')}</p>
+                          <p role="status" className="min-w-0 text-sm text-foreground">
+                            {t(maybeSaved ? 'application.draft.maybeSaved' : 'application.draft.restored')}
+                          </p>
                           <Button
                             type="button"
                             variant="ghost"
