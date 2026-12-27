@@ -18851,11 +18851,6 @@ export interface components {
             /** Error */
             error?: string | null;
         };
-        /** HTTPValidationError */
-        HTTPValidationError: {
-            /** Detail */
-            detail?: components["schemas"]["ValidationError"][];
-        };
         /** HealthResponse */
         HealthResponse: {
             /** Status */
@@ -25814,15 +25809,6 @@ export interface components {
                 [key: string]: string;
             };
         };
-        /** ValidationError */
-        ValidationError: {
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
-        };
         /** VapidKeyOut */
         VapidKeyOut: {
             /** Public Key */
@@ -28002,6 +27988,24 @@ export interface components {
                 [key: string]: number | null;
             } | null;
         };
+        /** ErrorBody */
+        ErrorBody: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * ErrorEnvelope
+         * @description The body of every error answer, as published in the OpenAPI document.
+         */
+        ErrorEnvelope: {
+            error: components["schemas"]["ErrorBody"];
+        };
     };
     responses: never;
     parameters: never;
@@ -28065,9 +28069,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -28086,7 +28088,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28096,9 +28098,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -28121,7 +28121,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28131,9 +28131,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -28156,7 +28154,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28166,9 +28164,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -28187,7 +28183,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28197,9 +28193,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -28222,7 +28216,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28255,7 +28249,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28288,7 +28282,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28319,7 +28313,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28329,9 +28323,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -28350,7 +28342,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28360,9 +28352,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -28383,7 +28373,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28414,7 +28404,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28424,9 +28414,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -28449,7 +28437,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28459,9 +28447,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -28478,7 +28464,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28488,9 +28474,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -28513,7 +28497,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28523,9 +28507,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -28548,7 +28530,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28558,9 +28540,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -28579,7 +28559,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28589,9 +28569,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -28610,7 +28588,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28620,9 +28598,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -28645,7 +28621,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28657,9 +28633,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -28678,7 +28652,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28690,9 +28664,7 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -28715,7 +28687,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28727,9 +28699,7 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -28752,7 +28722,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28764,9 +28734,7 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -28789,7 +28757,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28801,9 +28769,7 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -28826,7 +28792,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28838,9 +28804,7 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -28863,7 +28827,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28875,9 +28839,7 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -28900,7 +28862,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28912,9 +28874,7 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -28933,7 +28893,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28945,9 +28905,7 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -28966,7 +28924,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -28978,9 +28936,7 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -29003,7 +28959,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29013,9 +28969,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29034,7 +28988,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29044,9 +28998,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29065,7 +29017,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29077,9 +29029,7 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -29100,7 +29050,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29112,9 +29062,7 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29133,7 +29081,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29145,9 +29093,7 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -29170,7 +29116,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29182,9 +29128,7 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -29207,7 +29151,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29217,9 +29161,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29238,7 +29180,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29250,9 +29192,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29271,7 +29211,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29281,9 +29221,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29302,7 +29240,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29312,9 +29250,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29333,7 +29269,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29343,9 +29279,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29364,7 +29298,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29374,9 +29308,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -29399,7 +29331,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29409,9 +29341,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: {
             content: {
@@ -29434,7 +29364,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29444,9 +29374,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29465,7 +29393,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29475,9 +29403,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -29500,7 +29426,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29510,9 +29436,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29531,7 +29455,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29541,9 +29465,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -29566,7 +29488,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29590,9 +29512,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29611,7 +29531,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29621,9 +29541,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -29646,7 +29564,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29660,9 +29578,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29681,7 +29597,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29693,9 +29609,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29714,7 +29628,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29724,9 +29638,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29745,7 +29657,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29755,9 +29667,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -29780,7 +29690,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29790,9 +29700,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -29815,7 +29723,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29825,9 +29733,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -29850,7 +29756,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29860,9 +29766,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -29885,7 +29789,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29895,9 +29799,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29916,7 +29818,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29926,9 +29828,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29947,7 +29847,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29962,9 +29862,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -29983,7 +29881,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -29995,9 +29893,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30016,7 +29912,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30028,9 +29924,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -30053,7 +29947,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30067,9 +29961,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30088,7 +29980,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30100,9 +29992,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -30125,7 +30015,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30137,9 +30027,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30158,7 +30046,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30173,9 +30061,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30194,7 +30080,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30206,9 +30092,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -30231,7 +30115,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30243,9 +30127,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30264,7 +30146,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30278,9 +30160,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30299,7 +30179,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30311,9 +30191,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30332,7 +30210,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30344,9 +30222,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -30369,7 +30245,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30381,9 +30257,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30402,7 +30276,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30414,9 +30288,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -30439,7 +30311,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30454,9 +30326,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30473,7 +30343,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30485,9 +30355,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30506,7 +30374,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30518,9 +30386,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -30543,7 +30409,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30555,9 +30421,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30576,7 +30440,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30588,9 +30452,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -30613,7 +30475,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30626,9 +30488,7 @@ export interface operations {
                 employee_id: string;
                 filename: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -30649,7 +30509,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30663,9 +30523,7 @@ export interface operations {
                 kind: string;
                 filename: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30682,7 +30540,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30696,9 +30554,7 @@ export interface operations {
                 kind: string;
                 filename: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30717,7 +30573,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30733,9 +30589,7 @@ export interface operations {
                 kind: string;
                 filename: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30754,7 +30608,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30768,9 +30622,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30789,7 +30641,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30801,9 +30653,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -30828,7 +30678,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30840,9 +30690,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30859,7 +30707,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30871,15 +30719,22 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Modified */
+            304: {
+                headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -30890,7 +30745,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30902,9 +30757,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -30929,7 +30782,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30941,9 +30794,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30960,7 +30811,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -30972,9 +30823,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -30993,7 +30842,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31005,9 +30854,7 @@ export interface operations {
             path: {
                 violation_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -31024,7 +30871,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31036,9 +30883,7 @@ export interface operations {
             path: {
                 violation_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -31061,7 +30906,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31071,9 +30916,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -31092,7 +30935,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31116,9 +30959,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -31137,7 +30978,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31147,9 +30988,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -31172,7 +31011,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31182,9 +31021,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -31203,7 +31040,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31213,9 +31050,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -31238,7 +31073,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31248,9 +31083,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -31273,7 +31106,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31285,9 +31118,7 @@ export interface operations {
             path: {
                 leave_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -31306,7 +31137,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31318,9 +31149,7 @@ export interface operations {
             path: {
                 leave_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -31337,7 +31166,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31349,9 +31178,7 @@ export interface operations {
             path: {
                 leave_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -31374,7 +31201,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31386,9 +31213,7 @@ export interface operations {
             path: {
                 leave_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -31411,7 +31236,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31425,9 +31250,7 @@ export interface operations {
             path: {
                 leave_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -31446,7 +31269,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31458,9 +31281,7 @@ export interface operations {
             path: {
                 leave_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -31483,7 +31304,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31495,9 +31316,7 @@ export interface operations {
             path: {
                 leave_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -31520,7 +31339,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31530,9 +31349,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -31551,7 +31368,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31561,9 +31378,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -31586,7 +31401,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31598,9 +31413,7 @@ export interface operations {
             path: {
                 course_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -31619,7 +31432,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31631,9 +31444,7 @@ export interface operations {
             path: {
                 course_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -31656,7 +31467,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31668,9 +31479,7 @@ export interface operations {
             path: {
                 course_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -31687,7 +31496,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31699,9 +31508,7 @@ export interface operations {
             path: {
                 course_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -31724,7 +31531,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31736,9 +31543,7 @@ export interface operations {
             path: {
                 enrolment_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -31757,7 +31562,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31769,9 +31574,7 @@ export interface operations {
             path: {
                 enrolment_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -31794,7 +31597,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31806,9 +31609,7 @@ export interface operations {
             path: {
                 enrolment_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -31831,7 +31632,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31845,9 +31646,7 @@ export interface operations {
             path: {
                 enrolment_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -31866,7 +31665,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31878,9 +31677,7 @@ export interface operations {
             path: {
                 enrolment_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -31903,7 +31700,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31915,9 +31712,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -31936,7 +31731,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31946,9 +31741,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -31967,7 +31760,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -31977,9 +31770,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -32002,7 +31793,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32014,9 +31805,7 @@ export interface operations {
             path: {
                 designation_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -32039,7 +31828,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32049,9 +31838,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -32074,7 +31861,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32087,9 +31874,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -32110,7 +31895,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32125,9 +31910,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -32146,7 +31929,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32161,9 +31944,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -32186,7 +31967,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32201,9 +31982,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -32226,7 +32005,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32241,9 +32020,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -32262,7 +32039,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32277,9 +32054,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -32298,7 +32073,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32311,9 +32086,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -32334,7 +32107,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32351,9 +32124,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -32372,7 +32143,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32388,9 +32159,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -32409,7 +32178,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32423,9 +32192,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -32444,7 +32211,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32456,9 +32223,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -32481,7 +32246,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32493,9 +32258,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -32518,7 +32281,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32528,9 +32291,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -32549,7 +32310,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32562,9 +32323,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -32583,7 +32342,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32598,9 +32357,7 @@ export interface operations {
             path: {
                 kind: "xlsx" | "pdf";
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -32619,7 +32376,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32631,9 +32388,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -32656,7 +32411,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32666,9 +32421,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -32687,7 +32440,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32697,9 +32450,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -32718,7 +32469,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32731,9 +32482,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -32752,7 +32501,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32768,9 +32517,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -32789,7 +32536,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32802,9 +32549,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -32827,7 +32572,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32840,9 +32585,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -32865,7 +32608,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32878,9 +32621,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -32903,7 +32644,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32916,9 +32657,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -32941,7 +32680,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32956,9 +32695,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -32977,7 +32714,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -32990,9 +32727,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -33015,7 +32750,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33028,9 +32763,7 @@ export interface operations {
                 year: number;
                 month: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -33053,7 +32786,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33065,9 +32798,7 @@ export interface operations {
             path: {
                 row_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33086,7 +32817,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33098,9 +32829,7 @@ export interface operations {
             path: {
                 row_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -33123,7 +32852,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33135,9 +32864,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -33160,7 +32887,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33170,9 +32897,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33191,7 +32916,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33203,9 +32928,7 @@ export interface operations {
             path: {
                 template_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33224,7 +32947,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33234,9 +32957,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -33259,7 +32980,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33269,9 +32990,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -33294,7 +33013,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33304,9 +33023,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -33329,7 +33046,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33339,9 +33056,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -33364,7 +33079,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33374,9 +33089,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -33399,7 +33112,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33409,9 +33122,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33430,7 +33141,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33444,9 +33155,7 @@ export interface operations {
             path: {
                 document_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33465,7 +33174,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33482,9 +33191,7 @@ export interface operations {
             path: {
                 document_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33503,7 +33210,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33517,9 +33224,7 @@ export interface operations {
             path: {
                 document_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33538,7 +33243,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33553,9 +33258,7 @@ export interface operations {
             path: {
                 document_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33574,7 +33277,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33590,9 +33293,7 @@ export interface operations {
                 document_id: number;
                 signature_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33611,7 +33312,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33626,9 +33327,7 @@ export interface operations {
                 document_id: number;
                 candidate_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33647,7 +33346,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33663,9 +33362,7 @@ export interface operations {
             path: {
                 document_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33684,7 +33381,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33696,9 +33393,7 @@ export interface operations {
             path: {
                 document_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -33721,7 +33416,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33734,9 +33429,7 @@ export interface operations {
                 document_id: number;
                 signature_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -33759,7 +33452,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33772,9 +33465,7 @@ export interface operations {
                 document_id: number;
                 signature_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -33797,7 +33488,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33809,9 +33500,7 @@ export interface operations {
             path: {
                 document_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33830,7 +33519,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33846,9 +33535,7 @@ export interface operations {
                 document_id: number;
                 revision: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33867,7 +33554,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33879,9 +33566,7 @@ export interface operations {
             path: {
                 job_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33900,7 +33585,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33910,9 +33595,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -33931,7 +33614,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33941,9 +33624,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -33966,7 +33647,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -33978,9 +33659,7 @@ export interface operations {
             path: {
                 manager_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34003,7 +33682,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34017,9 +33696,7 @@ export interface operations {
             path: {
                 manager_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -34038,7 +33715,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34050,9 +33727,7 @@ export interface operations {
             path: {
                 manager_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34077,7 +33752,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34089,9 +33764,7 @@ export interface operations {
             path: {
                 manager_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -34108,7 +33781,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34118,9 +33791,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -34139,7 +33810,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34149,9 +33820,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34174,7 +33843,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34186,9 +33855,7 @@ export interface operations {
             path: {
                 mapping_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -34205,7 +33872,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34215,9 +33882,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -34236,7 +33901,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34248,9 +33913,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34273,7 +33936,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34285,9 +33948,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -34306,7 +33967,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34316,9 +33977,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34341,7 +34000,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34351,9 +34010,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -34372,7 +34029,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34382,9 +34039,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34407,7 +34062,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34419,9 +34074,7 @@ export interface operations {
             path: {
                 submitter_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -34438,7 +34091,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34448,9 +34101,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -34469,7 +34120,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34479,9 +34130,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34504,7 +34153,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34516,9 +34165,7 @@ export interface operations {
             path: {
                 recipient_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -34535,7 +34182,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34545,9 +34192,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -34566,7 +34211,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34576,9 +34221,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -34597,7 +34240,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34607,9 +34250,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34630,7 +34271,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34640,9 +34281,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34663,7 +34302,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34673,9 +34312,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34696,7 +34333,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34706,9 +34343,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34729,7 +34364,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34742,9 +34377,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -34761,7 +34394,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34771,9 +34404,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34794,7 +34425,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34804,9 +34435,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34827,7 +34456,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34837,9 +34466,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34860,7 +34487,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34870,9 +34497,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34893,7 +34518,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34903,9 +34528,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34928,7 +34551,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34941,9 +34564,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -34962,7 +34583,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -34972,9 +34593,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -34997,7 +34616,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35007,9 +34626,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -35028,7 +34645,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35041,9 +34658,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -35062,7 +34677,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35074,9 +34689,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -35095,7 +34708,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35107,9 +34720,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35132,7 +34743,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35146,9 +34757,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35171,7 +34780,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35186,9 +34795,7 @@ export interface operations {
                 post_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -35205,7 +34812,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35219,9 +34826,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35244,7 +34849,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35256,9 +34861,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35288,7 +34891,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35298,9 +34901,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35323,7 +34924,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35333,9 +34934,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35358,7 +34957,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35370,9 +34969,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -35391,7 +34988,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35403,9 +35000,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35428,7 +35023,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35440,9 +35035,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35465,7 +35058,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35475,9 +35068,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35500,7 +35091,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35512,9 +35103,7 @@ export interface operations {
             path: {
                 folder_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35535,7 +35124,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35547,9 +35136,7 @@ export interface operations {
             path: {
                 folder_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35570,7 +35157,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35582,9 +35169,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -35603,7 +35188,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35613,9 +35198,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35636,7 +35219,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35648,9 +35231,7 @@ export interface operations {
             path: {
                 folder_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35671,7 +35252,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35683,9 +35264,7 @@ export interface operations {
             path: {
                 folder_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35706,7 +35285,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35718,9 +35297,7 @@ export interface operations {
             path: {
                 folder_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35741,7 +35318,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35753,9 +35330,7 @@ export interface operations {
             path: {
                 folder_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -35774,7 +35349,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35786,9 +35361,7 @@ export interface operations {
             path: {
                 folder_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35809,7 +35382,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35821,9 +35394,7 @@ export interface operations {
             path: {
                 kind: "record" | "post";
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35846,7 +35417,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35858,9 +35429,7 @@ export interface operations {
             path: {
                 kind: "record" | "post";
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35883,7 +35452,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35895,9 +35464,7 @@ export interface operations {
             path: {
                 kind: "record" | "post";
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -35916,7 +35483,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35928,9 +35495,7 @@ export interface operations {
             path: {
                 kind: "record" | "post";
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35953,7 +35518,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -35965,9 +35530,7 @@ export interface operations {
             path: {
                 kind: "record" | "post";
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -35988,7 +35551,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36001,9 +35564,7 @@ export interface operations {
                 kind: "record" | "post";
                 rule_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -36026,7 +35587,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36039,9 +35600,7 @@ export interface operations {
                 kind: "record" | "post";
                 rule_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36058,7 +35617,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36071,9 +35630,7 @@ export interface operations {
                 kind: "record" | "post";
                 rule_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36092,7 +35649,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36105,9 +35662,7 @@ export interface operations {
                 kind: "record" | "post";
                 rule_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -36130,7 +35685,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36145,9 +35700,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36166,7 +35719,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36176,9 +35729,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36197,7 +35748,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36207,9 +35758,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -36232,7 +35781,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36250,9 +35799,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36271,7 +35818,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36285,9 +35832,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36306,7 +35851,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36318,9 +35863,7 @@ export interface operations {
             path: {
                 thread_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -36343,7 +35886,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36357,9 +35900,7 @@ export interface operations {
                 entry_id: number;
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36378,7 +35919,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36391,9 +35932,7 @@ export interface operations {
                 thread_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -36416,7 +35955,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36430,9 +35969,7 @@ export interface operations {
             path: {
                 thread_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36451,7 +35988,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36463,9 +36000,7 @@ export interface operations {
             path: {
                 thread_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -36486,7 +36021,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36498,9 +36033,7 @@ export interface operations {
             path: {
                 thread_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36519,7 +36052,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36531,9 +36064,7 @@ export interface operations {
             path: {
                 thread_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -36556,7 +36087,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36571,9 +36102,7 @@ export interface operations {
             path: {
                 thread_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -36596,7 +36125,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36612,9 +36141,7 @@ export interface operations {
                 thread_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36633,7 +36160,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36645,9 +36172,7 @@ export interface operations {
             path: {
                 thread_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -36668,7 +36193,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36684,9 +36209,7 @@ export interface operations {
             path: {
                 thread_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36705,7 +36228,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36719,9 +36242,7 @@ export interface operations {
                 entry_id: number;
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36740,7 +36261,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36753,9 +36274,7 @@ export interface operations {
                 thread_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36774,7 +36293,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36787,9 +36306,7 @@ export interface operations {
                 thread_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36806,7 +36323,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36819,9 +36336,7 @@ export interface operations {
                 thread_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -36842,7 +36357,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36858,9 +36373,7 @@ export interface operations {
                 thread_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36879,7 +36392,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36891,9 +36404,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -36920,7 +36431,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36936,9 +36447,7 @@ export interface operations {
                 entry_id: number;
                 index: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: {
             content: {
@@ -36965,7 +36474,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -36980,9 +36489,7 @@ export interface operations {
                 entry_id: number;
                 index: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -36999,7 +36506,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37014,9 +36521,7 @@ export interface operations {
                 thread_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: {
             content: {
@@ -37043,7 +36548,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37056,9 +36561,7 @@ export interface operations {
                 thread_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37075,7 +36578,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37090,9 +36593,7 @@ export interface operations {
                 thread_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: {
             content: {
@@ -37119,7 +36620,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37132,9 +36633,7 @@ export interface operations {
                 thread_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37151,7 +36650,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37167,9 +36666,7 @@ export interface operations {
                 post_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: {
             content: {
@@ -37196,7 +36693,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37211,9 +36708,7 @@ export interface operations {
                 post_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37230,7 +36725,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37245,9 +36740,7 @@ export interface operations {
                 post_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -37268,7 +36761,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37283,9 +36776,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37304,7 +36795,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37316,9 +36807,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37337,7 +36826,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37349,9 +36838,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -37374,7 +36861,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37390,9 +36877,7 @@ export interface operations {
                 post_id: number;
                 copy_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -37415,7 +36900,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37429,9 +36914,7 @@ export interface operations {
                 copy_id: number;
                 number: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37450,7 +36933,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37464,9 +36947,7 @@ export interface operations {
                 copy_id: number;
                 number: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37483,7 +36964,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37496,9 +36977,7 @@ export interface operations {
                 post_id: number;
                 copy_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -37521,7 +37000,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37541,9 +37020,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37562,7 +37039,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37572,9 +37049,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37593,7 +37068,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37605,9 +37080,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37626,7 +37099,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37636,9 +37109,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -37659,7 +37130,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37671,9 +37142,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37690,7 +37159,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37700,9 +37169,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -37725,7 +37192,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37737,9 +37204,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -37762,7 +37227,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37776,9 +37241,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37795,7 +37258,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37809,9 +37272,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -37834,7 +37295,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37849,9 +37310,7 @@ export interface operations {
                 post_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37868,7 +37327,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37880,9 +37339,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37901,7 +37358,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37913,9 +37370,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -37938,7 +37393,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37950,9 +37405,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -37971,7 +37424,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -37983,9 +37436,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38004,7 +37455,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38016,9 +37467,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -38039,7 +37488,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38051,9 +37500,7 @@ export interface operations {
             path: {
                 post_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -38074,7 +37521,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38089,9 +37536,7 @@ export interface operations {
                 post_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38110,7 +37555,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38125,9 +37570,7 @@ export interface operations {
                 post_id: number;
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38144,7 +37587,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38160,9 +37603,7 @@ export interface operations {
                 book_id: number;
                 version_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38181,7 +37622,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38198,9 +37639,7 @@ export interface operations {
                 version_id: number;
                 page: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38219,7 +37658,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38229,9 +37668,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38250,7 +37687,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38263,9 +37700,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38284,7 +37719,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38294,9 +37729,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38315,7 +37748,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38325,9 +37758,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -38350,7 +37781,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38362,9 +37793,7 @@ export interface operations {
             path: {
                 session_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38383,7 +37812,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38395,9 +37824,7 @@ export interface operations {
             path: {
                 session_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38414,7 +37841,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38428,9 +37855,7 @@ export interface operations {
             path: {
                 session_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38449,7 +37874,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38461,9 +37886,7 @@ export interface operations {
             path: {
                 session_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38482,7 +37905,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38494,9 +37917,7 @@ export interface operations {
             path: {
                 name: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38513,7 +37934,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38525,9 +37946,7 @@ export interface operations {
             path: {
                 name: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -38550,7 +37969,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38562,9 +37981,7 @@ export interface operations {
             path: {
                 name: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38583,7 +38000,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38593,9 +38010,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -38618,7 +38033,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38630,9 +38045,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38651,7 +38064,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38661,9 +38074,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -38686,7 +38097,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38696,9 +38107,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38717,7 +38126,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38729,9 +38138,7 @@ export interface operations {
             path: {
                 folder_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -38754,7 +38161,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38766,9 +38173,7 @@ export interface operations {
             path: {
                 folder_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38785,7 +38190,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38797,9 +38202,7 @@ export interface operations {
             path: {
                 folder_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -38822,7 +38225,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38835,9 +38238,7 @@ export interface operations {
                 book_id: number;
                 folder_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38854,7 +38255,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38867,9 +38268,7 @@ export interface operations {
                 book_id: number;
                 folder_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38886,7 +38285,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38898,9 +38297,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -38923,7 +38320,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38935,9 +38332,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -38956,7 +38351,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -38968,9 +38363,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -38993,7 +38386,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39006,9 +38399,7 @@ export interface operations {
                 book_id: number;
                 target_book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39025,7 +38416,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39037,9 +38428,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39058,7 +38447,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39070,9 +38459,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39091,7 +38478,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39103,9 +38490,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39124,7 +38509,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39136,9 +38521,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39157,7 +38540,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39169,9 +38552,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39190,7 +38571,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39204,9 +38585,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39225,7 +38604,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39237,9 +38616,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -39262,7 +38639,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39288,9 +38665,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39309,7 +38684,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39319,9 +38694,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -39344,7 +38717,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39358,9 +38731,7 @@ export interface operations {
             path: {
                 ref: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39379,7 +38750,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39389,9 +38760,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39410,7 +38779,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39422,9 +38791,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39443,7 +38810,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39460,9 +38827,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39481,7 +38846,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39491,9 +38856,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39512,7 +38875,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39530,9 +38893,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39551,7 +38912,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39561,9 +38922,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39582,7 +38941,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39592,9 +38951,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39613,7 +38970,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39625,9 +38982,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39646,7 +39001,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39656,9 +39011,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39677,7 +39030,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39689,9 +39042,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -39714,7 +39065,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39726,9 +39077,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -39751,7 +39100,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39767,9 +39116,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39788,7 +39135,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39800,9 +39147,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39819,7 +39164,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39831,9 +39176,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -39856,7 +39199,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39869,9 +39212,7 @@ export interface operations {
                 book_id: number;
                 version_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39892,7 +39233,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39905,9 +39246,7 @@ export interface operations {
                 book_id: number;
                 version_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39926,7 +39265,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39939,9 +39278,7 @@ export interface operations {
                 book_id: number;
                 version_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -39964,7 +39301,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -39978,9 +39315,7 @@ export interface operations {
                 version_id: number;
                 annotation_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -39997,7 +39332,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40009,9 +39344,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -40030,7 +39363,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40042,9 +39375,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -40063,7 +39394,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40075,9 +39406,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -40096,7 +39425,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40108,9 +39437,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -40129,7 +39456,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40141,9 +39468,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40166,7 +39491,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40178,9 +39503,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40203,7 +39526,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40215,9 +39538,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -40236,7 +39557,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40249,9 +39570,7 @@ export interface operations {
                 book_id: number;
                 recipient_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -40268,7 +39587,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40280,9 +39599,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40305,7 +39622,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40317,9 +39634,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40342,7 +39657,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40354,9 +39669,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40379,7 +39692,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40391,9 +39704,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40416,7 +39727,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40428,9 +39739,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -40449,7 +39758,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40461,9 +39770,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40486,7 +39793,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40498,9 +39805,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40523,7 +39828,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40535,9 +39840,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40560,7 +39863,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40572,9 +39875,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40597,7 +39898,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40609,9 +39910,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40634,7 +39933,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40646,9 +39945,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -40665,7 +39962,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40677,9 +39974,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40702,7 +39997,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40715,9 +40010,7 @@ export interface operations {
                 book_id: number;
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -40736,7 +40029,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40746,9 +40039,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40771,7 +40062,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40783,9 +40074,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40808,7 +40097,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40823,9 +40112,7 @@ export interface operations {
                 book_id: number;
                 index: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -40844,7 +40131,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40857,9 +40144,7 @@ export interface operations {
                 book_id: number;
                 index: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40882,7 +40167,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40895,9 +40180,7 @@ export interface operations {
                 book_id: number;
                 index: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -40916,7 +40199,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40928,9 +40211,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -40953,7 +40234,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40965,9 +40246,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -40986,7 +40265,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -40999,9 +40278,7 @@ export interface operations {
                 book_id: number;
                 index: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -41024,7 +40301,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41038,9 +40315,7 @@ export interface operations {
                 index: number;
                 page: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41059,7 +40334,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41071,9 +40346,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -41096,7 +40369,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41109,9 +40382,7 @@ export interface operations {
                 book_id: number;
                 page: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41130,7 +40401,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41145,9 +40416,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41166,7 +40435,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41181,9 +40450,7 @@ export interface operations {
                 book_id: number;
                 version_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41202,7 +40469,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41214,9 +40481,7 @@ export interface operations {
             path: {
                 book_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41235,7 +40500,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41248,9 +40513,7 @@ export interface operations {
                 book_id: number;
                 access_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -41273,7 +40536,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41283,9 +40546,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41304,7 +40565,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41314,9 +40575,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41335,7 +40594,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41345,9 +40604,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -41370,7 +40627,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41380,9 +40637,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41401,7 +40656,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41411,9 +40666,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -41434,7 +40687,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41446,9 +40699,7 @@ export interface operations {
             path: {
                 folder_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41465,7 +40716,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41477,9 +40728,7 @@ export interface operations {
             path: {
                 folder_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -41502,7 +40751,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41535,9 +40784,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41556,7 +40803,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41566,9 +40813,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -41591,7 +40836,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41604,9 +40849,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41625,7 +40868,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41638,9 +40881,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41659,7 +40900,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41669,9 +40910,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -41694,7 +40933,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41706,9 +40945,7 @@ export interface operations {
             path: {
                 contact_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41725,7 +40962,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41735,9 +40972,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41756,7 +40991,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41766,9 +41001,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -41791,7 +41024,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41803,9 +41036,7 @@ export interface operations {
             path: {
                 list_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41822,7 +41053,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41834,9 +41065,7 @@ export interface operations {
             path: {
                 list_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -41859,7 +41088,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41875,9 +41104,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41896,7 +41123,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41910,9 +41137,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41931,7 +41156,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41943,9 +41168,7 @@ export interface operations {
             path: {
                 entry_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41964,7 +41187,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -41978,9 +41201,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -41999,7 +41220,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42013,9 +41234,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42034,7 +41253,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42044,9 +41263,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42065,7 +41282,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42077,9 +41294,7 @@ export interface operations {
             path: {
                 entry_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42098,7 +41313,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42110,9 +41325,7 @@ export interface operations {
             path: {
                 entry_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42131,7 +41344,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42141,9 +41354,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42162,7 +41373,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42174,9 +41385,7 @@ export interface operations {
             path: {
                 entry_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: {
             content: {
@@ -42199,7 +41408,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42211,9 +41420,7 @@ export interface operations {
             path: {
                 entry_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42232,7 +41439,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42248,9 +41455,7 @@ export interface operations {
             path: {
                 entry_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42269,7 +41474,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42281,9 +41486,7 @@ export interface operations {
             path: {
                 entry_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42300,7 +41503,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42312,9 +41515,7 @@ export interface operations {
             path: {
                 entry_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -42337,7 +41538,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42353,9 +41554,7 @@ export interface operations {
             path: {
                 entry_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42374,7 +41573,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42386,9 +41585,7 @@ export interface operations {
             path: {
                 entry_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -42411,7 +41608,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42423,9 +41620,7 @@ export interface operations {
             path: {
                 entry_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42444,7 +41639,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42457,9 +41652,7 @@ export interface operations {
                 entry_id: number;
                 attachment_index: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -42482,7 +41675,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42497,9 +41690,7 @@ export interface operations {
             path: {
                 entry_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42518,7 +41709,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42536,9 +41727,7 @@ export interface operations {
                 entry_id: number;
                 index: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42557,7 +41746,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42574,9 +41763,7 @@ export interface operations {
                 entry_id: number;
                 filename: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42595,7 +41782,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42605,9 +41792,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42626,7 +41811,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42636,9 +41821,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -42661,7 +41844,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42673,9 +41856,7 @@ export interface operations {
             path: {
                 category_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42692,7 +41873,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42704,9 +41885,7 @@ export interface operations {
             path: {
                 category_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -42729,7 +41908,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42739,9 +41918,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42760,7 +41937,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42770,9 +41947,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -42795,7 +41970,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42807,9 +41982,7 @@ export interface operations {
             path: {
                 rule_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42826,7 +41999,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42838,9 +42011,7 @@ export interface operations {
             path: {
                 rule_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -42863,7 +42034,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42878,9 +42049,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42899,7 +42068,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42909,9 +42078,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -42934,7 +42101,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42948,9 +42115,7 @@ export interface operations {
             path: {
                 template_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -42969,7 +42134,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -42981,9 +42146,7 @@ export interface operations {
             path: {
                 template_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43000,7 +42163,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43012,9 +42175,7 @@ export interface operations {
             path: {
                 template_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -43037,7 +42198,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43047,9 +42208,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43068,7 +42227,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43078,9 +42237,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -43103,7 +42260,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43113,9 +42270,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43134,7 +42289,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43144,9 +42299,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43165,7 +42318,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43177,9 +42330,7 @@ export interface operations {
             path: {
                 key: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -43202,7 +42353,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43214,9 +42365,7 @@ export interface operations {
             path: {
                 key: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43235,7 +42384,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43245,9 +42394,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43266,7 +42413,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43276,9 +42423,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -43301,7 +42446,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43311,9 +42456,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43332,7 +42475,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43342,9 +42485,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43363,7 +42504,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43373,9 +42514,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43394,7 +42533,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43404,9 +42543,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43425,7 +42562,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43435,9 +42572,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -43460,7 +42595,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43470,9 +42605,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43491,7 +42624,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43503,9 +42636,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43524,7 +42655,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43534,9 +42665,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -43559,7 +42688,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43569,9 +42698,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -43594,7 +42721,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43604,9 +42731,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -43629,7 +42754,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43642,9 +42767,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43663,7 +42786,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43673,9 +42796,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43694,7 +42815,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43704,9 +42825,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -43729,7 +42848,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43739,9 +42858,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -43764,7 +42881,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43774,9 +42891,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -43799,7 +42914,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43812,9 +42927,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43833,7 +42946,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43843,9 +42956,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -43868,7 +42979,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43880,9 +42991,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43901,7 +43010,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43913,9 +43022,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43934,7 +43041,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43946,9 +43053,7 @@ export interface operations {
             path: {
                 cover_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -43967,7 +43072,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -43977,9 +43082,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44000,7 +43103,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44010,9 +43113,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44031,7 +43132,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44043,9 +43144,7 @@ export interface operations {
             path: {
                 cover_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -44068,7 +43167,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44080,9 +43179,7 @@ export interface operations {
             path: {
                 cover_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44101,7 +43198,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44113,9 +43210,7 @@ export interface operations {
             path: {
                 cover_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44134,7 +43229,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44146,9 +43241,7 @@ export interface operations {
             path: {
                 cover_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: {
             content: {
@@ -44171,7 +43264,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44183,9 +43276,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44204,7 +43295,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44218,9 +43309,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44239,7 +43328,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44249,9 +43338,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44270,7 +43357,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44282,9 +43369,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44303,7 +43388,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44315,9 +43400,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -44340,7 +43423,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44352,9 +43435,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44373,7 +43454,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44385,9 +43466,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44406,7 +43485,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44416,9 +43495,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44437,7 +43514,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44449,9 +43526,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44470,7 +43545,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44480,9 +43555,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44499,7 +43572,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44511,9 +43584,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44523,7 +43594,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "text/event-stream": string;
                 };
             };
             /** @description Validation Error */
@@ -44532,7 +43603,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44542,9 +43613,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -44567,7 +43636,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44580,9 +43649,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44601,7 +43668,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44613,9 +43680,7 @@ export interface operations {
             path: {
                 msg_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44634,7 +43699,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44644,9 +43709,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44665,7 +43728,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44677,9 +43740,7 @@ export interface operations {
             path: {
                 event: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -44702,7 +43763,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44714,9 +43775,7 @@ export interface operations {
             path: {
                 event: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44735,7 +43794,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44747,9 +43806,7 @@ export interface operations {
             path: {
                 event: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -44772,7 +43829,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44784,9 +43841,7 @@ export interface operations {
             path: {
                 event: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -44809,7 +43864,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44819,9 +43874,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -44844,7 +43897,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44854,9 +43907,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44875,7 +43926,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44885,9 +43936,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -44910,7 +43959,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44920,9 +43969,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -44943,7 +43990,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44953,9 +44000,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -44974,7 +44019,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -44984,9 +44029,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45009,7 +44052,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45021,9 +44064,7 @@ export interface operations {
             path: {
                 request_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45046,7 +44087,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45066,9 +44107,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -45087,7 +44126,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45097,9 +44136,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45122,7 +44159,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45134,9 +44171,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -45155,7 +44190,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45174,9 +44209,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -45195,7 +44228,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45205,9 +44238,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45230,7 +44261,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45240,9 +44271,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45265,7 +44294,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45277,9 +44306,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -45298,7 +44325,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45310,9 +44337,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -45329,7 +44354,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45341,9 +44366,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45366,7 +44389,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45378,9 +44401,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45403,7 +44424,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45415,9 +44436,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45440,7 +44459,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45452,9 +44471,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -45473,7 +44490,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45485,9 +44502,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45510,7 +44525,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45522,9 +44537,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45547,7 +44560,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45560,9 +44573,7 @@ export interface operations {
                 permit_id: number;
                 person_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -45581,7 +44592,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45596,9 +44607,7 @@ export interface operations {
                 permit_id: number;
                 person_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -45617,7 +44626,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45630,9 +44639,7 @@ export interface operations {
                 permit_id: number;
                 person_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45655,7 +44662,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45667,9 +44674,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45692,7 +44697,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45705,9 +44710,7 @@ export interface operations {
                 permit_id: number;
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -45726,7 +44729,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45739,9 +44742,7 @@ export interface operations {
                 permit_id: number;
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45764,7 +44765,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45779,9 +44780,7 @@ export interface operations {
                 permit_id: number;
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -45800,7 +44799,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45813,9 +44812,7 @@ export interface operations {
                 permit_id: number;
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45838,7 +44835,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45852,9 +44849,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -45873,7 +44868,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45885,9 +44880,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -45910,7 +44903,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45922,9 +44915,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -45943,7 +44934,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45957,9 +44948,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -45978,7 +44967,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -45990,9 +44979,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -46015,7 +45002,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46030,9 +45017,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46051,7 +45036,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46061,9 +45046,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -46086,7 +45069,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46098,9 +45081,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46119,7 +45100,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46131,9 +45112,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46152,7 +45131,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46164,9 +45143,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46183,7 +45160,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46195,9 +45172,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -46220,7 +45195,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46232,9 +45207,7 @@ export interface operations {
             path: {
                 permit_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46253,7 +45226,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46263,9 +45236,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46284,7 +45255,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46294,9 +45265,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -46319,7 +45288,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46329,9 +45298,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -46354,7 +45321,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46368,9 +45335,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46389,7 +45354,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46401,9 +45366,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46422,7 +45385,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46432,9 +45395,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46453,7 +45414,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46463,9 +45424,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -46488,7 +45447,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46500,9 +45459,7 @@ export interface operations {
             path: {
                 site_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -46525,7 +45482,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46539,9 +45496,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46560,7 +45515,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46570,9 +45525,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -46595,7 +45548,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46605,9 +45558,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -46630,7 +45581,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46640,9 +45591,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -46665,7 +45614,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46677,9 +45626,7 @@ export interface operations {
             path: {
                 job_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46698,7 +45645,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46708,9 +45655,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -46733,7 +45678,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46743,9 +45688,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46764,7 +45707,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46774,9 +45717,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -46799,7 +45740,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46811,9 +45752,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46832,7 +45771,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46842,9 +45781,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -46867,7 +45804,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46881,9 +45818,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46902,7 +45837,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46912,9 +45847,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -46937,7 +45870,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46949,9 +45882,7 @@ export interface operations {
             path: {
                 movement_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -46970,7 +45901,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -46982,9 +45913,7 @@ export interface operations {
             path: {
                 movement_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -47007,7 +45936,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47019,9 +45948,7 @@ export interface operations {
             path: {
                 movement_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -47044,7 +45971,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47056,9 +45983,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -47077,7 +46002,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47087,9 +46012,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -47108,7 +46031,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47118,9 +46041,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -47143,7 +46064,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47155,9 +46076,7 @@ export interface operations {
             path: {
                 photo_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -47176,7 +46095,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47188,9 +46107,7 @@ export interface operations {
             path: {
                 photo_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -47207,7 +46124,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47222,20 +46139,27 @@ export interface operations {
                 photo_id: number;
                 variant: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Not Modified */
+            304: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -47243,7 +46167,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47253,9 +46177,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -47278,7 +46200,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47293,9 +46215,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -47314,7 +46234,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47324,9 +46244,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -47349,7 +46267,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47359,9 +46277,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -47384,7 +46300,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47394,9 +46310,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -47415,7 +46329,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47425,9 +46339,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -47450,7 +46362,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47462,9 +46374,7 @@ export interface operations {
             path: {
                 token: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -47487,7 +46397,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47500,9 +46410,7 @@ export interface operations {
                 token: string;
                 image_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -47521,7 +46429,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47534,9 +46442,7 @@ export interface operations {
                 token: string;
                 image_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -47555,7 +46461,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47567,9 +46473,7 @@ export interface operations {
             path: {
                 token: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -47592,7 +46496,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47604,9 +46508,7 @@ export interface operations {
             path: {
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -47625,7 +46527,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47637,9 +46539,7 @@ export interface operations {
             path: {
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -47662,7 +46562,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47674,9 +46574,7 @@ export interface operations {
             path: {
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -47695,7 +46593,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47707,9 +46605,7 @@ export interface operations {
             path: {
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -47728,7 +46624,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47740,9 +46636,7 @@ export interface operations {
             path: {
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -47765,7 +46659,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47777,9 +46671,7 @@ export interface operations {
             path: {
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -47802,7 +46694,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47815,9 +46707,7 @@ export interface operations {
                 vehicle_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -47840,7 +46730,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47853,9 +46743,7 @@ export interface operations {
                 vehicle_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -47874,7 +46762,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47889,9 +46777,7 @@ export interface operations {
                 vehicle_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -47910,7 +46796,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47923,9 +46809,7 @@ export interface operations {
                 vehicle_id: number;
                 file_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -47942,7 +46826,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47954,9 +46838,7 @@ export interface operations {
             path: {
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -47979,7 +46861,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -47991,9 +46873,7 @@ export interface operations {
             path: {
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -48016,7 +46896,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48031,9 +46911,7 @@ export interface operations {
                 vehicle_id: number;
                 fine_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -48052,7 +46930,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48067,9 +46945,7 @@ export interface operations {
                 vehicle_id: number;
                 fine_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -48092,7 +46968,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48107,9 +46983,7 @@ export interface operations {
                 vehicle_id: number;
                 fine_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: {
             content: {
@@ -48132,7 +47006,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48147,9 +47021,7 @@ export interface operations {
                 vehicle_id: number;
                 fine_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -48172,7 +47044,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48185,9 +47057,7 @@ export interface operations {
                 vehicle_id: number;
                 accident_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: {
             content: {
@@ -48210,7 +47080,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48223,9 +47093,7 @@ export interface operations {
                 vehicle_id: number;
                 accident_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -48242,7 +47110,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48255,9 +47123,7 @@ export interface operations {
                 vehicle_id: number;
                 accident_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -48280,7 +47146,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48293,9 +47159,7 @@ export interface operations {
                 vehicle_id: number;
                 accident_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -48318,7 +47182,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48330,9 +47194,7 @@ export interface operations {
             path: {
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -48351,7 +47213,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48363,9 +47225,7 @@ export interface operations {
             path: {
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -48384,7 +47244,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48396,9 +47256,7 @@ export interface operations {
             path: {
                 vehicle_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -48421,7 +47279,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48434,9 +47292,7 @@ export interface operations {
                 vehicle_id: number;
                 month: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -48459,7 +47315,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48472,9 +47328,7 @@ export interface operations {
                 vehicle_id: number;
                 maintenance_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -48491,7 +47345,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48501,9 +47355,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -48522,7 +47374,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48532,9 +47384,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -48557,7 +47407,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48569,9 +47419,7 @@ export interface operations {
             path: {
                 category_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -48594,7 +47442,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48606,9 +47454,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -48627,7 +47473,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48637,9 +47483,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -48662,7 +47506,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48672,9 +47516,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -48693,7 +47535,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48707,9 +47549,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -48732,7 +47572,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48744,9 +47584,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -48765,7 +47603,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48777,9 +47615,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -48798,7 +47634,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48810,9 +47646,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -48831,7 +47665,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48841,9 +47675,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -48862,7 +47694,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48872,9 +47704,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -48897,7 +47727,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48907,9 +47737,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -48932,7 +47760,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48944,9 +47772,7 @@ export interface operations {
             path: {
                 delivery_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -48965,7 +47791,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -48977,9 +47803,7 @@ export interface operations {
             path: {
                 delivery_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -48996,7 +47820,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49010,9 +47834,7 @@ export interface operations {
             path: {
                 delivery_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49031,7 +47853,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49043,9 +47865,7 @@ export interface operations {
             path: {
                 delivery_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -49068,7 +47888,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49080,9 +47900,7 @@ export interface operations {
             path: {
                 delivery_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49101,7 +47919,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49111,9 +47929,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49132,7 +47948,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49142,9 +47958,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -49167,7 +47981,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49179,9 +47993,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49200,7 +48012,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49212,9 +48024,7 @@ export interface operations {
             path: {
                 count_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49233,7 +48043,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49245,9 +48055,7 @@ export interface operations {
             path: {
                 count_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -49270,7 +48078,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49280,9 +48088,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49301,7 +48107,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49311,9 +48117,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -49336,7 +48140,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49348,9 +48152,7 @@ export interface operations {
             path: {
                 disposal_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49367,7 +48169,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49377,9 +48179,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49398,7 +48198,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49408,9 +48208,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -49433,7 +48231,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49443,9 +48241,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49464,7 +48260,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49476,9 +48272,7 @@ export interface operations {
             path: {
                 handover_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49497,7 +48291,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49509,9 +48303,7 @@ export interface operations {
             path: {
                 handover_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49528,7 +48320,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49549,9 +48341,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49570,7 +48360,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49580,9 +48370,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49601,7 +48389,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49613,9 +48401,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49634,7 +48420,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49644,9 +48430,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -49669,7 +48453,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49681,9 +48465,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49700,7 +48482,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49714,9 +48496,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -49739,7 +48519,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49751,9 +48531,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49772,7 +48550,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49784,9 +48562,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -49809,7 +48585,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49821,9 +48597,7 @@ export interface operations {
             path: {
                 size_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49840,7 +48614,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49852,9 +48626,7 @@ export interface operations {
             path: {
                 size_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -49877,7 +48649,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49887,9 +48659,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49908,7 +48678,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49918,9 +48688,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -49943,7 +48711,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49955,9 +48723,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -49976,7 +48742,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -49986,9 +48752,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50011,7 +48775,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50023,9 +48787,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -50044,7 +48806,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50054,9 +48816,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50079,7 +48839,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50089,9 +48849,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -50110,7 +48868,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50120,9 +48878,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50145,7 +48901,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50157,9 +48913,7 @@ export interface operations {
             path: {
                 record_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50182,7 +48936,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50194,9 +48948,7 @@ export interface operations {
             path: {
                 record_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50219,7 +48971,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50231,9 +48983,7 @@ export interface operations {
             path: {
                 record_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50256,7 +49006,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50268,9 +49018,7 @@ export interface operations {
             path: {
                 record_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50293,7 +49041,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50305,9 +49053,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -50326,7 +49072,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50338,9 +49084,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -50359,7 +49103,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50369,9 +49113,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -50390,7 +49132,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50400,9 +49142,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -50421,7 +49161,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50431,9 +49171,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50456,7 +49194,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50468,9 +49206,7 @@ export interface operations {
             path: {
                 safe_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50493,7 +49229,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50506,9 +49242,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -50527,7 +49261,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50537,9 +49271,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50562,7 +49294,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50576,9 +49308,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -50597,7 +49327,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50609,9 +49339,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50634,7 +49362,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50646,9 +49374,7 @@ export interface operations {
             path: {
                 item_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50671,7 +49397,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50683,9 +49409,7 @@ export interface operations {
             path: {
                 serial_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50708,7 +49432,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50725,9 +49449,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -50746,7 +49468,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50758,9 +49480,7 @@ export interface operations {
             path: {
                 paper_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -50779,7 +49499,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50791,9 +49511,7 @@ export interface operations {
             path: {
                 paper_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50816,7 +49534,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50826,9 +49544,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50851,7 +49567,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50861,9 +49577,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50886,7 +49600,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50898,9 +49612,7 @@ export interface operations {
             path: {
                 handing_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50923,7 +49635,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50937,9 +49649,7 @@ export interface operations {
             path: {
                 paper_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -50958,7 +49668,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -50972,9 +49682,7 @@ export interface operations {
             path: {
                 paper_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -50997,7 +49705,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51011,9 +49719,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -51032,7 +49738,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51048,9 +49754,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -51069,7 +49773,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51081,15 +49785,14 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -51102,7 +49805,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51116,9 +49819,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51129,6 +49830,7 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -51141,7 +49843,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51151,9 +49853,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51176,7 +49876,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51186,9 +49886,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -51207,7 +49905,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51219,9 +49917,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -51240,7 +49936,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51252,9 +49948,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51277,7 +49971,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51289,9 +49983,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51314,7 +50006,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51326,9 +50018,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51351,7 +50041,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51363,9 +50053,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51388,7 +50076,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51400,9 +50088,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51423,7 +50109,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51433,9 +50119,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -51454,7 +50138,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51475,9 +50159,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -51496,7 +50178,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51506,9 +50188,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -51527,7 +50207,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51537,9 +50217,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51562,7 +50240,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51574,9 +50252,7 @@ export interface operations {
             path: {
                 reply_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -51593,7 +50269,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51605,9 +50281,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51628,7 +50302,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51640,9 +50314,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51665,7 +50337,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51677,9 +50349,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -51698,7 +50368,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51710,9 +50380,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51735,7 +50403,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51747,9 +50415,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51772,7 +50438,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51784,9 +50450,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51809,7 +50473,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51821,9 +50485,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51846,7 +50508,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51858,9 +50520,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51883,7 +50543,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51896,9 +50556,7 @@ export interface operations {
                 submission_id: number;
                 other_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -51917,7 +50575,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51929,9 +50587,7 @@ export interface operations {
             path: {
                 submission_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -51954,7 +50610,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -51967,9 +50623,7 @@ export interface operations {
                 submission_id: number;
                 brief_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -51988,7 +50642,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52003,9 +50657,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52026,7 +50678,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52036,9 +50688,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52059,7 +50709,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52069,9 +50719,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52092,7 +50740,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52102,9 +50750,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52125,7 +50771,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52135,9 +50781,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -52158,7 +50802,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52168,9 +50812,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52191,7 +50833,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52201,9 +50843,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -52228,7 +50868,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52238,9 +50878,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -52265,7 +50903,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52277,9 +50915,7 @@ export interface operations {
             path: {
                 job_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52300,7 +50936,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52310,9 +50946,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52331,7 +50965,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52341,9 +50975,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52362,7 +50994,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52379,9 +51011,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52400,7 +51030,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52412,15 +51042,14 @@ export interface operations {
             path: {
                 year: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52433,7 +51062,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52447,9 +51076,7 @@ export interface operations {
             path: {
                 year: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -52460,6 +51087,7 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52472,7 +51100,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52482,9 +51110,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52503,7 +51129,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52515,15 +51141,14 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52536,7 +51161,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52550,9 +51175,7 @@ export interface operations {
             path: {
                 user_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -52563,6 +51186,7 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52575,7 +51199,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52589,9 +51213,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52610,7 +51232,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52626,9 +51248,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52647,7 +51267,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52662,9 +51282,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52683,7 +51301,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52698,9 +51316,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52719,7 +51335,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52734,9 +51350,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52755,7 +51369,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52769,9 +51383,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52790,7 +51402,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52806,9 +51418,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52827,7 +51437,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52843,9 +51453,7 @@ export interface operations {
             path: {
                 employee_id: string;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -52864,7 +51472,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52876,15 +51484,14 @@ export interface operations {
             path: {
                 case_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52897,7 +51504,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52911,9 +51518,7 @@ export interface operations {
             path: {
                 case_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -52924,6 +51529,7 @@ export interface operations {
             /** @description Successful Response */
             201: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52938,7 +51544,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52953,9 +51559,7 @@ export interface operations {
                 case_id: number;
                 adjustment_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -52966,6 +51570,7 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52980,7 +51585,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -52993,9 +51598,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -53014,7 +51617,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53027,15 +51630,14 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53048,7 +51650,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53058,15 +51660,14 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53079,7 +51680,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53092,15 +51693,14 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53113,7 +51713,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53125,9 +51725,7 @@ export interface operations {
                 "If-Match"?: string | null;
             };
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -53138,6 +51736,7 @@ export interface operations {
             /** @description Successful Response */
             201: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53150,7 +51749,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53162,15 +51761,14 @@ export interface operations {
             path: {
                 crew_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53183,7 +51781,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53197,15 +51795,14 @@ export interface operations {
             path: {
                 crew_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53218,7 +51815,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53232,9 +51829,7 @@ export interface operations {
             path: {
                 crew_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -53245,6 +51840,7 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53257,7 +51853,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53272,15 +51868,14 @@ export interface operations {
             path: {
                 crew_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53293,7 +51888,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53307,9 +51902,7 @@ export interface operations {
             path: {
                 crew_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -53320,6 +51913,7 @@ export interface operations {
             /** @description Successful Response */
             201: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53332,7 +51926,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53345,15 +51939,14 @@ export interface operations {
                 crew_id: number;
                 schedule_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53366,7 +51959,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53381,9 +51974,7 @@ export interface operations {
                 crew_id: number;
                 schedule_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -53394,6 +51985,7 @@ export interface operations {
             /** @description Successful Response */
             201: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53406,7 +51998,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53418,9 +52010,7 @@ export interface operations {
             path: {
                 crew_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -53443,7 +52033,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53458,15 +52048,14 @@ export interface operations {
             path: {
                 crew_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53479,7 +52068,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53493,9 +52082,7 @@ export interface operations {
             path: {
                 crew_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -53506,6 +52093,7 @@ export interface operations {
             /** @description Successful Response */
             201: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53518,7 +52106,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53531,15 +52119,14 @@ export interface operations {
                 crew_id: number;
                 membership_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53552,7 +52139,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53567,9 +52154,7 @@ export interface operations {
                 crew_id: number;
                 membership_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -53580,6 +52165,7 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53592,7 +52178,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53605,9 +52191,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -53626,7 +52210,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53636,9 +52220,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -53663,7 +52245,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53677,9 +52259,7 @@ export interface operations {
             path: {
                 override_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -53700,7 +52280,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53710,9 +52290,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -53737,7 +52315,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53750,9 +52328,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -53771,7 +52347,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53781,9 +52357,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -53808,7 +52382,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53822,9 +52396,7 @@ export interface operations {
             path: {
                 requirement_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -53845,7 +52417,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53858,9 +52430,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -53879,7 +52449,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53889,9 +52459,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -53916,7 +52484,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53930,9 +52498,7 @@ export interface operations {
             path: {
                 policy_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -53953,7 +52519,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53963,9 +52529,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -53984,7 +52548,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -53994,9 +52558,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -54017,7 +52579,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -54027,9 +52589,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -54050,7 +52610,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -54064,9 +52624,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -54085,7 +52643,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -54099,9 +52657,7 @@ export interface operations {
             path: {
                 person_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -54112,6 +52668,7 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -54124,7 +52681,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -54138,9 +52695,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -54159,7 +52714,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -54171,9 +52726,7 @@ export interface operations {
             path: {
                 queue_id: number;
             };
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -54192,7 +52745,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -54202,15 +52755,14 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -54223,7 +52775,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -54235,9 +52787,7 @@ export interface operations {
                 "If-Match"?: string | null;
             };
             path?: never;
-            cookie?: {
-                gssg_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -54248,6 +52798,7 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -54260,7 +52811,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
