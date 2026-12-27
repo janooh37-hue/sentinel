@@ -128,8 +128,9 @@ vi.mock('./EmployeeHeader', async (importOriginal) => {
 vi.mock('@/lib/formDrafts', () => ({
   clearAllDrafts: vi.fn(),
   clearDraft: vi.fn(),
+  draftVersion: vi.fn(() => null),
   loadDraft: vi.fn(() => null),
-  saveDraft: vi.fn(),
+  saveDraft: vi.fn(() => 'written'),
 }))
 vi.mock('@/lib/useKeyboardShortcuts', () => ({
   useShortcutAction: vi.fn(),
@@ -386,7 +387,7 @@ describe('ApplicationPage generated handoff reset', () => {
         original_name: 'evidence.pdf',
       }],
     })))
-    expect(clearDraft).toHaveBeenCalledWith(templateId, 8)
+    expect(clearDraft).toHaveBeenCalledWith(templateId, 'written')
     expect(await screen.findByText('Word session')).toBeVisible()
   })
 
@@ -692,7 +693,7 @@ describe('ApplicationPage generated handoff reset', () => {
     await act(async () => jobStatusState.handlers.get('job-2')?.(completedSavedJob('job-2')))
     expect(await screen.findByTestId('saved-actions')).toHaveTextContent('saved:42')
     expect(mockedApi.generateDocument).toHaveBeenCalledTimes(2)
-    expect(clearDraft).toHaveBeenCalledWith('Demo', 8)
+    expect(clearDraft).toHaveBeenCalledWith('Demo', 'written')
   })
 
   it('dismisses the pending save toast on unmount', async () => {

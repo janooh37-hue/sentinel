@@ -332,6 +332,66 @@ describe('ApplicationPage drafts', () => {
     expect(storedSubject('General Book'), 'draft of the next account').toBe('Eight')
   })
 
+  // The form is disabled while a request waits, so newer text means a return.
+  it.each(['Word start', 'submit'])('keeps text typed after returning while %s waits', async (request) => {
+    let answer = (): void => {}
+    const late = <T,>(value: T) => (): Promise<T> => new Promise((resolve) => { answer = () => resolve(value) })
+    vi.mocked(api.createWordBook).mockImplementation(late({ book_id: 99 } as never))
+    const user = userEvent.setup()
+    const route = request === 'Word start' ? '/services/general_book' : '/services/demo'
+    const template = request === 'Word start' ? 'General Book' : 'Demo'
+    const view = open(route)
+    if (request === 'Word start') {
+      await user.click(await screen.findByRole('button', { name: 'Set classification' }))
+      await user.type(await subject(), 'Sent text')
+      await user.click(screen.getByRole('button', { name: en.application.startWord }))
+      await waitFor(() => expect(api.createWordBook).toHaveBeenCalled())
+    } else {
+      await user.type(await subject(), 'Sent text')
+      await preview(user)
+      vi.mocked(api.generateDocument).mockImplementationOnce(late({ job_id: 'job-2' }))
+      await user.click(await screen.findByRole('button', { name: /^Save/ }))
+      await waitFor(() => expect(api.generateDocument).toHaveBeenCalledTimes(2))
+    }
+    view.unmount()
+    open(route)
+    await user.type(await subject(), ' and more')
+    await pastAutosave()
+
+    await act(async () => answer())
+
+    expect(storedSubject(template)).toBe('Sent text and more')
+  })
+
+  it.each(['done', 'failed'] as const)('leaves a draft written since an accepted save alone when the job is %s', async (status) => {
+    const user = userEvent.setup()
+    open()
+    await user.type(await subject(), 'Sent text')
+    await startSave(user)
+    // Another tab starts the next document while this one is being made.
+    saveDraft('Demo', { subject: 'Next document' })
+
+    finishJob('job-2', { status })
+
+    expect(storedSubject()).toBe('Next document')
+  })
+
+  it.each(['Discard draft', en.application.newForm])('%s removes only the text this form holds', async (action) => {
+    const user = userEvent.setup()
+    const first = open()
+    await user.type(await subject(), 'Mine')
+    first.unmount()
+    open()
+    await screen.findByText('Draft restored')
+    if (action === en.application.newForm) await preview(user)
+    // Another tab has written something newer for this form since.
+    saveDraft('Demo', { subject: 'Newer elsewhere' })
+
+    await user.click(await screen.findByRole('button', { name: action }))
+
+    expect(storedSubject()).toBe('Newer elsewhere')
+  })
+
   it.each(['English', 'العربية'] as const)('shows the newer text on both papers after leaving and returning, begun on %s', async (first) => {
     const user = userEvent.setup()
     const view = open(routeOf(first))

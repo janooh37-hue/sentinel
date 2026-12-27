@@ -24,7 +24,7 @@ vi.mock('@/components/application/TemplateForm', () => ({ TemplateForm: () => <d
 vi.mock('@/components/application/AttachmentsBlock', () => ({ AttachmentsBlock: () => null }))
 vi.mock('./EmployeeHeader', () => ({ EmployeeHeader: () => null }))
 vi.mock('./JobStatus', () => ({ JobStatus: () => null }))
-vi.mock('@/lib/formDrafts', () => ({ clearAllDrafts: vi.fn(), clearDraft: vi.fn(), loadDraft: vi.fn(() => null), saveDraft: vi.fn() }))
+vi.mock('@/lib/formDrafts', () => ({ clearAllDrafts: vi.fn(), clearDraft: vi.fn(), draftVersion: vi.fn(() => null), loadDraft: vi.fn(() => null), saveDraft: vi.fn() }))
 vi.mock('@/lib/useKeyboardShortcuts', () => ({ useShortcutAction: vi.fn() }))
 vi.mock('@/hooks/useEmailBasket', () => ({ useEmailBasket: () => ({ baskets: [] }) }))
 vi.mock('./notifyToggle', () => ({ shouldShowNotifyToggle: () => false }))
@@ -91,7 +91,7 @@ describe('Material Request paper language tab', () => {
   it('keeps the company form picked by hand on the other paper', async () => {
     const drafts = new Map<string, Record<string, unknown>>()
     vi.mocked(loadDraft).mockImplementation((id) => drafts.get(id) ?? null)
-    vi.mocked(saveDraft).mockImplementation((id, values) => { drafts.set(id, values) })
+    vi.mocked(saveDraft).mockImplementation((id, values) => { drafts.set(id, values); return null })
     const user = userEvent.setup()
     renderServices('/services/material_request')
 

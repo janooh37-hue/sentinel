@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { adoptDraftOwner, clearDraft, draftKeyFor, endDraftSession, loadDraft, saveDraft } from './formDrafts'
+import { adoptDraftOwner, clearDraft, draftKeyFor, draftVersion, endDraftSession, loadDraft, saveDraft } from './formDrafts'
 
 const FORM = 'Report'
 const HOUR = 60 * 60 * 1000
@@ -65,21 +65,30 @@ describe('form drafts', () => {
     expect(window.localStorage.getItem(draftKeyFor(FORM))).toBeNull()
   })
 
-  it('lets only the signed-in account remove a draft', () => {
+  it('removes only the version it is given', () => {
     adoptDraftOwner(7)
-    // The other tab signs in as account 8 and types.
-    window.localStorage.setItem('gssg.draft-owner', '8')
-    window.localStorage.setItem(draftKeyFor(FORM), JSON.stringify({ subject: 'Eight', __ownerId: 8, __savedAt: Date.now() }))
+    const sent = saveDraft(FORM, { subject: 'Sent' })
+    saveDraft(FORM, { subject: 'Typed since' })
 
-    clearDraft(FORM)
-    expect(window.localStorage.getItem(draftKeyFor(FORM)), 'stale tab').not.toBeNull()
+    clearDraft(FORM, sent)
+    expect(loadDraft(FORM)).toMatchObject({ subject: 'Typed since' })
 
-    adoptDraftOwner(8)
-    clearDraft(FORM, 7)
-    expect(window.localStorage.getItem(draftKeyFor(FORM)), 'late callback of account 7').not.toBeNull()
-
-    clearDraft(FORM, 8)
+    // Written again unchanged, it is still the same version.
+    const held = draftVersion(FORM)
+    saveDraft(FORM, { subject: 'Typed since' })
+    clearDraft(FORM, held)
     expect(window.localStorage.getItem(draftKeyFor(FORM))).toBeNull()
+  })
+
+  it('lets no other account remove a draft', () => {
+    adoptDraftOwner(7)
+    const mine = saveDraft(FORM, { subject: 'Same words' })
+    adoptDraftOwner(8)
+    saveDraft(FORM, { subject: 'Same words' })
+
+    clearDraft(FORM, mine)
+
+    expect(loadDraft(FORM)).toMatchObject({ __ownerId: 8 })
   })
 
   it('stops a tab left from an earlier session once another tab changes the account', () => {

@@ -90,7 +90,7 @@ import {
 } from '@/components/application/attachmentsState'
 import type { AttachmentsState } from '@/components/application/attachmentsState'
 import { ApiError, CONFIDENTIALITY_LEVELS } from '@/lib/api'
-import { clearDraft, loadDraft, saveDraft } from '@/lib/formDrafts'
+import { clearDraft, draftVersion, loadDraft, saveDraft } from '@/lib/formDrafts'
 import { addToBasket, basketLabel, countByFormKind, type EmailBasketItem } from '@/lib/emailBasket'
 import { violationDetailsAr } from '@/lib/violationTypes'
 import { useEmailBasket } from '@/hooks/useEmailBasket'
@@ -543,6 +543,10 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     () => mayDraft && (changedRef.current || restoredRef.current),
     [mayDraft],
   )
+  // The stored draft as this form last wrote or restored it, and as it was when
+  // the form was last sent. A removal names one, so anything newer stays.
+  const heldVersionRef = useRef<string | null>(null)
+  const sentVersionRef = useRef<string | null>(null)
   // The autosave that is still waiting out its delay.
   const draftWrite = useRef<{ timer: number; run: () => void } | null>(null)
   const cancelDraftWrite = useCallback(() => {
@@ -554,15 +558,21 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     cancelDraftWrite()
     pending?.run()
   }, [cancelDraftWrite])
-  // A saved or discarded form must not come back from a waiting autosave.
-  // Returns the draft it removed.
-  const removeDraft = useCallback((templateId: string): Record<string, unknown> | null => {
+  const markDraftSent = (): void => {
+    flushDraftWrite()
+    sentVersionRef.current = heldVersionRef.current
+  }
+  // The server took what was sent. What is still waiting is written first, so
+  // text typed since stays.
+  const removeSentDraft = useCallback((templateId: string) => {
+    flushDraftWrite()
+    clearDraft(draftIdOf(templateId), sentVersionRef.current)
+  }, [flushDraftWrite])
+  // The user dropped the form, what is still waiting included.
+  const discardDraft = useCallback((templateId: string) => {
     cancelDraftWrite()
-    if (!ownsDraft()) return null
-    const removed = loadDraft(draftIdOf(templateId))
-    clearDraft(draftIdOf(templateId), operator?.id)
-    return removed
-  }, [cancelDraftWrite, ownsDraft, operator?.id])
+    clearDraft(draftIdOf(templateId), heldVersionRef.current)
+  }, [cancelDraftWrite])
   // Removed by an accepted Save and due back if its job fails.
   const removedDraftRef = useRef<Record<string, unknown> | null>(null)
   const [draftRestored, setDraftRestored] = useState(false)
@@ -697,7 +707,10 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       setSubmitError(null)
       // The server now owns this document. Leaving before the job ends must not
       // offer it again; a failed job writes the draft back.
-      if (payload.commit) removedDraftRef.current = removeDraft(payload.template_id)
+      if (payload.commit) {
+        removedDraftRef.current = loadDraft(draftIdOf(payload.template_id))
+        removeSentDraft(payload.template_id)
+      }
     },
     onError: (err) => {
       pendingCommitRef.current = false
@@ -734,7 +747,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       // next book. Critically it stops a once-unticked Report "توقيع الآن"
       // (sign=false) from persisting and silently defaulting every later report
       // to unsigned. Mirrors the non-word path (handleJobDone → clearDraft).
-      if (selectedTemplate) removeDraft(selectedTemplate)
+      if (selectedTemplate) removeSentDraft(selectedTemplate)
       setDraftRestored(false)
       settleDraft()
       setAttachmentsState(emptyAttachmentsState())
@@ -747,12 +760,15 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
 
   // Navigate only while the submitting form is mounted. Word itself opens
   // from the user's click on the session page, not from an async callback.
-  const createWordBook = (body: WordBookCreate): void => wordSessionMutation.mutate(body, {
-    onSuccess: ({ book_id }) => navigate(
-      `/books/${book_id}/word`,
-      ledgerReturn ? { replace: true, state: ledgerReturnState(ledgerReturn) } : undefined,
-    ),
-  })
+  const createWordBook = (body: WordBookCreate): void => {
+    markDraftSent()
+    wordSessionMutation.mutate(body, {
+      onSuccess: ({ book_id }) => navigate(
+        `/books/${book_id}/word`,
+        ledgerReturn ? { replace: true, state: ledgerReturnState(ledgerReturn) } : undefined,
+      ),
+    })
+  }
 
   const busy = uploading || generateMutation.isPending || wordSessionMutation.isPending || previewJobStatus === 'queued'
   const failedQuery = [schemaQuery, reviseBookQuery, reviseFieldsQuery].find((query) => query.isError)
@@ -855,6 +871,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     pendingNotificationRef.current = showNotifyEmployee
       ? notifyEmployee ? 'enabled' : 'skipped'
       : undefined
+    markDraftSent()
     generateMutation.mutate({
       ...review,
       commit: true,
@@ -970,11 +987,11 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     // A shared draft keeps what only the other paper has a field for.
     const others = paperPairOf(draftTemplate) &&
       paperValues((removed ?? loadDraft(draftId)) ?? {}, schemaQuery.data?.fields ?? [], false)
-    saveDraft(draftId, {
+    heldVersionRef.current = saveDraft(draftId, {
       ...others, ...values, __ownerId: operator?.id, __employeeId: employeeId, __attachments: attachmentsState,
       __stationery: pickedStationery, __confidentiality: confidentiality,
       __classification: pickedClassificationCode, __template: templateName,
-    })
+    }) ?? heldVersionRef.current
   }, [draftTemplate, schemaQuery.data, operator?.id, attachmentsState, pickedStationery, confidentiality, pickedClassificationCode, templateName])
 
   // JobStatus calls this with the final job payload once polling resolves.
@@ -995,7 +1012,10 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
           pendingCommitRef.current = false
           pendingCommitToastRef.current = undefined
           pendingNotificationRef.current = undefined
-          if (ownsDraft()) writeDraft(form.getValues(), selectedEmployee, removedDraftRef.current)
+          // A draft stored meanwhile is newer than the one the Save removed.
+          if (ownsDraft() && draftTemplate && !loadDraft(draftIdOf(draftTemplate))) {
+            writeDraft(form.getValues(), selectedEmployee, removedDraftRef.current)
+          }
         }
         return
       }
@@ -1041,7 +1061,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
             reference: job.documents?.find((document) => document.role === 'primary')?.ref_number ?? undefined,
           })
         }
-        removeDraft(selectedTemplate)
+        removeSentDraft(selectedTemplate)
         setDraftRestored(false)
         // The committed doc carries the merged attachments — clear the block
         // alongside the draft so a follow-up save can't re-send dead tokens.
@@ -1069,7 +1089,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       }
     },
     [qc, selectedTemplate, t, i18n.language, setReviseParam, reviseBookId, stationery, ledgerReturn, navigate,
-      removeDraft, writeDraft, ownsDraft, settleDraft, form, selectedEmployee],
+      removeSentDraft, writeDraft, ownsDraft, draftTemplate, settleDraft, form, selectedEmployee],
   )
 
   // Restore the draft once the template + schema-query are in hand. Running
@@ -1116,6 +1136,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       base = parseAttachmentsState(__attachments)
       openedRef.current = true
       restoredRef.current = true
+      heldVersionRef.current = draftVersion(draftIdOf(selectedTemplate))
       if (!carriedDraft) setDraftRestored(true)
     }
     // Restore the draft into the form (if any), then prefill the Resignation
@@ -1211,7 +1232,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const handleSelectEmployee = (id: string | null): void => {
     if (id === selectedEmployee) return
     if (selectedEmployee && selectedTemplate) {
-      removeDraft(selectedTemplate)
+      discardDraft(selectedTemplate)
       const params = new URLSearchParams(searchParams)
       if (id) params.set('employee_id', id)
       else params.delete('employee_id')
@@ -1698,7 +1719,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                     <PreviewActions
                       onEditFields={() => setActiveTab('fields')}
                       onNewForm={() => {
-                        removeDraft(selectedTemplate)
+                        discardDraft(selectedTemplate)
                         const params = new URLSearchParams(searchParams)
                         params.delete('tab')
                         params.delete('employee_id')
@@ -1750,7 +1771,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                             disabled={busy}
                             className="pointer-coarse:min-h-[44px]"
                             onClick={() => {
-                              removeDraft(draftTemplate)
+                              discardDraft(draftTemplate)
                               restart()
                             }}
                           >

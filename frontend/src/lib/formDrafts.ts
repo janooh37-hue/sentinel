@@ -134,31 +134,39 @@ export function loadDraft(templateId: string): Record<string, unknown> | null {
   }
 }
 
+/** A draft's version is what it holds, its author included. Null: no draft. */
+export function draftVersion(templateId: string): string | null {
+  const draft = loadDraft(templateId)
+  return draft && JSON.stringify(draft)
+}
+
+/** Returns the version written, or null when nothing was. */
 export function saveDraft(
   templateId: string,
   values: Record<string, unknown>,
-): void {
+): string | null {
   try {
     const owner = currentOwner()
     // A caller that names its author may only write while that author is signed in.
-    if (owner === null || (values.__ownerId !== undefined && values.__ownerId !== owner)) return
+    if (owner === null || (values.__ownerId !== undefined && values.__ownerId !== owner)) return null
     window.localStorage.setItem(
       keyFor(templateId),
       JSON.stringify({ ...values, __ownerId: owner, __savedAt: Date.now() }),
     )
+    return draftVersion(templateId)
   } catch {
     // Quota exceeded / private mode / serialisation error — give up silently.
+    return null
   }
 }
 
 /**
- * Removes a draft for the signed-in account only: a tab left from an earlier
- * session, or a caller naming another `author`, removes nothing.
+ * Removes the draft only while it is still the `version` the caller wrote,
+ * restored or sent: newer text, another tab's and another account's all stay.
  */
-export function clearDraft(templateId: string, author?: number): void {
+export function clearDraft(templateId: string, version: string | null): void {
+  if (version === null || draftVersion(templateId) !== version) return
   try {
-    const owner = currentOwner()
-    if (owner === null || (author !== undefined && author !== owner)) return
     window.localStorage.removeItem(keyFor(templateId))
   } catch {
     // ignore
