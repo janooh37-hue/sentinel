@@ -22,7 +22,7 @@ def test_send_text_to_each_group(db_session, monkeypatch):
         a.openwa_client,
         "send_to_chat",
         lambda cid, txt, mentions=None: (
-            calls.append((cid, txt)) or SimpleNamespace(ok=True, message_id="m", error=None)
+            calls.append((cid, txt)) or a.openwa_client.SendResult(ok=True, message_id="m", error=None)
         ),
     )
     res = a.send_announcement(
@@ -55,7 +55,7 @@ def test_send_file_when_attachment(db_session, monkeypatch):
         "send_file",
         lambda cid, *, data, filename, caption, mentions=None: (
             seen.update(cid=cid, filename=filename, caption=caption, n=len(data))
-            or SimpleNamespace(ok=True, message_id="f", error=None)
+            or a.openwa_client.SendResult(ok=True, message_id="f", error=None)
         ),
     )
     res = a.send_announcement(
@@ -75,7 +75,7 @@ def test_failed_group_recorded(db_session, monkeypatch):
     monkeypatch.setattr(
         a.openwa_client,
         "send_to_chat",
-        lambda cid, txt, mentions=None: SimpleNamespace(
+        lambda cid, txt, mentions=None: a.openwa_client.SendResult(
             ok=False, message_id=None, error="HTTP 500"
         ),
     )
@@ -111,7 +111,7 @@ def test_no_open_write_while_the_gateway_answers(db_session, monkeypatch):
 
     def send(cid, txt, mentions=None):
         writing.append(db_session.connection().connection.driver_connection.in_transaction)
-        return SimpleNamespace(ok=True, message_id="m", error=None)
+        return a.openwa_client.SendResult(ok=True, message_id="m", error=None)
 
     monkeypatch.setattr(a.openwa_client, "send_to_chat", send)
     a.send_announcement(
@@ -142,7 +142,7 @@ def test_busy_database_after_the_send_is_not_a_failed_send(db_session, monkeypat
         a.openwa_client,
         "send_to_chat",
         lambda cid, txt, mentions=None: (
-            sent.append(cid) or SimpleNamespace(ok=True, message_id="m", error=None)
+            sent.append(cid) or a.openwa_client.SendResult(ok=True, message_id="m", error=None)
         ),
     )
     res = a.send_announcement(

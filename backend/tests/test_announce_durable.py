@@ -111,7 +111,9 @@ def test_a_group_post_that_timed_out_is_not_posted_again(sessions, monkeypatch):
     with sessions() as db:
         result = _announce(db)
     assert (result.sent, result.failed, len(requests)) == (0, 3, 3)
-    assert _states(sessions) == [("failed", "timed out")] * 3
+    unknown = "Interrupted while sending; outcome unknown"
+    assert [r.error for r in result.results] == [unknown] * 3
+    assert _states(sessions) == [("failed", unknown)] * 3
 
 
 def test_a_file_sent_to_one_employee_is_on_record_before_the_call(sessions, monkeypatch):

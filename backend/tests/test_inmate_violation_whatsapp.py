@@ -220,7 +220,8 @@ def test_send_failure_keeps_approval(env: Any, monkeypatch: pytest.MonkeyPatch) 
     env.db.expire_all()
     assert env.db.get(Book, book.id).approval_state == "approved"  # type: ignore[union-attr]
     row = env.db.scalars(select(GroupAnnouncementSend)).one()
-    assert row.status == "failed" and "gateway down" in (row.error or "")
+    # It raised during the call, so the group may have it.
+    assert (row.status, row.error) == ("failed", notify_dispatch._OUTCOME_UNKNOWN)
 
 
 def test_manager_signing_sends_once(env: Any) -> None:
@@ -381,20 +382,23 @@ def test_retries_stop_at_the_time_window(env: Any) -> None:
 
 
 @pytest.mark.parametrize(
-    "answer",
+    ("answer", "error"),
     [
-        openwa_client.SendResult(ok=False, error="timed out", unknown=True),
-        openwa_client.SendResult(ok=False, error="HTTP 500: boom"),
+        (
+            openwa_client.SendResult(ok=False, error="timed out", unknown=True),
+            "Interrupted while sending; outcome unknown",
+        ),
+        (openwa_client.SendResult(ok=False, error="HTTP 500: boom"), "HTTP 500: boom"),
     ],
 )
 def test_a_post_the_gateway_may_have_taken_is_not_retried(
-    env: Any, monkeypatch: pytest.MonkeyPatch, answer: openwa_client.SendResult
+    env: Any, monkeypatch: pytest.MonkeyPatch, answer: openwa_client.SendResult, error: str
 ) -> None:
     calls = _gateway_answers(env, monkeypatch, answer)
     _approved_post(env)
     _run_queued(env)
     inmate_violation_whatsapp.retry_due(env.db, now=_post(env.db).created_at + timedelta(hours=1))
-    assert (len(calls), _post(env.db).status) == (1, "failed")
+    assert (len(calls), _post(env.db).status, _post(env.db).error) == (1, "failed", error)
 
 
 def test_a_stop_during_the_send_is_unknown_and_not_retried(

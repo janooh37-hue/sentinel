@@ -16,7 +16,7 @@ Provides:
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from sqlalchemy import func, or_, select, update
@@ -164,19 +164,27 @@ def queue_group_sends(
 def deliver_to_group(
     group_id: str, *, text: str, attachment: Attachment | None, mentions: list[str] | None
 ) -> openwa_client.SendResult:
-    """One gateway call for one group. Never raises."""
+    """One gateway call for one group. Never raises.
+
+    A post that may have arrived gets the stored unknown-outcome text as its error.
+    """
     try:
         if attachment is not None:
-            return openwa_client.send_file(
+            result = openwa_client.send_file(
                 group_id,
                 data=attachment.data,
                 filename=attachment.filename,
                 caption=text,
                 mentions=mentions,
             )
-        return openwa_client.send_to_chat(group_id, text, mentions=mentions)
+        else:
+            result = openwa_client.send_to_chat(group_id, text, mentions=mentions)
     except Exception as exc:
-        return openwa_client.SendResult(ok=False, error=str(exc), unknown=True)
+        log.exception("group send to %s raised", group_id)
+        result = openwa_client.SendResult(ok=False, error=str(exc), unknown=True)
+    if result.unknown:
+        return replace(result, error=notify_dispatch._OUTCOME_UNKNOWN)
+    return result
 
 
 def fail_interrupted_sends(db: Session, *, now: datetime | None = None) -> int:
