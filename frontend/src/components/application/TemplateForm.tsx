@@ -52,6 +52,7 @@ import { ClassificationField } from './fields/ClassificationField'
 import { EmployeePickerField } from './fields/EmployeePickerField'
 import { TableGridField } from './TableGridField'
 import { WordTemplateManager } from './WordTemplateManager'
+import { wordTemplateState } from './wordTemplateState'
 
 export interface TemplateFormProps {
   templateId: string
@@ -81,6 +82,8 @@ export interface TemplateFormProps {
   /** General Book Word mode: selected template name (including .docx), or null for no template. */
   templateName?: string | null
   onTemplateNameChange?: (v: string | null) => void
+  /** See `wordTemplateState`: set while the name is a restored one. */
+  templateSince?: number
 }
 
 /**
@@ -317,6 +320,7 @@ export function TemplateForm({
   // are unchanged; re-destructure it when the toggle block is restored.
   templateName,
   onTemplateNameChange,
+  templateSince = 0,
 }: TemplateFormProps): React.JSX.Element {
   const { t } = useTranslation()
 
@@ -422,16 +426,19 @@ export function TemplateForm({
     queryKey: ['word-templates'],
     queryFn: api.listWordTemplates,
     enabled: !!wordMode,
+    // A restored template is only sent on a list read during this visit.
+    refetchOnMount: 'always',
   })
 
   // A restored draft can name a template that has since left the library, or
   // arrive while the library cannot be read. The picker names it either way.
   const templateUnlisted =
     !!templateName && !wordTemplatesQuery.data?.some((tpl) => tpl.name === templateName)
-  const libraryMissing =
-    !!templateName && !wordTemplatesQuery.isFetching && !wordTemplatesQuery.data
-  const templateGone =
-    templateUnlisted && !wordTemplatesQuery.isFetching && !!wordTemplatesQuery.data
+  const templateState = templateName
+    ? wordTemplateState(wordTemplatesQuery, templateName, templateSince)
+    : null
+  const libraryMissing = templateState === 'failed'
+  const templateGone = templateState === 'gone'
 
   const tableSchemaQuery = useQuery({
     queryKey: ['word-template-table', templateName],

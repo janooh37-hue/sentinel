@@ -477,6 +477,38 @@ describe('ApplicationPage drafts with the real fields', () => {
     expect(vi.mocked(api.createWordBook).mock.calls[0]![0].template_name).toBeUndefined()
   })
 
+  it.each(['fails', 'is still running'])('will not send a restored template on an earlier list while its refresh %s', async (refresh) => {
+    saveDraft(BOOK, { subject: 'Old letter', __template: 'Tools.docx', __classification: '1/2' })
+    // Loaded a moment ago and, by the app's own rule, too fresh to ask again.
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+    client.setQueryData(['word-templates'], [{ name: 'Tools.docx', kind: 'custom' }], { updatedAt: Date.now() - 1_000 })
+    vi.mocked(api.listWordTemplates).mockImplementation(async () => {
+      if (refresh === 'fails') throw new ApiError(500, 'SERVER_ERROR', 'no')
+      return new Promise<never>(() => {})
+    })
+    const user = userEvent.setup()
+    open(BOOK, '', client)
+    await screen.findByText('Draft restored')
+
+    await user.click(screen.getByRole('button', { name: en.application.startWord }))
+    await pastAutosave()
+    expect(api.createWordBook, 'submit on a list not checked in this visit').not.toHaveBeenCalled()
+
+    if (refresh === 'fails') {
+      vi.mocked(api.listWordTemplates).mockResolvedValue([{ name: 'Tools.docx', kind: 'custom' }] as never)
+      await user.click(screen.getByRole('button', { name: en.common.retry }))
+      await waitFor(() => expect(screen.queryByRole('button', { name: en.common.retry })).not.toBeInTheDocument())
+    } else {
+      // Picked by hand from the list on screen, it needs no new check.
+      await user.selectOptions(templatePicker(), '')
+      await user.selectOptions(templatePicker(), 'Tools.docx')
+    }
+    await user.click(screen.getByRole('button', { name: en.application.startWord }))
+
+    await waitFor(() => expect(api.createWordBook).toHaveBeenCalled())
+    expect(vi.mocked(api.createWordBook).mock.calls[0]![0].template_name).toBe('Tools.docx')
+  })
+
   it('submits on the chosen template once the list loads on retry', async () => {
     saveDraft(BOOK, { subject: 'Old letter', __template: 'Tools.docx', __classification: '1/2' })
     vi.mocked(api.listWordTemplates).mockRejectedValueOnce(new ApiError(500, 'SERVER_ERROR', 'no'))

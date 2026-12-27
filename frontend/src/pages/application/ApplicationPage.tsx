@@ -91,6 +91,7 @@ import {
 import type { AttachmentsState } from '@/components/application/attachmentsState'
 import { ApiError, CONFIDENTIALITY_LEVELS } from '@/lib/api'
 import { clearDraft, draftVersion, loadDraft, saveDraft } from '@/lib/formDrafts'
+import { wordTemplateState } from '@/components/application/wordTemplateState'
 import { addToBasket, basketLabel, countByFormKind, type EmailBasketItem } from '@/lib/emailBasket'
 import { violationDetailsAr } from '@/lib/violationTypes'
 import { useEmailBasket } from '@/hooks/useEmailBasket'
@@ -343,6 +344,9 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
   const bodyMode = scopedRevise ? 'editor' : chosenBodyMode
   // General Book Word mode: selected boilerplate template (or null for blank).
   const [templateName, setTemplateName] = useState<string | null>(null)
+  // A restored name waits for a list read since this visit began; 0 once picked.
+  const [visitedAt] = useState(Date.now)
+  const [templateSince, setTemplateSince] = useState(0)
   // Per-book notify switch: the operator's choice (null = untouched) over the
   // event's default-send setting reported by the message preview. Resets per
   // form. Only surfaced for notifying forms when global autosend is on (see notifyToggle.ts).
@@ -906,11 +910,13 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
           return
         }
         // Never submit on a template that is not known to be available.
-        const library = qc.getQueryState<{ name: string }[]>(['word-templates'])
-        if (templateName && !library?.data?.some((tpl) => tpl.name === templateName)) {
+        const template = templateName
+          ? wordTemplateState(qc.getQueryState(['word-templates']), templateName, templateSince)
+          : 'ready'
+        if (template !== 'ready') {
           setSubmitError(t(
-            library?.data ? 'books.word.templateUnavailable'
-              : library?.fetchStatus === 'fetching' ? 'common.loading' : 'common.loadError',
+            template === 'gone' ? 'books.word.templateUnavailable'
+              : template === 'loading' ? 'common.loading' : 'common.loadError',
           ))
           return
         }
@@ -1132,7 +1138,10 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       const level = CONFIDENTIALITY_LEVELS.find((value) => value === __confidentiality)
       if (level) setConfidentiality(level)
       if (typeof __classification === 'string') setClassificationCode(__classification)
-      if (typeof __template === 'string') setTemplateName(__template)
+      if (typeof __template === 'string') {
+        setTemplateName(__template)
+        setTemplateSince(visitedAt)
+      }
       base = parseAttachmentsState(__attachments)
       openedRef.current = true
       restoredRef.current = true
@@ -1806,9 +1815,11 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                             if (mode !== 'word') setTemplateName(null)
                           }}
                           templateName={templateName}
+                          templateSince={templateSince}
                           onTemplateNameChange={(name) => {
                             changedRef.current = true
                             setTemplateName(name)
+                            setTemplateSince(0)
                           }}
                         />
                       </FieldDefaultContext.Provider>
