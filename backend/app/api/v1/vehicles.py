@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api._responses import maybe_base64
 from app.api.deps import require_capability
 from app.api.errors import ValidationFailedError
+from app.api.openapi import sends_etag
 from app.core.vehicle_photos import MAX_UPLOAD_BYTES
 from app.db.models import User, VehicleFile
 from app.db.session import get_db
@@ -507,7 +508,11 @@ def delete_vehicle_photo_library_item(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/photo-library/{photo_id}/image/{variant}")
+@router.get(
+    "/photo-library/{photo_id}/image/{variant}",
+    responses={304: {"description": "Not Modified"}},
+)
+@sends_etag
 def get_vehicle_photo_library_image(
     photo_id: int,
     variant: str,

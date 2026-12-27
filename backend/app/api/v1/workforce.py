@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_capability
 from app.api.errors import AppError, ConflictError, ValidationFailedError
+from app.api.openapi import sends_etag
 from app.config import get_settings
 from app.core import clock
 from app.db.models import User
@@ -307,6 +308,7 @@ def get_dashboard_coverage(
 
 
 @router.get("/office-holidays/{year}", response_model=OfficeHolidayCalendarRead)
+@sends_etag
 def get_office_holidays(
     year: Annotated[int, Path(ge=2025, le=2099)],
     response: Response,
@@ -322,6 +324,7 @@ def get_office_holidays(
 
 
 @router.put("/office-holidays/{year}", response_model=OfficeHolidayCalendarRead)
+@sends_etag
 def update_office_holidays(
     year: Annotated[int, Path(ge=2025, le=2099)],
     body: OfficeHolidayCalendarWrite,
@@ -365,6 +368,7 @@ def get_my_workforce_access(
 
 
 @router.get("/access/users/{user_id}/scopes", response_model=WorkforceScopeReplace)
+@sends_etag
 def get_user_scopes(
     user_id: int,
     response: Response,
@@ -377,6 +381,7 @@ def get_user_scopes(
 
 
 @router.put("/access/users/{user_id}/scopes", response_model=WorkforceScopeReplace)
+@sends_etag
 def replace_user_scopes(
     *,
     user_id: int,
@@ -668,6 +673,7 @@ def get_employee_attendance_history(
 
 
 @router.get("/attendance/cases/{case_id}", response_model=AttendanceCaseRead)
+@sends_etag
 def get_attendance_case(
     case_id: int,
     response: Response,
@@ -683,6 +689,7 @@ def get_attendance_case(
 
 
 @router.post("/attendance/cases/{case_id}/adjustments", status_code=status.HTTP_201_CREATED)
+@sends_etag
 def create_attendance_adjustment(
     *,
     case_id: int,
@@ -707,6 +714,7 @@ def create_attendance_adjustment(
 
 
 @router.post("/attendance/cases/{case_id}/adjustments/{adjustment_id}/revoke")
+@sends_etag
 def revoke_attendance_adjustment(
     *,
     case_id: int,
@@ -751,6 +759,7 @@ def get_duty_assignment_events(
     "/schedule/definitions",
     response_model=CursorPage[WorkforceShiftDefinitionRead],
 )
+@sends_etag
 def get_shift_definitions(
     response: Response,
     _user: Annotated[User, Depends(require_capability("workforce.schedule.manage"))],
@@ -772,6 +781,7 @@ def get_shift_definitions(
 
 
 @router.get("/schedule/rotation", response_model=WorkforceRotationRead)
+@sends_etag
 def get_rotation_pattern(
     response: Response,
     _user: Annotated[User, Depends(require_capability("workforce.schedule.manage"))],
@@ -784,6 +794,7 @@ def get_rotation_pattern(
 
 
 @router.get("/crews", response_model=CursorPage[WorkCrewRead])
+@sends_etag
 def list_crews(
     response: Response,
     _user: Annotated[User, Depends(require_capability("workforce.schedule.manage"))],
@@ -805,6 +816,7 @@ def list_crews(
 
 
 @router.get("/crews/{crew_id}", response_model=WorkCrewRead)
+@sends_etag
 def get_crew(
     crew_id: int,
     response: Response,
@@ -818,6 +830,7 @@ def get_crew(
 
 
 @router.post("/crews", response_model=WorkCrewRead, status_code=status.HTTP_201_CREATED)
+@sends_etag
 def create_crew(
     *,
     body: WorkCrewWrite,
@@ -840,6 +853,7 @@ def create_crew(
 
 
 @router.patch("/crews/{crew_id}", response_model=WorkCrewRead)
+@sends_etag
 def patch_crew(
     *,
     crew_id: int,
@@ -864,6 +878,7 @@ def patch_crew(
 
 
 @router.delete("/crews/{crew_id}", response_model=WorkCrewRead)
+@sends_etag
 def retire_crew(
     *,
     crew_id: int,
@@ -889,6 +904,7 @@ def retire_crew(
     "/crews/{crew_id}/schedules",
     response_model=CursorPage[WorkforceCrewScheduleRead],
 )
+@sends_etag
 def list_crew_schedules(
     crew_id: int,
     response: Response,
@@ -914,6 +930,7 @@ def list_crew_schedules(
     "/crews/{crew_id}/schedules/{schedule_id}",
     response_model=WorkforceCrewScheduleRead,
 )
+@sends_etag
 def get_crew_schedule(
     crew_id: int,
     schedule_id: int,
@@ -934,6 +951,7 @@ def get_crew_schedule(
     response_model=WorkforceCrewScheduleRead,
     status_code=status.HTTP_201_CREATED,
 )
+@sends_etag
 def create_crew_schedule(
     *,
     crew_id: int,
@@ -965,6 +983,7 @@ def create_crew_schedule(
     response_model=WorkforceCrewScheduleRead,
     status_code=status.HTTP_201_CREATED,
 )
+@sends_etag
 def replace_crew_schedule(
     *,
     crew_id: int,
@@ -1015,6 +1034,7 @@ def preview_crew_schedule(
     "/crews/{crew_id}/memberships",
     response_model=CursorPage[WorkforceCrewMembershipRead],
 )
+@sends_etag
 def list_crew_memberships(
     crew_id: int,
     response: Response,
@@ -1041,6 +1061,7 @@ def list_crew_memberships(
     "/crews/{crew_id}/memberships/{membership_id}",
     response_model=WorkforceCrewMembershipRead,
 )
+@sends_etag
 def get_crew_membership(
     crew_id: int,
     membership_id: int,
@@ -1064,6 +1085,7 @@ def get_crew_membership(
     response_model=WorkforceCrewMembershipRead,
     status_code=status.HTTP_201_CREATED,
 )
+@sends_etag
 def create_crew_membership(
     *,
     crew_id: int,
@@ -1095,6 +1117,7 @@ def create_crew_membership(
     "/crews/{crew_id}/memberships/{membership_id}/end",
     response_model=WorkforceCrewMembershipRead,
 )
+@sends_etag
 def end_crew_membership(
     *,
     crew_id: int,
@@ -1440,6 +1463,7 @@ def list_integration_people(
 
 
 @router.patch("/integration/people/{person_id}/mapping", response_model=ProviderPersonRead)
+@sends_etag
 def patch_provider_mapping(
     *,
     person_id: int,
@@ -1507,6 +1531,7 @@ def retry_evaluation_queue(
 
 
 @router.get("/configuration", response_model=WorkforceConfigurationRead)
+@sends_etag
 def get_workforce_configuration(
     response: Response,
     user: Annotated[User, Depends(get_current_user)],
@@ -1528,6 +1553,7 @@ def get_workforce_configuration(
 
 
 @router.patch("/configuration", response_model=WorkforceConfigurationRead)
+@sends_etag
 def patch_workforce_configuration(
     body: ConfigurationPatch,
     response: Response,

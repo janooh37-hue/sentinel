@@ -5,7 +5,7 @@ This changes the document only. No route, dependency or response changes.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from fastapi import FastAPI
@@ -17,7 +17,14 @@ from app.api.deps import COOKIE_NAME, get_current_user
 from app.api.errors import ErrorEnvelope
 
 _SESSION_SCHEME = "sessionCookie"
+_SENDS_ETAG_ATTR = "_sends_etag"
 _REF = "#/components/schemas/{model}"
+
+
+def sends_etag[Endpoint: Callable[..., Any]](endpoint: Endpoint) -> Endpoint:
+    """Mark a route that puts an ``ETag`` header on its answer."""
+    setattr(endpoint, _SENDS_ETAG_ATTR, True)
+    return endpoint
 
 
 def _requires_session(dependant: Dependant) -> bool:
@@ -44,6 +51,7 @@ def _describe(schema: dict[str, Any], routes: Sequence[BaseRoute]) -> None:
         if not isinstance(route, APIRoute) or not route.include_in_schema:
             continue
         signed_in = _requires_session(route.dependant)
+        etag = getattr(route.endpoint, _SENDS_ETAG_ATTR, False)
         for method in route.methods:
             operation = schema["paths"][route.path_format][method.lower()]
             operation["security"] = [{_SESSION_SCHEME: []}] if signed_in else []
@@ -61,6 +69,10 @@ def _describe(schema: dict[str, Any], routes: Sequence[BaseRoute]) -> None:
                 body = responses["422"]["content"]["application/json"]
                 if body["schema"] == default_422:
                     body["schema"] = {"$ref": _REF.format(model=ErrorEnvelope.__name__)}
+            if etag:
+                for code, response in responses.items():
+                    if code.startswith("2") or code == "304":
+                        response.setdefault("headers", {})["ETag"] = {"schema": {"type": "string"}}
 
 
 class DescribedFastAPI(FastAPI):

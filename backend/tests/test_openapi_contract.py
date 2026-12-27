@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
 from fastapi import Depends
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -17,6 +19,9 @@ from app.api.errors import ErrorBody, ErrorEnvelope
 from app.main import create_app
 
 Operation = tuple[str, str, dict[str, Any]]
+
+_ETAG = re.compile(r"""["']etag["']""", re.IGNORECASE)
+_IF_MATCH = re.compile(r"if[-_]match", re.IGNORECASE)
 
 
 @pytest.fixture(scope="module")
@@ -28,6 +33,29 @@ def _operations(schema: dict[str, Any]) -> Iterator[Operation]:
     for path, item in schema["paths"].items():
         for method, operation in item.items():
             yield method.upper(), path, operation
+
+
+def _routes_where(sends: Callable[[APIRoute], bool]) -> set[tuple[str, str]]:
+    return {
+        (method, route.path_format)
+        for route in create_app().routes
+        if isinstance(route, APIRoute) and route.include_in_schema and sends(route)
+        for method in route.methods
+    }
+
+
+def _puts_etag_on_the_answer(route: APIRoute) -> bool:
+    """Read from the code: the route, or a helper it calls, names the header."""
+    module = inspect.getmodule(route.endpoint)
+    helpers = [
+        name
+        for name, function in vars(module).items()
+        if inspect.isfunction(function)
+        and function.__module__ == route.endpoint.__module__
+        and _ETAG.search(inspect.getsource(function))
+    ]
+    source = inspect.getsource(route.endpoint)
+    return bool(_ETAG.search(source)) or any(re.search(rf"\b{name}\(", source) for name in helpers)
 
 
 def test_every_validation_error_is_the_envelope(schema: dict[str, Any]) -> None:
@@ -91,3 +119,27 @@ def test_a_new_route_is_classified_from_its_dependencies() -> None:
 def test_notification_stream_is_an_event_stream(schema: dict[str, Any]) -> None:
     content = schema["paths"]["/api/v1/notifications/stream"]["get"]["responses"]["200"]["content"]
     assert list(content) == ["text/event-stream"]
+
+
+def test_etag_is_declared_on_the_routes_that_send_it(schema: dict[str, Any]) -> None:
+    declared = {
+        (method, path)
+        for method, path, operation in _operations(schema)
+        if any("ETag" in answer.get("headers", {}) for answer in operation["responses"].values())
+    }
+    sent = _routes_where(_puts_etag_on_the_answer)
+
+    assert sent
+    assert declared == sent
+
+
+def test_if_match_is_declared_on_the_routes_that_read_it(schema: dict[str, Any]) -> None:
+    declared = {
+        (method, path)
+        for method, path, operation in _operations(schema)
+        if any(parameter["name"] == "If-Match" for parameter in operation.get("parameters", []))
+    }
+    read = _routes_where(lambda route: bool(_IF_MATCH.search(inspect.getsource(route.endpoint))))
+
+    assert read
+    assert declared == read

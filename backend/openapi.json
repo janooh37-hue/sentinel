@@ -4400,7 +4400,24 @@
         "operationId": "get_employee_photo_api_v1_employees__employee_id__photo_get",
         "responses": {
           "200": {
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -30966,6 +30983,23 @@
               "application/json": {
                 "schema": {}
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not Modified",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -37080,6 +37114,13 @@
                   "$ref": "#/components/schemas/ArmoryGuardRead"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -37133,6 +37174,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ArmoryGuardRead"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -39234,6 +39282,13 @@
                   "$ref": "#/components/schemas/OfficeHolidayCalendarRead"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -39289,6 +39344,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OfficeHolidayCalendarRead"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -39392,6 +39454,13 @@
                   "$ref": "#/components/schemas/WorkforceScopeReplace"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -39445,6 +39514,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkforceScopeReplace"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -40205,6 +40281,13 @@
                   "$ref": "#/components/schemas/AttendanceCaseRead"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -40262,6 +40345,13 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Create Attendance Adjustment Api V1 Workforce Attendance Cases  Case Id  Adjustments Post"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -40337,6 +40427,13 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Revoke Attendance Adjustment Api V1 Workforce Attendance Cases  Case Id  Adjustments  Adjustment Id  Revoke Post"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -40477,6 +40574,13 @@
                   "$ref": "#/components/schemas/CursorPage_WorkforceShiftDefinitionRead_"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -40543,6 +40647,13 @@
                   "$ref": "#/components/schemas/WorkforceRotationRead"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -40577,6 +40688,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CursorPage_WorkCrewRead_"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -40653,6 +40771,13 @@
                   "$ref": "#/components/schemas/WorkCrewRead"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -40705,6 +40830,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkCrewRead"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -40760,6 +40892,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkCrewRead"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -40823,6 +40962,13 @@
                   "$ref": "#/components/schemas/WorkCrewRead"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -40884,6 +41030,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CursorPage_WorkforceCrewScheduleRead_"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -40969,6 +41122,13 @@
                   "$ref": "#/components/schemas/WorkforceCrewScheduleRead"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -41030,6 +41190,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkforceCrewScheduleRead"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -41096,6 +41263,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkforceCrewScheduleRead"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -41227,6 +41401,13 @@
                   "$ref": "#/components/schemas/CursorPage_WorkforceCrewMembershipRead_"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -41310,6 +41491,13 @@
                   "$ref": "#/components/schemas/WorkforceCrewMembershipRead"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -41371,6 +41559,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkforceCrewMembershipRead"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -41437,6 +41632,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkforceCrewMembershipRead"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -42296,6 +42498,13 @@
                   "$ref": "#/components/schemas/ProviderPersonRead"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -42483,6 +42692,13 @@
                   "$ref": "#/components/schemas/WorkforceConfigurationRead"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "422": {
@@ -42525,6 +42741,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkforceConfigurationRead"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
