@@ -73,7 +73,8 @@ def ready(
     Public like ``/health``, so the body names component states only.
     """
     try:
-        db.execute(text("SELECT 1"))
+        # A bare SELECT 1 never reads the SQLite file, so it passes on a damaged one.
+        db.execute(text("SELECT 1 FROM sqlite_master LIMIT 1"))
         database_ok = True
     except SQLAlchemyError:
         log.exception("readiness: database query failed")

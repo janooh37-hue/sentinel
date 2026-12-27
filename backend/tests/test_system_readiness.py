@@ -6,7 +6,7 @@ import logging
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import session as session_mod
@@ -60,6 +60,24 @@ def test_unreachable_database_is_not_ready(
         monkeypatch.setattr(session_mod, "SessionLocal", sessionmaker(bind=broken))
         response = client.get(_READY)
         broken.dispose()
+
+    assert response.status_code == 503
+    assert response.json() == _body("degraded", "error", "ok")
+
+
+def test_damaged_database_file_is_not_ready(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    path = tmp_path / "gssg.db"
+    engine = create_engine(f"sqlite:///{path}")
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE t (a)"))
+    path.write_bytes(b"not a database " * 500)
+
+    with TestClient(create_app()) as client:
+        monkeypatch.setattr(session_mod, "SessionLocal", sessionmaker(bind=engine))
+        response = client.get(_READY)
+        engine.dispose()
 
     assert response.status_code == 503
     assert response.json() == _body("degraded", "error", "ok")

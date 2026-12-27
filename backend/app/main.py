@@ -279,14 +279,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Library templates saved while the General Book footer carried no
         # G-number get the {{ submitter_g }} token (no-op once fixed).
         book_template_service.ensure_submitter_footers()
-    except Exception as exc:
+    except Exception:
         # Keep serving: /system/health stays up and /system/ready answers 503.
         log.exception("startup seeding failed")
         app.state.startup_ready = False
-        app.state.startup_error = type(exc).__name__
     else:
         app.state.startup_ready = True
-        app.state.startup_error = None
     scheduler_service.start()
     try:
         yield
