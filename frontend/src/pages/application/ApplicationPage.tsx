@@ -207,6 +207,8 @@ function adaptSchema(raw: Awaited<ReturnType<typeof api.getTemplateFields>>): Te
 interface IntakeHandover {
   injectedExtraction?: ExtractionResponse
   injectedAttachment?: { slotKey: string; staged: StagedAttachmentRead }
+  /** Carried along by an employee change: not this employee's work. */
+  moved?: boolean
 }
 
 // Field types whose components span the full form width and carry many columns;
@@ -281,7 +283,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   const [handedOver] = useState((): IntakeHandover | undefined => {
     const s = location.state as IntakeHandover | null
     return s?.injectedExtraction || s?.injectedAttachment
-      ? { injectedExtraction: s.injectedExtraction, injectedAttachment: s.injectedAttachment }
+      ? { injectedExtraction: s.injectedExtraction, injectedAttachment: s.injectedAttachment, moved: s.moved }
       : undefined
   })
   const [pendingInjection, setPendingInjection] = useState(handedOver?.injectedExtraction)
@@ -1193,7 +1195,9 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
         setTemplateSince(visitedAt)
       }
       base = parseAttachmentsState(__attachments)
-      openedRef.current = true
+      // Beside a scan that only came along, the form's own corrections are not
+      // saved: they would put the scan in this draft with nothing done.
+      if (!handedOver?.moved) openedRef.current = true
       restoredRef.current = true
       heldVersionRef.current = draftVersion(draftIdOf(selectedTemplate))
       if (!carriedDraft) setDraftRestored(true)
@@ -1231,8 +1235,9 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     }
     if (pendingAttachment) {
       // A scan handed over by Intake is the officer's work: keep it from the
-      // start, unless that would replace a draft this form does not hold.
-      if ((restoredRef.current || !saved) && slots.some((slot) => slot.key === pendingAttachment.slotKey)) {
+      // start, unless that would replace a draft this form does not hold, or
+      // the scan only came along with an employee change.
+      if (!handedOver?.moved && (restoredRef.current || !saved) && slots.some((slot) => slot.key === pendingAttachment.slotKey)) {
         changedRef.current = true
       }
       setPendingAttachment(undefined)
@@ -1303,7 +1308,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       // Empty, not absent: a cleared picker does not resume the draft's employee.
       params.set('employee_id', id ?? '')
       params.delete('tab')
-      setSearchParams(params, { replace: true, state: changedRef.current ? undefined : unfiledScanRef.current })
+      const scan = changedRef.current ? undefined : unfiledScanRef.current
+      setSearchParams(params, { replace: true, state: scan && { ...scan, moved: true } })
       if ((id ?? '') === employeeIdFromUrl) restart()
     } else {
       // The first pick is not a form field. Save the current values with it

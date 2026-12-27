@@ -668,6 +668,27 @@ describe('ApplicationPage drafts with the real fields', () => {
     expect(draft(LEAVE)).toMatchObject({ total_days: '9', leave_type: 'Sick Leave', __attachments: scanAttached })
   })
 
+  it('leaves the next employee\u2019s unfinished form as it was when the scan comes along', async () => {
+    saveDraft(LEAVE, { total_days: '9', leave_type: 'Sick Leave', __employeeId: 'G2' })
+    const before = draft(LEAVE)
+    const user = userEvent.setup()
+    open(LEAVE, '?employee_id=G1', newClient(), intakeScan())
+    await embed()
+
+    await pick(user, 'Change to G2')
+    await waitFor(async () => expect(await textbox('total_days')).toHaveValue('9'))
+    await embed()
+    await pastAutosave()
+    expect(draft(LEAVE), 'G2, nothing typed').toEqual(before)
+
+    await pick(user, 'Change to G1')
+    await embed()
+    await save(user, 'done')
+    expect(vi.mocked(api.generateDocument).mock.calls.at(-1)![0]).toMatchObject({
+      employee_id: 'G1', attachments: [{ slot_key: 'medical_certificate', staged_token: 'scan-1' }],
+    })
+  })
+
   it('keeps another employee\u2019s unfinished form until the scan\u2019s form is changed', async () => {
     saveDraft(LEAVE, { total_days: '9', __employeeId: 'G2' })
     const scan = intakeScan()
