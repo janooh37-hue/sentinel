@@ -10,6 +10,7 @@ import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
@@ -166,6 +167,7 @@ def test_an_elevated_server_keeps_the_browser_elevated_so_it_prints(
         def wait(self, timeout: float | None = None) -> int:
             return 0
 
+    monkeypatch.setattr(sheet_pdf_service, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(sheet_pdf_service, "find_browser", lambda: Path("msedge.exe"))
     monkeypatch.setattr(sheet_pdf_service.subprocess, "Popen", FakeBrowser)
 
