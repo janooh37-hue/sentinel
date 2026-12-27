@@ -1,8 +1,8 @@
 """Print an on-screen sheet to PDF with the host's own Chromium browser.
 
 The client posts the printable sheet's HTML (the same DOM «Print» prints); this
-wraps it in the app's built stylesheet and runs Edge (else Chrome) headless with
-``--print-to-pdf``, so the file matches the browser's print: fonts, RTL, page
+wraps it in the app's built stylesheet and runs Edge, Chrome or Chromium headless
+with ``--print-to-pdf``, so the file matches the browser's print: fonts, RTL, page
 breaks, the ``@page`` margin boxes.
 
 Posted HTML is untrusted. Only the report's own layout tags are kept, because a
@@ -17,8 +17,11 @@ timeout; a hung run is killed with its whole process tree.
 from __future__ import annotations
 
 import base64
+import logging
 import os
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -27,9 +30,22 @@ from pathlib import Path
 import nh3
 
 from app.api.errors import AppError
+from app.config import get_settings
+
+log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
 TIMEOUT_S = 60
+
+# Looked up on PATH off Windows, first match wins.
+_POSIX_BROWSERS = (
+    "chromium",
+    "chromium-browser",
+    "google-chrome",
+    "google-chrome-stable",
+    "microsoft-edge",
+    "msedge",
+)
 
 _CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src file: data:"
 _BRAND_SRC = re.compile(r'src="/brand/([\w.-]+\.png)"')
@@ -50,8 +66,30 @@ _ATTRIBUTES = {
 }
 
 
+def _playwright_chromium() -> Path | None:
+    """The newest Chromium under ``PLAYWRIGHT_BROWSERS_PATH``, if that is set."""
+    root = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if not root:
+        return None
+    builds = Path(root).glob("chromium-*/chrome-linux*/chrome")
+    return max(builds, key=lambda exe: int(exe.parts[-3].rpartition("-")[2]), default=None)
+
+
 def find_browser() -> Path | None:
-    """Edge, then Chrome, from the standard Windows install locations."""
+    """``GSSG_PDF_BROWSER_PATH`` if set. Otherwise Edge, then Chrome, from the
+    standard Windows install locations; elsewhere Chromium, Chrome or Edge on
+    ``PATH``, then Playwright's Chromium."""
+    if configured := get_settings().pdf_browser_path:
+        # An explicit choice is never swapped for another browser.
+        if (exe := Path(configured)).is_file():
+            return exe
+        log.warning("GSSG_PDF_BROWSER_PATH is not a file: %s", configured)
+        return None
+    if sys.platform != "win32":
+        for name in _POSIX_BROWSERS:
+            if found := shutil.which(name):
+                return Path(found)
+        return _playwright_chromium()
     roots = [os.environ.get(k) for k in ("ProgramFiles(x86)", "ProgramFiles", "LocalAppData")]
     for rel in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"):
         for root in roots:
@@ -98,7 +136,8 @@ def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
             ["taskkill", "/T", "/F", "/PID", str(proc.pid)], check=False, capture_output=True
         )
     else:
-        proc.kill()
+        # The browser leads its own session, so this takes its children too.
+        os.killpg(proc.pid, signal.SIGKILL)
     proc.wait()
 
 
@@ -109,9 +148,15 @@ def print_sheet(sheet_html: str, *, lang: str) -> bytes:
     if browser is None:
         raise AppError(
             "PDF_BROWSER_UNAVAILABLE",
-            "Neither Microsoft Edge nor Google Chrome is installed on the server.",
+            "No supported Chromium/Edge browser is installed on the server.",
             http_status=503,
         )
+    if sys.platform == "win32":
+        # From an elevated server on a desktop session the browser otherwise
+        # relaunches itself de-elevated and exits without printing.
+        host_flags = ["--do-not-de-elevate"]
+    else:
+        host_flags = ["--no-sandbox"] if get_settings().pdf_browser_no_sandbox else []
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
         page = work / "sheet.html"
@@ -125,9 +170,7 @@ def print_sheet(sheet_html: str, *, lang: str) -> bytes:
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--disable-extensions",
-                # From an elevated server on a desktop session the browser otherwise
-                # relaunches itself de-elevated and exits without printing.
-                "--do-not-de-elevate",
+                *host_flags,
                 "--allow-file-access-from-files",
                 # No network: nothing listens on the proxy. Chromium skips a
                 # proxy for loopback and link-local unless told otherwise.
@@ -140,6 +183,7 @@ def print_sheet(sheet_html: str, *, lang: str) -> bytes:
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            start_new_session=True,  # ignored on Windows
         )
         try:
             proc.wait(timeout=TIMEOUT_S)
