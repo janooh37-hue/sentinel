@@ -657,26 +657,38 @@ def start_session(db: Session, user: User, *, user_agent: str | None = None) -> 
     return raw
 
 
-def resolve_session(db: Session, raw_token: str) -> User | None:
+def resolve_session(db: Session, raw_token: str, *, touch: bool = True) -> User | None:
     """Return the active user for a cookie token, or ``None``."""
     if not raw_token:
         return None
-    return resolve_session_hash(db, security.hash_token(raw_token))
+    return resolve_session_hash(db, security.hash_token(raw_token), touch=touch)
 
 
-def resolve_session_hash(db: Session, token_hash: str) -> User | None:
-    """Resolve a stored token hash using the canonical session eligibility checks."""
+def resolve_session_hash(db: Session, token_hash: str, *, touch: bool = True) -> User | None:
+    """Resolve a stored token hash using the canonical session eligibility checks.
+
+    A session idle past ``session_idle_minutes`` is revoked here. ``touch=False``
+    is for background checks, which must not count as activity.
+    """
     row = db.execute(
         select(AuthSessionModel).where(AuthSessionModel.token_hash == token_hash)
     ).scalar_one_or_none()
-    if row is None or row.revoked or row.expires_at < _utcnow():
+    now = _utcnow()
+    if row is None or row.revoked or row.expires_at < now:
+        return None
+    # Judged before ``last_seen_at`` is refreshed, or no session could ever idle out.
+    idle_minutes = get_settings().session_idle_minutes
+    if idle_minutes and now - (row.last_seen_at or row.created_at) > timedelta(
+        minutes=idle_minutes
+    ):
+        row.revoked = True
+        db.commit()
         return None
     user = db.get(User, row.user_id)
     if user is None or user.status != "active" or user.password_change_required:
         return None
     # Throttle the last_seen_at write so we don't commit on every request.
-    now = _utcnow()
-    if row.last_seen_at is None or (now - row.last_seen_at) >= SESSION_TOUCH_INTERVAL:
+    if touch and (row.last_seen_at is None or (now - row.last_seen_at) >= SESSION_TOUCH_INTERVAL):
         row.last_seen_at = now
         db.commit()
     return user
