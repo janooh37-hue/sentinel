@@ -4,13 +4,15 @@ import { createElement } from 'react'
 import { setI18n } from 'react-i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import i18n, { setLanguage } from '@/lib/i18n'
+import i18n, { loadLanguage, setLanguage } from '@/lib/i18n'
 import { loadVehicleFinesReportPage } from '@/lib/routeLoaders'
 import ar from '@/locales/ar.json'
 
 /** The setup file registers both bundles; these tests start the way the app does. */
 beforeEach(async () => {
   await i18n.changeLanguage('en')
+  // An English session holds English only, whatever the previous test removed.
+  await loadLanguage('en')
   i18n.removeResourceBundle('ar', 'translation')
 })
 
@@ -77,8 +79,9 @@ describe('lazy language bundles', () => {
     fireEvent.click(screen.getByRole('button'))
     fireEvent.click(screen.getByRole('button'))
     arrive()
-    // Waits on the same download, after the switches queued on it have had their turn.
-    await fresh.loadLanguage('ar')
+    // Resolves once the download and the switch queued on it have both run.
+    await vi.dynamicImportSettled()
+    expect(i18n.hasResourceBundle('ar', 'translation')).toBe(true)
     expect(fresh.default.language).toBe('en')
     expect(localStorage.getItem('gssg.lang')).toBe('en')
   })
