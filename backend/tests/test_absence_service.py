@@ -8,12 +8,14 @@ announce the overwrite.
 """
 
 from datetime import date
+from uuid import uuid4
 
 import pytest
 
 from app.api.errors import ValidationFailedError
 from app.db.models import Absence, Employee, Leave
 from app.services import absence_service
+from tests.conftest import make_user
 
 
 def _emp(
@@ -27,6 +29,10 @@ def _emp(
     db.add(e)
     db.commit()
     return e
+
+
+def _admin(db):
+    return make_user(db, role="admin", email=f"register-{uuid4().hex}@x.ae")
 
 
 def _dates(rows) -> list[date]:
@@ -196,7 +202,7 @@ def test_list_register_orders_newest_last_day_first_across_employees(db_session)
     absence_service.add_range(db_session, "G1001", start=date(2026, 7, 20), end=date(2026, 7, 20))
     absence_service.add_range(db_session, "G1002", start=date(2026, 7, 10), end=date(2026, 7, 10))
 
-    register = absence_service.list_register(db_session)
+    register = absence_service.list_register(db_session, _admin(db_session))
 
     assert [(employee.id, episode.start, episode.end) for employee, episode in register] == [
         ("G1001", date(2026, 7, 20), date(2026, 7, 20)),
@@ -211,7 +217,7 @@ def test_list_register_breaks_equal_end_dates_by_employee_id(db_session):
     absence_service.add_range(db_session, "G1002", start=date(2026, 7, 10), end=date(2026, 7, 10))
     absence_service.add_range(db_session, "G1001", start=date(2026, 7, 10), end=date(2026, 7, 10))
 
-    register = absence_service.list_register(db_session)
+    register = absence_service.list_register(db_session, _admin(db_session))
 
     assert [employee.id for employee, _episode in register] == ["G1001", "G1002"]
 
@@ -219,7 +225,7 @@ def test_list_register_breaks_equal_end_dates_by_employee_id(db_session):
 def test_list_register_returns_empty_when_there_are_no_absences(db_session):
     _emp(db_session)
 
-    assert absence_service.list_register(db_session) == []
+    assert absence_service.list_register(db_session, _admin(db_session)) == []
 
 
 def test_supersede_returns_the_dates_it_removed(db_session):

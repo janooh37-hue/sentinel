@@ -5,7 +5,8 @@ The Activity statement is the uncapped sibling of the Employee Detail
 ``employee_detail_service``):
 
 - violations only with ``violations.view``;
-- leaves and absences only with ``leaves.view``;
+- leaves and absences only with ``leaves.view``, and absences only for the
+  people a scoped workforce grant covers;
 - documents through the canonical record read gate, preview drafts excluded;
 - correspondence that is live, about a Record the caller may open, and not
   another user's private email;
@@ -49,7 +50,12 @@ from app.schemas.employee_statement import (
     StatementPrintCreate,
     StatementPrintRead,
 )
-from app.services import document_service, duty_cover_activity_service, perm_service
+from app.services import (
+    absence_service,
+    document_service,
+    duty_cover_activity_service,
+    perm_service,
+)
 from app.services.employee_detail_service import (
     document_filters,
     ledger_filters_for,
@@ -145,6 +151,7 @@ def activity_statement(
             )
             for leave in leaves
         )
+    if can_view_leaves and absence_service.may_read(db, user, emp):
         for absence in db.scalars(
             select(models.Absence)
             .where(models.Absence.employee_id == emp.id)

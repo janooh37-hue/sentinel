@@ -53,9 +53,8 @@ export default defineConfig({
         // eagerly-imported vendors out of the entry bundle. Function form
         // (vs the record form) sidesteps a Rolldown-Vite typing quirk.
         manualChunks(id) {
-          // Both languages load at start (official papers print Arabic under an
-          // English UI). As their own chunks they download in parallel and stay
-          // cached across deploys that change only code.
+          // Each language is fetched when first needed (lib/i18n.ts). As named
+          // chunks they stay cached across deploys that change only code.
           const locale = /[\\/]src[\\/]locales[\\/](en|ar)\.json$/.exec(id)
           if (locale) return `locale-${locale[1]}`
           if (!id.includes('node_modules')) return undefined

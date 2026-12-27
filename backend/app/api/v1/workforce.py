@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_capability
 from app.api.errors import AppError, ConflictError, ValidationFailedError
+from app.api.openapi import sends_etag
 from app.config import get_settings
 from app.core import clock
 from app.db.models import User
@@ -109,6 +110,33 @@ def _scope_fingerprint(scope: object) -> str:
     return hashlib.sha256(repr(scope).encode("utf-8")).hexdigest()
 
 
+def _cursor_position(
+    *,
+    endpoint: str,
+    scope: object,
+    filters: dict[str, object],
+    cursor: str | None,
+) -> tuple[dict[str, str], int]:
+    """The identity a cursor for this query must carry, and the offset it points at."""
+    try:
+        decoded = decode_cursor(cursor)
+    except ValueError as exc:
+        raise ValidationFailedError("INVALID_CURSOR", "Cursor is invalid.") from exc
+    identity = {
+        "endpoint": endpoint,
+        "scope": _scope_fingerprint(scope),
+        "filters": json.dumps(filters, sort_keys=True, separators=(",", ":"), default=str),
+    }
+    if decoded is None:
+        return identity, 0
+    if any(decoded.get(key) != value for key, value in identity.items()):
+        raise ValidationFailedError("INVALID_CURSOR", "Cursor does not belong to this query.")
+    position = decoded.get("position")
+    if not isinstance(position, int) or position < 0:
+        raise ValidationFailedError("INVALID_CURSOR", "Cursor is invalid.")
+    return identity, position
+
+
 def _cursor_page[T](
     rows: list[T],
     *,
@@ -118,36 +146,13 @@ def _cursor_page[T](
     limit: int,
     cursor: str | None,
 ) -> tuple[list[T], str | None]:
-    try:
-        decoded = decode_cursor(cursor)
-    except ValueError as exc:
-        raise ValidationFailedError("INVALID_CURSOR", "Cursor is invalid.") from exc
-    filter_blob = json.dumps(filters, sort_keys=True, separators=(",", ":"), default=str)
-    scope_id = _scope_fingerprint(scope)
-    offset = 0
-    if decoded is not None:
-        if (
-            decoded.get("endpoint") != endpoint
-            or decoded.get("scope") != scope_id
-            or decoded.get("filters") != filter_blob
-        ):
-            raise ValidationFailedError("INVALID_CURSOR", "Cursor does not belong to this query.")
-        position = decoded.get("position")
-        if not isinstance(position, int) or position < 0:
-            raise ValidationFailedError("INVALID_CURSOR", "Cursor is invalid.")
-        offset = position
-    items = rows[offset : offset + limit]
+    identity, offset = _cursor_position(
+        endpoint=endpoint, scope=scope, filters=filters, cursor=cursor
+    )
     next_cursor = None
     if offset + limit < len(rows):
-        next_cursor = encode_cursor(
-            {
-                "endpoint": endpoint,
-                "scope": scope_id,
-                "filters": filter_blob,
-                "position": offset + limit,
-            }
-        )
-    return items, next_cursor
+        next_cursor = encode_cursor({**identity, "position": offset + limit})
+    return rows[offset : offset + limit], next_cursor
 
 
 def _set_etag(response: Response, tag: str) -> None:
@@ -307,6 +312,7 @@ def get_dashboard_coverage(
 
 
 @router.get("/office-holidays/{year}", response_model=OfficeHolidayCalendarRead)
+@sends_etag
 def get_office_holidays(
     year: Annotated[int, Path(ge=2025, le=2099)],
     response: Response,
@@ -322,6 +328,7 @@ def get_office_holidays(
 
 
 @router.put("/office-holidays/{year}", response_model=OfficeHolidayCalendarRead)
+@sends_etag
 def update_office_holidays(
     year: Annotated[int, Path(ge=2025, le=2099)],
     body: OfficeHolidayCalendarWrite,
@@ -365,6 +372,7 @@ def get_my_workforce_access(
 
 
 @router.get("/access/users/{user_id}/scopes", response_model=WorkforceScopeReplace)
+@sends_etag
 def get_user_scopes(
     user_id: int,
     response: Response,
@@ -377,6 +385,7 @@ def get_user_scopes(
 
 
 @router.put("/access/users/{user_id}/scopes", response_model=WorkforceScopeReplace)
+@sends_etag
 def replace_user_scopes(
     *,
     user_id: int,
@@ -668,6 +677,7 @@ def get_employee_attendance_history(
 
 
 @router.get("/attendance/cases/{case_id}", response_model=AttendanceCaseRead)
+@sends_etag
 def get_attendance_case(
     case_id: int,
     response: Response,
@@ -683,6 +693,7 @@ def get_attendance_case(
 
 
 @router.post("/attendance/cases/{case_id}/adjustments", status_code=status.HTTP_201_CREATED)
+@sends_etag
 def create_attendance_adjustment(
     *,
     case_id: int,
@@ -707,6 +718,7 @@ def create_attendance_adjustment(
 
 
 @router.post("/attendance/cases/{case_id}/adjustments/{adjustment_id}/revoke")
+@sends_etag
 def revoke_attendance_adjustment(
     *,
     case_id: int,
@@ -740,17 +752,24 @@ def get_duty_assignment_events(
     cursor: str | None = None,
 ) -> dict[str, Any]:
     scope = _scope(db, user)
-    rows = workforce_read_service.list_duty_assignment_events(db, scope=scope)
-    items, next_cursor = _cursor_page(
-        rows, endpoint="duty-events", scope=scope, filters={}, limit=limit, cursor=cursor
+    identity, offset = _cursor_position(
+        endpoint="duty-events", scope=scope, filters={}, cursor=cursor
     )
-    return {"items": items, "next_cursor": next_cursor}
+    # One row past the page says whether another page follows, without a count.
+    rows = workforce_read_service.list_duty_assignment_events(
+        db, scope=scope, offset=offset, limit=limit + 1
+    )
+    next_cursor = None
+    if len(rows) > limit:
+        next_cursor = encode_cursor({**identity, "position": offset + limit})
+    return {"items": rows[:limit], "next_cursor": next_cursor}
 
 
 @router.get(
     "/schedule/definitions",
     response_model=CursorPage[WorkforceShiftDefinitionRead],
 )
+@sends_etag
 def get_shift_definitions(
     response: Response,
     _user: Annotated[User, Depends(require_capability("workforce.schedule.manage"))],
@@ -772,6 +791,7 @@ def get_shift_definitions(
 
 
 @router.get("/schedule/rotation", response_model=WorkforceRotationRead)
+@sends_etag
 def get_rotation_pattern(
     response: Response,
     _user: Annotated[User, Depends(require_capability("workforce.schedule.manage"))],
@@ -784,6 +804,7 @@ def get_rotation_pattern(
 
 
 @router.get("/crews", response_model=CursorPage[WorkCrewRead])
+@sends_etag
 def list_crews(
     response: Response,
     _user: Annotated[User, Depends(require_capability("workforce.schedule.manage"))],
@@ -805,6 +826,7 @@ def list_crews(
 
 
 @router.get("/crews/{crew_id}", response_model=WorkCrewRead)
+@sends_etag
 def get_crew(
     crew_id: int,
     response: Response,
@@ -818,6 +840,7 @@ def get_crew(
 
 
 @router.post("/crews", response_model=WorkCrewRead, status_code=status.HTTP_201_CREATED)
+@sends_etag
 def create_crew(
     *,
     body: WorkCrewWrite,
@@ -840,6 +863,7 @@ def create_crew(
 
 
 @router.patch("/crews/{crew_id}", response_model=WorkCrewRead)
+@sends_etag
 def patch_crew(
     *,
     crew_id: int,
@@ -864,6 +888,7 @@ def patch_crew(
 
 
 @router.delete("/crews/{crew_id}", response_model=WorkCrewRead)
+@sends_etag
 def retire_crew(
     *,
     crew_id: int,
@@ -889,6 +914,7 @@ def retire_crew(
     "/crews/{crew_id}/schedules",
     response_model=CursorPage[WorkforceCrewScheduleRead],
 )
+@sends_etag
 def list_crew_schedules(
     crew_id: int,
     response: Response,
@@ -914,6 +940,7 @@ def list_crew_schedules(
     "/crews/{crew_id}/schedules/{schedule_id}",
     response_model=WorkforceCrewScheduleRead,
 )
+@sends_etag
 def get_crew_schedule(
     crew_id: int,
     schedule_id: int,
@@ -934,6 +961,7 @@ def get_crew_schedule(
     response_model=WorkforceCrewScheduleRead,
     status_code=status.HTTP_201_CREATED,
 )
+@sends_etag
 def create_crew_schedule(
     *,
     crew_id: int,
@@ -965,6 +993,7 @@ def create_crew_schedule(
     response_model=WorkforceCrewScheduleRead,
     status_code=status.HTTP_201_CREATED,
 )
+@sends_etag
 def replace_crew_schedule(
     *,
     crew_id: int,
@@ -1015,6 +1044,7 @@ def preview_crew_schedule(
     "/crews/{crew_id}/memberships",
     response_model=CursorPage[WorkforceCrewMembershipRead],
 )
+@sends_etag
 def list_crew_memberships(
     crew_id: int,
     response: Response,
@@ -1041,6 +1071,7 @@ def list_crew_memberships(
     "/crews/{crew_id}/memberships/{membership_id}",
     response_model=WorkforceCrewMembershipRead,
 )
+@sends_etag
 def get_crew_membership(
     crew_id: int,
     membership_id: int,
@@ -1064,6 +1095,7 @@ def get_crew_membership(
     response_model=WorkforceCrewMembershipRead,
     status_code=status.HTTP_201_CREATED,
 )
+@sends_etag
 def create_crew_membership(
     *,
     crew_id: int,
@@ -1095,6 +1127,7 @@ def create_crew_membership(
     "/crews/{crew_id}/memberships/{membership_id}/end",
     response_model=WorkforceCrewMembershipRead,
 )
+@sends_etag
 def end_crew_membership(
     *,
     crew_id: int,
@@ -1440,6 +1473,7 @@ def list_integration_people(
 
 
 @router.patch("/integration/people/{person_id}/mapping", response_model=ProviderPersonRead)
+@sends_etag
 def patch_provider_mapping(
     *,
     person_id: int,
@@ -1507,6 +1541,7 @@ def retry_evaluation_queue(
 
 
 @router.get("/configuration", response_model=WorkforceConfigurationRead)
+@sends_etag
 def get_workforce_configuration(
     response: Response,
     user: Annotated[User, Depends(get_current_user)],
@@ -1528,6 +1563,7 @@ def get_workforce_configuration(
 
 
 @router.patch("/configuration", response_model=WorkforceConfigurationRead)
+@sends_etag
 def patch_workforce_configuration(
     body: ConfigurationPatch,
     response: Response,

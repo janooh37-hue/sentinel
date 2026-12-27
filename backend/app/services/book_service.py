@@ -24,7 +24,6 @@ from sqlalchemy import (
     Select,
     and_,
     case,
-    column,
     exists,
     false,
     func,
@@ -32,7 +31,6 @@ from sqlalchemy import (
     not_,
     or_,
     select,
-    table,
     true,
     update,
 )
@@ -58,7 +56,6 @@ from app.core.form_kind import (
     word_draft_service,
 )
 from app.core.form_policy import BRANCH_MANAGER_STAGE_FORMS
-from app.core.fts_query import and_prefix_query, has_nul
 from app.core.record_categories import (
     LEGACY_CATEGORY_RECORD_CATEGORY,
     SERVICE_RECORD_CATEGORY,
@@ -113,6 +110,7 @@ from app.services import (
     user_signature_service,
 )
 from app.services import notify_format as nf
+from app.services.book_fts import fts_query_books, page_snippets
 from app.services.ld_tasks_visibility import record_read_at_expr
 
 log = logging.getLogger(__name__)
@@ -188,32 +186,6 @@ def derive_subject(book: Book) -> str | None:
             if isinstance(value, str) and value.strip():
                 return value.strip()
     return book.subject
-
-
-_BOOKS_FTS = table("books_fts", column("rowid", Integer))
-_BOOKS_FTS_NAME: ColumnElement[str] = literal_column(_BOOKS_FTS.name)
-
-
-def _fts_query_books(q: str) -> Select[int] | None:
-    """Match literal tokens (Arabic-normalized), with a prefix on the last token."""
-    from app.core.book_text import normalize_ar
-
-    # Check raw input before normalization can rewrite a NUL.
-    if has_nul(q):
-        return None
-    match_str = and_prefix_query(normalize_ar(q.strip()))
-    if match_str is None:
-        return None
-    return select(_BOOKS_FTS.c.rowid).where(_BOOKS_FTS_NAME.match(match_str))
-
-
-def _page_snippets(db: Session, matches: Select[int], rows: list[Book]) -> dict[int, str]:
-    if not rows:
-        return {}
-    row_id: ColumnElement[int] = _BOOKS_FTS.c.rowid
-    excerpt: ColumnElement[str] = func.snippet(_BOOKS_FTS_NAME, 0, "[", "]", "…", 12)
-    stmt = matches.with_only_columns(row_id, excerpt).where(row_id.in_([book.id for book in rows]))
-    return {book_id: snippet or "" for book_id, snippet in db.execute(stmt)}
 
 
 def _active_word_draft_clause() -> ColumnElement[bool]:
@@ -1704,11 +1676,11 @@ def list_books(
 
     if q:
         fields = _book_search_clause(user, q)
-        matches = _fts_query_books(q)
+        matches = fts_query_books(q)
         if matches is not None:
             try:
                 rows, total = read_page(stmt.where(or_(Book.id.in_(matches), fields)))
-                return rows, total, _page_snippets(db, matches, rows)
+                return rows, total, page_snippets(db, matches, rows)
             except DatabaseError:
                 # A missing/broken index must not take ordinary field search down.
                 log.warning("books FTS search failed; falling back to field search", exc_info=True)

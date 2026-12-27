@@ -22,6 +22,7 @@ from app import __version__
 from app.api import dav
 from app.api.deps import COOKIE_NAME, get_current_user
 from app.api.errors import AppError, NotFoundError, install_handlers
+from app.api.openapi import DescribedFastAPI
 from app.api.v1 import absences as absences_v1
 from app.api.v1 import announcements as announcements_v1
 from app.api.v1 import armory as armory_v1
@@ -255,7 +256,7 @@ class RequestTimingMiddleware:
 
 
 @asynccontextmanager
-async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Boot the scheduler on startup; drain it and the EVG worker on exit."""
     # Reconcile role_permissions with the in-code presets so capabilities added
     # to a role preset after the initial seed (e.g. books.approve added to manager)
@@ -280,7 +281,11 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         # G-number get the {{ submitter_g }} token (no-op once fixed).
         book_template_service.ensure_submitter_footers()
     except Exception:
-        log.warning("startup seeding failed", exc_info=True)
+        # Keep serving: /system/health stays up and /system/ready answers 503.
+        log.exception("startup seeding failed")
+        app.state.startup_ready = False
+    else:
+        app.state.startup_ready = True
     scheduler_service.start()
     try:
         yield
@@ -361,7 +366,7 @@ def create_app() -> FastAPI:
     configure_logging(settings)
     log = logging.getLogger(__name__)
 
-    app = FastAPI(
+    app = DescribedFastAPI(
         title="GSSG Manager",
         version=__version__,
         docs_url="/api/docs" if settings.dev_mode else None,

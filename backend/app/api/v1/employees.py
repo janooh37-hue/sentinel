@@ -37,6 +37,7 @@ from sqlalchemy.orm import Session
 from app.api._responses import maybe_base64
 from app.api.deps import get_current_user, require_capability
 from app.api.errors import AppError, NotFoundError, ValidationFailedError
+from app.api.openapi import sends_etag
 from app.config import get_settings
 from app.core import signature as signature_core
 from app.core.employee_completeness import TRACKED_FIELDS, missing_fields
@@ -626,8 +627,9 @@ def delete_violation(
 def list_employee_absences(
     employee_id: str,
     db: Annotated[Session, Depends(get_db)],
-    _user: Annotated[User, Depends(require_capability("leaves.view"))],
+    user: Annotated[User, Depends(require_capability("leaves.view"))],
 ) -> list[AbsenceRead]:
+    absence_service.readable_employee(db, user, employee_id)
     rows = absence_service.list_for_employee(db, employee_id)
     return [AbsenceRead.model_validate(r) for r in rows]
 
@@ -636,9 +638,9 @@ def list_employee_absences(
 def list_employee_absence_episodes(
     employee_id: str,
     db: Annotated[Session, Depends(get_db)],
-    _user: Annotated[User, Depends(require_capability("leaves.view"))],
+    user: Annotated[User, Depends(require_capability("leaves.view"))],
 ) -> AbsenceRecordRead:
-    emp = absence_service._get_employee_or_404(db, employee_id)
+    emp = absence_service.readable_employee(db, user, employee_id)
     episodes = absence_service.list_episodes(db, employee_id)
     return AbsenceRecordRead(
         employee_id=emp.id,
@@ -984,7 +986,12 @@ def delete_employee_photo(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/{employee_id}/photo", response_class=FileResponse)
+@router.get(
+    "/{employee_id}/photo",
+    response_class=FileResponse,
+    responses={304: {"description": "Not Modified"}},
+)
+@sends_etag
 def get_employee_photo(
     employee_id: str,
     request: Request,

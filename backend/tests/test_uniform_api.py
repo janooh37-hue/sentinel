@@ -113,16 +113,12 @@ def test_permission_matrix(api_db, role, grants, read, write):
     assert client.post(ROOT + "/items", json=item_body()).status_code == write
 
 
-def test_item_preconditions_and_drawing_lifecycle(editor):
+def test_item_preconditions_and_shared_drawings(editor):
     first = create_item(editor)
     second = create_item(editor, "Boots", "boots")
-    duplicate = editor.post(ROOT + "/items", json=item_body("Other"))
-    assert duplicate.status_code == 409
-    assert duplicate.json()["error"]["code"] == "uniform_drawing_in_use"
+    shared = editor.post(ROOT + "/items", json=item_body("Winter polo"))
+    assert shared.status_code == 201, shared.text
     path = ROOT + f"/items/{second['id']}"
-    conflict = editor.patch(path, json={"drawing": "polo"}, headers={"If-Match": second["version"]})
-    assert conflict.status_code == 409
-    assert conflict.json()["error"]["code"] == "uniform_drawing_in_use"
     missing = editor.patch(path, json={"name_en": "Changed"})
     assert missing.status_code == 412
     updated = editor.patch(
@@ -134,8 +130,6 @@ def test_item_preconditions_and_drawing_lifecycle(editor):
     stale = editor.patch(path, json={"name_en": "Lost"}, headers={"If-Match": second["version"]})
     assert stale.status_code == 412
     assert editor.post(ROOT + f"/items/{first['id']}/archive").status_code == 200
-    replacement = create_item(editor, "Replacement")
-    assert replacement["drawing"] == "polo"
     assert len(editor.get(ROOT + "/items").json()) == 2
     assert len(editor.get(ROOT + "/items?include_archived=true").json()) == 3
 
