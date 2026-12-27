@@ -619,12 +619,33 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
     baselineRef.current = snapshot(form.getValues())
   }, [form])
 
-  // Form edits include programmatic setValue calls (scan, table and date helpers).
+  // The values the preview on screen, or on its way, was asked for. Save files
+  // exactly that preview, so any other value retires it.
+  const previewedRef = useRef<FormSnapshot>({})
+  const previewOutdated = useCallback(() => differs(previewedRef.current, snapshot(form.getValues())), [form])
+  const exitPreview = useCallback(() => {
+    setActiveJobId(null)
+    setPreviewJobStatus(null)
+    setReview(null)
+    setActiveTab('fields')
+  }, [setActiveTab])
+
+  const retireOutdatedPreview = useCallback((): boolean => {
+    if (!previewOutdated()) return false
+    exitPreview()
+    setPreviewChanged(true)
+    return true
+  }, [previewOutdated, exitPreview])
+
+  // Form edits include programmatic setValue calls (scan, table and date helpers),
+  // late server answers and the rich editor.
   useEffect(() => {
-    if (!activeJobId || activeTab !== 'fields') return
-    const subscription = form.watch(() => invalidateReview())
+    if (!activeJobId) return
+    const subscription = form.watch(() => {
+      if (!pendingCommitRef.current && previewOutdated()) invalidateReview()
+    })
     return () => subscription.unsubscribe()
-  }, [activeJobId, activeTab, form, invalidateReview])
+  }, [activeJobId, form, invalidateReview, previewOutdated])
 
   const leaveType = form.watch('leave_type') as string | undefined
   const visibleSlots = useMemo(
@@ -716,9 +737,11 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         removeSentDraft(payload.template_id)
       }
     },
-    onError: (err) => {
+    onError: (err, sent) => {
       pendingCommitRef.current = false
       pendingNotificationRef.current = undefined
+      // What changed while the Save waited is not in the preview.
+      if (sent.commit) retireOutdatedPreview()
       if (err instanceof ApiError && err.code === 'LEAVE_ALREADY_ISSUED') {
         const ref = String(err.details.ref_number ?? '')
         const message = t('application.leaveAlreadyIssuedNoRef')
@@ -871,11 +894,14 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       setActiveTab('fields')
       return
     }
+    // Still the previewed values, so the version taken now holds nothing newer,
+    // however the form has since spelled an empty one.
+    if (retireOutdatedPreview()) return
+    markDraftSent()
     pendingCommitRef.current = true
     pendingNotificationRef.current = showNotifyEmployee
       ? notifyEmployee ? 'enabled' : 'skipped'
       : undefined
-    markDraftSent()
     generateMutation.mutate({
       ...review,
       commit: true,
@@ -978,6 +1004,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       const payload = buildPayload(values)
       if (!payload) return
       pendingCommitRef.current = false
+      previewedRef.current = snapshot(form.getValues())
       generateMutation.mutate(payload)
     })
   }
@@ -1056,6 +1083,8 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
         void qc.invalidateQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY] })
         void qc.invalidateQueries({ queryKey: ['absence-register'] })
       }
+      // The form moved on while this preview was being made.
+      if (!pendingCommitRef.current && retireOutdatedPreview()) return
       if (pendingCommitRef.current && selectedTemplate) {
         setSaveComplete(true)
         if (saved) {
@@ -1095,7 +1124,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
       }
     },
     [qc, selectedTemplate, t, i18n.language, setReviseParam, reviseBookId, stationery, ledgerReturn, navigate,
-      removeSentDraft, writeDraft, ownsDraft, draftTemplate, settleDraft, form, selectedEmployee],
+      removeSentDraft, writeDraft, ownsDraft, draftTemplate, settleDraft, form, selectedEmployee, retireOutdatedPreview],
   )
 
   // Restore the draft once the template + schema-query are in hand. Running
@@ -1897,12 +1926,7 @@ function ServiceWorkspace({ restart }: { restart: () => void }): React.JSX.Eleme
                         jobId={activeJobId}
                         onDone={handleJobDone}
                         onFailed={handleJobDone}
-                        onExitPreview={generateMutation.variables?.commit === false ? () => {
-                          setActiveJobId(null)
-                          setPreviewJobStatus(null)
-                          setReview(null)
-                          setActiveTab('fields')
-                        } : undefined}
+                        onExitPreview={generateMutation.variables?.commit === false ? exitPreview : undefined}
                         canCheckRecords={has('books.view')}
                         onPollingStopped={() => {
                           if (pendingCommitToastRef.current !== undefined) {

@@ -363,6 +363,25 @@ describe('ApplicationPage drafts', () => {
     expect(storedSubject(template)).toBe('Sent text and more')
   })
 
+  it('takes Save away when a value arrived while a failed Save waited', async () => {
+    const user = userEvent.setup()
+    open()
+    await user.type(await subject(), 'Sent text')
+    await preview(user)
+    let refuse = (): void => {}
+    vi.mocked(api.generateDocument).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      refuse = () => reject(new ApiError(503, 'HTTP_503', 'Unavailable'))
+    }))
+    await user.click(await screen.findByRole('button', { name: /^Save/ }))
+    await waitFor(() => expect(api.generateDocument).toHaveBeenCalledTimes(2))
+
+    act(() => controls.form!.setValue('subject', 'Sent text, and a late value'))
+    await act(async () => refuse())
+
+    expect(screen.queryByRole('button', { name: /^Save/ })).not.toBeInTheDocument()
+    expect(screen.getByText(en.application.previewChanged)).toBeVisible()
+  })
+
   it.each(['done', 'failed'] as const)('leaves a draft written since an accepted save alone when the job is %s', async (status) => {
     const user = userEvent.setup()
     open()

@@ -155,8 +155,11 @@ const finishJob = (id: string, status: 'done' | 'failed'): void => {
   act(() => jobs.get(id)?.({ job_id: id, status, documents: [{ role: 'primary' }] } as JobStatusResponse))
 }
 
+const previewButton = (): HTMLElement =>
+  screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!
+
 async function save(user: ReturnType<typeof userEvent.setup>, status: 'done' | 'failed'): Promise<void> {
-  await user.click(screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!)
+  await user.click(previewButton())
   await waitFor(() => expect(jobs.has('job-1')).toBe(true))
   finishJob('job-1', 'done')
   await user.click(await screen.findByRole('button', { name: /^Save/ }))
@@ -507,6 +510,80 @@ describe('ApplicationPage drafts with the real fields', () => {
 
     await waitFor(() => expect(api.createWordBook).toHaveBeenCalled())
     expect(vi.mocked(api.createWordBook).mock.calls[0]![0].template_name).toBe('Tools.docx')
+  })
+
+  it('does not offer to file a preview the rich editor has moved past', async () => {
+    const post = deferred<{ job_id: string }>()
+    vi.mocked(api.generateDocument).mockReturnValueOnce(post.promise)
+    const user = userEvent.setup()
+    open(RESIGNATION, '?employee_id=G1')
+    await screen.findByTestId('rich-editor')
+    act(() => { editor.type('<p>First</p>') })
+    await user.click(previewButton())
+    await waitFor(() => expect(api.generateDocument).toHaveBeenCalled())
+
+    // The editor's frame stays open while the request waits.
+    act(() => { editor.type('<p>First, last words</p>') })
+    await act(async () => post.resolve({ job_id: 'job-0' }))
+    await waitFor(() => expect(jobs.has('job-0')).toBe(true))
+    finishJob('job-0', 'done')
+
+    expect(screen.queryByRole('button', { name: /^Save/ }), 'Save on an outdated preview').not.toBeInTheDocument()
+    expect(screen.getByText(en.application.previewChanged)).toBeVisible()
+    await pastAutosave()
+    expect(draft(RESIGNATION).reason).toBe('<p>First, last words</p>')
+
+    await save(user, 'done')
+    expect(vi.mocked(api.generateDocument).mock.calls.at(-1)![0].fields.reason).toBe('<p>First, last words</p>')
+    expect(window.localStorage.getItem(draftKeyFor(RESIGNATION)), 'filed form').toBeNull()
+  })
+
+  it('does not bring a filed form back over a value typed and cleared during its preview', async () => {
+    const post = deferred<{ job_id: string }>()
+    vi.mocked(api.generateDocument).mockReturnValueOnce(post.promise)
+    const user = userEvent.setup()
+    open(RESIGNATION, '?employee_id=G1')
+    await screen.findByTestId('rich-editor')
+    await user.click(previewButton())
+    await waitFor(() => expect(api.generateDocument).toHaveBeenCalled())
+    act(() => { editor.type('<p>x</p>') })
+    act(() => { editor.type('') })
+    await act(async () => post.resolve({ job_id: 'job-0' }))
+    await waitFor(() => expect(jobs.has('job-0')).toBe(true))
+    finishJob('job-0', 'done')
+    await pastAutosave()
+
+    await user.click(await screen.findByRole('button', { name: /^Save/ }))
+    await waitFor(() => expect(jobs.has('job-1')).toBe(true))
+    finishJob('job-1', 'done')
+    await pastAutosave()
+
+    expect(window.localStorage.getItem(draftKeyFor(RESIGNATION)), 'filed form').toBeNull()
+  })
+
+  it('does not file a preview asked for before a person finished loading', async () => {
+    const post = deferred<{ job_id: string }>()
+    vi.mocked(api.generateDocument).mockReturnValueOnce(post.promise)
+    const lookup = deferred<never>()
+    vi.mocked(api.getEmployeeLookup).mockImplementation(async (id) => (
+      id === 'G2' ? lookup.promise : ({ id, name_en: id } as never)
+    ))
+    const user = userEvent.setup()
+    open(RELEASE)
+    await addPerson(user, 'G1')
+    await screen.findByRole('button', { name: /G1$/ })
+    await addPerson(user, 'G2')
+    await user.click(previewButton())
+    await waitFor(() => expect(api.generateDocument).toHaveBeenCalled())
+
+    await act(async () => lookup.resolve({ id: 'G2', name_en: 'G2' } as never))
+    await act(async () => post.resolve({ job_id: 'job-0' }))
+    await waitFor(() => expect(jobs.has('job-0')).toBe(true))
+    finishJob('job-0', 'done')
+
+    expect(screen.queryByRole('button', { name: /^Save/ }), 'Save without the late person').not.toBeInTheDocument()
+    await pastAutosave()
+    expect(people()).toEqual(['G1', 'G2'])
   })
 
   it('submits on the chosen template once the list loads on retry', async () => {
