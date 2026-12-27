@@ -89,7 +89,7 @@ class GroupSendResult:
 class AnnouncementResult:
     """Aggregate outcome of a :func:`send_announcement` call."""
 
-    announcement_id: int
+    announcement_id: int | None  # None: there was no group to send to
     sent: int
     failed: int
     results: list[GroupSendResult] = field(default_factory=list)
@@ -276,6 +276,8 @@ def send_announcement(
     """
     if not get_settings().openwa_enabled:
         raise notify_dispatch.NotifyDisabledError("OpenWA is not enabled")
+    if not groups:
+        return AnnouncementResult(announcement_id=None, sent=0, failed=0)
 
     mention_ids = openwa_client.mention_chat_ids(mentions or [])
 

@@ -234,3 +234,16 @@ def test_a_direct_message_whose_outcome_cannot_be_saved_is_not_failed(
     lock.close()
 
     assert (first.ok, first.error) == (False, "Interrupted while sending; outcome unknown")
+
+
+def test_a_broadcast_to_no_groups_is_empty_and_records_nothing(sessions):
+    with sessions() as db:
+        try:
+            result = announce_service.send_announcement(
+                db, groups=[], text="t", attachment=None, book_id=None, sent_by=1
+            )
+        except Exception as exc:
+            pytest.fail(f"no groups: {exc!r}")
+    assert (result.announcement_id, result.sent, result.failed, result.results) == (None, 0, 0, [])
+    with sessions() as db:
+        assert db.scalars(select(GroupAnnouncement)).all() == []
