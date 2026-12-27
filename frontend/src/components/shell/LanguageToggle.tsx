@@ -8,11 +8,13 @@
 import { Languages } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { setLanguage } from '@/lib/i18n'
+
 export function LanguageToggle(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const toggle = (): void => {
-    void i18n.changeLanguage(isAr ? 'en' : 'ar')
+    setLanguage(isAr ? 'en' : 'ar')
     // applyDir() listener in lib/i18n.ts sets <html lang+dir>
   }
   return (
