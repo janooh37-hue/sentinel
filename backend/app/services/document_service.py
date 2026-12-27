@@ -405,6 +405,10 @@ _SIGNING_KEY = "_signing"
 # template it was printed from. Approval signs from these, not from live rows.
 _RENDER_KEY = "render"
 
+# Key inside that snapshot: who signed last, and the name and title printed over
+# their signature.
+_SIGNED_AS_KEY = "signed_as"
+
 # Chain forms whose ``{{ today }}`` is the manager's signing date, not the
 # issue date (the issue date rides ``date``/``request_date``).
 _MANAGER_SIGN_DATE_FORMS: frozenset[str] = frozenset(
@@ -3380,7 +3384,7 @@ def freeze_stage_signature(
             {},
         )
         # A revision is its own paper: it never signs from an earlier one's inputs.
-        raw_signing = {k: v for k, v in inherited.items() if k != _RENDER_KEY}
+        raw_signing = {k: v for k, v in inherited.items() if k not in (_RENDER_KEY, _SIGNED_AS_KEY)}
     signing: dict[str, Any] = dict(raw_signing)
     raw_stages = signing.get("stages")
     stages = dict(raw_stages) if isinstance(raw_stages, dict) else {}
@@ -3412,7 +3416,7 @@ def render_signed_artifact(
     signer_user_id: int | None = None,
     output_dir: Path | None = None,
     converter: artifact_service.PdfConverter | None = None,
-    signing_snapshot: Mapping[str, Any] | None = None,
+    signing_snapshot: dict[str, Any] | None = None,
     approval_stage: str | None = None,
 ) -> artifact_service.ArtifactResult:
     """Produce the approved artifact, adding the signer's manager signature only
@@ -3429,7 +3433,9 @@ def render_signed_artifact(
 
     The name and title over the final signature are the signer's own: a signer
     with a ``Manager`` row is named from it. Without one the paper keeps the
-    manager it names.
+    manager it names. What was printed is kept in the version's snapshot (or
+    added to ``signing_snapshot``, which the caller stores), and a re-render for
+    the same signer prints it again.
 
     Reuses the version's stored ``template_id`` + ``fields`` + the book's
     employee. Does NOT allocate a ref, Book, or new version — this is a derived
@@ -3531,10 +3537,10 @@ def render_signed_artifact(
             .where(Manager.user_id == signer_user_id)
             .order_by(Manager.active.desc(), Manager.id)
         ).all()
-        named_id = book.doc_manager_id if frozen is None or stale else frozen.get("_manager_id")
-        if own_ids and named_id not in own_ids:
+        # A paper naming another manager than ``doc_manager_id`` is already stale.
+        if own_ids and book.doc_manager_id not in own_ids:
             stale = True
-            data = _data(book.doc_manager_id if book.doc_manager_id in own_ids else own_ids[0])
+            data = _data(own_ids[0])
     if frozen is not None:
         if stale:
             for key in ("manager_name", "manager_title"):
@@ -3543,6 +3549,26 @@ def render_signed_artifact(
                 else:
                     frozen.pop(key, None)  # Never leave the earlier manager's title.
         data = frozen
+    if signer_user_id is not None and approval_stage != "branch_manager":
+        signed_as = signing.get(_SIGNED_AS_KEY)
+        if isinstance(signed_as, dict) and signed_as.get("user_id") == signer_user_id:
+            # A re-render never re-reads the signer's row, which may have changed.
+            for key in ("manager_name", "manager_title"):
+                data.pop(key, None)
+                if key in signed_as:
+                    data[key] = signed_as[key]
+        elif isinstance(fields.get(_SIGNING_KEY), dict):
+            # A paper without a snapshot gets none: that would enroll it in the sign gate.
+            signed_as = {"user_id": signer_user_id} | {
+                key: data[key] for key in ("manager_name", "manager_title") if key in data
+            }
+            if signing_snapshot is not None:
+                signing_snapshot[_SIGNED_AS_KEY] = signed_as
+            else:
+                version.fields = {
+                    **version.fields,
+                    _SIGNING_KEY: {**signing, _SIGNED_AS_KEY: signed_as},
+                }
     if _replayed_submitter_signs(template_id, signing, submitter_id, embed_signature):
         assert submitter_id is not None  # _replayed_submitter_signs requires it
         data["employee_sig_path"] = _submitter_sign_path(db, submitter_id)
