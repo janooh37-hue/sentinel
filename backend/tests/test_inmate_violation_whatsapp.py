@@ -371,7 +371,12 @@ def test_retries_stop_at_the_cap(env: Any, monkeypatch: pytest.MonkeyPatch) -> N
             inmate_violation_whatsapp.retry_due(env.db, now=post.next_retry_at)
     post = _post(env.db)
     assert len(calls) == inmate_violation_whatsapp._MAX_ATTEMPTS
-    assert post.status == "failed" and post.error.startswith("Gave up after 6 attempts")
+    assert post.status == "failed" and post.error.startswith("Gave up after 8 attempts")
+    # Nothing was delivered, so approving the record again queues the alert again.
+    version = env.db.scalars(select(BookVersion)).one()
+    inmate_violation_whatsapp.queue_send(env.db, version)
+    env.db.commit()
+    assert (_post(env.db).status, _post(env.db).attempts) == ("queued", 0)
 
 
 def test_retries_stop_at_the_time_window(env: Any) -> None:

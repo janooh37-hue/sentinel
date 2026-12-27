@@ -43,7 +43,7 @@ SETTING_KEY = "settings.inmate_violation_whatsapp_group"
 SENT_ACTION = "inmate_violation.whatsapp_sent"
 KEY_PREFIX = "inmate_violation:"  # + version id: one post per approved version
 _PENDING = "inmate_violation_whatsapp_pending"
-_MAX_ATTEMPTS = 6
+_MAX_ATTEMPTS = 8  # with the steps below, the last comes 10.6 hours after the first
 _RETRY_WINDOW = timedelta(hours=12)  # an older post is no longer news
 _RETRY_STEP = timedelta(minutes=5)  # doubles after every failed attempt
 
@@ -133,9 +133,8 @@ def queue_send(db: Session, version: BookVersion) -> None:
 def _revive(db: Session, announcement_id: int) -> bool:
     """Queue again a post that ended with certainly nothing delivered.
 
-    A post keeps ``claimed_at`` once the gateway may have taken it, or after its
-    last attempt. A failed one without it was never attempted, or every attempt
-    was refused before the record or the settings stopped it.
+    A post keeps ``claimed_at`` once the gateway may have taken it. A failed one
+    without it was never attempted, or every attempt was refused.
     """
     revived = db.execute(
         update(GroupAnnouncementSend)
@@ -252,6 +251,7 @@ def _attempt(db: Session, row_id: int, *, now: datetime) -> bool:
     reason, group, version, book = look()
     if reason is not None:
         if not _update_unclaimed(db, row_id, attempts, status="failed", error=reason):
+            db.rollback()
             return False
         # That write holds the database: an approval saved since the first look
         # shows now, and a later one finds the post ended and queues it again.
@@ -392,13 +392,15 @@ def _outcome(
         return {"status": "sent", "provider_msg_id": result.message_id, "error": None}
     if not result.not_taken:
         return {"status": "failed", "error": result.error}
+    # Certainly not taken. ``_revive`` relies on the claim being cleared.
+    released: dict[str, object] = {"claimed_at": None}
     retry_at = now + _RETRY_STEP * 2 ** (attempts - 1)
     if attempts >= _MAX_ATTEMPTS or retry_at > deadline:
-        return {"status": "failed", "error": f"Gave up after {attempts} attempts: {result.error}"}
+        error = f"Gave up after {attempts} attempts: {result.error}"
+        return {**released, "status": "failed", "error": error}
     return {
+        **released,
         "status": "queued",
-        # Certainly not taken. ``_revive`` relies on the claim being cleared.
-        "claimed_at": None,
         "next_retry_at": retry_at,
         "error": result.error,
     }
