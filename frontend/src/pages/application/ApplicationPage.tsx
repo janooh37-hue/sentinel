@@ -294,6 +294,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   // Until the scan is filed. While no draft holds it either, a form started over
   // for another employee takes it along.
   const unfiledScanRef = useRef(handedOver)
+  // This form kept a file of its own in the scan's place, so the scan is not in it.
+  const scanLeftOutRef = useRef(false)
 
   // Values brought over by the other paper's tab or the Store's HQ request are
   // not a return to an unfinished draft, so no notice announces them.
@@ -632,7 +634,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
 
   // Filed: these values are the record's now, and only a change to them is new work.
   const settleDraft = useCallback(() => {
-    unfiledScanRef.current = undefined
+    if (!scanLeftOutRef.current) unfiledScanRef.current = undefined
     changedRef.current = false
     restoredRef.current = false
     baselineRef.current = snapshot(form.getValues())
@@ -1233,8 +1235,10 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     // empty state). attachmentsWithSeed is a pure function so draft content
     // is never dropped even when a pendingAttachment is present.
     const slots = schemaQuery.data?.attachment_slots ?? []
+    // A scan that only came along never takes the place of this employee's own file.
+    scanLeftOutRef.current = !!(handedOver?.moved && pendingAttachment && base?.slots[pendingAttachment.slotKey])
     if (base || pendingAttachment) {
-      setAttachmentsState(attachmentsWithSeed(base, slots, pendingAttachment))
+      setAttachmentsState(attachmentsWithSeed(base, slots, scanLeftOutRef.current ? undefined : pendingAttachment))
     }
     if (pendingAttachment) {
       // A scan handed over by Intake is the officer's work: keep it from the
@@ -1311,7 +1315,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       // Empty, not absent: a cleared picker does not resume the draft's employee.
       params.set('employee_id', id ?? '')
       params.delete('tab')
-      const scan = changedRef.current ? undefined : unfiledScanRef.current
+      const scan = changedRef.current && !scanLeftOutRef.current ? undefined : unfiledScanRef.current
       setSearchParams(params, { replace: true, state: scan && { ...scan, moved: true } })
       if ((id ?? '') === employeeIdFromUrl) restart()
     } else {

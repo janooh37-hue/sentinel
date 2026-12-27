@@ -723,6 +723,32 @@ describe('ApplicationPage drafts with the real fields', () => {
     })
   })
 
+  it('keeps the next employee\u2019s own certificate, and the scan for the one it belongs to', async () => {
+    const own = { slots: { medical_certificate: { kind: 'staged', token: 'own-2', filename: 'own.pdf', size: 5 } }, extras: [] }
+    saveDraft(LEAVE, { total_days: '9', leave_type: 'Sick Leave', __employeeId: 'G2', __attachments: own })
+    const user = userEvent.setup()
+    open(LEAVE, '?employee_id=G1', newClient(), intakeScan())
+    await embed()
+
+    await pick(user, 'Change to G2')
+    await waitFor(async () => expect(await textbox('total_days')).toHaveValue('9'))
+    await user.type(await textbox('total_days'), '1')
+    await pastAutosave()
+    expect(draft(LEAVE), 'G2, changed').toMatchObject({ total_days: '91', __employeeId: 'G2', __attachments: own })
+    await save(user, 'done')
+    expect(vi.mocked(api.generateDocument).mock.calls.at(-1)![0]).toMatchObject({
+      employee_id: 'G2', attachments: [{ slot_key: 'medical_certificate', staged_token: 'own-2' }],
+    })
+    await user.click(screen.getByRole('button', { name: 'Fields' }))
+
+    await pick(user, 'Change to G1')
+    await embed()
+    await user.click(previewButton())
+    await waitFor(() => expect(vi.mocked(api.generateDocument).mock.calls.at(-1)![0]).toMatchObject({
+      employee_id: 'G1', attachments: [{ slot_key: 'medical_certificate', staged_token: 'scan-1' }],
+    }))
+  })
+
   it.each(['filed', 'changed'])('does not take a %s scan form to the next employee', async (state) => {
     const user = userEvent.setup()
     open(LEAVE, '?employee_id=G1', newClient(), intakeScan())
