@@ -1624,8 +1624,8 @@ export const api = {
   listEmployeeActivity: (params: ListEmployeeActivityParams = {}) =>
     request<EmployeeActivityListRead>('GET', `/employees/activity${qs({ ...params })}`),
   getEmployee: (id: string) => request<EmployeeRead>('GET', `/employees/${encodeURIComponent(id)}`),
-  listAttendanceDay: (params: ListAttendanceDayParams) =>
-    request<AttendanceDayPage>('GET', `/workforce/attendance/day${qs({ ...params })}`),
+  listAttendanceDay: (params: ListAttendanceDayParams, signal: AbortSignal) =>
+    request<AttendanceDayPage>('GET', `/workforce/attendance/day${qs({ ...params })}`, undefined, signal),
   getCompanyStats: (params: CompanyStatsParams) =>
     request<CompanyStats>('GET', `/workforce/attendance/company-stats${qs({ ...params })}`),
   fetchCompanyStatsExport: (

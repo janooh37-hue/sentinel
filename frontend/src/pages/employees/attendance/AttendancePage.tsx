@@ -146,7 +146,8 @@ function AttendancePageBody(): React.JSX.Element | null {
   const refresh = 60_000
   const dayQuery = useQuery({
     queryKey: ['attendance-day', operationalDate] as const,
-    queryFn: () => api.listAttendanceDay({ operational_date: operationalDate, limit: 500 }),
+    // A late answer from a day we left must not enter the cache as the newest mirror reading.
+    queryFn: ({ signal }) => api.listAttendanceDay({ operational_date: operationalDate, limit: 500 }, signal),
     enabled: canReview,
     staleTime: 30_000,
     refetchInterval: refresh,
