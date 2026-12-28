@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 
 import type { CompanyStatsTotals } from '@/lib/api'
 
@@ -6,7 +7,7 @@ import { formatStatementDate, statementLocale } from '../statement/statementMode
 import { splitMinutes, UNASSIGNED_KEY } from './companyStatsModel'
 
 export function companyDisplayName(key: string | null, t: TFunction): string {
-  return key === null || key === UNASSIGNED_KEY ? t('companyStats.company.unassigned') : key
+  return key === null || key === UNASSIGNED_KEY ? t('companyStats.company.unassigned') : unitLabel(key, t)
 }
 
 const numbers = new Map<number, Intl.NumberFormat>()

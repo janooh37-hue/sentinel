@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import ValidationFailedError
 from app.core.book_text import normalize_ar
 from app.core.clock import organization_today
+from app.core.duty import FEMALE_STAFF_UNIT, FEMALE_STAFF_UNIT_EN
 from app.core.employee_list import (
     EmployeeList,
     EmployeeListError,
@@ -222,7 +223,8 @@ def _spellings(names: Iterable[str | None]) -> dict[str, str]:
 
 def _known_units(used: Iterable[str | None]) -> dict[str, str]:
     """The seeded units are known before anyone is in them."""
-    return _spellings([*used, *DUTY_UNIT_TO_CREW])
+    units = _spellings([*used, *DUTY_UNIT_TO_CREW])
+    return units | {_name_key(FEMALE_STAFF_UNIT_EN): FEMALE_STAFF_UNIT}
 
 
 _LEFT_WORDS: Final = frozenset(

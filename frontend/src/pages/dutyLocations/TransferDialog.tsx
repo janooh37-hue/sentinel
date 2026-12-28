@@ -19,7 +19,7 @@ import { useNavigate } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage, type DutyTransferResult, type EmployeeLookupItem } from '@/lib/api'
-import { unitOptions, postsForUnit } from '@/lib/dutyUnits'
+import { unitLabel, unitOptions, postsForUnit } from '@/lib/dutyUnits'
 import { buildTransferRequest } from './transferRequest'
 import { loadTransferDefaults, saveTransferDefaults } from './transferDefaults'
 import { RecipientPickerField } from '@/components/application/fields/RecipientPickerField'
@@ -216,7 +216,7 @@ export function TransferDialog({
                       {t('dutyLocations.transfer.rowFrom')}:{' '}
                       <span dir="auto">
                         {e.duty_unit
-                          ? `${e.duty_unit}${e.duty_post ? ` - ${e.duty_post}` : ''}`
+                          ? `${unitLabel(e.duty_unit, t)}${e.duty_post ? ` - ${e.duty_post}` : ''}`
                           : t('dutyLocations.unassigned')}
                       </span>
                     </div>
@@ -261,7 +261,7 @@ export function TransferDialog({
 
             <datalist id={unitListId}>
               {units.map((u) => (
-                <option key={u} value={u} />
+                <option key={u} value={u} label={unitLabel(u, t)} />
               ))}
             </datalist>
           </div>

@@ -966,13 +966,15 @@ def reconcile_duty_crew_membership(
     block the move with ``ConflictError`` instead of being silently
     overwritten; the caller's transaction rolls back and nothing is lost.
     """
+    from app.core.duty import FEMALE_STAFF_UNIT
     from app.services.workforce_seed_service import DUTY_UNIT_TO_CREW
 
     employee = db.get(Employee, employee_id)
     if employee is None or employee.status.lower() not in {s.lower() for s in WORKING_STATUSES}:
         return
     unit = (employee.duty_unit or "").strip()
-    if not unit:
+    # Female staff work office hours or shifts: their unit says nothing about the crew.
+    if not unit or unit == FEMALE_STAFF_UNIT:
         return
     dest_code = DUTY_UNIT_TO_CREW.get(unit)
     if dest_code is None:

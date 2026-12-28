@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, ValidationFailedError
 from app.config import OfficeHolidayName
+from app.core.duty import OFFICE_UNIT
 from app.db import models as m
 from app.db.workforce_models import (
     AttendanceCase,
@@ -533,8 +534,8 @@ def test_a_finished_friday_lists_whoever_was_in_the_office_then(db_session, admi
     own.status, own.end_date = "Resigned", DAY + timedelta(days=4)
     db_session.get(m.Employee, ABSENT).duty_unit = "Other unit"
     for employee_id, before, after in (
-        (ABSENT, service._OFFICE, "Other unit"),
-        (REST, "Other unit", service._OFFICE),
+        (ABSENT, OFFICE_UNIT, "Other unit"),
+        (REST, "Other unit", OFFICE_UNIT),
     ):
         db_session.add(
             DutyAssignmentEvent(
@@ -822,13 +823,13 @@ def test_who_was_in_the_office_follows_the_duty_history(db_session, admin_user, 
         ("reinstatement", {"employee_id": ABSENT}),
         (
             "manual_change",
-            {"employee_id": OTHER, "from_unit": service._OFFICE, "to_post": "New post"},
+            {"employee_id": OTHER, "from_unit": OFFICE_UNIT, "to_post": "New post"},
         ),
     ):
         db_session.add(
             DutyAssignmentEvent(
                 event_type=event,
-                to_unit=service._OFFICE,
+                to_unit=OFFICE_UNIT,
                 effective_at=datetime(2026, 12, 15),
                 actor_user_id=admin_user.id,
                 **extra,
@@ -900,7 +901,7 @@ def test_a_return_entered_late_counts_from_its_real_date(db_session, admin_user,
             DutyAssignmentEvent(
                 employee_id=OTHER,
                 event_type="reinstatement",
-                to_unit=service._OFFICE,
+                to_unit=OFFICE_UNIT,
                 effective_at=entered,
                 actor_user_id=admin_user.id,
             ),

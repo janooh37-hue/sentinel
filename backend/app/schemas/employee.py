@@ -22,6 +22,7 @@ from typing import Final, Literal, NotRequired
 from pydantic import BaseModel, Field, field_validator, model_validator
 from typing_extensions import TypedDict
 
+from app.core.duty import DutyUnitName
 from app.core.employee_number import is_employee_number
 from app.core.employee_site import DEFAULT_SITE, EmployeeSite
 from app.schemas._base import ORMBase
@@ -115,7 +116,7 @@ class EmployeeCreate(BaseModel):
     position: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
     position_ar: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
     other: str | None = Field(default=None, max_length=_LONG_TEXT_MAX)
-    duty_unit: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
+    duty_unit: DutyUnitName | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
     duty_post: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
     notes: str | None = Field(default=None, max_length=_LONG_TEXT_MAX)
     passport_no: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
@@ -163,7 +164,7 @@ class EmployeeUpdate(BaseModel):
     position: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
     position_ar: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
     other: str | None = Field(default=None, max_length=_LONG_TEXT_MAX)
-    duty_unit: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
+    duty_unit: DutyUnitName | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
     duty_post: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
     notes: str | None = Field(default=None, max_length=_LONG_TEXT_MAX)
     passport_no: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)

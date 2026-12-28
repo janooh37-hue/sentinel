@@ -31,7 +31,8 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import type { EmployeeLookupItem, EmployeeRead } from '@/lib/api'
-import { postsForUnit, unitOptions } from '@/lib/dutyUnits'
+import { postsForUnit, unitLabel, unitOptions } from '@/lib/dutyUnits'
+import { englishPosition, positionOptions } from '@/lib/positions'
 import { ExtractionDropzone } from '@/components/extraction/ExtractionDropzone'
 import { ExtractionReviewPanel } from '@/components/extraction/ExtractionReviewPanel'
 import type { ExtractionResponse } from '@/lib/extraction'
@@ -468,7 +469,7 @@ export function EmployeeForm({
             <>
               <Field id="duty_unit" label={fld('duty_unit')} error={errFor('duty_unit')}>
                 <Input id="duty_unit" dir={values.duty_unit ? 'auto' : undefined} list="duty-unit-options" autoComplete="off" maxLength={128} placeholder={t('dutyLocations.field.unitPlaceholder')} {...register('duty_unit')} />
-                <datalist id="duty-unit-options">{unitOptions(roster).map((unit) => <option key={unit} value={unit} />)}</datalist>
+                <datalist id="duty-unit-options">{unitOptions(roster).map((unit) => <option key={unit} value={unit} label={unitLabel(unit, t)} />)}</datalist>
               </Field>
               <Field id="duty_post" label={fld('duty_post')}>
                 <Input id="duty_post" dir={values.duty_post ? 'auto' : undefined} list="duty-post-options" autoComplete="off" maxLength={128} placeholder={t('dutyLocations.field.postPlaceholder')} {...register('duty_post')} />
@@ -477,10 +478,25 @@ export function EmployeeForm({
             </>
           )}
           <Field id="position" label={fld('position')}>
-            <Input id="position" {...register('position')} />
+            <Input id="position" list="position-options" autoComplete="off" {...register('position')} />
+            <datalist id="position-options">{positionOptions(roster, 'en').map((title) => <option key={title} value={title} />)}</datalist>
           </Field>
           <Field id="position_ar" label={fld('position_ar')}>
-            <Input id="position_ar" dir="rtl" {...register('position_ar')} />
+            <Input
+              id="position_ar"
+              dir="rtl"
+              list="position-ar-options"
+              autoComplete="off"
+              {...register('position_ar', {
+                // The English name follows a listed position, unless another one was entered.
+                onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+                  if (normalized(values.position) === englishPosition(normalized(values.position_ar))) {
+                    setValue('position', englishPosition(event.target.value), { shouldDirty: true })
+                  }
+                },
+              })}
+            />
+            <datalist id="position-ar-options">{positionOptions(roster, 'ar').map((title) => <option key={title} value={title} />)}</datalist>
           </Field>
           <Field id="doj" label={fld('doj')}>
             <Input id="doj" type="date" {...register('doj')} className="font-mono" />

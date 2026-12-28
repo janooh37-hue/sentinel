@@ -10,6 +10,7 @@
 import { ChevronLeft, ChevronRight, Printer, Search } from 'lucide-react'
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 
 import { FilterSheet } from '@/components/ui/filter-sheet'
 import { NATIVE_SELECT } from '@/components/ui/native-select'
@@ -252,7 +253,7 @@ export function AttendanceToolbar({
                     >
                       <option value="">{t('leaves.report.allCompanies')}</option>
                       {companies.map((candidate) => (
-                        <option key={candidate} value={candidate}>{candidate}</option>
+                        <option key={candidate} value={candidate}>{unitLabel(candidate, t)}</option>
                       ))}
                     </select>
                   </div>
@@ -326,7 +327,7 @@ export function AttendanceToolbar({
               >
                 <option value="">{t('leaves.report.allCompanies')}</option>
                 {companies.map((candidate) => (
-                  <option key={candidate} value={candidate}>{candidate}</option>
+                  <option key={candidate} value={candidate}>{unitLabel(candidate, t)}</option>
                 ))}
               </select>
             </div>

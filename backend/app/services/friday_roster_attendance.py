@@ -16,6 +16,7 @@ from app.core.attendance_verdict import (
     freshness_covers_end,
 )
 from app.core.clock import ORGANIZATION_TIMEZONE, organization_today, utcnow
+from app.core.duty import OFFICE_UNIT
 from app.db import models as m
 from app.db.workforce_models import (
     AttendanceCase,
@@ -33,7 +34,6 @@ from app.services import (
 )
 from app.services.attendance_policy import policy_for_case
 from app.services.friday_attendance import (
-    OFFICE_UNIT,
     friday_window,
     replaced_fridays,
 )
@@ -298,7 +298,11 @@ def employee_fridays(
             m.FridayEntry.employee_id == employee_id,
         )
     ).tuples():
-        path = entry.snapshot["department"] or None, OFFICE_UNIT, entry.snapshot["post"] or None
+        path = (
+            entry.snapshot["department"] or None,
+            entry.snapshot.get("duty_unit", OFFICE_UNIT),
+            entry.snapshot["post"] or None,
+        )
         if (
             day in skipped
             or (day, employee_id) in replaced

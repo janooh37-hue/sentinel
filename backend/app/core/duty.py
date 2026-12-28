@@ -7,14 +7,21 @@ may appear. Stored as the Arabic string.
 
 from __future__ import annotations
 
-from typing import Final
+from typing import Annotated, Final
 
-#: Female staff. They keep Official Hours.
+from pydantic import AfterValidator
+
+OFFICE_UNIT: Final = "الدوام الرسمي"
+
+#: Female staff. The unit only sets them apart: they may keep Official Hours, work
+#: Fridays with the office, or work a company's shifts.
 FEMALE_STAFF_UNIT: Final = "العنصر النسائي"
+#: Its name on English screens. The Arabic name is the one stored.
+FEMALE_STAFF_UNIT_EN: Final = "Female Staff"
 
 # Order matters: the rail / dropdown renders them in this sequence.
 SEED_UNITS: Final[tuple[str, ...]] = (
-    "الدوام الرسمي",
+    OFFICE_UNIT,
     "السرية الأولى",
     "السرية الثانية",
     "السرية الثالثة",
@@ -22,6 +29,16 @@ SEED_UNITS: Final[tuple[str, ...]] = (
     "السرية الخامسة",
     FEMALE_STAFF_UNIT,
 )
+
+
+def _stored_unit(name: str) -> str:
+    if " ".join(name.split()).casefold() == FEMALE_STAFF_UNIT_EN.casefold():
+        return FEMALE_STAFF_UNIT
+    return name
+
+
+#: A unit as typed. The English name must not start a second unit.
+DutyUnitName = Annotated[str, AfterValidator(_stored_unit)]
 
 
 def is_seed_unit(name: str | None) -> bool:

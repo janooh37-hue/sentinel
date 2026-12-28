@@ -48,7 +48,7 @@ const xlsxFile = expect.objectContaining({
 function person(employee_id: string, name_en: string, extra: Partial<FridayPerson> = {}): FridayPerson {
   return {
     employee_id, name_en, name_ar: 'موظف تجريبي', position_en: 'Fixture clerk', position_ar: 'كاتب تجريبي',
-    department: 'Fixture branch', duty_post: 'Fixture office', group: 'B', group_branch: null,
+    department: 'Fixture branch', duty_unit: 'Fixture unit', duty_post: 'Fixture office', group: 'B', group_branch: null,
     branch: 'Fixture branch', post: 'Fixture office', status: 'work', cover: false, on_record: false, recent_count: 2,
     changes: [], edit: { employee_id, working: null, branch: null, post: null }, ...extra,
   }

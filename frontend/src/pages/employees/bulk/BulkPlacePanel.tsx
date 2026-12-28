@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -50,7 +51,7 @@ export function BulkPlacePanel({ place, onPlace, selected, total, roster, disabl
             <Label htmlFor={`${id}-${field}`} className="text-[0.86rem] font-bold normal-case tracking-normal text-foreground">{t(`employees.bulk.fields.${field}`)}</Label>
             <Input id={`${id}-${field}`} list={`${id}-${field}-list`} className="h-11" dir={place[field] ? 'auto' : undefined} autoComplete="off" maxLength={128}
               value={place[field] ?? ''} disabled={disabled} onChange={(event) => onPlace({ ...place, [field]: event.target.value })} />
-            <datalist id={`${id}-${field}-list`}>{options[field].map((name) => <option key={name} value={name} />)}</datalist>
+            <datalist id={`${id}-${field}-list`}>{options[field].map((name) => <option key={name} value={name} label={unitLabel(name, t)} />)}</datalist>
           </div>
         ))}
         <Button type="submit" className="h-11" variant="secondary" disabled={disabled || !Object.values(place).some((value) => value.trim())}>{t('employees.bulk.placeApply')}</Button>

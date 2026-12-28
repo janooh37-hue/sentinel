@@ -29,7 +29,6 @@ from app.services.attendance_correction_service import active_corrections
 from app.services.workforce_access_service import organization_scope
 from app.services.workforce_etag import row_etag
 from app.services.workforce_seed_service import (
-    DUTY_UNIT_TO_CREW,
     OFFICE_CREW_CODE,
     SHIFT_FRIDAY_DUTY,
 )
@@ -39,7 +38,6 @@ if TYPE_CHECKING:
 
 FRIDAY_START = time(7)
 FRIDAY_END = time(11, 30)
-OFFICE_UNIT = next(unit for unit, code in DUTY_UNIT_TO_CREW.items() if code == OFFICE_CREW_CODE)
 _WORKING_STATUSES = frozenset(status.lower() for status in WORKING_STATUSES)
 
 
@@ -84,9 +82,9 @@ def _shift_definition(db: Session, duration_minutes: int) -> WorkShiftDefinition
     return shift
 
 
-def _location(row: FridayPerson) -> tuple[str | None, str | None]:
+def _location(row: FridayPerson) -> tuple[str | None, str, str | None]:
     # A paper branch is a display label, not an organizational access boundary.
-    return row.department or None, row.post or None
+    return row.department or None, row.duty_unit, row.post or None
 
 
 def regular_assignments(
@@ -190,7 +188,10 @@ def sync_friday(
         for employee_id, row in previous.items()
         if (employee_id not in desired and employee_id not in excused)
         # A post changed since then must not rewrite where a past duty was worked.
-        or (not recording and (row.department, row.duty_post) != _location(desired[employee_id]))
+        or (
+            not recording
+            and (row.department, row.duty_unit, row.duty_post) != _location(desired[employee_id])
+        )
     }
     replacements = {
         employee_id: row
@@ -274,7 +275,7 @@ def sync_friday(
     shift = _shift_definition(db, (ends - starts) // timedelta(minutes=1))
     crew_id = db.scalar(select(WorkCrew.id).where(WorkCrew.code == OFFICE_CREW_CODE))
     for person in replacements.values():
-        department, post = _location(person)
+        department, unit, post = _location(person)
         override = schedules.create_shift_override(
             db,
             scope=scope,
@@ -287,7 +288,7 @@ def sync_friday(
             shift_definition_id=shift.id,
             crew_id=crew_id,
             department=department,
-            duty_unit=OFFICE_UNIT,
+            duty_unit=unit,
             duty_post=post,
             correlation_id=correlation,
             actor_user_id=actor_id,

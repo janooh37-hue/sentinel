@@ -18654,6 +18654,11 @@ export interface components {
             rank?: number | null;
             /** Department */
             department: string;
+            /**
+             * Duty Unit
+             * @default الدوام الرسمي
+             */
+            duty_unit: string;
             /** Duty Post */
             duty_post: string;
             /** Group */

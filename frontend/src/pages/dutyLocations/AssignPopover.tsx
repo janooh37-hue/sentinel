@@ -10,6 +10,7 @@
 import { useId, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 import { toast } from '@/lib/toast'
 
 import { api, type EmployeeLookupItem, apiErrorMessage } from '@/lib/api'
@@ -92,7 +93,7 @@ export function AssignPopover({
             />
             <datalist id={unitListId}>
               {units.map((u) => (
-                <option key={u} value={u} />
+                <option key={u} value={u} label={unitLabel(u, t)} />
               ))}
             </datalist>
           </div>

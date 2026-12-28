@@ -8,6 +8,14 @@
 
 import type { EmployeeListItem } from './api'
 
+/** Female staff. Their section is listed by position, and has an English name. */
+export const FEMALE_STAFF_UNIT = 'العنصر النسائي'
+
+/** A unit as shown. Units are stored, and otherwise shown, by their Arabic name. */
+export function unitLabel(unit: string | null | undefined, t: (key: string) => string): string {
+  return unit?.trim() === FEMALE_STAFF_UNIT ? t('dutyLocations.femaleStaff') : (unit ?? '')
+}
+
 /** The seed units, in operator-confirmed Arabic order. Suggestions only —
  *  `duty_unit` is not a hard enum (new units may appear). */
 export const SEED_UNITS: readonly string[] = [
@@ -17,7 +25,7 @@ export const SEED_UNITS: readonly string[] = [
   'السرية الثالثة',
   'السرية الرابعة',
   'السرية الخامسة',
-  'العنصر النسائي',
+  FEMALE_STAFF_UNIT,
 ] as const
 
 /** Sentinel key for the bucket of employees with no `duty_unit`. */

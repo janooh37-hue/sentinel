@@ -15,7 +15,7 @@ import {
 } from '@/lib/api'
 import { DUTY_COVER_MANAGE_CAP } from '@/lib/dutyCover'
 import { dutyRosterQuery } from '@/lib/dutyRoster'
-import { postsForUnit, unitOptions } from '@/lib/dutyUnits'
+import { postsForUnit, unitLabel, unitOptions } from '@/lib/dutyUnits'
 import { toast } from '@/lib/toast'
 
 interface Props {
@@ -126,7 +126,7 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover }: {
       : scopes.filter((entry) => entry.scope_kind !== 'organization'))
   }
   const scopeLabel = (entry: WorkforceScopeWrite): string =>
-    [t(`access.permissions.scope.kinds.${entry.scope_kind}`), entry.department, entry.duty_unit, entry.duty_post]
+    [t(`access.permissions.scope.kinds.${entry.scope_kind}`), entry.department, unitLabel(entry.duty_unit, t), entry.duty_post]
       .filter(Boolean).join(' · ')
 
   const title = t(viewPeople ? 'access.permissions.scope.title' : 'access.permissions.scope.coverTitle')
@@ -278,7 +278,7 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover }: {
                         className={SELECT_CLASS}
                       >
                         <option value="">{t('access.permissions.scope.chooseUnit')}</option>
-                        {units.map((value) => <option key={value} value={value}>{value}</option>)}
+                        {units.map((value) => <option key={value} value={value}>{unitLabel(value, t)}</option>)}
                       </select>
                     </label>
                   ) : null}

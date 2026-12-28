@@ -8876,6 +8876,7 @@
     }
   },
   "dutyLocations": {
+    "femaleStaff": "Female Staff",
     "tile": {
       "name": "Duty Locations & Transfers",
       "category": "Personnel"
@@ -9093,6 +9094,7 @@
       "searchPlaceholder": "Name or number in this group",
       "searchScope": "Search {{unit}} by name or number",
       "noPost": "No post set",
+      "noPosition": "No position set",
       "empty": "No employees are permanently posted to this unit.",
       "selectRow": "Select {{name}}",
       "departedSummary_one": "1 employee",

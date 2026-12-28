@@ -99,6 +99,22 @@ describe('EmployeeForm review', () => {
     expect(JSON.parse(JSON.stringify(onSubmit.mock.calls[0][0]))).not.toHaveProperty('duty_unit')
   })
 
+  it('offers positions nobody holds yet and keeps their English name in step', () => {
+    render(<EmployeeForm mode="create" onSubmit={vi.fn()} />)
+    const arabic = document.getElementById('position_ar') as HTMLInputElement
+    const english = document.getElementById('position') as HTMLInputElement
+    expect([...arabic.list!.options].map((option) => option.value)).toContain('رئيس قسم النزيلات')
+    fireEvent.change(arabic, { target: { value: 'رئيس قسم النزيلات' } })
+    expect(english).toHaveValue('Head of the Female Inmates Section')
+    fireEvent.change(arabic, { target: { value: 'مشر' } })
+    expect(english).toHaveValue('')
+    fireEvent.change(arabic, { target: { value: 'مشرف' } })
+    expect(english).toHaveValue('Supervisor')
+    fireEvent.change(english, { target: { value: 'Shift lead' } })
+    fireEvent.change(arabic, { target: { value: 'حارس أمن' } })
+    expect(english).toHaveValue('Shift lead')
+  })
+
   it('names who holds a refused number until another number is typed', async () => {
     const form = (holder: React.ComponentProps<typeof EmployeeForm>['numberHolder']) => (
       <MemoryRouter><EmployeeForm mode="create" onSubmit={vi.fn()} numberHolder={holder} /></MemoryRouter>

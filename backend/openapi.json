@@ -66240,6 +66240,11 @@
             "type": "string",
             "title": "Department"
           },
+          "duty_unit": {
+            "type": "string",
+            "title": "Duty Unit",
+            "default": "الدوام الرسمي"
+          },
           "duty_post": {
             "type": "string",
             "title": "Duty Post"

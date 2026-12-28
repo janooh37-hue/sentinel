@@ -29,7 +29,7 @@ import { useAttendanceAttention } from '@/components/employees/useAttendanceAtte
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, type EmployeeListItem } from '@/lib/api'
-import { UNASSIGNED, departedGroup, groupByUnit, unitTallies } from '@/lib/dutyUnits'
+import { UNASSIGNED, departedGroup, groupByUnit, unitLabel, unitTallies } from '@/lib/dutyUnits'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { UnitRail } from '@/pages/dutyLocations/UnitRail'
 import { MobileOrgList } from './MobileOrgList'
@@ -66,7 +66,9 @@ export function EmployeesOrgTreePage(): React.JSX.Element {
   const grouped = useMemo(() => groupByUnit(workingEmployees), [workingEmployees])
 
   const railItems = useMemo(
-    () => unitTallies(grouped, t('dutyLocations.unassigned')).filter((r) => r.key !== UNASSIGNED),
+    () => unitTallies(grouped, t('dutyLocations.unassigned'))
+      .filter((r) => r.key !== UNASSIGNED)
+      .map((r) => ({ ...r, label: unitLabel(r.label, t) })),
     [grouped, t],
   )
 

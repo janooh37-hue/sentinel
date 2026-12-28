@@ -8,6 +8,7 @@ import { ACTIVITY_STATEMENT_QUERY } from '@/pages/employees/statement/statementM
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 import { ArrowLeftRight, Upload } from 'lucide-react'
 import { differenceInDays, parseISO } from 'date-fns'
 import { toast } from '@/lib/toast'
@@ -128,7 +129,7 @@ function getFieldValue(
     case 'department':
       return employee.department
     case 'duty_unit':
-      return employee.duty_unit
+      return unitLabel(employee.duty_unit, t)
     case 'duty_post':
       return employee.duty_post
     case 'doj':

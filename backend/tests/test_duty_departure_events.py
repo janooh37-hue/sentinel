@@ -463,6 +463,28 @@ def test_restore_moves_the_crew_without_a_second_reconciliation_event(db_session
     assert crew.code == workforce_seed_service.DUTY_UNIT_TO_CREW[other]
 
 
+def test_moving_to_female_staff_keeps_the_shift_crew(db_session):
+    from app.db.workforce_models import WorkCrewMembership
+    from tests.factories.attendance import build_attendance_day
+
+    fixture = build_attendance_day(
+        db_session, operational_date=TODAY - timedelta(days=1), unit=UNIT, posts=[(POST, 1)]
+    )
+    (emp,) = fixture.employees
+    crews = select(WorkCrewMembership.crew_id, WorkCrewMembership.effective_to).where(
+        WorkCrewMembership.employee_id == emp.id
+    )
+    before = db_session.execute(crews).all()
+    employee_service.update_employee(
+        db_session,
+        emp.id,
+        EmployeeUpdate(duty_unit=" female  staff "),  # the English name is not a second unit
+        actor_user_id=fixture.admin.id,
+    )
+    assert emp.duty_unit == "العنصر النسائي"
+    assert db_session.execute(crews).all() == before
+
+
 def test_direct_mapped_unit_change_records_one_event_when_crew_moves(db_session, monkeypatch):
     from app.db.workforce_models import WorkCrew, WorkCrewMembership
     from app.services import workforce_seed_service

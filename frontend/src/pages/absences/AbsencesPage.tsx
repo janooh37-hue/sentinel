@@ -18,6 +18,7 @@ import { ACTIVITY_STATEMENT_QUERY } from '@/pages/employees/statement/statementM
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   CalendarPlus,
@@ -521,7 +522,7 @@ export function AbsencesPage(): React.JSX.Element {
                                 {row.duty_unit && (
                                   <>
                                     <span aria-hidden className="text-faint">·</span>
-                                    <span className="truncate" dir="auto">{row.duty_unit}</span>
+                                    <span className="truncate" dir="auto">{unitLabel(row.duty_unit, t)}</span>
                                   </>
                                 )}
                               </div>
@@ -670,7 +671,7 @@ export function AbsencesPage(): React.JSX.Element {
                             {displayName}
                           </td>
                           <td className="px-3 py-2" dir="auto">
-                            {row.duty_unit ?? ''}
+                            {unitLabel(row.duty_unit, t)}
                           </td>
                           <td className="px-3 py-2 font-mono">{displayStart}</td>
                           <td className="px-3 py-2 font-mono">{displayEnd}</td>

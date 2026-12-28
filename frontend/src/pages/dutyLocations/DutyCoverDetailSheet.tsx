@@ -1,6 +1,7 @@
 import { useEffect, useMemo, type RefObject } from 'react'
 import { Ban, Check, Clock, CornerDownRight, FileText, Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 import { Link } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
@@ -57,7 +58,7 @@ function SheetLocation({ department, unit, post }: {
   const { t } = useTranslation()
   return (
     <div className="mt-1 space-y-0.5 break-words">
-      <p className="text-sm font-semibold text-foreground">{unit ? <bdi>{unit}</bdi> : t('dutyLocations.unassigned')}</p>
+      <p className="text-sm font-semibold text-foreground">{unit ? <bdi>{unitLabel(unit, t)}</bdi> : t('dutyLocations.unassigned')}</p>
       {post && <p className="text-xs text-muted-foreground"><bdi>{post}</bdi></p>}
       {department && <p className="text-xs text-muted-foreground"><bdi>{department}</bdi></p>}
     </div>

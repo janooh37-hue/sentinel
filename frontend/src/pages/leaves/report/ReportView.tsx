@@ -21,7 +21,7 @@ import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage, type LeaveListItem } from '@/lib/api'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
-import { UNASSIGNED, unitOptions } from '@/lib/dutyUnits'
+import { UNASSIGNED, unitLabel, unitOptions } from '@/lib/dutyUnits'
 import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useFormPapers } from '@/lib/useStationery'
@@ -440,7 +440,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
             <option value="">{t('leaves.report.allCompanies')}</option>
             {[...companies, UNASSIGNED].map((c) => (
               <option key={c} value={c}>
-                {c === UNASSIGNED ? t('dutyLocations.unassigned') : c}
+                {c === UNASSIGNED ? t('dutyLocations.unassigned') : unitLabel(c, t)}
               </option>
             ))}
           </select>

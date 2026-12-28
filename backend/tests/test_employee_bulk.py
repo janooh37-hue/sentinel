@@ -1038,6 +1038,13 @@ def test_a_unit_title_works_above_the_headings_and_without_a_unit_column(client)
     ]
 
 
+def test_the_english_name_of_female_staff_is_the_same_unit(client):
+    text = "Employee no\tName\tUnit\tPosition\nFemale Staff\nT0012\tSecond\nT0013\tThird\tfemale staff\tرئيس قسم النزيلات\n"
+    rows = _read(client, text)["rows"]
+    assert _units(rows) == [("T0012", WOMEN, "ready"), ("T0013", WOMEN, "ready")]
+    assert rows[1]["position"] == "رئيس قسم النزيلات"
+
+
 def test_a_unit_title_ends_at_the_next_unknown_title(client):
     text = f"Employee no\tName\n{WOMEN}\nT0012\tSecond\nفريق آخر\nT0013\tThird\n"
     rows = _units(_read(client, text)["rows"])

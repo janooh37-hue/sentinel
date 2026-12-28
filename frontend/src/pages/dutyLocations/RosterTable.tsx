@@ -4,8 +4,9 @@
  * a checkbox for multi-select transfer and an Assign/edit action.
  *
  * Selection state is owned by the parent page; this component renders it and
- * reports toggles. `groupedByPost` is a Map<post, employees[]> for the active
- * unit (empty-string post key = "no post").
+ * reports toggles. `groups` is a Map<post, employees[]> for the active unit
+ * (empty-string post key = "no post"). Female staff are keyed by position
+ * instead, and the last column then shows the post.
  *
  * A departed group (Ended service, Transferred) is keyed by status instead of
  * post and is read-only: a departed employee cannot be selected for a
@@ -20,6 +21,7 @@ import { cn } from '@/lib/utils'
 import type { EmployeeLookupItem } from '@/lib/api'
 import { DUTY_COVER_SERVICE_PATH } from '@/lib/dutyCover'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { pickPosition } from '@/lib/employeePosition'
 import { useIsMobile } from '@/lib/useIsMobile'
 
 export interface RosterCoverNote {
@@ -29,7 +31,9 @@ export interface RosterCoverNote {
 
 export interface RosterTableProps {
   /** Active unit's employees, grouped by post (already filtered by search). */
-  groupedByPost: ReadonlyMap<string, EmployeeLookupItem[]>
+  groups: ReadonlyMap<string, EmployeeLookupItem[]>
+  /** The rows are keyed by position. */
+  byPosition?: boolean
   selected: ReadonlySet<string>
   /** Active temporary assignments, independent of permanent posting and status. */
   coverNotes?: ReadonlyMap<string, RosterCoverNote>
@@ -41,7 +45,8 @@ export interface RosterTableProps {
 }
 
 export function RosterTable({
-  groupedByPost,
+  groups,
+  byPosition = false,
   selected,
   coverNotes,
   onToggle,
@@ -52,8 +57,10 @@ export function RosterTable({
   const { t, i18n } = useTranslation()
   const isMobile = useIsMobile()
 
-  const posts = [...groupedByPost.keys()]
-  const isEmpty = posts.every((p) => (groupedByPost.get(p)?.length ?? 0) === 0)
+  const posts = [...groups.keys()]
+  const isEmpty = posts.every((p) => (groups.get(p)?.length ?? 0) === 0)
+  const detail = (e: EmployeeLookupItem): string =>
+    (byPosition ? e.duty_post : pickPosition(e, i18n.language)) || '—'
 
   if (isEmpty) {
     return (
@@ -66,7 +73,7 @@ export function RosterTable({
   return (
     <div className="py-1.5">
       {posts.map((post) => {
-        const rows = groupedByPost.get(post) ?? []
+        const rows = groups.get(post) ?? []
         if (rows.length === 0) return null
         return (
           <div key={post || '__none__'} className="pb-1">
@@ -74,7 +81,7 @@ export function RosterTable({
               <span className="text-[0.84em] font-bold" dir="auto">
                 {departed
                   ? t(`employees.status.${post}`, { defaultValue: post })
-                  : post || t('dutyLocations.roster.noPost')}
+                  : post || t(byPosition ? 'dutyLocations.roster.noPosition' : 'dutyLocations.roster.noPost')}
               </span>
               <span className="text-xs tabular-nums text-muted-foreground">{rows.length}</span>
             </div>
@@ -84,7 +91,6 @@ export function RosterTable({
                 {rows.map((e) => {
                   const isSel = selected.has(e.id)
                   const name = pickEmployeeName(e, i18n.language)
-                  const position = (i18n.language === 'ar' && e.position_ar) || e.position || '—'
                   const coverNote = coverNotes?.get(e.id)
                   return (
                     <div
@@ -120,7 +126,7 @@ export function RosterTable({
                           className="mt-0.5 truncate text-xs text-muted-foreground"
                           dir="auto"
                         >
-                          {position}
+                          {detail(e)}
                         </div>
                         {coverNote && (
                           <Link
@@ -160,7 +166,7 @@ export function RosterTable({
                       {t('dutyLocations.column.name')}
                     </th>
                     <th className="px-5 py-1.5 text-start text-[0.68em] font-bold uppercase tracking-[0.05em] text-faint">
-                      {t('dutyLocations.column.position')}
+                      {t(byPosition ? 'dutyLocations.field.post' : 'dutyLocations.column.position')}
                     </th>
                     {!departed && <th className="w-9 px-5 py-1.5" />}
                   </tr>
@@ -207,7 +213,7 @@ export function RosterTable({
                           )}
                         </td>
                         <td className="px-5 py-2 text-[0.92em] text-muted-foreground" dir="auto">
-                          {(i18n.language === 'ar' && e.position_ar) || e.position || '—'}
+                          {detail(e)}
                         </td>
                         {!departed && (
                           <td className="px-5 py-2">

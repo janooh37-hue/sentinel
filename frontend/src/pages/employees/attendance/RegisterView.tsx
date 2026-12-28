@@ -8,6 +8,7 @@
 
 import { Clock3 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 
 import { pickEmployeeName } from '@/lib/employeeName'
 
@@ -102,7 +103,7 @@ export function RegisterView({
                   {/* Isolated: an Arabic unit name directly before a clock range
                       is reordered by the bidi algorithm without this. */}
                   <span dir="rtl" className="isolate-bidi">
-                    {unit}
+                    {unitLabel(unit, t)}
                   </span>
                   {' · '}
                   <span>{t('attendance.register.schedule')} </span>
