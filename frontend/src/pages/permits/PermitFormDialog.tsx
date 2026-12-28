@@ -214,10 +214,27 @@ function PermitForm({
   const validPeriod = Number.isInteger(validity.value) && validity.value > 0
   const endDate = startDate && validPeriod ? periodEnd(startDate, validity) : null
 
+  const gone = <T extends { id: number }>(entries: T[], rows: { id?: number }[]): number[] =>
+    entries.filter((entry) => !rows.some((row) => row.id === entry.id)).map((entry) => entry.id)
+  const changedPeople = listed.filter((row) => isChanged(row.saved, personPayload(row)))
+  const changedVehicles = listedVehicles.filter((row) => isChanged(row.saved, vehiclePayload(row)))
+  /** Only scans were added. They are not in the letter, so it and its approval can stay. */
+  const onlyScans =
+    permit !== null &&
+    [...listed, ...listedVehicles].some((row) => row.file) &&
+    changedPeople.length + changedVehicles.length === 0 &&
+    gone(permit.people, people).length + gone(permit.vehicles, vehicles).length === 0 &&
+    company.trim() === permit.company &&
+    startDate === permit.start_date.slice(0, 10) &&
+    validity.value === permit.validity.value && validity.unit === permit.validity.unit &&
+    purpose.trim() === (permit.purpose ?? '') &&
+    sameAccess(accessAreas, accessOf(permit))
+
   /** What stops the permit from being saved, each with the step that fixes it. */
   const blockers: { step: Step; text: string }[] = [
     ...(company.trim() ? [] : [{ step: 'company' as const, text: t('permits.form.needs.company') }]),
-    ...(hasAnyAccess && (legacyLocationZones.length === 0 || hasLocationAccess)
+    // An older permit without sites needs one for a new letter, not for a scan.
+    ...(onlyScans || (hasAnyAccess && (legacyLocationZones.length === 0 || hasLocationAccess))
       ? []
       : [{ step: 'access' as const, text: t('permits.form.needs.access') }]),
     ...(endDate ? [] : [{ step: 'access' as const, text: t('permits.form.needs.validity') }]),
@@ -275,22 +292,6 @@ function PermitForm({
     copyPrevious.reset()
   }
   const canSave = blockers.length === 0 && !copyPrevious.isPending
-
-  const gone = <T extends { id: number }>(entries: T[], rows: { id?: number }[]): number[] =>
-    entries.filter((entry) => !rows.some((row) => row.id === entry.id)).map((entry) => entry.id)
-  const changedPeople = listed.filter((row) => isChanged(row.saved, personPayload(row)))
-  const changedVehicles = listedVehicles.filter((row) => isChanged(row.saved, vehiclePayload(row)))
-  /** Only scans were added. They are not in the letter, so it and its approval can stay. */
-  const onlyScans =
-    permit !== null &&
-    [...listed, ...listedVehicles].some((row) => row.file) &&
-    changedPeople.length + changedVehicles.length === 0 &&
-    gone(permit.people, people).length + gone(permit.vehicles, vehicles).length === 0 &&
-    company.trim() === permit.company &&
-    startDate === permit.start_date.slice(0, 10) &&
-    validity.value === permit.validity.value && validity.unit === permit.validity.unit &&
-    purpose.trim() === (permit.purpose ?? '') &&
-    permit.access_areas != null && sameAccess(accessAreas, accessOf(permit))
 
   /** Saves the header, people and vehicles together, then attaches the new scans. */
   const saveEdit = async (before: PermitRead, header: PermitUpdate): Promise<SavedPermit> => {

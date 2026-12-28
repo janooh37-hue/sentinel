@@ -788,6 +788,23 @@ describe('PermitFormDialog', () => {
       expect(fill).not.toBeInTheDocument()
     })
 
+    it.each([[['work_residence']], [['green', 'work_residence']]])(
+      'attaches only the scan to an older permit that has zones %j and no sites', async (zones) => {
+        const upload = vi.mocked(api.uploadPersonDocument).mockReset().mockResolvedValue({ id: 7 } as never)
+        const update = vi.mocked(api.updatePermit).mockReset()
+        vi.mocked(api.scanEmiratesId).mockReset().mockResolvedValue({ name: null, uae_id: null, nationality: null })
+        const { onSaved } = openEdit(withAli({ access_areas: null, zones, approval_state: 'approved' }))
+        await userEvent.upload(screen.getByLabelText('Scan ID'), scan('id.jpg'))
+        expect(await screen.findByText(i18n.t('permits.form.editScansOnly'))).toBeInTheDocument()
+        const save = screen.getByRole('button', { name: /save permit/i })
+        await waitFor(() => expect(save).toBeEnabled())
+        await userEvent.click(save)
+        await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+        expect(upload).toHaveBeenCalledTimes(1)
+        expect(update).not.toHaveBeenCalled()
+      },
+    )
+
     it('attaches no scan to a permit that moved, and says so', async () => {
       const upload = vi.mocked(api.uploadPersonDocument).mockReset()
         .mockRejectedValue(new ApiError(409, 'PERMIT_ROSTER_CHANGED', 'Moved'))
