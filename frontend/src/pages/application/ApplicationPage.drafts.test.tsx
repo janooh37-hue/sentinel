@@ -751,6 +751,12 @@ describe('ApplicationPage drafts a Save job still holds', () => {
 
   /** The job can take a few polls to answer, or to be given up on. */
   const answered = (): Promise<HTMLElement> => screen.findByRole('textbox', { name: 'Subject' }, { timeout: 5000 })
+  /** The field is drawn just before the draft is put in it. */
+  const answeredWith = (value: string): Promise<HTMLElement> => waitFor(() => {
+    const field = screen.getByRole('textbox', { name: 'Subject' })
+    expect(field).toHaveValue(value)
+    return field
+  }, { timeout: 5000 })
 
   it.each(['failed', 'done'] as const)('asks before offering a form whose job has %s since it was left', async (status) => {
     await saveAndLeave()
@@ -758,7 +764,7 @@ describe('ApplicationPage drafts a Save job still holds', () => {
 
     open()
 
-    expect(await answered()).toHaveValue(status === 'failed' ? 'Gate report' : '')
+    await answeredWith(status === 'failed' ? 'Gate report' : '')
     expect(api.getJob).toHaveBeenCalledWith('job-2')
     if (status === 'failed') {
       expect(screen.getByText('Draft restored')).toBeVisible()
@@ -779,7 +785,7 @@ describe('ApplicationPage drafts a Save job still holds', () => {
     expect(screen.getByText(en.common.loading)).toBeVisible()
     server.set('job-2', status)
 
-    expect(await answered()).toHaveValue(status === 'failed' ? 'Gate report' : '')
+    await answeredWith(status === 'failed' ? 'Gate report' : '')
   })
 
   it.each([
@@ -792,7 +798,7 @@ describe('ApplicationPage drafts a Save job still holds', () => {
 
     const view = open()
 
-    expect(await answered()).toHaveValue('Gate report')
+    await answeredWith('Gate report')
     expect(screen.getByText(en.application.draft.maybeSaved)).toBeVisible()
     // Looking at it settles nothing: the next visit asks again.
     await pastAutosave()
@@ -810,7 +816,7 @@ describe('ApplicationPage drafts a Save job still holds', () => {
     saveDraft('Demo', { subject: 'Next document' })
     server.set('job-2', status)
 
-    expect(await answered()).toHaveValue('Next document')
+    await answeredWith('Next document')
     expect(storedSubject()).toBe('Next document')
     expect(screen.queryByText(en.application.draft.maybeSaved)).not.toBeInTheDocument()
   })
@@ -876,7 +882,7 @@ describe('ApplicationPage drafts a Save job still holds', () => {
 
     act(() => void router.go!('/services'))
     act(() => void router.go!('/services/demo'))
-    expect(await answered()).toHaveValue('Gate report')
+    await answeredWith('Gate report')
     expect(warning()).toBeVisible()
 
     await act(async () => accept())
@@ -951,7 +957,7 @@ describe('ApplicationPage drafts a Save job still holds', () => {
     server.set('job-2', new ApiError(404, 'JOB_NOT_FOUND', 'gone'))
     const user = userEvent.setup()
     const view = open()
-    await user.type(await answered(), '!')
+    await user.type(await answeredWith('Gate report'), '!')
     await pastAutosave()
 
     await comeBack(view)
@@ -1062,6 +1068,6 @@ describe('ApplicationPage drafts a Save job still holds', () => {
     open('/services/demo?employee_id=G1')
     await waitFor(() => expect(api.getJob).toHaveBeenCalledWith('job-2'))
     server.set('job-2', 'failed')
-    expect(await answered()).toHaveValue('Gate report')
+    await answeredWith('Gate report')
   })
 })

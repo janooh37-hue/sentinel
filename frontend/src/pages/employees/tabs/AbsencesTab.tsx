@@ -8,13 +8,14 @@
  */
 
 import { ACTIVITY_STATEMENT_QUERY } from '@/pages/employees/statement/statementModel'
-import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { CalendarClock, Trash2 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
-import { api, apiErrorMessage } from '@/lib/api'
+import { api, ApiError, apiErrorMessage } from '@/lib/api'
+import { lostAccess, useScopedRead, withholdAbsences } from '../useScopedRead'
 import type { AbsenceEpisodeRead } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -29,7 +30,9 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
   const qc = useQueryClient()
   const { has } = useCapabilities()
   const canEdit = has('leaves.edit')
-  const [deleting, setDeleting] = useState<AbsenceEpisodeRead | null>(null)
+  const [deleteKey, setDeleteKey] = useState<string | null>(null)
+  const episodeKey = (episode: AbsenceEpisodeRead): string =>
+    `${employeeId}|${episode.start_date}|${episode.end_date}`
 
   const dateFmt = useMemo(
     () =>
@@ -41,11 +44,18 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
     [i18n.language],
   )
 
-  const { data: record, isLoading, error, refetch } = useQuery({
-    queryKey: ['employee-absence-episodes', employeeId],
-    queryFn: () => api.listEmployeeAbsenceEpisodes(employeeId),
-  })
+  const { data: record, snapshot, isPending, error, refetch, discardAndReload } = useScopedRead(
+    ['employee-absence-episodes', employeeId],
+    (signal) => api.listEmployeeAbsenceEpisodes(employeeId, signal),
+  )
+  useEffect(() => {
+    if (lostAccess(error)) withholdAbsences(qc, employeeId)
+  }, [error, qc, employeeId])
   const episodes = record?.episodes ?? []
+  const deleting = deleteKey && canEdit
+    ? snapshot?.episodes.find((episode) => episodeKey(episode) === deleteKey)
+    : undefined
+  if (deleteKey && !deleting) setDeleteKey(null)
 
   const deleteMutation = useMutation({
     mutationFn: (episode: AbsenceEpisodeRead) =>
@@ -58,23 +68,32 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
       void qc.invalidateQueries({ queryKey: ['absence-register'] })
       toast.success(t('absences.deleted'))
     },
-    onError: (err) => toast.error(apiErrorMessage(err)),
+    onError: (err) => {
+      if (lostAccess(err)) {
+        setDeleteKey(null)
+        withholdAbsences(qc, employeeId)
+        void discardAndReload()
+      }
+      toast.error(apiErrorMessage(err))
+    },
   })
 
   // A refused or failed read is not an employee without absences.
   if (error) {
+    const refused = error instanceof ApiError && error.status === 403
     return (
       <div className="rounded-2xl bg-surface">
         <EmptyState
           icon={CalendarClock}
           message={apiErrorMessage(error)}
-          actionLabel={t('common.retry')}
-          onAction={() => void refetch()}
+          actionLabel={refused ? undefined : t('common.retry')}
+          onAction={refused ? undefined : () => void refetch()}
         />
       </div>
     )
   }
-  if (!isLoading && episodes.length === 0) {
+  if (isPending) return <p role="status">{t('common.loading')}</p>
+  if (episodes.length === 0) {
     return (
       <div className="rounded-2xl bg-surface p-12 text-center text-muted-foreground">
         {t('absences.list.empty')}
@@ -95,7 +114,7 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
         </thead>
         <tbody>
           {episodes.map((e) => (
-            <tr key={`${e.start_date}-${e.end_date}`} className="border-b border-hairline last:border-b-0">
+            <tr key={episodeKey(e)} className="border-b border-hairline last:border-b-0">
               <td className="px-4 py-2.5 font-mono text-foreground">
                 {dateFmt.format(new Date(`${e.start_date}T00:00:00`))}
               </td>
@@ -110,7 +129,7 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
                 <td className="px-4 py-2.5 text-end">
                   <button
                     type="button"
-                    onClick={() => setDeleting(e)}
+                    onClick={() => setDeleteKey(episodeKey(e))}
                     aria-label={t('common.delete')}
                     className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
@@ -123,9 +142,9 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
         </tbody>
       </table>
       <ConfirmDialog
-        open={deleting !== null}
+        open={!!deleting}
         onOpenChange={(open) => {
-          if (!open) setDeleting(null)
+          if (!open) setDeleteKey(null)
         }}
         title={t('absences.list.confirmDeleteRange', {
           start: deleting ? dateFmt.format(new Date(`${deleting.start_date}T00:00:00`)) : '',
@@ -134,8 +153,8 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
         })}
         confirmLabel={t('common.delete')}
         destructive
-        onConfirm={async () => {
-          if (deleting) await deleteMutation.mutateAsync(deleting)
+        onConfirm={() => {
+          if (deleting) deleteMutation.mutate(deleting)
         }}
       />
     </div>

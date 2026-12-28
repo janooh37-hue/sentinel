@@ -862,15 +862,32 @@
 .statement-sheet .st-dt {
   width: 100%;
   border-collapse: collapse;
-  border-block: 0.35mm solid var(--st-navy);
+  border: 0.35mm solid var(--st-navy);
   font-size: 9pt;
 }
 .statement-sheet:lang(ar) .st-dt {
   font-size: 9.5pt;
 }
-/* The activity period summary is a compact table at the inline start. */
-.statement-sheet [data-section='summary'] .st-dt {
-  width: 110mm;
+/* The activity period summary is a compact table, centred; a long one on a
+   landscape sheet is two side by side. */
+.statement-sheet .st-sec[data-section='summary'] h2 {
+  justify-content: center;
+}
+.statement-sheet [data-section='summary'].st-flow {
+  max-width: 110mm;
+  margin-inline: auto;
+}
+.statement-sheet [data-section='summary'] .st-dt tbody td {
+  padding-block: 0.45mm;
+  line-height: 1.35;
+}
+.statement-sheet .st-summary-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8mm;
+  align-items: start;
+  max-width: 228mm;
+  margin-inline: auto;
 }
 .statement-sheet .st-dt th {
   padding: 1.3mm 2mm;
@@ -882,11 +899,20 @@
   vertical-align: bottom;
   white-space: nowrap;
 }
+/* Keep hairlines off the outer edge: Chromium can round both widths to
+   one pixel and let a collapsed cell border win over the navy frame. */
+.statement-sheet .st-dt tbody:not(:last-child) td,
+.statement-sheet .st-dt tbody:last-child tr:not(:last-child) td {
+  border-bottom: 0.2mm solid var(--st-hair);
+}
 .statement-sheet .st-dt td {
   padding: 1.4mm 2mm;
-  border-bottom: 0.2mm solid var(--st-hair);
   vertical-align: top;
   overflow-wrap: anywhere;
+}
+.statement-sheet .st-dt tfoot td {
+  padding: 0;
+  border-bottom: 0.35mm solid var(--st-navy);
 }
 /* Fitted columns: dates, numbers, references and short values take only the
    width they need; text columns share what is left. */
@@ -908,7 +934,6 @@
   min-width: 15mm;
 }
 .statement-sheet .st-dt tr.tot td {
-  border-bottom: 0;
   border-top: 0.25mm solid var(--st-navy);
   font-weight: 600;
 }
@@ -931,8 +956,7 @@
 .statement-sheet .st-gl.t-leave { color: #555; }
 .statement-sheet .st-gl.t-national_service { color: #6b4fb0; }
 .statement-sheet .st-gl.t-pending,
-.statement-sheet .st-gl.t-rest,
-.statement-sheet .st-gl.t-withheld { color: #888; }
+.statement-sheet .st-gl.t-rest { color: #888; }
 .statement-sheet .st-shl {
   display: inline-block;
   padding: 0 1mm;
@@ -956,6 +980,11 @@
 }
 .statement-sheet .st-sign[data-count='1'] {
   grid-template-columns: minmax(0, 1fr) 1fr;
+  margin-top: 2mm;
+}
+/* Keep the last activity detail with the preparer's signature. */
+.statement-sheet .st-row:has(+ .st-row .st-sign[data-count='1']) {
+  break-after: avoid;
 }
 .statement-sheet .st-sign .b {
   line-height: 1.4;

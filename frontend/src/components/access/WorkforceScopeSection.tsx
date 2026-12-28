@@ -47,7 +47,8 @@ async function loadLocations(): Promise<EmployeeLookupItem[]> {
 }
 
 export function WorkforceScopeSection({ user, effective }: Props): React.JSX.Element | null {
-  const viewPeople = effective.has('workforce.people.view')
+  // Absences follow this scope too, whether they are read or recorded.
+  const viewPeople = ['workforce.people.view', 'leaves.view', 'leaves.edit'].some((cap) => effective.has(cap))
   const manageCover = effective.has(DUTY_COVER_MANAGE_CAP)
   if (user.role === 'admin' || !(viewPeople || manageCover)) return null
   return <WorkforceScopeEditor key={user.id} userId={user.id} viewPeople={viewPeople} manageCover={manageCover} />

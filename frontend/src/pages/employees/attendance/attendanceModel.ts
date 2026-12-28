@@ -572,6 +572,22 @@ export function shiftIsoDate(iso: string, days: number): string {
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
 }
 
+/** `siteTime`, led by the day when that is not `today`: an old time must not read as today's. */
+export function siteTimeWithDay(iso: string, today: string, language: string): string {
+  const at = parseInstant(iso)
+  if (at === null) return '—'
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(at)
+  if (day === today) return siteTime(iso)
+  const label = new Intl.DateTimeFormat(language.startsWith('ar') ? 'ar' : 'en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'Asia/Dubai',
+    numberingSystem: 'latn',
+  }).format(at)
+  // One unit on a narrow screen: the day never wraps away from its time.
+  return `${label} ${siteTime(iso)}`.replaceAll(' ', '\u00a0')
+}
+
 /** `HH:MM` in the site's timezone, from an ISO instant. */
 export function siteTime(iso: string | null | undefined): string {
   const at = parseInstant(iso)

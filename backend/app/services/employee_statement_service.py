@@ -6,7 +6,7 @@ The Activity statement is the uncapped sibling of the Employee Detail
 
 - violations only with ``violations.view``;
 - leaves and absences only with ``leaves.view``, and absences only for the
-  people a scoped workforce grant covers;
+  viewer and the people a workforce grant covers (``absences_withheld``);
 - documents through the canonical record read gate, preview drafts excluded;
 - correspondence that is live, about a Record the caller may open, and not
   another user's private email;
@@ -87,6 +87,7 @@ def activity_statement(
         return None
     can_view_violations = user is None or perm_service.has_capability(db, user, "violations.view")
     can_view_leaves = user is None or perm_service.has_capability(db, user, "leaves.view")
+    can_view_absences = can_view_leaves and absence_service.may_read(db, user, emp)
 
     # Fetch one past the cap per source so a cut is detectable after the merge.
     fetch = STATEMENT_CAP + 1
@@ -151,7 +152,7 @@ def activity_statement(
             )
             for leave in leaves
         )
-    if can_view_leaves and absence_service.may_read(db, user, emp):
+    if can_view_absences:
         for absence in db.scalars(
             select(models.Absence)
             .where(models.Absence.employee_id == emp.id)
@@ -335,6 +336,7 @@ def activity_statement(
         to_date=to_date,
         items=items[:STATEMENT_CAP],
         truncated=truncated,
+        absences_withheld=not can_view_absences,
     )
 
 

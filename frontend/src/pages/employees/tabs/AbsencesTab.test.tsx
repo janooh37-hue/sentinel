@@ -8,7 +8,7 @@
  *   4. An employee with no absences gets the empty state.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -47,8 +47,7 @@ const RECORD = {
   ],
 }
 
-function renderTab() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function renderTab(client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })) {
   const rendered = render(
     <QueryClientProvider client={client}>
       <AbsencesTab employeeId="G1001" />
@@ -60,17 +59,77 @@ function renderTab() {
 beforeEach(() => {
   vi.clearAllMocks()
   hasCapability.mockReturnValue(true)
-  listEmployeeAbsenceEpisodes.mockResolvedValue(RECORD)
+  listEmployeeAbsenceEpisodes.mockReset().mockResolvedValue(RECORD)
 })
 
 describe('AbsencesTab', () => {
+  it.each(['settled', 'pending'])('ignores a previous visit’s %s episodes after scope loss', async (state) => {
+    let finish!: (value: typeof RECORD) => void
+    const old = new Promise<typeof RECORD>((resolve) => { finish = resolve })
+    listEmployeeAbsenceEpisodes.mockReturnValueOnce(old)
+      .mockRejectedValue(new ApiError(403, 'ABSENCE_OUTSIDE_SCOPE', 'Outside scope.'))
+    const first = renderTab()
+    if (state === 'settled') {
+      finish(RECORD)
+      await screen.findByText('no call')
+    }
+    first.unmount()
+    renderTab(first.client)
+    expect(screen.queryByText('no call')).not.toBeInTheDocument()
+    await act(async () => finish(RECORD))
+    expect(listEmployeeAbsenceEpisodes).toHaveBeenCalledTimes(2)
+    expect(await screen.findByText(/outside your scope/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    expect(screen.queryByText('no call')).not.toBeInTheDocument()
+  })
+
+  it('withdraws the delete confirmation during a refetch and evicts denied episodes', async () => {
+    let deny!: (reason: unknown) => void
+    listEmployeeAbsenceEpisodes.mockResolvedValueOnce(RECORD)
+      .mockReturnValueOnce(new Promise((_, reject) => { deny = reject }))
+    const { client } = renderTab()
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Delete' }))[0])
+    await screen.findByRole('dialog')
+    const refresh = client.refetchQueries({ queryKey: ['employee-absence-episodes'] })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.queryByText('no call')).toBeNull()
+    await act(async () => {
+      deny(new ApiError(403, 'ABSENCE_OUTSIDE_SCOPE', 'Outside scope.'))
+      await refresh
+    })
+    expect(await screen.findByText(/outside your scope/)).toBeVisible()
+    expect(JSON.stringify(client.getQueriesData({ queryKey: ['employee-absence-episodes'] }))).not.toContain('no call')
+  })
+
+  it('keeps a confirmation through refresh but discards the episodes on a refused delete', async () => {
+    let finish!: (value: typeof RECORD) => void
+    listEmployeeAbsenceEpisodes.mockResolvedValueOnce(RECORD)
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      .mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Unavailable'))
+    deleteEmployeeAbsenceRange.mockRejectedValueOnce(new ApiError(403, 'ABSENCE_OUTSIDE_SCOPE', 'Denied'))
+    const { client } = renderTab()
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Delete' }))[0])
+    await screen.findByRole('dialog')
+    const refresh = client.refetchQueries({ queryKey: ['employee-absence-episodes'] })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await act(async () => {
+      finish({ ...RECORD, episodes: RECORD.episodes.map((episode) => ({ ...episode, notes: 'Updated note' })) })
+      await refresh
+    })
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    await screen.findByRole('button', { name: 'Retry' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(JSON.stringify(client.getQueriesData({ queryKey: ['employee-absence-episodes'] }))).not.toContain('no call')
+  })
+
   it('lists the episode runs with start, end, total, and notes', async () => {
     renderTab()
     expect(await screen.findByText('Jul 9, 2026')).toBeInTheDocument()
     // The one-day run shows Jul 12 twice: start and end of the same row.
     expect(screen.getAllByText('Jul 12, 2026')).toHaveLength(2)
     expect(screen.getByText('no call')).toBeInTheDocument()
-    expect(listEmployeeAbsenceEpisodes).toHaveBeenCalledWith('G1001')
+    expect(listEmployeeAbsenceEpisodes).toHaveBeenCalledWith('G1001', expect.any(AbortSignal))
   })
 
   it('confirms and deletes an episode by day range', async () => {
@@ -100,9 +159,10 @@ describe('AbsencesTab', () => {
   })
 
   it('says the absences are not available instead of claiming there are none', async () => {
-    listEmployeeAbsenceEpisodes.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Outside scope.'))
+    listEmployeeAbsenceEpisodes.mockRejectedValue(new ApiError(403, 'ABSENCE_OUTSIDE_SCOPE', 'Outside scope.'))
     renderTab()
-    expect(await screen.findByText("You don't have permission for this")).toBeInTheDocument()
+    expect(await screen.findByText('This employee is outside your scope. Ask an administrator to add them to it.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
     expect(screen.queryByText('No absences recorded yet.')).not.toBeInTheDocument()
   })
 

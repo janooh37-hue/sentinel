@@ -34,6 +34,7 @@ vi.mock('@/components/employees/useAttendanceAttention', () => ({ siteToday: () 
 
 import { activityStatementQueryKey } from '../activityStatementQuery'
 import { ACTIVITY_STATEMENT_QUERY } from '../statementModel'
+import { DUTY_COVER_READ_CAPS } from '@/lib/dutyCover'
 import { ActivityPrintPage } from './ActivityPrintPage'
 import { AttendancePrintPage } from './AttendancePrintPage'
 
@@ -205,25 +206,74 @@ describe('activity print setup', () => {
     expect(section).not.toHaveTextContent(/[٠-٩]/)
   })
 
-  it('does not show a protected preview from cache before its scope is refreshed', async () => {
+  it.each([
+    { rows: 'cover', canReadCover: true, cached: () => withCovers, fresh: () => ({ ...withCovers, items: ITEMS }) },
+    {
+      rows: 'absence', canReadCover: false,
+      cached: () => ({ ...withCovers, items: [item('absence', 9, { note: 'Restricted receiving post' })], absences_withheld: false }),
+      fresh: () => ({ ...withCovers, items: [], absences_withheld: true }),
+    },
+  ])('shows no $rows rows from cache before this visit has read them', async ({ canReadCover, cached, fresh }) => {
+    if (!canReadCover) DUTY_COVER_READ_CAPS.forEach((cap) => denied.add(cap))
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    client.setQueryData(activityStatementQueryKey(7, 'G3190', '2026-01-01', '2026-10-27', true), withCovers)
+    client.setQueryData(activityStatementQueryKey(7, 'G3190', '2026-01-01', '2026-10-27', canReadCover, true), cached())
+    const earlier = activityStatementQueryKey(7, 'G3190', '2025-01-01', '2025-12-31', canReadCover, true)
+    client.setQueryData(earlier, cached())
     const request = deferred()
     getActivityStatement.mockReturnValueOnce(request.promise)
-    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=duty_cover,leave.annual', client)
-    await waitFor(() => expect(sheet()).toBeInTheDocument())
-    expect(sheet()).not.toHaveTextContent('Restricted receiving post')
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=duty_cover,absence,leave.annual', client)
+    await waitFor(() => expect(getActivityStatement).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText('Restricted receiving post')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
-    request.resolve({ ...withCovers, items: ITEMS })
+    request.resolve(fresh())
     await waitFor(() => expect(screen.getByRole('button', { name: 'Print' })).toBeEnabled())
     expect(sheet()).not.toHaveTextContent('Restricted receiving post')
+    if (!canReadCover) expect(client.getQueryData(earlier)).toBeUndefined()
+  })
+
+  it('never authorizes a reopened print preview from a previous visit’s pending read', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+    const path = '/employees/G3190/activity/print?period=year&lang=en&cats=absence,document'
+    const old = deferred()
+    const fresh = deferred()
+    getActivityStatement.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise)
+    renderAt(path, client).unmount()
+    renderAt(path, client)
+    await act(async () => old.resolve({ ...withCovers, items: [item('absence', 9, { note: 'Private' })] }))
+    expect(getActivityStatement).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
+    expect(sheet()).toBeNull()
+    fresh.resolve({ ...withCovers, items: ITEMS, absences_withheld: true })
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(sheet().querySelector('[data-section="absence"]')).toBeNull()
+    expect(sheet()).not.toHaveTextContent('Private')
+  })
+
+  it('withdraws the paper during refresh and does not print a changed absence snapshot', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const original = { ...withCovers, items: [item('absence', 9, { note: 'Private' })], absences_withheld: false }
+    const refresh = deferred()
+    getActivityStatement.mockResolvedValueOnce(original).mockReturnValueOnce(refresh.promise)
+      .mockResolvedValue({ ...original, items: [] })
+    createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
+    renderAt('/employees/G3190/activity/print?lang=en&cats=absence', client)
+    await waitFor(() => expect(sheet()).toHaveTextContent('Private'))
+    void client.refetchQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY] })
+    await waitFor(() => expect(sheet()).toBeNull())
+    expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
+    refresh.resolve(original)
+    await waitFor(() => expect(sheet()).toHaveTextContent('Private'))
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Review the current preview')
+    expect(window.print).not.toHaveBeenCalled()
+    expect(sheet()).not.toHaveTextContent('Private')
   })
 
   it('hides and evicts restricted paper rows after scope denial and recovers on retry without clearing other caches', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(['unrelated-paper-cache'], { keep: true })
-    client.setQueryData(activityStatementQueryKey(7, 'G3190', null, '2026-10-27', true), withCovers)
-    const otherEmployee = activityStatementQueryKey(7, 'G3191', null, '2026-10-27', true)
+    client.setQueryData(activityStatementQueryKey(7, 'G3190', null, '2026-10-27', true, true), withCovers)
+    const otherEmployee = activityStatementQueryKey(7, 'G3191', null, '2026-10-27', true, true)
     client.setQueryData(otherEmployee, { items: ITEMS })
     getActivityStatement
       .mockResolvedValueOnce(withCovers)
@@ -303,6 +353,62 @@ describe('activity print setup', () => {
       expect(window.print).not.toHaveBeenCalled()
     }
     expect(getActivityStatement).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([true, false])('does not print when absences became withheld after the preview (cover rows: %s)', async (covers) => {
+    const loaded = { ...withCovers, items: [...(covers ? withCovers.items : ITEMS), item('absence', 9)] }
+    getActivityStatement.mockResolvedValueOnce({ ...loaded, absences_withheld: false })
+      .mockResolvedValue({ ...loaded, absences_withheld: true })
+    createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
+    renderAt(`/employees/G3190/activity/print?period=year&lang=en&cats=absence${covers ? ',duty_cover' : ''}`)
+    await waitFor(() => expect(sheet()?.querySelector('[data-section="absence"]')).toBeTruthy())
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Review the current preview')
+    expect(sheet().querySelector('[data-section="absence"]')).toBeNull()
+    expect(window.print).not.toHaveBeenCalled()
+  })
+
+  it('commits the authorized paper before native print after a delayed recheck', async () => {
+    const original = { ...withCovers, items: [item('absence', 12, { note: 'Authorized' })], absences_withheld: false }
+    const pending = deferred()
+    getActivityStatement.mockResolvedValueOnce(original).mockReturnValueOnce(pending.promise)
+    createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
+    const printed: (string | undefined)[] = []
+    vi.mocked(window.print).mockImplementation(() => { printed.push(sheet()?.textContent) })
+    renderAt('/employees/G3190/activity/print?lang=en&cats=absence')
+    await waitFor(() => expect(sheet()).toHaveTextContent('Authorized'))
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }))
+    await waitFor(() => expect(sheet()).toBeNull())
+    pending.resolve({ ...original, items: [item('absence', 12, { note: 'Authorized' })] })
+    await waitFor(() => expect(printed).toEqual([expect.stringContaining('Authorized')]))
+    expect(printed[0]).toContain('G3190/1/12/4')
+  })
+
+  it('does not treat cancellation of a print recheck as a successful read', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const pending = deferred()
+    getActivityStatement.mockResolvedValueOnce(withCovers).mockReturnValueOnce(pending.promise)
+    createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
+    renderAt('/employees/G3190/activity/print?lang=en&cats=absence,duty_cover', client)
+    await waitFor(() => expect(sheet()).toHaveTextContent('Restricted receiving post'))
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }))
+    await waitFor(() => expect(getActivityStatement).toHaveBeenCalledTimes(2))
+    await act(async () => { await client.cancelQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY] }) })
+    pending.resolve(withCovers)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Review the current preview')
+    expect(window.print).not.toHaveBeenCalled()
+  })
+
+  it('prints absences while the unselected cover rows stay out', async () => {
+    getActivityStatement.mockResolvedValue({
+      ...withCovers, items: [...withCovers.items, item('absence', 9)], absences_withheld: false,
+    })
+    createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=absence')
+    await waitFor(() => expect(sheet()?.querySelector('[data-section="absence"]')).toBeTruthy())
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }))
+    await waitFor(() => expect(window.print).toHaveBeenCalledTimes(1))
+    expect(sheet()).not.toHaveTextContent('Restricted receiving post')
   })
 
   it('prints employee number corrections with the original numbers, reason and actor', async () => {
@@ -788,7 +894,7 @@ describe('fix round', () => {
     expect(screen.getByTestId('print-blocked')).toHaveTextContent('Choose a shorter period')
   })
 
-  it('marks withheld leave and absence as withheld, not rest, and hides the absence count', async () => {
+  it('prints the attendance verdicts, but not which leave it was, without leave record access', async () => {
     denied.add('leaves.view')
     getEmployeeAttendance.mockImplementation((_id: string, params: { from_date: string; to_date: string }) =>
       Promise.resolve({
@@ -796,7 +902,7 @@ describe('fix round', () => {
         from_date: params.from_date,
         to_date: params.to_date,
         days: [
-          { operational_date: '2026-09-02', shift_code: 'noon', presence_state: 'excused_leave', punch_count: 0, punches: [] },
+          { operational_date: '2026-09-02', shift_code: 'noon', presence_state: 'excused_leave', leave_kind: 'sick', leave_label: 'Sick Leave', punch_count: 0, punches: [] },
           { operational_date: '2026-09-03', shift_code: 'noon', presence_state: 'absent', corrected: true, punch_count: 0, punches: [] },
           { operational_date: '2026-09-04', shift_code: 'noon', presence_state: 'excused_leave', leave_kind: 'national_service', punch_count: 0, punches: [] },
         ],
@@ -808,13 +914,16 @@ describe('fix round', () => {
       within(sheet())
         .getAllByTestId('calendar-day')
         .find((c) => c.querySelector('.dn')?.textContent === day) as HTMLElement
-    expect(cell('2').dataset.state).toBe('withheld')
-    expect(cell('3').dataset.state).toBe('withheld')
-    expect(cell('4').dataset.state).toBe('withheld')
-    expect(cell('4')).toHaveTextContent('Withheld')
-    expect(sheet()).not.toHaveTextContent('National Service')
+    expect(cell('2')).toHaveTextContent('On leave')
+    expect(cell('3')).toHaveTextContent('Absent')
+    expect(cell('4')).toHaveTextContent('National Service')
+    expect(sheet()).not.toHaveTextContent(/withheld|sick leave/i)
     const summary = sheet().querySelector('[data-section="summary"]') as HTMLElement
-    expect(summary).toHaveTextContent(/Absent:\s*Withheld/)
+    expect(summary).toHaveTextContent(/On leave:\s*1/)
+    expect(summary).toHaveTextContent(/National Service:\s*1/)
+    expect(summary).toHaveTextContent(/Absent:\s*1/)
+    // The same totals would be read as complete: with leave access they also count rest days.
+    expect(sheet()).toHaveTextContent('Leave on rest days and exit permits are not listed.')
   })
 })
 
@@ -834,11 +943,11 @@ describe('fix round 3: say each fact once', () => {
     expect(identity).not.toHaveTextContent('2026')
   })
 
-  it('summarises every requested section, zeros included, and gives each empty section its own line', async () => {
+  it('keeps zero counts in the summary without repeating empty sections below it', async () => {
     renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=leave.annual,leave.sick,absence,document')
     await waitFor(() => expect(sheet()).toBeInTheDocument())
     const summary = sheet().querySelector('[data-section="summary"]') as HTMLElement
-    const rows = Array.from(summary.querySelectorAll('tbody tr'))
+    const rows = Array.from(summary.querySelectorAll('tbody > tr'))
       .map((r) => Array.from(r.querySelectorAll('td')).map((td) => td.textContent))
       .filter((cells) => cells.length > 0)
     expect(rows).toEqual([
@@ -849,12 +958,42 @@ describe('fix round 3: say each fact once', () => {
       ['Total', '2', '28'],
     ])
     for (const id of ['leave.sick', 'absence']) {
-      const section = sheet().querySelector(`[data-section="${id}"]`) as HTMLElement
-      expect(section.querySelector('table')).toBeNull()
-      expect(section).toHaveTextContent('No records in this period')
+      expect(sheet().querySelector(`[data-section="${id}"]`)).toBeNull()
     }
     expect(sheet().querySelector('[data-section="leave.annual"] table')).not.toBeNull()
     expect(within(sheet()).queryByTestId('statement-empty-categories')).toBeNull()
+  })
+
+  it('names withheld absences as left out instead of certifying that there are none', async () => {
+    getActivityStatement.mockResolvedValue({
+      employee_id: 'G3190', from_date: '2026-01-01', to_date: '2026-10-27', truncated: false, items: [], absences_withheld: true,
+    })
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=absence,violation')
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(within(sheet()).getByTestId('statement-scope')).toHaveTextContent('Absences')
+    const summary = sheet().querySelector('[data-section="summary"]') as HTMLElement
+    const rows = Array.from(summary.querySelectorAll('tbody > tr'))
+      .map((row) => Array.from(row.querySelectorAll('td'), (cell) => cell.textContent))
+      .filter((cells) => cells.length > 0)
+    expect(rows).toEqual([['Violations', '0'], ['Total', '0']])
+    expect(sheet().querySelector('[data-section="absence"]')).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: /Absences/ })).toBeNull()
+  })
+
+  it('prints the overall total once at the end of the landscape summary', async () => {
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&orient=landscape')
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    const summary = sheet().querySelector('[data-section="summary"]') as HTMLElement
+    const tables = summary.querySelectorAll('table')
+    expect(tables).toHaveLength(2)
+    expect(within(summary).getAllByText('Total')).toHaveLength(1)
+    expect(tables[1].rows[tables[1].rows.length - 1].cells[1]).toHaveTextContent(String(ITEMS.length))
+  })
+
+  it('still accounts for empty selected categories when the summary is off', async () => {
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=absence&summary=0')
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(sheet().querySelector('[data-section="absence"] .st-none')).toBeInTheDocument()
   })
 
   it('prints the recorder as a G-number, the system as System, and a recorder without an employee as -', async () => {

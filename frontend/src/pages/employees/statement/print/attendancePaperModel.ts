@@ -18,16 +18,11 @@ import {
   type RowState,
 } from '@/pages/employees/attendance/attendanceModel'
 
-/**
- * A case's printed state. `rest` is a day with no roster case, or one ruled
- * off. `withheld` is a leave or absence verdict this reader may not see: it is
- * neither a rest day nor a worked one.
- */
-export type PaperState = RowState | 'holiday' | 'rest' | 'withheld'
+/** A case's printed state. `rest` is a day with no roster case, or one ruled off. */
+export type PaperState = RowState | 'holiday' | 'rest'
 
 /** Worst first: one day can hold two shifts, and trouble wins the cell. */
 const WORST_FIRST: readonly PaperState[] = [
-  'withheld',
   'absent',
   'unpaired',
   'late',
@@ -49,6 +44,7 @@ export interface PaperCase {
   state: PaperState
   holidayName: EmployeeAttendanceDay['holiday_name']
   workedLeave: string | null
+  /** The leave behind an excused verdict; '' when its type is not known or not this reader's to see. */
   excusedLeave: string | null
   /** Null when no lateness policy judged the day, as on a public holiday. */
   grace: number | null
@@ -96,7 +92,9 @@ function leaveName(label: string): string {
   return kind === 'Others' ? label : kind
 }
 
-function excusedName(day: EmployeeAttendanceDay): string {
+function excusedName(day: EmployeeAttendanceDay, canViewLeaveFacts: boolean): string {
+  // National Service is an attendance verdict of its own; which leave it was is not.
+  if (day.leave_kind !== 'national_service' && !canViewLeaveFacts) return ''
   switch (day.leave_kind) {
     case 'national_service': return 'National Service'
     case 'sick': return 'Sick Leave'
@@ -111,10 +109,7 @@ function paperCase(day: EmployeeAttendanceDay, now: Date, canViewLeaveFacts: boo
   const holiday = isHolidayRest(day)
   if (off && !holiday && !day.holiday_name) return null
   const state = rowState(day, { now })
-  // Same privacy rule as the tab: without leave access, leave and absence
-  // verdicts are not this reader's to see. The day stays a day, marked withheld.
-  const withheld = !canViewLeaveFacts && (isExcused(state) || state === 'absent')
-  const hidden = off || withheld || isExcused(state) || state === 'absent'
+  const hidden = off || isExcused(state) || state === 'absent'
   const first = hidden ? null : day.first_in_at ?? null
   const last = hidden ? null : day.final_out_at ?? null
   const end = parseInstant(last)
@@ -126,11 +121,11 @@ function paperCase(day: EmployeeAttendanceDay, now: Date, canViewLeaveFacts: boo
   return {
     date: day.operational_date,
     shiftCode: day.shift_code ?? null,
-    state: holiday ? 'holiday' : off ? 'rest' : withheld ? 'withheld' : state,
+    state: holiday ? 'holiday' : off ? 'rest' : state,
     holidayName: day.holiday_name,
     workedLeave: canViewLeaveFacts && !hidden && day.reason_code === 'PUNCH_ON_DAY_OFF' && day.leave_label
       ? leaveName(day.leave_label) : null,
-    excusedLeave: canViewLeaveFacts && !off && isExcused(state) ? excusedName(day) : null,
+    excusedLeave: !off && isExcused(state) ? excusedName(day, canViewLeaveFacts) : null,
     grace: day.grace_minutes ?? null,
     window: day.scheduled_start_at && day.scheduled_end_at
       ? `${siteTime(day.scheduled_start_at)} – ${siteTime(day.scheduled_end_at)}` : null,
