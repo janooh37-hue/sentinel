@@ -356,7 +356,7 @@ describe('activity print setup', () => {
   })
 
   it.each([true, false])('does not print when absences became withheld after the preview (cover rows: %s)', async (covers) => {
-    const loaded = covers ? withCovers : { ...withCovers, items: ITEMS }
+    const loaded = { ...withCovers, items: [...(covers ? withCovers.items : ITEMS), item('absence', 9)] }
     getActivityStatement.mockResolvedValueOnce({ ...loaded, absences_withheld: false })
       .mockResolvedValue({ ...loaded, absences_withheld: true })
     createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
@@ -400,7 +400,9 @@ describe('activity print setup', () => {
   })
 
   it('prints absences while the unselected cover rows stay out', async () => {
-    getActivityStatement.mockResolvedValue({ ...withCovers, absences_withheld: false })
+    getActivityStatement.mockResolvedValue({
+      ...withCovers, items: [...withCovers.items, item('absence', 9)], absences_withheld: false,
+    })
     createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
     renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=absence')
     await waitFor(() => expect(sheet()?.querySelector('[data-section="absence"]')).toBeTruthy())
@@ -960,6 +962,22 @@ describe('fix round 3: say each fact once', () => {
     }
     expect(sheet().querySelector('[data-section="leave.annual"] table')).not.toBeNull()
     expect(within(sheet()).queryByTestId('statement-empty-categories')).toBeNull()
+  })
+
+  it('names withheld absences as left out instead of certifying that there are none', async () => {
+    getActivityStatement.mockResolvedValue({
+      employee_id: 'G3190', from_date: '2026-01-01', to_date: '2026-10-27', truncated: false, items: [], absences_withheld: true,
+    })
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=absence,violation')
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(within(sheet()).getByTestId('statement-scope')).toHaveTextContent('Absences')
+    const summary = sheet().querySelector('[data-section="summary"]') as HTMLElement
+    const rows = Array.from(summary.querySelectorAll('tbody > tr'))
+      .map((row) => Array.from(row.querySelectorAll('td'), (cell) => cell.textContent))
+      .filter((cells) => cells.length > 0)
+    expect(rows).toEqual([['Violations', '0'], ['Total', '0']])
+    expect(sheet().querySelector('[data-section="absence"]')).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: /Absences/ })).toBeNull()
   })
 
   it('prints the overall total once at the end of the landscape summary', async () => {
