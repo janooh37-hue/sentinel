@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import func, select
 
+from app.core.duty import schedule_unit
 from app.db import models as _models  # noqa: F401  (registers every mapper)
 from app.db.models import Employee, Leave, User
 from app.db.session import SessionLocal
@@ -111,7 +112,9 @@ def _memberships(db, *, actor: User, effective_from: datetime) -> tuple[int, lis
     no_record: list[str] = []
     trusted_scope = organization_scope()
     for employee in db.scalars(select(Employee).where(Employee.status == "Active")):
-        code = workforce_seed_service.DUTY_UNIT_TO_CREW.get((employee.duty_unit or "").strip())
+        code = workforce_seed_service.DUTY_UNIT_TO_CREW.get(
+            schedule_unit(employee.duty_unit, employee.works_with)
+        )
         if code is None:
             no_unit.append(employee.id)
             continue

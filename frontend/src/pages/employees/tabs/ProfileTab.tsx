@@ -8,7 +8,7 @@ import { ACTIVITY_STATEMENT_QUERY } from '@/pages/employees/statement/statementM
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { unitLabel } from '@/lib/dutyUnits'
+import { OFFICE_UNIT, isFemaleStaff, unitLabel } from '@/lib/dutyUnits'
 import { ArrowLeftRight, Upload } from 'lucide-react'
 import { differenceInDays, parseISO } from 'date-fns'
 import { toast } from '@/lib/toast'
@@ -65,6 +65,7 @@ const WORK_LABELS: Readonly<Record<string, string>> = {
   department: 'dutyLocations.cover.homeDepartment',
   duty_unit: 'dutyLocations.cover.homeUnit',
   duty_post: 'dutyLocations.cover.homePost',
+  works_with: 'employees.fields.works_with',
 }
 
 // Returns days remaining until expiry if within [0, 90] days, otherwise null.
@@ -130,6 +131,8 @@ function getFieldValue(
       return employee.department
     case 'duty_unit':
       return unitLabel(employee.duty_unit, t)
+    case 'works_with':
+      return employee.works_with ?? OFFICE_UNIT
     case 'duty_post':
       return employee.duty_post
     case 'doj':
@@ -500,7 +503,7 @@ export function ProfileTab({
           sectionKey="work"
           trackedFields={WORK_TRACKED}
           // Loaned people work at neither site; their status says so.
-          fields={['position', 'status', ...(employee.status === 'Loaned' ? [] : ['site']), 'department', 'duty_unit', 'duty_post', 'doj', 'doj_company']}
+          fields={['position', 'status', ...(employee.status === 'Loaned' ? [] : ['site']), 'department', 'duty_unit', ...(isFemaleStaff(employee.duty_unit) ? ['works_with'] : []), 'duty_post', 'doj', 'doj_company']}
           employee={employee}
           missingSet={missingSet}
           uaeExpiryDays={uaeExpiryDays}

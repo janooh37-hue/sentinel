@@ -99,6 +99,9 @@ class Employee(Base):
     other: Mapped[str | None] = mapped_column(String(256), nullable=True)
     duty_unit: Mapped[str | None] = mapped_column(String(128), nullable=True)
     duty_post: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # Whose schedule a member of the female staff unit follows (core/duty.py).
+    # NULL = Official Hours. Unused in every other unit.
+    works_with: Mapped[str | None] = mapped_column(String(128), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     passport_no: Mapped[str | None] = mapped_column(String(64), nullable=True)
     passport_no_source: Mapped[str | None] = mapped_column(String(16), nullable=True)

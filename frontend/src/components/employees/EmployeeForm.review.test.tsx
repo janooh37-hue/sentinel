@@ -99,6 +99,38 @@ describe('EmployeeForm review', () => {
     expect(JSON.parse(JSON.stringify(onSubmit.mock.calls[0][0]))).not.toHaveProperty('duty_unit')
   })
 
+  it('asks whom female staff work with, and only them', async () => {
+    const onSubmit = vi.fn()
+    const { unmount } = render(<EmployeeForm mode="create" onSubmit={onSubmit} />)
+    fireEvent.change(document.getElementById('id')!, { target: { value: 'T0012' } })
+    fireEvent.change(document.getElementById('name_en')!, { target: { value: 'NOURA' } })
+    fireEvent.change(document.getElementById('duty_unit')!, { target: { value: 'female staff' } })
+    await userEvent.click(screen.getByRole('combobox', { name: 'Works with' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'السرية الثالثة' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ works_with: 'السرية الثالثة' })
+
+    // Another unit takes the choice away again.
+    fireEvent.change(document.getElementById('duty_unit')!, { target: { value: 'السرية الأولى' } })
+    expect(screen.queryByRole('combobox', { name: 'Works with' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2))
+    expect(onSubmit.mock.calls[1][0].works_with).toBeUndefined()
+    unmount()
+
+    onSubmit.mockClear()
+    render(<EmployeeForm mode="edit" initial={{ ...initial, duty_unit: 'العنصر النسائي', works_with: null }} onSubmit={onSubmit} />)
+    await userEvent.click(screen.getByRole('combobox', { name: 'Works with' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'السرية الأولى' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const review = await screen.findByRole('region', { name: 'Review changes before saving' })
+    expect(within(review).getByText('الدوام الرسمي')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm and save' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ works_with: 'السرية الأولى' })
+  })
+
   it('offers positions nobody holds yet and keeps their English name in step', () => {
     render(<EmployeeForm mode="create" onSubmit={vi.fn()} />)
     const arabic = document.getElementById('position_ar') as HTMLInputElement

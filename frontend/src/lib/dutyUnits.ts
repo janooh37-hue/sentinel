@@ -11,6 +11,25 @@ import type { EmployeeListItem } from './api'
 /** Female staff. Their section is listed by position, and has an English name. */
 export const FEMALE_STAFF_UNIT = 'العنصر النسائي'
 
+/** Whether a unit, as typed, is the female staff. The server stores the English name as Arabic. */
+export function isFemaleStaff(unit: string | null | undefined): boolean {
+  const name = (unit ?? '').trim().replace(/\s+/g, ' ')
+  return name === FEMALE_STAFF_UNIT || name.toLowerCase() === 'female staff'
+}
+
+export const OFFICE_UNIT = 'الدوام الرسمي'
+
+/** The units with a schedule of their own, in operator-confirmed Arabic order. */
+export const SCHEDULE_UNITS = [
+  OFFICE_UNIT,
+  'السرية الأولى',
+  'السرية الثانية',
+  'السرية الثالثة',
+  'السرية الرابعة',
+  'السرية الخامسة',
+] as const
+export type ScheduleUnit = (typeof SCHEDULE_UNITS)[number]
+
 /** A unit as shown. Units are stored, and otherwise shown, by their Arabic name. */
 export function unitLabel(unit: string | null | undefined, t: (key: string) => string): string {
   return unit?.trim() === FEMALE_STAFF_UNIT ? t('dutyLocations.femaleStaff') : (unit ?? '')
@@ -18,15 +37,7 @@ export function unitLabel(unit: string | null | undefined, t: (key: string) => s
 
 /** The seed units, in operator-confirmed Arabic order. Suggestions only —
  *  `duty_unit` is not a hard enum (new units may appear). */
-export const SEED_UNITS: readonly string[] = [
-  'الدوام الرسمي',
-  'السرية الأولى',
-  'السرية الثانية',
-  'السرية الثالثة',
-  'السرية الرابعة',
-  'السرية الخامسة',
-  FEMALE_STAFF_UNIT,
-] as const
+export const SEED_UNITS: readonly string[] = [...SCHEDULE_UNITS, FEMALE_STAFF_UNIT]
 
 /** Sentinel key for the bucket of employees with no `duty_unit`. */
 export const UNASSIGNED = '__unassigned__'

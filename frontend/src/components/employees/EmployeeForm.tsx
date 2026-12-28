@@ -31,7 +31,7 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import type { EmployeeLookupItem, EmployeeRead } from '@/lib/api'
-import { postsForUnit, unitLabel, unitOptions } from '@/lib/dutyUnits'
+import { OFFICE_UNIT, isFemaleStaff, postsForUnit, unitLabel, unitOptions } from '@/lib/dutyUnits'
 import { englishPosition, positionOptions } from '@/lib/positions'
 import { ExtractionDropzone } from '@/components/extraction/ExtractionDropzone'
 import { ExtractionReviewPanel } from '@/components/extraction/ExtractionReviewPanel'
@@ -40,6 +40,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { formatDmy } from '@/lib/formatDmy'
 import { EMPLOYEE_SITES } from '@/lib/employeeSite'
 
+import { WorksWithSelect } from './WorksWithSelect'
 import {
   EMPLOYEE_STATUSES,
   employeeCreateSchema,
@@ -167,6 +168,7 @@ function fromInitial(initial: Partial<EmployeeRead>): EmployeeFormValues {
     effective_date: todayIso(),
     site: initial.site ?? 'al_wathba_2',
     department: initial.department ?? '',
+    ...(isFemaleStaff(initial.duty_unit) && { works_with: initial.works_with ?? OFFICE_UNIT }),
     position: initial.position ?? '',
     position_ar: initial.position_ar ?? '',
     other: initial.other ?? '',
@@ -230,6 +232,7 @@ export function EmployeeForm({
     mode === 'edit' && initial?.status != null && !isWorkingStatus(initial.status) && isWorkingStatus(status)
 
   const values = watch()
+  const isFemale = isFemaleStaff(mode === 'create' ? values.duty_unit : initial?.duty_unit)
   const changedFields = (Object.keys(defaults) as FieldName[]).filter((key) =>
     (key !== 'effective_date' || isReactivation) &&
     (key !== 'transfer_site' && key !== 'transfer_return_date' || isTransferred) &&
@@ -246,6 +249,7 @@ export function EmployeeForm({
       isWorkingStatus(vals.status) && initial?.pending_status === 'Transferred'
     return {
       ...vals,
+      works_with: isFemale ? vals.works_with : undefined,
       transfer_site: vals.status === 'Transferred' ? vals.transfer_site :
         keepPendingTransfer ? (initial?.transfer_site ?? null) : null,
       transfer_return_date: vals.status === 'Transferred' ? vals.transfer_return_date :
@@ -476,6 +480,17 @@ export function EmployeeForm({
                 <datalist id="duty-post-options">{postsForUnit(roster, normalized(values.duty_unit)).map((post) => <option key={post} value={post} />)}</datalist>
               </Field>
             </>
+          )}
+          {isFemale && (
+            <Field id="works_with" label={fld('works_with')}>
+              <Controller
+                control={control}
+                name="works_with"
+                render={({ field }) => (
+                  <WorksWithSelect id="works_with" value={field.value} onChange={(unit) => { field.onChange(unit); setReview(null) }} />
+                )}
+              />
+            </Field>
           )}
           <Field id="position" label={fld('position')}>
             <Input id="position" list="position-options" autoComplete="off" {...register('position')} />

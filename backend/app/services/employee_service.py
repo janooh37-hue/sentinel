@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.book_text import normalize_ar
 from app.core.clock import organization_today, utcnow
+from app.core.duty import FEMALE_STAFF_UNIT, schedule_unit, works_with_after
 from app.core.employee_number import EMPLOYEE_LETTERS
 from app.core.employee_site import EmployeeSite
 from app.db.models import Employee, EmployeeFormerId, Leave, Violation
@@ -968,6 +969,8 @@ def add_employee(db: Session, payload: EmployeeCreate, *, actor_user_id: int) ->
         data["pending_status"] = target
         data["status"] = EMPLOYEE_STATUS_ACTIVE
     data.update(created_by_user_id=actor_user_id, imported=False)
+    if (data["duty_unit"] or "").strip() != FEMALE_STAFF_UNIT:
+        data["works_with"] = None
     row = Employee(**data)
     db.add(row)
     # A record created already departed leaves the unit structure at once.
@@ -1222,6 +1225,19 @@ def update_employee(
     previous_duty = (
         (row.department, row.duty_unit, row.duty_post) if was_working != will_work else None
     )
+    # The unit and the choice are settled together, whichever of them was sent.
+    old_schedule = schedule_unit(row.duty_unit, row.works_with)
+    new_unit = data.get("duty_unit", row.duty_unit)
+    if not will_work:
+        data.pop("works_with", None)  # kept for the return, like the unit itself
+    elif was_working or (new_unit or "").strip():
+        if (new_unit or "").strip() != FEMALE_STAFF_UNIT:
+            data.pop("works_with", None)
+        if "duty_unit" in data and "works_with" not in data:
+            data["works_with"] = works_with_after(row.duty_unit, new_unit, row.works_with)
+    schedule_changed = old_schedule != schedule_unit(
+        new_unit, data.get("works_with", row.works_with)
+    )
     reconcile_at: datetime | None = None
     if (
         was_working
@@ -1243,6 +1259,8 @@ def update_employee(
             )
         if (row.duty_unit or "").strip() != (to_unit or "").strip():
             reconcile_at = effective_at or datetime.now(UTC)
+    if was_working and will_work and schedule_changed and reconcile_at is None:
+        reconcile_at = datetime.now(UTC)
     for k, v in data.items():
         setattr(row, k, v)
     # After the patch so a re-sent duty_unit cannot undo the departure's clear.

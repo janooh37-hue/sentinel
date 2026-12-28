@@ -813,6 +813,7 @@
       "idHint": "G or T, then 3–4 digits.",
       "duty_unit": "Unit",
       "duty_post": "Post",
+      "works_with": "Works with",
       "site": "Work site",
       "name_en": "Name (English)",
       "name_ar": "Name (Arabic)",
@@ -8877,6 +8878,7 @@
   },
   "dutyLocations": {
     "femaleStaff": "Female Staff",
+    "scheduleConflict": "This can't be changed now: attendance or another schedule change is already recorded for the coming shifts.",
     "tile": {
       "name": "Duty Locations & Transfers",
       "category": "Personnel"

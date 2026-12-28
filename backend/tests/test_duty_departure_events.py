@@ -481,8 +481,90 @@ def test_moving_to_female_staff_keeps_the_shift_crew(db_session):
         EmployeeUpdate(duty_unit=" female  staff "),  # the English name is not a second unit
         actor_user_id=fixture.admin.id,
     )
-    assert emp.duty_unit == "العنصر النسائي"
+    assert (emp.duty_unit, emp.works_with) == ("العنصر النسائي", UNIT)
     assert db_session.execute(crews).all() == before
+
+
+def test_female_staff_schedule_follows_whom_they_work_with(db_session):
+    from app.db.workforce_models import WorkCrew, WorkCrewMembership
+    from tests.factories.attendance import build_attendance_day
+
+    fixture = build_attendance_day(
+        db_session, operational_date=TODAY - timedelta(days=1), unit=UNIT, posts=[(POST, 1)]
+    )
+    (emp,) = fixture.employees
+
+    def edit(**changes):
+        employee_service.update_employee(
+            db_session, emp.id, EmployeeUpdate(**changes), actor_user_id=fixture.admin.id
+        )
+        return db_session.scalar(
+            select(WorkCrew.code)
+            .join(WorkCrewMembership, WorkCrewMembership.crew_id == WorkCrew.id)
+            .where(WorkCrewMembership.employee_id == emp.id)
+            .order_by(WorkCrewMembership.effective_from.desc())
+            .limit(1)
+        )
+
+    assert edit(duty_unit="العنصر النسائي") == "crew_2"
+    assert edit(works_with="السرية الرابعة") == "crew_4"
+    assert emp.works_with == "السرية الرابعة"
+    # Leaving keeps the choice for the return, whatever duty is sent meanwhile.
+    edit(status="Resigned", end_date=TODAY, duty_unit="Reception", works_with=None)
+    edit(duty_unit="السرية الأولى")
+    edit(status="Active")
+    assert (emp.duty_unit, emp.works_with) == ("العنصر النسائي", "السرية الرابعة")
+    # The return may also bring a new one.
+    edit(status="Resigned", end_date=TODAY)
+    edit(status="Active", works_with="السرية الأولى")
+    assert (emp.duty_unit, emp.works_with) == ("العنصر النسائي", "السرية الأولى")
+
+
+@pytest.mark.parametrize(
+    ("corrected", "crew"),
+    [("السرية الأولى", "crew_1"), (UNIT, "crew_2"), ("الدوام الرسمي", "office")],
+)
+def test_a_wrong_choice_is_corrected_before_the_next_shift(db_session, corrected, crew):
+    from app.db.workforce_models import WorkCrew, WorkCrewMembership
+    from tests.factories.attendance import build_attendance_day
+
+    fixture = build_attendance_day(
+        db_session, operational_date=TODAY - timedelta(days=1), unit=UNIT, posts=[(POST, 1)]
+    )
+    (emp,) = fixture.employees
+    for changes in (
+        {"duty_unit": "العنصر النسائي", "works_with": "السرية الرابعة"},
+        {"works_with": corrected},
+        {"works_with": corrected},  # saved again: nothing more to move
+    ):
+        employee_service.update_employee(
+            db_session, emp.id, EmployeeUpdate(**changes), actor_user_id=fixture.admin.id
+        )
+    windows = db_session.execute(
+        select(WorkCrew.code, WorkCrewMembership.effective_from, WorkCrewMembership.effective_to)
+        .join(WorkCrewMembership, WorkCrewMembership.crew_id == WorkCrew.id)
+        .where(WorkCrewMembership.employee_id == emp.id)
+        .order_by(WorkCrewMembership.effective_from)
+    ).all()
+    assert emp.works_with == corrected
+    assert [code for code, _, _ in windows] == ["crew_2", crew]
+    assert windows[0][2] == windows[1][1] and windows[1][2] is None
+
+
+def test_only_female_staff_keep_a_works_with_choice(db_session):
+    actor = _user(db_session)
+    company, women = "السرية الأولى", "العنصر النسائي"
+    for number, unit, kept in (("T0701", women, company), ("T0702", UNIT, None)):
+        row = employee_service.create_employee(
+            db_session,
+            EmployeeCreate(id=number, name_en=number, duty_unit=unit, works_with=company),
+            actor_user_id=actor.id,
+        )
+        assert row.works_with == kept
+    row = employee_service.update_employee(
+        db_session, "T0701", EmployeeUpdate(duty_unit=UNIT), actor_user_id=actor.id
+    )
+    assert row.works_with is None
 
 
 def test_direct_mapped_unit_change_records_one_event_when_crew_moves(db_session, monkeypatch):

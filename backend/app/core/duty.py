@@ -7,28 +7,50 @@ may appear. Stored as the Arabic string.
 
 from __future__ import annotations
 
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal, get_args
 
 from pydantic import AfterValidator
 
 OFFICE_UNIT: Final = "الدوام الرسمي"
 
-#: Female staff. The unit only sets them apart: they may keep Official Hours, work
-#: Fridays with the office, or work a company's shifts.
-FEMALE_STAFF_UNIT: Final = "العنصر النسائي"
-#: Its name on English screens. The Arabic name is the one stored.
-FEMALE_STAFF_UNIT_EN: Final = "Female Staff"
-
-# Order matters: the rail / dropdown renders them in this sequence.
-SEED_UNITS: Final[tuple[str, ...]] = (
-    OFFICE_UNIT,
+#: The units with a schedule of their own, in the order they are listed.
+ScheduleUnit = Literal[
+    "الدوام الرسمي",
     "السرية الأولى",
     "السرية الثانية",
     "السرية الثالثة",
     "السرية الرابعة",
     "السرية الخامسة",
-    FEMALE_STAFF_UNIT,
-)
+]
+SCHEDULE_UNITS: Final[tuple[str, ...]] = get_args(ScheduleUnit)
+
+#: Female staff. The unit only sets them apart; ``Employee.works_with`` says whether they
+#: keep Official Hours, and Fridays with the office, or work a company's shifts.
+FEMALE_STAFF_UNIT: Final = "العنصر النسائي"
+#: Its name on English screens. The Arabic name is the one stored.
+FEMALE_STAFF_UNIT_EN: Final = "Female Staff"
+
+# Order matters: the rail / dropdown renders them in this sequence.
+SEED_UNITS: Final[tuple[str, ...]] = (*SCHEDULE_UNITS, FEMALE_STAFF_UNIT)
+
+
+def schedule_unit(unit: str | None, works_with: str | None) -> str:
+    """The unit whose schedule someone follows: their own, except for female staff."""
+    unit = (unit or "").strip()
+    return (works_with or OFFICE_UNIT) if unit == FEMALE_STAFF_UNIT else unit
+
+
+def works_with_after(
+    old_unit: str | None, new_unit: str | None, works_with: str | None
+) -> str | None:
+    """The choice after a move: someone from a company goes on working its shifts."""
+    old_unit, new_unit = (old_unit or "").strip(), (new_unit or "").strip()
+    if new_unit and new_unit != FEMALE_STAFF_UNIT:
+        return None
+    if new_unit and old_unit in SCHEDULE_UNITS:
+        return old_unit
+    # Without a unit it is kept, for a return from another site.
+    return works_with
 
 
 def _stored_unit(name: str) -> str:

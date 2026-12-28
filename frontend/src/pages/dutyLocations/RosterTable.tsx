@@ -6,7 +6,7 @@
  * Selection state is owned by the parent page; this component renders it and
  * reports toggles. `groups` is a Map<post, employees[]> for the active unit
  * (empty-string post key = "no post"). Female staff are keyed by position
- * instead, and the last column then shows the post.
+ * instead, and the last columns then show the post and whose schedule they follow.
  *
  * A departed group (Ended service, Transferred) is keyed by status instead of
  * post and is read-only: a departed employee cannot be selected for a
@@ -20,6 +20,7 @@ import { ArrowRight, Pencil } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { EmployeeLookupItem } from '@/lib/api'
 import { DUTY_COVER_SERVICE_PATH } from '@/lib/dutyCover'
+import { OFFICE_UNIT } from '@/lib/dutyUnits'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { pickPosition } from '@/lib/employeePosition'
 import { useIsMobile } from '@/lib/useIsMobile'
@@ -124,9 +125,10 @@ export function RosterTable({
                         </div>
                         <div
                           className="mt-0.5 truncate text-xs text-muted-foreground"
-                          dir="auto"
+                          dir={byPosition ? undefined : 'auto'}
                         >
-                          {detail(e)}
+                          <bdi>{detail(e)}</bdi>
+                          {byPosition && <> · {t('employees.fields.works_with')}: <bdi>{e.works_with ?? OFFICE_UNIT}</bdi></>}
                         </div>
                         {coverNote && (
                           <Link
@@ -168,6 +170,11 @@ export function RosterTable({
                     <th className="px-5 py-1.5 text-start text-[0.68em] font-bold uppercase tracking-[0.05em] text-faint">
                       {t(byPosition ? 'dutyLocations.field.post' : 'dutyLocations.column.position')}
                     </th>
+                    {byPosition && (
+                      <th className="px-5 py-1.5 text-start text-[0.68em] font-bold uppercase tracking-[0.05em] text-faint">
+                        {t('employees.fields.works_with')}
+                      </th>
+                    )}
                     {!departed && <th className="w-9 px-5 py-1.5" />}
                   </tr>
                 </thead>
@@ -215,6 +222,9 @@ export function RosterTable({
                         <td className="px-5 py-2 text-[0.92em] text-muted-foreground" dir="auto">
                           {detail(e)}
                         </td>
+                        {byPosition && (
+                          <td className="px-5 py-2 text-[0.92em] text-muted-foreground"><bdi>{e.works_with ?? OFFICE_UNIT}</bdi></td>
+                        )}
                         {!departed && (
                           <td className="px-5 py-2">
                             <button

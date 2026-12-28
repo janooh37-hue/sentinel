@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import ValidationFailedError
 from app.core.book_text import normalize_ar
 from app.core.clock import organization_today
-from app.core.duty import FEMALE_STAFF_UNIT, FEMALE_STAFF_UNIT_EN
+from app.core.duty import FEMALE_STAFF_UNIT, FEMALE_STAFF_UNIT_EN, SEED_UNITS
 from app.core.employee_list import (
     EmployeeList,
     EmployeeListError,
@@ -55,7 +55,6 @@ from app.schemas.employee_bulk import (
     EmployeeBulkRowWrite,
 )
 from app.services import employee_service
-from app.services.workforce_seed_service import DUTY_UNIT_TO_CREW
 
 _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 _LIMITS: Final = (
@@ -223,7 +222,7 @@ def _spellings(names: Iterable[str | None]) -> dict[str, str]:
 
 def _known_units(used: Iterable[str | None]) -> dict[str, str]:
     """The seeded units are known before anyone is in them."""
-    units = _spellings([*used, *DUTY_UNIT_TO_CREW])
+    units = _spellings([*used, *SEED_UNITS])
     return units | {_name_key(FEMALE_STAFF_UNIT_EN): FEMALE_STAFF_UNIT}
 
 

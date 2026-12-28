@@ -903,6 +903,7 @@ def end_crew_membership(
     return membership
 
 
+_DUTY_MOVE_REASON = "Duty location changed"
 _DUTY_RECONCILIATION_CONFLICT_CODE = "WORKFORCE_DUTY_RECONCILIATION_CONFLICT"
 _DUTY_RECONCILIATION_CONFLICT_MESSAGE = (
     "Duty location conflicts with recorded attendance or scheduled memberships."
@@ -932,6 +933,35 @@ def _next_shift_boundary_after(
             local.date() + timedelta(days=1), min(boundaries), tzinfo=zone
         )
     return _utc_naive(boundary_local)
+
+
+def _redirect_waiting_move(
+    db: Session,
+    waiting: WorkCrewMembership,
+    crew: WorkCrew,
+    *,
+    current_user: User | None,
+) -> None:
+    """Send a move that has not taken effect yet to another crew."""
+    before = {"crew_id": waiting.crew_id}
+    waiting.crew_id = crew.id
+    waiting.updated_by_user_id = _actor_id(db, current_user, None)
+    _audit(
+        db,
+        action="workforce.membership.redirected",
+        entity_type="work_crew_membership",
+        entity_id=waiting.id,
+        actor=_actor_label(current_user, None),
+        before=before,
+        after={"crew_id": crew.id},
+    )
+    _enqueue_evaluation(
+        db,
+        employee_id=waiting.employee_id,
+        starts_at=waiting.effective_from,
+        ends_at=waiting.effective_to or waiting.effective_from + timedelta(days=1),
+        reason_code="CREW_MEMBERSHIP_CHANGED",
+    )
 
 
 def reconcile_duty_crew_membership(
@@ -965,18 +995,20 @@ def reconcile_duty_crew_membership(
     conflicting future membership already scheduled for this employee, both
     block the move with ``ConflictError`` instead of being silently
     overwritten; the caller's transaction rolls back and nothing is lost.
+
+    An earlier move still waiting for its boundary is redirected instead: a
+    choice corrected before the next shift leaves no trace of the wrong crew.
     """
-    from app.core.duty import FEMALE_STAFF_UNIT
+    from app.core.duty import schedule_unit
     from app.services.workforce_seed_service import DUTY_UNIT_TO_CREW
 
     employee = db.get(Employee, employee_id)
     if employee is None or employee.status.lower() not in {s.lower() for s in WORKING_STATUSES}:
         return
     unit = (employee.duty_unit or "").strip()
-    # Female staff work office hours or shifts: their unit says nothing about the crew.
-    if not unit or unit == FEMALE_STAFF_UNIT:
+    if not unit:
         return
-    dest_code = DUTY_UNIT_TO_CREW.get(unit)
+    dest_code = DUTY_UNIT_TO_CREW.get(schedule_unit(unit, employee.works_with))
     if dest_code is None:
         return
 
@@ -994,13 +1026,28 @@ def reconcile_duty_crew_membership(
             )
         )
 
+    def _waiting_move(current: WorkCrewMembership) -> WorkCrewMembership | None:
+        if current.effective_to is None or current.end_reason != _DUTY_MOVE_REASON:
+            return None
+        return db.scalar(
+            select(WorkCrewMembership)
+            .join(WorkCrew, WorkCrew.id == WorkCrewMembership.crew_id)
+            .where(
+                WorkCrewMembership.employee_id == employee_id,
+                WorkCrewMembership.effective_from == current.effective_to,
+                WorkCrew.code.in_(DUTY_UNIT_TO_CREW.values()),
+            )
+        )
+
     current = _current_membership()
     if current is None:
         return
     current_crew = db.get(WorkCrew, current.crew_id)
     if current_crew is None or current_crew.code not in DUTY_UNIT_TO_CREW.values():
         return
-    if current_crew.code == dest_code:
+    waiting = _waiting_move(current)
+    heading_crew = db.get(WorkCrew, waiting.crew_id) if waiting is not None else current_crew
+    if heading_crew is not None and heading_crew.code == dest_code:
         return
 
     acquire_schedule_write_lock(db)
@@ -1018,15 +1065,22 @@ def reconcile_duty_crew_membership(
         raise NotFoundError("WORKFORCE_CREW_NOT_FOUND", "Crew was not found.")
     if not dest_crew.active:
         raise ValidationFailedError("WORKFORCE_CREW_INACTIVE", "Crew is retired.")
-    if dest_crew.id == current.crew_id:
+    waiting = _waiting_move(current)
+    # The membership this move replaces: its crew's coming cases go with it.
+    replaced = waiting or current
+    if dest_crew.id == replaced.crew_id:
         return
 
-    boundary = _next_shift_boundary_after(db, effective_at_n)
+    boundary = (
+        waiting.effective_from
+        if waiting is not None
+        else _next_shift_boundary_after(db, effective_at_n)
+    )
     if boundary is None:
         return
 
-    original_effective_to = current.effective_to
-    if original_effective_to is not None:
+    original_effective_to = replaced.effective_to
+    if waiting is None and original_effective_to is not None:
         successor = db.scalar(
             select(WorkCrewMembership)
             .where(
@@ -1047,7 +1101,7 @@ def reconcile_duty_crew_membership(
             # boundary is an intentional gap - fill it in, don't extend it.
             return
 
-    old_crew_code = current_crew.code
+    old_crew_code = db.get_one(WorkCrew, replaced.crew_id).code
     case_query = select(AttendanceCase).where(
         AttendanceCase.employee_id == employee_id,
         AttendanceCase.crew_code_snapshot == old_crew_code,
@@ -1092,30 +1146,34 @@ def reconcile_duty_crew_membership(
                 _DUTY_RECONCILIATION_CONFLICT_CODE, _DUTY_RECONCILIATION_CONFLICT_MESSAGE
             )
 
-    scope = organization_scope()
-    end_crew_membership(
-        db,
-        scope=scope,
-        crew_id=current.crew_id,
-        membership_id=current.id,
-        if_match=row_etag(current),
-        effective_to=boundary,
-        end_reason="Duty location changed",
-        current_user=current_user,
-    )
-    db.flush()
-    new_membership = create_crew_membership(
-        db,
-        scope=scope,
-        if_match=crew_membership_collection_etag(
-            _visible_crew_memberships(db, crew_id=dest_crew.id, scope=scope)
-        ),
-        employee_id=employee_id,
-        crew_id=dest_crew.id,
-        effective_from=boundary,
-        effective_to=original_effective_to,
-        current_user=current_user,
-    )
+    if waiting is not None:
+        _redirect_waiting_move(db, waiting, dest_crew, current_user=current_user)
+        new_membership = waiting
+    else:
+        scope = organization_scope()
+        end_crew_membership(
+            db,
+            scope=scope,
+            crew_id=current.crew_id,
+            membership_id=current.id,
+            if_match=row_etag(current),
+            effective_to=boundary,
+            end_reason=_DUTY_MOVE_REASON,
+            current_user=current_user,
+        )
+        db.flush()
+        new_membership = create_crew_membership(
+            db,
+            scope=scope,
+            if_match=crew_membership_collection_etag(
+                _visible_crew_memberships(db, crew_id=dest_crew.id, scope=scope)
+            ),
+            employee_id=employee_id,
+            crew_id=dest_crew.id,
+            effective_from=boundary,
+            effective_to=original_effective_to,
+            current_user=current_user,
+        )
     db.flush()
 
     if case_ids:

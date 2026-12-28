@@ -9,6 +9,7 @@ from datetime import UTC, date, timedelta
 from typing import cast
 
 from sqlalchemy import ColumnElement, delete, func, select
+from sqlalchemy import case as sql_case
 from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
@@ -340,19 +341,25 @@ class _Rotation:
         home_unit = func.trim(employee.duty_unit)
         opens = friday_window(end)[0]
         # Female staff on a company's shifts follow that rotation, not the office groups.
-        on_shifts = (
-            select(WorkCrewMembership.employee_id)
-            .join(WorkCrew, WorkCrew.id == WorkCrewMembership.crew_id)
+        # Their crew on that day decides; without one yet, whom they are to work with.
+        crew_then = (
+            select(WorkCrew.code)
+            .join(WorkCrewMembership, WorkCrew.id == WorkCrewMembership.crew_id)
             .where(
-                WorkCrew.code != OFFICE_CREW_CODE,
+                WorkCrewMembership.employee_id == employee.id,
                 WorkCrewMembership.effective_from <= opens,
                 WorkCrewMembership.effective_to.is_(None)
                 | (WorkCrewMembership.effective_to > opens),
             )
+            .limit(1)
+            .scalar_subquery()
         )
-        office = (home_unit == OFFICE_UNIT) | (
-            (home_unit == FEMALE_STAFF_UNIT) & employee.id.not_in(on_shifts)
+        planned = sql_case(
+            (func.coalesce(employee.works_with, OFFICE_UNIT) == OFFICE_UNIT, OFFICE_CREW_CODE),
+            else_="",
         )
+        office_crew = func.coalesce(crew_then, planned) == OFFICE_CREW_CODE
+        office = (home_unit == OFFICE_UNIT) | ((home_unit == FEMALE_STAFF_UNIT) & office_crew)
         working = employee.status.in_(WORKING_STATUSES)
         if not _recording(end):
             return serving & office & working
@@ -394,8 +401,9 @@ class _Rotation:
         grouped = employee.id.in_(select(m.FridayMember.employee_id)) | employee.id.in_(
             self.changes
         )
-        then_office = employee.id.in_(
-            [key for key, was in units.items() if was in (OFFICE_UNIT, FEMALE_STAFF_UNIT)]
+        then_office = employee.id.in_([key for key, was in units.items() if was == OFFICE_UNIT]) | (
+            employee.id.in_([key for key, was in units.items() if was == FEMALE_STAFF_UNIT])
+            & office_crew
         )
         still_office = office & (employee.id.not_in(units) | then_office)
         served = working | employee.end_date.is_not(None) | then_office

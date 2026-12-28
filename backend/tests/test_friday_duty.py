@@ -95,9 +95,20 @@ def test_female_staff_join_fridays_unless_they_work_a_company_shift(client, api_
     women = "العنصر النسائي"
     seed_workforce_roster(api_db, scope=organization_scope(), actor_user_id=1)
     crew = api_db.scalar(select(WorkCrew).where(WorkCrew.code == "crew_1"))
-    for eid, title in (("T0901", "رئيسة قسم النزيلات"), ("T0902", "حارس أمن")):
+    for eid, title, works_with in (
+        ("T0901", "رئيسة قسم النزيلات", None),
+        ("T0902", "حارس أمن", None),  # a crew already, see below
+        ("T0903", "حارس أمن", "السرية الثانية"),  # no crew yet
+    ):
         api_db.add(
-            m.Employee(id=eid, name_en=eid, position_ar=title, duty_unit=women, status="Active")
+            m.Employee(
+                id=eid,
+                name_en=eid,
+                position_ar=title,
+                duty_unit=women,
+                works_with=works_with,
+                status="Active",
+            )
         )
     api_db.flush()
     api_db.add(
@@ -112,7 +123,7 @@ def test_female_staff_join_fridays_unless_they_work_a_company_shift(client, api_
     api_db.commit()
     week = _week(client)
     rows = {row["employee_id"]: row for row in week["rows"]}
-    assert "T0901" in rows and "T0902" not in rows
+    assert [eid for eid in rows if eid.startswith("T")] == ["T0901"]
     assert (rows["T0901"]["duty_unit"], rows["T0901"]["branch"]) == (women, women)
     assert rows["T0901"]["rank"] < rows["G9100"]["rank"]
 

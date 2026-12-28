@@ -15,6 +15,7 @@
 
 import { z } from 'zod'
 
+import { SCHEDULE_UNITS } from '@/lib/dutyUnits'
 import { EMPLOYEE_SITES } from '@/lib/employeeSite'
 import { EMPLOYEE_NUMBER } from '@/lib/gnumber'
 
@@ -67,6 +68,7 @@ export const employeeFormSchema = z
     department: optionalText(128),
     duty_unit: newPlace,
     duty_post: newPlace,
+    works_with: z.enum(SCHEDULE_UNITS).optional(),
     position: optionalText(128),
     position_ar: optionalText(128),
     other: optionalText(),
