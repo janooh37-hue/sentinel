@@ -22,6 +22,8 @@ interface Props {
   frame: Omit<PaperFrame, 'title' | 'lineTotal' | 'lang' | 'orient'>
   settings: AttendanceSettings
   days: PaperDay[]
+  /** The registered leave behind the calendar is this reader's to see, not only the duty verdicts. */
+  leaveRecords: boolean
 }
 
 const GLYPH: Record<PaperState, ReactNode> = {
@@ -85,7 +87,7 @@ function weekdayOf(iso: string): number {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay()
 }
 
-export function AttendancePaper({ frame, settings, days }: Props): React.JSX.Element {
+export function AttendancePaper({ frame, settings, days, leaveRecords }: Props): React.JSX.Element {
   const lang = settings.lang
   const t = usePaperT(lang)
   const exceptions = exceptionCases(days)
@@ -144,6 +146,10 @@ export function AttendancePaper({ frame, settings, days }: Props): React.JSX.Ele
         <BiometricCalendar key={month} month={month} byDate={byDate} settings={settings} t={t} showMonth={!wholeMonth} />,
       )
     }
+  }
+  // Without the leave records the totals count duties, so the paper says what they leave out.
+  if (!leaveRecords) {
+    blocks.push(<p className="st-note" key="scope">{t('statementPrint.paper.dutyLeaveOnly')}</p>)
   }
   if (settings.notes) blocks.push(<PolicyNotes key="notes" days={days} t={t} />)
 

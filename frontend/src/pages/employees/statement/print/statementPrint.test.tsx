@@ -816,6 +816,8 @@ describe('fix round', () => {
     expect(summary).toHaveTextContent(/On leave:\s*1/)
     expect(summary).toHaveTextContent(/National Service:\s*1/)
     expect(summary).toHaveTextContent(/Absent:\s*1/)
+    // The same totals would be read as complete: with leave access they also count rest days.
+    expect(sheet()).toHaveTextContent('Leave on rest days and exit permits are not listed.')
   })
 })
 
