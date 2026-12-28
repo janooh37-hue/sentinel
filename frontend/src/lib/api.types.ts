@@ -44862,7 +44862,9 @@ export interface operations {
     };
     upload_person_document_api_v1_permits__permit_id__people__person_id__document_post: {
         parameters: {
-            query?: never;
+            query?: {
+                fill?: boolean;
+            };
             header?: never;
             path: {
                 permit_id: number;
@@ -45035,7 +45037,9 @@ export interface operations {
     };
     upload_vehicle_document_api_v1_permits__permit_id__vehicles__vehicle_id__document_post: {
         parameters: {
-            query?: never;
+            query?: {
+                fill?: boolean;
+            };
             header?: never;
             path: {
                 permit_id: number;

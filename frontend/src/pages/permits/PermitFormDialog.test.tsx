@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { toast } from '@/lib/toast'
 
-import { api, type PermitRead } from '@/lib/api'
+import { api, ApiError, type PermitRead } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { PermitFormDialog } from './PermitFormDialog'
+import { parsePastedVehicles } from './rosterRows'
 
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ capabilities: new Set(['permits.create', 'permits.edit']), isLoading: false, has: () => true }),
@@ -534,7 +535,7 @@ describe('PermitFormDialog', () => {
       expect(screen.getByDisplayValue('Hilux')).toBeInTheDocument()
       expect(screen.getByText('1 licence missing')).toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: /issue permit/i }))
-      await waitFor(() => expect(upload).toHaveBeenCalledWith(7, 70, expect.objectContaining({ name: 'ali.pdf' })))
+      await waitFor(() => expect(upload).toHaveBeenCalledWith(7, 70, expect.objectContaining({ name: 'ali.pdf' }), false))
     })
 
     it('shows the last valid day', async () => {
@@ -644,7 +645,7 @@ describe('PermitFormDialog', () => {
         vehicles: [{ id: 21, plate_no: 'A 1', make_model: 'Hilux', license_doc_name: null }],
       } as unknown as PermitRead
       const update = vi.mocked(api.updatePermit).mockResolvedValue({
-        ...permit, people: [permit.people[0], permit.people[2], { id: 14 }],
+        ...permit, people: [permit.people[0], permit.people[2], { id: 14, name: 'New', uae_id: '784-4', role: 'Welder', nationality: null }],
       } as never)
       const personScan = vi.mocked(api.uploadPersonDocument).mockResolvedValue({ id: 7 } as never)
       const licence = vi.mocked(api.uploadVehicleDocument).mockResolvedValue({ id: 7 } as never)
@@ -665,7 +666,7 @@ describe('PermitFormDialog', () => {
       await screen.findByText(/licence attached, but it could not be read/i)
       await userEvent.click(screen.getByRole('button', { name: /save permit/i }))
 
-      await waitFor(() => expect(licence).toHaveBeenCalledWith(7, 21, expect.objectContaining({ name: 'licence.jpg' })))
+      await waitFor(() => expect(licence).toHaveBeenCalledWith(7, 21, expect.objectContaining({ name: 'licence.jpg' }), false))
       expect(update).toHaveBeenCalledTimes(1)
       expect(update).toHaveBeenCalledWith(7, expect.objectContaining({
         people: [
@@ -677,7 +678,7 @@ describe('PermitFormDialog', () => {
         remove_vehicles: [],
       }))
       expect(personScan).toHaveBeenCalledTimes(1)
-      expect(personScan).toHaveBeenCalledWith(7, 14, expect.objectContaining({ name: 'new.jpg' }))
+      expect(personScan).toHaveBeenCalledWith(7, 14, expect.objectContaining({ name: 'new.jpg' }), false)
     })
 
     it('attaches a missing scan without making the letter again', async () => {
@@ -697,9 +698,75 @@ describe('PermitFormDialog', () => {
       const save = screen.getByRole('button', { name: /save permit/i })
       await waitFor(() => expect(save).toBeEnabled())
       await userEvent.click(save)
-      await waitFor(() => expect(upload).toHaveBeenCalledWith(7, 11, expect.objectContaining({ name: 'id.jpg' })))
+      await waitFor(() => expect(upload).toHaveBeenCalledWith(7, 11, expect.objectContaining({ name: 'id.jpg' }), false))
       expect(update).not.toHaveBeenCalled()
     })
+
+    const withAli = (extra: object = {}): PermitRead => ({
+      ...editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }),
+      updated_at: '2026-08-01T00:00:00Z',
+      people: [{ id: 11, name: 'Ali', uae_id: '784-1', role: 'Electrician', nationality: null, id_doc_name: null }],
+      ...extra,
+    }) as unknown as PermitRead
+    const omar = { id: 12, name: 'Omar', uae_id: '784-2', role: 'Driver', nationality: null, id_doc_name: null }
+    const addOmar = async (): Promise<void> => {
+      await userEvent.click(screen.getByRole('button', { name: /add another person/i }))
+      await userEvent.type(screen.getAllByLabelText('Full name')[1], 'Omar')
+      await userEvent.type(screen.getAllByLabelText('UAE ID')[1], '784-2')
+      await userEvent.type(screen.getAllByLabelText('Job / trade')[1], 'Driver')
+    }
+
+    it.each([
+      ['closes when the edit stands without its letter', '2026-08-01T00:05:00Z', true],
+      ['stays open when nothing was saved', '2026-08-01T00:00:00Z', false],
+    ])('%s', async (_name, updated_at, stands) => {
+      const permit = withAli()
+      const update = vi.mocked(api.updatePermit).mockReset().mockRejectedValue(new ApiError(404, 'BOOK_NOT_FOUND', 'Book 9 not found'))
+      const get = vi.spyOn(api, 'getPermit').mockResolvedValue(
+        withAli({ updated_at, ...(stands && { people: [permit.people[0], omar] }) }),
+      )
+      vi.mocked(toast.error).mockClear()
+      const onSaved = vi.fn()
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PermitFormDialog open permit={permit} onOpenChange={vi.fn()} onSaved={onSaved} />
+        </QueryClientProvider>,
+      )
+      await addOmar()
+      await userEvent.click(screen.getByRole('button', { name: /save permit/i }))
+      await waitFor(() => expect(toast.error).toHaveBeenCalled())
+      expect(update).toHaveBeenCalledTimes(1)
+      expect(onSaved).toHaveBeenCalledTimes(stands ? 1 : 0)
+      expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(stands ? /was saved, but its letter/ : /^Book 9 not found$/)
+      get.mockRestore()
+    })
+
+    it('takes no more changes while it is being saved', async () => {
+      vi.mocked(api.updatePermit).mockReset().mockReturnValue(new Promise(() => {}))
+      renderForm(withAli())
+      const job = screen.getByLabelText('Job / trade')
+      await userEvent.type(job, ' lead')
+      expect(job.closest('[inert]')).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: /save permit/i }))
+      expect(job.closest('[inert]')).not.toBeNull()
+    })
+
+    it('asks before closing when the only change is a dropped scan', async () => {
+      vi.mocked(api.scanEmiratesId).mockReset().mockResolvedValue({ name: 'Dropped', uae_id: '784-3', nationality: null })
+      renderForm(withAli())
+      fireEvent.drop(screen.getByRole('button', { name: /add another person/i }), {
+        dataTransfer: { types: ['Files'], files: [scan('dropped.jpg')] },
+      })
+      expect(await screen.findByDisplayValue('Dropped')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: /^cancel$/i }))
+      expect(await screen.findByText('Close without saving?')).toBeInTheDocument()
+    })
+
+    it.each([['الشارقه', 'الشارقة'], ['ام القيوين', 'أم القيوين'], ['Ras al-Khaimah', 'رأس الخيمة'], ['DXB', 'دبي']])(
+      'reads the pasted emirate %s', (typed, emirate) => {
+        expect(parsePastedVehicles(`1\t${typed}`)[0].plate_emirate).toBe(emirate)
+      },
+    )
 
     it('reads several licences, and adds vehicles pasted from a spreadsheet', async () => {
       vi.mocked(api.scanVehicleLicence)

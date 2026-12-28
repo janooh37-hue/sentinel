@@ -28630,6 +28630,16 @@
               "type": "integer",
               "title": "Person Id"
             }
+          },
+          {
+            "name": "fill",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Fill"
+            }
           }
         ]
       },
@@ -28941,6 +28951,16 @@
             "schema": {
               "type": "integer",
               "title": "Vehicle Id"
+            }
+          },
+          {
+            "name": "fill",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Fill"
             }
           }
         ]

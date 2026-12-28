@@ -13,6 +13,7 @@ import { toast } from '@/lib/toast'
 
 import {
   api,
+  ApiError,
   apiErrorMessage,
   type PermitAccessAreas,
   type PermitLocationZone,
@@ -65,6 +66,20 @@ interface Props {
   permit?: PermitRead | null
   onOpenChange: (open: boolean) => void
   onSaved: (permit: PermitRead) => void
+}
+
+interface SavedPermit {
+  permit: PermitRead
+  /** Why the letter was not made again, when the edit itself stands. */
+  letterError?: unknown
+}
+
+/** The entry a new row became. The server gives it to one already there with the same number. */
+function entryOf<T extends { id: number }>(entries: T[], before: T[], taken: Set<number>, same: (entry: T) => boolean): number | undefined {
+  const alike = entries.filter((entry) => !taken.has(entry.id) && same(entry))
+  const id = (alike.find((entry) => !before.some((old) => old.id === entry.id)) ?? alike[0])?.id
+  if (id !== undefined) taken.add(id)
+  return id
 }
 
 function accessOf(permit: PermitRead | null | undefined): FormAccessAreas {
@@ -265,42 +280,75 @@ function PermitForm({
     purpose.trim() === (permit.purpose ?? '') &&
     permit.access_areas != null && JSON.stringify(accessAreas) === JSON.stringify(accessOf(permit))
 
+  /** The permit when this edit is on it although the save failed: its answer was lost, or only
+   *  the new letter could not be made. Sent again, new rows without a number would be added twice. */
+  const standing = async (before: PermitRead, err: unknown): Promise<PermitRead | null> => {
+    if (err instanceof ApiError && [401, 403, 409, 422].includes(err.status)) return null
+    const now = await api.getPermit(before.id).catch(() => null)
+    if (!now || now.updated_at === before.updated_at) return null
+    const people = now.people.map(savedPerson)
+    const vehicles = now.vehicles.map(savedVehicle)
+    const saved =
+      now.company === company.trim() && now.start_date.slice(0, 10) === startDate &&
+      (now.purpose ?? '') === purpose.trim() &&
+      now.validity.value === validity.value && now.validity.unit === validity.unit &&
+      gone(before.people, listed).every((id) => people.every((row) => row.id !== id)) &&
+      gone(before.vehicles, listedVehicles).every((id) => vehicles.every((row) => row.id !== id)) &&
+      changedPeople.every((row) => people.some((other) => !isChanged(other.saved, personPayload(row)))) &&
+      changedVehicles.every((row) => vehicles.some((other) => !isChanged(other.saved, vehiclePayload(row))))
+    return saved ? now : null
+  }
+
   /** Saves the header, people and vehicles together, then attaches the new scans. */
-  const saveEdit = async (before: PermitRead, header: PermitUpdate): Promise<PermitRead> => {
-    const newPeople = listed.filter((row) => row.id === undefined)
-    const newVehicles = listedVehicles.filter((row) => row.id === undefined)
-    let saved = onlyScans ? before : await api.updatePermit(before.id, {
-      ...header,
-      people: changedPeople.map((row) => ({ id: row.id, ...personPayload(row) })),
-      vehicles: changedVehicles.map((row) => ({ id: row.id, ...vehiclePayload(row) })),
-      remove_people: gone(before.people, people),
-      remove_vehicles: gone(before.vehicles, vehicles),
-    })
-    // Entries come back oldest first, so the new ones are the last ones.
-    const addedPeople = newPeople.length ? saved.people.slice(-newPeople.length) : []
-    const addedVehicles = newVehicles.length ? saved.vehicles.slice(-newVehicles.length) : []
+  const saveEdit = async (before: PermitRead, header: PermitUpdate): Promise<SavedPermit> => {
+    let saved = before
+    let letterError: unknown
+    if (!onlyScans) {
+      try {
+        saved = await api.updatePermit(before.id, {
+          ...header,
+          people: changedPeople.map((row) => ({ id: row.id, ...personPayload(row) })),
+          vehicles: changedVehicles.map((row) => ({ id: row.id, ...vehiclePayload(row) })),
+          remove_people: gone(before.people, people),
+          remove_vehicles: gone(before.vehicles, vehicles),
+        })
+      } catch (err) {
+        const now = await standing(before, err)
+        if (!now) throw err
+        saved = now
+        letterError = err
+      }
+    }
+    const takenPeople = new Set<number>()
+    const takenVehicles = new Set<number>()
+    const { people: savedPeople, vehicles: savedVehicles } = saved
     let failed = 0
     for (const row of [...listed, ...listedVehicles]) {
-      if (!row.file) continue
       const isPerson = 'uae_id' in row
-      const id = row.id ?? (isPerson ? addedPeople[newPeople.indexOf(row)] : addedVehicles[newVehicles.indexOf(row)])?.id
-      if (id === undefined) continue
+      const id = row.id ?? (isPerson
+        ? entryOf(savedPeople, before.people, takenPeople, (person) => !isChanged(savedPerson(person).saved, personPayload(row)))
+        : entryOf(savedVehicles, before.vehicles, takenVehicles, (vehicle) => !isChanged(savedVehicle(vehicle).saved, vehiclePayload(row))))
+      if (!row.file) continue
+      if (id === undefined) {
+        failed += 1
+        continue
+      }
       try {
         saved = await (isPerson
-          ? api.uploadPersonDocument(before.id, id, row.file)
-          : api.uploadVehicleDocument(before.id, id, row.file))
+          ? api.uploadPersonDocument(before.id, id, row.file, false)
+          : api.uploadVehicleDocument(before.id, id, row.file, false))
       } catch {
         failed += 1
       }
     }
     if (failed > 0) toast.warning(t('permits.attachFailed', { count: failed }), { reference: saved.permit_no ?? undefined })
-    return saved
+    return { permit: saved, letterError }
   }
 
   const mutation = useMutation({
     onMutate: () => onSaving(true),
     onSettled: () => onSaving(false),
-    mutationFn: async (): Promise<PermitRead> => {
+    mutationFn: async (): Promise<SavedPermit> => {
       const header = {
         company: company.trim(),
         access_areas: accessAreas,
@@ -326,12 +374,12 @@ function PermitForm({
       listed.forEach((row, index) => {
         const { file } = row
         const person = created.people?.[index]
-        if (file && person) uploads.push(() => api.uploadPersonDocument(id, person.id, file))
+        if (file && person) uploads.push(() => api.uploadPersonDocument(id, person.id, file, false))
       })
       listedVehicles.forEach((row, index) => {
         const { file } = row
         const vehicle = created.vehicles?.[index]
-        if (file && vehicle) uploads.push(() => api.uploadVehicleDocument(id, vehicle.id, file))
+        if (file && vehicle) uploads.push(() => api.uploadVehicleDocument(id, vehicle.id, file, false))
       })
       let failed = 0
       for (const upload of uploads) {
@@ -342,15 +390,19 @@ function PermitForm({
         }
       }
       if (failed > 0) toast.warning(t('permits.attachFailed', { count: failed }), { reference: created.permit_no ?? undefined })
-      return created
+      return { permit: created }
     },
-    onSuccess: (data) => {
+    onSuccess: ({ permit: data, letterError }) => {
       void qc.invalidateQueries({ queryKey: ['permits-list'] })
       void qc.invalidateQueries({ queryKey: ['permits-summary'] })
       if (permit) {
         void qc.invalidateQueries({ queryKey: ['permit', data.id] })
         void qc.invalidateQueries({ queryKey: ['books', 'permit'] })
-        if (onlyScans) toast.success(t('common.savedToast'), { reference: data.permit_no ?? undefined })
+        if (letterError !== undefined) {
+          toast.error(t('permits.form.savedWithoutLetter', { reason: apiErrorMessage(letterError) }), {
+            reference: data.permit_no ?? undefined,
+          })
+        } else if (onlyScans) toast.success(t('common.savedToast'), { reference: data.permit_no ?? undefined })
         else reportPermitEdit(t, permit, data)
       } else {
         // The page owns the "issued" toast (it knows the new permit_no).
@@ -435,10 +487,17 @@ function PermitForm({
         )}
       </DialogHeader>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-sm max-md:px-3" onChange={onDirty} onClick={(e) => {
-        // Zone, validity and row buttons change the form without a change event.
-        if ((e.target as HTMLElement).closest('button')) onDirty()
-      }}>
+      <div
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-sm max-md:px-3"
+        // The form closes once saved, so nothing may be typed or dropped into it meanwhile.
+        inert={mutation.isPending}
+        onChange={onDirty}
+        onDrop={onDirty}
+        onClick={(e) => {
+          // Zone, validity and row buttons change the form without a change event.
+          if ((e.target as HTMLElement).closest('button')) onDirty()
+        }}
+      >
         <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start lg:gap-5">
           <div className="flex min-w-0 flex-col gap-6">
             {shows('company') && (

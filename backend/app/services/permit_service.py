@@ -981,29 +981,51 @@ def suggestions(db: Session, *, limit: int = 100) -> PermitSuggestions:
 
 
 def _save_roster(row: Permit, payload: PermitUpdate) -> None:
-    """Add, change and remove people and vehicles as one edit names them."""
+    """Add, change and remove people and vehicles as one edit names them.
+
+    Safe to send again after an answer was lost: whoever is already on the permit is not
+    added twice, and removing an entry that is gone does nothing."""
     now = _utcnow()
+    # First, so a new entry may take the number of one that leaves.
+    for person in _active_people(row):
+        if person.id in payload.remove_people:
+            person.removed_at = now
+    for car in _active_vehicles(row):
+        if car.id in payload.remove_vehicles:
+            car.removed_at = now
     for entry in payload.people:
         values = entry.model_dump(exclude={"id"})
-        if entry.id is None:
-            row.people.append(PermitPerson(**values))
-        else:
+        if entry.id is not None:
             _assign(_active_entry(row, "person", entry.id), values)
+        elif known := _same(_active_people(row), values, ("uae_id",)):
+            _assign(known, values)
+        else:
+            row.people.append(PermitPerson(**values))
     for vehicle in payload.vehicles:
         values = vehicle.model_dump(exclude={"id"}, exclude_unset=True)
         values = {k: (v.strip() or None) if isinstance(v, str) else v for k, v in values.items()}
-        if vehicle.id is None:
-            row.vehicles.append(PermitVehicle(**values))
-        else:
+        plate = ("plate_no", "plate_emirate", "plate_category")
+        if vehicle.id is not None:
             _assign(_active_entry(row, "vehicle", vehicle.id), values)
-    for person_id in payload.remove_people:
-        _active_entry(row, "person", person_id).removed_at = now
-    for vehicle_id in payload.remove_vehicles:
-        _active_entry(row, "vehicle", vehicle_id).removed_at = now
+        elif known := _same(_active_vehicles(row), values, plate):
+            _assign(known, values)
+        else:
+            row.vehicles.append(PermitVehicle(**values))
     if payload.remove_people and not _active_people(row):
         raise ValidationFailedError(
             "PERMIT_NO_PEOPLE", "A permit must authorize at least one person."
         )
+
+
+def _same[T: (PermitPerson, PermitVehicle)](
+    entries: Sequence[T], values: dict[str, Any], names: Sequence[str]
+) -> T | None:
+    """The entry with the same number. The first of ``names`` is the number itself."""
+    if not values.get(names[0]):
+        return None
+    return next(
+        (e for e in entries if all((getattr(e, n) or None) == values.get(n) for n in names)), None
+    )
 
 
 def _assign(entry: PermitPerson | PermitVehicle, values: dict[str, Any]) -> None:
@@ -1615,13 +1637,14 @@ def attach_person_document(
     filename: str,
     data: bytes,
     *,
+    fill: bool = True,
     actor: str | None = None,
 ) -> Permit:
     """Attach (or replace) a scan of the person's UAE ID card. Opportunistically
-    OCR-fills the UAE ID number when it is not already set."""
+    OCR-fills the UAE ID number when it is not already set, unless ``fill`` is off."""
     person = _find_person(get_permit(db, permit_id), person_id)
     _check_size(data)  # before the slow read
-    extracted = None if person.uae_id else _extract_uae_id(data)
+    extracted = _extract_uae_id(data) if fill and not person.uae_id else None
     with record_lock("permit", permit_id):
         db.rollback()  # reading the scan took seconds: load the permit as it is now
         row = get_permit(db, permit_id)
@@ -1679,15 +1702,17 @@ def attach_vehicle_document(
     filename: str,
     data: bytes,
     *,
+    fill: bool = True,
     actor: str | None = None,
 ) -> Permit:
     """Attach (or replace) a scan of the vehicle licence (mulkiya).
     Opportunistically OCR-fills the plate number and extended mulkiya fields
     when they are not already set, then regenerates the permit book if anything
-    changed, unless its letter was edited in Word."""
+    changed, unless its letter was edited in Word. Without ``fill`` the scan is only
+    attached: the form has read it already, and what it left blank is meant."""
     _find_vehicle(get_permit(db, permit_id), vehicle_id)
     _check_size(data)  # before the slow read
-    filled = scan_vehicle_licence(data)
+    filled = scan_vehicle_licence(data) if fill else VehicleLicenceScan()
     with record_lock("permit", permit_id):
         db.rollback()  # reading the scan took seconds: load the permit as it is now
         return _save_vehicle_document(

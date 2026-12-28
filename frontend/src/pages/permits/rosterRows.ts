@@ -222,10 +222,18 @@ function isoDate(text: string): string {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(iso) ? iso : ''
 }
 
+/** Hamza, ta marbuta, spaces and case do not make another emirate. */
+const emirateKey = (text: string): string =>
+  text.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/[\s.-]/g, '')
+/** Plate codes, most of them also in backend `core/extraction/vehicle_licence.py`. */
+const EMIRATE_CODES: Record<string, string> = {
+  auh: 'أبوظبي', ad: 'أبوظبي', dxb: 'دبي', shj: 'الشارقة', ajm: 'عجمان', uaq: 'أم القيوين', rak: 'رأس الخيمة', fuj: 'الفجيرة',
+}
+const EMIRATE_NAMES = new Map(EMIRATES.flatMap(({ value, label }) => label.split(' — ').map((name) => [emirateKey(name), value])))
+
 function emirateOf(text: string): string {
-  const typed = text.trim().toLowerCase().replace(/[أإآ]/g, 'ا')
-  return EMIRATES.find(({ label }) =>
-    label.toLowerCase().replace(/[أإآ]/g, 'ا').split(' — ').includes(typed))?.value ?? ''
+  const typed = emirateKey(text)
+  return EMIRATE_NAMES.get(typed) ?? EMIRATE_CODES[typed] ?? ''
 }
 
 /** Vehicles pasted from a spreadsheet, in the order of the letter's vehicles table. */

@@ -1442,6 +1442,8 @@
     "form": {
       "newTitle": "Issue a permit",
       "editScansOnly": "Only scans were added. The letter and its approval stay as they are.",
+      "savedWithoutLetter": "The permit was saved, but its letter was not made again: {{reason}}",
+      "rosterChanged": "Someone changed this permit meanwhile. Reopen it and try again.",
       "editTitle": "Edit permit",
       "help": "Fill in the company, zones and people. The summary shows what is still missing.",
       "company": "Company",

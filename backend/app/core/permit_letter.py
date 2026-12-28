@@ -39,6 +39,10 @@ _ZONES: dict[str, tuple[str, str, str]] = {
 }
 _NBSP = "\u00a0"
 
+# The tables' titles; ``core.permit_letter_reader`` finds its way by them.
+PEOPLE_TITLE = "الجدول الأول: بيانات الأفراد"
+VEHICLES_TITLE = "الجدول الثاني: بيانات المركبات"
+
 
 @dataclass(frozen=True, slots=True)
 class PermitRenewalReference:
@@ -134,7 +138,7 @@ def _people_table(people: list[dict[str, str]]) -> str:
         '<table style="font-size:10pt; text-align:center; width:auto">'
         "<thead>"
         '<tr><th colspan="5" style="background-color:#e6f4f1; color:#0f766e">'
-        "الجدول الأول: بيانات الأفراد</th></tr>"
+        f"{PEOPLE_TITLE}</th></tr>"
         '<tr style="background-color:#eef2f6">'
         "<th>م</th><th>الاسم</th><th>رقم الهوية</th><th>الجنسية</th><th>المهنة</th></tr>"
         f"</thead><tbody>{rows}</tbody></table>"
@@ -155,7 +159,7 @@ def _vehicle_table(vehicles: list[dict[str, str]]) -> str:
         '<table style="font-size:9pt; text-align:center; width:auto">'
         "<thead>"
         '<tr><th colspan="7" style="background-color:#e6f4f1; color:#0f766e">'
-        "الجدول الثاني: بيانات المركبات</th></tr>"
+        f"{VEHICLES_TITLE}</th></tr>"
         '<tr style="background-color:#eef2f6">'
         "<th>اللوحة</th><th>الإمارة</th><th>الفئة</th><th>رقم المرور</th>"
         "<th>الطراز / النوع</th><th>اللون</th><th>انتهاء الرخصة</th></tr>"

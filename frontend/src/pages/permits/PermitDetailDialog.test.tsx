@@ -136,6 +136,27 @@ describe('PermitDetailDialog', () => {
     await waitFor(() => expect(notice).not.toBeInTheDocument())
   })
 
+  it('takes the letter notice away with the right to edit permits', async () => {
+    const changes = {
+      people_added: ['Khalid'], people_changed: [], people_removed: [],
+      vehicles_added: [], vehicles_changed: [], vehicles_removed: [], unread: [],
+    }
+    vi.spyOn(api, 'getPermitLetterChanges').mockResolvedValue(changes)
+    const apply = vi.spyOn(api, 'applyPermitLetterChanges')
+      .mockRejectedValueOnce(new ApiError(503, 'DOWN', 'Down'))
+      .mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No'))
+    renderDetail({ book_id: 7 })
+    const notice = await screen.findByRole('region', { name: /edited in word/i })
+    const update = within(notice).getByRole('button', { name: /update permit from letter/i })
+    await userEvent.click(update)
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(update).toBeEnabled())
+    expect(notice).toHaveTextContent('Khalid')
+    await userEvent.click(update)
+    await waitFor(() => expect(notice).not.toBeInTheDocument())
+    expect(screen.queryByText(/Khalid/)).not.toBeInTheDocument()
+  })
+
   it('Add vehicle sends the chosen emirate', async () => {
     const addSpy = vi
       .spyOn(api, 'addPermitVehicle')
@@ -387,7 +408,7 @@ describe('PermitDetailDialog', () => {
       { name: 'Jane Doe', uae_id: '784-123', nationality: null, role: 'Electrician' },
       { name: 'Omar', uae_id: '784-2', nationality: null, role: 'Driver' },
     ]))
-    await waitFor(() => expect(uploadSpy).toHaveBeenCalledWith(99, 9, scan))
+    await waitFor(() => expect(uploadSpy).toHaveBeenCalledWith(99, 9, scan, false))
     expect(uploadSpy).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.getByLabelText('Full name')).toHaveValue(''))
   })
@@ -431,7 +452,7 @@ describe('PermitDetailDialog', () => {
     await userEvent.upload(screen.getByLabelText(/scan licence/i), second)
     await screen.findByDisplayValue('14/58216')
     await userEvent.click(screen.getByRole('button', { name: /^add vehicle$/i }))
-    await waitFor(() => expect(upload).toHaveBeenCalledWith(99, 8, second))
+    await waitFor(() => expect(upload).toHaveBeenCalledWith(99, 8, second, false))
   })
 
   it('asks before leaving with people who were not added', async () => {

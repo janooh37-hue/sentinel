@@ -11,12 +11,15 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from docx import Document as open_docx
+from docx.oxml.ns import qn
 
 from app.core.book_text import normalize_ar
 from app.core.extraction.dates import parse_date
 from app.core.extraction.vehicle_licence import normalize_arabic_digits, normalize_emirate
+from app.core.permit_letter import PEOPLE_TITLE, VEHICLES_TITLE
 
 _PEOPLE_HEADINGS = {
     "الاسم": "name",
@@ -33,6 +36,11 @@ _VEHICLE_HEADINGS = {
     "اللون": "colour",
     "انتهاء الرخصة": "reg_expiry",
 }
+_TBL, _TR, _TRPR, _TC, _T, _DEL, _DELETED_T, _HYPHEN = (
+    qn(f"w:{name}") for name in ("tbl", "tr", "trPr", "tc", "t", "del", "delText", "noBreakHyphen")
+)
+_TEXT = (_T, _DELETED_T, _HYPHEN, qn("w:p"), qn("w:tab"), qn("w:br"), qn("w:cr"))
+_REMOVED = (_DEL, qn("w:moveFrom"))
 _YEAR_FIRST = re.compile(r"(\d{4})[/.\-](\d{1,2})[/.\-](\d{1,2})")
 
 LetterRow = dict[str, str | date | None]
@@ -45,12 +53,16 @@ class LetterRoster:
 
     people: list[LetterRow] | None = None
     vehicles: list[LetterRow] | None = None
-    # Rows with something in them that could not be read as a person or a vehicle.
+    # What the letter lists that could not be read as a person or a vehicle. Someone who
+    # looks gone may be here, so nobody is removed while there is any.
     unread: list[str] = field(default_factory=list)
 
 
 def _heading_key(text: str) -> str:
     return re.sub(r"\s", "", normalize_ar(text))
+
+
+_TITLES = {_heading_key(title) for title in (PEOPLE_TITLE, VEHICLES_TITLE)}
 
 
 def _columns(cells: Sequence[str], headings: Mapping[str, str]) -> dict[int, str]:
@@ -60,18 +72,6 @@ def _columns(cells: Sequence[str], headings: Mapping[str, str]) -> dict[int, str
         for index, cell in enumerate(cells)
         if (key := _heading_key(cell)) in names
     }
-
-
-def _rows(
-    table: Sequence[Sequence[str]], headings: Mapping[str, str], required: str
-) -> list[dict[str, str]] | None:
-    """The rows under the heading row, blank ones left out; ``None`` for another table."""
-    for at, cells in enumerate(table):
-        columns = _columns(cells, headings)
-        if len(columns) >= 3 and required in columns.values():
-            rows = [{name: row[i] for i, name in columns.items()} for row in table[at + 1 :]]
-            return [row for row in rows if any(row.values())]
-    return None
 
 
 def _read_date(text: str) -> date | None:
@@ -84,10 +84,11 @@ def _read_date(text: str) -> date | None:
 
 
 def _person(row: dict[str, str]) -> LetterRow | None:
-    if not row.get("name") or not row.get("uae_id"):
+    if not row.get("name"):
         return None
     values: LetterRow = {name: value or None for name, value in row.items()}
-    values["uae_id"] = normalize_arabic_digits(row["uae_id"])
+    # Older permits list people without an ID, and so do their letters.
+    values["uae_id"] = normalize_arabic_digits(row["uae_id"]) or None
     return values
 
 
@@ -109,34 +110,106 @@ def _vehicle(row: dict[str, str]) -> LetterRow | None:
     return values
 
 
+@dataclass(slots=True)
+class _Row:
+    cells: list[str]
+    struck: bool  # Deleted with Track Changes on, so still on the paper until accepted.
+
+
+@dataclass(slots=True)
+class _Table:
+    """How to read a table's rows, known from its heading row."""
+
+    headings: list[str]
+    columns: dict[int, str]
+    read: Callable[[dict[str, str]], LetterRow | None]
+    entries: list[LetterRow]
+
+
+def _cell_text(cell: Any, *, struck: bool) -> str:
+    """The text as it reads with tracked changes accepted; all of it for a struck row."""
+    words: list[str] = []
+    for node in cell.iter(*_TEXT):
+        if node.tag == _HYPHEN:
+            words.append("-")
+        elif node.tag not in (_T, _DELETED_T):
+            words.append(" ")
+        elif struck or not any(parent.tag in _REMOVED for parent in node.iterancestors()):
+            words.append(node.text or "")
+    return re.sub(r"\s+", " ", "".join(words)).strip()
+
+
+def _table_rows(table: Any) -> list[_Row]:
+    """Every row, however Word wraps it, with only the cells it really has: python-docx
+    leaves some out and repeats a merged one in each column."""
+    rows: list[_Row] = []
+    for tr in table.iter(_TR):
+        if next(tr.iterancestors(_TBL)) is not table:
+            continue
+        struck = tr.find(f"{_TRPR}/{_DEL}") is not None
+        cells = [
+            _cell_text(tc, struck=struck)
+            for tc in tr.iter(_TC)
+            if next(tc.iterancestors(_TR)) is tr
+        ]
+        rows.append(_Row(cells, struck))
+    return rows
+
+
 def read_permit_letter(path: Path) -> LetterRoster:
     roster = LetterRoster()
-    for table in open_docx(str(path)).tables:
-        text = [
-            [re.sub(r"\s+", " ", cell.text).strip() for cell in row.cells] for row in table.rows
-        ]
-        if roster.people is None:
-            rows = _rows(text, _PEOPLE_HEADINGS, "uae_id")
-            if rows is not None:
-                roster.people = _read_all(rows, _person, roster.unread)
-                continue
-        if roster.vehicles is None:
-            rows = _rows(text, _VEHICLE_HEADINGS, "plate_no")
-            if rows is not None:
-                roster.vehicles = _read_all(rows, _vehicle, roster.unread)
+    known: _Table | None = None
+    body = open_docx(str(path)).element.body
+    for table in body.iter(_TBL):
+        if next(table.iterancestors(_TBL), None) is not None:
+            continue
+        rows = _table_rows(table)
+        found = _recognise(rows, roster)
+        if found is not None:
+            known = found
+        elif known is None or all(len(row.cells) != len(known.headings) for row in rows):
+            # Not one of ours, nor the rest of one split in two. The facts above the tables
+            # have two columns; anything wider may be a list with its headings changed.
+            wide = [row.cells for row in rows if len(row.cells) > 2 and any(row.cells)]
+            if wide:
+                roster.unread.append(_line(wide[0]))
+            continue
+        for row in rows:
+            _read_row(row, known, roster.unread)
+    if not roster.people and not roster.unread:
+        roster.unread.append(PEOPLE_TITLE)
     return roster
 
 
-def _read_all(
-    rows: Sequence[dict[str, str]],
-    read: Callable[[dict[str, str]], LetterRow | None],
-    unread: list[str],
-) -> list[LetterRow]:
-    entries: list[LetterRow] = []
+def _recognise(rows: Sequence[_Row], roster: LetterRoster) -> _Table | None:
     for row in rows:
-        entry = read(row)
-        if entry is None:
-            unread.append(" · ".join(value for value in row.values() if value))
-        else:
-            entries.append(entry)
-    return entries
+        columns = _columns(row.cells, _PEOPLE_HEADINGS)
+        if len(columns) >= 3 and "uae_id" in columns.values():
+            roster.people = roster.people or []
+            return _Table(row.cells, columns, _person, roster.people)
+        columns = _columns(row.cells, _VEHICLE_HEADINGS)
+        if len(columns) >= 3 and "plate_no" in columns.values():
+            roster.vehicles = roster.vehicles or []
+            return _Table(row.cells, columns, _vehicle, roster.vehicles)
+    return None
+
+
+def _line(cells: Sequence[str]) -> str:
+    return " · ".join(cell for cell in cells if cell)
+
+
+def _read_row(row: _Row, table: _Table, unread: list[str]) -> None:
+    text = _line(row.cells)
+    if not text or row.cells == table.headings or _heading_key(text) in _TITLES:
+        return
+    if row.struck or len(row.cells) != len(table.headings):
+        unread.append(text)
+        return
+    values = {name: row.cells[index] for index, name in table.columns.items()}
+    if not any(values.values()):
+        return  # Only its number.
+    entry = table.read(values)
+    if entry is None:
+        unread.append(text)
+    else:
+        table.entries.append(entry)

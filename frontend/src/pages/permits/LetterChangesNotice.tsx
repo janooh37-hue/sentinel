@@ -4,10 +4,10 @@
  * this is for letters edited before that, and for rows that could not be read.
  */
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileSymlink } from 'lucide-react'
 
-import { api, apiErrorMessage, type PermitLetterChanges } from '@/lib/api'
+import { api, ApiError, apiErrorMessage, type PermitLetterChanges } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/lib/toast'
 
@@ -26,9 +26,24 @@ export function LetterChangesNotice({
   onUpdated: () => void
 }): React.JSX.Element | null {
   const { t, i18n } = useTranslation()
+  const qc = useQueryClient()
+  const queryKey = ['permit', permitId, 'letter-changes'] as const
+  /** The right to edit permits is gone: so are the names and the button. */
+  const lostAccess = (err: unknown): boolean => {
+    if (!(err instanceof ApiError) || (err.status !== 401 && err.status !== 403)) return false
+    void qc.invalidateQueries({ queryKey: ['my-capabilities'] })
+    return true
+  }
   const { data } = useQuery({
-    queryKey: ['permit', permitId, 'letter-changes'],
-    queryFn: () => api.getPermitLetterChanges(permitId),
+    queryKey,
+    queryFn: async () => {
+      try {
+        return await api.getPermitLetterChanges(permitId)
+      } catch (err) {
+        if (lostAccess(err)) return null
+        throw err
+      }
+    },
   })
   const update = useMutation({
     mutationFn: () => api.applyPermitLetterChanges(permitId),
@@ -36,7 +51,10 @@ export function LetterChangesNotice({
       onUpdated()
       toast.success(t('permits.letterChanges.done'), { reference })
     },
-    onError: (err) => toast.error(apiErrorMessage(err)),
+    onError: (err) => {
+      if (lostAccess(err)) qc.setQueryData(queryKey, null)
+      toast.error(apiErrorMessage(err))
+    },
   })
   if (!data) return null
   const lines = CHANGES.filter((change) => data[change]?.length)

@@ -356,10 +356,11 @@ def upload_person_document(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
+    fill: bool = True,
 ) -> PermitRead:
     data = upload.file.read()
     row = permit_service.attach_person_document(
-        db, permit_id, person_id, upload.filename or "uae-id", data, actor=user.email
+        db, permit_id, person_id, upload.filename or "uae-id", data, fill=fill, actor=user.email
     )
     return permit_service.to_read(row, db=db, user=user)
 
@@ -423,10 +424,11 @@ def upload_vehicle_document(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
+    fill: bool = True,
 ) -> PermitRead:
     data = upload.file.read()
     row = permit_service.attach_vehicle_document(
-        db, permit_id, vehicle_id, upload.filename or "licence", data, actor=user.email
+        db, permit_id, vehicle_id, upload.filename or "licence", data, fill=fill, actor=user.email
     )
     return permit_service.to_read(row, db=db, user=user)
 

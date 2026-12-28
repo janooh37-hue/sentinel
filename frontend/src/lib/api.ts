@@ -1253,6 +1253,7 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   ACCOUNT_DISABLED: 'auth.errDisabled',
   ACCOUNT_LOCKED: 'auth.errLocked',
   DOCX_LOCKED_AFTER_SIGNING: 'errors.forbidden.docxLockedAfterSigning',
+  PERMIT_ROSTER_CHANGED: 'permits.form.rosterChanged',
   TEMPLATE_SESSION_NOT_FOUND: 'books.word.templateSessionNotFound',
   STAGED_ATTACHMENT_MISSING: 'application.attachments.stagedMissing',
   WORD_EXTERNAL_CONTENT: 'books.word.externalContent',
@@ -1908,19 +1909,20 @@ export const api = {
   deleteItemPermit: (id: number) => request<void>('DELETE', `/item-permits/${id}`),
 
   // Per-person UAE ID scan.
-  uploadPersonDocument: (id: number, personId: number, file: File) => {
+  /** `fill` off: attach only, because the caller has read the scan and shown what it says. */
+  uploadPersonDocument: (id: number, personId: number, file: File, fill = true) => {
     const form = new FormData()
     form.append('file', file)
-    return multipart<PermitRead>(`/permits/${id}/people/${personId}/document`, form)
+    return multipart<PermitRead>(`/permits/${id}/people/${personId}/document${qs({ fill })}`, form)
   },
   fetchPersonDocumentBlob: (id: number, personId: number): Promise<Blob> =>
     fetchPermitBlob(`/permits/${id}/people/${personId}/document`),
 
   // Per-vehicle licence (mulkiya) scan.
-  uploadVehicleDocument: (id: number, vehicleId: number, file: File) => {
+  uploadVehicleDocument: (id: number, vehicleId: number, file: File, fill = true) => {
     const form = new FormData()
     form.append('file', file)
-    return multipart<PermitRead>(`/permits/${id}/vehicles/${vehicleId}/document`, form)
+    return multipart<PermitRead>(`/permits/${id}/vehicles/${vehicleId}/document${qs({ fill })}`, form)
   },
   fetchVehicleDocumentBlob: (id: number, vehicleId: number): Promise<Blob> =>
     fetchPermitBlob(`/permits/${id}/vehicles/${vehicleId}/document`),

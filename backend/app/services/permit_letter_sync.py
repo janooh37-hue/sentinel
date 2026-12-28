@@ -9,13 +9,15 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ValidationFailedError
+from app.core.permit_letter import VEHICLES_TITLE
 from app.core.permit_letter_reader import LetterRoster, LetterRow, read_permit_letter
 from app.core.record_lock import record_lock
 from app.db.models import Permit, PermitPerson, PermitVehicle, User
@@ -26,54 +28,93 @@ from app.services.employee_service import arabic_fold
 log = logging.getLogger(__name__)
 
 type Entry = PermitPerson | PermitVehicle
-type Key = Callable[[Callable[[str], Any]], str]
+type Value = Callable[[Callable[[str], Any]], str]
 
 
 @dataclass(slots=True)
 class _Match:
-    pairs: list[tuple[Entry, LetterRow]]
-    added: list[LetterRow]
-    removed: list[Entry]
+    pairs: list[tuple[Entry, LetterRow]] = field(default_factory=list)
+    added: list[LetterRow] = field(default_factory=list)
+    removed: list[Entry] = field(default_factory=list)
+    # Rows that may be any of several entries, or one that is already matched.
+    unsure: list[LetterRow] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class _Key:
+    """A way to recognise a letter row as an entry already on the permit."""
+
+    of: Value
+    sure: bool = False  # Names the entry by itself, whatever else looks like it.
+    fits: Callable[[Entry, LetterRow], bool] = lambda entry, row: True
+
+    def alike(self, entry: Entry, row: LetterRow) -> bool:
+        value = self.of(row.get)
+        return (
+            bool(value)
+            and self.of(lambda name: getattr(entry, name)) == value
+            and self.fits(entry, row)
+        )
 
 
 def _squash(value: object) -> str:
     return re.sub(r"[\W_]", "", arabic_fold(str(value or "")))
 
 
-# How a letter row is recognised as an entry already on the permit, surest first, so a
-# corrected name or number changes that entry and its scan stays with it.
-_PERSON_KEYS: tuple[Key, ...] = (
-    lambda get: _squash(get("uae_id")),
-    lambda get: _squash(get("name")),
+def _all(*names: str) -> Value:
+    """The named values together, or nothing when one is blank."""
+
+    def value(get: Callable[[str], Any]) -> str:
+        parts = [_squash(get(name)) for name in names]
+        return "|".join(parts) if all(parts) else ""
+
+    return value
+
+
+def _plate(get: Callable[[str], Any]) -> str:
+    number = _squash(get("plate_no"))
+    return number and "|".join(
+        (number, _squash(get("plate_emirate")), _squash(get("plate_category")))
+    )
+
+
+# Surest first, so a corrected name or number changes that entry and its scan stays with it.
+_PERSON_KEYS = (_Key(_all("uae_id"), sure=True), _Key(_all("name")))
+_VEHICLE_KEYS = (
+    _Key(_plate, sure=True),
+    _Key(_all("plate_no")),
+    # A corrected plate. The traffic number alone is the owner's, so all its cars share it.
+    _Key(_all("traffic_no", "make_model", "colour", "reg_expiry")),
+    # A plate known on one side only.
+    _Key(_all("make_model"), fits=lambda e, row: not (e.plate_no and row.get("plate_no"))),
 )
-_VEHICLE_KEYS: tuple[Key, ...] = (
-    lambda get: (
-        _squash(get("plate_no"))
-        and "|".join(_squash(get(f)) for f in ("plate_no", "plate_emirate", "plate_category"))
-    ),
-    lambda get: _squash(get("plate_no")),
-    lambda get: _squash(get("traffic_no")),
-    lambda get: "" if get("plate_no") else _squash(get("make_model")),
-)
 
 
-def _entry_key(entry: Entry, key: Key) -> str:
-    return key(lambda name: getattr(entry, name))
-
-
-def _match(entries: Sequence[Entry], rows: Sequence[LetterRow], keys: Sequence[Key]) -> _Match:
+def _match(entries: Sequence[Entry], rows: Sequence[LetterRow], keys: Sequence[_Key]) -> _Match:
     left, waiting = list(entries), list(rows)
-    pairs: list[tuple[Entry, LetterRow]] = []
+    match = _Match()
     for key in keys:
         for row in list(waiting):
-            wanted = key(row.get)
-            same = [entry for entry in left if wanted and _entry_key(entry, key) == wanted]
-            # Two entries that look alike cannot be told apart by the weaker keys.
-            if len(same) == 1 or (same and key is keys[0]):
-                pairs.append((same[0], row))
-                left.remove(same[0])
-                waiting.remove(row)
-    return _Match(pairs, waiting, left)
+            if not any(row is other for other in waiting):
+                continue
+            same = [entry for entry in left if key.alike(entry, row)]
+            alike = [r for r in waiting if any(key.alike(entry, r) for entry in same)]
+            # The letter lists entries in the permit's order, so as many rows as entries
+            # that look alike are those entries. Otherwise the weaker keys cannot tell.
+            pairs = list(zip(same, alike, strict=False))
+            if key.sure or (
+                len(same) == len(alike) and all(key.alike(entry, r) for entry, r in pairs)
+            ):
+                match.pairs += pairs
+                left = [e for e in left if not any(e is entry for entry, _ in pairs)]
+                waiting = [r for r in waiting if not any(r is other for _, other in pairs)]
+    for row in waiting:
+        unsure = any(
+            key.alike(entry, row) for key in keys for entry in (entries if key.sure else left)
+        )
+        (match.unsure if unsure else match.added).append(row)
+    match.removed = left
+    return match
 
 
 def _differences(entry: Entry, row: LetterRow) -> dict[str, Any]:
@@ -107,23 +148,22 @@ class _Plan:
 
 
 def _plan(row: Permit, letter: LetterRoster | None) -> _Plan:
-    nothing = _Match([], [], [])
     if letter is None:
-        return _Plan(nothing, nothing, [])
-    people = permit_service._active_people(row)
-    vehicles = permit_service._active_vehicles(row)
-    plan = _Plan(
-        _match(people, letter.people, _PERSON_KEYS) if letter.people else nothing,
-        _match(vehicles, letter.vehicles, _VEHICLE_KEYS)
-        if letter.vehicles is not None
-        else nothing,
-        letter.unread,
-    )
-    if plan.unread or not letter.people:
+        return _Plan(_Match(), _Match(), [])
+    current = permit_service._active_vehicles(row)
+    people = _match(permit_service._active_people(row), letter.people or [], _PERSON_KEYS)
+    vehicles = _match(current, letter.vehicles or [], _VEHICLE_KEYS)
+    # Nobody joins a permit unidentified.
+    people.unsure += [entry for entry in people.added if not entry["uae_id"]]
+    people.added = [entry for entry in people.added if entry["uae_id"]]
+    unread = letter.unread + [_name(entry) for entry in people.unsure + vehicles.unsure]
+    if letter.vehicles is None and current and not unread:
+        unread.append(VEHICLES_TITLE)
+    if unread:
         # The entry that looks gone may be the row that could not be read.
-        plan.people.removed.clear()
-        plan.vehicles.removed.clear()
-    return plan
+        people.removed.clear()
+        vehicles.removed.clear()
+    return _Plan(people, vehicles, unread)
 
 
 def _name(row: LetterRow | Entry) -> str:
@@ -177,11 +217,13 @@ def apply_letter(db: Session, permit_id: int, *, user: User) -> Permit:
     return permit_service.get_permit(db, permit_id)
 
 
-def after_word_save(db: Session, book_id: int, *, user: User) -> None:
+def after_word_save(db: Session, book_id: int, *, user: User, opened_at: datetime) -> None:
     """Update the permit as soon as its letter is saved from Word.
 
     The letter is already saved, so nothing here may fail that save. Whatever is left
-    undone (no right to edit permits, a row that cannot be read) is offered on the permit.
+    undone is offered on the permit: no right to edit permits, a row that cannot be read,
+    or a permit changed since the letter was opened. That letter does not have the change,
+    and whoever was added meanwhile must not leave the permit for it.
     """
     try:
         permit_id = db.scalar(
@@ -191,7 +233,10 @@ def after_word_save(db: Session, book_id: int, *, user: User) -> None:
             return
         with record_lock("permit", permit_id):
             row = permit_service.get_permit(db, permit_id)
-            if row.status != "revoked" and not letter_changes(db, row, user=user).unread:
+            changed_since = row.updated_at is not None and row.updated_at > opened_at
+            if row.status == "revoked" or changed_since:
+                return
+            if not letter_changes(db, row, user=user).unread:
                 apply_letter(db, permit_id, user=user)
     except Exception:
         db.rollback()

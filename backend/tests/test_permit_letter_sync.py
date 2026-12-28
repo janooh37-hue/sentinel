@@ -11,12 +11,14 @@ from datetime import date
 
 import pytest
 from docx import Document as open_docx
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from pydantic import ValidationError
 
 from app.api.errors import ValidationFailedError
 from app.core.clock import organization_today
 from app.db.models import AuditLog, Book, BookCategory, BookEditSession, User
-from app.schemas.permit import PermitCreate, PermitUpdate
+from app.schemas.permit import PermitCreate, PermitUpdate, VehicleLicenceScan
 from app.services import (
     artifact_service,
     document_service,
@@ -78,6 +80,10 @@ def _permit(db, **changes):
 
 def _edit_in_word(db, permit, user, change) -> None:
     word_book_service.reopen_word_session(db, user=user, book_id=permit.book_id)
+    _finish_in_word(db, permit, user, change)
+
+
+def _finish_in_word(db, permit, user, change) -> None:
     session = db.query(BookEditSession).filter_by(book_id=permit.book_id, state="active").one()
     letter = open_docx(session.working_path)
     _info, people, vehicles = letter.tables
@@ -205,7 +211,9 @@ def test_a_failed_read_does_not_fail_the_word_save(env, admin, monkeypatch):
 
 def test_a_word_save_by_someone_who_may_not_edit_permits_leaves_the_permit(env, admin):
     permit = _permit(env)
-    permit_letter_sync.after_word_save(env, permit.book_id, user=_user(env, "viewer"))
+    permit_letter_sync.after_word_save(
+        env, permit.book_id, user=_user(env, "viewer"), opened_at=permit_service._utcnow()
+    )
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(permit_letter_sync.perm_service, "has_capability", lambda *a: False)
         _edit_in_word(env, permit, admin, _add_two)
@@ -290,7 +298,7 @@ def test_a_licence_upload_keeps_a_word_letter_and_its_approval(env, admin, monke
     monkeypatch.setattr(
         permit_service,
         "scan_vehicle_licence",
-        lambda data: permit_service.VehicleLicenceScan(colour="أحمر"),
+        lambda data: VehicleLicenceScan(colour="أحمر"),
     )
     for vehicle in (known, unfilled):
         permit_service.attach_vehicle_document(env, permit.id, vehicle.id, "l.png", b"x")
@@ -300,3 +308,213 @@ def test_a_licence_upload_keeps_a_word_letter_and_its_approval(env, admin, monke
     row = permit_service.get_permit(env, permit.id)
     assert [v.colour for v in row.vehicles] == [CAR["colour"], "أحمر"]
     assert not any(permit_letter_sync.letter_changes(env, row, user=admin).model_dump().values())
+
+
+def _changes(db, permit, user) -> dict[str, list[str]]:
+    row = permit_service.get_permit(db, permit.id)
+    found = permit_letter_sync.letter_changes(db, row, user=user).model_dump()
+    return {name: values for name, values in found.items() if values}
+
+
+def _scans(db, permit) -> dict[str | None, str | None]:
+    row = permit_service.get_permit(db, permit.id)
+    return {v.plate_no: v.license_doc_path for v in permit_service._active_vehicles(row)}
+
+
+def test_whoever_was_added_while_word_was_open_stays_until_someone_decides(env, admin):
+    permit = _permit(env)
+    word_book_service.reopen_word_session(env, user=admin, book_id=permit.book_id)
+    added = {"name": "خالد سالم", "uae_id": "784-1992-3", "role": "فني"}
+    permit_service.update_permit(env, permit.id, PermitUpdate(people=[added]))
+
+    _finish_in_word(env, permit, admin, lambda people, vehicles: None)  # The older letter.
+    assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر", "خالد سالم"]
+    assert _changes(env, permit, admin) == {"people_removed": ["خالد سالم"]}
+
+
+def _tracked(cell, text: str, tag: str) -> None:
+    """Replace a cell's text as Word does with Track Changes on."""
+    paragraph = cell.paragraphs[0]
+    for run in paragraph.runs[1:]:
+        run._r.getparent().remove(run._r)
+    old = paragraph.runs[0]
+    mark = OxmlElement("w:ins")
+    new = deepcopy(old._r)
+    new.find(qn("w:t")).text = text
+    mark.append(new)
+    old._r.addnext(mark)
+    if tag == "replace":
+        gone = OxmlElement("w:del")
+        old._r.addprevious(gone)
+        gone.append(old._r)
+        old._r.find(qn("w:t")).tag = qn("w:delText")
+
+
+def test_tracked_changes_are_read_as_if_accepted(env, admin):
+    permit = _permit(env)
+
+    def change(people, vehicles):
+        _tracked(people.rows[2].cells[4], "لحام", "replace")
+
+    _edit_in_word(env, permit, admin, change)
+    row = permit_service.get_permit(env, permit.id)
+    assert [p.role for p in permit_service._active_people(row)] == ["لحام", "سائق"]
+
+
+def test_a_row_struck_out_with_tracked_changes_removes_nobody_yet(env, admin):
+    permit = _permit(env)
+
+    def change(people, vehicles):
+        people.rows[3]._tr.get_or_add_trPr().append(OxmlElement("w:del"))
+
+    _edit_in_word(env, permit, admin, change)
+    assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر"]
+    assert "سعيد عمر" in _changes(env, permit, admin)["unread"][0]
+
+
+@pytest.mark.parametrize("with_heading", [True, False])
+def test_a_table_split_in_two_is_read_whole(env, admin, with_heading):
+    permit = _permit(env)
+
+    def change(people, vehicles):
+        rest = deepcopy(people._tbl)
+        people._tbl.addnext(rest)
+        people._tbl.addnext(OxmlElement("w:p"))
+        people._tbl.remove(people.rows[3]._tr)
+        rows = rest.findall(qn("w:tr"))
+        for row in [rows[2]] if with_heading else rows[:3]:
+            rest.remove(row)
+
+    _edit_in_word(env, permit, admin, change)
+    assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر"]
+    assert _changes(env, permit, admin) == {}
+
+
+def test_changed_headings_or_a_lost_table_are_reported_not_ignored(env, admin):
+    permit = _permit(env)
+
+    def rename(people, vehicles):
+        people.rows[1].cells[2].text = "رقم الهوية الإماراتية"
+        people._tbl.remove(people.rows[3]._tr)
+
+    _edit_in_word(env, permit, admin, rename)
+    assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر"]
+    assert _changes(env, permit, admin)["unread"]
+
+    other = _permit(env)
+    _edit_in_word(
+        env, other, admin, lambda p, vehicles: vehicles._tbl.getparent().remove(vehicles._tbl)
+    )
+    assert _state(env, other)[1] == ["12345"]
+    assert _changes(env, other, admin) == {"unread": ["الجدول الثاني: بيانات المركبات"]}
+
+
+def test_a_total_line_a_repeated_heading_and_a_broken_row_are_nobody(env, admin):
+    permit = _permit(env)
+
+    def change(people, vehicles):
+        people._tbl.append(deepcopy(people.rows[0]._tr))
+        people._tbl.append(deepcopy(people.rows[1]._tr))
+        _add_row(people, "", "", "", "", "")
+        people.rows[-1].cells[0].merge(people.rows[-1].cells[4]).text = "العدد الإجمالي: 2"
+        broken = deepcopy(vehicles.rows[-1]._tr)
+        broken.remove(broken.findall(qn("w:tc"))[-1])
+        vehicles._tbl.append(broken)
+
+    _edit_in_word(env, permit, admin, change)
+    assert _state(env, permit) == (["علي حسن", "سعيد عمر"], ["12345"])
+    total, broken = _changes(env, permit, admin)["unread"]
+    assert (total, "12345" in broken) == ("العدد الإجمالي: 2", True)
+
+
+def test_someone_without_an_id_on_an_older_permit_does_not_block_the_rest(env, admin):
+    permit = _permit(env)
+    permit.people[1].uae_id = None
+    env.commit()
+    permit_service.regenerate_permit_book(env, permit)
+    _edit_in_word(env, permit, admin, _add_two)
+    assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر", "خالد سالم"]
+    assert _changes(env, permit, admin) == {}
+
+
+def test_another_car_of_the_same_owner_does_not_take_the_scan(env, admin):
+    permit = _permit(env)
+    permit.vehicles[0].license_doc_path = "permits/1/12345.png"
+    env.commit()
+
+    def replace(people, vehicles):
+        _fill(vehicles.rows[2], "99999", "دبي", "A", "777", "نيسان", "أبيض", "14/03/2027")
+
+    _edit_in_word(env, permit, admin, replace)
+    assert _scans(env, permit) == {"99999": None}
+
+
+def test_a_plate_known_on_one_side_keeps_the_vehicle_and_its_scan(env, admin):
+    crane = {"make_model": "رافعة", "colour": "أصفر"}
+    typed, scanned = _permit(env, vehicles=[crane]), _permit(env, vehicles=[crane])
+    for permit in (typed, scanned):
+        permit.vehicles[0].license_doc_path = "permits/crane.png"
+    env.commit()
+
+    def type_plate(people, vehicles):
+        vehicles.rows[2].cells[0].text = "5"
+
+    _edit_in_word(env, typed, admin, type_plate)
+    assert _scans(env, typed) == {"5": "permits/crane.png"}
+
+    _edit_in_word(env, scanned, admin, lambda people, vehicles: None)
+    scanned.vehicles[0].plate_no = "5"
+    env.commit()
+    assert _changes(env, scanned, admin) == {}
+
+
+def test_vehicles_that_look_alike_are_kept_and_never_guessed(env, admin):
+    crane = {"make_model": "رافعة"}
+    permit = _permit(env, vehicles=[crane, crane])
+    for number, vehicle in enumerate(permit.vehicles):
+        vehicle.license_doc_path = f"permits/{number}.png"
+    env.commit()
+    kept = [v.id for v in permit.vehicles]
+
+    def active() -> list[int]:
+        row = permit_service.get_permit(env, permit.id)
+        return [v.id for v in permit_service._active_vehicles(row)]
+
+    _edit_in_word(env, permit, admin, lambda people, vehicles: None)
+    assert active() == kept
+
+    _edit_in_word(
+        env, permit, admin, lambda p, vehicles: vehicles._tbl.remove(vehicles.rows[-1]._tr)
+    )
+    assert active() == kept
+    assert _changes(env, permit, admin) == {"unread": ["رافعة"]}
+
+
+def test_sending_an_edit_again_adds_and_removes_nothing_twice(env):
+    permit = _permit(env)
+    payload = PermitUpdate(
+        people=[{"name": "خالد", "uae_id": "784-9", "role": "فني"}],
+        vehicles=[{"plate_no": "67890", "plate_emirate": "دبي"}],
+        remove_people=[permit.people[1].id],
+    )
+    for _ in range(2):
+        permit_service.update_permit(env, permit.id, payload)
+    assert _state(env, permit) == (["علي حسن", "خالد"], ["12345", "67890"])
+
+
+def test_a_scan_the_form_has_read_is_only_attached(env, monkeypatch):
+    permit = _permit(env, vehicles=[{**CAR, "colour": None}])
+    book = env.get(Book, permit.book_id)
+    book.approval_state = "approved"
+    env.commit()
+    monkeypatch.setattr(permit_service, "_store_entity_file", lambda *a: "permits/l.png")
+    monkeypatch.setattr(
+        permit_service, "scan_vehicle_licence", lambda data: VehicleLicenceScan(colour="أحمر")
+    )
+    permit_service.attach_vehicle_document(
+        env, permit.id, permit.vehicles[0].id, "l.png", b"x", fill=False
+    )
+    env.expire_all()
+    vehicle = permit_service.get_permit(env, permit.id).vehicles[0]
+    assert (vehicle.license_doc_path, vehicle.colour) == ("permits/l.png", None)
+    assert (book.approval_state, len(book.versions)) == ("approved", 1)

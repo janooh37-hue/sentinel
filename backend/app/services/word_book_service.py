@@ -1069,7 +1069,7 @@ def finish_word_session(
     if template_id == "Security Permit":
         from app.services import permit_letter_sync
 
-        permit_letter_sync.after_word_save(db, book_id, user=user)
+        permit_letter_sync.after_word_save(db, book_id, user=user, opened_at=session.created_at)
     return book
 
 

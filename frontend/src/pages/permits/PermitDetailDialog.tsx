@@ -155,7 +155,7 @@ export function PermitDetailDialog({
       for (const [index, row] of rows.entries()) {
         if (!row.file || !added[index]) continue
         try {
-          await api.uploadPersonDocument(permitId, added[index].id, row.file)
+          await api.uploadPersonDocument(permitId, added[index].id, row.file, false)
         } catch {
           failed += 1
         }
@@ -275,7 +275,7 @@ export function PermitDetailDialog({
       const added = saved.vehicles?.at(-1)
       if (!row.file || !added) return
       try {
-        await api.uploadVehicleDocument(permitId, added.id, row.file)
+        await api.uploadVehicleDocument(permitId, added.id, row.file, false)
       } catch {
         // The vehicle is saved, so keep the form clear and say what is left to attach.
         toast.warning(t('permits.attachFailed', { count: 1 }), { reference: permit?.permit_no ?? undefined })
