@@ -239,6 +239,20 @@ describe('AbsencesPage', () => {
     expect(screen.queryByLabelText('First day')).not.toBeInTheDocument()
   })
 
+  it('says when the register leaves people out, also when it is empty', async () => {
+    const note = 'You see only your own absences and those of people in your assigned scope.'
+    listAbsenceRegister.mockResolvedValueOnce({ ...REGISTER, limited: false })
+    const everyone = renderPage()
+    await screen.findAllByText('John Doe')
+    expect(screen.queryByText(note)).toBeNull()
+    everyone.unmount()
+
+    listAbsenceRegister.mockResolvedValueOnce({ rows: [], limited: true })
+    renderPage()
+    expect(await screen.findByText(note)).toBeVisible()
+    expect(screen.getByText('No absences recorded yet.')).toBeVisible()
+  })
+
   it('gives repeated employee episodes distinct checkbox names with ID and dates', async () => {
     listAbsenceRegister.mockResolvedValue(REGISTER)
     renderPage()

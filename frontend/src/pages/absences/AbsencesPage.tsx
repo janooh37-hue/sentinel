@@ -444,6 +444,9 @@ export function AbsencesPage(): React.JSX.Element {
                 )}
               </div>
             </div>
+            {registerQuery.data?.limited && (
+              <p className="mb-3 text-sm text-muted-foreground">{t('absences.list.limited')}</p>
+            )}
             {registerQuery.isPending ? (
               <p role="status" className="py-8 text-center text-sm text-muted-foreground">{t('common.loading')}</p>
             ) : registerQuery.isError ? (

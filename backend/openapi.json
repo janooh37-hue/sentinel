@@ -43056,11 +43056,16 @@
             },
             "type": "array",
             "title": "Rows"
+          },
+          "limited": {
+            "type": "boolean",
+            "title": "Limited"
           }
         },
         "type": "object",
         "required": [
-          "rows"
+          "rows",
+          "limited"
         ],
         "title": "AbsenceRegisterRead"
       },

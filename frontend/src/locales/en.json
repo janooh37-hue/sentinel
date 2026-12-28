@@ -8826,6 +8826,7 @@
     "list": {
       "title": "Recorded absences",
       "empty": "No absences recorded yet.",
+      "limited": "You see only your own absences and those of people in your assigned scope.",
       "search": "Search by ID or name",
       "noMatch": "No absences match the search.",
       "selectAll": "Select all rows",

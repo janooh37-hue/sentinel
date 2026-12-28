@@ -11277,6 +11277,8 @@ export interface components {
         AbsenceRegisterRead: {
             /** Rows */
             rows: components["schemas"]["AbsenceRegisterRowRead"][];
+            /** Limited */
+            limited: boolean;
         };
         /**
          * AbsenceRegisterRowRead
