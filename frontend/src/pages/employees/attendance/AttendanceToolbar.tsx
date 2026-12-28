@@ -7,8 +7,8 @@
  * `seen/due`, so switching is a decision, not a probe.
  */
 
-import { ChevronLeft, ChevronRight, Printer, Search } from 'lucide-react'
-import { useId, useMemo } from 'react'
+import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, Printer, Search } from 'lucide-react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { FilterSheet } from '@/components/ui/filter-sheet'
@@ -16,14 +16,20 @@ import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
+import { PERIOD_PRESETS } from '@/pages/employees/companyStats/companyStatsModel'
+import { CustomDates } from '@/pages/employees/companyStats/CustomDates'
+import { SegmentedFilter } from '@/pages/employees/companyStats/SegmentedFilter'
 
 import { HolidayCalendarManager } from './HolidayCalendarManager'
-import type { AttendanceRow } from './attendanceModel'
-import { shiftCounts, shiftIsoDate } from './attendanceModel'
+import type { ShiftCount } from './attendanceModel'
+import { shiftIsoDate } from './attendanceModel'
+import type { AttendancePeriod } from './attendancePeriod'
 
 export type AttendanceView = 'register' | 'board' | 'timeline'
 
 const VIEWS: readonly AttendanceView[] = ['register', 'board', 'timeline']
+const SPANS = ['day', 'period'] as const
+export type RegisterFile = 'pdf' | 'xlsx'
 
 export interface DayStripEntry {
   iso: string
@@ -38,67 +44,91 @@ interface Props {
   operationalDate: string
   today: string
   dayStrip: readonly DayStripEntry[]
-  dayRows: readonly AttendanceRow[]
-  shiftCountRows: readonly AttendanceRow[]
-  now: Date
+  /** Null on the day register. */
+  period: AttendancePeriod | null
+  closedThrough: string
+  shifts: readonly string[]
+  counts: Readonly<Record<string, ShiftCount>>
   shiftCode: string | null
   company: string | null
   companies: readonly string[]
   view: AttendanceView
   search: string
   onDateChange: (iso: string) => void
+  /** A preset or a custom range; null goes back to the day register. */
+  onPeriodChange: (period: { preset?: AttendancePeriod['preset']; range?: AttendancePeriod['range'] } | null) => void
   onShiftChange: (shiftCode: string | null) => void
   onCompanyChange: (company: string | null) => void
   onViewChange: (view: AttendanceView) => void
   onSearchChange: (value: string) => void
   onPrint?: () => void
-}
-
-const SHIFT_ORDER: readonly string[] = ['morning', 'noon', 'night', 'office_day', 'friday_duty']
-
-function orderedShifts(rows: readonly AttendanceRow[]): string[] {
-  const present = new Set<string>()
-  for (const row of rows) present.add(row.shift_code ?? '—')
-  const ordered = SHIFT_ORDER.filter((code) => present.delete(code))
-  return ordered.concat([...present].sort())
+  onDownload?: (file: RegisterFile) => void
 }
 
 export function AttendanceToolbar({
   operationalDate,
   today,
   dayStrip,
-  dayRows,
-  shiftCountRows,
-  now,
+  period,
+  closedThrough,
+  shifts,
+  counts,
   shiftCode,
   company,
   companies,
   view,
   search,
   onDateChange,
+  onPeriodChange,
   onShiftChange,
   onCompanyChange,
   onViewChange,
   onSearchChange,
   onPrint,
+  onDownload,
 }: Props): React.JSX.Element {
   const { t } = useTranslation()
   const isMobile = useIsMobile()
   const { has } = useCapabilities()
   const companyId = useId()
-  const counts = useMemo(() => shiftCounts(shiftCountRows, { now }), [shiftCountRows, now])
-  const shifts = useMemo(() => orderedShifts(dayRows), [dayRows])
   const activeFilterCount = (shiftCode ? 1 : 0) + (company ? 1 : 0)
+  const fileButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border bg-surface px-3 py-2 text-sm font-semibold text-primary-text enabled:hover:bg-primary-soft disabled:opacity-60 md:min-h-9'
   const printButton = (
-    <button
-      type="button"
-      disabled={!onPrint}
-      onClick={onPrint}
-      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border bg-surface px-3 py-2 text-sm font-semibold text-primary-text enabled:hover:bg-primary-soft disabled:opacity-60 md:min-h-9"
-    >
-      <Printer aria-hidden className="size-4" />
-      {t('attendance.print.action')}
-    </button>
+    <div role="group" aria-label={t('attendance.toolbar.export')} className="flex flex-wrap gap-1.5 max-md:*:flex-auto">
+      <button type="button" disabled={!onPrint} onClick={onPrint} className={fileButton}>
+        <Printer aria-hidden className="size-4" />
+        {t('attendance.print.action')}
+      </button>
+      <button type="button" disabled={!onDownload || !onPrint} onClick={() => onDownload?.('pdf')} className={fileButton}>
+        <Download aria-hidden className="size-4" />
+        <bdi dir="ltr">{t('companyStats.export.pdf')}</bdi>
+      </button>
+      <button type="button" disabled={!onDownload} onClick={() => onDownload?.('xlsx')} className={fileButton}>
+        <FileSpreadsheet aria-hidden className="size-4" />
+        <bdi dir="ltr">{t('companyStats.export.excel')}</bdi>
+      </button>
+    </div>
+  )
+
+  const spanSwitcher = (
+    <SegmentedFilter
+      compact
+      label={t('attendance.toolbar.span')}
+      choices={SPANS}
+      value={period ? 'period' : 'day'}
+      onChange={(span) => onPeriodChange(span === 'day' ? null : {})}
+      optionLabel={(span) => t(`attendance.toolbar.${span}`)}
+    />
+  )
+  const periodPresets = period && (
+    <SegmentedFilter
+      compact
+      label={t('companyStats.filters.period')}
+      choices={PERIOD_PRESETS}
+      value={period.preset}
+      onChange={(preset) => onPeriodChange({ preset })}
+      optionLabel={(preset) => t(`companyStats.period.${preset}`)}
+    />
   )
 
   const dateStepper = (
@@ -173,7 +203,8 @@ export function AttendanceToolbar({
         data-testid="attendance-toolbar"
         className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-hairline bg-surface p-2.5 shadow-[0_10px_26px_-22px_rgba(13,40,69,.4)] md:gap-2.5"
       >
-        {dateStepper}
+        {spanSwitcher}
+        {period ? periodPresets : dateStepper}
 
         {isMobile ? (
           <>
@@ -198,7 +229,7 @@ export function AttendanceToolbar({
                 }
               >
                 <div className="flex flex-col gap-5">
-                  {operationalDate !== today && (
+                  {!period && operationalDate !== today && (
                     <button
                       type="button"
                       onClick={() => onDateChange(today)}
@@ -279,17 +310,19 @@ export function AttendanceToolbar({
               />
             </label>
 
-            {viewSwitcher}
+            {!period && viewSwitcher}
           </>
         ) : (
           <>
-            <button
-              type="button"
-              onClick={() => onDateChange(today)}
-              className="rounded-xl border border-border px-3 py-1.5 text-[0.78em] font-semibold text-primary hover:bg-primary-soft"
-            >
-              {t('attendance.toolbar.today')}
-            </button>
+            {!period && (
+              <button
+                type="button"
+                onClick={() => onDateChange(today)}
+                className="rounded-xl border border-border px-3 py-1.5 text-[0.78em] font-semibold text-primary hover:bg-primary-soft"
+              >
+                {t('attendance.toolbar.today')}
+              </button>
+            )}
 
             <div role="group" aria-label={t('attendance.title')} className="flex overflow-hidden rounded-xl border border-border">
               {shifts.map((code) => {
@@ -344,14 +377,20 @@ export function AttendanceToolbar({
               <kbd className="rounded border border-border px-1 font-mono text-[0.7em] text-faint pointer-coarse:hidden">/</kbd>
             </label>
 
-            {viewSwitcher}
+            {!period && viewSwitcher}
 
             {printButton}
           </>
         )}
         {has('workforce.policy.manage') && <HolidayCalendarManager currentYear={Number(today.slice(0, 4))} />}
+        {period?.preset === 'custom' && (
+          <div className="w-full">
+            <CustomDates range={period.range} closedThrough={closedThrough} update={(range) => onPeriodChange({ range })} />
+          </div>
+        )}
       </div>
 
+      {!period && <>
       <div className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-7 md:overflow-visible md:pb-0">
         {dayStrip.map((day) => {
           const active = day.iso === operationalDate
@@ -393,6 +432,7 @@ export function AttendanceToolbar({
         </span>
         <span className="ms-auto">{t('attendance.toolbar.viewsHint')}</span>
       </div>
+      </>}
     </div>
   )
 }

@@ -8,30 +8,36 @@
  * Keyboard: ← / → change day, 1–4 pick a shift, `/` focuses search.
  */
 
-import { useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
+import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { EmployeesSectionTabs } from '@/components/employees/EmployeesSectionTabs'
 import { Button } from '@/components/ui/button'
 import { siteToday } from '@/components/employees/useAttendanceAttention'
-import { api } from '@/lib/api'
+import { api, apiErrorMessage, type AttendancePeriodParams } from '@/lib/api'
 import { unitOptions } from '@/lib/dutyUnits'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
+import { toast } from '@/lib/toast'
 import { canViewAttendanceRoster } from '@/lib/workforceAttendance'
+import { addDays } from '@/pages/employees/companyStats/companyStatsModel'
+import { StatsPeriodLabel } from '@/pages/employees/companyStats/PeriodSummary'
 
 import { AttentionQueue } from './AttentionQueue'
 import { AttendanceCorrectionProvider } from './AttendanceCorrectionEntry'
 import { AttendanceReviewCases, useAttendanceCorrection } from './attendanceCorrectionContext'
 import { AttendanceStateFilter } from './AttendanceStateFilter'
 import { AttendancePrintSheet } from './AttendancePrintSheet'
-import type { AttendanceView } from './AttendanceToolbar'
+import { DEFAULT_PERIOD_PRESET, parsePeriod, writePeriod, type AttendancePeriod } from './attendancePeriod'
 import { AttendanceToolbar } from './AttendanceToolbar'
-import type { DayStripEntry } from './AttendanceToolbar'
+import type { AttendanceView, DayStripEntry, RegisterFile } from './AttendanceToolbar'
 import { BoardView } from './BoardView'
 import { OnSiteNowSummary } from './OnSiteNowSummary'
+import { PeriodRegisterView } from './PeriodRegisterView'
+import { attendancePrintFilename } from './printFilename'
 import { RegisterView } from './RegisterView'
 import { TimelineView } from './TimelineView'
 import type { AttendanceFilter, AttendanceRow } from './attendanceModel'
@@ -44,10 +50,13 @@ import {
   isWindowOpen,
   matchesCompany,
   needsDecision,
+  orderedShifts,
   parseAttendanceFilter,
   parseCompany,
   rowState,
+  shiftCounts,
   shiftIsoDate,
+  STATE_CHIP_ORDER,
   stateCounts,
   writeAttendanceFilter,
 } from './attendanceModel'
@@ -80,6 +89,7 @@ function AttendancePageBody(): React.JSX.Element | null {
   const view: AttendanceView = isView(params.get('view')) ? (params.get('view') as AttendanceView) : 'register'
   const filter = useMemo(() => parseAttendanceFilter(params, { isToday: operationalDate === today }), [params, operationalDate, today])
   const company = parseCompany(params)
+  const period = useMemo(() => parsePeriod(params, today), [params, today])
   const filterActive = isFilterActive(filter)
   const attentionAnchorId = useId()
   const attentionTargetId = useId()
@@ -111,6 +121,15 @@ function AttendancePageBody(): React.JSX.Element | null {
     },
     [setParams],
   )
+  const onPeriodChange = useCallback((patch: Partial<AttendancePeriod> | null) => {
+    updateParams((base) => {
+      const current = parsePeriod(base, today)
+      if (patch === null) return writePeriod(base, null)
+      const preset = patch.range ? 'custom' : patch.preset ?? current?.preset ?? DEFAULT_PERIOD_PRESET
+      const seed = current ?? parsePeriod(new URLSearchParams({ period: DEFAULT_PERIOD_PRESET }), today)
+      return writePeriod(base, { preset, range: patch.range ?? seed!.range })
+    })
+  }, [today, updateParams])
   const setParam = useCallback(
     (key: string, value: string | null) => {
       updateParams((next) => {
@@ -130,6 +149,18 @@ function AttendancePageBody(): React.JSX.Element | null {
       ...patch,
     }))
   }, [operationalDate, today, updateParams])
+  // Apply only the chips that changed: a second click can land before the first
+  // one renders, and its list would still miss the first state.
+  const changeStates = useCallback((states: AttendanceFilter['states']) => {
+    const toggled = STATE_CHIP_ORDER.filter((state) => states.includes(state) !== filter.states.includes(state))
+    updateParams((base) => {
+      const latest = parseAttendanceFilter(base, { isToday: operationalDate === today })
+      return writeAttendanceFilter(base, {
+        ...latest,
+        states: STATE_CHIP_ORDER.filter((state) => latest.states.includes(state) !== toggled.includes(state)),
+      })
+    })
+  }, [filter.states, operationalDate, today, updateParams])
   const clearFilters = useCallback(() => patchFilter(EMPTY_FILTER), [patchFilter])
 
   // Drop unsupported URL values, including today's on-site bucket on a past day.
@@ -156,7 +187,7 @@ function AttendancePageBody(): React.JSX.Element | null {
   const dayQuery = useQuery({
     queryKey: ['attendance-day', operationalDate] as const,
     queryFn: () => api.listAttendanceDay({ operational_date: operationalDate, limit: 500 }),
-    enabled: canReview,
+    enabled: canReview && !period,
     staleTime: 30_000,
     refetchInterval: refresh,
   })
@@ -166,8 +197,32 @@ function AttendancePageBody(): React.JSX.Element | null {
     queryKey: ['attendance-exceptions', operationalDate] as const,
     queryFn: () => api.listAttendanceExceptions({ operational_date: operationalDate, limit: 500 }),
     refetchInterval: refresh,
-    enabled: canReview,
+    enabled: canReview && !period,
   })
+
+  // The server filters a period: it can hold thousands of rows, and Print, PDF
+  // and Excel must all carry every matching one.
+  const deferredSearch = useDeferredValue(search.trim())
+  const scopeParams = {
+    ...(filter.states.length > 0 && { state: filter.states.join(',') }),
+    ...(filter.corrected && { corrected: true }),
+    ...(shiftCode && { shift_code: shiftCode }),
+    ...(company && { duty_unit: company }),
+    ...(deferredSearch && { search: deferredSearch }),
+  }
+  const periodParams: AttendancePeriodParams = {
+    from_date: period?.range.from ?? operationalDate, to_date: period?.range.to ?? operationalDate, ...scopeParams,
+  }
+  const periodQuery = useQuery({
+    queryKey: ['attendance-period', periodParams] as const,
+    queryFn: () => api.getAttendancePeriod(periodParams),
+    enabled: canReview && period !== null,
+    placeholderData: keepPreviousData,
+  })
+  const periodData = period ? periodQuery.data : undefined
+  const periodNow = useMemo(() => new Date(periodQuery.dataUpdatedAt), [periodQuery.dataUpdatedAt])
+  const query = period ? periodQuery : dayQuery
+  const printable = query.isSuccess && !query.isPlaceholderData
 
   const allRows = useMemo<AttendanceRow[]>(() => dayQuery.data?.items.filter(isAttendanceAssignment) ?? [], [dayQuery.data])
   const exceptions = useMemo(() => exceptionsQuery.data?.items.filter(isAttendanceAssignment), [exceptionsQuery.data])
@@ -211,8 +266,14 @@ function AttendancePageBody(): React.JSX.Element | null {
     [matchesShift, shiftCode, shiftCountRows],
   )
   const filteredRows = useMemo(() => applyAttendanceFilter(scopedRows, filter, { now }), [scopedRows, filter, now])
-  const counts = useMemo(() => stateCounts(scopedRows, filter, { now }), [scopedRows, filter, now])
-  const peopleShown = useMemo(() => new Set(filteredRows.map((row) => row.employee_id)).size, [filteredRows])
+  const dayCounts = useMemo(() => stateCounts(scopedRows, filter, { now }), [scopedRows, filter, now])
+  const counts = periodData?.counts ?? dayCounts
+  const dayShiftCounts = useMemo(() => shiftCounts(shiftCountRows, { now }), [shiftCountRows, now])
+  const dayShifts = useMemo(() => orderedShifts(allRows.map((row) => row.shift_code ?? '—')), [allRows])
+  const shownRows = periodData?.items ?? filteredRows
+  const dayPeople = useMemo(() => new Set(filteredRows.map((row) => row.employee_id)).size, [filteredRows])
+  const peopleShown = periodData?.people ?? dayPeople
+  const matched = periodData?.matched ?? filteredRows.length
   const searchEmptiedScope = scopedRows.length === 0 && needle.length > 0 &&
     (shiftCode ? companyRows.some(matchesShift) : companyRows.length > 0)
 
@@ -256,7 +317,7 @@ function AttendancePageBody(): React.JSX.Element | null {
   // ← / → change the day, 1–4 pick a shift, `/` searches, Esc clears attendance filters.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || !canReview || overlayOpen ||
+      if (event.defaultPrevented || !canReview || overlayOpen || period ||
         document.querySelector('[role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden])')) return
       const target = event.target as HTMLElement | null
       if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable ||
@@ -277,28 +338,58 @@ function AttendancePageBody(): React.JSX.Element | null {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [canReview, clearFilters, filterActive, onDateChange, operationalDate, overlayOpen, setParam, shiftCode, today])
+  }, [canReview, clearFilters, filterActive, onDateChange, operationalDate, overlayOpen, period, setParam, shiftCode, today])
+
+  const download = useMutation({
+    mutationFn: async (file: RegisterFile) => {
+      const language = i18n.language.startsWith('ar') ? 'ar' as const : 'en' as const
+      const name = attendancePrintFilename({ rows: shownRows, operationalDate, shiftCode, period: periodData?.period })
+      if (file === 'xlsx') {
+        // The day page filters people and names itself; send exactly its rows.
+        const chosen = !period && (filter.who !== null || needle)
+        const { blob, filename } = await api.fetchAttendancePeriodExport({
+          ...(chosen ? { ...periodParams, search: undefined, case_ids: filteredRows.map((row) => row.case_id).join(',') } : periodParams),
+          language,
+        }, `${name}.xlsx`)
+        saveOrShareBlob(blob, filename)
+        return
+      }
+      // The very sheet «Print» prints, printed by the server's browser.
+      const html = document.querySelector('.print-attendance')?.outerHTML ?? ''
+      saveOrShareBlob(await api.attendanceRegisterPdf({ html, lang: language }), `${name}.pdf`)
+    },
+    onMutate: () => toast.loading(t('attendance.toolbar.exporting')),
+    onSuccess: (_result, _file, id) => toast.success(t('attendance.toolbar.exported'), { id }),
+    onError: (error, _file, id) => toast.error(apiErrorMessage(error), { id }),
+  })
 
   const body = (): React.JSX.Element => {
-    if (dayQuery.isPending) {
+    if (query.isPending) {
       return (
         <p role="status" className="mt-6 text-center text-[0.85em] text-muted-foreground">
           {t('common.loading', 'Loading…')}
         </p>
       )
     }
-    if (dayQuery.isError) {
+    if (query.isError) {
       return (
         <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-hairline bg-surface p-4 text-sm">
           <p>{t('attendance.loadFailed')}</p>
-          <Button variant="secondary" size="sm" onClick={() => void dayQuery.refetch()}>
+          <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
             {t('common.retry')}
           </Button>
         </div>
       )
     }
-    if (filteredRows.length === 0) {
-      const noFilterMatches = scopedRows.length > 0
+    if (periodData?.limited) {
+      return (
+        <p className="mt-4 rounded-2xl border border-hairline bg-surface p-6 text-center text-sm text-muted-foreground">
+          {t('attendance.results.tooMany', { rows: periodData.matched })}
+        </p>
+      )
+    }
+    if (shownRows.length === 0) {
+      const noFilterMatches = periodData ? periodData.total > 0 : scopedRows.length > 0
       return (
         <div className="mt-4 flex min-h-56 flex-col items-center justify-center gap-3 rounded-2xl border border-hairline bg-surface p-6 text-center">
           <p className="text-[0.85em] text-muted-foreground">
@@ -313,7 +404,7 @@ function AttendancePageBody(): React.JSX.Element | null {
             >
               {t('attendance.filter.clear')}
             </button>
-          ) : searchEmptiedScope ? (
+          ) : searchEmptiedScope || (periodData && needle) ? (
             <button
               type="button"
               onClick={() => setSearch('')}
@@ -326,6 +417,16 @@ function AttendancePageBody(): React.JSX.Element | null {
             <p className="text-[0.78em] text-faint">{t('attendance.notStartedHint')}</p>
           ) : null}
         </div>
+      )
+    }
+    if (periodData) {
+      return (
+        <PeriodRegisterView
+          rows={periodData.items}
+          input={{ now: periodNow }}
+          freshThrough={integrationQuery.data?.streams?.punches?.fresh_through ?? null}
+          onOpenEmployee={openEmployee}
+        />
       )
     }
     if (view === 'board') {
@@ -377,7 +478,7 @@ function AttendancePageBody(): React.JSX.Element | null {
             )}
           </h1>
           <p className="mt-1 text-[0.8em] opacity-[.76]">
-            {t('attendance.subtitle', { date: operationalDate })}
+            {periodData ? <StatsPeriodLabel period={periodData.period} /> : t('attendance.subtitle', { date: operationalDate })}
           </p>
         </div>
         <div className="mt-3.5">
@@ -390,23 +491,26 @@ function AttendancePageBody(): React.JSX.Element | null {
           operationalDate={operationalDate}
           today={today}
           dayStrip={dayStrip}
-          dayRows={allRows}
-          shiftCountRows={shiftCountRows}
-          now={now}
+          period={period}
+          closedThrough={addDays(today, -1)}
+          shifts={periodData ? orderedShifts(Object.keys(periodData.shifts)) : dayShifts}
+          counts={periodData?.shifts ?? dayShiftCounts}
           shiftCode={shiftCode}
           company={company}
-          companies={companies}
+          companies={periodData?.companies ?? companies}
           view={view}
           search={search}
           onDateChange={onDateChange}
+          onPeriodChange={onPeriodChange}
           onShiftChange={(code) => setParam('shift', code)}
           onCompanyChange={(next) => setParam('company', next)}
           onViewChange={(next) => setParam('view', next === 'register' ? null : next)}
           onSearchChange={setSearch}
-          onPrint={dayQuery.isSuccess ? () => window.print() : undefined}
+          onPrint={printable && !periodData?.limited ? () => window.print() : undefined}
+          onDownload={printable && matched > 0 && !download.isPending ? download.mutate : undefined}
         />
 
-        {dayQuery.isSuccess && (
+        {!period && dayQuery.isSuccess && (
           <OnSiteNowSummary
             rows={scopedRows}
             now={now}
@@ -423,7 +527,7 @@ function AttendancePageBody(): React.JSX.Element | null {
         )}
 
         <div className="min-w-0">
-          {exceptionsQuery.isError && (
+          {!period && exceptionsQuery.isError && (
             <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 rounded-md bg-warning-soft px-3 py-2 text-xs text-warning">
               <p className="min-w-32 flex-1">{t('attendance.review.exceptionsFailed')}</p>
               <Button variant="secondary" size="sm" onClick={() => void exceptionsQuery.refetch()}>
@@ -431,7 +535,7 @@ function AttendancePageBody(): React.JSX.Element | null {
               </Button>
             </div>
           )}
-          {(dayQuery.isError || reviewingDay) && (
+          {!period && (dayQuery.isError || reviewingDay) && (
             <AttentionQueue
               id={attentionTargetId}
               labelledBy={dayQuery.isSuccess ? attentionAnchorId : undefined}
@@ -446,16 +550,16 @@ function AttendancePageBody(): React.JSX.Element | null {
           <div className="min-w-0 pt-1">
             <AttendanceStateFilter
               counts={counts}
-              resultCount={filteredRows.length}
+              resultCount={matched}
               states={filter.states}
               corrected={filter.corrected}
-              onStatesChange={(states) => patchFilter({ states })}
+              onStatesChange={changeStates}
               onCorrectedChange={(corrected) => patchFilter({ corrected })}
               onClear={clearFilters}
             />
             <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs text-muted-foreground">
               <div role="status" aria-label={t('attendance.results.label')} aria-live="polite" aria-atomic="true">
-                {dayQuery.isSuccess && (
+                {query.isSuccess && (
                   <>
                     <Trans
                       i18nKey="attendance.results.people"
@@ -465,7 +569,7 @@ function AttendancePageBody(): React.JSX.Element | null {
                     {' · '}
                     <Trans
                       i18nKey="attendance.results.rows"
-                      count={filteredRows.length}
+                      count={matched}
                       components={[<bdi dir="ltr" key="rows" className="font-mono tabular-nums" />]}
                     />
                   </>
@@ -481,7 +585,7 @@ function AttendancePageBody(): React.JSX.Element | null {
                 </button>
               )}
             </div>
-            <AttendanceReviewCases.Provider value={exceptionsQuery.isSuccess ? decisionIds : null}>
+            <AttendanceReviewCases.Provider value={!period && exceptionsQuery.isSuccess ? decisionIds : null}>
               {body()}
             </AttendanceReviewCases.Provider>
           </div>
@@ -489,7 +593,20 @@ function AttendancePageBody(): React.JSX.Element | null {
       </div>
 
       {/* Paper uses the same rows and declares both attendance and scope filters. */}
-      {dayQuery.isSuccess && (
+      {periodData && !periodData.limited && (
+        <AttendancePrintSheet
+          rows={periodData.items}
+          now={periodNow}
+          operationalDate={periodData.period.to_date}
+          period={periodData.period}
+          shiftCode={shiftCode}
+          search={deferredSearch}
+          filter={filter}
+          company={company}
+          totalRows={periodData.total}
+        />
+      )}
+      {!period && dayQuery.isSuccess && (
         <AttendancePrintSheet
           rows={filteredRows}
           decisionIds={decisionIds}

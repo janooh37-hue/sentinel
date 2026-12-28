@@ -51,16 +51,40 @@ _CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src f
 _BRAND_SRC = re.compile(r'src="/brand/([\w.-]+\.png)"')
 _TAGS = {
     *("b", "bdi", "br", "caption", "col", "colgroup", "dd", "div", "dl", "dt", "em"),
-    *("figcaption", "figure", "footer", "h1", "h2", "h3", "h4", "header", "i", "img"),
-    *("li", "ol", "p", "rect", "section", "small", "span", "strong", "sub", "sup", "svg"),
-    *("table", "tbody", "td", "tfoot", "th", "thead", "tr", "u", "ul"),
+    *("circle", "figcaption", "figure", "footer", "h1", "h2", "h3", "h4", "header", "i", "img"),
+    *(
+        "li",
+        "line",
+        "ol",
+        "p",
+        "path",
+        "polyline",
+        "rect",
+        "section",
+        "small",
+        "span",
+        "strong",
+        "sub",
+        "sup",
+        "svg",
+    ),
+    *("table", "tbody", "td", "tfoot", "th", "thead", "time", "tr", "u", "ul"),
 }
 _ATTRIBUTES = {
-    "*": {"aria-hidden", "aria-label", "class", "dir", "lang", "role", "style"},
+    "*": {"aria-hidden", "aria-label", "class", "dir", "lang", "role", "style"}
+    # Row verdict, shift and column names that the register's print rules read.
+    | {"data-mark", "data-shift", "data-col"},
+    "circle": {"cx", "cy", "r"},
     "col": {"span"},
     "img": {"alt", "height", "src", "width"},
+    "line": {"x1", "x2", "y1", "y2"},
+    "path": {"d"},
+    "polyline": {"points"},
     "rect": {"fill", "height", "rx", "ry", "width", "x", "y"},
-    "svg": {"fill", "height", "viewBox", "width"},
+    "svg": {
+        *("fill", "height", "stroke", "stroke-linecap", "stroke-linejoin", "stroke-width"),
+        *("viewBox", "width"),
+    },
     "td": {"colspan", "rowspan"},
     "th": {"colspan", "rowspan", "scope"},
 }

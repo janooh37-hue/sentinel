@@ -10522,6 +10522,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workforce/attendance/period": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Attendance Period
+         * @description The scoped register over closed Dubai calendar days.
+         */
+        get: operations["get_attendance_period_api_v1_workforce_attendance_period_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workforce/attendance/period/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Attendance Period
+         * @description The same rows as a workbook. ``case_ids`` narrows it to rows chosen on the day page.
+         */
+        get: operations["export_attendance_period_api_v1_workforce_attendance_period_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workforce/attendance/register/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Attendance Register Pdf
+         * @description The register sheet on screen as a PDF, printed by the server's browser.
+         */
+        post: operations["attendance_register_pdf_api_v1_workforce_attendance_register_pdf_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workforce/attendance/company-stats": {
         parameters: {
             query?: never;
@@ -12834,6 +12894,114 @@ export interface components {
             /** Missing Checkout */
             missing_checkout?: boolean | null;
         };
+        /**
+         * AttendancePeriodRead
+         * @description The register over several days, filtered by row status on the server.
+         */
+        AttendancePeriodRead: {
+            period: components["schemas"]["StatsPeriod"];
+            /** Items */
+            items: components["schemas"]["AttendancePeriodRowRead"][];
+            /** Limited */
+            limited: boolean;
+            /** Matched */
+            matched: number;
+            /** People */
+            people: number;
+            /** Total */
+            total: number;
+            counts: components["schemas"]["AttendanceStateCounts"];
+            /** Shifts */
+            shifts: {
+                [key: string]: components["schemas"]["ShiftAttendanceCount"];
+            };
+            /** Companies */
+            companies: string[];
+        };
+        /** AttendancePeriodRowRead */
+        AttendancePeriodRowRead: {
+            /** Employee Id */
+            employee_id: string;
+            /** Name En */
+            name_en: string;
+            /** Name Ar */
+            name_ar?: string | null;
+            /** Department */
+            department?: string | null;
+            /** Duty Unit */
+            duty_unit?: string | null;
+            /** Duty Post */
+            duty_post?: string | null;
+            /** Crew Code */
+            crew_code?: string | null;
+            /** Shift Code */
+            shift_code?: string | null;
+            holiday_name?: components["schemas"]["OfficeHolidayName"] | null;
+            /** Presence State */
+            presence_state?: ("scheduled" | "on_duty" | "completed" | "absent" | "excused_leave" | "off" | "unknown") | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Scheduled Start At */
+            scheduled_start_at?: string | null;
+            /** Scheduled End At */
+            scheduled_end_at?: string | null;
+            /** Duty Segments */
+            duty_segments?: components["schemas"]["DutySegmentRead"][];
+            /**
+             * Cover Outgoing
+             * @default false
+             */
+            cover_outgoing: boolean;
+            /** Case Id */
+            case_id: number;
+            /** First Punch At */
+            first_punch_at?: string | null;
+            /** Last Punch At */
+            last_punch_at?: string | null;
+            /**
+             * Punch Count
+             * @default 0
+             */
+            punch_count: number;
+            /** Late Minutes */
+            late_minutes?: number | null;
+            /**
+             * On Leave
+             * @default false
+             */
+            on_leave: boolean;
+            /** Judgment Due At */
+            judgment_due_at?: string | null;
+            /** Absence Due At */
+            absence_due_at?: string | null;
+            /**
+             * Absence Verifiable
+             * @default false
+             */
+            absence_verifiable: boolean;
+            /** Grace Minutes */
+            grace_minutes?: number | null;
+            /** Final Out At */
+            final_out_at?: string | null;
+            /** Early Exit Minutes */
+            early_exit_minutes?: number | null;
+            /** Leave Kind */
+            leave_kind?: ("national_service" | "sick" | "annual" | "training" | "duty" | "other") | null;
+            /** Leave Label */
+            leave_label?: string | null;
+            /** First In At */
+            first_in_at?: string | null;
+            /**
+             * Corrected
+             * @default false
+             */
+            corrected: boolean;
+            /**
+             * Operational Date
+             * Format: date
+             */
+            operational_date: string;
+        };
         /** AttendancePolicyWrite */
         AttendancePolicyWrite: {
             /** Shift Definition Id */
@@ -12896,6 +13064,62 @@ export interface components {
             direction: "in" | "out" | "unknown";
             /** Case Id */
             case_id?: number | null;
+        };
+        /**
+         * AttendanceSheetPdfRequest
+         * @description The printable register sheet, the DOM that Print prints.
+         */
+        AttendanceSheetPdfRequest: {
+            /** Html */
+            html: string;
+            /**
+             * Lang
+             * @enum {string}
+             */
+            lang: "ar" | "en";
+        };
+        /** AttendanceStateCounts */
+        AttendanceStateCounts: {
+            /**
+             * Verified
+             * @default 0
+             */
+            verified: number;
+            /**
+             * Late
+             * @default 0
+             */
+            late: number;
+            /**
+             * Unpaired
+             * @default 0
+             */
+            unpaired: number;
+            /**
+             * Absent
+             * @default 0
+             */
+            absent: number;
+            /**
+             * Pending
+             * @default 0
+             */
+            pending: number;
+            /**
+             * Leave
+             * @default 0
+             */
+            leave: number;
+            /**
+             * National Service
+             * @default 0
+             */
+            national_service: number;
+            /**
+             * Corrected
+             * @default 0
+             */
+            corrected: number;
         };
         /**
          * AuditEntryRead
@@ -23218,6 +23442,19 @@ export interface components {
         SetUserEmployeeLinkRequest: {
             /** Employee Id */
             employee_id?: string | null;
+        };
+        /** ShiftAttendanceCount */
+        ShiftAttendanceCount: {
+            /**
+             * Seen
+             * @default 0
+             */
+            seen: number;
+            /**
+             * Due
+             * @default 0
+             */
+            due: number;
         };
         /** ShiftOverrideWrite */
         ShiftOverrideWrite: {
@@ -51303,6 +51540,115 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CursorPage_AttendanceDayRowRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_attendance_period_api_v1_workforce_attendance_period_get: {
+        parameters: {
+            query: {
+                from_date: string;
+                to_date: string;
+                duty_unit?: string | null;
+                shift_code?: string | null;
+                state?: string | null;
+                corrected?: boolean;
+                search?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendancePeriodRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    export_attendance_period_api_v1_workforce_attendance_period_export_get: {
+        parameters: {
+            query: {
+                from_date: string;
+                to_date: string;
+                case_ids?: string | null;
+                language?: "ar" | "en";
+                duty_unit?: string | null;
+                shift_code?: string | null;
+                state?: string | null;
+                corrected?: boolean;
+                search?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    attendance_register_pdf_api_v1_workforce_attendance_register_pdf_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttendanceSheetPdfRequest"];
+            };
+        };
+        responses: {
+            /** @description The PDF, base64 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": unknown;
                 };
             };
             /** @description Validation Error */

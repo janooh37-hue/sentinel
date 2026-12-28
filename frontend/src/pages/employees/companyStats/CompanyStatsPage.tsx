@@ -13,69 +13,22 @@ import { toast } from '@/lib/toast'
 
 import { CompanyCards } from './CompanyCards'
 import { CompanyComparisonTable } from './CompanyComparisonTable'
-import { companyDisplayName, formatStatsDate, formatStatsQuantity } from './companyStatsFormat'
+import { companyDisplayName, formatStatsQuantity } from './companyStatsFormat'
 import { addDays, COUNT_UNITS, PERIOD_PRESETS, type CountUnit, type RankingSort } from './companyStatsModel'
 import { CompanyStatsPrintSheet } from './CompanyStatsPrintSheet'
 import { CompanyStatsTrend } from './CompanyStatsTrend'
 import { EmployeeRanking } from './EmployeeRanking'
+import { CustomDates, PERIOD_CONTROL as CONTROL } from './CustomDates'
 import { NationalServiceCard } from './NationalServiceCard'
 import { PeriodSummary, StatsPeriodLabel } from './PeriodSummary'
 import { SegmentedFilter } from './SegmentedFilter'
-import { customRangeError, useCompanyStatsParams, type CompanyStatsFilters } from './useCompanyStatsParams'
+import { useCompanyStatsParams, type CompanyStatsFilters } from './useCompanyStatsParams'
 
 type ExportParams = CompanyStatsParams & { language: 'ar' | 'en' }
 type PrintJob = { data: CompanyStats; unit: CountUnit; sort: RankingSort }
 
-const FILTER_FOCUS = 'focus-visible:outline-none! focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
 const BUTTON_FOCUS = 'focus-visible:outline-none! focus-visible:ring-inset focus-visible:ring-offset-0'
-const CONTROL = `min-h-[44px] w-full min-w-0 rounded-sm border bg-surface px-2.5 text-sm ${FILTER_FOCUS} lg:min-h-9`
 const EXPORT_BUTTON = `min-h-[44px] ${BUTTON_FOCUS} lg:min-h-9`
-
-function CustomDates({ range, closedThrough, update }: Pick<CompanyStatsFilters, 'range' | 'update'> & { closedThrough: string }) {
-  const { t, i18n } = useTranslation()
-  const description = useId()
-  const errorId = `${description}-error`
-  const base = `${range.from}/${range.to}`
-  const [draft, setDraft] = useState<{ base: string; dates: CompanyStatsFilters['range'] } | null>(null)
-  const dates = draft?.base === base ? draft.dates : range
-  const error = customRangeError(dates, closedThrough)
-
-  const changeDate = (edge: 'from' | 'to', value: string): void => {
-    if (value > closedThrough) return
-    const next = { ...dates, [edge]: value }
-    // Opening a future-ended deep link is allowed; a user edit adopts the closed end.
-    if (next.to > closedThrough) next.to = closedThrough
-    setDraft({ base, dates: next })
-    // Keep partial or reversed edits local until both native date fields are valid.
-    if (customRangeError(next, closedThrough) === null) update(next)
-  }
-
-  return (
-    <div className="mt-2.5 grid grid-cols-2 gap-2.5 border-t pt-2.5 lg:flex lg:flex-wrap lg:items-center" style={{ borderColor: 'var(--hairline)' }}>
-      {(['from', 'to'] as const).map((edge) => (
-        <label key={edge} className="grid min-w-0 gap-1 lg:flex lg:items-center lg:gap-2">
-          <span className="text-xs font-bold">{t(`companyStats.filters.${edge}`)}</span>
-          <input
-            type="date"
-            dir="ltr"
-            value={dates[edge]}
-            max={closedThrough}
-            required
-            aria-describedby={error ? `${description} ${errorId}` : description}
-            aria-invalid={error ? true : undefined}
-            className={`${CONTROL} rtl:text-end lg:w-36`}
-            style={{ borderColor: error ? 'var(--accent)' : 'var(--border-strong)' }}
-            onChange={(event) => changeDate(edge, event.currentTarget.value)}
-          />
-        </label>
-      ))}
-      <p id={description} className="col-span-2 text-xs text-muted-foreground">
-        {t('companyStats.filters.closedThrough', { date: formatStatsDate(closedThrough, i18n.language) })}
-      </p>
-      {error && <p id={errorId} role="alert" className="col-span-2 text-xs font-semibold text-destructive-text">{t(`companyStats.filters.${error}`)}</p>}
-    </div>
-  )
-}
 
 function FilterBar({ filters, companies, closedThrough }: {
   filters: CompanyStatsFilters

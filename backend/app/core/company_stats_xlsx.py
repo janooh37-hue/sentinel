@@ -6,21 +6,17 @@ import re
 from datetime import date
 from io import BytesIO
 from math import floor
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from openpyxl import Workbook
-from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-from openpyxl.styles import Alignment, Font, PatternFill
-from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
+from app.core.report_xlsx import WorkbookLanguage, add_sheet, append_row
 from app.schemas.workforce import COMPANY_STATS_UNASSIGNED
 
 if TYPE_CHECKING:
     from app.schemas.workforce import CompanyStatsRead, StatsTotals
 
-type WorkbookLanguage = Literal["ar", "en"]
-type CellValue = date | str | int | float | None
 
 # Shared with the stats service so payload keys and workbook columns stay in sync.
 LEAVE_KINDS = ("annual", "administrative", "sick", "duty", "national_service", "other")
@@ -118,13 +114,6 @@ _TOTAL_KEYS = (
     "requested_hours",
     "with_hours",
 )
-_HEADER_FILL = PatternFill(fill_type="solid", fgColor="0D2845")
-_HEADER_FONT = Font(name="Arial", size=11, bold=True, color="FFFFFF")
-_BODY_FONT = Font(name="Arial", size=11)
-_SUBTOTAL_FILL = PatternFill(fill_type="solid", fgColor="E8EDF3")
-_SUBTOTAL_FONT = Font(name="Arial", size=11, bold=True, color="0D2845")
-_HEADER_ALIGNMENT = Alignment(vertical="center", wrap_text=True)
-_DATE_FORMAT = "yyyy-mm-dd"
 _INVALID_FILENAME = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 
 
@@ -151,31 +140,6 @@ def _preferred(en: str | None, ar: str | None, language: WorkbookLanguage) -> st
     return (ar or en) if language == "ar" else (en or ar)
 
 
-def _append(sheet: Worksheet, values: tuple[CellValue, ...], *, subtotal: bool = False) -> int:
-    sheet.append(
-        tuple(
-            ILLEGAL_CHARACTERS_RE.sub("", value) if isinstance(value, str) else value
-            for value in values
-        )
-    )
-    row: int = sheet.max_row
-    for index, value in enumerate(values, start=1):
-        cell = sheet.cell(row, index)
-        cell.font = _SUBTOTAL_FONT if subtotal else _BODY_FONT
-        if subtotal:
-            cell.fill = _SUBTOTAL_FILL
-        if isinstance(value, str):
-            # Treat employee names and snapshot labels as text, never formulas.
-            cell.data_type = "s"
-        elif isinstance(value, date):
-            cell.number_format = _DATE_FORMAT
-        elif isinstance(value, int):
-            cell.number_format = "0"
-        elif isinstance(value, float):
-            cell.number_format = "0.00"
-    return row
-
-
 def _sheet(
     workbook: Workbook,
     key: str,
@@ -185,15 +149,14 @@ def _sheet(
     widths: tuple[int, ...],
     freeze: str = "A2",
 ) -> Worksheet:
-    sheet = workbook.create_sheet(_label(key, language))
-    sheet.sheet_view.rightToLeft = language == "ar"
-    sheet.freeze_panes = freeze
-    sheet.row_dimensions[1].height = 30
-    for index, (column, width) in enumerate(zip(columns, widths, strict=True), start=1):
-        cell = sheet.cell(1, index, _label(column, language))
-        cell.font, cell.fill, cell.alignment = _HEADER_FONT, _HEADER_FILL, _HEADER_ALIGNMENT
-        sheet.column_dimensions[get_column_letter(index)].width = width
-    return sheet
+    return add_sheet(
+        workbook,
+        _label(key, language),
+        tuple(_label(column, language) for column in columns),
+        language,
+        widths=widths,
+        freeze=freeze,
+    )
 
 
 def _totals_values(totals: StatsTotals) -> tuple[int | float | None, ...]:
@@ -251,12 +214,12 @@ def _summary(workbook: Workbook, stats: CompanyStatsRead, language: WorkbookLang
         widths=(43, 25, 25, 16) if comparable else (43, 25, 25),
     )
     period, previous = stats.period, stats.previous_period
-    _append(sheet, (_label("from", language), period.from_date, previous.from_date))
-    _append(sheet, (_label("to", language), period.to_date, previous.to_date))
-    _append(sheet, (_label("period_days", language), period.days, previous.days))
-    _append(sheet, (_label("company", language), _scope_label(stats.duty_unit, language)))
+    append_row(sheet, (_label("from", language), period.from_date, previous.from_date))
+    append_row(sheet, (_label("to", language), period.to_date, previous.to_date))
+    append_row(sheet, (_label("period_days", language), period.days, previous.days))
+    append_row(sheet, (_label("company", language), _scope_label(stats.duty_unit, language)))
     if not comparable:
-        row = _append(sheet, (_label("not_enough", language),), subtotal=True)
+        row = append_row(sheet, (_label("not_enough", language),), subtotal=True)
         sheet.merge_cells(start_row=row, end_row=row, start_column=1, end_column=3)
     for key, now, earlier in zip(
         _TOTAL_KEYS,
@@ -264,7 +227,7 @@ def _summary(workbook: Workbook, stats: CompanyStatsRead, language: WorkbookLang
         _totals_values(stats.summary.previous),
         strict=True,
     ):
-        row = _append(
+        row = append_row(
             sheet,
             (_label(key, language), now, earlier, _delta(now, earlier))
             if comparable
@@ -295,7 +258,7 @@ def _companies(workbook: Workbook, stats: CompanyStatsRead, language: WorkbookLa
     rate_column = columns.index("rate") + 1
     for company in stats.companies:
         status_key = "small" if company.small_sample else company.status.overall or "no_comparison"
-        row = _append(
+        row = append_row(
             sheet,
             (
                 _unit_label(company.duty_unit, language),
@@ -308,7 +271,7 @@ def _companies(workbook: Workbook, stats: CompanyStatsRead, language: WorkbookLa
             ),
         )
         sheet.cell(row, rate_column).number_format = "0.0%"
-    total_row = _append(
+    total_row = append_row(
         sheet, (_label("total", language), None, *_totals_values(stats.overall)), subtotal=True
     )
     sheet.cell(total_row, rate_column).number_format = "0.0%"
@@ -333,7 +296,7 @@ def _trend(workbook: Workbook, stats: CompanyStatsRead, language: WorkbookLangua
         widths=(15, 15, 16, 16, 16, 15, 22, 16, 20),
     )
     for bucket in stats.series:
-        _append(
+        append_row(
             sheet,
             (
                 bucket.start,
@@ -387,7 +350,7 @@ def _ranking(workbook: Workbook, stats: CompanyStatsRead, language: WorkbookLang
         else:
             label = None
         transfer = row.transfer
-        _append(
+        append_row(
             sheet,
             (
                 row.employee_id,
@@ -434,7 +397,7 @@ def _national_service(
         freeze="C2",
     )
     for employee in stats.national_service.enrolled:
-        row = _append(
+        row = append_row(
             sheet,
             (
                 employee.employee_id,
@@ -448,7 +411,7 @@ def _national_service(
             ),
         )
         sheet.cell(row, 8).number_format = "0.0%"
-    row = _append(
+    row = append_row(
         sheet,
         (_label("service_days", language), None, None, None, stats.national_service.absence_days),
         subtotal=True,

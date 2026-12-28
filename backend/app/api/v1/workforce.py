@@ -4,19 +4,24 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal, TypeVar
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Response, status
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
+from app.api._responses import maybe_base64
 from app.api.deps import get_current_user, require_capability
 from app.api.errors import AppError, ConflictError, ValidationFailedError
 from app.api.openapi import sends_etag
 from app.config import get_settings
 from app.core import clock
+from app.core.attendance_register_xlsx import RegisterFilters
+from app.core.attendance_verdict import RowState
 from app.db.models import User
 from app.db.session import get_db
 from app.db.workforce_models import (
@@ -30,8 +35,10 @@ from app.schemas.workforce import (
     AttendanceCaseRead,
     AttendanceDayRowRead,
     AttendanceExceptionRead,
+    AttendancePeriodRead,
     AttendancePolicyWrite,
     AttendancePunchLogRead,
+    AttendanceSheetPdfRequest,
     CompanyStatsRead,
     ConfigurationPatch,
     CoverageRowRead,
@@ -72,11 +79,13 @@ from app.schemas.workforce import (
 from app.services import (
     attendance_correction_service,
     attendance_history_service,
+    attendance_period_service,
     attendance_sync_service,
     office_holidays,
     perm_service,
     scheduler_service,
     settings_service,
+    sheet_pdf_service,
     workforce_access_service,
     workforce_admin_service,
     workforce_company_stats_service,
@@ -97,6 +106,7 @@ from app.services.workforce_scope_service import (
 
 router = APIRouter(prefix="/workforce", tags=["workforce"])
 _T = TypeVar("_T")
+_ROW_STATES: TypeAdapter[list[RowState]] = TypeAdapter(list[RowState])
 _MAX_LIMIT = 500
 _XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -482,6 +492,89 @@ def get_attendance_day(
         cursor=cursor,
     )
     return {"items": items, "next_cursor": next_cursor}
+
+
+def _register_filters(
+    duty_unit: Annotated[str | None, Query(max_length=200)] = None,
+    shift_code: Annotated[str | None, Query(pattern="^[a-z_]{1,32}$")] = None,
+    state: Annotated[str | None, Query(max_length=100)] = None,
+    corrected: bool = False,
+    search: Annotated[str | None, Query(max_length=200)] = None,
+) -> RegisterFilters:
+    """``state`` is a comma-separated list, as in the page address."""
+    try:
+        states = _ROW_STATES.validate_python(state.split(",") if state else [])
+    except ValidationError as exc:
+        raise ValidationFailedError(
+            "ATTENDANCE_STATE_INVALID", "The row status is not supported."
+        ) from exc
+    return RegisterFilters(duty_unit, shift_code, states, corrected, search)
+
+
+@router.get("/attendance/period", response_model=AttendancePeriodRead)
+def get_attendance_period(
+    from_date: date,
+    to_date: date,
+    user: Annotated[User, Depends(require_capability("workforce.attendance.review"))],
+    people_user: Annotated[User, Depends(require_capability("workforce.people.view"))],
+    db: Annotated[Session, Depends(get_db)],
+    filters: Annotated[RegisterFilters, Depends(_register_filters)],
+) -> dict[str, Any]:
+    """The scoped register over closed Dubai calendar days."""
+    return attendance_period_service.attendance_period(
+        db, scope=_scope(db, user), from_date=from_date, to_date=to_date, filters=filters
+    )
+
+
+@router.get(
+    "/attendance/period/export",
+    response_class=Response,
+    responses={
+        200: {"content": {_XLSX_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}}}
+    },
+)
+def export_attendance_period(
+    from_date: date,
+    to_date: date,
+    user: Annotated[User, Depends(require_capability("workforce.attendance.review"))],
+    people_user: Annotated[User, Depends(require_capability("workforce.people.view"))],
+    db: Annotated[Session, Depends(get_db)],
+    filters: Annotated[RegisterFilters, Depends(_register_filters)],
+    case_ids: Annotated[str | None, Query(pattern=r"^\d+(,\d+)*$", max_length=8000)] = None,
+    language: Literal["ar", "en"] = "ar",
+) -> Response:
+    """The same rows as a workbook. ``case_ids`` narrows it to rows chosen on the day page."""
+    ids = frozenset(map(int, case_ids.split(","))) if case_ids else None
+    workbook = attendance_period_service.export_workbook(
+        db,
+        scope=_scope(db, user),
+        from_date=from_date,
+        to_date=to_date,
+        filters=replace(filters, selected_cases=ids is not None),
+        case_ids=ids,
+        language=language,
+    )
+    return Response(
+        workbook,
+        media_type=_XLSX_MEDIA_TYPE,
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.post(
+    "/attendance/register/pdf",
+    response_class=Response,
+    responses={200: {"content": {"text/plain": {}}, "description": "The PDF, base64"}},
+)
+def attendance_register_pdf(
+    payload: AttendanceSheetPdfRequest,
+    user: Annotated[User, Depends(require_capability("workforce.attendance.review"))],
+    people_user: Annotated[User, Depends(require_capability("workforce.people.view"))],
+) -> Response:
+    """The register sheet on screen as a PDF, printed by the server's browser."""
+    b64 = maybe_base64(sheet_pdf_service.print_sheet(payload.html, lang=payload.lang), "base64")
+    assert b64 is not None
+    return b64
 
 
 @router.get("/attendance/company-stats", response_model=CompanyStatsRead)

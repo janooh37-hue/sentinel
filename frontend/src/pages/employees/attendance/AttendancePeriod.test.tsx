@@ -1,0 +1,140 @@
+import '@testing-library/jest-dom/vitest'
+import '@/lib/i18n'
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { beforeEach, expect, it, vi } from 'vitest'
+
+import type { AttendancePeriodRegister, AttendancePeriodRow } from '@/lib/api'
+
+const { getAttendancePeriod, listAttendanceDay, fetchAttendancePeriodExport } = vi.hoisted(() => ({
+  getAttendancePeriod: vi.fn(),
+  listAttendanceDay: vi.fn(),
+  fetchAttendancePeriodExport: vi.fn(),
+}))
+
+vi.mock('@/lib/api', async (orig) => {
+  const real = await orig<typeof import('@/lib/api')>()
+  return {
+    ...real,
+    api: {
+      ...real.api,
+      getAttendancePeriod,
+      listAttendanceDay,
+      fetchAttendancePeriodExport,
+      listAttendanceExceptions: async () => ({ items: [], next_cursor: null }),
+    },
+  }
+})
+vi.mock('@/lib/pwaFileTransfer', () => ({ saveOrShareBlob: vi.fn() }))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({ capabilities: new Set<string>(), isLoading: false, has: () => true }),
+}))
+
+import { AttendancePage } from './AttendancePage'
+
+function row(caseId: number, date: string, unit: string, name: string, absent = false): AttendancePeriodRow {
+  return {
+    case_id: caseId, operational_date: date, employee_id: `G-${caseId}`, name_en: name, name_ar: null,
+    duty_unit: unit, duty_post: 'Gate', shift_code: 'morning', presence_state: absent ? 'absent' : 'completed',
+    scheduled_start_at: `${date}T01:00:00`, scheduled_end_at: `${date}T09:00:00`,
+    first_punch_at: absent ? null : `${date}T01:47:00`, first_in_at: absent ? null : `${date}T01:47:00`,
+    last_punch_at: absent ? null : `${date}T09:03:00`, final_out_at: absent ? null : `${date}T09:03:00`,
+    punch_count: absent ? 0 : 2, late_minutes: absent ? null : 47, grace_minutes: 30,
+    absence_due_at: `${date}T09:00:00`, absence_verifiable: true, judgment_due_at: `${date}T11:00:00`,
+    on_leave: false, corrected: false, cover_outgoing: false,
+  }
+}
+
+const ITEMS = [
+  row(1, '2026-12-01', 'Alpha', 'Ahmed Ali'),
+  row(2, '2026-12-03', 'Alpha', 'Salem Obaid', true),
+  row(3, '2026-12-02', 'Bravo', 'Faisal Hamad', true),
+]
+
+function register(patch: Partial<AttendancePeriodRegister> = {}): AttendancePeriodRegister {
+  return {
+    period: { from_date: '2026-12-01', to_date: '2026-12-27', requested_to_date: '2026-12-27', days: 27, clamped: false },
+    items: ITEMS, limited: false, matched: 3, people: 3, total: 40,
+    counts: { verified: 37, late: 1, unpaired: 0, absent: 2, pending: 0, leave: 0, national_service: 0, corrected: 0 },
+    shifts: { morning: { seen: 38, due: 40 } }, companies: ['Alpha', 'Bravo'],
+    ...patch,
+  }
+}
+
+function open(search: string) {
+  const router = createMemoryRouter([{ path: '*', element: <AttendancePage /> }], {
+    initialEntries: [`/employees/attendance${search}`],
+  })
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+  return router
+}
+
+const DECEMBER = '?period=custom&from=2026-12-01&to=2026-12-27'
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  getAttendancePeriod.mockResolvedValue(register())
+  listAttendanceDay.mockResolvedValue({ items: ITEMS, next_cursor: null })
+  fetchAttendancePeriodExport.mockResolvedValue({ blob: new Blob(), filename: 'x.xlsx' })
+})
+
+it('prints every company of a period in one continuous list', async () => {
+  open(`${DECEMBER}&state=late,absent`)
+  await screen.findAllByTestId('attendance-register-unit')
+
+  const paper = document.querySelector<HTMLElement>('.print-attendance')!
+  expect(within(paper).getAllByRole('table', { hidden: true })).toHaveLength(1)
+  expect(within(paper).getAllByTestId('attendance-print-unit').map((unit) => unit.textContent)).toEqual(['Alpha', 'Bravo'])
+  const people = within(paper).getAllByTestId('attendance-print-person')
+  expect(people.map((line) => line.textContent)).toEqual([
+    expect.stringMatching(/^1Tue .*01\/12\/2026.*Ahmed Ali/),
+    expect.stringMatching(/^2Thu .*03\/12\/2026.*Salem Obaid/),
+    expect.stringMatching(/^3Wed .*02\/12\/2026.*Faisal Hamad/),
+  ])
+})
+
+it('keeps both statuses when they are chosen in quick succession', async () => {
+  const router = open(DECEMBER)
+  await screen.findAllByTestId('attendance-register-unit')
+  const [absent, late] = [button(/^Absent 2$/), button(/^Late 1$/)]
+  absent.click()
+  late.click()
+
+  await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('state')).toBe('late,absent'))
+  await waitFor(() => expect(getAttendancePeriod).toHaveBeenLastCalledWith(
+    expect.objectContaining({ from_date: '2026-12-01', to_date: '2026-12-27', state: 'late,absent' }),
+  ))
+  expect(listAttendanceDay).not.toHaveBeenCalled()
+})
+
+it('never prints part of a register that is too long, but still offers Excel', async () => {
+  getAttendancePeriod.mockResolvedValue(register({ items: [], limited: true, matched: 9000 }))
+  open(DECEMBER)
+
+  expect(await screen.findByText(/9000 rows match/)).toBeInTheDocument()
+  expect(button('Print register')).toBeDisabled()
+  expect(button('PDF')).toBeDisabled()
+  expect(document.querySelector('.print-attendance')).toBeNull()
+  await userEvent.click(button('Excel'))
+  expect(fetchAttendancePeriodExport).toHaveBeenCalledTimes(1)
+})
+
+it('exports exactly the rows a search leaves on the day page', async () => {
+  open('?date=2026-12-01')
+  await screen.findAllByTestId('attendance-register-unit')
+  await userEvent.type(screen.getByRole('searchbox'), 'salem')
+  await userEvent.click(button('Excel'))
+
+  await waitFor(() => expect(fetchAttendancePeriodExport).toHaveBeenCalledWith(
+    expect.objectContaining({ from_date: '2026-12-01', to_date: '2026-12-01', case_ids: '2' }), expect.any(String),
+  ))
+  expect(fetchAttendancePeriodExport.mock.calls[0]![0].search).toBeUndefined()
+})

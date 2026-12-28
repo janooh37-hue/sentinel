@@ -458,6 +458,50 @@ class StatsPeriod(BaseModel):
     clamped: bool
 
 
+class AttendancePeriodRowRead(AttendanceDayRowRead):
+    operational_date: date
+
+
+class AttendanceStateCounts(BaseModel):
+    verified: int = 0
+    late: int = 0
+    unpaired: int = 0
+    absent: int = 0
+    pending: int = 0
+    leave: int = 0
+    national_service: int = 0
+    corrected: int = 0
+
+
+class ShiftAttendanceCount(BaseModel):
+    seen: int = 0
+    due: int = 0
+
+
+class AttendancePeriodRead(BaseModel):
+    """The register over several days, filtered by row status on the server."""
+
+    period: StatsPeriod
+    #: By company, then day, then shift. Empty when ``limited``.
+    items: list[AttendancePeriodRowRead]
+    #: More rows match than a page or a printed register can carry.
+    limited: bool
+    matched: int
+    people: int
+    #: Rows in the company, shift and search scope, before the row-status filter.
+    total: int
+    counts: AttendanceStateCounts
+    shifts: dict[str, ShiftAttendanceCount]
+    companies: list[str]
+
+
+class AttendanceSheetPdfRequest(BaseModel):
+    """The printable register sheet, the DOM that Print prints."""
+
+    html: str = Field(min_length=1, max_length=5_000_000)
+    lang: Literal["ar", "en"]
+
+
 class StatsLeaveKind(BaseModel):
     days: int
     count: int
