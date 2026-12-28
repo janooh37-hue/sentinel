@@ -811,6 +811,8 @@
     "fields": {
       "id": "Employee ID",
       "idHint": "G or T, then 3–4 digits.",
+      "duty_unit": "Unit",
+      "duty_post": "Post",
       "site": "Work site",
       "name_en": "Name (English)",
       "name_ar": "Name (Arabic)",
@@ -858,6 +860,9 @@
       "endDateRequired": "End date is required when status is not Active or Loaned",
       "transferSiteRequired": "Destination site is required for a transfer",
       "employeeNumber": "Use G or T followed by 3–4 digits.",
+      "numberTaken": "This number is already registered to {{name}}.",
+      "numberWasTaken": "This number was previously registered to {{name}}, whose number is now {{id}}.",
+      "unitRequired": "Enter the unit this post belongs to",
       "returnAfterEffective": "Expected return date must be after the effective date",
       "idRequired": "Employee ID is required",
       "nameEnRequired": "Name (English) is required"

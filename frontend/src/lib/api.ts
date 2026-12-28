@@ -1286,6 +1286,7 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   EMPLOYEE_ID_INVALID: 'employees.idChange.invalid',
   EMPLOYEE_ID_SAME: 'employees.idChange.same',
   EMPLOYEE_ID_TAKEN: 'employees.idChange.takenError',
+  EMPLOYEE_EXISTS: 'employees.idChange.takenError',
   EMPLOYEE_ID_REASON_INVALID: 'employees.idChange.reasonInvalid',
   EMPLOYEE_ID_VAULT_CONFLICT: 'employees.idChange.vaultConflict',
   VAULT_EMPTY_FILE: 'employee.docs.errors.emptyFile',

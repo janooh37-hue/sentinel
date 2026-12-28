@@ -30,7 +30,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import type { EmployeeRead } from '@/lib/api'
+import type { EmployeeLookupItem, EmployeeRead } from '@/lib/api'
+import { postsForUnit, unitOptions } from '@/lib/dutyUnits'
 import { ExtractionDropzone } from '@/components/extraction/ExtractionDropzone'
 import { ExtractionReviewPanel } from '@/components/extraction/ExtractionReviewPanel'
 import type { ExtractionResponse } from '@/lib/extraction'
@@ -87,8 +88,21 @@ export function DuplicateGuardBanner({
   )
 }
 
+/** The employee who already has, or once had, the number that was refused. */
+export interface NumberHolder {
+  number: string
+  id: string
+  name_en: string
+  name_ar: string | null
+}
+
+const NO_ROSTER: readonly EmployeeLookupItem[] = []
+
 interface Props {
   mode: 'create' | 'edit'
+  /** Units and posts already in use, suggested for a new employee. */
+  roster?: readonly EmployeeLookupItem[]
+  numberHolder?: NumberHolder | null
   initial?: Partial<EmployeeRead>
   /** Pre-seed the scan panel from an injected extraction (intake flow). */
   initialExtraction?: ExtractionResponse
@@ -175,6 +189,8 @@ function normalized(value: unknown): string {
 
 export function EmployeeForm({
   mode,
+  roster = NO_ROSTER,
+  numberHolder = null,
   initial,
   initialExtraction,
   onSubmit,
@@ -198,8 +214,12 @@ export function EmployeeForm({
     control,
     watch,
     setValue,
+    setFocus,
     formState: { errors },
   } = form
+
+  // Save is at the far end of the form from the number that was refused.
+  useEffect(() => { if (numberHolder) setFocus('id') }, [numberHolder, setFocus])
 
   const status = watch('status')
   const endDateRequired = !isWorkingStatus(status)
@@ -215,6 +235,8 @@ export function EmployeeForm({
     normalized(values[key]) !== normalized(defaults[key]),
   )
   const hasChanges = changedFields.length > 0
+  // Gone as soon as another number is typed.
+  const holder = numberHolder?.number === normalized(values.id).toUpperCase() ? numberHolder : null
   useEffect(() => { onChangesChange?.(hasChanges) }, [hasChanges, onChangesChange])
 
   function shape(vals: EmployeeFormOutput): EmployeeFormOutput {
@@ -364,8 +386,22 @@ export function EmployeeForm({
         <div className="grid grid-cols-1 gap-4">
           {mode === 'create' && (
             <Field id="id" label={fld('id')} error={errFor('id')}>
-              <Input id="id" dir="ltr" {...register('id')} placeholder="G0000 / T0000" aria-describedby="id-hint" className="font-mono rtl:text-end" />
-              <p id="id-hint" hidden={Boolean(errors.id)} className="text-xs text-muted-foreground">{t('employees.fields.idHint')}</p>
+              <Input id="id" dir="ltr" {...register('id')} placeholder="G0000 / T0000" aria-invalid={Boolean(errors.id || holder)} aria-describedby={holder ? 'id-taken' : 'id-hint'} className="scroll-mt-20 font-mono rtl:text-end" />
+              <p id="id-hint" hidden={Boolean(errors.id || holder)} className="text-xs text-muted-foreground">{t('employees.fields.idHint')}</p>
+              {holder && (
+                <div id="id-taken" role="alert" className="text-sm text-destructive-text">
+                  <p>
+                    {t(`employees.validation.${holder.id === holder.number ? 'numberTaken' : 'numberWasTaken'}`, {
+                      name: `\u2068${pickEmployeeName(holder, i18n.language)}\u2069`,
+                      id: `\u2068${holder.id}\u2069`,
+                    })}
+                  </p>
+                  {/* A new tab, so what was typed here is not lost. */}
+                  <Link to={`/employees/${encodeURIComponent(holder.id)}`} target="_blank" className="inline-flex min-h-[44px] items-center font-medium text-primary-text underline underline-offset-2">
+                    {t('extraction.duplicateGuard.openRecord')}
+                  </Link>
+                </div>
+              )}
             </Field>
           )}
           <Field id="name_en" label={fld('name_en')} error={errFor('name_en')}>
@@ -428,6 +464,18 @@ export function EmployeeForm({
           <Field id="department" label={fld('department')}>
             <Input id="department" {...register('department')} />
           </Field>
+          {mode === 'create' && (
+            <>
+              <Field id="duty_unit" label={fld('duty_unit')} error={errFor('duty_unit')}>
+                <Input id="duty_unit" dir={values.duty_unit ? 'auto' : undefined} list="duty-unit-options" autoComplete="off" maxLength={128} placeholder={t('dutyLocations.field.unitPlaceholder')} {...register('duty_unit')} />
+                <datalist id="duty-unit-options">{unitOptions(roster).map((unit) => <option key={unit} value={unit} />)}</datalist>
+              </Field>
+              <Field id="duty_post" label={fld('duty_post')}>
+                <Input id="duty_post" dir={values.duty_post ? 'auto' : undefined} list="duty-post-options" autoComplete="off" maxLength={128} placeholder={t('dutyLocations.field.postPlaceholder')} {...register('duty_post')} />
+                <datalist id="duty-post-options">{postsForUnit(roster, normalized(values.duty_unit)).map((post) => <option key={post} value={post} />)}</datalist>
+              </Field>
+            </>
+          )}
           <Field id="position" label={fld('position')}>
             <Input id="position" {...register('position')} />
           </Field>

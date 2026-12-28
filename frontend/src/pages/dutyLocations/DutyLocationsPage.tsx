@@ -32,7 +32,8 @@ import { Search } from 'lucide-react'
 import { EmployeesSectionTabs } from '@/components/employees/EmployeesSectionTabs'
 import { CapabilityGate } from '@/components/shell/CapabilityGate'
 import { useAttendanceAttention } from '@/components/employees/useAttendanceAttention'
-import { api, type DutyTransferResult, type EmployeeLookupItem } from '@/lib/api'
+import type { DutyTransferResult, EmployeeLookupItem } from '@/lib/api'
+import { dutyRosterQuery } from '@/lib/dutyRoster'
 import { bidi } from '@/lib/bidi'
 import { canUsePermanentDutyRoster, canViewDutyCover } from '@/lib/dutyCover'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -70,13 +71,12 @@ export function DutyLocationsPage(): React.JSX.Element {
   const coverList = useDutyCovers(canUsePermanent && canReadCovers)
 
   const employeesQuery = useQuery({
-    queryKey: ['employees', 'lookup', { limit: 500 }],
-    queryFn: () => api.lookupEmployees({ limit: 500 }),
+    ...dutyRosterQuery,
     enabled: canUsePermanent,
   })
 
   const employees = useMemo<EmployeeLookupItem[]>(
-    () => (canUsePermanent ? employeesQuery.data?.items ?? [] : []),
+    () => (canUsePermanent ? employeesQuery.data ?? [] : []),
     [canUsePermanent, employeesQuery.data],
   )
 

@@ -34,6 +34,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.duty import FEMALE_STAFF_UNIT
 from app.db.workforce_models import (
     AttendanceCase,
     WorkAttendancePolicy,
@@ -134,7 +135,11 @@ _CREWS: tuple[_CrewSpec, ...] = (
 
 #: ``Employee.duty_unit`` value -> crew code. The duty unit is already recorded
 #: per employee, so this is the whole of the membership input.
-DUTY_UNIT_TO_CREW: dict[str, str] = {crew.name_ar: crew.code for crew in _CREWS}
+#: Female staff are a unit of their own on the Official Hours crew, so they share its
+#: shift and holidays.
+DUTY_UNIT_TO_CREW: dict[str, str] = {crew.name_ar: crew.code for crew in _CREWS} | {
+    FEMALE_STAFF_UNIT: OFFICE_CREW_CODE
+}
 
 #: The arrival grace remains policy-driven. The legacy absence offset stays in
 #: stored policies for compatibility; automatic absence is due at shift end.

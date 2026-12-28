@@ -36,7 +36,7 @@ const tally = (people: EmployeeListItem[]) =>
   unitTallies(groupByUnit(people), 'Unassigned')
 
 describe('unitTallies', () => {
-  it('always lists all six seed units, in seed order, even at zero', () => {
+  it('always lists every seed unit, in seed order, even at zero', () => {
     const rail = tally([person('G-1', SEED_UNITS[2])])
 
     expect(rail.map((item) => item.key)).toEqual([...SEED_UNITS])

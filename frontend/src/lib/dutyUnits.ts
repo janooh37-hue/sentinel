@@ -1,14 +1,14 @@
 /**
  * Pure helpers for grouping employees by duty-location (unit → post).
  *
- * The roster page fetches `lookupEmployees({ limit: 500 })` once and groups
+ * The roster page loads the whole roster once (`lib/dutyRoster.ts`) and groups
  * client-side with these. No React, no I/O — unit-tested in
  * `lib/__tests__/dutyUnits.test.ts`.
  */
 
 import type { EmployeeListItem } from './api'
 
-/** The 6 seed units, in operator-confirmed Arabic order. Suggestions only —
+/** The seed units, in operator-confirmed Arabic order. Suggestions only —
  *  `duty_unit` is not a hard enum (new units may appear). */
 export const SEED_UNITS: readonly string[] = [
   'الدوام الرسمي',
@@ -17,6 +17,7 @@ export const SEED_UNITS: readonly string[] = [
   'السرية الثالثة',
   'السرية الرابعة',
   'السرية الخامسة',
+  'العنصر النسائي',
 ] as const
 
 /** Sentinel key for the bucket of employees with no `duty_unit`. */
@@ -158,7 +159,7 @@ export function postsForUnit(emps: readonly DutyEmployee[], unit: string): strin
 }
 
 /**
- * Unit suggestions for a combobox: the 6 seed units (in order) followed by any
+ * Unit suggestions for a combobox: the seed units (in order) followed by any
  * extra units actually present in the data (first-seen), de-duplicated. The
  * Unassigned bucket is never a destination.
  */
@@ -187,7 +188,7 @@ export interface DutyUnitTally {
 }
 
 /**
- * The unit rail, in the order every page shows it: all 6 seed units ALWAYS
+ * The unit rail, in the order every page shows it: all seed units ALWAYS
  * present (count 0 included — they convey the org structure and are valid
  * transfer destinations), then extra units found in the data, then the
  * Unassigned bucket last and only when non-empty.

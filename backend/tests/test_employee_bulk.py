@@ -1002,6 +1002,99 @@ def test_columns_and_site_titles_that_are_not_read_are_shown(client):
     assert (body["rows"][0]["uae_id_expiry"], body["rows"][0]["passport_expiry"]) == ("", "")
 
 
+WOMEN = "العنصر النسائي"
+
+
+def _units(rows):
+    return [(row["id"], row["duty_unit"], row["state"]) for row in rows]
+
+
+@pytest.mark.parametrize("before", ["", "\t", "\t\t"])
+def test_a_unit_title_places_the_people_under_it(client, before):
+    text = (
+        "Employee no\tName\tPhone\tUnit\n"
+        "T0011\tFirst\t\tU1\n"
+        f"{before}العنصر النسائى\n"  # another spelling of the last letter
+        "T0012\tSecond\t\t\n"
+        "\t\t\t\n"
+        "T0013\tThird\t\tالسرية الأولى\n"
+        "السرية الثانية\n"
+        "T0014\tFourth\t\t\n"
+    )
+    assert _units(_read(client, text)["rows"]) == [
+        ("T0011", "U1", "ready"),
+        ("T0012", WOMEN, "ready"),
+        ("T0013", "السرية الأولى", "ready"),
+        ("T0014", "السرية الثانية", "ready"),
+    ]
+
+
+def test_a_unit_title_works_above_the_headings_and_without_a_unit_column(client):
+    text = f"{WOMEN}\nكشف الموظفين\nEmployee no\tName\nT0012\tSecond\nEmployee no\tName\nT0013\tThird\n"
+    # The second list has no title, so its people are not guessed into the unit.
+    assert _units(_read(client, text)["rows"]) == [
+        ("T0012", WOMEN, "ready"),
+        ("T0013", "", "ready"),
+    ]
+
+
+def test_a_unit_title_ends_at_the_next_unknown_title(client):
+    text = f"Employee no\tName\n{WOMEN}\nT0012\tSecond\nفريق آخر\nT0013\tThird\n"
+    rows = _units(_read(client, text)["rows"])
+    assert (rows[0], rows[-1]) == (("T0012", WOMEN, "ready"), ("T0013", "", "ready"))
+    assert rows[1][2] == "fix"
+
+
+@pytest.mark.parametrize(
+    ("text", "units"),
+    [
+        # The title and its people stand above the first headings.
+        (f"{WOMEN}\nT0012\tSecond\nEmployee no\tName\nT0013\tThird\n", [WOMEN, ""]),
+        # A headcount beside the title.
+        (f"Employee no\tName\n{WOMEN}\nT0012\tSecond\nالسرية الثانية\t2\nT0013\tThird\n",
+         [WOMEN, "السرية الثانية"]),
+        # A label beside it: the line is shown to fix, and the unit above has ended.
+        (f"Employee no\tName\n{WOMEN}\nT0012\tSecond\nالوحدة\tالسرية الثانية\nT0013\tThird\n",
+         [WOMEN, "", ""]),
+        # A dash in the unit column says nothing.
+        (f"Employee no\tName\tUnit\n{WOMEN}\nT0012\tSecond\t-\nT0013\tThird\tN/A\n", [WOMEN, WOMEN]),
+    ],
+)  # fmt: skip
+def test_a_unit_title_never_reaches_the_next_group(client, text, units):
+    assert [row["duty_unit"] for row in _read(client, text)["rows"]] == units
+
+
+def test_a_merged_unit_title_in_an_excel_file(client):
+    book = Workbook()
+    sheet = book.active
+    for row in (["Employee no", "Name", "Unit"], [WOMEN], ["T0012", "Second"], ["T0013", "Third"]):
+        sheet.append(row)
+    sheet.merge_cells("A2:C2")
+    out = io.BytesIO()
+    book.save(out)
+    rows = _upload(client, out.getvalue()).json()["rows"]
+    assert _units(rows) == [("T0012", WOMEN, "ready"), ("T0013", WOMEN, "ready")]
+
+
+def test_a_person_with_only_a_unit_is_not_a_title(client):
+    rows = _read(client, f"Employee no\tName\tUnit\n\t\t{WOMEN}\nT0013\tThird\t\n")["rows"]
+    assert _units(rows) == [("", WOMEN, "fix"), ("T0013", "", "ready")]
+
+
+def test_a_used_number_names_its_holder(client, api_db):
+    api_db.add(Employee(id="T0012", name_en="Salem", name_ar="سالم", status="Active"))
+    api_db.commit()
+    response = client.post(
+        "/api/v1/employees", json={"id": "t0012", "name_en": "Noura", "duty_unit": WOMEN}
+    )
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "EMPLOYEE_EXISTS"
+    assert {key: error["details"][key] for key in ("owner_id", "owner_name_en", "owner_name_ar")} == {
+        "owner_id": "T0012", "owner_name_en": "Salem", "owner_name_ar": "سالم",
+    }  # fmt: skip
+
+
 def test_the_same_person_under_two_numbers_is_noted(client):
     text = "Employee no\tName\nG0012\tKhalid Omar\nT0012\tKhalid Omar\n"
     first, second = _read(client, text)["rows"]

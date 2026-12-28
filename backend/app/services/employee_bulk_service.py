@@ -24,6 +24,7 @@ from app.core.employee_list import (
     EmployeeListError,
     has_arabic,
     has_latin,
+    is_blank,
     read_text,
     read_workbook,
     strip_marks,
@@ -217,6 +218,11 @@ def _spellings(names: Iterable[str | None]) -> dict[str, str]:
         usual.setdefault(_name_key(name), name)
     usual.pop("", None)
     return usual
+
+
+def _known_units(used: Iterable[str | None]) -> dict[str, str]:
+    """The seeded units are known before anyone is in them."""
+    return _spellings([*used, *DUTY_UNIT_TO_CREW])
 
 
 _LEFT_WORDS: Final = frozenset(
@@ -561,17 +567,6 @@ def _misplaced(
     return issues + _traded_dates(values)
 
 
-#: What lists write in a cell that has nothing to say.
-_BLANKS: Final = frozenset({
-    "0", "na", "n/a", "nil", "none", "null", "tba", "tbd", "unknown", "not available",
-    "لا يوجد", "لايوجد", "غير متوفر", "غير معروف",
-})  # fmt: skip
-
-
-def _is_blank(text: str) -> bool:
-    return re.search(r"\w", text) is None or text.casefold() in _BLANKS
-
-
 def _clean(row: EmployeeBulkRowWrite, known: _Known) -> dict[str, str]:
     cells = row.model_dump(exclude={"row", "kept"})
     values = {key: " ".join(strip_marks(text).split()) for key, text in cells.items()}
@@ -579,7 +574,7 @@ def _clean(row: EmployeeBulkRowWrite, known: _Known) -> dict[str, str]:
         if field == "id":
             continue
         # A failed Excel formula, such as #N/A, is no name; elsewhere it is reported as written.
-        if _is_blank(text) or (field in _NAMES and text.startswith("#")):
+        if is_blank(text) or (field in _NAMES and text.startswith("#")):
             values[field] = ""
     values["id"] = re.sub(r"[\s_-]+", "", values["id"].translate(_DIGITS)).upper()
     _place(values, known)
@@ -714,8 +709,7 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
                 by_document.setdefault(number, person.id)
     places = {
         "department": _spellings(person.department for person in known),
-        # The six companies are known before anyone is in them.
-        "duty_unit": _spellings([*(person.duty_unit for person in known), *DUTY_UNIT_TO_CREW]),
+        "duty_unit": _known_units(person.duty_unit for person in known),
         "duty_post": _spellings(person.duty_post for person in known),
     }
     names: _Known = places | {
@@ -797,9 +791,16 @@ def check(db: Session, rows: Sequence[EmployeeBulkRowWrite]) -> list[EmployeeBul
 
 
 def read(db: Session, source: str | bytes) -> EmployeeBulkRead:
+    units = _known_units(db.scalars(select(Employee.duty_unit).distinct()))
+
+    def is_unit(text: str) -> bool:
+        return _name_key(text) in units
+
     try:
         parsed: EmployeeList = (
-            read_text(source) if isinstance(source, str) else read_workbook(source)
+            read_text(source, is_unit)
+            if isinstance(source, str)
+            else read_workbook(source, is_unit)
         )
     except EmployeeListError as exc:
         raise ValidationFailedError(exc.code, exc.message) from exc

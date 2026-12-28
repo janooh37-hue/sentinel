@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
 import { EmployeeForm } from './EmployeeForm'
@@ -72,5 +73,48 @@ describe('EmployeeForm review', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
     expect(screen.queryByRole('region', { name: 'Review changes before saving' })).not.toBeInTheDocument()
+  })
+
+  it('places a new employee in a unit, and never sends a place with an edit', async () => {
+    const onSubmit = vi.fn()
+    const { unmount } = render(<EmployeeForm mode="create" onSubmit={onSubmit} />)
+    fireEvent.change(document.getElementById('id')!, { target: { value: 'T0012' } })
+    fireEvent.change(document.getElementById('name_en')!, { target: { value: 'NOURA' } })
+    fireEvent.change(document.getElementById('duty_post')!, { target: { value: 'Gate' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Enter the unit this post belongs to')).toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
+    fireEvent.change(document.getElementById('duty_unit')!, { target: { value: ' العنصر النسائي ' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ duty_unit: 'العنصر النسائي', duty_post: 'Gate' })
+    unmount()
+
+    onSubmit.mockClear()
+    render(<EmployeeForm mode="edit" initial={{ ...initial, duty_unit: 'السرية الأولى' }} onSubmit={onSubmit} />)
+    fireEvent.change(document.getElementById('department')!, { target: { value: 'Administration' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm and save' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(JSON.parse(JSON.stringify(onSubmit.mock.calls[0][0]))).not.toHaveProperty('duty_unit')
+  })
+
+  it('names who holds a refused number until another number is typed', async () => {
+    const form = (holder: React.ComponentProps<typeof EmployeeForm>['numberHolder']) => (
+      <MemoryRouter><EmployeeForm mode="create" onSubmit={vi.fn()} numberHolder={holder} /></MemoryRouter>
+    )
+    const { rerender } = render(form(null))
+    const id = document.getElementById('id')!
+    fireEvent.change(id, { target: { value: 'g5350' } })
+    rerender(form({ number: 'G5350', id: 'G5350', name_en: 'Salem Ahmed', name_ar: null }))
+    expect(screen.getByRole('alert')).toHaveTextContent('already registered to \u2068Salem Ahmed\u2069')
+    expect(screen.getByRole('link', { name: 'Open existing record' })).toHaveAttribute('href', '/employees/G5350')
+    await waitFor(() => expect(id).toHaveFocus())
+    fireEvent.change(id, { target: { value: 'G5351' } })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    fireEvent.change(id, { target: { value: 'G0100' } })
+    rerender(form({ number: 'G0100', id: 'G0200', name_en: 'Salem Ahmed', name_ar: null }))
+    expect(screen.getByRole('alert')).toHaveTextContent('whose number is now \u2068G0200\u2069')
   })
 })

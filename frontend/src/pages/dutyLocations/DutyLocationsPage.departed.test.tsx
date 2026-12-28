@@ -81,6 +81,16 @@ function railLabels(): string[] {
     .map((button) => button.textContent ?? '')
 }
 
+test('people past the first page of the roster are listed too', async () => {
+  const late = { id: 'T0012', name_en: 'Late Seven', name_ar: null, duty_unit: 'العنصر النسائي', duty_post: null, status: 'Active' }
+  vi.mocked(api.lookupEmployees).mockImplementation(async ({ offset = 0 } = {}) =>
+    ({ items: offset === 0 ? ROSTER : [late], total: ROSTER.length + 1 }) as never)
+  renderPage()
+  await userEvent.click(await screen.findByRole('button', { name: /العنصر النسائي/ }))
+  expect(await screen.findByLabelText('Select Late Seven')).toBeInTheDocument()
+  expect(railLabels()).toContain('العنصر النسائي1')
+})
+
 test('departed staff get their own groups after Unassigned and leave the tallies', async () => {
   renderPage()
 

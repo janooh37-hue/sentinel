@@ -929,6 +929,9 @@ def create_employee(db: Session, payload: EmployeeCreate, *, actor_user_id: int)
             "EMPLOYEE_EXISTS",
             f"Employee {payload.id!r} already exists",
             id=payload.id,
+            owner_id=existing.id,
+            owner_name_en=existing.name_en,
+            owner_name_ar=existing.name_ar,
         )
     former_owner = former_number_owner(db, payload.id)
     if former_owner is not None:

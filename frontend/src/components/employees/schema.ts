@@ -41,6 +41,15 @@ const optionalText = (max = 256) =>
     .optional()
     .transform((v) => (v && v.length > 0 ? v : null))
 
+/** Asked only for a new employee. An edit leaves it out entirely, because a `null`
+ *  would clear the unit that Duty Locations keeps. */
+const newPlace = z
+  .string()
+  .trim()
+  .max(128)
+  .optional()
+  .transform((v) => v || undefined)
+
 export const employeeFormSchema = z
   .object({
     id: z.string().trim().min(1, 'idRequired').max(16),
@@ -56,6 +65,8 @@ export const employeeFormSchema = z
     effective_date: optionalDate,
     site: z.enum(EMPLOYEE_SITES),
     department: optionalText(128),
+    duty_unit: newPlace,
+    duty_post: newPlace,
     position: optionalText(128),
     position_ar: optionalText(128),
     other: optionalText(),
@@ -92,10 +103,9 @@ export const employeeFormSchema = z
   })
 
 /** A new employee's number must be valid; an existing one is changed only by its own workflow. */
-export const employeeCreateSchema = employeeFormSchema.refine((data) => EMPLOYEE_NUMBER.test(data.id), {
-  path: ['id'],
-  message: 'employeeNumber',
-})
+export const employeeCreateSchema = employeeFormSchema
+  .refine((data) => EMPLOYEE_NUMBER.test(data.id), { path: ['id'], message: 'employeeNumber' })
+  .refine((data) => !data.duty_post || data.duty_unit, { path: ['duty_unit'], message: 'unitRequired' })
 
 export type EmployeeFormValues = z.input<typeof employeeFormSchema>
 export type EmployeeFormOutput = z.output<typeof employeeFormSchema>

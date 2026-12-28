@@ -18,7 +18,7 @@ import { toast } from '@/lib/toast'
 
 import { AttendanceHeroCard } from '@/components/employees/AttendanceHeroCard'
 import { useAttendanceAttention } from '@/components/employees/useAttendanceAttention'
-import { EmployeeForm } from '@/components/employees/EmployeeForm'
+import { EmployeeForm, type NumberHolder } from '@/components/employees/EmployeeForm'
 import { EmployeeActivitySection } from '@/components/employees/EmployeeActivitySection'
 import { EmployeeSearchHero } from '@/components/employees/EmployeeSearchHero'
 import { EmployeesSectionTabs } from '@/components/employees/EmployeesSectionTabs'
@@ -28,10 +28,11 @@ import type { EmployeeFormOutput } from '@/components/employees/schema'
 import { EMPLOYEE_STATUSES } from '@/components/employees/schema'
 import { Button } from '@/components/ui/button'
 import { canViewDutyCover } from '@/lib/dutyCover'
+import { dutyRosterQuery } from '@/lib/dutyRoster'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { EMPLOYEE_SITES } from '@/lib/employeeSite'
 import { recordRecentEmployee } from '@/lib/employeeRecents'
-import { api, apiErrorMessage } from '@/lib/api'
+import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import type { EmployeeCreate, ListEmployeesParams } from '@/lib/api'
 import type { ExtractionResponse } from '@/lib/extraction'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -44,6 +45,19 @@ const ROSTER_PARAMS = ['status', 'site', 'pending', 'violations', 'open_violatio
 
 function clearRosterParams(params: URLSearchParams): void {
   for (const key of ROSTER_PARAMS) params.delete(key)
+}
+
+/** Who holds the number, when that is why a new employee was refused. */
+function numberHolder(err: unknown, number: string): NumberHolder | null {
+  if (!(err instanceof ApiError) || (err.code !== 'EMPLOYEE_EXISTS' && err.code !== 'EMPLOYEE_ID_TAKEN')) return null
+  const { owner_id: id, owner_name_en: nameEn, owner_name_ar: nameAr } = err.details
+  if (typeof id !== 'string') return null
+  return {
+    number: number.toUpperCase(),
+    id,
+    name_en: typeof nameEn === 'string' ? nameEn : id,
+    name_ar: typeof nameAr === 'string' ? nameAr : null,
+  }
 }
 
 export function EmployeeLookupPage(): React.JSX.Element {
@@ -154,6 +168,9 @@ export function EmployeeLookupPage(): React.JSX.Element {
     }
   }, [canCreate, capabilitiesLoading, overlay.value, updateParams])
   const [createError, setCreateError] = useState<string | null>(null)
+  const [holder, setHolder] = useState<NumberHolder | null>(null)
+  // The duty roster's own query: it only feeds the unit and post suggestions.
+  const rosterQuery = useQuery({ ...dutyRosterQuery, enabled: creating })
   const [createInjection, setCreateInjection] = useState<
     ExtractionResponse | undefined
   >(() => intakeState?.injectedExtraction)
@@ -192,14 +209,18 @@ export function EmployeeLookupPage(): React.JSX.Element {
     onSuccess: (row) => {
       void qc.invalidateQueries({ queryKey: ['employees'] })
       setCreateError(null)
+      setHolder(null)
       setCreateInjection(undefined)
       toast.success(t('employees.toast.created'))
       // Replace the `?create=1` entry: close() would queue an async Back that
       // can land after this navigation. Back from the record returns to the list.
       navigate(`/employees/${encodeURIComponent(row.id)}`, { replace: true })
     },
-    onError: (err) => {
-      setCreateError(apiErrorMessage(err))
+    onError: (err, payload) => {
+      // A used number is explained beside the number itself.
+      const taken = numberHolder(err, payload.id)
+      setHolder(taken)
+      setCreateError(taken ? null : apiErrorMessage(err))
       toast.error(apiErrorMessage(err))
     },
   })
@@ -208,14 +229,15 @@ export function EmployeeLookupPage(): React.JSX.Element {
   const handleCreate = canCreate && !creating && overlay.value !== 'list' ? () => {
     overlay.open('1')
     setCreateError(null)
+    setHolder(null)
   } : undefined
   useShortcutAction('newItem', handleCreate ?? null)
 
-  const submitCreate = async (values: EmployeeFormOutput): Promise<void> => {
+  const submitCreate = (values: EmployeeFormOutput): void => {
     // `effective_date` is the write-only reactivation return date — update only.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { effective_date: _ignored, ...createValues } = values
-    await createMutation.mutateAsync(createValues satisfies EmployeeCreate)
+    createMutation.mutate(createValues satisfies EmployeeCreate)
   }
 
   if (canCreate && overlay.value === 'list') {
@@ -245,6 +267,7 @@ export function EmployeeLookupPage(): React.JSX.Element {
     const cancel = () => {
       overlay.close()
       setCreateError(null)
+      setHolder(null)
       setCreateInjection(undefined)
     }
     return (
@@ -256,6 +279,8 @@ export function EmployeeLookupPage(): React.JSX.Element {
           )}
           <EmployeeForm
             mode="create"
+            roster={rosterQuery.data}
+            numberHolder={holder}
             initialExtraction={createInjection}
             onSubmit={submitCreate}
             onCancel={cancel}
