@@ -565,6 +565,28 @@ describe('AbsencesPage', () => {
     expect(probe).toHaveTextContent('09/07/2026')
   })
 
+  it('restores a pending delete only when the refreshed register still contains that episode', async () => {
+    const client = makeClient()
+    let finish!: (value: typeof REGISTER) => void
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER)
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      .mockResolvedValueOnce({ rows: REGISTER.rows.slice(1) })
+      .mockResolvedValue(REGISTER)
+    renderPage(undefined, client)
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Delete' }))[0])
+    const title = (await screen.findByRole('dialog')).textContent
+    const refresh = client.refetchQueries({ queryKey: ['absence-register'] })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await act(async () => { finish(REGISTER); await refresh })
+    expect((await screen.findByRole('dialog')).textContent).toBe(title)
+    await act(async () => { await client.refetchQueries({ queryKey: ['absence-register'] }) })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await act(async () => { await client.refetchQueries({ queryKey: ['absence-register'] }) })
+    await screen.findByText('no call')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(deleteEmployeeAbsenceRange).not.toHaveBeenCalled()
+  })
+
   it('asks before removing an episode, then deletes its day range', async () => {
     listAbsenceRegister.mockResolvedValue(REGISTER)
     deleteEmployeeAbsenceRange.mockResolvedValue(undefined)

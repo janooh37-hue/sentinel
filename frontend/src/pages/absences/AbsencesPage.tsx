@@ -204,8 +204,11 @@ export function AbsencesPage(): React.JSX.Element {
   const editing = editKey && overlay.value === 'edit' && canEdit
     ? registerQuery.snapshot?.rows.find((row) => rowKey(row) === editKey)
     : undefined
-  const deleting = deleteKey ? rows.find((row) => rowKey(row) === deleteKey) : undefined
-  if (deleteKey && !deleting) setDeleteKey(null)
+  const deleteTarget = deleteKey && canEdit
+    ? registerQuery.snapshot?.rows.find((row) => rowKey(row) === deleteKey)
+    : undefined
+  if (deleteKey && !deleteTarget) setDeleteKey(null)
+  const deleting = registerQuery.isSuccess ? deleteTarget : undefined
   const emailOpen = overlay.value === 'email'
   const canEmail = has('ledger.send') && has('ledger.view')
   const normalizedSearch = search.trim().toLowerCase()
