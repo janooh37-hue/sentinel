@@ -62,9 +62,6 @@ class _Key:
     # Values that must not contradict each other; a blank one does not.
     agree: tuple[str, ...] = ()
     one_plate: bool = False  # The plate is known on one side only.
-    # Another make under the same plate may be another car, which must not get the scan.
-    # "Toyota" and "Toyota Hilux" are the same make, written more or less fully.
-    same_make: bool = False
 
     def value(self, get: Callable[[str], Any]) -> str:
         parts = {name: _squash(get(name)) for name in self.names}
@@ -72,20 +69,13 @@ class _Key:
             return ""
         return "|".join(parts.values()) if any(parts.values()) else ""
 
-    def equal(self, entry: Entry, row: LetterRow) -> bool:
-        value = self.value(row.get)
-        return bool(value) and self.value(lambda name: getattr(entry, name)) == value
-
     def alike(self, entry: Entry, row: LetterRow) -> bool:
         def ours(name: str) -> Any:
             return getattr(entry, name)
 
-        if not self.equal(entry, row):
+        value = self.value(row.get)
+        if not value or self.value(ours) != value:
             return False
-        if self.same_make:
-            mine, theirs = _squash(ours("make_model")), _squash(row.get("make_model"))
-            if mine not in theirs and theirs not in mine:
-                return False
         if self.one_plate and _squash(ours("plate_no")) and _squash(row.get("plate_no")):
             return False
         pairs = ((_squash(ours(name)), _squash(row.get(name))) for name in self.agree)
@@ -106,7 +96,7 @@ _PERSON_KEYS = (
 )
 _VEHICLE_KEYS = (
     _Key(_PLATE + _CAR, optional=_PLATE + _CAR, whole=True),
-    _Key(_PLATE, optional=_PLATE[1:], sure=True, but_not=_SAME_CAR, same_make=True),
+    _Key(_PLATE, optional=_PLATE[1:], sure=True, but_not=_SAME_CAR),
     _Key(("plate_no",), agree=_CAR),  # A corrected emirate or category.
     _Key(_CAR),  # A corrected plate. The traffic number alone is the owner's.
     _Key(("make_model",), agree=_PLATE + _CAR, one_plate=True),
@@ -134,9 +124,7 @@ def _match(entries: Sequence[Entry], rows: Sequence[LetterRow], keys: Sequence[_
                 waiting = [r for r in waiting if not any(r is other for _, other in pairs)]
     for row in waiting:
         unsure = any(
-            key.equal(entry, row) if key.sure else entry in left and key.alike(entry, row)
-            for key in keys
-            for entry in entries
+            key.alike(entry, row) for key in keys for entry in (entries if key.sure else left)
         ) or any(
             key.sure and key.value(row.get) and key.value(row.get) == key.value(other.get)
             for key in keys
@@ -204,6 +192,12 @@ def _plan(row: Permit, letter: LetterRoster | None) -> _Plan:
     # Nobody joins a permit unidentified.
     people.unsure += [entry for entry in people.added if not entry["uae_id"]]
     people.added = [entry for entry in people.added if entry["uae_id"]]
+    _set_aside(people, _may_be_another)
+    _set_aside(vehicles, _may_be_another)
+    if letter.unread or people.unsure or vehicles.unsure:
+        # The entry that a row would replace may be the one that could not be read.
+        _set_aside(people, _is_replaced)
+        _set_aside(vehicles, _is_replaced)
     unread = letter.unread + [_name(entry) for entry in people.unsure + vehicles.unsure]
     if letter.vehicles is None and current and not unread:
         unread.append(VEHICLES_TITLE)
@@ -225,19 +219,41 @@ def _whole(row: LetterRow | Entry) -> str:
     return " · ".join(str(value) for value in values if value)
 
 
-def _is_replaced(entry: Entry, row: LetterRow) -> bool:
-    """Whether the entry may be somebody or something else now: another name, ID or plate,
-    or another car under the same plate. It may be a correction too, but whoever is typed
-    over a row must not take over its scan unseen."""
-    other = {
+def _conflicts(entry: Entry, row: LetterRow) -> set[str]:
+    """The details that both name, and name differently."""
+    return {
         name
         for name, value in _differences(entry, row).items()
         if _squash(getattr(entry, name)) not in ("", _squash(value))
     }
+
+
+def _is_replaced(entry: Entry, row: LetterRow) -> bool:
+    """Whether the entry would go on under another name, ID or plate, or as a car described
+    otherwise. A person has to agree to that."""
+    other = _conflicts(entry, row)
     if isinstance(entry, PermitVehicle):
         return bool(other - {"reg_expiry"})
-    # An ID that was missing may be a namesake's when the nationality is another too.
-    return bool(other & {"name", "uae_id"}) or ("nationality" in other and not entry.uae_id)
+    return bool(other & {"name", "uae_id"})
+
+
+def _may_be_another(entry: Entry, row: LetterRow) -> bool:
+    """Whether the row is too different to be a correction. Then the entry stays as it is,
+    because whoever was typed over it must not get its scan."""
+    other = _conflicts(entry, row)
+    if isinstance(entry, PermitVehicle):
+        mine, theirs = _squash(entry.make_model), _squash(row.get("make_model"))
+        # "Toyota" and "Toyota Hilux" are the same make, written more or less fully.
+        make = "make_model" in other and mine not in theirs and theirs not in mine
+        return make or ("traffic_no" in other and len(other) > 1)
+    # A namesake: another nationality, and another ID or none to tell by.
+    return "nationality" in other and ("uae_id" in other or not entry.uae_id)
+
+
+def _set_aside(match: _Match, doubtful: Callable[[Entry, LetterRow], bool]) -> None:
+    """Leaves the entries of doubtful pairs as they are, and their rows for a person."""
+    match.unsure += [row for entry, row in match.pairs if doubtful(entry, row)]
+    match.pairs = [pair for pair in match.pairs if not doubtful(*pair)]
 
 
 def _summary(plan: _Plan) -> PermitLetterChanges:
@@ -355,6 +371,9 @@ def after_word_save(db: Session, book_id: int, *, user: User, opened_at: datetim
                 return
             if _only_word_changed(db, row, user=user, opened_at=opened_at):
                 apply_letter(db, permit_id, user=user)
+    except ValidationFailedError:
+        # The notice on the permit offers it, and Update says what is wrong with it.
+        db.rollback()
     except Exception:
         db.rollback()
         log.exception("permit letter %s: reading the Word edit failed", book_id)

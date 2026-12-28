@@ -683,7 +683,7 @@ def test_someone_typed_over_a_row_waits_and_the_old_number_stays_in_the_history(
     permit = _permit(env)
 
     def change(people, vehicles):
-        _fill(people.rows[2], "1", "علي حسن", "784-2000-5", "سوريا", "طباخ")
+        _fill(people.rows[2], "1", "علي حسن", "784-2000-5", "مصر", "طباخ")
         vehicles.rows[2].cells[0].text = "99999"
 
     _edit_in_word(env, permit, admin, change)
@@ -947,6 +947,8 @@ def test_an_edit_of_a_name_keeps_the_other_details(env):
     [
         ({"make_model": "نيسان"}, True),  # Another car under the same plate, or a mistake.
         ({"make_model": "نيسان", "traffic_no": "888", "colour": "أسود"}, True),
+        ({"traffic_no": "888", "colour": "أسود"}, True),
+        ({"traffic_no": "888"}, False),
         ({"make_model": "تويوتا هايلكس"}, False),
         ({"colour": "أسود"}, False),
         ({"reg_expiry": "2028-01-31"}, False),
@@ -974,3 +976,62 @@ def test_update_never_gives_a_scan_to_another_car_of_the_same_plate(env, admin, 
         assert changed["unread"] == ["12345"]
         assert "replaced" not in changed
     assert "خالد سالم" in _state(env, permit)[0]
+
+
+def _with_cards(env, permit) -> None:
+    permit.people[0].id_doc_path = "ali.png"
+    permit.vehicles[0].license_doc_path = "toyota.png"
+    env.commit()
+
+
+def test_a_namesake_typed_over_someone_does_not_get_his_card(env, admin):
+    permit = _permit(env)
+    _with_cards(env, permit)
+
+    def change(people, vehicles):
+        _fill(people.rows[2], "1", "علي حسن", "784-2000-5", "سوريا", "طباخ")
+
+    _edit_in_word(env, permit, admin, change)
+    assert _changes(env, permit, admin) == {"unread": ["علي حسن"]}
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    assert _scanned(env, permit)["علي حسن"] == (PERSON["uae_id"], "ali.png")
+
+
+def test_nobody_is_replaced_while_a_row_cannot_be_read(env, admin):
+    permit = _permit(env)
+    _with_cards(env, permit)
+
+    def change(people, vehicles):
+        # Each unread row is still on the paper, beside another entry much like it.
+        _add_row(people, "3", "علي حسن", "784-2000-5", "مصر", "كهربائي")
+        cells = people.rows[2]._tr.findall(qn("w:tc"))
+        people.rows[2]._tr.remove(cells[-1])
+        _add_row(vehicles, "99999", *(CAR[name] for name in list(CAR)[1:]))
+        vehicles.rows[2].cells[6].text = "2027/03"
+
+    _edit_in_word(env, permit, admin, change)
+    changes = _changes(env, permit, admin)
+    assert changes.keys() == {"unread"} and len(changes["unread"]) == 4
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    assert _scanned(env, permit)["علي حسن"] == (PERSON["uae_id"], "ali.png")
+    (car,) = permit_service._active_vehicles(permit_service.get_permit(env, permit.id))
+    assert (car.plate_no, car.license_doc_path) == ("12345", "toyota.png")
+
+
+def test_a_plate_is_never_on_two_cars_when_one_lacks_its_emirate(env, admin):
+    red = {"make_model": "تويوتا", "colour": "أحمر", "traffic_no": "555"}
+    permit = _permit(env, vehicles=[CAR, red])
+
+    def move_plate(people, vehicles):
+        vehicles.rows[2].cells[0].text = ""
+        vehicles.rows[3].cells[0].text = CAR["plate_no"]
+
+    _edit_in_word(env, permit, admin, move_plate)
+    assert _state(env, permit)[1] == [CAR["plate_no"], None]
+    assert _changes(env, permit, admin)
+    with pytest.raises(ValidationFailedError, match="already on the permit"):
+        permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    env.rollback()
+    # The same plate number of another emirate is another plate.
+    other = PermitUpdate(vehicles=[{"plate_no": CAR["plate_no"], "plate_emirate": "عجمان"}])
+    permit_service.update_permit(env, permit.id, other)

@@ -1066,11 +1066,20 @@ def _numbers(row: Permit) -> dict[int, tuple[str, ...]]:
 
 
 def _refuse_repeated_numbers(row: Permit, before: dict[int, tuple[str, ...]]) -> None:
-    """No change may put an ID or plate on the permit twice. One that an older permit has
-    twice already does not stop another edit."""
+    """No change may put an ID or plate on the permit twice, also when one of two plates
+    lacks its emirate or category. A number that an older permit has twice already does not
+    stop another edit."""
+
+    def same(one: tuple[str, ...], other: tuple[str, ...]) -> bool:
+        if len(one) != len(other) or one[0] != other[0]:
+            return False
+        return all(a == b or not a or not b for a, b in zip(one[1:], other[1:], strict=True))
+
     now = _numbers(row)
-    taken = list(now.values())
-    if any(before.get(key) != number and taken.count(number) > 1 for key, number in now.items()):
+    if any(
+        before.get(key) != number and any(same(number, now[one]) for one in now if one != key)
+        for key, number in now.items()
+    ):
         raise ValidationFailedError(
             "PERMIT_NUMBER_TAKEN", "This ID or plate number is already on the permit."
         )
