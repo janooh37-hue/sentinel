@@ -12,7 +12,7 @@
  *      rather than implying absence.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18n from 'i18next'
 import { createMemoryRouter, Route, RouterProvider, Routes, useLocation } from 'react-router-dom'
@@ -248,6 +248,23 @@ describe('AttendancePage', () => {
     } finally {
       await i18n.changeLanguage('en')
     }
+  })
+
+  it('keeps the last answer while another day loads, and drops it when a refresh fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-08-19T12:00:00Z') })
+    listAttendanceDay.mockResolvedValueOnce({ items: DAY_ROWS, next_cursor: null, punches_fresh_through: '2026-08-19T11:40:00Z' })
+    renderPage()
+    expect(await screen.findByText(/BioTime mirror/)).toHaveTextContent(/fresh through 15:40$/)
+
+    // An older day refreshes every minute too: the mirror moves on whichever day is open.
+    listAttendanceDay
+      .mockResolvedValueOnce({ items: [], next_cursor: null, punches_fresh_through: '2026-08-19T11:50:00Z' })
+      .mockRejectedValue(new Error('offline'))
+    fireEvent.change(screen.getByLabelText('Choose day'), { target: { value: '2026-08-12' } })
+    expect(screen.getByText(/BioTime mirror/)).toHaveTextContent(/fresh through 15:40$/)
+    await waitFor(() => expect(screen.getByText(/BioTime mirror/)).toHaveTextContent(/fresh through 15:50$/))
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    await waitFor(() => expect(screen.getByText(/BioTime mirror/)).toHaveTextContent(/freshness unknown$/))
   })
 
   it.each([

@@ -149,7 +149,8 @@ function AttendancePageBody(): React.JSX.Element | null {
     queryFn: () => api.listAttendanceDay({ operational_date: operationalDate, limit: 500 }),
     enabled: canReview,
     staleTime: 30_000,
-    refetchInterval: refresh,
+    // On any day: it also says how far BioTime was read by now.
+    refetchInterval: 60_000,
   })
 
   // The attention queue covers the whole day; shift only filters the register.
@@ -335,9 +336,14 @@ function AttendancePageBody(): React.JSX.Element | null {
     )
   }
 
-  if (!canReview) return null
+  // The mirror is the same whichever day is open, so the last answer stays while another
+  // day loads and the header does not jump.
+  const [lastSource, setLastSource] = useState<string | null | undefined>(undefined)
+  const readThrough = dayQuery.isError ? null : dayQuery.data?.punches_fresh_through
+  const freshThrough = dayQuery.isPending ? lastSource : readThrough ?? null
+  if (freshThrough !== lastSource) setLastSource(freshThrough)
 
-  const freshThrough = dayQuery.data?.punches_fresh_through
+  if (!canReview) return null
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
@@ -371,9 +377,9 @@ function AttendancePageBody(): React.JSX.Element | null {
           <p className="mt-1 text-[0.8em] opacity-[.76]">
             {t('attendance.subtitle', { date: operationalDate })}
           </p>
-          {/* Blank while the day loads, with its height held: "unknown" is an answer. */}
+          {/* Blank until the first answer: "unknown" is an answer. */}
           <p className="mt-1 flex min-h-[1.5em] items-center gap-1.5 text-[0.7em] opacity-[.76]">
-            {!dayQuery.isPending && (
+            {freshThrough !== undefined && (
               <>
                 <Clock3 aria-hidden className="h-3.5 w-3.5 shrink-0" />
                 <span className="isolate-bidi">
