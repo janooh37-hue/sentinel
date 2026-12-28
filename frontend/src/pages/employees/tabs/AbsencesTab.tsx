@@ -30,7 +30,9 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
   const qc = useQueryClient()
   const { has } = useCapabilities()
   const canEdit = has('leaves.edit')
-  const [deleting, setDeleting] = useState<AbsenceEpisodeRead | null>(null)
+  const [deleteKey, setDeleteKey] = useState<string | null>(null)
+  const episodeKey = (episode: AbsenceEpisodeRead): string =>
+    `${employeeId}|${episode.start_date}|${episode.end_date}`
 
   const dateFmt = useMemo(
     () =>
@@ -50,7 +52,10 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
     if (lostAccess(error)) withholdAbsences(qc, employeeId)
   }, [error, qc, employeeId])
   const episodes = record?.episodes ?? []
-  if (deleting && (!canEdit || !snapshot?.episodes.includes(deleting))) setDeleting(null)
+  const deleting = deleteKey && canEdit
+    ? snapshot?.episodes.find((episode) => episodeKey(episode) === deleteKey)
+    : undefined
+  if (deleteKey && !deleting) setDeleteKey(null)
 
   const deleteMutation = useMutation({
     mutationFn: (episode: AbsenceEpisodeRead) =>
@@ -65,7 +70,7 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
     },
     onError: (err) => {
       if (lostAccess(err)) {
-        setDeleting(null)
+        setDeleteKey(null)
         withholdAbsences(qc, employeeId)
         void discardAndReload()
       }
@@ -109,7 +114,7 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
         </thead>
         <tbody>
           {episodes.map((e) => (
-            <tr key={`${e.start_date}-${e.end_date}`} className="border-b border-hairline last:border-b-0">
+            <tr key={episodeKey(e)} className="border-b border-hairline last:border-b-0">
               <td className="px-4 py-2.5 font-mono text-foreground">
                 {dateFmt.format(new Date(`${e.start_date}T00:00:00`))}
               </td>
@@ -124,7 +129,7 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
                 <td className="px-4 py-2.5 text-end">
                   <button
                     type="button"
-                    onClick={() => setDeleting(e)}
+                    onClick={() => setDeleteKey(episodeKey(e))}
                     aria-label={t('common.delete')}
                     className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
@@ -137,9 +142,9 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
         </tbody>
       </table>
       <ConfirmDialog
-        open={deleting !== null}
+        open={!!deleting}
         onOpenChange={(open) => {
-          if (!open) setDeleting(null)
+          if (!open) setDeleteKey(null)
         }}
         title={t('absences.list.confirmDeleteRange', {
           start: deleting ? dateFmt.format(new Date(`${deleting.start_date}T00:00:00`)) : '',

@@ -123,7 +123,6 @@ export function AbsencesPage(): React.JSX.Element {
     if (lostAccess(error)) {
       setSelected(new Set())
       setDeleteKey(null)
-      if (overlay.value === 'edit' || overlay.value === 'email') overlay.close()
       void registerQuery.discardAndReload()
     }
     toast.error(apiErrorMessage(error))

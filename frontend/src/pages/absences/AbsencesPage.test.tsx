@@ -305,6 +305,26 @@ describe('AbsencesPage', () => {
     expect(screen.getByTestId('location').textContent).toBe('/absences')
   })
 
+  it.each(['saved', 'denied'])('does not go back twice when a pending edit is %s', async (outcome) => {
+    let finish!: () => void
+    const pending = new Promise<void>((resolve) => { finish = resolve })
+    listAbsenceRegister.mockResolvedValue(REGISTER)
+    updateEmployeeAbsenceEpisode.mockImplementationOnce(async () => {
+      await pending
+      if (outcome === 'denied') throw new ApiError(403, 'ABSENCE_OUTSIDE_SCOPE', 'Denied')
+      return { created: [], skipped_off_roster: [] }
+    })
+    renderPage(['/before', '/absences'])
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit absence' }))[0])
+    fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(updateEmployeeAbsenceEpisode).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByTestId('back'))
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/absences'))
+    await act(async () => finish())
+    await waitFor(() => expect(listAbsenceRegister).toHaveBeenCalledTimes(2))
+    expect(screen.getByTestId('location').textContent).toBe('/absences')
+  })
+
   it('opens the requested editor after a failed initial read is retried', async () => {
     listAbsenceRegister.mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Unavailable'))
       .mockResolvedValue(REGISTER)

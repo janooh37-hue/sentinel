@@ -112,7 +112,10 @@ describe('AbsencesTab', () => {
     await screen.findByRole('dialog')
     const refresh = client.refetchQueries({ queryKey: ['employee-absence-episodes'] })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await act(async () => { finish(RECORD); await refresh })
+    await act(async () => {
+      finish({ ...RECORD, episodes: RECORD.episodes.map((episode) => ({ ...episode, notes: 'Updated note' })) })
+      await refresh
+    })
     const dialog = await screen.findByRole('dialog')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
     await screen.findByRole('button', { name: 'Retry' })

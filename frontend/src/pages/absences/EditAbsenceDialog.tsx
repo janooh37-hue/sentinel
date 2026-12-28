@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { api } from '@/lib/api'
+import { lostAccess } from '@/pages/employees/useScopedRead'
 import type { AbsenceRegisterRowRead } from '@/lib/api'
 
 interface Props {
@@ -64,9 +65,15 @@ export function EditAbsenceDialog({
       }
 
       onSaved(targetRow.employee_id)
-      onOpenChange(false)
     },
     onError,
+  })
+
+  // Only the still-mounted editor may close its history entry. Back may have closed it already.
+  const save = (): void => mutation.mutate(row, {
+    onSettled: (_, error) => {
+      if (!error || lostAccess(error)) onOpenChange(false)
+    },
   })
 
   const displayName = i18n.language.startsWith('ar')
@@ -143,7 +150,7 @@ export function EditAbsenceDialog({
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             {t('common.cancel')}
           </Button>
-          <Button type="button" disabled={!canSave} onClick={() => mutation.mutate(row)}>
+          <Button type="button" disabled={!canSave} onClick={save}>
             {t('absences.edit.save')}
           </Button>
         </div>
