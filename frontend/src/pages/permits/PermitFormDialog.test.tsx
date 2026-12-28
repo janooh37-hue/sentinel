@@ -716,14 +716,44 @@ describe('PermitFormDialog', () => {
       await userEvent.type(screen.getAllByLabelText('Job / trade')[1], 'Driver')
     }
 
+    it('does not send an edit again until it knows whether the first try was saved', async () => {
+      const permit = withAli()
+      const update = vi.mocked(api.updatePermit).mockReset().mockRejectedValue(new TypeError('offline'))
+      const get = vi.spyOn(api, 'getPermit').mockRejectedValueOnce(new TypeError('offline'))
+        .mockRejectedValueOnce(new TypeError('offline'))
+        .mockResolvedValue(withAli({ updated_at: '2026-08-01T00:05:00Z', people: [permit.people[0], omar] }))
+      const onSaved = vi.fn()
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PermitFormDialog open permit={permit} onOpenChange={vi.fn()} onSaved={onSaved} />
+        </QueryClientProvider>,
+      )
+      await addOmar()
+      const save = screen.getByRole('button', { name: /save permit/i })
+      for (const tries of [1, 2]) {
+        await userEvent.click(save)
+        await waitFor(() => expect(get).toHaveBeenCalledTimes(tries))
+        await waitFor(() => expect(save).toBeEnabled())
+        expect(onSaved).not.toHaveBeenCalled()
+      }
+      await userEvent.click(save)
+      await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+      expect(update).toHaveBeenCalledTimes(1)
+      get.mockRestore()
+    })
+
     it.each([
-      ['closes when the edit stands without its letter', '2026-08-01T00:05:00Z', true],
-      ['stays open when nothing was saved', '2026-08-01T00:00:00Z', false],
-    ])('%s', async (_name, updated_at, stands) => {
+      ['closes when the edit stands without its letter', { updated_at: '2026-08-01T00:05:00Z' }, true],
+      ['stays open when nothing was saved', {}, false],
+      ['stays open when someone else changed the permit and the access areas are still theirs', {
+        updated_at: '2026-08-01T00:05:00Z',
+        access_areas: { al_wathba_1: ['green', 'red'], al_wathba_2: [], work_residence: false },
+      }, false],
+    ])('%s', async (_name, now, stands) => {
       const permit = withAli()
       const update = vi.mocked(api.updatePermit).mockReset().mockRejectedValue(new ApiError(404, 'BOOK_NOT_FOUND', 'Book 9 not found'))
       const get = vi.spyOn(api, 'getPermit').mockResolvedValue(
-        withAli({ updated_at, ...(stands && { people: [permit.people[0], omar] }) }),
+        withAli({ ...now, ...('updated_at' in now && { people: [permit.people[0], omar] }) }),
       )
       vi.mocked(toast.error).mockClear()
       const onSaved = vi.fn()

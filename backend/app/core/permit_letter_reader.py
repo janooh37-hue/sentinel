@@ -88,7 +88,8 @@ def _person(row: dict[str, str]) -> LetterRow | None:
         return None
     values: LetterRow = {name: value or None for name, value in row.items()}
     # Older permits list people without an ID, and so do their letters.
-    values["uae_id"] = normalize_arabic_digits(row["uae_id"]) or None
+    number = normalize_arabic_digits(row["uae_id"])
+    values["uae_id"] = number if re.search(r"\d", number) else None
     return values
 
 
@@ -124,6 +125,23 @@ class _Table:
     columns: dict[int, str]
     read: Callable[[dict[str, str]], LetterRow | None]
     entries: list[LetterRow]
+    continues: Callable[[dict[str, str]], bool]
+
+    def values(self, row: _Row) -> dict[str, str]:
+        """By heading. A dash stands for nothing."""
+        return {
+            name: row.cells[index] if re.search(r"\w", row.cells[index]) else ""
+            for index, name in self.columns.items()
+        }
+
+
+def _is_person(row: dict[str, str]) -> bool:
+    return normalize_arabic_digits(row["uae_id"]).startswith("784")
+
+
+def _is_vehicle(row: dict[str, str]) -> bool:
+    emirate = row.get("plate_emirate", "")
+    return bool(re.search(r"\d", row["plate_no"])) and bool(normalize_emirate(emirate))
 
 
 def _cell_text(cell: Any, *, struck: bool) -> str:
@@ -167,7 +185,7 @@ def read_permit_letter(path: Path) -> LetterRoster:
         found = _recognise(rows, roster)
         if found is not None:
             known = found
-        elif known is None or all(len(row.cells) != len(known.headings) for row in rows):
+        elif known is None or not _continues(known, rows):
             # Not one of ours, nor the rest of one split in two. The facts above the tables
             # have two columns; anything wider may be a list with its headings changed.
             wide = [row.cells for row in rows if len(row.cells) > 2 and any(row.cells)]
@@ -181,16 +199,25 @@ def read_permit_letter(path: Path) -> LetterRoster:
     return roster
 
 
+def _continues(table: _Table, rows: Sequence[_Row]) -> bool:
+    """Whether every row of a table without headings is plainly more of the one before."""
+    listed = [row for row in rows if any(row.cells)]
+    return bool(listed) and all(
+        len(row.cells) == len(table.headings) and table.continues(table.values(row))
+        for row in listed
+    )
+
+
 def _recognise(rows: Sequence[_Row], roster: LetterRoster) -> _Table | None:
     for row in rows:
         columns = _columns(row.cells, _PEOPLE_HEADINGS)
         if len(columns) >= 3 and "uae_id" in columns.values():
             roster.people = roster.people or []
-            return _Table(row.cells, columns, _person, roster.people)
+            return _Table(row.cells, columns, _person, roster.people, _is_person)
         columns = _columns(row.cells, _VEHICLE_HEADINGS)
         if len(columns) >= 3 and "plate_no" in columns.values():
             roster.vehicles = roster.vehicles or []
-            return _Table(row.cells, columns, _vehicle, roster.vehicles)
+            return _Table(row.cells, columns, _vehicle, roster.vehicles, _is_vehicle)
     return None
 
 
@@ -205,7 +232,7 @@ def _read_row(row: _Row, table: _Table, unread: list[str]) -> None:
     if row.struck or len(row.cells) != len(table.headings):
         unread.append(text)
         return
-    values = {name: row.cells[index] for index, name in table.columns.items()}
+    values = table.values(row)
     if not any(values.values()):
         return  # Only its number.
     entry = table.read(values)

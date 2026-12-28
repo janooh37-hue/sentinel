@@ -983,8 +983,8 @@ def suggestions(db: Session, *, limit: int = 100) -> PermitSuggestions:
 def _save_roster(row: Permit, payload: PermitUpdate) -> None:
     """Add, change and remove people and vehicles as one edit names them.
 
-    Safe to send again after an answer was lost: whoever is already on the permit is not
-    added twice, and removing an entry that is gone does nothing."""
+    Safe to send again after an answer was lost: the same person or plate is not added
+    twice, and removing an entry that is gone does nothing."""
     now = _utcnow()
     # First, so a new entry may take the number of one that leaves.
     for person in _active_people(row):
@@ -997,9 +997,7 @@ def _save_roster(row: Permit, payload: PermitUpdate) -> None:
         values = entry.model_dump(exclude={"id"})
         if entry.id is not None:
             _assign(_active_entry(row, "person", entry.id), values)
-        elif known := _same(_active_people(row), values, ("uae_id",)):
-            _assign(known, values)
-        else:
+        elif not _listed(_active_people(row), values, ("uae_id",)):
             row.people.append(PermitPerson(**values))
     for vehicle in payload.vehicles:
         values = vehicle.model_dump(exclude={"id"}, exclude_unset=True)
@@ -1007,9 +1005,7 @@ def _save_roster(row: Permit, payload: PermitUpdate) -> None:
         plate = ("plate_no", "plate_emirate", "plate_category")
         if vehicle.id is not None:
             _assign(_active_entry(row, "vehicle", vehicle.id), values)
-        elif known := _same(_active_vehicles(row), values, plate):
-            _assign(known, values)
-        else:
+        elif not _listed(_active_vehicles(row), values, plate):
             row.vehicles.append(PermitVehicle(**values))
     if payload.remove_people and not _active_people(row):
         raise ValidationFailedError(
@@ -1017,15 +1013,27 @@ def _save_roster(row: Permit, payload: PermitUpdate) -> None:
         )
 
 
-def _same[T: (PermitPerson, PermitVehicle)](
-    entries: Sequence[T], values: dict[str, Any], names: Sequence[str]
-) -> T | None:
-    """The entry with the same number. The first of ``names`` is the number itself."""
-    if not values.get(names[0]):
-        return None
-    return next(
-        (e for e in entries if all((getattr(e, n) or None) == values.get(n) for n in names)), None
-    )
+def _listed(
+    entries: Sequence[PermitPerson | PermitVehicle], values: dict[str, Any], number: Sequence[str]
+) -> bool:
+    """Whether the permit has this very entry. The same number with other details is a
+    mistake to correct, not an edit of whoever has it. ``number`` starts with the number
+    itself; without one nothing can be told apart."""
+
+    def key(get: Callable[[str], Any]) -> list[str]:
+        return [re.sub(r"[\W_]", "", str(get(name) or "")) for name in number]
+
+    wanted = key(values.get)
+    entry = next((e for e in entries if key(lambda name, e=e: getattr(e, name)) == wanted), None)
+    if not wanted[0] or entry is None:
+        return False
+    if any((getattr(entry, name) or None) != value for name, value in values.items()):
+        raise ValidationFailedError(
+            "PERMIT_NUMBER_TAKEN",
+            "This ID or plate number is already on the permit with other details.",
+            number=values[number[0]],
+        )
+    return True
 
 
 def _assign(entry: PermitPerson | PermitVehicle, values: dict[str, Any]) -> None:

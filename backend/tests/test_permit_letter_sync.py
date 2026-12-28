@@ -157,6 +157,12 @@ def test_a_correction_keeps_the_scan_and_a_deleted_row_leaves(env, admin):
         people._tbl.remove(people.rows[3]._tr)
 
     _edit_in_word(env, permit, admin, change)
+    # Nobody leaves a permit by themselves: a deleted row waits for a person to agree.
+    assert _changes(env, permit, admin) == {
+        "people_changed": ["علي حسن"],
+        "people_removed": ["سعيد عمر"],
+    }
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
     (person,) = permit_service._active_people(permit_service.get_permit(env, permit.id))
     assert (person.id, person.uae_id, person.role) == (first.id, "784-1990-9", "لحام")
     assert person.id_doc_path == "permits/1/id.png"
@@ -331,6 +337,25 @@ def test_whoever_was_added_while_word_was_open_stays_until_someone_decides(env, 
     assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر", "خالد سالم"]
     assert _changes(env, permit, admin) == {"people_removed": ["خالد سالم"]}
 
+    # Nor does saving that letter once more decide it, or undo what was edited meanwhile.
+    person = permit_service.get_permit(env, permit.id).people[0]
+    person.role = "لحام"
+    env.commit()
+    _edit_in_word(env, permit, admin, lambda people, vehicles: None)
+    row = permit_service.get_permit(env, permit.id)
+    assert [p.name for p in row.people if p.removed_at is None][-1] == "خالد سالم"
+    assert row.people[0].role == "لحام"
+    assert _changes(env, permit, admin)["people_changed"] == ["علي حسن"]
+
+
+def test_a_letter_made_again_while_word_was_open_is_not_overruled(env, admin):
+    permit = _permit(env)
+    word_book_service.reopen_word_session(env, user=admin, book_id=permit.book_id)
+    permit_service.regenerate_permit_book(env, permit)
+    _finish_in_word(env, permit, admin, _add_two)
+    assert _state(env, permit)[1] == ["12345"]
+    assert _changes(env, permit, admin)["vehicles_added"] == ["67890"]
+
 
 def _tracked(cell, text: str, tag: str) -> None:
     """Replace a cell's text as Word does with Track Changes on."""
@@ -446,7 +471,78 @@ def test_another_car_of_the_same_owner_does_not_take_the_scan(env, admin):
         _fill(vehicles.rows[2], "99999", "دبي", "A", "777", "نيسان", "أبيض", "14/03/2027")
 
     _edit_in_word(env, permit, admin, replace)
+    assert _changes(env, permit, admin) == {
+        "vehicles_added": ["99999"],
+        "vehicles_removed": ["12345"],
+    }
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
     assert _scans(env, permit) == {"99999": None}
+
+
+@pytest.mark.parametrize("plate", ["99999", ""])
+def test_a_car_with_other_details_is_another_car(env, admin, plate):
+    """Same make, whether or not its plate is known: 12345 must not stay under its name."""
+    permit = _permit(env)
+
+    def replace(people, vehicles):
+        _fill(vehicles.rows[2], plate, "", "", "999", "تويوتا", "أسود", "")
+
+    _edit_in_word(env, permit, admin, replace)
+    assert _changes(env, permit, admin)["vehicles_removed"] == ["12345"]
+    assert _state(env, permit)[1] == ["12345"]
+
+
+def test_plates_typed_in_another_order_keep_each_scan_with_its_car(env, admin):
+    car = {"make_model": "هايلكس"}
+    permit = _permit(env, vehicles=[{**car, "colour": "أبيض"}, {**car, "colour": "أحمر"}])
+    for vehicle, scan in zip(permit.vehicles, ("white.png", "red.png"), strict=True):
+        vehicle.license_doc_path = scan
+    env.commit()
+
+    def change(people, vehicles):
+        vehicles.rows[2].cells[0].text, vehicles.rows[3].cells[0].text = "1", "2"
+        vehicles._tbl.append(vehicles.rows[2]._tr)  # The white one moves last.
+
+    _edit_in_word(env, permit, admin, change)
+    assert _scans(env, permit) == {"1": "white.png", "2": "red.png"}
+
+
+def test_another_table_is_not_more_people(env, admin):
+    permit = _permit(env, vehicles=[])
+
+    def change(people, vehicles):
+        other = deepcopy(people._tbl)
+        for row in other.findall(qn("w:tr"))[:2]:
+            other.remove(row)
+        people._tbl.addnext(other)
+        people._tbl.addnext(OxmlElement("w:p"))
+        table = type(people)(other, people._parent)
+        _fill(table.rows[0], "م", "رقم اللوحة", "النوع", "اللون", "المالك")
+        _fill(table.rows[1], "1", "55555", "نيسان", "أبيض", "علي")
+
+    word_book_service.reopen_word_session(env, user=admin, book_id=permit.book_id)
+    session = env.query(BookEditSession).filter_by(book_id=permit.book_id, state="active").one()
+    letter = open_docx(session.working_path)
+    change(letter.tables[1], None)
+    letter.save(session.working_path)
+    session.last_put_at = permit_service._utcnow()
+    env.commit()
+    word_book_service.finish_word_session(env, user=admin, book_id=permit.book_id)
+    assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر"]
+    assert _changes(env, permit, admin)["unread"] == ["م · رقم اللوحة · النوع · اللون · المالك"]
+
+
+def test_a_dash_is_not_an_id(env, admin):
+    permit = _permit(env)
+
+    def change(people, vehicles):
+        people.rows[3].cells[2].text = "-"
+        _add_row(people, "3", "خالد", "-", "مصر", "فني")
+
+    _edit_in_word(env, permit, admin, change)
+    assert _changes(env, permit, admin) == {"unread": ["خالد"]}
+    row = permit_service.get_permit(env, permit.id)
+    assert [p.uae_id for p in row.people] == [PERSON["uae_id"], OTHER["uae_id"]]
 
 
 def test_a_plate_known_on_one_side_keeps_the_vehicle_and_its_scan(env, admin):
@@ -518,3 +614,20 @@ def test_a_scan_the_form_has_read_is_only_attached(env, monkeypatch):
     vehicle = permit_service.get_permit(env, permit.id).vehicles[0]
     assert (vehicle.license_doc_path, vehicle.colour) == ("permits/l.png", None)
     assert (book.approval_state, len(book.versions)) == ("approved", 1)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"people": [{"name": "عمر", "uae_id": PERSON["uae_id"], "role": "فني"}]},
+        {"people": [{"name": n, "uae_id": "784-9", "role": "فني"} for n in ("خالد", "عمر")]},
+        {"vehicles": [{**CAR, "colour": "أسود"}]},
+    ],
+)
+def test_a_number_already_on_the_permit_does_not_overwrite_whoever_has_it(env, payload):
+    permit = _permit(env)
+    with pytest.raises(ValidationFailedError, match="already on the permit"):
+        permit_service.update_permit(env, permit.id, PermitUpdate(**payload))
+    env.rollback()
+    assert _state(env, permit) == (["علي حسن", "سعيد عمر"], ["12345"])
+    assert permit_service.get_permit(env, permit.id).vehicles[0].colour == CAR["colour"]

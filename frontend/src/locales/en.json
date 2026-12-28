@@ -1444,6 +1444,7 @@
       "editScansOnly": "Only scans were added. The letter and its approval stay as they are.",
       "savedWithoutLetter": "The permit was saved, but its letter was not made again: {{reason}}",
       "rosterChanged": "Someone changed this permit meanwhile. Reopen it and try again.",
+      "numberTaken": "This ID or plate number is already on the permit with other details. Correct one of them.",
       "editTitle": "Edit permit",
       "help": "Fill in the company, zones and people. The summary shows what is still missing.",
       "company": "Company",

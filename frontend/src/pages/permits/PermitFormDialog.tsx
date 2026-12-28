@@ -93,6 +93,11 @@ function accessOf(permit: PermitRead | null | undefined): FormAccessAreas {
     : { ...EMPTY_ACCESS_AREAS, work_residence: permit?.zones.includes('work_residence') ?? false }
 }
 
+const sameAccess = (one: FormAccessAreas, other: FormAccessAreas): boolean =>
+  one.work_residence === other.work_residence &&
+  (['al_wathba_1', 'al_wathba_2'] as const).every((place) =>
+    LOCATION_ZONES.every((zone) => one[place].includes(zone) === other[place].includes(zone)))
+
 const isNoAccess = (areas: FormAccessAreas): boolean =>
   !areas.al_wathba_1.length && !areas.al_wathba_2.length && !areas.work_residence
 
@@ -278,32 +283,38 @@ function PermitForm({
     startDate === permit.start_date.slice(0, 10) &&
     validity.value === permit.validity.value && validity.unit === permit.validity.unit &&
     purpose.trim() === (permit.purpose ?? '') &&
-    permit.access_areas != null && JSON.stringify(accessAreas) === JSON.stringify(accessOf(permit))
+    permit.access_areas != null && sameAccess(accessAreas, accessOf(permit))
 
+  /** Set while it is not known whether the last try was saved. */
+  const unanswered = useRef<unknown>(undefined)
   /** The permit when this edit is on it although the save failed: its answer was lost, or only
-   *  the new letter could not be made. Sent again, new rows without a number would be added twice. */
-  const standing = async (before: PermitRead, err: unknown): Promise<PermitRead | null> => {
-    if (err instanceof ApiError && [401, 403, 409, 422].includes(err.status)) return null
-    const now = await api.getPermit(before.id).catch(() => null)
-    if (!now || now.updated_at === before.updated_at) return null
+   *  the new letter could not be made. Sent again, a car without a plate would be added twice. */
+  const standing = async (before: PermitRead): Promise<PermitRead | null> => {
+    const now = await api.getPermit(before.id)
+    if (now.updated_at === before.updated_at) return null
     const people = now.people.map(savedPerson)
     const vehicles = now.vehicles.map(savedVehicle)
-    const saved =
+    const stands =
       now.company === company.trim() && now.start_date.slice(0, 10) === startDate &&
-      (now.purpose ?? '') === purpose.trim() &&
+      (now.purpose ?? '') === purpose.trim() && now.access_areas != null && sameAccess(accessOf(now), accessAreas) &&
       now.validity.value === validity.value && now.validity.unit === validity.unit &&
       gone(before.people, listed).every((id) => people.every((row) => row.id !== id)) &&
       gone(before.vehicles, listedVehicles).every((id) => vehicles.every((row) => row.id !== id)) &&
       changedPeople.every((row) => people.some((other) => !isChanged(other.saved, personPayload(row)))) &&
       changedVehicles.every((row) => vehicles.some((other) => !isChanged(other.saved, vehiclePayload(row))))
-    return saved ? now : null
+    return stands ? now : null
   }
 
   /** Saves the header, people and vehicles together, then attaches the new scans. */
   const saveEdit = async (before: PermitRead, header: PermitUpdate): Promise<SavedPermit> => {
     let saved = before
     let letterError: unknown
-    if (!onlyScans) {
+    // Not knowing is no reason to send it again: this fails until the permit can be read.
+    const already = unanswered.current === undefined ? null : await standing(before)
+    if (already) {
+      saved = already
+      letterError = unanswered.current
+    } else if (!onlyScans) {
       try {
         saved = await api.updatePermit(before.id, {
           ...header,
@@ -313,7 +324,9 @@ function PermitForm({
           remove_vehicles: gone(before.vehicles, vehicles),
         })
       } catch (err) {
-        const now = await standing(before, err)
+        const refused = err instanceof ApiError && [401, 403, 409, 422].includes(err.status)
+        unanswered.current = refused ? undefined : err
+        const now = refused ? null : await standing(before).catch(() => null)
         if (!now) throw err
         saved = now
         letterError = err

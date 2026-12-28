@@ -20,7 +20,7 @@ from app.api.errors import ValidationFailedError
 from app.core.permit_letter import VEHICLES_TITLE
 from app.core.permit_letter_reader import LetterRoster, LetterRow, read_permit_letter
 from app.core.record_lock import record_lock
-from app.db.models import Permit, PermitPerson, PermitVehicle, User
+from app.db.models import AuditLog, BookVersion, Permit, PermitPerson, PermitVehicle, User
 from app.schemas.permit import PermitLetterChanges
 from app.services import perm_service, permit_service
 from app.services.employee_service import arabic_fold
@@ -36,57 +36,64 @@ class _Match:
     pairs: list[tuple[Entry, LetterRow]] = field(default_factory=list)
     added: list[LetterRow] = field(default_factory=list)
     removed: list[Entry] = field(default_factory=list)
-    # Rows that may be any of several entries, or one that is already matched.
+    # Rows that may be any of several entries, or repeat one that is matched.
     unsure: list[LetterRow] = field(default_factory=list)
-
-
-@dataclass(frozen=True, slots=True)
-class _Key:
-    """A way to recognise a letter row as an entry already on the permit."""
-
-    of: Value
-    sure: bool = False  # Names the entry by itself, whatever else looks like it.
-    fits: Callable[[Entry, LetterRow], bool] = lambda entry, row: True
-
-    def alike(self, entry: Entry, row: LetterRow) -> bool:
-        value = self.of(row.get)
-        return (
-            bool(value)
-            and self.of(lambda name: getattr(entry, name)) == value
-            and self.fits(entry, row)
-        )
 
 
 def _squash(value: object) -> str:
     return re.sub(r"[\W_]", "", arabic_fold(str(value or "")))
 
 
-def _all(*names: str) -> Value:
-    """The named values together, or nothing when one is blank."""
+@dataclass(frozen=True, slots=True)
+class _Key:
+    """A way to recognise a letter row as an entry already on the permit: the named values
+    are the same on both, and unless ``optional`` none of them is blank."""
 
-    def value(get: Callable[[str], Any]) -> str:
-        parts = [_squash(get(name)) for name in names]
-        return "|".join(parts) if all(parts) else ""
+    names: tuple[str, ...]
+    optional: tuple[str, ...] = ()
+    # Names the entry by itself. Without it one row must be alike to one entry only.
+    sure: bool = False
+    # Every detail is the same, so as many rows as entries are those entries, in any order.
+    whole: bool = False
+    # Values that must not contradict each other; a blank one does not.
+    agree: tuple[str, ...] = ()
+    one_plate: bool = False  # The plate is known on one side only.
 
-    return value
+    def value(self, get: Callable[[str], Any]) -> str:
+        parts = {name: _squash(get(name)) for name in self.names}
+        if any(not part for name, part in parts.items() if name not in self.optional):
+            return ""
+        return "|".join(parts.values()) if any(parts.values()) else ""
+
+    def alike(self, entry: Entry, row: LetterRow) -> bool:
+        def ours(name: str) -> Any:
+            return getattr(entry, name)
+
+        value = self.value(row.get)
+        if not value or self.value(ours) != value:
+            return False
+        if self.one_plate and _squash(ours("plate_no")) and _squash(row.get("plate_no")):
+            return False
+        pairs = ((_squash(ours(name)), _squash(row.get(name))) for name in self.agree)
+        return all(mine == theirs or not mine or not theirs for mine, theirs in pairs)
 
 
-def _plate(get: Callable[[str], Any]) -> str:
-    number = _squash(get("plate_no"))
-    return number and "|".join(
-        (number, _squash(get("plate_emirate")), _squash(get("plate_category")))
-    )
-
-
+_PERSON = ("name", "uae_id", "nationality", "role")
+_PLATE = ("plate_no", "plate_emirate", "plate_category")
+_CAR = ("traffic_no", "make_model", "colour", "reg_expiry")
 # Surest first, so a corrected name or number changes that entry and its scan stays with it.
-_PERSON_KEYS = (_Key(_all("uae_id"), sure=True), _Key(_all("name")))
+# A scan proves one vehicle, so a key never pairs two whose other details differ.
+_PERSON_KEYS = (
+    _Key(("uae_id",), sure=True),
+    _Key(_PERSON, optional=_PERSON, whole=True),
+    _Key(("name",)),
+)
 _VEHICLE_KEYS = (
-    _Key(_plate, sure=True),
-    _Key(_all("plate_no")),
-    # A corrected plate. The traffic number alone is the owner's, so all its cars share it.
-    _Key(_all("traffic_no", "make_model", "colour", "reg_expiry")),
-    # A plate known on one side only.
-    _Key(_all("make_model"), fits=lambda e, row: not (e.plate_no and row.get("plate_no"))),
+    _Key(_PLATE, optional=_PLATE[1:], sure=True),
+    _Key(_PLATE + _CAR, optional=_PLATE + _CAR, whole=True),
+    _Key(("plate_no",), agree=_CAR),  # A corrected emirate or category.
+    _Key(_CAR),  # A corrected plate. The traffic number alone is the owner's.
+    _Key(("make_model",), agree=_PLATE + _CAR, one_plate=True),
 )
 
 
@@ -99,12 +106,8 @@ def _match(entries: Sequence[Entry], rows: Sequence[LetterRow], keys: Sequence[_
                 continue
             same = [entry for entry in left if key.alike(entry, row)]
             alike = [r for r in waiting if any(key.alike(entry, r) for entry in same)]
-            # The letter lists entries in the permit's order, so as many rows as entries
-            # that look alike are those entries. Otherwise the weaker keys cannot tell.
-            pairs = list(zip(same, alike, strict=False))
-            if key.sure or (
-                len(same) == len(alike) and all(key.alike(entry, r) for entry, r in pairs)
-            ):
+            if key.sure or (len(same) == len(alike) and (key.whole or len(same) == 1)):
+                pairs = list(zip(same, alike, strict=False))
                 match.pairs += pairs
                 left = [e for e in left if not any(e is entry for entry, _ in pairs)]
                 waiting = [r for r in waiting if not any(r is other for _, other in pairs)]
@@ -131,12 +134,16 @@ def _differences(entry: Entry, row: LetterRow) -> dict[str, Any]:
 def _letter(db: Session, row: Permit, user: User) -> LetterRoster | None:
     """The tables of the current letter, when it was edited in Word and ``user`` may
     read it. A letter Sentinel wrote comes from the permit, so it has nothing to add."""
-    from app.services import document_service
-
     book = permit_service.readable_book(db, row.book_id, user)
     if book is None or not permit_service.edited_in_word(book):
         return None
-    path = document_service._authored_docx_of(db, book.versions[-1])
+    return _tables(db, book.versions[-1])
+
+
+def _tables(db: Session, version: BookVersion) -> LetterRoster | None:
+    from app.services import document_service
+
+    path = document_service._authored_docx_of(db, version)
     return read_permit_letter(path) if path is not None else None
 
 
@@ -217,13 +224,32 @@ def apply_letter(db: Session, permit_id: int, *, user: User) -> Permit:
     return permit_service.get_permit(db, permit_id)
 
 
-def after_word_save(db: Session, book_id: int, *, user: User, opened_at: datetime) -> None:
-    """Update the permit as soon as its letter is saved from Word.
+def _only_word_changed(db: Session, row: Permit, *, user: User, opened_at: datetime) -> bool:
+    """Whether what differs now was changed in Word, and not on the permit: the letter
+    before this save said what the permit says, and neither moved while Word was open."""
+    book = permit_service.readable_book(db, row.book_id, user)
+    if book is None or len(book.versions) < 2:
+        return False
+    if row.updated_at is not None and row.updated_at > opened_at:
+        return False
+    made_since = select(AuditLog.id).where(
+        AuditLog.action == "permit.book_generated",
+        AuditLog.entity_type == "permit",
+        AuditLog.entity_id == str(row.id),
+        AuditLog.ts > opened_at,
+    )
+    if db.scalar(made_since.limit(1)) is not None:
+        return False
+    before = _tables(db, book.versions[-2])
+    return before is not None and not any(_summary(_plan(row, before)).model_dump().values())
 
-    The letter is already saved, so nothing here may fail that save. Whatever is left
-    undone is offered on the permit: no right to edit permits, a row that cannot be read,
-    or a permit changed since the letter was opened. That letter does not have the change,
-    and whoever was added meanwhile must not leave the permit for it.
+
+def after_word_save(db: Session, book_id: int, *, user: User, opened_at: datetime) -> None:
+    """Update the permit as soon as its letter is saved from Word, when that is certain.
+
+    The letter is already saved, so nothing here may fail that save. The rest is offered on
+    the permit for a person to decide: anyone who would leave it, a row that cannot be read,
+    a difference that Word did not make, or no right to edit permits.
     """
     try:
         permit_id = db.scalar(
@@ -233,10 +259,10 @@ def after_word_save(db: Session, book_id: int, *, user: User, opened_at: datetim
             return
         with record_lock("permit", permit_id):
             row = permit_service.get_permit(db, permit_id)
-            changed_since = row.updated_at is not None and row.updated_at > opened_at
-            if row.status == "revoked" or changed_since:
+            changes = letter_changes(db, row, user=user)
+            if changes.unread or changes.people_removed or changes.vehicles_removed:
                 return
-            if not letter_changes(db, row, user=user).unread:
+            if _only_word_changed(db, row, user=user, opened_at=opened_at):
                 apply_letter(db, permit_id, user=user)
     except Exception:
         db.rollback()
