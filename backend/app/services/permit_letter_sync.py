@@ -22,7 +22,7 @@ from app.core.permit_letter import VEHICLES_TITLE
 from app.core.permit_letter_reader import LetterRoster, LetterRow, read_permit_letter
 from app.core.record_lock import record_lock
 from app.db.models import AuditLog, Book, BookVersion, Permit, PermitPerson, PermitVehicle, User
-from app.schemas.permit import PermitLetterChanges, PermitLetterReplaced
+from app.schemas.permit import PermitLetterChanges, PermitLetterEdit
 from app.services import book_service, perm_service, permit_service
 from app.services.employee_service import arabic_fold
 
@@ -88,7 +88,8 @@ _CAR = ("traffic_no", "make_model", "colour", "reg_expiry")
 # Surest first, so a corrected name or number changes that entry and its scan stays with it.
 # A scan proves one vehicle, so a key never pairs two whose other details differ.
 _NAME = _Key(("name",))
-_SAME_CAR = _Key(("make_model",), agree=_CAR)
+# Its other details are all as the letter has them, whatever its plate.
+_SAME_CAR = _Key(_CAR, optional=_CAR)
 _PERSON_KEYS = (
     _Key(_PERSON, optional=_PERSON, whole=True),
     _Key(("uae_id",), sure=True, but_not=_NAME),
@@ -196,8 +197,8 @@ def _plan(row: Permit, letter: LetterRoster | None) -> _Plan:
     _set_aside(vehicles, _may_be_another)
     if letter.unread or people.unsure or vehicles.unsure:
         # The entry that a row would replace may be the one that could not be read.
-        _set_aside(people, _is_replaced)
-        _set_aside(vehicles, _is_replaced)
+        _set_aside(people, _is_uncertain)
+        _set_aside(vehicles, _is_uncertain)
     unread = letter.unread + [_name(entry) for entry in people.unsure + vehicles.unsure]
     if letter.vehicles is None and current and not unread:
         unread.append(VEHICLES_TITLE)
@@ -213,10 +214,15 @@ def _name(row: LetterRow | Entry) -> str:
     return str(get("name") or get("plate_no") or get("make_model") or "—")
 
 
-def _whole(row: LetterRow | Entry) -> str:
-    get = row.get if isinstance(row, dict) else lambda f: getattr(row, f, None)
-    values = [get(name) for name in dict.fromkeys(_PERSON + _PLATE + _CAR)]
-    return " · ".join(str(value) for value in values if value)
+def _edit(entry: Entry, row: LetterRow) -> PermitLetterEdit:
+    """The whole entry before and after, so that a person sees what they agree to."""
+    names = [name for name in dict.fromkeys(_PERSON + _PLATE + _CAR) if hasattr(entry, name)]
+    old = {name: getattr(entry, name) for name in names}
+    new = {name: row.get(name) or old[name] for name in names}
+    old_text, new_text = (
+        " · ".join(str(value) for value in values.values() if value) for values in (old, new)
+    )
+    return PermitLetterEdit(old=old_text, new=new_text)
 
 
 def _conflicts(entry: Entry, row: LetterRow) -> set[str]:
@@ -229,25 +235,40 @@ def _conflicts(entry: Entry, row: LetterRow) -> set[str]:
 
 
 def _is_replaced(entry: Entry, row: LetterRow) -> bool:
-    """Whether the entry would go on under another name, ID or plate, or as a car described
-    otherwise. A person has to agree to that."""
-    other = _conflicts(entry, row)
-    if isinstance(entry, PermitVehicle):
-        return bool(other - {"reg_expiry"})
-    return bool(other & {"name", "uae_id"})
+    """Whether the entry would go on under another name, ID, nationality or plate, or as a
+    car described otherwise. A person has to agree to that."""
+    return bool(_conflicts(entry, row) - {"role", "reg_expiry"})
+
+
+def _same_number(entry: Entry, row: LetterRow) -> bool:
+    name = "plate_no" if isinstance(entry, PermitVehicle) else "uae_id"
+    number = _squash(getattr(entry, name))
+    return bool(number) and number == _squash(row.get(name))
+
+
+def _is_uncertain(entry: Entry, row: LetterRow) -> bool:
+    """Whether the row would change an entry that nothing proves to be the same one."""
+    changes = _differences(entry, row)
+    return bool(changes) and (_is_replaced(entry, row) or not _same_number(entry, row))
 
 
 def _may_be_another(entry: Entry, row: LetterRow) -> bool:
     """Whether the row is too different to be a correction. Then the entry stays as it is,
     because whoever was typed over it must not get its scan."""
     other = _conflicts(entry, row)
-    if isinstance(entry, PermitVehicle):
-        mine, theirs = _squash(entry.make_model), _squash(row.get("make_model"))
-        # "Toyota" and "Toyota Hilux" are the same make, written more or less fully.
-        make = "make_model" in other and mine not in theirs and theirs not in mine
-        return make or ("traffic_no" in other and len(other) > 1)
-    # A namesake: another nationality, and another ID or none to tell by.
-    return "nationality" in other and ("uae_id" in other or not entry.uae_id)
+    if isinstance(entry, PermitPerson):
+        return "nationality" in other and not _same_number(entry, row)
+    # The same car has the same make, and one other detail corrected at most.
+    details = other & set(_CAR)
+    if not details - {"reg_expiry"}:
+        return False
+    mine, theirs = _words(entry.make_model), _words(row.get("make_model"))
+    return len(details) > 1 or not mine or not theirs or not (mine <= theirs or theirs <= mine)
+
+
+def _words(value: object) -> set[str]:
+    """So that "Toyota" and "Toyota Hilux" are one make, but "MG" and "AMG" are not."""
+    return set(re.findall(r"\w+", arabic_fold(str(value or ""))))
 
 
 def _set_aside(match: _Match, doubtful: Callable[[Entry, LetterRow], bool]) -> None:
@@ -257,9 +278,9 @@ def _set_aside(match: _Match, doubtful: Callable[[Entry, LetterRow], bool]) -> N
 
 
 def _summary(plan: _Plan) -> PermitLetterChanges:
-    def changed(match: _Match) -> list[str]:
+    def changed(match: _Match) -> list[PermitLetterEdit]:
         return [
-            _name(row)
+            _edit(entry, row)
             for entry, row in match.pairs
             if _differences(entry, row) and not _is_replaced(entry, row)
         ]
@@ -272,7 +293,7 @@ def _summary(plan: _Plan) -> PermitLetterChanges:
         vehicles_changed=changed(plan.vehicles),
         vehicles_removed=[_name(entry) for entry in plan.vehicles.removed],
         replaced=[
-            PermitLetterReplaced(old=_whole(entry), new=_whole(row))
+            _edit(entry, row)
             for entry, row in plan.people.pairs + plan.vehicles.pairs
             if _is_replaced(entry, row)
         ],

@@ -421,8 +421,8 @@ describe('PermitFormDialog', () => {
 
   it('warns (and still resolves) when the permit-paper scan fails to attach; create does not toast saved', async () => {
     vi.mocked(toast.success).mockClear()
-    vi.spyOn(api, 'createPermit').mockResolvedValue({ id: 7, permit_no: 'P-7', people: [], vehicles: [] } as never)
-    vi.spyOn(api, 'uploadPermitDocument').mockRejectedValue(new Error('boom'))
+    vi.spyOn(api, 'createPermit').mockResolvedValue({ id: 7, created_at: 'new', permit_no: 'P-7', people: [], vehicles: [] } as never)
+    const attach = vi.spyOn(api, 'uploadPermitDocument').mockRejectedValue(new Error('boom'))
     const onSaved = vi.fn()
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
@@ -440,6 +440,7 @@ describe('PermitFormDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: /issue permit/i }))
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 7 })))
+    expect(attach).toHaveBeenCalledWith(7, expect.any(File), 'new')
     expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('1 scan could not be attached'), { reference: 'P-7' })
     expect(toast.success).not.toHaveBeenCalled()
   })
@@ -815,6 +816,11 @@ describe('PermitFormDialog', () => {
       expect(screen.getByLabelText('Full name')).toHaveValue('Ali')
       expect(screen.getByText(i18n.t('permits.form.editRestart'))).toBeInTheDocument()
       expect(fill).not.toBeInTheDocument()
+      // A clearer scan that cannot be read does not take the chosen detail away.
+      vi.mocked(api.scanEmiratesId).mockRejectedValue(new Error('unreadable'))
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan('clearer.jpg'))
+      expect(await screen.findByText(/attached, but it could not be read/i)).toBeInTheDocument()
+      expect(screen.getByLabelText('Nationality')).toHaveValue('India')
     })
 
     it.each([[['work_residence']], [['green', 'work_residence']]])(
@@ -890,6 +896,78 @@ describe('PermitFormDialog', () => {
       expect(upload).not.toHaveBeenCalled()
       expect(onSaved).not.toHaveBeenCalled()
       for (const kind of ['success', 'error', 'warning'] as const) expect(toast[kind]).not.toHaveBeenCalled()
+    })
+
+    it('reads no more waiting scans once that is refused, but does after a server error', async () => {
+      const read = vi.mocked(api.scanVehicleLicence).mockReset()
+        .mockRejectedValueOnce(new ApiError(503, 'DOWN', 'Down')).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No'))
+      openEdit(null)
+      await userEvent.upload(screen.getByLabelText(/scan several licences/i), ['1.jpg', '2.jpg', '3.jpg', '4.jpg'].map(scan))
+      await waitFor(() => expect(screen.getAllByText(/attached, but it could not be read/i)).toHaveLength(4))
+      expect(read).toHaveBeenCalledTimes(2)
+    })
+
+    it('says nothing about a scan that fails after another account signed in', async () => {
+      const permit = withAli()
+      let fail: (reason: unknown) => void = () => {}
+      vi.mocked(api.uploadPersonDocument).mockReset().mockReturnValue(new Promise((_, reject) => { fail = reject }))
+      vi.mocked(api.updatePermit).mockReset().mockResolvedValue({ ...permit })
+      vi.mocked(api.scanEmiratesId).mockReset().mockResolvedValue({ name: null, uae_id: null, nationality: null })
+      const { client, onSaved } = openEdit(permit)
+      client.setQueryData(['auth-me'], { id: 1 })
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan('id.jpg'))
+      await userEvent.type(screen.getByLabelText(/company/i), ' Two')
+      const save = screen.getByRole('button', { name: /save permit/i })
+      await waitFor(() => expect(save).toBeEnabled())
+      await userEvent.click(save)
+      await waitFor(() => expect(api.uploadPersonDocument).toHaveBeenCalled())
+      for (const kind of ['error', 'warning'] as const) vi.mocked(toast[kind]).mockClear()
+      client.setQueryData(['auth-me'], { id: 2 })
+      await act(async () => fail(new ApiError(503, 'DOWN', 'Down')))
+      await waitFor(() => expect(save).toBeEnabled())
+      for (const kind of ['error', 'warning'] as const) expect(toast[kind]).not.toHaveBeenCalled()
+      expect(onSaved).not.toHaveBeenCalled()
+    })
+
+    it('sends no scans when the right to edit went away during the save', async () => {
+      const permit = withAli({ people: [withAli().people[0], omar] })
+      let answer: (saved: PermitRead) => void = () => {}
+      vi.mocked(api.updatePermit).mockReset().mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      const upload = vi.mocked(api.uploadPersonDocument).mockReset()
+      const { onSaved, client } = openEdit(permit)
+      client.setQueryData(['my-capabilities'], ['permits.edit'])
+      await userEvent.click(await twoScans())
+      client.setQueryData(['my-capabilities'], ['permits.view'])
+      await act(async () => answer({ ...permit }))
+      await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+      expect(upload).not.toHaveBeenCalled()
+    })
+
+    it('does not say saved when the permit was deleted between two scans', async () => {
+      const permit = withAli({ people: [withAli().people[0], omar] })
+      vi.mocked(api.updatePermit).mockReset().mockResolvedValue({ ...permit })
+      vi.mocked(api.uploadPersonDocument).mockReset().mockResolvedValueOnce({ ...permit })
+        .mockRejectedValue(new ApiError(404, 'PERMIT_NOT_FOUND', 'Gone'))
+      const { onSaved, client } = openEdit(permit)
+      client.setQueryData(['permit', 7], permit)
+      vi.mocked(toast.success).mockClear()
+      await userEvent.click(await twoScans())
+      await waitFor(() => expect(client.getQueryData(['permit', 7])).toBeNull())
+      expect(onSaved).not.toHaveBeenCalled()
+      expect(toast.success).not.toHaveBeenCalled()
+    })
+
+    it('takes spaces around stored text for no change', async () => {
+      const update = vi.mocked(api.updatePermit).mockReset()
+      vi.mocked(api.uploadPersonDocument).mockReset().mockResolvedValue({ id: 7 } as never)
+      vi.mocked(api.scanEmiratesId).mockReset().mockResolvedValue({ name: null, uae_id: null, nationality: null })
+      const { onSaved } = openEdit(withAli({ company: 'ACME ', purpose: 'Service ', approval_state: 'approved' }))
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan('id.jpg'))
+      const save = screen.getByRole('button', { name: /save permit/i })
+      await waitFor(() => expect(save).toBeEnabled())
+      await userEvent.click(save)
+      await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+      expect(update).not.toHaveBeenCalled()
     })
 
     it('asks who is signed in when reading a scan is refused', async () => {

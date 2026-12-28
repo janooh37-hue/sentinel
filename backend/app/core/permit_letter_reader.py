@@ -191,7 +191,8 @@ def read_permit_letter(path: Path) -> LetterRoster:
             other = [
                 cell or "—"
                 for index, cell in enumerate(found.headings)
-                if index not in found.columns and _heading_key(cell) != _heading_key("م")
+                if index not in found.columns
+                and (index > 0 or _heading_key(cell) != _heading_key("م"))
             ]
             if other:
                 roster.unread.append(_line(other))

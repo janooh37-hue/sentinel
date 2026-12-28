@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session, aliased, selectinload
 from app.api.errors import AppError, ConflictError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core.clock import ORGANIZATION_TIMEZONE, organization_today
-from app.core.extraction.vehicle_licence import normalize_arabic_digits
+from app.core.extraction.vehicle_licence import normalize_arabic_digits, normalize_emirate
 from app.core.permit_letter import PermitRenewalReference
 from app.core.permit_validity import period_end
 from app.core.record_lock import record_lock
@@ -1054,7 +1054,9 @@ def _number(entry: PermitPerson | PermitVehicle) -> tuple[str, ...] | None:
         if isinstance(entry, PermitPerson)
         else ("plate_no", "plate_emirate", "plate_category")
     )
-    values = (normalize_arabic_digits(getattr(entry, name) or "") for name in names)
+    values = [normalize_arabic_digits(getattr(entry, name) or "") for name in names]
+    if isinstance(entry, PermitVehicle):
+        values[1] = normalize_emirate(values[1]) or values[1]
     parts = tuple(re.sub(r"[\W_]", "", value).upper() for value in values)
     return parts if parts[0] else None
 
@@ -1383,8 +1385,10 @@ def update_vehicle(
             "This vehicle has already been removed from the permit.",
             vehicle_id=vehicle_id,
         )
+    before = _numbers(row)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(vehicle, field, value)
+    _refuse_repeated_numbers(row, before)
     row.updated_at = _utcnow()
     _audit(db, "permit.vehicle_updated", permit_id, actor, {"vehicle_id": vehicle_id})
     db.commit()
@@ -1556,10 +1560,17 @@ def _safe_filename(filename: str) -> str:
 
 
 def attach_document(
-    db: Session, permit_id: int, filename: str, data: bytes, *, actor: str | None = None
+    db: Session,
+    permit_id: int,
+    filename: str,
+    data: bytes,
+    *,
+    seen_at: datetime | None = None,
+    actor: str | None = None,
 ) -> Permit:
     """Attach (or replace) the scanned paper permit. Stored under the data dir."""
     row = get_permit(db, permit_id)
+    _refuse_moved(row, seen_at)
     _check_size(data)
     data_dir = get_settings().data_dir
     dest_dir = data_dir / "permit_documents" / str(permit_id)

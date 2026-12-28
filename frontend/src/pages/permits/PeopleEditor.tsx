@@ -41,7 +41,7 @@ async function readId(qc: QueryClient, file: File): Promise<(row: PersonRow) => 
     const state = found === 2 ? 'read' : found === 1 ? 'partial' : 'failed'
     return (row) => finishScan(row, file, state, PERSON_SCAN_FIELDS, result)
   } catch (err) {
-    lostAccess(qc, err)
+    if (lostAccess(qc, err)) throw err
     // The scan is still attached; only the reading failed.
     return (row) => finishScan(row, file, 'failed', PERSON_SCAN_FIELDS)
   }

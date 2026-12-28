@@ -222,10 +222,10 @@ function PermitForm({
     [...listed, ...listedVehicles].some((row) => row.file) &&
     changedPeople.length + changedVehicles.length === 0 &&
     gone(permit.people, people).length + gone(permit.vehicles, vehicles).length === 0 &&
-    company.trim() === permit.company &&
+    company.trim() === permit.company.trim() &&
     startDate === permit.start_date.slice(0, 10) &&
     validity.value === permit.validity.value && validity.unit === permit.validity.unit &&
-    purpose.trim() === (permit.purpose ?? '') &&
+    purpose.trim() === (permit.purpose ?? '').trim() &&
     sameAccess(accessAreas, accessOf(permit))
 
   /** What stops the permit from being saved, each with the step that fixes it. */
@@ -356,7 +356,7 @@ function PermitForm({
       // so it is counted and reported once instead of failing the save.
       const { id } = created
       const uploads: ((seen: string) => Promise<PermitRead>)[] = []
-      if (docFile) uploads.push(() => api.uploadPermitDocument(id, docFile))
+      if (docFile) uploads.push((seen) => api.uploadPermitDocument(id, docFile, seen))
       // The server returns people and vehicles in the order they were sent.
       listed.forEach((row, index) => {
         const { file } = row

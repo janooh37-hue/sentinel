@@ -1886,10 +1886,10 @@ export const api = {
   updatePermitVehicle: (id: number, vehicleId: number, body: Partial<PermitVehicleCreate>) =>
     request<PermitRead>('PATCH', `/permits/${id}/vehicles/${vehicleId}`, body),
   /** Upload (or replace) the scanned paper permit. */
-  uploadPermitDocument: (id: number, file: File) => {
+  uploadPermitDocument: (id: number, file: File, seen_at?: string) => {
     const form = new FormData()
     form.append('file', file)
-    return multipart<PermitRead>(`/permits/${id}/document`, form)
+    return multipart<PermitRead>(`/permits/${id}/document${qs({ seen_at })}`, form)
   },
   removePermitDocument: (id: number) =>
     request<PermitRead>('DELETE', `/permits/${id}/document`),

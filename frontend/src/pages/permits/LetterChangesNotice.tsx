@@ -12,10 +12,7 @@ import { Button } from '@/components/ui/button'
 import { toast } from '@/lib/toast'
 import { forget, forgetPermit, isGone, lostAccess, readWhileAllowed } from './lostAccess'
 
-const CHANGES = [
-  'people_added', 'people_changed', 'people_removed',
-  'vehicles_added', 'vehicles_changed', 'vehicles_removed',
-] as const satisfies readonly (keyof PermitLetterChanges)[]
+const LISTS = ['people_added', 'people_removed', 'vehicles_added', 'vehicles_removed'] as const satisfies readonly (keyof PermitLetterChanges)[]
 
 export function LetterChangesNotice({
   permitId,
@@ -31,7 +28,15 @@ export function LetterChangesNotice({
   const queryKey = ['permit', permitId, 'letter-changes'] as const
   const { data } = useQuery({
     queryKey,
-    queryFn: () => readWhileAllowed(qc, () => api.getPermitLetterChanges(permitId)),
+    queryFn: () => readWhileAllowed(qc, async () => {
+      try {
+        return await api.getPermitLetterChanges(permitId)
+      } catch (err) {
+        // The permit under this closes with it.
+        if (isGone(err)) void forget(qc, ['permit', permitId])
+        throw err
+      }
+    }),
   })
   const update = useMutation({
     mutationFn: (token: string) => api.applyPermitLetterChanges(permitId, token),
@@ -48,9 +53,9 @@ export function LetterChangesNotice({
     },
   })
   if (!data) return null
-  const lines = CHANGES.filter((change) => data[change]?.length)
-  const replaced = data.replaced ?? []
-  const applies = lines.length > 0 || replaced.length > 0
+  const lines = LISTS.filter((change) => data[change]?.length)
+  const edits = [...data.people_changed, ...data.vehicles_changed, ...data.replaced]
+  const applies = lines.length > 0 || edits.length > 0
   if (!applies && !data.unread?.length) return null
   const comma = i18n.language === 'ar' ? '، ' : ', '
 
@@ -63,10 +68,10 @@ export function LetterChangesNotice({
             {t(`permits.letterChanges.${change}`)}: <bdi>{data[change].join(comma)}</bdi>
           </li>
         ))}
-        {replaced.map(({ old, new: next }) => (
+        {edits.map(({ old, new: next }) => (
           <li key={`${old} ${next}`}>
             <Trans
-              i18nKey="permits.letterChanges.replaced"
+              i18nKey="permits.letterChanges.changed"
               values={{ old, new: next }}
               components={{ old: <bdi />, new: <bdi /> }}
             />

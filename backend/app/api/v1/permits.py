@@ -479,11 +479,12 @@ def upload_permit_document(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
+    seen_at: datetime | None = None,
 ) -> PermitRead:
     data = upload.file.read()
     with record_lock("permit", permit_id):
         row = permit_service.attach_document(
-            db, permit_id, upload.filename or "permit", data, actor=user.email
+            db, permit_id, upload.filename or "permit", data, seen_at=seen_at, actor=user.email
         )
         return permit_service.to_read(row, db=db, user=user)
 

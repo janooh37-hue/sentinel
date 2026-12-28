@@ -50,7 +50,7 @@ import { ValidityPicker } from './ValidityPicker'
 import { useLeaveGuard } from './useLeaveGuard'
 import { LetterChangesNotice } from './LetterChangesNotice'
 import { attachScans, lastChange } from './attachScans'
-import { SessionEnded, forThisAccount, forgetPermit, isGone, lostAccess } from './lostAccess'
+import { SessionEnded, forThisAccount, forget, forgetPermit, isGone, lostAccess, readWhileAllowed } from './lostAccess'
 import { RosterSuggestions } from './RosterTools'
 import { VehicleFields } from './VehiclesEditor'
 import {
@@ -99,15 +99,8 @@ export function PermitDetailDialog({
 
   const query = useQuery({
     queryKey: ['permit', permitId],
-    // A deleted permit leaves nothing behind, also not for the next time it is opened.
-    queryFn: async () => {
-      try {
-        return await api.getPermit(permitId)
-      } catch (err) {
-        if (isGone(err)) return null
-        throw err
-      }
-    },
+    // Once it is deleted, or access is lost, nothing stays behind for the next time either.
+    queryFn: () => readWhileAllowed(qc, () => api.getPermit(permitId)),
     enabled: open,
   })
   const permit = query.data
@@ -323,8 +316,9 @@ export function PermitDetailDialog({
     if (!missing) return
     // Nothing can be saved on it any more, so do not ask.
     release()
+    void forget(qc, ['permit', permitId, 'letter-changes'])
     onNotFound()
-  }, [onNotFound, release, query.data, query.error, query.isSuccess])
+  }, [onNotFound, permitId, qc, release, query.data, query.error, query.isSuccess])
 
   const removeVehicle = useMutation({
     mutationFn: (vehicleId: number) => api.removePermitVehicle(permitId, vehicleId),

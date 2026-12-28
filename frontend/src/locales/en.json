@@ -1577,12 +1577,10 @@
     "letterChanges": {
       "title": "The letter was edited in Word and differs from this permit",
       "people_added": "People only in the letter",
-      "people_changed": "People with other details in the letter",
       "people_removed": "People not in the letter",
       "vehicles_added": "Vehicles only in the letter",
-      "vehicles_changed": "Vehicles with other details in the letter",
       "vehicles_removed": "Vehicles not in the letter",
-      "replaced": "Another name or number in the letter: <old>{{old}}</old> becomes <new>{{new}}</new>",
+      "changed": "Other details in the letter: <old>{{old}}</old> becomes <new>{{new}}</new>",
       "moved": "The letter or the permit changed meanwhile. Check the list again.",
       "unread": "Not taken from the letter, check it and use Edit",
       "update": "Update permit from letter",

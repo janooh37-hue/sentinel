@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
@@ -327,6 +327,16 @@ describe('PermitsPage', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect(await within(screen.getByRole('dialog')).findByText('Acme Contracting')).toBeInTheDocument()
     await screen.getByRole('button', { name: /close/i }).click()
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/permits$/))
+  })
+
+  it('closes the edit form when its permit was deleted elsewhere', async () => {
+    renderPage(['/permits', '/permits?open=1'])
+    await userEvent.click(await screen.findByRole('button', { name: /^edit/i }))
+    expect(await screen.findByRole('button', { name: 'Mock issue' })).toBeInTheDocument()
+    vi.mocked(api.getPermit).mockRejectedValueOnce(new ApiError(404, 'PERMIT_NOT_FOUND', 'Gone'))
+    act(() => { window.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Mock issue', hidden: true })).not.toBeInTheDocument())
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/permits$/))
   })
 

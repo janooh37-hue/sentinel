@@ -28,7 +28,7 @@ from app.db.models import (
     User,
     UserPermission,
 )
-from app.schemas.permit import PermitCreate, PermitUpdate, VehicleLicenceScan
+from app.schemas.permit import PermitCreate, PermitUpdate, PermitVehicleUpdate, VehicleLicenceScan
 from app.services import (
     artifact_service,
     document_service,
@@ -354,7 +354,12 @@ def test_whoever_was_added_while_word_was_open_stays_until_someone_decides(env, 
     row = permit_service.get_permit(env, permit.id)
     assert [p.name for p in row.people if p.removed_at is None][-1] == "خالد سالم"
     assert row.people[0].role == "لحام"
-    assert _changes(env, permit, admin)["people_changed"] == ["علي حسن"]
+    assert _changes(env, permit, admin)["people_changed"] == [
+        {
+            "old": "علي حسن · 784-1990-1 · مصر · لحام",
+            "new": "علي حسن · 784-1990-1 · مصر · كهربائي",
+        }
+    ]
 
 
 def test_a_letter_made_again_while_word_was_open_is_not_overruled(env, admin):
@@ -945,6 +950,7 @@ def test_an_edit_of_a_name_keeps_the_other_details(env):
 @pytest.mark.parametrize(
     ("changes", "kept"),
     [
+        ({"make_model": "Mercedes-AMG"}, True),
         ({"make_model": "نيسان"}, True),  # Another car under the same plate, or a mistake.
         ({"make_model": "نيسان", "traffic_no": "888", "colour": "أسود"}, True),
         ({"traffic_no": "888", "colour": "أسود"}, True),
@@ -1035,3 +1041,107 @@ def test_a_plate_is_never_on_two_cars_when_one_lacks_its_emirate(env, admin):
     # The same plate number of another emirate is another plate.
     other = PermitUpdate(vehicles=[{"plate_no": CAR["plate_no"], "plate_emirate": "عجمان"}])
     permit_service.update_permit(env, permit.id, other)
+
+
+def test_an_entry_without_a_number_is_not_taken_over_while_its_row_cannot_be_read(env, admin):
+    permit = _permit(env, vehicles=[{"make_model": "رافعة", "reg_expiry": "2027-03-14"}])
+    permit.people[0].uae_id = None
+    _with_cards(env, permit)
+    permit_service.regenerate_permit_book(env, permit)
+
+    def change(people, vehicles):
+        _add_row(people, "3", "علي حسن", "784-2000-5", "مصر", "كهربائي")
+        cells = people.rows[2]._tr.findall(qn("w:tc"))
+        people.rows[2]._tr.remove(cells[-1])
+        _add_row(vehicles, "777", "", "", "", "رافعة", "", "2027/03/14")
+        vehicles.rows[2].cells[6].text = "2027/03"
+
+    _edit_in_word(env, permit, admin, change)
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    assert _scanned(env, permit)["علي حسن"] == (None, "ali.png")
+    (crane,) = permit_service._active_vehicles(permit_service.get_permit(env, permit.id))
+    assert (crane.plate_no, crane.license_doc_path) == (None, "toyota.png")
+
+
+@pytest.mark.parametrize("make", ["تويوتا", None])
+def test_swapped_plates_with_other_corrections_move_no_licence(env, admin, make):
+    white = {**CAR, "make_model": make}
+    black = {**white, "plate_no": "67890", "colour": "أسود"}
+    permit = _permit(env, vehicles=[white, black])
+    for car, licence in zip(permit.vehicles, ("white.png", "black.png"), strict=True):
+        car.license_doc_path = licence
+    env.commit()
+
+    for expiry in (None, "2028/01/31"):
+
+        def swap(people, vehicles, expiry=expiry):
+            for row, plate in zip(vehicles.rows[2:], ("67890", "12345"), strict=True):
+                row.cells[0].text = plate
+                if expiry:
+                    row.cells[6].text = expiry
+
+        _edit_in_word(env, permit, admin, swap)
+        permit_letter_sync.apply_letter(env, permit.id, user=admin)
+        env.expire_all()
+        cars = permit_service._active_vehicles(permit_service.get_permit(env, permit.id))
+        assert {(v.colour, v.license_doc_path) for v in cars} == {
+            ("أبيض", "white.png"),
+            ("أسود", "black.png"),
+        }
+        assert len({v.plate_no for v in cars}) == 2
+
+
+def test_someone_new_without_an_id_does_not_become_an_unread_namesake(env, admin):
+    permit = _permit(env)
+    _with_cards(env, permit)
+
+    def change(people, vehicles):
+        _add_row(people, "3", "علي حسن", "", "سوريا", "طباخ")
+        cells = people.rows[2]._tr.findall(qn("w:tc"))
+        people.rows[2]._tr.remove(cells[-1])
+
+    _edit_in_word(env, permit, admin, change)
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    person = permit_service.get_permit(env, permit.id).people[0]
+    assert (person.uae_id, person.nationality, person.id_doc_path) == (
+        PERSON["uae_id"],
+        PERSON["nationality"],
+        "ali.png",
+    )
+
+
+def test_a_second_number_heading_is_not_taken_for_the_row_number(env, admin):
+    permit = _permit(env)
+
+    def change(people, vehicles):
+        people.rows[1].cells[4].text = "م"
+        _add_row(people, "3", "خالد", "784-1992-3", "مصر", "فني")
+
+    _edit_in_word(env, permit, admin, change)
+    assert _changes(env, permit, admin) == {"unread": ["م"]}
+
+
+def test_a_plate_is_the_same_however_it_is_written(env):
+    permit = _permit(env, vehicles=[{**CAR, "plate_no": "1"}, {**CAR, "plate_emirate": "عجمان"}])
+    same = PermitUpdate(vehicles=[{"plate_no": "١", "plate_emirate": "Dubai"}])  # noqa: RUF001
+    second = permit.vehicles[1]
+    second.plate_no = "1"
+    env.commit()
+    with pytest.raises(ValidationFailedError, match="already on the permit"):
+        permit_service.update_permit(env, permit.id, same)
+    env.rollback()
+    with pytest.raises(ValidationFailedError, match="already on the permit"):
+        change = PermitVehicleUpdate(plate_emirate="دبي")
+        permit_service.update_vehicle(env, permit.id, second.id, change)
+    env.rollback()
+
+
+def test_the_paper_of_a_permit_that_moved_does_not_open_the_way_for_its_scans(env, monkeypatch):
+    permit = _permit(env)
+    seen = permit.created_at
+    monkeypatch.setattr(permit_service, "_check_size", lambda data: None)
+    edit = PermitUpdate(people=[{"id": permit.people[0].id, "name": "عمر"}])
+    permit_service.update_permit(env, permit.id, edit)
+    with pytest.raises(ConflictError):
+        permit_service.attach_document(env, permit.id, "p.pdf", b"x", seen_at=seen)
+    assert permit_service.get_permit(env, permit.id).document_path is None

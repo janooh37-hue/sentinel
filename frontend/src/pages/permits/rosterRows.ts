@@ -138,8 +138,8 @@ export const offeredBy = (row: PersonRow | VehicleRow): [string, string][] =>
     value && !String(row[field as keyof typeof row] ?? '').trim() ? [[field, value]] : [])
 
 export function acceptOffered<T extends PersonRow | VehicleRow>(row: T): T {
-  const filled = Object.fromEntries(offeredBy(row))
-  return { ...row, ...filled, filled, offered: undefined }
+  // Chosen by the person, so another scan does not take them away again as `filled`.
+  return { ...row, ...Object.fromEntries(offeredBy(row)), offered: undefined }
 }
 
 export const personPayload = (row: PersonRow): PermitPersonCreate => ({

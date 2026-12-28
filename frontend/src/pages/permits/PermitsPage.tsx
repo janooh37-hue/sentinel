@@ -663,7 +663,11 @@ export function PermitsPage(): React.JSX.Element {
             setRenewingId(null)
             detailOverlay.close()
           }}
-          onNotFound={() => detailOverlay.close()}
+          onNotFound={() => {
+            // Deleted elsewhere: a form open on top of it has nothing left to save to.
+            setEditing(null)
+            detailOverlay.close()
+          }}
           onEdit={(p) => setEditing(p)}
         />
       )}

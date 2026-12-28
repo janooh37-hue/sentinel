@@ -21265,17 +21265,17 @@ export interface components {
             /** People Added */
             people_added?: string[];
             /** People Changed */
-            people_changed?: string[];
+            people_changed?: components["schemas"]["PermitLetterEdit"][];
             /** People Removed */
             people_removed?: string[];
             /** Vehicles Added */
             vehicles_added?: string[];
             /** Vehicles Changed */
-            vehicles_changed?: string[];
+            vehicles_changed?: components["schemas"]["PermitLetterEdit"][];
             /** Vehicles Removed */
             vehicles_removed?: string[];
             /** Replaced */
-            replaced?: components["schemas"]["PermitLetterReplaced"][];
+            replaced?: components["schemas"]["PermitLetterEdit"][];
             /** Unread */
             unread?: string[];
             /**
@@ -21284,22 +21284,22 @@ export interface components {
              */
             token: string;
         };
+        /**
+         * PermitLetterEdit
+         * @description An entry as the permit has it, and as the letter would make it.
+         */
+        PermitLetterEdit: {
+            /** Old */
+            old: string;
+            /** New */
+            new: string;
+        };
         /** PermitLetterError */
         PermitLetterError: {
             /** Code */
             code: string;
             /** Message */
             message: string;
-        };
-        /**
-         * PermitLetterReplaced
-         * @description An entry that the letter gives another name, ID or plate.
-         */
-        PermitLetterReplaced: {
-            /** Old */
-            old: string;
-            /** New */
-            new: string;
         };
         /** PermitListItem */
         PermitListItem: {
@@ -45236,7 +45236,9 @@ export interface operations {
     };
     upload_permit_document_api_v1_permits__permit_id__document_post: {
         parameters: {
-            query?: never;
+            query?: {
+                seen_at?: string | null;
+            };
             header?: never;
             path: {
                 permit_id: number;

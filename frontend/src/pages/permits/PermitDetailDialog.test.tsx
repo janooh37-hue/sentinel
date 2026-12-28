@@ -125,7 +125,11 @@ describe('PermitDetailDialog', () => {
     }
     vi.spyOn(api, 'getPermitLetterChanges')
       .mockResolvedValueOnce({ ...none, people_added: ['Khalid', 'Omar'], vehicles_added: ['67890'] })
-      .mockResolvedValueOnce({ ...none, replaced: [{ old: '12345 · Dubai', new: '99999 · Dubai' }], token: '8-1' })
+      .mockResolvedValueOnce({
+        ...none, token: '8-1',
+        people_changed: [{ old: 'Khalid · Driver', new: 'Khalid · Electrician' }],
+        replaced: [{ old: '12345 · Dubai', new: '99999 · Dubai' }],
+      })
       .mockResolvedValue({ ...none, token: '' })
     const apply = vi.spyOn(api, 'applyPermitLetterChanges')
       .mockRejectedValueOnce(new ApiError(409, 'PERMIT_LETTER_MOVED', 'Moved'))
@@ -137,7 +141,8 @@ describe('PermitDetailDialog', () => {
     await userEvent.click(within(notice).getByRole('button', { name: /update permit from letter/i }))
     expect(apply).toHaveBeenLastCalledWith(99, '7-1')
     // The letter moved on, so the person sees what is there now before agreeing to it.
-    await waitFor(() => expect(notice).toHaveTextContent('Another name or number in the letter: 12345 · Dubai becomes 99999 · Dubai'))
+    await waitFor(() => expect(notice).toHaveTextContent('Other details in the letter: 12345 · Dubai becomes 99999 · Dubai'))
+    expect(notice).toHaveTextContent('Other details in the letter: Khalid · Driver becomes Khalid · Electrician')
     await userEvent.click(within(notice).getByRole('button', { name: /update permit from letter/i }))
     expect(apply).toHaveBeenLastCalledWith(99, '8-1')
     await waitFor(() => expect(notice).not.toBeInTheDocument())
@@ -203,14 +208,25 @@ describe('PermitDetailDialog', () => {
     expect(screen.queryByText(/Khalid/)).not.toBeInTheDocument()
   })
 
-  it('leaves nothing of a permit that is gone when it is read again', async () => {
-    vi.spyOn(api, 'getPermit').mockResolvedValueOnce({ ...basePermit } as never)
-      .mockRejectedValue(new ApiError(404, 'PERMIT_NOT_FOUND', 'Gone'))
+  it.each([
+    ['getPermit', 404, 'PERMIT_NOT_FOUND', null],
+    ['getPermit', 403, 'FORBIDDEN', 'my-capabilities'],
+    ['getPermit', 401, 'NOT_AUTHENTICATED', 'auth-me'],
+    ['getPermitLetterChanges', 404, 'PERMIT_NOT_FOUND', null],
+  ] as const)('leaves nothing behind when %s is refused later with %i', async (method, status, code, asked) => {
+    vi.spyOn(api, 'getPermit').mockReset().mockResolvedValueOnce({ ...basePermit, book_id: 7 } as never)
+      .mockRejectedValue(new ApiError(503, 'DOWN', 'Down'))
+    vi.spyOn(api, 'getPermitLetterChanges').mockReset().mockResolvedValueOnce(onlyInLetter)
+      .mockRejectedValue(new ApiError(503, 'DOWN', 'Down'))
     const { client, onNotFound } = withClient()
-    await screen.findByText('Test Corp')
-    await act(() => client.refetchQueries({ queryKey: ['permit', 99], exact: true }))
+    await screen.findByRole('button', { name: /update permit from letter/i })
+    const refresh = vi.spyOn(client, 'invalidateQueries')
+    vi.mocked(api[method]).mockReset().mockRejectedValue(new ApiError(status, code, 'No'))
+    await act(() => client.refetchQueries({ queryKey: ['permit', 99] }))
     await waitFor(() => expect(onNotFound).toHaveBeenCalled())
+    await waitFor(() => expect(client.getQueryData(['permit', 99, 'letter-changes'])).toBeNull())
     expect(client.getQueryData(['permit', 99])).toBeNull()
+    if (asked) expect(refresh).toHaveBeenCalledWith({ queryKey: [asked] })
   })
 
   it('does not let an older read bring the letter names back after a refusal', async () => {

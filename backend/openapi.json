@@ -29131,6 +29131,23 @@
               "type": "integer",
               "title": "Permit Id"
             }
+          },
+          {
+            "name": "seen_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seen At"
+            }
           }
         ]
       },
@@ -74266,7 +74283,7 @@
           },
           "people_changed": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/PermitLetterEdit"
             },
             "type": "array",
             "title": "People Changed"
@@ -74287,7 +74304,7 @@
           },
           "vehicles_changed": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/PermitLetterEdit"
             },
             "type": "array",
             "title": "Vehicles Changed"
@@ -74301,7 +74318,7 @@
           },
           "replaced": {
             "items": {
-              "$ref": "#/components/schemas/PermitLetterReplaced"
+              "$ref": "#/components/schemas/PermitLetterEdit"
             },
             "type": "array",
             "title": "Replaced"
@@ -74323,6 +74340,25 @@
         "title": "PermitLetterChanges",
         "description": "GET /permits/{id}/letter-changes — how a letter edited in Word differs from the\npermit. Each list names the people or vehicles. All empty: nothing to update."
       },
+      "PermitLetterEdit": {
+        "properties": {
+          "old": {
+            "type": "string",
+            "title": "Old"
+          },
+          "new": {
+            "type": "string",
+            "title": "New"
+          }
+        },
+        "type": "object",
+        "required": [
+          "old",
+          "new"
+        ],
+        "title": "PermitLetterEdit",
+        "description": "An entry as the permit has it, and as the letter would make it."
+      },
       "PermitLetterError": {
         "properties": {
           "code": {
@@ -74340,25 +74376,6 @@
           "message"
         ],
         "title": "PermitLetterError"
-      },
-      "PermitLetterReplaced": {
-        "properties": {
-          "old": {
-            "type": "string",
-            "title": "Old"
-          },
-          "new": {
-            "type": "string",
-            "title": "New"
-          }
-        },
-        "type": "object",
-        "required": [
-          "old",
-          "new"
-        ],
-        "title": "PermitLetterReplaced",
-        "description": "An entry that the letter gives another name, ID or plate."
       },
       "PermitListItem": {
         "properties": {

@@ -358,8 +358,8 @@ class PermitUpdated(PermitRead):
     letter_error: PermitLetterError | None = None
 
 
-class PermitLetterReplaced(BaseModel):
-    """An entry that the letter gives another name, ID or plate."""
+class PermitLetterEdit(BaseModel):
+    """An entry as the permit has it, and as the letter would make it."""
 
     old: str
     new: str
@@ -370,12 +370,13 @@ class PermitLetterChanges(BaseModel):
     permit. Each list names the people or vehicles. All empty: nothing to update."""
 
     people_added: list[str] = Field(default_factory=list)
-    people_changed: list[str] = Field(default_factory=list)
+    people_changed: list[PermitLetterEdit] = Field(default_factory=list)
     people_removed: list[str] = Field(default_factory=list)
     vehicles_added: list[str] = Field(default_factory=list)
-    vehicles_changed: list[str] = Field(default_factory=list)
+    vehicles_changed: list[PermitLetterEdit] = Field(default_factory=list)
     vehicles_removed: list[str] = Field(default_factory=list)
-    replaced: list[PermitLetterReplaced] = Field(default_factory=list)
+    # Changed ones that also get another name, ID or plate, or are cars described otherwise.
+    replaced: list[PermitLetterEdit] = Field(default_factory=list)
     # Rows of the letter that could not be read. Nothing is removed while there are any.
     unread: list[str] = Field(default_factory=list)
     # Sent back to update the permit, so that only what was shown is applied.

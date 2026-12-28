@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react'
 
-import type { RowsUpdate } from './rosterRows'
+import type { RowsUpdate, ScanState } from './rosterRows'
 
 /**
  * Reads scans into rows. Several are read one at a time, because the server reads two at
  * once for everyone, and a scan that was replaced or whose row was removed is not read.
  */
-export function useScanQueue<T extends { key: string }>({
+export function useScanQueue<T extends { key: string; scan: ScanState }>({
   onRows,
   blank,
   isBlank,
@@ -17,7 +17,8 @@ export function useScanQueue<T extends { key: string }>({
   blank: () => T
   isBlank: (row: T) => boolean
   start: (row: T, file: File) => T
-  /** Reads one scan and gives the change it makes to its row. Never rejects. */
+  /** Reads one scan and gives the change it makes to its row. Rejects only when the right to
+   *  read scans is gone: then the waiting ones are not sent. */
   read: (file: File) => Promise<(row: T) => T>
 }): { pick: (key: string, file: File) => void; readMany: (files: File[]) => void; drop: (key: string) => void } {
   /** The scan each row holds now. */
@@ -30,8 +31,13 @@ export function useScanQueue<T extends { key: string }>({
 
   const readInto = async (key: string, file: File): Promise<void> => {
     if (picked.current.get(key) !== file) return
-    const change = await read(file)
-    onRows((rows) => rows.map((row) => (row.key === key ? change(row) : row)))
+    try {
+      const change = await read(file)
+      onRows((rows) => rows.map((row) => (row.key === key ? change(row) : row)))
+    } catch {
+      picked.current.clear()
+      onRows((rows) => rows.map((row) => (row.scan === 'reading' ? { ...row, scan: 'failed' } : row)))
+    }
   }
 
   return {

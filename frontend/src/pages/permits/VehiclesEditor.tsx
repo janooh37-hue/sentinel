@@ -44,7 +44,7 @@ async function readLicence(qc: QueryClient, file: File): Promise<(row: VehicleRo
     const state = found === 2 ? 'read' : found === 1 ? 'partial' : 'failed'
     return (row) => finishScan(row, file, state, VEHICLE_SCAN_FIELDS, result)
   } catch (err) {
-    lostAccess(qc, err)
+    if (lostAccess(qc, err)) throw err
     // The scan is still attached; only the reading failed.
     return (row) => finishScan(row, file, 'failed', VEHICLE_SCAN_FIELDS)
   }
@@ -79,7 +79,11 @@ export function VehicleFields({
 
   const read = async (file: File): Promise<void> => {
     onRow((current) => startScan(current, file, VEHICLE_SCAN_FIELDS))
-    onRow(await readLicence(qc, file))
+    try {
+      onRow(await readLicence(qc, file))
+    } catch {
+      onRow((current) => finishScan(current, file, 'failed', VEHICLE_SCAN_FIELDS))
+    }
   }
 
   return (

@@ -9,7 +9,8 @@ export const lastChange = (permit: PermitRead): string => permit.updated_at ?? p
 /**
  * Attaches scans one after another, each to the permit as the answer before left it, so a
  * scan never lands on an entry that someone changed meanwhile. A scan that fails is counted.
- * After a refusal that would meet every other scan too, the rest is not sent.
+ * After a refusal that would meet every other scan too, the rest is not sent. Nor is it
+ * once the right to edit is known to be gone. Throws when the permit was deleted.
  */
 export async function attachScans(
   qc: QueryClient,
@@ -22,11 +23,17 @@ export async function attachScans(
   let error: unknown
   for (const [index, upload] of uploads.entries()) {
     still()
+    if (qc.getQueryData<string[]>(['my-capabilities'])?.includes('permits.edit') === false)
+      return { permit: saved, failed: failed + uploads.length - index, error: new ApiError(403, 'FORBIDDEN', 'Missing capability: permits.edit') }
     try {
-      saved = await upload(lastChange(saved))
+      const answer = await upload(lastChange(saved))
+      still()
+      saved = answer
     } catch (err) {
+      still()
+      if (isGone(err)) throw err
       const moved = err instanceof ApiError && err.status === 409
-      if (err instanceof ApiError && (moved || isGone(err) || lostAccess(qc, err)))
+      if (moved || lostAccess(qc, err))
         return { permit: saved, failed: failed + uploads.length - index, error: err }
       failed += 1
       error = err
