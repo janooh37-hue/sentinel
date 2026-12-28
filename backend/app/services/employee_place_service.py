@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import NotFoundError
 from app.core.roles import ADMIN_ROLE
-from app.db.models import Employee, User
+from app.db.models import Book, Employee, User
 from app.schemas.employee import WORKING_STATUSES
 from app.services.workforce_scope_service import STRIP_CHARS, normalize_scope_value
 
@@ -45,15 +45,21 @@ def selectable_clause(user: User) -> ColumnElement[bool] | None:
     return or_(false(), *legs)
 
 
-def require_selectable(db: Session, user: User, employee_ids: Collection[str]) -> None:
-    """Refuse an employee outside the user's places, exactly as one that does not exist."""
+def require_selectable(
+    db: Session, user: User, *employee_ids: str | None, keeping: Collection[str | None] = ()
+) -> None:
+    """Refuse an employee outside the user's places, exactly as one that does not exist.
+
+    ``keeping`` holds the employees the record being changed already names, so it stays
+    editable after they move."""
     clause = selectable_clause(user)
-    if clause is None or not employee_ids:
+    if clause is None:
         return
-    allowed = set(
-        db.scalars(select(Employee.id).where(Employee.id.in_(employee_ids), clause)).all()
-    )
-    for employee_id in employee_ids:
+    chosen = [value for value in employee_ids if value is not None and value not in keeping]
+    if not chosen:
+        return
+    allowed = set(db.scalars(select(Employee.id).where(Employee.id.in_(chosen), clause)).all())
+    for employee_id in chosen:
         if employee_id not in allowed:
             raise NotFoundError(
                 "EMPLOYEE_NOT_FOUND",
@@ -70,6 +76,18 @@ def chosen_employees(employee_id: str | None, fields: dict[str, Any]) -> set[str
         if isinstance(value, list):
             found += [row.get("employee_id") for row in value if isinstance(row, dict)]
     return {value.strip() for value in found if isinstance(value, str) and value.strip()}
+
+
+def named_by(book: Book | None) -> set[str]:
+    """The employees a Record already names in its newest version."""
+    if book is None:
+        return set()
+    newest = max(book.versions, key=lambda version: version.version_no, default=None)
+    fields = (newest.fields if newest is not None else None) or {}
+    completion = fields.get("completion")
+    return chosen_employees(book.employee_id, fields) | chosen_employees(
+        None, completion if isinstance(completion, dict) else {}
+    )
 
 
 class PlaceOfWork(NamedTuple):

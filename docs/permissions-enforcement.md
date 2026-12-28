@@ -581,12 +581,16 @@ fixed-scope inmate and fleet reporters are excluded.
 Reports and the other services to places of work: a site, a unit there, or one duty location
 (`employee_place_service`). Null is everyone, and the person's own record is always
 included. It is separate from the workforce scope above: it changes neither attendance nor the
-Employees page, which `employees.view` still opens in full. The shared lookup, the vehicle
-lookup, a Report's employee and every employee a generated form names answer
-`EMPLOYEE_NOT_FOUND` for someone outside it; a correction may keep the employees it already
-names. An administrator sets it with the account, on approval, or later with
-`PUT /auth/users/{id}/employee-places`. A new employee picker must read one of those lookups
-or apply `selectable_clause`.
+Employees page, which `employees.view` still opens in full. The shared and vehicle lookups,
+and every save that takes an employee from them (service forms, Reports, vehicles, item
+permits, training, uniform, leaves, duty transfer, scans, vault filing and the inmate
+register), answer `EMPLOYEE_NOT_FOUND` for someone outside it; a record that already names
+an employee may keep them. The employee an email is linked to is only a label, limited in
+the list alone, so a reply about someone else still goes out. Areas with their own staff
+list are not limited: temporary duty cover (workforce scope), the armoury, the time sheet,
+Friday Duty and WhatsApp messages. An administrator sets it with the account, on approval,
+or later with `PUT /auth/users/{id}/employee-places`. A new employee picker must read one of
+those lookups, and its save must call `require_selectable`.
 
 **Friday Duty.** In **Permissions studio → Duty & attendance**, View (`friday_duty.view`)
 allows staff to read and download issued site-wide rosters, including previous

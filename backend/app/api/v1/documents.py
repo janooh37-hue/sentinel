@@ -418,10 +418,7 @@ def generate_document(
                 http_status=403,
             )
         if revise_book is not None:
-            newest = max(revise_book.versions, key=lambda version: version.version_no, default=None)
-            already_named = employee_place_service.chosen_employees(
-                revise_book.employee_id, (newest.fields if newest is not None else None) or {}
-            )
+            already_named = employee_place_service.named_by(revise_book)
         if is_scoped_role(user) and previous_version is not None:
             # A correction keeps what the operator picked, in its preview too.
             kept = (previous_version.fields or {}).get(STATIONERY_KEY)
@@ -437,8 +434,8 @@ def generate_document(
     employee_place_service.require_selectable(
         db,
         user,
-        employee_place_service.chosen_employees(payload.employee_id, payload.fields)
-        - already_named,
+        *employee_place_service.chosen_employees(payload.employee_id, payload.fields),
+        keeping=already_named,
     )
     # Refuse a duplicate of a live record's leave now, with its reference number,
     # rather than as a failed job (the job re-checks it).

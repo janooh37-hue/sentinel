@@ -20,7 +20,7 @@ from app.schemas.scan_inbox import (
     ScanInboxItem,
     ScanInboxList,
 )
-from app.services import scan_inbox_service
+from app.services import employee_place_service, scan_inbox_service
 
 # Types safe to render inline in the browser; anything else is forced to
 # download so a stored .html/.svg can't execute in the app origin (XSS).
@@ -193,6 +193,7 @@ def route_item(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("documents.scan"))],
 ) -> ScanInboxItem:
+    employee_place_service.require_selectable(db, user, body.employee_id)
     return _to_item(
         db,
         scan_inbox_service.route_item(

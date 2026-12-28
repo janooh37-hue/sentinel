@@ -16,7 +16,7 @@ from app.api.deps import require_capability
 from app.api.errors import ValidationFailedError
 from app.api.openapi import sends_etag
 from app.core.vehicle_photos import MAX_UPLOAD_BYTES
-from app.db.models import User, VehicleFile
+from app.db.models import User, VehicleFile, VehicleFine, VehicleMovement
 from app.db.session import get_db
 from app.schemas.vehicle import (
     MONTH_PATTERN,
@@ -178,7 +178,7 @@ def get_vehicle_employee(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("vehicles.edit"))],
 ) -> VehicleEmployeeItem:
-    employee_place_service.require_selectable(db, user, {employee_id})
+    employee_place_service.require_selectable(db, user, employee_id)
     return VehicleEmployeeItem.model_validate(employee_service.get_employee(db, employee_id))
 
 
@@ -310,6 +310,13 @@ def create_vehicle_accident(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("vehicles.edit"))],
 ) -> VehicleAccidentRead:
+    movement = (
+        db.get(VehicleMovement, payload.movement_id) if payload.movement_id is not None else None
+    )
+    # An accident on a trip may name the driver the trip already names.
+    employee_place_service.require_selectable(
+        db, user, payload.employee_id, keeping=() if movement is None else (movement.employee_id,)
+    )
     row = vehicle_service.create_accident(db, payload, actor=user.email)
     return vehicle_service.accident_read(row)
 
@@ -376,6 +383,7 @@ def checkout_vehicle(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("vehicles.edit"))],
 ) -> VehicleMovementRead:
+    employee_place_service.require_selectable(db, user, payload.employee_id)
     row = vehicle_movement_service.checkout_vehicle(
         db,
         payload,
@@ -859,6 +867,7 @@ def add_vehicle_fine(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("vehicles.edit"))],
 ) -> VehicleFineRead:
+    employee_place_service.require_selectable(db, user, payload.employee_id)
     fine = vehicle_service.add_fine(
         db,
         vehicle_id,
@@ -894,6 +903,10 @@ def update_vehicle_fine(
     user: Annotated[User, Depends(require_capability("vehicles.edit"))],
     if_match: Annotated[str | None, Header(alias="If-Match")] = None,
 ) -> VehicleRead:
+    fine = db.get(VehicleFine, fine_id)
+    employee_place_service.require_selectable(
+        db, user, payload.employee_id, keeping=() if fine is None else (fine.employee_id,)
+    )
     row = vehicle_service.update_fine(
         db, vehicle_id, fine_id, payload, if_match=if_match, actor=user.email
     )
@@ -1066,6 +1079,7 @@ def create_vehicle_maintenance_request(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("vehicles.edit"))],
 ) -> VehicleMaintenanceRequestResult:
+    employee_place_service.require_selectable(db, user, payload.employee_id)
     return vehicle_letter_service.create_maintenance_request(db, vehicle_id, payload, user=user)
 
 

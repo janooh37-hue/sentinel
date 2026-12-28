@@ -259,7 +259,7 @@ def get_employee_lookup(
     user: Annotated[User, Depends(_require_employee_lookup)],
 ) -> EmployeeLookupRead:
     """Resolve a selection; document fields only for the release-list service using them."""
-    employee_place_service.require_selectable(db, user, {employee_id})
+    employee_place_service.require_selectable(db, user, employee_id)
     row = employee_service.get_employee(db, employee_id)
     out = EmployeeLookupRead.model_validate(row)
 

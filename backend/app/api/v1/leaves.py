@@ -40,7 +40,13 @@ from app.schemas.leave import (
     LeaveReturnRequest,
     LeaveUpdate,
 )
-from app.services import document_service, leave_report, leave_service, sheet_pdf_service
+from app.services import (
+    document_service,
+    employee_place_service,
+    leave_report,
+    leave_service,
+    sheet_pdf_service,
+)
 
 router = APIRouter(prefix="/leaves", tags=["leaves"])
 
@@ -185,6 +191,7 @@ def create_leave(
 ) -> LeaveRead:
     """Manual record creation — National Service only (other kinds are born
     from form generation)."""
+    employee_place_service.require_selectable(db, _user, payload.employee_id)
     row = leave_service.create_leave(db, payload, actor=_user.email, actor_user_id=_user.id)
     return _with_employee_name(LeaveRead.model_validate(row), row, db)
 

@@ -491,7 +491,7 @@ def create_word_session(
             ),
         )
         if payload.signer_employee_id is not None:
-            employee_place_service.require_selectable(db, user, {payload.signer_employee_id})
+            employee_place_service.require_selectable(db, user, payload.signer_employee_id)
             info = word_book_service.create_report_word_book(
                 db,
                 user=user,

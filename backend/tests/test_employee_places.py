@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,10 +12,22 @@ from sqlalchemy import select
 
 from app.api.deps import get_current_user
 from app.api.v1 import documents
-from app.db.models import AuditLog, Book, BookCategory, BookVersion, Employee, User
+from app.db.models import (
+    AuditLog,
+    Book,
+    BookCategory,
+    BookVersion,
+    Employee,
+    InmateViolationManualRow,
+    ItemPermit,
+    User,
+    Vehicle,
+    VehicleFine,
+    VehicleSite,
+)
 from app.db.session import get_db
 from app.main import create_app
-from app.services import perm_service
+from app.services import perm_service, vehicle_service
 
 OFFICE = "الدوام الرسمي"
 MESSENGERS = "فرع الأمن والحراسة - إرساليات"
@@ -261,3 +274,189 @@ def test_only_an_admin_sets_places(world):
         f"/api/v1/auth/users/{user.id}/employee-places", json={"places": None}
     )
     assert response.status_code == 403
+
+
+DAY = "2026-11-10"
+CAPABILITIES = (
+    "vehicles.edit",
+    "permits.create",
+    "permits.edit",
+    "training.manage",
+    "leaves.create",
+    "uniform.edit",
+    "documents.scan",
+    "documents.duty_transfer",
+    "employees.vault.manage",
+    "books.edit",
+    "books.service.Inmate Conduct Violations",
+)
+
+#: Every other save that takes an employee from the limited lists.
+WRITES = {
+    "fine": ("/vehicles/1/fines", {"employee_id": "$", "date": DAY, "amount_fils": 100}),
+    "accident": (
+        "/vehicles/accidents",
+        {
+            "vehicle_id": 1,
+            "employee_id": "$",
+            "date": DAY,
+            "time": "08:00",
+            "location_en": "x",
+            "description_en": "x",
+        },
+    ),
+    "maintenance": (
+        "/vehicles/1/maintenance-requests",
+        {"type": "repair", "description": "x", "employee_id": "$"},
+    ),
+    "checkout": (
+        "/vehicles/movements/checkout",
+        {
+            "vehicle_id": 1,
+            "employee_id": "$",
+            "checked_out_at": f"{DAY}T08:00:00Z",
+            "checkout_odometer_km": 1,
+            "checkout_fuel_level": "full",
+        },
+    ),
+    "permit": ("/item-permits", {"employee_id": "$", "items": [{"name": "x", "quantity": 1}]}),
+    "course": (
+        "/training/courses",
+        {
+            "kind": "general",
+            "name": "x",
+            "start_date": DAY,
+            "end_date": DAY,
+            "employee_ids": ["G1", "$"],
+        },
+    ),
+    "enrol": ("/training/courses/1/employees", {"employee_ids": ["G1", "$"]}),
+    "leave": (
+        "/leaves",
+        {"employee_id": "$", "leave_type": "National Service", "start_date": DAY, "end_date": DAY},
+    ),
+    "issue": ("/uniform/issues", {"employee_id": "$", "lines": [{"item_id": 1, "qty": 1}]}),
+    "uniform return": (
+        "/uniform/returns",
+        {"employee_id": "$", "lines": [{"item_id": 1, "qty": 1, "condition": "reusable"}]},
+    ),
+    "scan": ("/scan-inbox/1/route", {"employee_id": "$"}),
+    "vault": (
+        "/ledger/entries/1/attachments/0/send-to-vault",
+        {"employee_id": "$", "kind": "passport"},
+    ),
+    "transfer": (
+        "/duty/transfer",
+        {"moves": [{"employee_id": "G1", "to_unit": "x"}, {"employee_id": "$", "to_unit": "x"}]},
+    ),
+    "inmate row": (
+        "/inmate-violations/statistics/2026/11/manual-rows",
+        {"name": "x", "violation_date": DAY, "reason": "x", "reporter_id": "$"},
+    ),
+    "inmate completion": (
+        "/inmate-violations/statistics/completions/1",
+        {
+            "report_time": "08:00",
+            "reporter_id": "$",
+            "violation_details": "x",
+            "inmates": [{"name": "x"}],
+        },
+    ),
+}
+
+
+@pytest.fixture()
+def limited(world):
+    db, user, _admin = world
+    for capability in CAPABILITIES:
+        perm_service.set_user_override(db, user.id, capability, "grant")
+    user.employee_places = [MESSENGERS_PLACE]
+    db.commit()
+    return db, user, _client(db, user)
+
+
+@pytest.mark.parametrize("name", WRITES)
+def test_every_save_refuses_a_person_outside_the_places(limited, name):
+    db, user, client = limited
+    path, body = WRITES[name]
+
+    def save(g: str) -> tuple[int, str | None]:
+        filled = json.loads(json.dumps(body).replace('"$"', json.dumps(g)))
+        response = client.post(f"/api/v1{path}", json=filled)
+        return response.status_code, response.json().get("error", {}).get("code")
+
+    assert save("G2") == (404, "EMPLOYEE_NOT_FOUND")
+    # Someone inside gets past the limit; most of these then miss their vehicle or course.
+    db.rollback()
+    assert save("G1")[1] not in ("EMPLOYEE_NOT_FOUND", "FORBIDDEN", "VALIDATION_ERROR")
+    db.rollback()
+    user.employee_places = None
+    db.commit()
+    assert save("G2")[1] not in ("EMPLOYEE_NOT_FOUND", "FORBIDDEN", "VALIDATION_ERROR")
+
+
+def test_a_saved_record_keeps_its_employee_and_takes_no_other_outsider(limited):
+    db, _user, client = limited
+    vehicle = Vehicle(
+        plate_number="1",
+        traffic_code="1",
+        type_ar="x",
+        type_en="x",
+        class_ar="x",
+        class_en="x",
+        site=VehicleSite(name_ar="x", name_en="x"),
+        license_start=date(2026, 1, 1),
+        license_expiry=date(2027, 1, 1),
+    )
+    db.add(vehicle)
+    db.flush()
+    fine = VehicleFine(
+        vehicle_id=vehicle.id,
+        employee_id="G2",
+        date=date(2026, 11, 1),
+        amount_fils=100,
+        source="manual",
+        payment_status="unpaid",
+    )
+    permit = ItemPermit(
+        employee_id="G2",
+        recipient="x",
+        zones=["red"],
+        site="x",
+        items=[{"name": "x", "quantity": 1}],
+    )
+    row = InmateViolationManualRow(
+        year=2026,
+        month=11,
+        name="x",
+        violation_date=date(2026, 11, 1),
+        reason="x",
+        reporter_id="G2",
+    )
+    db.add_all([fine, permit, row])
+    db.commit()
+
+    def change_fine(g: str) -> int:
+        db.refresh(fine)
+        version = vehicle_service.fine_read(fine).version
+        return client.patch(
+            f"/api/v1/vehicles/{vehicle.id}/fines/{fine.id}",
+            json={"employee_id": g},
+            headers={"If-Match": version},
+        ).status_code
+
+    changes = (
+        change_fine,
+        lambda g: (
+            client.patch(f"/api/v1/item-permits/{permit.id}", json={"employee_id": g}).status_code
+        ),
+        lambda g: (
+            client.patch(
+                f"/api/v1/inmate-violations/statistics/manual-rows/{row.id}",
+                json={"reporter_id": g},
+            ).status_code
+        ),
+    )
+    for change in changes:
+        # Kept, refused, moved to someone inside; then the way back is closed too.
+        assert [change(g) for g in ("G2", "G3", "G1", "G2")] == [200, 404, 200, 404]

@@ -20,7 +20,7 @@ from app.schemas.item_permit import (
     ItemPermitUpdate,
     ItemPermitZone,
 )
-from app.services import item_permit_service
+from app.services import employee_place_service, item_permit_service
 
 router = APIRouter(prefix="/item-permits", tags=["item-permits"])
 
@@ -59,6 +59,7 @@ def create_item_permit(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.create"))],
 ) -> ItemPermitRead:
+    employee_place_service.require_selectable(db, user, payload.employee_id)
     row = item_permit_service.create_item_permit(db, payload, user=user)
     return item_permit_service.to_read(row, db=db, user=user)
 
@@ -81,6 +82,10 @@ def update_item_permit(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
 ) -> ItemPermitRead:
+    permit = item_permit_service.get_item_permit(db, permit_id)
+    employee_place_service.require_selectable(
+        db, user, payload.employee_id, keeping=(permit.employee_id,)
+    )
     row = item_permit_service.update_item_permit(db, permit_id, payload, user=user)
     return item_permit_service.to_read(row, db=db, user=user)
 
