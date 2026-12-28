@@ -44990,6 +44990,7 @@ export interface operations {
         parameters: {
             query?: {
                 fill?: boolean;
+                seen_at?: string | null;
             };
             header?: never;
             path: {
@@ -45165,6 +45166,7 @@ export interface operations {
         parameters: {
             query?: {
                 fill?: boolean;
+                seen_at?: string | null;
             };
             header?: never;
             path: {

@@ -10,7 +10,7 @@ import { FileSymlink } from 'lucide-react'
 import { api, ApiError, apiErrorMessage, type PermitLetterChanges } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/lib/toast'
-import { lostAccess, readWhileAllowed } from './lostAccess'
+import { isGone, lostAccess, readWhileAllowed } from './lostAccess'
 
 const CHANGES = [
   'people_added', 'people_changed', 'people_removed',
@@ -41,6 +41,8 @@ export function LetterChangesNotice({
     },
     onError: (err) => {
       if (lostAccess(qc, err)) qc.setQueryData(queryKey, null)
+      // The permit under this closes once it is read again.
+      else if (isGone(err)) void qc.invalidateQueries({ queryKey: ['permit', permitId] })
       // Refused because the list is no longer what was agreed to: show the present one.
       else if (err instanceof ApiError && err.status === 409) void qc.invalidateQueries({ queryKey })
       toast.error(apiErrorMessage(err))

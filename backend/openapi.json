@@ -28649,6 +28649,23 @@
               "default": true,
               "title": "Fill"
             }
+          },
+          {
+            "name": "seen_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seen At"
+            }
           }
         ]
       },
@@ -28970,6 +28987,23 @@
               "type": "boolean",
               "default": true,
               "title": "Fill"
+            }
+          },
+          {
+            "name": "seen_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seen At"
             }
           }
         ]

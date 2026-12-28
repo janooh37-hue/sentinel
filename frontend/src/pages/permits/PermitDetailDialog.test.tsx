@@ -164,6 +164,27 @@ describe('PermitDetailDialog', () => {
     expect(screen.queryByText(/Khalid/)).not.toBeInTheDocument()
   })
 
+  it.each([
+    [404, 'PERMIT_NOT_FOUND', ['permit', 99]],
+    [401, 'NOT_AUTHENTICATED', ['auth-me']],
+  ])('asks again what is left after an update from the letter gets %i', async (status, code, queryKey) => {
+    vi.spyOn(api, 'getPermitLetterChanges').mockResolvedValue({
+      people_added: ['Khalid'], people_changed: [], people_removed: [],
+      vehicles_added: [], vehicles_changed: [], vehicles_removed: [], replaced: [], unread: [], token: '7-1',
+    })
+    vi.spyOn(api, 'applyPermitLetterChanges').mockRejectedValue(new ApiError(status, code, 'No'))
+    const refresh = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    try {
+      renderDetail({ book_id: 7 })
+      const notice = await screen.findByRole('region', { name: /edited in word/i })
+      refresh.mockClear()
+      await userEvent.click(within(notice).getByRole('button', { name: /update permit from letter/i }))
+      await waitFor(() => expect(refresh).toHaveBeenCalledWith({ queryKey }))
+    } finally {
+      refresh.mockRestore()
+    }
+  })
+
   it('Add vehicle sends the chosen emirate', async () => {
     const addSpy = vi
       .spyOn(api, 'addPermitVehicle')

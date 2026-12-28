@@ -922,16 +922,21 @@ def _roster_changed(**details: Any) -> ConflictError:
     )
 
 
-def _naive_utc(value: datetime | None) -> datetime | None:
-    return value.astimezone(UTC).replace(tzinfo=None) if value and value.tzinfo else value
+def _refuse_moved(row: Permit, seen_at: datetime | None) -> None:
+    """``seen_at`` is when the permit had last changed as the person saw it, or ``None`` for
+    a caller that does not say."""
+    if seen_at is None:
+        return
+    seen = seen_at.astimezone(UTC).replace(tzinfo=None) if seen_at.tzinfo else seen_at
+    if seen != (row.updated_at or row.created_at):
+        raise _roster_changed(id=row.id)
 
 
 def update_permit(
     db: Session, permit_id: int, payload: PermitUpdate, *, actor: str | None = None
 ) -> Permit:
     row = get_permit(db, permit_id)
-    if "seen_at" in payload.model_fields_set and _naive_utc(payload.seen_at) != row.updated_at:
-        raise _roster_changed(id=permit_id)
+    _refuse_moved(row, payload.seen_at)
     if row.status == "revoked":
         raise ValidationFailedError(
             "PERMIT_REVOKED", "A revoked permit cannot be edited.", id=permit_id
@@ -1673,6 +1678,7 @@ def attach_person_document(
     data: bytes,
     *,
     fill: bool = True,
+    seen_at: datetime | None = None,
     actor: str | None = None,
 ) -> Permit:
     """Attach (or replace) a scan of the person's UAE ID card. Opportunistically
@@ -1683,6 +1689,7 @@ def attach_person_document(
     with record_lock("permit", permit_id):
         db.rollback()  # reading the scan took seconds: load the permit as it is now
         row = get_permit(db, permit_id)
+        _refuse_moved(row, seen_at)
         person = _find_person(row, person_id)
         person.id_doc_path = _store_entity_file(permit_id, f"person_{person_id}", filename, data)
         if person.uae_id:
@@ -1738,6 +1745,7 @@ def attach_vehicle_document(
     data: bytes,
     *,
     fill: bool = True,
+    seen_at: datetime | None = None,
     actor: str | None = None,
 ) -> Permit:
     """Attach (or replace) a scan of the vehicle licence (mulkiya).
@@ -1750,6 +1758,7 @@ def attach_vehicle_document(
     filled = scan_vehicle_licence(data) if fill else VehicleLicenceScan()
     with record_lock("permit", permit_id):
         db.rollback()  # reading the scan took seconds: load the permit as it is now
+        _refuse_moved(get_permit(db, permit_id), seen_at)
         return _save_vehicle_document(
             db, permit_id, vehicle_id, filename, data, filled=filled, actor=actor
         )

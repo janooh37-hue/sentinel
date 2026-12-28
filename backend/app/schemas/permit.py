@@ -254,8 +254,8 @@ class PermitUpdate(BaseModel):
     vehicles: list[PermitVehicleSave] = Field(default_factory=list, max_length=200)
     remove_people: list[int] = Field(default_factory=list)
     remove_vehicles: list[int] = Field(default_factory=list)
-    # The ``updated_at`` of the permit as it was opened. The edit is refused when the permit
-    # moved since, also when that was this same edit and only its answer was lost.
+    # When the permit had last changed (or was made) as it was opened. The edit is refused
+    # when it moved since, also when that was this same edit and only its answer was lost.
     seen_at: datetime | None = None
 
     @model_validator(mode="after")

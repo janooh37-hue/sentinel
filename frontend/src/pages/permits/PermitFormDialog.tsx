@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button'
 // Generic labelled switch — same control the notify surfaces use.
 import { NotifyEmployeeToggle as ToggleRow } from '@/components/notify/NotifyEmployeeToggle'
 import { cn } from '@/lib/utils'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { PeopleEditor } from './PeopleEditor'
@@ -47,6 +48,7 @@ import {
   type PersonRow,
   type VehicleRow,
 } from './rosterRows'
+import { isGone, lostAccess } from './lostAccess'
 import { useLeaveGuard } from './useLeaveGuard'
 import { loadPreviousPermit, sameName, usePreviousPermit } from './usePreviousPermit'
 
@@ -85,6 +87,9 @@ function accessOf(permit: PermitRead | null | undefined): FormAccessAreas {
     : { ...EMPTY_ACCESS_AREAS, work_residence: permit?.zones.includes('work_residence') ?? false }
 }
 
+/** What an edit names as the version of the permit it was made on. */
+const lastChange = (permit: PermitRead): string => permit.updated_at ?? permit.created_at
+
 const sameAccess = (one: FormAccessAreas, other: FormAccessAreas): boolean =>
   one.work_residence === other.work_residence &&
   (['al_wathba_1', 'al_wathba_2'] as const).every((place) =>
@@ -113,6 +118,11 @@ function PermitFormWindow({ permit, onOpenChange, onSaved }: Props): React.JSX.E
           onDirty={() => setDirty(true)}
           onSaving={setSaving}
           onCancel={requestClose}
+          onLost={() => {
+            // Nothing can be saved any more, so do not ask.
+            guard.release()
+            onOpenChange(false)
+          }}
           onDone={(saved) => {
             guard.release()
             onSaved(saved)
@@ -130,17 +140,22 @@ function PermitForm({
   onDirty,
   onSaving,
   onCancel,
+  onLost,
   onDone,
 }: {
   permit: PermitRead | null
   onDirty: () => void
   onSaving: (saving: boolean) => void
   onCancel: () => void
+  /** The permit, or the right to save it, is gone. */
+  onLost: () => void
   onDone: (permit: PermitRead) => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const isMobile = useIsMobile()
+  // The issued paper is attached with this right, like every scan.
+  const canAttach = useCapabilities().has('permits.edit')
   const isEdit = permit !== null
   const companyList = useId()
 
@@ -289,7 +304,7 @@ function PermitForm({
         remove_people: gone(before.people, people),
         remove_vehicles: gone(before.vehicles, vehicles),
         // Refused if the permit moved since, so an edit whose answer was lost is not made twice.
-        seen_at: before.updated_at,
+        seen_at: lastChange(before),
       })
       saved = updated
       const { letter_error: error } = updated
@@ -310,9 +325,11 @@ function PermitForm({
       }
       try {
         saved = await (isPerson
-          ? api.uploadPersonDocument(before.id, id, row.file, false)
-          : api.uploadVehicleDocument(before.id, id, row.file, false))
-      } catch {
+          ? api.uploadPersonDocument(before.id, id, row.file, false, lastChange(saved))
+          : api.uploadVehicleDocument(before.id, id, row.file, false, lastChange(saved)))
+      } catch (err) {
+        // Nothing is saved yet: the form stays open and says why.
+        if (saved === before && err instanceof ApiError && [401, 403, 404, 409].includes(err.status)) throw err
         failed += 1
       }
     }
@@ -391,6 +408,7 @@ function PermitForm({
       // So that the permit under the form, and the form when reopened, show how it is now.
       for (const queryKey of permit ? [['permit', permit.id], ['permits-list'], ['permits-summary']] : [])
         void qc.invalidateQueries({ queryKey })
+      if (lostAccess(qc, err) || isGone(err)) onLost()
     },
   })
 
@@ -637,27 +655,29 @@ function PermitForm({
                       )}
                     </div>
                     {/* Optional and last: the issued paper is rarely in hand at creation. */}
-                    <div className="flex flex-col gap-1.5">
-                      <span className="text-xs text-muted-foreground">{t('permits.paper.formLabel')}</span>
-                      <input
-                        ref={fileRef}
-                        type="file"
-                        accept="application/pdf,image/*"
-                        className="hidden"
-                        onChange={(e) => setDocFile(e.target.files?.[0] ?? null)}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => fileRef.current?.click()}
-                        className="flex min-h-11 items-center gap-3 rounded-lg border border-dashed border-border-strong bg-surface px-3 py-2 text-start hover:border-ring hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <Upload className="h-4 w-4 flex-none text-muted-foreground" aria-hidden />
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium text-foreground">{docFile ? docFile.name : t('permits.paper.upload')}</span>
-                          <span className="block text-xs text-muted-foreground">{t('permits.paper.uploadHelp')}</span>
-                        </span>
-                      </button>
-                    </div>
+                    {canAttach && (
+                      <div className="flex flex-col gap-1.5">
+                        <span className="text-xs text-muted-foreground">{t('permits.paper.formLabel')}</span>
+                        <input
+                          ref={fileRef}
+                          type="file"
+                          accept="application/pdf,image/*"
+                          className="hidden"
+                          onChange={(e) => setDocFile(e.target.files?.[0] ?? null)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => fileRef.current?.click()}
+                          className="flex min-h-11 items-center gap-3 rounded-lg border border-dashed border-border-strong bg-surface px-3 py-2 text-start hover:border-ring hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Upload className="h-4 w-4 flex-none text-muted-foreground" aria-hidden />
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium text-foreground">{docFile ? docFile.name : t('permits.paper.upload')}</span>
+                            <span className="block text-xs text-muted-foreground">{t('permits.paper.uploadHelp')}</span>
+                          </span>
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
               </Section>

@@ -10,6 +10,7 @@ import { ClipboardPaste, Plus, ScanLine } from 'lucide-react'
 import { api, type PermitSuggestions } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { readWhileAllowed } from './lostAccess'
 import { scanInputCls } from './ScanSlot'
@@ -36,6 +37,8 @@ export function RosterTools({
   children: React.ReactNode
 }): React.JSX.Element {
   const { t } = useTranslation()
+  // Reading and attaching a scan both need this right.
+  const canScan = useCapabilities().has('permits.edit')
   const [pasteOpen, setPasteOpen] = useState(false)
   const [dropping, setDropping] = useState(false)
   const pasting = pasteOpen || pasted !== ''
@@ -45,7 +48,7 @@ export function RosterTools({
     <div
       className={cn('flex flex-col gap-3 rounded-lg', dropping && 'outline-2 outline-offset-4 outline-dashed outline-ring')}
       onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes('Files')) return
+        if (!canScan || !e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
         setDropping(true)
       }}
@@ -53,33 +56,35 @@ export function RosterTools({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
       }}
       onDrop={(e) => {
-        if (!e.dataTransfer.types.includes('Files')) return
+        if (!canScan || !e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
         setDropping(false)
         onFiles(Array.from(e.dataTransfer.files).filter((file) => /^image\/|^application\/pdf$/.test(file.type)))
       }}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <label
-          className={cn(
-            buttonVariants({ variant: 'outline', size: 'sm' }),
-            actionCls,
-            'relative cursor-pointer focus-within:ring-2 focus-within:ring-ring',
-          )}
-        >
-          <ScanLine className="me-1.5 h-4 w-4" aria-hidden />
-          {labels.scan}
-          <input
-            type="file"
-            multiple
-            accept="image/*,application/pdf"
-            className={scanInputCls}
-            onChange={(e) => {
-              onFiles(Array.from(e.target.files ?? []))
-              e.target.value = ''
-            }}
-          />
-        </label>
+        {canScan && (
+          <label
+            className={cn(
+              buttonVariants({ variant: 'outline', size: 'sm' }),
+              actionCls,
+              'relative cursor-pointer focus-within:ring-2 focus-within:ring-ring',
+            )}
+          >
+            <ScanLine className="me-1.5 h-4 w-4" aria-hidden />
+            {labels.scan}
+            <input
+              type="file"
+              multiple
+              accept="image/*,application/pdf"
+              className={scanInputCls}
+              onChange={(e) => {
+                onFiles(Array.from(e.target.files ?? []))
+                e.target.value = ''
+              }}
+            />
+          </label>
+        )}
         <Button type="button" variant="outline" size="sm" className={actionCls} aria-expanded={pasting} onClick={() => setPasteOpen(!pasting)}>
           <ClipboardPaste className="me-1.5 h-4 w-4" aria-hidden />
           {labels.paste}
@@ -88,7 +93,7 @@ export function RosterTools({
           <Plus className="me-1.5 h-4 w-4" aria-hidden />
           {labels.add}
         </Button>
-        <span className="text-xs text-muted-foreground max-lg:hidden">{t('permits.roster.dropHint')}</span>
+        {canScan && <span className="text-xs text-muted-foreground max-lg:hidden">{t('permits.roster.dropHint')}</span>}
       </div>
 
       {pasting && (

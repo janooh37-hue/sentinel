@@ -13,10 +13,12 @@ import { RosterSuggestions, RosterTools } from './RosterTools'
 import { ScanSlot } from './ScanSlot'
 import {
   PERSON_SCAN_FIELDS,
+  acceptOffered,
   finishScan,
   isBlankPerson,
   missingFields,
   newPerson,
+  offeredBy,
   parsePastedPeople,
   startScan,
   type PersonField,
@@ -141,6 +143,8 @@ export function PeopleEditor({
                   document={t('permits.person.idDoc')}
                   action={t('permits.person.scanId')}
                   needed={!isBlankPerson(row)}
+                  offered={offeredBy(row).map(([, value]) => value)}
+                  onAccept={() => onRows((current) => current.map((other) => (other.key === row.key ? acceptOffered(other) : other)))}
                   onFile={(file) => queue.pick(row.key, file)}
                 />
               </fieldset>

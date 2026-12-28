@@ -10,8 +10,9 @@ import i18n from '@/lib/i18n'
 import { PermitFormDialog } from './PermitFormDialog'
 import { parsePastedVehicles } from './rosterRows'
 
+const caps = vi.hoisted(() => ({ edit: true }))
 vi.mock('@/lib/useCapabilities', () => ({
-  useCapabilities: () => ({ capabilities: new Set(['permits.create', 'permits.edit']), isLoading: false, has: () => true }),
+  useCapabilities: () => ({ isLoading: false, has: (cap: string) => cap !== 'permits.edit' || caps.edit }),
 }))
 
 const mobile = vi.hoisted(() => ({ value: false }))
@@ -637,6 +638,7 @@ describe('PermitFormDialog', () => {
     it('edits, adds and removes people and vehicles in one save, then attaches the new scans', async () => {
       const permit = {
         ...editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }),
+        updated_at: 'v1',
         people: [
           { id: 11, name: 'Ali', uae_id: '784-1', role: 'Electrician', nationality: null, id_doc_name: 'ali.pdf' },
           { id: 12, name: 'Omar', uae_id: '784-2', role: 'Driver', nationality: null, id_doc_name: null },
@@ -645,9 +647,9 @@ describe('PermitFormDialog', () => {
         vehicles: [{ id: 21, plate_no: 'A 1', make_model: 'Hilux', license_doc_name: null }],
       } as unknown as PermitRead
       const update = vi.mocked(api.updatePermit).mockResolvedValue({
-        ...permit, people: [permit.people[0], permit.people[2], { id: 14, name: 'New', uae_id: '784-4', role: 'Welder', nationality: null }],
+        ...permit, updated_at: 'v2', people: [permit.people[0], permit.people[2], { id: 14, name: 'New', uae_id: '784-4', role: 'Welder', nationality: null }],
       } as never)
-      const personScan = vi.mocked(api.uploadPersonDocument).mockResolvedValue({ id: 7 } as never)
+      const personScan = vi.mocked(api.uploadPersonDocument).mockResolvedValue({ id: 7, updated_at: 'v3' } as never)
       const licence = vi.mocked(api.uploadVehicleDocument).mockResolvedValue({ id: 7 } as never)
       vi.mocked(api.scanEmiratesId).mockResolvedValue({ name: 'New', uae_id: '784-4', nationality: null })
       vi.mocked(api.scanVehicleLicence).mockRejectedValue(new Error('boom'))
@@ -666,7 +668,7 @@ describe('PermitFormDialog', () => {
       await screen.findByText(/licence attached, but it could not be read/i)
       await userEvent.click(screen.getByRole('button', { name: /save permit/i }))
 
-      await waitFor(() => expect(licence).toHaveBeenCalledWith(7, 21, expect.objectContaining({ name: 'licence.jpg' }), false))
+      await waitFor(() => expect(licence).toHaveBeenCalledWith(7, 21, expect.objectContaining({ name: 'licence.jpg' }), false, 'v3'))
       expect(update).toHaveBeenCalledTimes(1)
       expect(update).toHaveBeenCalledWith(7, expect.objectContaining({
         people: [
@@ -676,20 +678,23 @@ describe('PermitFormDialog', () => {
         vehicles: [],
         remove_people: [12],
         remove_vehicles: [],
+        seen_at: 'v1',
       }))
       expect(personScan).toHaveBeenCalledTimes(1)
-      expect(personScan).toHaveBeenCalledWith(7, 14, expect.objectContaining({ name: 'new.jpg' }), false)
+      expect(personScan).toHaveBeenCalledWith(7, 14, expect.objectContaining({ name: 'new.jpg' }), false, 'v2')
     })
 
     it('attaches a missing scan without making the letter again', async () => {
       const permit = {
         ...editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }),
+        created_at: '2026-08-01T00:00:00Z',
+        updated_at: null,
         approval_state: 'approved',
         people: [{ id: 11, name: 'Ali', uae_id: '784-1', role: 'Electrician', nationality: null, id_doc_name: null }],
       } as unknown as PermitRead
       const update = vi.mocked(api.updatePermit)
       const upload = vi.mocked(api.uploadPersonDocument).mockResolvedValue({ id: 7 } as never)
-      vi.mocked(api.scanEmiratesId).mockResolvedValue({ name: 'Read', uae_id: '784-1', nationality: null })
+      vi.mocked(api.scanEmiratesId).mockResolvedValue({ name: 'Read', uae_id: '784-1', nationality: 'India' })
       update.mockClear(); upload.mockClear()
       renderForm(permit)
       expect(screen.getByText(i18n.t('permits.form.editRestart'))).toBeInTheDocument()
@@ -698,7 +703,9 @@ describe('PermitFormDialog', () => {
       const save = screen.getByRole('button', { name: /save permit/i })
       await waitFor(() => expect(save).toBeEnabled())
       await userEvent.click(save)
-      await waitFor(() => expect(upload).toHaveBeenCalledWith(7, 11, expect.objectContaining({ name: 'id.jpg' }), false))
+      await waitFor(() => expect(upload).toHaveBeenCalledWith(
+        7, 11, expect.objectContaining({ name: 'id.jpg' }), false, '2026-08-01T00:00:00Z',
+      ))
       expect(update).not.toHaveBeenCalled()
     })
 
@@ -762,8 +769,75 @@ describe('PermitFormDialog', () => {
       await userEvent.type(screen.getAllByLabelText('Job / trade')[1], 'Driver')
       await userEvent.click(screen.getByRole('button', { name: /save permit/i }))
       await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
-      expect(upload).toHaveBeenCalledWith(7, 12, expect.objectContaining({ name: 'omar.jpg' }), false)
+      expect(upload).toHaveBeenCalledWith(7, 12, expect.objectContaining({ name: 'omar.jpg' }), false, '2026-08-01T00:00:00Z')
       expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(/was saved, but its letter/)
+    })
+
+    it('fills a saved row from its scan only when asked, because that makes the letter again', async () => {
+      vi.mocked(api.scanEmiratesId).mockReset().mockResolvedValue({ name: 'Read', uae_id: '784-1', nationality: 'India' })
+      renderForm(withAli({ approval_state: 'approved' }))
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan('id.jpg'))
+      const fill = await screen.findByRole('button', { name: 'Fill in' })
+      expect(screen.getByText('India')).toBeInTheDocument()
+      expect(screen.getByLabelText('Nationality')).toHaveValue('')
+      expect(screen.getByText(i18n.t('permits.form.editScansOnly'))).toBeInTheDocument()
+      await userEvent.click(fill)
+      expect(screen.getByLabelText('Nationality')).toHaveValue('India')
+      expect(screen.getByLabelText('Full name')).toHaveValue('Ali')
+      expect(screen.getByText(i18n.t('permits.form.editRestart'))).toBeInTheDocument()
+      expect(fill).not.toBeInTheDocument()
+    })
+
+    it('attaches no scan to a permit that moved, and says so', async () => {
+      const upload = vi.mocked(api.uploadPersonDocument).mockReset()
+        .mockRejectedValue(new ApiError(409, 'PERMIT_ROSTER_CHANGED', 'Moved'))
+      vi.mocked(api.scanEmiratesId).mockReset().mockResolvedValue({ name: null, uae_id: null, nationality: null })
+      vi.mocked(toast.error).mockClear()
+      const { onSaved } = openEdit(withAli())
+      await userEvent.upload(screen.getByLabelText('Scan ID'), scan('id.jpg'))
+      const save = screen.getByRole('button', { name: /save permit/i })
+      await waitFor(() => expect(save).toBeEnabled())
+      await userEvent.click(save)
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(i18n.t('permits.form.rosterChanged')))
+      expect(upload).toHaveBeenLastCalledWith(7, 11, expect.anything(), false, '2026-08-01T00:00:00Z')
+      expect(onSaved).not.toHaveBeenCalled()
+    })
+
+    it.each([[403, 'FORBIDDEN'], [404, 'PERMIT_NOT_FOUND']])('closes without asking when a save gets %i %s', async (status, code) => {
+      vi.mocked(api.updatePermit).mockReset().mockRejectedValue(new ApiError(status, code, 'No'))
+      const onOpenChange = vi.fn()
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PermitFormDialog open permit={withAli()} onOpenChange={onOpenChange} onSaved={vi.fn()} />
+        </QueryClientProvider>,
+      )
+      await userEvent.type(screen.getByLabelText('Job / trade'), ' lead')
+      await userEvent.click(screen.getByRole('button', { name: /save permit/i }))
+      await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    })
+
+    it('offers no scanning to someone who may issue a permit but not edit one', () => {
+      caps.edit = false
+      try {
+        renderForm(null)
+        expect(screen.getByRole('button', { name: /add another person/i })).toBeInTheDocument()
+        expect(screen.queryByLabelText(/scan/i)).not.toBeInTheDocument()
+      } finally {
+        caps.edit = true
+      }
+    })
+
+    it('keeps saying what it could not read in a pasted list', async () => {
+      renderForm(withAli())
+      await userEvent.click(screen.getByRole('button', { name: /paste vehicles|paste.*vehicle/i }))
+      fireEvent.change(screen.getByRole('textbox', { name: /plate/i }), {
+        target: { value: '111\tDubay\tB\t888\tHilux\tWhite\t03/14/2027' },
+      })
+      await userEvent.click(screen.getByRole('button', { name: /add these vehicles/i }))
+      const note = screen.getByText(/not understood in the pasted list/i)
+      expect(note).toHaveTextContent('Dubay, 03/14/2027')
+      fireEvent.change(screen.getByLabelText(/registration expiry|expiry/i), { target: { value: '2027-03-14' } })
+      expect(note).toHaveTextContent(/Dubay$/)
     })
 
     it('takes no more changes while it is being saved', async () => {

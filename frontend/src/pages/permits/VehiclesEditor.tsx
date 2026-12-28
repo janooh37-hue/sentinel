@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { Trash2 } from 'lucide-react'
 
 import { api } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { EMIRATES } from './emirates'
 import { rosterInputCls } from './PeopleEditor'
 import { RosterSuggestions, RosterTools } from './RosterTools'
@@ -14,9 +15,11 @@ import { ScanSlot } from './ScanSlot'
 import {
   VEHICLE_SCAN_FIELDS,
   VEHICLE_SUGGESTED,
+  acceptOffered,
   finishScan,
   isBlankVehicle,
   newVehicle,
+  offeredBy,
   parsePastedVehicles,
   startScan,
   type RowsUpdate,
@@ -61,8 +64,13 @@ export function VehicleFields({
   /** Reads the licence elsewhere, in turn with others. Left out, it is read at once. */
   onFile?: (file: File) => void
 }): React.JSX.Element {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const set = (field: keyof VehicleRow, value: string): void => onRow((current) => ({ ...current, [field]: value }))
+
+  const unread = (['plate_emirate', 'reg_expiry'] as const).flatMap((field) => {
+    const cell = row.unread?.[field]
+    return cell && !row[field] ? [[field, cell] as const] : []
+  })
 
   const read = async (file: File): Promise<void> => {
     onRow((current) => startScan(current, file, VEHICLE_SCAN_FIELDS))
@@ -85,7 +93,7 @@ export function VehicleFields({
         <label className={fieldCls}>
           <span className="text-xs text-muted-foreground">{t('permits.vehicle.plateEmirate')}</span>
           <select
-            className={rosterInputCls}
+            className={cn(rosterInputCls, unread.some(([field]) => field === 'plate_emirate') && 'border-warning')}
             value={row.plate_emirate}
             onChange={(e) => set('plate_emirate', e.target.value)}
           >
@@ -113,7 +121,7 @@ export function VehicleFields({
           <input
             type="date"
             dir="ltr"
-            className={rosterInputCls}
+            className={cn(rosterInputCls, unread.some(([field]) => field === 'reg_expiry') && 'border-warning')}
             value={row.reg_expiry}
             onChange={(e) => set('reg_expiry', e.target.value)}
           />
@@ -127,6 +135,12 @@ export function VehicleFields({
           <Trash2 className="h-4 w-4" aria-hidden />
         </button>
       </div>
+      {unread.length > 0 && (
+        <p role="status" className="mt-2 text-xs text-warning">
+          {t('permits.roster.pasteUnread')}{' '}
+          <bdi>{unread.map(([, cell]) => cell).join(i18n.language === 'ar' ? '، ' : ', ')}</bdi>
+        </p>
+      )}
       <ScanSlot
         file={row.file}
         attached={Boolean(row.docName)}
@@ -134,6 +148,8 @@ export function VehicleFields({
         document={t('permits.vehicle.licence')}
         action={t('permits.vehicle.scanLicence')}
         needed={!isBlankVehicle(row)}
+        offered={offeredBy(row).map(([, value]) => value)}
+        onAccept={() => onRow(acceptOffered)}
         onFile={onFile ?? ((file) => void read(file))}
       />
     </div>

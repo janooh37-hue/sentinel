@@ -11,12 +11,15 @@ export function lostAccess(qc: QueryClient, err: unknown): boolean {
   return true
 }
 
+/** The permit was deleted. */
+export const isGone = (err: unknown): boolean => err instanceof ApiError && err.code === 'PERMIT_NOT_FOUND'
+
 /** Reads for a query, and gives null once access is lost, so nothing read before stays. */
 export async function readWhileAllowed<T>(qc: QueryClient, read: () => Promise<T>): Promise<T | null> {
   try {
     return await read()
   } catch (err) {
-    if (lostAccess(qc, err)) return null
+    if (lostAccess(qc, err) || isGone(err)) return null
     throw err
   }
 }

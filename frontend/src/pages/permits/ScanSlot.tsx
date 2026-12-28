@@ -5,6 +5,8 @@
 import { useTranslation } from 'react-i18next'
 import { FileCheck2, FileWarning, Loader2, ScanLine } from 'lucide-react'
 
+import { Button } from '@/components/ui/button'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import type { ScanState } from './rosterRows'
 
@@ -18,6 +20,8 @@ export function ScanSlot({
   document,
   action,
   needed,
+  offered = [],
+  onAccept,
   onFile,
 }: {
   file: File | null
@@ -30,9 +34,13 @@ export function ScanSlot({
   action: string
   /** False for a blank row, which has nothing to attach yet. */
   needed: boolean
+  /** Details on the scan that the entry lacks. They are filled in only when asked for. */
+  offered?: string[]
+  onAccept?: () => void
   onFile: (file: File) => void
-}): React.JSX.Element {
-  const { t } = useTranslation()
+}): React.JSX.Element | null {
+  const { t, i18n } = useTranslation()
+  const { has } = useCapabilities()
   const status = state === 'reading'
     ? { icon: Loader2, tone: 'text-muted-foreground', text: t('permits.scan.reading') }
     : !file && !attached
@@ -43,6 +51,8 @@ export function ScanSlot({
         ? { icon: FileWarning, tone: 'text-warning', text: t(`permits.scan.${state}`, { document }) }
         : { icon: FileCheck2, tone: 'text-success', text: t(file && state === 'read' ? 'permits.scan.read' : 'permits.scan.attached', { document }) }
   const Icon = status?.icon
+  // Reading and attaching a scan both need this right.
+  if (!has('permits.edit')) return null
 
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
@@ -70,6 +80,16 @@ export function ScanSlot({
         {Icon && <Icon className={cn('h-3.5 w-3.5 shrink-0', state === 'reading' && 'animate-spin motion-reduce:animate-none')} aria-hidden />}
         {status?.text}
       </span>
+      {offered.length > 0 && (
+        <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span>
+            {t('permits.scan.offered')} <bdi>{offered.join(i18n.language === 'ar' ? '، ' : ', ')}</bdi>
+          </span>
+          <Button type="button" variant="outline" size="sm" className="h-11 md:h-8" onClick={onAccept}>
+            {t('permits.scan.accept')}
+          </Button>
+        </span>
+      )}
     </div>
   )
 }

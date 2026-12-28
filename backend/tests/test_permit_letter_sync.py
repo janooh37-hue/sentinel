@@ -591,13 +591,31 @@ def test_an_edit_sent_again_is_refused_and_adds_nothing_twice(env):
     permit = _permit(env)
     edit: dict[str, Any] = {"vehicles": [{"make_model": "رافعة"}]}
     for _ in range(2):
-        seen = permit_service.to_read(permit).model_dump(mode="json")["updated_at"]
+        read = permit_service.to_read(permit).model_dump(mode="json")
+        seen = read["updated_at"] or read["created_at"]
         payload = PermitUpdate(**edit, seen_at=seen)
         permit_service.update_permit(env, permit.id, payload)
         with pytest.raises(ConflictError, match="changed or saved meanwhile"):
             permit_service.update_permit(env, permit.id, payload)
         env.expire_all()
     assert _state(env, permit)[1] == ["12345", None, None]
+
+
+def test_a_scan_is_not_attached_to_an_entry_that_changed_since(env, monkeypatch):
+    permit = _permit(env)
+    person, car = permit.people[0], permit.vehicles[0]
+    monkeypatch.setattr(permit_service, "_store_entity_file", lambda *a: "permits/x.png")
+    seen = permit.updated_at or permit.created_at
+    changed = PermitUpdate(vehicles=[{"id": car.id, "plate_no": "99999"}], seen_at=seen)
+    permit_service.update_permit(env, permit.id, changed)
+    for attach, entry in (
+        (permit_service.attach_person_document, person),
+        (permit_service.attach_vehicle_document, car),
+    ):
+        with pytest.raises(ConflictError, match="changed or saved meanwhile"):
+            attach(env, permit.id, entry.id, "x.png", b"x", fill=False, seen_at=seen)
+        now = permit_service.to_read(permit_service.get_permit(env, permit.id)).updated_at
+        attach(env, permit.id, entry.id, "x.png", b"x", fill=False, seen_at=now)
 
 
 def test_an_edit_whose_letter_fails_is_answered_as_saved(env, admin, monkeypatch):

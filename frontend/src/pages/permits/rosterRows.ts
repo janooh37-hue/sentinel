@@ -30,6 +30,8 @@ export interface PersonRow extends SavedEntry<PermitPersonCreate> {
   scan: ScanState
   /** What the scan filled, to tell it from what was typed. */
   filled?: Partial<Record<string, string>>
+  /** What the scan could fill on an entry already on the permit, if the person wants it. */
+  offered?: Partial<Record<string, string>>
 }
 
 export interface VehicleRow extends SavedEntry<PermitVehicleCreate> {
@@ -44,6 +46,9 @@ export interface VehicleRow extends SavedEntry<PermitVehicleCreate> {
   file: File | null
   scan: ScanState
   filled?: Partial<Record<string, string>>
+  offered?: Partial<Record<string, string>>
+  /** Cells of a pasted line that could not be understood, by the field they were for. */
+  unread?: Partial<Record<'plate_emirate' | 'reg_expiry', string>>
 }
 
 export type RowsUpdate<T> = (update: (rows: T[]) => T[]) => void
@@ -90,6 +95,8 @@ export const VEHICLE_SCAN_FIELDS = [
 export const VEHICLE_SUGGESTED = ['plate_category', 'make_model', 'colour'] as const
 
 type ScanFields<K extends string> = Record<K, string> & {
+  id?: number
+  offered?: Partial<Record<string, string>>
   file: File | null
   scan: ScanState
   filled?: Partial<Record<string, string>>
@@ -101,10 +108,11 @@ export function startScan<K extends string, T extends ScanFields<K>>(row: T, fil
   const kept = Object.fromEntries(
     fields.map((field) => [field, row.filled?.[field] === row[field] ? '' : row[field]]),
   )
-  return { ...row, ...kept, file, scan: 'reading', filled: {} }
+  return { ...row, ...kept, file, scan: 'reading', filled: {}, offered: undefined }
 }
 
-/** Fill the empty fields with what the scan read; typed and corrected values stay.
+/** Fill the empty fields with what the scan read; typed and corrected values stay. On an
+ *  entry already on the permit it is only offered: a changed detail makes the letter again.
  *  An answer for a scan that was replaced meanwhile is dropped. */
 export function finishScan<K extends string, T extends ScanFields<K>>(
   row: T,
@@ -120,7 +128,18 @@ export function finishScan<K extends string, T extends ScanFields<K>>(
       return value && !row[field].trim() ? [[field, value]] : []
     }),
   )
+  if (row.id !== undefined) return { ...row, scan, offered: Object.keys(filled).length > 0 ? filled : undefined }
   return { ...row, ...filled, filled, scan }
+}
+
+/** What the scan can still fill: fields that are empty now. */
+export const offeredBy = (row: PersonRow | VehicleRow): [string, string][] =>
+  Object.entries(row.offered ?? {}).flatMap(([field, value]) =>
+    value && !String(row[field as keyof typeof row] ?? '').trim() ? [[field, value]] : [])
+
+export function acceptOffered<T extends PersonRow | VehicleRow>(row: T): T {
+  const filled = Object.fromEntries(offeredBy(row))
+  return { ...row, ...filled, filled, offered: undefined }
 }
 
 export const personPayload = (row: PersonRow): PermitPersonCreate => ({
@@ -243,14 +262,21 @@ export function parsePastedVehicles(text: string): VehicleRow[] {
     .map((line) => line.split('\t').map((cell) => cell.trim()))
     .filter((cells) => cells.some(Boolean))
   if (lines.length > 0 && PLATE_HEADING.test(lines[0][0])) lines.shift()
-  return lines.map(([plate = '', emirate = '', category = '', traffic = '', make = '', colour = '', expiry = '']) =>
-    newVehicle({
+  return lines.map(([plate = '', emirate = '', category = '', traffic = '', make = '', colour = '', expiry = '']) => {
+    const [plate_emirate, reg_expiry] = [emirateOf(emirate), isoDate(expiry)]
+    const said = (cell: string): string | undefined => (/[\p{L}\p{N}]/u.test(cell) ? cell : undefined)
+    return newVehicle({
       plate_no: latinDigits(plate),
-      plate_emirate: emirateOf(emirate),
+      plate_emirate,
       plate_category: category,
       traffic_no: latinDigits(traffic),
       make_model: make,
       colour,
-      reg_expiry: isoDate(expiry),
-    }))
+      reg_expiry,
+      unread: {
+        plate_emirate: plate_emirate ? undefined : said(emirate),
+        reg_expiry: reg_expiry ? undefined : said(expiry),
+      },
+    })
+  })
 }

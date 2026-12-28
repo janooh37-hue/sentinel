@@ -1913,19 +1913,19 @@ export const api = {
 
   // Per-person UAE ID scan.
   /** `fill` off: attach only, because the caller has read the scan and shown what it says. */
-  uploadPersonDocument: (id: number, personId: number, file: File, fill = true) => {
+  uploadPersonDocument: (id: number, personId: number, file: File, fill = true, seen_at?: string) => {
     const form = new FormData()
     form.append('file', file)
-    return multipart<PermitRead>(`/permits/${id}/people/${personId}/document${qs({ fill })}`, form)
+    return multipart<PermitRead>(`/permits/${id}/people/${personId}/document${qs({ fill, seen_at })}`, form)
   },
   fetchPersonDocumentBlob: (id: number, personId: number): Promise<Blob> =>
     fetchPermitBlob(`/permits/${id}/people/${personId}/document`),
 
   // Per-vehicle licence (mulkiya) scan.
-  uploadVehicleDocument: (id: number, vehicleId: number, file: File, fill = true) => {
+  uploadVehicleDocument: (id: number, vehicleId: number, file: File, fill = true, seen_at?: string) => {
     const form = new FormData()
     form.append('file', file)
-    return multipart<PermitRead>(`/permits/${id}/vehicles/${vehicleId}/document${qs({ fill })}`, form)
+    return multipart<PermitRead>(`/permits/${id}/vehicles/${vehicleId}/document${qs({ fill, seen_at })}`, form)
   },
   fetchVehicleDocumentBlob: (id: number, vehicleId: number): Promise<Blob> =>
     fetchPermitBlob(`/permits/${id}/vehicles/${vehicleId}/document`),

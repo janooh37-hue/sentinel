@@ -1566,6 +1566,8 @@
     },
     "scan": {
       "reading": "Reading the scan…",
+      "offered": "On the scan, but not on the permit:",
+      "accept": "Fill in",
       "missing": "{{document}} missing",
       "attached": "{{document}} attached",
       "read": "{{document}} attached and read. Check the details.",
@@ -1596,6 +1598,7 @@
       "pasteVehiclesAdd": "Add these vehicles",
       "paste": "Paste from Excel",
       "pasteHelp": "Copy the rows in Excel and paste them here: name, UAE ID, nationality, job.",
+      "pasteUnread": "Not understood in the pasted list, so left empty:",
       "pasteAdd": "Add these people",
       "removeRow": "Remove this row"
     }
