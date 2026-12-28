@@ -8,13 +8,14 @@
  */
 
 import { ACTIVITY_STATEMENT_QUERY } from '@/pages/employees/statement/statementModel'
-import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { CalendarClock, Trash2 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
 import { api, ApiError, apiErrorMessage } from '@/lib/api'
+import { lostAccess, useScopedRead, withholdAbsences } from '../useScopedRead'
 import type { AbsenceEpisodeRead } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -41,11 +42,15 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
     [i18n.language],
   )
 
-  const { data: record, isLoading, error, refetch } = useQuery({
-    queryKey: ['employee-absence-episodes', employeeId],
-    queryFn: () => api.listEmployeeAbsenceEpisodes(employeeId),
-  })
+  const { data: record, isPending, error, refetch } = useScopedRead(
+    ['employee-absence-episodes', employeeId],
+    (signal) => api.listEmployeeAbsenceEpisodes(employeeId, signal),
+  )
+  useEffect(() => {
+    if (lostAccess(error)) withholdAbsences(qc, employeeId)
+  }, [error, qc, employeeId])
   const episodes = record?.episodes ?? []
+  if (deleting && (!canEdit || !episodes.includes(deleting))) setDeleting(null)
 
   const deleteMutation = useMutation({
     mutationFn: (episode: AbsenceEpisodeRead) =>
@@ -58,7 +63,10 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
       void qc.invalidateQueries({ queryKey: ['absence-register'] })
       toast.success(t('absences.deleted'))
     },
-    onError: (err) => toast.error(apiErrorMessage(err)),
+    onError: (err) => {
+      if (lostAccess(err)) void refetch()
+      toast.error(apiErrorMessage(err))
+    },
   })
 
   // A refused or failed read is not an employee without absences.
@@ -75,7 +83,8 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
       </div>
     )
   }
-  if (!isLoading && episodes.length === 0) {
+  if (isPending) return <p role="status">{t('common.loading')}</p>
+  if (episodes.length === 0) {
     return (
       <div className="rounded-2xl bg-surface p-12 text-center text-muted-foreground">
         {t('absences.list.empty')}

@@ -47,8 +47,10 @@ export function ActivityPrintPage(): React.JSX.Element {
   const canReadCover = canViewDutyCover(has)
   const requested = useMemo(() => parseActivitySettings(params, today, i18n.language), [params, today, i18n.language])
   const employee = useQuery({
-    queryKey: ['employee-detail', id, canViewLeaves],
-    queryFn: () => api.getEmployeeDetail(id),
+    queryKey: ['employee-detail', id, 'activity-print'],
+    queryFn: async ({ signal }) => (await api.getEmployeeDetail(id, signal)).employee,
+    gcTime: 0,
+    staleTime: 0,
     enabled: id !== '',
   })
   const statement = useScopedActivityStatement({
@@ -57,9 +59,10 @@ export function ActivityPrintPage(): React.JSX.Element {
     toDate: requested.to,
     enabled: id !== '',
     canReadCover,
+    canViewLeaves,
   })
 
-  const absencesWithheld = statement.data?.absences_withheld === true
+  const { absencesWithheld } = statement
   const sections = useMemo(
     () => ACTIVITY_SECTIONS.filter((s) => {
       if (s === 'duty_cover') return canReadCover
@@ -98,29 +101,13 @@ export function ActivityPrintPage(): React.JSX.Element {
 
   const range = (from: string | null, to: string, lang: string): string =>
     formatStatementRange(from, to, lang, i18n.getFixedT(lang)('statementPrint.recordStart'))
-  const emp = employee.data?.employee
+  const emp = employee.isSuccess && employee.isFetchedAfterMount ? employee.data : undefined
   // A cut list cannot print as a complete statement.
   const truncated = statement.data?.truncated === true
   const ready = !!emp && !!stationery && statement.isSuccess && !truncated
 
   const print = (): void => {
-    const coverIds = new Set<number>()
-    const withCover = included.includes('duty_cover')
-    if (withCover) {
-      for (const item of items) if (item.kind === 'duty_cover') coverIds.add(item.source_id)
-    }
-    // Issuing a print serial does not authorize a cached copy of restricted
-    // facts. Re-read their scope after issuing and before the native dialog.
-    const confirmAccess = coverIds.size || included.includes('absence') ? async (): Promise<boolean> => {
-      const fresh = await statement.refetch({ throwOnError: true })
-      const freshData = fresh.data
-      if (!fresh.isSuccess || !freshData || freshData.truncated) return false
-      if (freshData.absences_withheld !== statement.data?.absences_withheld) return false
-      for (const item of freshData.items) {
-        if (withCover && item.kind === 'duty_cover' && !coverIds.delete(item.source_id)) return false
-      }
-      return coverIds.size === 0
-    } : undefined
+    const protectedPaper = included.includes('absence') || included.includes('duty_cover')
     flow.print({
       kind: 'activity',
       from_date: settings.from,
@@ -132,7 +119,7 @@ export function ActivityPrintPage(): React.JSX.Element {
         signature: settings.sign,
         orientation: settings.orient,
       },
-    }, confirmAccess)
+    }, protectedPaper ? statement.confirmSnapshot : undefined)
   }
 
   const settingsColumn = (

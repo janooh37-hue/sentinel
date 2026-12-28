@@ -178,7 +178,7 @@ describe('ActivityTab period', () => {
   it('queries this year to today by default and shows the range', async () => {
     renderActivity([item('document', 1, { template_name_en: 'Salary Certificate' })])
     await screen.findByTestId('activity-summary')
-    expect(getActivityStatement).toHaveBeenCalledWith('G100', { from_date: '2026-01-01', to_date: '2026-10-27' })
+    expect(getActivityStatement).toHaveBeenCalledWith('G100', { from_date: '2026-01-01', to_date: '2026-10-27' }, expect.any(AbortSignal))
     expect(screen.getByTestId('activity-period-range')).toHaveTextContent('1 Jan to 27 Oct 2026')
   })
 
@@ -188,19 +188,19 @@ describe('ActivityTab period', () => {
 
     fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'month' } })
     await waitFor(() =>
-      expect(getActivityStatement).toHaveBeenLastCalledWith('G100', { from_date: '2026-10-01', to_date: '2026-10-27' }),
+      expect(getActivityStatement).toHaveBeenLastCalledWith('G100', { from_date: '2026-10-01', to_date: '2026-10-27' }, expect.any(AbortSignal)),
     )
     expect(screen.getByTestId('location')).toHaveTextContent('period=month')
 
     fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'all' } })
-    await waitFor(() => expect(getActivityStatement).toHaveBeenLastCalledWith('G100', { to_date: '2026-10-27' }))
+    await waitFor(() => expect(getActivityStatement).toHaveBeenLastCalledWith('G100', { to_date: '2026-10-27' }, expect.any(AbortSignal)))
   })
 
   it('keeps Custom editable after All and prints the selected dates in Arabic', async () => {
     await i18n.changeLanguage('ar')
     renderActivity([], '?tab=activity&period=all')
     await screen.findByTestId('activity-summary')
-    expect(getActivityStatement).toHaveBeenLastCalledWith('G100', { to_date: '2026-10-27' })
+    expect(getActivityStatement).toHaveBeenLastCalledWith('G100', { to_date: '2026-10-27' }, expect.any(AbortSignal))
 
     const period = screen.getByLabelText(i18n.t('activityStatement.periodLabel'))
     fireEvent.change(period, { target: { value: 'custom' } })
@@ -212,13 +212,13 @@ describe('ActivityTab period', () => {
       '/employees/G100?tab=activity&period=custom&from=2026-01-01&to=2026-10-27',
     )
     await waitFor(() =>
-      expect(getActivityStatement).toHaveBeenLastCalledWith('G100', { from_date: '2026-01-01', to_date: '2026-10-27' }),
+      expect(getActivityStatement).toHaveBeenLastCalledWith('G100', { from_date: '2026-01-01', to_date: '2026-10-27' }, expect.any(AbortSignal)),
     )
 
     fireEvent.change(screen.getByLabelText(i18n.t('activityStatement.from')), { target: { value: '2026-03-01' } })
     fireEvent.change(screen.getByLabelText(i18n.t('activityStatement.to')), { target: { value: '2026-04-30' } })
     await waitFor(() =>
-      expect(getActivityStatement).toHaveBeenLastCalledWith('G100', { from_date: '2026-03-01', to_date: '2026-04-30' }),
+      expect(getActivityStatement).toHaveBeenLastCalledWith('G100', { from_date: '2026-03-01', to_date: '2026-04-30' }, expect.any(AbortSignal)),
     )
     expect(period).toHaveValue('custom')
 
@@ -246,18 +246,18 @@ describe('ActivityTab period', () => {
   it('restores a custom range from the URL and refetches when an end date is edited', async () => {
     renderActivity([item('document', 1, { template_name_en: 'Salary Certificate' })], '?tab=activity&period=custom&from=2026-03-01&to=2026-04-30')
     await screen.findByTestId('activity-summary')
-    expect(getActivityStatement).toHaveBeenCalledWith('G100', { from_date: '2026-03-01', to_date: '2026-04-30' })
+    expect(getActivityStatement).toHaveBeenCalledWith('G100', { from_date: '2026-03-01', to_date: '2026-04-30' }, expect.any(AbortSignal))
 
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-05-31' } })
     await waitFor(() =>
-      expect(getActivityStatement).toHaveBeenLastCalledWith('G100', { from_date: '2026-03-01', to_date: '2026-05-31' }),
+      expect(getActivityStatement).toHaveBeenLastCalledWith('G100', { from_date: '2026-03-01', to_date: '2026-05-31' }, expect.any(AbortSignal)),
     )
   })
 
   it('falls back to this year for an impossible or reversed custom date', async () => {
     renderActivity([item('document', 1, { template_name_en: 'Salary Certificate' })], '?tab=activity&period=custom&from=2026-02-30&to=2026-04-30')
     await screen.findByTestId('activity-summary')
-    expect(getActivityStatement).toHaveBeenCalledWith('G100', { from_date: '2026-01-01', to_date: '2026-10-27' })
+    expect(getActivityStatement).toHaveBeenCalledWith('G100', { from_date: '2026-01-01', to_date: '2026-10-27' }, expect.any(AbortSignal))
     expect(screen.getByLabelText('Period')).toHaveValue('year')
   })
 
@@ -318,6 +318,21 @@ describe('ActivityTab summary and filter', () => {
       }
     })
 
+    it('rejects a previous visit’s pending absence read even when it resolves first', async () => {
+      const client = appClient()
+      const old = deferred<ActivityStatement>()
+      const fresh = deferred<ActivityStatement>()
+      getActivityStatement.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise)
+      renderActivity([], undefined, { client, mock: false }).unmount()
+      renderActivity([], undefined, { client, mock: false })
+      await act(async () => old.resolve(statement([item('absence', 12)])))
+      expect(getActivityStatement).toHaveBeenCalledTimes(2)
+      expect(screen.queryByTestId('activity-entry-absence-12')).not.toBeInTheDocument()
+      fresh.resolve({ ...statement([]), absences_withheld: true })
+      expect(await screen.findByText(/outside your scope/)).toBeVisible()
+      expect(screen.queryByTestId('activity-entry-absence-12')).not.toBeInTheDocument()
+    })
+
     it('shows no cached absence before this visit has read the statement', async () => {
       const client = appClient()
       const first = renderActivity([item('absence', 1, { note: 'Restricted note' })], undefined, { client })
@@ -357,8 +372,9 @@ describe('ActivityTab summary and filter', () => {
 
   it('does not offer leave and absence categories without leaves.view', async () => {
     hasCapability.mockImplementation((cap) => cap !== 'leaves.view')
-    renderActivity([item('document', 4, { template_name_en: 'Salary Certificate' })])
+    renderActivity([item('document', 4, { template_name_en: 'Salary Certificate' }), item('absence', 12)])
     await screen.findByTestId('activity-summary')
+    expect(screen.queryByTestId('activity-entry-absence-12')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Leave/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Absence/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Document/ })).toBeInTheDocument()

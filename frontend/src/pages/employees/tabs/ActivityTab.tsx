@@ -95,9 +95,10 @@ export function ActivityTab({
     toDate,
     enabled: canViewEmployee,
     canReadCover,
+    canViewLeaves,
   })
 
-  const absencesWithheld = statement.data?.absences_withheld === true
+  const { absencesWithheld } = statement
   const unavailable = new Set<StatementCategory>()
   if (!canViewLeaves) unavailable.add('leave').add('absence')
   if (absencesWithheld) unavailable.add('absence')

@@ -216,8 +216,8 @@ describe('activity print setup', () => {
   ])('shows no $rows rows from cache before this visit has read them', async ({ canReadCover, cached, fresh }) => {
     if (!canReadCover) DUTY_COVER_READ_CAPS.forEach((cap) => denied.add(cap))
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    client.setQueryData(activityStatementQueryKey(7, 'G3190', '2026-01-01', '2026-10-27', canReadCover), cached())
-    const earlier = activityStatementQueryKey(7, 'G3190', '2025-01-01', '2025-12-31', canReadCover)
+    client.setQueryData(activityStatementQueryKey(7, 'G3190', '2026-01-01', '2026-10-27', canReadCover, true), cached())
+    const earlier = activityStatementQueryKey(7, 'G3190', '2025-01-01', '2025-12-31', canReadCover, true)
     client.setQueryData(earlier, cached())
     const request = deferred()
     getActivityStatement.mockReturnValueOnce(request.promise)
@@ -231,11 +231,49 @@ describe('activity print setup', () => {
     if (!canReadCover) expect(client.getQueryData(earlier)).toBeUndefined()
   })
 
+  it('never authorizes a reopened print preview from a previous visit’s pending read', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+    const path = '/employees/G3190/activity/print?period=year&lang=en&cats=absence,document'
+    const old = deferred()
+    const fresh = deferred()
+    getActivityStatement.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise)
+    renderAt(path, client).unmount()
+    renderAt(path, client)
+    await act(async () => old.resolve({ ...withCovers, items: [item('absence', 9, { note: 'Private' })] }))
+    expect(getActivityStatement).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
+    expect(sheet()).toBeNull()
+    fresh.resolve({ ...withCovers, items: ITEMS, absences_withheld: true })
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(sheet().querySelector('[data-section="absence"]')).toBeNull()
+    expect(sheet()).not.toHaveTextContent('Private')
+  })
+
+  it('withdraws the paper during refresh and does not print a changed absence snapshot', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const original = { ...withCovers, items: [item('absence', 9, { note: 'Private' })], absences_withheld: false }
+    const refresh = deferred()
+    getActivityStatement.mockResolvedValueOnce(original).mockReturnValueOnce(refresh.promise)
+      .mockResolvedValue({ ...original, items: [] })
+    createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
+    renderAt('/employees/G3190/activity/print?lang=en&cats=absence', client)
+    await waitFor(() => expect(sheet()).toHaveTextContent('Private'))
+    void client.refetchQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY] })
+    await waitFor(() => expect(sheet()).toBeNull())
+    expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
+    refresh.resolve(original)
+    await waitFor(() => expect(sheet()).toHaveTextContent('Private'))
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Review the current preview')
+    expect(window.print).not.toHaveBeenCalled()
+    expect(sheet()).not.toHaveTextContent('Private')
+  })
+
   it('hides and evicts restricted paper rows after scope denial and recovers on retry without clearing other caches', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(['unrelated-paper-cache'], { keep: true })
-    client.setQueryData(activityStatementQueryKey(7, 'G3190', null, '2026-10-27', true), withCovers)
-    const otherEmployee = activityStatementQueryKey(7, 'G3191', null, '2026-10-27', true)
+    client.setQueryData(activityStatementQueryKey(7, 'G3190', null, '2026-10-27', true, true), withCovers)
+    const otherEmployee = activityStatementQueryKey(7, 'G3191', null, '2026-10-27', true, true)
     client.setQueryData(otherEmployee, { items: ITEMS })
     getActivityStatement
       .mockResolvedValueOnce(withCovers)
@@ -327,6 +365,37 @@ describe('activity print setup', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Print' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Review the current preview')
     expect(sheet().querySelector('[data-section="absence"]')).toBeNull()
+    expect(window.print).not.toHaveBeenCalled()
+  })
+
+  it('commits the authorized paper before native print after a delayed recheck', async () => {
+    const original = { ...withCovers, items: [item('absence', 12, { note: 'Authorized' })], absences_withheld: false }
+    const pending = deferred()
+    getActivityStatement.mockResolvedValueOnce(original).mockReturnValueOnce(pending.promise)
+    createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
+    const printed: (string | undefined)[] = []
+    vi.mocked(window.print).mockImplementation(() => { printed.push(sheet()?.textContent) })
+    renderAt('/employees/G3190/activity/print?lang=en&cats=absence')
+    await waitFor(() => expect(sheet()).toHaveTextContent('Authorized'))
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }))
+    await waitFor(() => expect(sheet()).toBeNull())
+    pending.resolve({ ...original, items: [item('absence', 12, { note: 'Authorized' })] })
+    await waitFor(() => expect(printed).toEqual([expect.stringContaining('Authorized')]))
+    expect(printed[0]).toContain('G3190/1/12/4')
+  })
+
+  it('does not treat cancellation of a print recheck as a successful read', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const pending = deferred()
+    getActivityStatement.mockResolvedValueOnce(withCovers).mockReturnValueOnce(pending.promise)
+    createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
+    renderAt('/employees/G3190/activity/print?lang=en&cats=absence,duty_cover', client)
+    await waitFor(() => expect(sheet()).toHaveTextContent('Restricted receiving post'))
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }))
+    await waitFor(() => expect(getActivityStatement).toHaveBeenCalledTimes(2))
+    await act(async () => { await client.cancelQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY] }) })
+    pending.resolve(withCovers)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Review the current preview')
     expect(window.print).not.toHaveBeenCalled()
   })
 

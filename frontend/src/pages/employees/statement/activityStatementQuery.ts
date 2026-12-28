@@ -1,12 +1,9 @@
-import { useQuery, type QueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { ApiError, api } from '@/lib/api'
+import { api } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
+import { confirmSnapshot, lostAccess, withholdAbsences } from '../useScopedRead'
 import { ACTIVITY_STATEMENT_QUERY } from './statementModel'
-
-function lostAccess(error: unknown): boolean {
-  return error instanceof ApiError && [401, 403, 404].includes(error.status)
-}
 
 export function activityStatementQueryKey(
   userId: number | null,
@@ -14,8 +11,9 @@ export function activityStatementQueryKey(
   fromDate: string | null,
   toDate: string,
   canReadCover: boolean,
+  canViewLeaves: boolean,
 ) {
-  return [ACTIVITY_STATEMENT_QUERY, employeeId, userId, fromDate, toDate, canReadCover] as const
+  return [ACTIVITY_STATEMENT_QUERY, employeeId, userId, fromDate, toDate, canReadCover, canViewLeaves] as const
 }
 
 interface UseScopedActivityStatementOptions {
@@ -24,6 +22,7 @@ interface UseScopedActivityStatementOptions {
   toDate: string
   enabled: boolean
   canReadCover: boolean
+  canViewLeaves: boolean
 }
 
 /** Shows only what the server returned to this mount: the viewer may have lost
@@ -34,30 +33,43 @@ export function useScopedActivityStatement({
   toDate,
   enabled,
   canReadCover,
+  canViewLeaves,
 }: UseScopedActivityStatementOptions) {
   const { user } = useAuth()
   const userId = user?.id ?? null
   const active = enabled && userId !== null
   // Lost access covers the employee, not just the currently selected dates.
-  const evictOthers = (client: QueryClient): void =>
+  const client = useQueryClient()
+  const queryKey = activityStatementQueryKey(userId, employeeId, fromDate, toDate, canReadCover, canViewLeaves)
+  const evictOthers = (): void => {
     client.removeQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY, employeeId, userId], type: 'inactive' })
+    withholdAbsences(client, employeeId)
+  }
   const query = useQuery({
-    queryKey: activityStatementQueryKey(userId, employeeId, fromDate, toDate, canReadCover),
+    queryKey,
+    gcTime: 0,
     enabled: active,
     refetchOnMount: 'always',
     staleTime: 0, // returning to an earlier period reads it again too
-    queryFn: async ({ client }) => {
+    queryFn: async ({ signal }) => {
       try {
         const statement = await api.getActivityStatement(employeeId, {
           ...(fromDate ? { from_date: fromDate } : {}),
           to_date: toDate,
+        }, signal)
+        if (!signal.aborted && statement.absences_withheld) evictOthers()
+        if (canViewLeaves && canReadCover && !statement.absences_withheld) return statement
+        const items = statement.items.filter((item) => {
+          if (item.kind === 'absence') return canViewLeaves && !statement.absences_withheld
+          if (item.kind === 'leave') return canViewLeaves
+          if (item.kind === 'duty_cover') return canReadCover
+          return true
         })
-        if (statement.absences_withheld) evictOthers(client)
-        return statement
+        return { ...statement, items }
       } catch (error) {
         // A refetch error normally preserves the last payload. A denial must replace it.
-        if (lostAccess(error)) {
-          evictOthers(client)
+        if (!signal.aborted && lostAccess(error)) {
+          evictOthers()
           return null
         }
         throw error
@@ -65,7 +77,7 @@ export function useScopedActivityStatement({
     },
   })
 
-  const read = active && query.isFetchedAfterMount
+  const read = active && query.isFetchedAfterMount && query.fetchStatus === 'idle'
   const unavailable = read && query.data === null
   const isSuccess = read && query.isSuccess && query.data !== null
 
@@ -77,6 +89,8 @@ export function useScopedActivityStatement({
     isSuccess,
     dataUpdatedAt: query.dataUpdatedAt,
     refetch: query.refetch,
+    confirmSnapshot: () => confirmSnapshot(client, queryKey, query),
+    absencesWithheld: query.isFetchedAfterMount && query.data?.absences_withheld === true,
     unavailable,
   }
 }

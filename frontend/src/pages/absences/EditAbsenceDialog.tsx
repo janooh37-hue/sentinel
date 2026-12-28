@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
@@ -12,12 +12,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import { api, apiErrorMessage } from '@/lib/api'
+import { api } from '@/lib/api'
 import type { AbsenceRegisterRowRead } from '@/lib/api'
 
 interface Props {
   open: boolean
-  row: AbsenceRegisterRowRead | null
+  row: AbsenceRegisterRowRead
+  onError: (error: unknown) => void
   onOpenChange: (open: boolean) => void
   onSaved: (employeeId: string) => void
 }
@@ -27,20 +28,13 @@ export function EditAbsenceDialog({
   row,
   onOpenChange,
   onSaved,
+  onError,
 }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const [start, setStart] = useState(row?.start_date ?? '')
-  const [end, setEnd] = useState(row?.end_date ?? '')
-  const [note, setNote] = useState(row?.notes ?? '')
-
-  useEffect(() => {
-    if (open && row) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setStart(row.start_date)
-      setEnd(row.end_date)
-      setNote(row.notes ?? '')
-    }
-  }, [open, row])
+  // The parent keys the draft by episode and removes it on loss of access.
+  const [start, setStart] = useState(row.start_date)
+  const [end, setEnd] = useState(row.end_date)
+  const [note, setNote] = useState(row.notes ?? '')
 
   const mutation = useMutation({
     mutationFn: (targetRow: AbsenceRegisterRowRead) =>
@@ -71,17 +65,13 @@ export function EditAbsenceDialog({
       onSaved(targetRow.employee_id)
       onOpenChange(false)
     },
-    onError: (error) => toast.error(apiErrorMessage(error)),
+    onError,
   })
-
-  if (!row) {
-    return <DialogRoot open={false} onOpenChange={onOpenChange} />
-  }
 
   const displayName = i18n.language.startsWith('ar')
     ? (row.employee_name_ar?.trim() || row.employee_name_en?.trim() || '')
     : (row.employee_name_en?.trim() || row.employee_name_ar?.trim() || '')
-  const canSave = !!row && start <= end && !mutation.isPending
+  const canSave = start <= end && !mutation.isPending
 
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>

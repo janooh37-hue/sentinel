@@ -16,7 +16,7 @@
 
 import { ACTIVITY_STATEMENT_QUERY } from '@/pages/employees/statement/statementModel'
 import { useEffect, useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -31,6 +31,7 @@ import {
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage } from '@/lib/api'
+import { lostAccess, useScopedRead } from '@/pages/employees/useScopedRead'
 import type { AbsenceRegisterRowRead } from '@/lib/api'
 import { copyTable } from '@/lib/copyTable'
 import { computeEndDate, todayIso } from '@/lib/leaveDateMath'
@@ -83,7 +84,7 @@ export function AbsencesPage(): React.JSX.Element {
   const overlay = useUrlOverlay('action', ['open'])
   const [note, setNote] = useState('')
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
-  const [deleting, setDeleting] = useState<AbsenceRegisterRowRead | null>(null)
+  const [deleteKey, setDeleteKey] = useState<string | null>(null)
 
   const dayCountFmt = useMemo(
     () =>
@@ -106,10 +107,7 @@ export function AbsencesPage(): React.JSX.Element {
     [i18n.language],
   )
 
-  const registerQuery = useQuery({
-    queryKey: ['absence-register'],
-    queryFn: () => api.listAbsenceRegister(),
-  })
+  const registerQuery = useScopedRead(['absence-register'], api.listAbsenceRegister)
 
   const invalidateAbsences = (targetEmployeeId: string): void => {
     void qc.invalidateQueries({ queryKey: ['absence-register'] })
@@ -119,6 +117,11 @@ export function AbsencesPage(): React.JSX.Element {
     void qc.invalidateQueries({ queryKey: ['employee-absences', targetEmployeeId] })
     void qc.invalidateQueries({ queryKey: ['employee-detail', targetEmployeeId] })
     void qc.invalidateQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY] })
+  }
+
+  const writeFailed = (error: unknown): void => {
+    if (lostAccess(error)) void registerQuery.refetch()
+    toast.error(apiErrorMessage(error))
   }
 
   const createMutation = useMutation({
@@ -148,7 +151,7 @@ export function AbsencesPage(): React.JSX.Element {
       setNote('')
       setMobileCreateOpen(false)
     },
-    onError: (err) => toast.error(apiErrorMessage(err)),
+    onError: writeFailed,
   })
 
   const extendMutation = useMutation({
@@ -181,7 +184,7 @@ export function AbsencesPage(): React.JSX.Element {
         toast.info(t('absences.nothingToSave'))
       }
     },
-    onError: (err) => toast.error(apiErrorMessage(err)),
+    onError: writeFailed,
   })
 
   const deleteMutation = useMutation({
@@ -191,14 +194,18 @@ export function AbsencesPage(): React.JSX.Element {
       invalidateAbsences(row.employee_id)
       toast.success(t('absences.deleted'))
     },
-    onError: (err) => toast.error(apiErrorMessage(err)),
+    onError: writeFailed,
   })
 
   const canSubmit =
     !!employeeId && !!start && !!end && start <= end && !createMutation.isPending
   const rows = registerQuery.data?.rows ?? []
   const editKey = searchParams.get('open')
-  const editing = rows.find((row) => rowKey(row) === editKey) ?? null
+  const editing = editKey && overlay.value === 'edit' && canEdit
+    ? registerQuery.snapshot?.rows.find((row) => rowKey(row) === editKey)
+    : undefined
+  const deleting = deleteKey ? rows.find((row) => rowKey(row) === deleteKey) : undefined
+  if (deleteKey && !deleting) setDeleteKey(null)
   const emailOpen = overlay.value === 'email'
   const canEmail = has('ledger.send') && has('ledger.view')
   const normalizedSearch = search.trim().toLowerCase()
@@ -211,14 +218,17 @@ export function AbsencesPage(): React.JSX.Element {
       )
     : rows
   const selectedRows = filteredRows.filter((row) => selected.has(rowKey(row)))
+  const emailRows = emailOpen && !registerQuery.isSuccess
+    ? registerQuery.snapshot?.rows.filter((row) => selected.has(rowKey(row))) ?? []
+    : selectedRows
   useEffect(() => {
     if (capabilitiesLoading) return
-    if (overlay.value === 'edit' && (!canEdit || (registerQuery.isSuccess && !editing))) {
+    if (overlay.value === 'edit' && (!canEdit || (!registerQuery.isPending && !editing))) {
       overlay.close()
-    } else if (emailOpen && (!canEmail || selectedRows.length === 0)) {
+    } else if (emailOpen && (!canEmail || emailRows.length === 0)) {
       overlay.close()
     }
-  }, [canEdit, canEmail, capabilitiesLoading, editing, emailOpen, overlay, registerQuery.isSuccess, selectedRows.length])
+  }, [canEdit, canEmail, capabilitiesLoading, editing, emailOpen, overlay, registerQuery.isPending, emailRows.length])
   const allFilteredSelected =
     filteredRows.length > 0 && filteredRows.every((row) => selected.has(rowKey(row)))
   const today = todayIso()
@@ -413,8 +423,14 @@ export function AbsencesPage(): React.JSX.Element {
                     variant="outline"
                     className="min-h-[44px] gap-1.5 px-3 text-[0.82em] sm:h-8 sm:min-h-0"
                     onClick={async () => {
-                      const copyRows = selectedRows.length > 0 ? selectedRows : filteredRows
                       try {
+                        // Never export a stale selection, or silently substitute
+                        // all remaining rows when the selection disappears.
+                        if (!await registerQuery.confirmSnapshot()) {
+                          toast.error(t('common.copyFailed'))
+                          return
+                        }
+                        const copyRows = selectedRows.length > 0 ? selectedRows : filteredRows
                         await copyTable({
                           html: buildAbsenceTableHtml(copyRows),
                           text: [ABSENCE_TABLE_HEADERS, ...absenceTableCells(copyRows)]
@@ -581,7 +597,7 @@ export function AbsencesPage(): React.JSX.Element {
                           </button>
                           <button
                             type="button"
-                            onClick={() => setDeleting(row)}
+                            onClick={() => setDeleteKey(rowKey(row))}
                             aria-label={t('common.delete')}
                             className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-border bg-surface-raised px-3 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
@@ -719,7 +735,7 @@ export function AbsencesPage(): React.JSX.Element {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => setDeleting(row)}
+                                  onClick={() => setDeleteKey(rowKey(row))}
                                   aria-label={t('common.delete')}
                                   className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 >
@@ -745,27 +761,34 @@ export function AbsencesPage(): React.JSX.Element {
         </div>
       </div>
 
-      <EditAbsenceDialog
-        open={canEdit && overlay.value === 'edit' && editing !== null}
-        row={editing}
-        onOpenChange={(open) => {
-          if (!open) overlay.close()
-        }}
-        onSaved={invalidateAbsences}
-      />
-      <AbsenceEmailDialog
-        open={canEmail && emailOpen && selectedRows.length > 0}
-        rows={selectedRows}
-        draftOverrides={draftOverrides}
-        onOpenChange={(open) => {
-          if (!open) overlay.close()
-        }}
-      />
+      {editing && (
+        <EditAbsenceDialog
+          key={rowKey(editing)}
+          open={registerQuery.isSuccess}
+          row={editing}
+          onOpenChange={(open) => {
+            if (!open) overlay.close()
+          }}
+          onSaved={invalidateAbsences}
+          onError={writeFailed}
+        />
+      )}
+      {canEmail && emailOpen && emailRows.length > 0 && (
+        <AbsenceEmailDialog
+          open={registerQuery.isSuccess}
+          rows={emailRows}
+          draftOverrides={draftOverrides}
+          confirmAccess={registerQuery.confirmSnapshot}
+          onOpenChange={(open) => {
+            if (!open) overlay.close()
+          }}
+        />
+      )}
 
       <ConfirmDialog
-        open={canEdit && deleting !== null}
+        open={canEdit && !!deleting}
         onOpenChange={(open) => {
-          if (!open) setDeleting(null)
+          if (!open) setDeleteKey(null)
         }}
         title={t('absences.list.confirmDeleteRange', {
           start: deleting ? dateFmt.format(new Date(`${deleting.start_date}T00:00:00`)) : '',

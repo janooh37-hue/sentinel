@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user
 from app.db import session as session_mod
-from app.db.models import Absence, Base, Employee, Leave, User, UserWorkforceScope
+from app.db.models import Absence, Base, Employee, Leave, User, UserPermission, UserWorkforceScope
 from app.db.session import attach_sqlite_pragmas, get_db
 from app.main import create_app
 from app.services import perm_service
@@ -408,6 +408,23 @@ def test_register_follows_the_viewers_workforce_tier(api_db, tier, grant, linked
         statement = viewer.get(f"{base}/statement/activity").json()
         assert ("absence" in {i["kind"] for i in statement["items"]}) is allowed
         assert statement["absences_withheld"] is not allowed
+
+
+def test_detail_withholds_absences_when_view_denied_even_with_scope(api_db, client):
+    api_db.add(Absence(employee_id="G1001", date=date(date.today().year, 7, 9), note="Private"))
+    api_db.add(UserPermission(user_id=client.user_id, capability="leaves.view", effect="deny"))
+    api_db.commit()
+
+    base = "/api/v1/employees/G1001"
+    assert client.get(f"{base}/absences/episodes").status_code == 403
+    assert client.get(f"{base}/statement/activity").json()["absences_withheld"] is True
+    response = client.get(f"{base}/detail")
+    assert response.status_code == 200
+    detail = response.json()
+    assert detail["stats"]["absence_days"] is None
+    assert detail["recent_absences"] == []
+    assert all(item["kind"] != "absence" for item in detail["recent_activity"])
+    assert "Private" not in response.text
 
 
 @pytest.mark.parametrize("scope", [None, {"scope_kind": "duty_unit", "duty_unit": "Tower"}])
