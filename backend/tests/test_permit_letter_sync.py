@@ -1223,6 +1223,22 @@ def test_swapped_plates_of_twins_do_not_exchange_their_expiry_dates(env, admin, 
     assert expiries() == dates
 
 
+def test_twins_are_renewed_to_one_date_letter_by_letter(env, admin):
+    plates = ("12345", "67890", "555")
+    permit = _permit(env, vehicles=[{**CAR, "plate_no": plate} for plate in plates])
+    for renewed in range(1, 4):
+
+        def renew(people, vehicles, renewed=renewed):
+            vehicles.rows[1 + renewed].cells[6].text = "2028/03/14"
+
+        _edit_in_word(env, permit, admin, renew)  # Applies by itself: nobody is asked.
+        env.expire_all()
+        cars = permit_service.get_permit(env, permit.id).vehicles
+        assert [str(v.reg_expiry) for v in cars] == ["2028-03-14"] * renewed + [
+            CAR["reg_expiry"]
+        ] * (3 - renewed)
+
+
 def test_no_entry_ever_takes_over_what_describes_another_car():
     """Each pair of cars, with their plates swapped and cells left blank, filled in or
     renewed. In the pairs that are taken, no entry gets the colour or owner of the other."""

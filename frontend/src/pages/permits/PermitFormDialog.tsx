@@ -265,8 +265,12 @@ function PermitForm({
 
   const copyPrevious = useMutation({
     mutationFn: (id: number) => loadPreviousPermit(id, canAttach),
-    onSuccess: (copied) => {
+    onSuccess: (loaded) => {
       onDirty()
+      // The right to attach may have gone while the scans were on their way.
+      const copied = canAttach
+        ? loaded
+        : { ...loaded, people: loaded.people.map(withoutScan), vehicles: loaded.vehicles.map(withoutScan) }
       // A second copy takes the place of the first: only one company's details belong here.
       const last = copiedRows
       const access = accessOf(copied.permit)

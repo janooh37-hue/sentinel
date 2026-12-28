@@ -103,8 +103,11 @@ _VEHICLE_KEYS = (
 
 def _match(entries: Sequence[Entry], rows: Sequence[LetterRow], keys: Sequence[_Key]) -> _Match:
     left, waiting = list(entries), list(rows)
+    changed: list[Entry] = []  # Those that no row has in every detail.
     match = _Match()
     for key in keys:
+        if not key.whole:
+            changed = changed or list(left)
         for row in list(waiting):
             if not any(row is other for other in waiting):
                 continue
@@ -114,7 +117,7 @@ def _match(entries: Sequence[Entry], rows: Sequence[LetterRow], keys: Sequence[_
             theirs = name and same and not name.alike(same[0], row)
             if name and theirs and any(name.alike(entry, row) for entry in entries):
                 continue
-            if same and not key.whole and _has_rival(same[0], row, entries):
+            if same and not key.whole and _has_rival(same[0], row, entries, changed):
                 continue
             one = len(alike) == 1 and (key.sure or len(same) == 1)
             if one or (key.whole and len(same) == len(alike)):
@@ -258,7 +261,9 @@ def _car_conflicts(car: PermitVehicle, row: LetterRow) -> set[str]:
     return details - {"make_model"} if mine <= theirs or theirs <= mine else details
 
 
-def _has_rival(entry: Entry, row: LetterRow, entries: Sequence[Entry]) -> bool:
+def _has_rival(
+    entry: Entry, row: LetterRow, entries: Sequence[Entry], changed: Sequence[Entry]
+) -> bool:
     """Whether the row describes the car differently, and another car on the permit fits it
     as well: plates may have been swapped, and each licence has to stay with its car."""
     if not isinstance(entry, PermitVehicle):
@@ -268,13 +273,15 @@ def _has_rival(entry: Entry, row: LetterRow, entries: Sequence[Entry]) -> bool:
         # A new expiry is a renewal, so it does not speak against a car.
         return len(_car_conflicts(car, row) - {"reg_expiry"})
 
-    # One that another car has exactly may still be that car's.
+    # One that another car has exactly may still be that car's, unless that car is in the
+    # letter as it was: several alike may be renewed to one date.
     described = _differences(entry, row).keys() & set(_CAR)
+    rivals = changed if described == {"reg_expiry"} else entries
     mine = against(entry)
     return bool(described) and any(
         against(car) <= mine
         and (mine > 0 or any(_squash(getattr(car, n)) == _squash(row[n]) for n in described))
-        for car in entries
+        for car in rivals
         if isinstance(car, PermitVehicle) and car is not entry
     )
 

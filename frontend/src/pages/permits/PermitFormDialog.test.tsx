@@ -580,6 +580,37 @@ describe('PermitFormDialog', () => {
       }
     })
 
+    it('drops copied scans that arrive after the right to attach them went', async () => {
+      let answer: (scan: Blob) => void = () => {}
+      vi.spyOn(api, 'listPermits').mockResolvedValue({
+        items: [{ id: 3, permit_no: 'PMT-0003', company: 'ACME', people_count: 1, vehicle_count: 0 }], total: 1, limit: 20, offset: 0,
+      } as never)
+      vi.spyOn(api, 'getPermit').mockResolvedValue({
+        ...editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }),
+        people: [{ id: 11, name: 'Ali', uae_id: '784-1', role: 'Electrician', nationality: null, id_doc_name: 'ali.pdf' }],
+      } as never)
+      const read = vi.spyOn(api, 'fetchPersonDocumentBlob').mockReset().mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      vi.mocked(api.createPermit).mockReset().mockResolvedValue({ id: 7, created_at: 'new', people: [{ id: 70 }], vehicles: [] } as never)
+      const upload = vi.mocked(api.uploadPersonDocument).mockReset()
+      const { onSaved } = openEdit(null)
+      await userEvent.type(screen.getByLabelText(/company/i), 'ACME')
+      await userEvent.click(await screen.findByRole('button', { name: /copy its details/i }))
+      await waitFor(() => expect(read).toHaveBeenCalled())
+      try {
+        caps.edit = false
+        await userEvent.type(screen.getByLabelText(/purpose/i), 'Work')
+        await act(async () => answer(new Blob(['scan'])))
+        await screen.findByDisplayValue('Ali')
+        caps.edit = true
+        await userEvent.type(screen.getByLabelText(/purpose/i), 's')
+      } finally {
+        caps.edit = true
+      }
+      await userEvent.click(screen.getByRole('button', { name: /issue permit/i }))
+      await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+      expect(upload).not.toHaveBeenCalled()
+    })
+
     it('shows the last valid day', async () => {
       const createSpy = vi.spyOn(api, 'createPermit').mockResolvedValue({ id: 7, people: [], vehicles: [] } as never)
       renderForm()
