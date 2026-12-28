@@ -225,6 +225,7 @@ describe('PermitDetailDialog', () => {
     await userEvent.click(update)
     await waitFor(() => expect(screen.queryByText(/Khalid/)).not.toBeInTheDocument())
     await act(async () => answer(onlyInLetter))
+    expect(client.getQueryData(['permit', 99, 'letter-changes'])).toBeNull()
     expect(screen.queryByText(/Khalid/)).not.toBeInTheDocument()
   })
 

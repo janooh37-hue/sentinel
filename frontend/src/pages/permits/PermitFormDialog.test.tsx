@@ -860,9 +860,9 @@ describe('PermitFormDialog', () => {
       [403, 'FORBIDDEN', 1, ['my-capabilities']],
     ])('sends no more scans after a %i %s, although the edit is saved', async (status, code, accepted, queryKey) => {
       const permit = withAli({ people: [withAli().people[0], omar] })
-      vi.mocked(api.updatePermit).mockReset().mockResolvedValue(permit)
+      vi.mocked(api.updatePermit).mockReset().mockResolvedValue({ ...permit })
       const upload = vi.mocked(api.uploadPersonDocument).mockReset()
-      for (let n = 0; n < accepted; n += 1) upload.mockResolvedValueOnce(permit)
+      for (let n = 0; n < accepted; n += 1) upload.mockResolvedValueOnce({ ...permit })
       upload.mockRejectedValue(new ApiError(status, code, 'No'))
       vi.mocked(toast.warning).mockClear()
       const { onSaved, client } = openEdit(permit)
