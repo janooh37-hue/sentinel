@@ -305,16 +305,46 @@ describe('ActivityTab summary and filter', () => {
     expect(screen.getByTestId('activity-entry-leave-1')).toBeInTheDocument()
   })
 
-  it('reads an earlier period again on the way back, and shows it', async () => {
-    renderActivity([item('violation', 1)])
-    await screen.findByTestId('activity-entry-violation-1')
-    const periods = screen.getByRole('combobox', { name: 'Period' })
-    fireEvent.change(periods, { target: { value: 'all' } })
-    await waitFor(() => expect(getActivityStatement).toHaveBeenCalledTimes(2))
-    await screen.findByTestId('activity-entry-violation-1')
-    fireEvent.change(periods, { target: { value: 'year' } })
-    await waitFor(() => expect(getActivityStatement).toHaveBeenCalledTimes(3))
-    expect(await screen.findByTestId('activity-entry-violation-1')).toBeInTheDocument()
+  describe('with the cache time of the app', () => {
+    const appClient = () => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+
+    it('reads an earlier period again on the way back, and shows it', async () => {
+      renderActivity([item('violation', 1)], undefined, { client: appClient() })
+      await screen.findByTestId('activity-entry-violation-1')
+      for (const [value, calls] of [['all', 2], ['year', 3]] as const) {
+        fireEvent.change(screen.getByLabelText('Period'), { target: { value } })
+        await waitFor(() => expect(getActivityStatement).toHaveBeenCalledTimes(calls))
+        expect(await screen.findByTestId('activity-entry-violation-1')).toBeInTheDocument()
+      }
+    })
+
+    it('shows no cached absence before this visit has read the statement', async () => {
+      const client = appClient()
+      const first = renderActivity([item('absence', 1, { note: 'Restricted note' })], undefined, { client })
+      await screen.findByTestId('activity-entry-absence-1')
+      first.unmount()
+
+      const next = deferred<ActivityStatement>()
+      getActivityStatement.mockReturnValueOnce(next.promise)
+      renderActivity([], undefined, { client, mock: false })
+      expect(screen.getByTestId('activity-loading')).toBeInTheDocument()
+      expect(screen.queryByTestId('activity-entry-absence-1')).not.toBeInTheDocument()
+      next.resolve({ ...statement([]), absences_withheld: true })
+      expect(await screen.findByText('Absences are not shown because this employee is outside your scope.')).toBeVisible()
+    })
+
+    it('shows loading, not an empty statement, while a failed read is tried again', async () => {
+      const next = deferred<ActivityStatement>()
+      getActivityStatement
+        .mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Unavailable'))
+        .mockReturnValueOnce(next.promise)
+      renderActivity([], undefined, { client: appClient(), mock: false })
+      fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+      expect(await screen.findByTestId('activity-loading')).toBeInTheDocument()
+      expect(screen.queryByTestId('activity-summary')).not.toBeInTheDocument()
+      next.resolve(statement([item('violation', 1)]))
+      expect(await screen.findByTestId('activity-entry-violation-1')).toBeInTheDocument()
+    })
   })
 
   it.each([0, 1])('says that absences are withheld beside %s other entries', async (others) => {

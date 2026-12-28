@@ -72,7 +72,7 @@ export function useScopedActivityStatement({
   return {
     data: isSuccess ? query.data ?? undefined : undefined,
     error: query.error,
-    isPending: !read,
+    isPending: !read || query.isPending,
     isError: unavailable || (read && query.isError),
     isSuccess,
     dataUpdatedAt: query.dataUpdatedAt,
