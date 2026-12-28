@@ -67,7 +67,7 @@ export function WordTemplateSessionPage(): React.JSX.Element {
     <div className="space-y-3 p-3 sm:p-6">
       <p role="alert" className="text-destructive-text">{apiErrorMessage(sessionQuery.error)}</p>
       <Button variant="secondary" className="min-h-11" onClick={() => navigate(recordsHome, { replace: true })}>
-        {t('books.record.back')}
+        {t(has(RECORDS_CAP) ? 'books.record.back' : 'books.record.backToLedger')}
       </Button>
     </div>
   )

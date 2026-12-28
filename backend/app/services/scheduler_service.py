@@ -779,8 +779,9 @@ def _run_monthly_digest() -> None:
 # body. ``_KIND_META`` only holds each kind's section deep-link now.
 _APP_NAME = "GSSG Manager"
 _KIND_META: dict[str, str] = {
-    "approval": "/books?status=pending",
-    "review": "/books?status=pending",
+    # Open to every assignee, with or without Records.
+    "approval": "/books/approvals",
+    "review": "/books/approvals",
     "decision": "/books/approvals?tab=sent",
     "scan": "/scan-inbox",
     "email": "/ledger/email",
@@ -1079,6 +1080,8 @@ def _notify_user(session: Session, user: User) -> None:
         new_items = [it for it in new_items if it.ref not in pushed]
         if not new_items:
             continue
+        if kind == "inbox" and not perm_service.has_capability(session, user, "books.ledger"):
+            section_url = new_items[0].url  # Their only way in is a record sent to them.
         messages, url = _build_push(kind, new_items, section_url)
         push_service.send_to_user(session, user.id, messages, url)
         push_service.mark_sent(session, user.id, kind, [it.ref for it in new_items])

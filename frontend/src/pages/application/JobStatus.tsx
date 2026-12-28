@@ -132,7 +132,7 @@ export function JobStatus({
           <Button type="button" variant="outline" onClick={onExitPreview}>{t('application.editFields')}</Button>
         ) : canCheckRecords ? (
           <a href={checkRecordsHref} target="_blank" rel="noopener" className="text-sm underline underline-offset-4">
-            {t('application.jobStatus.checkRecords')}
+            {t(checkRecordsHref === '/ledger' ? 'application.jobStatus.checkLedger' : 'application.jobStatus.checkRecords')}
           </a>
         ) : null}
       </div>

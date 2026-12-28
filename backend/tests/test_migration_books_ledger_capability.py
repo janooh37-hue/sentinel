@@ -29,6 +29,7 @@ def test_access_is_copied_and_removed_again(tmp_path: Path) -> None:
         ("denied", "operator", "deny", None),
         ("temporary", "operator", "grant", expiry),
         ("fleet", "fleet_reporter", "deny", None),
+        ("fleet-granted", "fleet_reporter", "grant", None),
     )
     with engine.begin() as db:
         for name, role, effect, expires_at in accounts:
@@ -82,7 +83,11 @@ def test_access_is_copied_and_removed_again(tmp_path: Path) -> None:
     before = rows("books.view")
     try:
         command.upgrade(config, REVISION)
-        assert rows("books.ledger") == {"denied": ("deny", None), "temporary": ("grant", expiry)}
+        assert rows("books.ledger") == {
+            "denied": ("deny", None),
+            "temporary": ("grant", expiry),
+            "fleet": ("deny", None),
+        }
         assert roles("books.ledger") == roles("books.view") - {"fleet_reporter", "inmate_reporter"}
         assert "created_by_user_id" in document_columns()
         command.downgrade(config, BASE)
@@ -91,6 +96,6 @@ def test_access_is_copied_and_removed_again(tmp_path: Path) -> None:
         assert roles("books.ledger") == set()
         assert rows("books.view") == before
         command.upgrade(config, REVISION)
-        assert set(rows("books.ledger")) == {"denied", "temporary"}
+        assert set(rows("books.ledger")) == {"denied", "temporary", "fleet"}
     finally:
         engine.dispose()

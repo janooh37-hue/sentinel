@@ -5,7 +5,7 @@ from datetime import datetime
 
 import pytest
 
-from app.db.models import Book, BookCategory, BookRecipient
+from app.db.models import Book, BookCategory, BookRecipient, UserPermission
 from app.services import notification_service as ns
 from app.services import scheduler_service as ss
 from app.services.notification_service import ActionableItem
@@ -188,6 +188,21 @@ def test_inbox_multiple_summarizes_without_any_record_details():
     assert messages["en"][1] == "2 new records sent to you"
     assert messages["ar"][1] == "لديك معاملات جديدة · \u20662\u2069"
     assert url == section
+
+
+@pytest.mark.parametrize("effect", ["grant", "deny"])
+def test_several_received_records_open_a_page_the_reader_has(api_db, monkeypatch, effect):
+    user = make_user(api_db, role="manager")
+    api_db.add(UserPermission(user_id=user.id, capability="books.ledger", effect=effect))
+    api_db.commit()
+    items = [_item("inbox"), _item("inbox", ref="send:2")]
+    monkeypatch.setattr(ns, "actionable_items", lambda *a, **kw: items)
+    urls = []
+    monkeypatch.setattr(ss.push_service, "send_to_user", lambda *args: urls.append(args[3]))
+
+    ss._notify_user(api_db, user)
+
+    assert urls == [ss._KIND_META["inbox"] if effect == "grant" else items[0].url]
 
 
 @pytest.mark.parametrize("level", ["general", "personal", "secret", "directed"])

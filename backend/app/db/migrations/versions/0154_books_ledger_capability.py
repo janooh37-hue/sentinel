@@ -37,7 +37,9 @@ def upgrade() -> None:
             "INSERT OR IGNORE INTO user_permissions (user_id, capability, effect, expires_at) "
             "SELECT p.user_id, 'books.ledger', p.effect, p.expires_at "
             "FROM user_permissions p JOIN users u ON u.id = p.user_id "
-            f"WHERE p.capability = 'books.view' AND u.role NOT IN {_SCOPED_ROLES}"
+            # A scoped user's deny is kept too: it still counts after a role change.
+            "WHERE p.capability = 'books.view' "
+            f"AND (p.effect = 'deny' OR u.role NOT IN {_SCOPED_ROLES})"
         )
     )
 

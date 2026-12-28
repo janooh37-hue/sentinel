@@ -8105,6 +8105,7 @@
       "interrupted": "The connection was interrupted. Check this job again instead of generating another document.",
       "previewInterrupted": "The preview stopped responding. Your entries are still in the form.",
       "checkRecords": "Check Records in a new tab",
+      "checkLedger": "Check Books Ledger in a new tab",
       "resume": "Check status again",
       "queued": "Generating…",
       "running": "Generating…",
@@ -8823,7 +8824,7 @@
       "newLeave": "New Leave (Sick)",
       "manualTitle": "Route manually",
       "openForm": "Open a form",
-      "logLedger": "Log to ledger"
+      "logLedger": "Open Email"
     },
     "error": {
       "generic": "Scan failed — try again",
