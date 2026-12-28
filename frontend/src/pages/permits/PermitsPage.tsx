@@ -78,6 +78,7 @@ export function PermitsPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const { has, isLoading: capabilitiesLoading } = useCapabilities()
   const canCreate = has('permits.create')
+  const canEdit = has('permits.edit')
   const canRenew = has('permits.edit')
 
   const [state] = useSearchParam('state')
@@ -97,6 +98,8 @@ export function PermitsPage(): React.JSX.Element {
   const previewOverlay = useUrlOverlay('preview')
 
   const [editing, setEditing] = useState<PermitRead | null>(null)
+  // The right to edit was taken away while the form was open.
+  if (editing && !canEdit && !capabilitiesLoading) setEditing(null)
   const [highlightedId, setHighlightedId] = useState<number | null>(null)
   // Set by onSaved when a permit was just issued; consumed when the form closes.
   const createdRef = useRef<PermitRead | null>(null)

@@ -49,6 +49,8 @@ import { PeopleEditor } from './PeopleEditor'
 import { ValidityPicker } from './ValidityPicker'
 import { useLeaveGuard } from './useLeaveGuard'
 import { LetterChangesNotice } from './LetterChangesNotice'
+import { attachScans, lastChange } from './attachScans'
+import { SessionEnded, forThisAccount, forgetPermit, isGone, lostAccess } from './lostAccess'
 import { RosterSuggestions } from './RosterTools'
 import { VehicleFields } from './VehiclesEditor'
 import {
@@ -97,7 +99,15 @@ export function PermitDetailDialog({
 
   const query = useQuery({
     queryKey: ['permit', permitId],
-    queryFn: () => api.getPermit(permitId),
+    // A deleted permit leaves nothing behind, also not for the next time it is opened.
+    queryFn: async () => {
+      try {
+        return await api.getPermit(permitId)
+      } catch (err) {
+        if (isGone(err)) return null
+        throw err
+      }
+    },
     enabled: open,
   })
   const permit = query.data
@@ -135,7 +145,10 @@ export function PermitDetailDialog({
   }
 
   const onErr = (err: unknown): void => {
+    if (err instanceof SessionEnded) return
     toast.error(apiErrorMessage(err))
+    if (isGone(err)) void forgetPermit(qc, permitId)
+    else lostAccess(qc, err)
   }
   /** For a save that may stand with only its letter missing: show what was saved, so it is
    *  not sent twice. */
@@ -147,21 +160,16 @@ export function PermitDetailDialog({
   const canAddPeople =
     peopleToAdd.length > 0 && peopleToAdd.every((row) => missingFields(row).length === 0 && row.scan !== 'reading')
   const addPeople = useMutation({
-    mutationFn: async (rows: PersonRow[]) => {
+    mutationFn: (rows: PersonRow[]) => forThisAccount(qc, async (still) => {
       const saved = await api.addPermitPeople(permitId, rows.map(personPayload))
       // People come back oldest first, so these are the last ones, whoever else added some.
       const added = saved.people.slice(-rows.length)
-      let failed = 0
-      for (const [index, row] of rows.entries()) {
-        if (!row.file || !added[index]) continue
-        try {
-          await api.uploadPersonDocument(permitId, added[index].id, row.file, false)
-        } catch {
-          failed += 1
-        }
-      }
-      return failed
-    },
+      const uploads = rows.flatMap(({ file }, index) => {
+        const id = added[index]?.id
+        return file && id !== undefined ? [(seen: string) => api.uploadPersonDocument(permitId, id, file, false, seen)] : []
+      })
+      return (await attachScans(qc, saved, uploads, still)).failed
+    }),
     onSuccess: (failed, rows) => {
       invalidate()
       // Keep what was typed for the next people while these were being saved.
@@ -257,30 +265,38 @@ export function PermitDetailDialog({
     e.target.value = '' // allow re-picking the same filename
   }
 
+  const onScanError = (err: unknown, _vars: unknown, toastId: string | number | undefined): void => {
+    if (err instanceof SessionEnded) return toast.dismiss(toastId)
+    toast.error(apiErrorMessage(err), { id: toastId, reference: permit?.permit_no ?? undefined })
+    if (isGone(err)) void forgetPermit(qc, permitId)
+    else if (!lostAccess(qc, err)) invalidate()
+  }
+
+  // The scan is only attached. What it could fill in is offered by Edit, which says that
+  // the letter is then made again.
   const personDoc = useMutation({
     onMutate: () => toast.loading(t('application.attachments.uploading'), { reference: permit?.permit_no ?? undefined }),
-    mutationFn: ({ personId, file }: { personId: number; file: File }) =>
-      api.uploadPersonDocument(permitId, personId, file),
-    onSuccess: (_data, _vars, toastId) => {
+    mutationFn: ({ personId, file, seen }: { personId: number; file: File; seen: string }) =>
+      forThisAccount(qc, () => api.uploadPersonDocument(permitId, personId, file, false, seen)),
+    onSuccess: (saved, _vars, toastId) => {
+      // At once, so that the next scan is for the permit as this one left it.
+      qc.setQueryData(['permit', permitId], saved)
       invalidate()
       toast.success(t('permits.doc.scanAttached'), { id: toastId, reference: permit?.permit_no ?? undefined })
     },
-    onError: (err, _vars, toastId) =>
-      toast.error(apiErrorMessage(err), { id: toastId, reference: permit?.permit_no ?? undefined }),
+    onError: onScanError,
   })
 
   const addVehicle = useMutation({
-    mutationFn: async (row: VehicleRow) => {
+    mutationFn: (row: VehicleRow) => forThisAccount(qc, async (still) => {
       const saved = await api.addPermitVehicle(permitId, vehiclePayload(row))
-      const added = saved.vehicles?.at(-1)
-      if (!row.file || !added) return
-      try {
-        await api.uploadVehicleDocument(permitId, added.id, row.file, false)
-      } catch {
-        // The vehicle is saved, so keep the form clear and say what is left to attach.
-        toast.warning(t('permits.attachFailed', { count: 1 }), { reference: permit?.permit_no ?? undefined })
-      }
-    },
+      const id = saved.vehicles?.at(-1)?.id
+      const { file } = row
+      if (!file || id === undefined) return
+      const { failed } = await attachScans(qc, saved, [(seen) => api.uploadVehicleDocument(permitId, id, file, false, seen)], still)
+      // The vehicle is saved, so keep the form clear and say what is left to attach.
+      if (failed) toast.warning(t('permits.attachFailed', { count: failed }), { reference: permit?.permit_no ?? undefined })
+    }),
     onSuccess: (_data, row) => {
       invalidate()
       setVehicle((current) => (current.key === row.key ? newVehicle() : current))
@@ -330,14 +346,15 @@ export function PermitDetailDialog({
 
   const vehicleDoc = useMutation({
     onMutate: () => toast.loading(t('application.attachments.uploading'), { reference: permit?.permit_no ?? undefined }),
-    mutationFn: ({ vehicleId, file }: { vehicleId: number; file: File }) =>
-      api.uploadVehicleDocument(permitId, vehicleId, file),
-    onSuccess: (_data, _vars, toastId) => {
+    mutationFn: ({ vehicleId, file, seen }: { vehicleId: number; file: File; seen: string }) =>
+      forThisAccount(qc, () => api.uploadVehicleDocument(permitId, vehicleId, file, false, seen)),
+    onSuccess: (saved, _vars, toastId) => {
+      // At once, so that the next scan is for the permit as this one left it.
+      qc.setQueryData(['permit', permitId], saved)
       invalidate()
       toast.success(t('permits.doc.scanAttached'), { id: toastId, reference: permit?.permit_no ?? undefined })
     },
-    onError: (err, _vars, toastId) =>
-      toast.error(apiErrorMessage(err), { id: toastId, reference: permit?.permit_no ?? undefined }),
+    onError: onScanError,
   })
 
   const openBlob = async (fetcher: () => Promise<Blob>, fallbackName: string): Promise<void> => {
@@ -688,8 +705,8 @@ export function PermitDetailDialog({
                             label={t('permits.person.idDoc')}
                             canManage={canEdit && !isRevoked}
                             needed={!isRevoked}
-                            busy={personDoc.isPending}
-                            onUpload={(file) => personDoc.mutate({ personId: p.id, file })}
+                            busy={personDoc.isPending || vehicleDoc.isPending}
+                            onUpload={(file) => personDoc.mutate({ personId: p.id, file, seen: lastChange(permit) })}
                             onPreview={() => void previewPersonDoc(p.id)}
                           />
                           {canEdit && !isRevoked && (
@@ -788,8 +805,8 @@ export function PermitDetailDialog({
                             label={t('permits.vehicle.licence')}
                             canManage={canEdit && !isRevoked}
                             needed={!isRevoked}
-                            busy={vehicleDoc.isPending}
-                            onUpload={(file) => vehicleDoc.mutate({ vehicleId: v.id, file })}
+                            busy={personDoc.isPending || vehicleDoc.isPending}
+                            onUpload={(file) => vehicleDoc.mutate({ vehicleId: v.id, file, seen: lastChange(permit) })}
                             onPreview={() => void previewVehicleDoc(v.id)}
                           />
                           {canEdit && !isRevoked && (

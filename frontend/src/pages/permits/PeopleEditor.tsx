@@ -5,10 +5,12 @@
  */
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { lostAccess } from './lostAccess'
 import { RosterSuggestions, RosterTools } from './RosterTools'
 import { ScanSlot } from './ScanSlot'
 import {
@@ -32,13 +34,14 @@ export const rosterInputCls =
 
 const SUGGESTED = ['nationality', 'role'] as const
 
-async function readId(file: File): Promise<(row: PersonRow) => PersonRow> {
+async function readId(qc: QueryClient, file: File): Promise<(row: PersonRow) => PersonRow> {
   try {
     const result = await api.scanEmiratesId(file)
     const found = [result.name, result.uae_id].filter(Boolean).length
     const state = found === 2 ? 'read' : found === 1 ? 'partial' : 'failed'
     return (row) => finishScan(row, file, state, PERSON_SCAN_FIELDS, result)
-  } catch {
+  } catch (err) {
+    lostAccess(qc, err)
     // The scan is still attached; only the reading failed.
     return (row) => finishScan(row, file, 'failed', PERSON_SCAN_FIELDS)
   }
@@ -68,13 +71,14 @@ export function PeopleEditor({
   locked?: readonly PersonRow[]
 }): React.JSX.Element {
   const { t } = useTranslation()
+  const qc = useQueryClient()
   const suggestId = useId()
   const queue = useScanQueue<PersonRow>({
     onRows,
     blank: newPerson,
     isBlank: isBlankPerson,
     start: (row, file) => startScan(row, file, PERSON_SCAN_FIELDS),
-    read: readId,
+    read: (file) => readId(qc, file),
   })
   const patch = (key: string, field: 'name' | 'uae_id' | 'role' | 'nationality', value: string): void =>
     onRows((current) => current.map((row) => (row.key === key ? { ...row, [field]: value } : row)))

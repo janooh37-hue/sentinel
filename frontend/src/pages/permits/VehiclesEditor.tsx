@@ -4,12 +4,14 @@
  */
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { EMIRATES } from './emirates'
 import { rosterInputCls } from './PeopleEditor'
+import { lostAccess } from './lostAccess'
 import { RosterSuggestions, RosterTools } from './RosterTools'
 import { ScanSlot } from './ScanSlot'
 import {
@@ -35,13 +37,15 @@ const TEXT_FIELDS: { field: 'plate_category' | 'traffic_no' | 'make_model' | 'co
 ]
 const fieldCls = 'flex min-w-0 flex-col gap-1'
 
-async function readLicence(file: File): Promise<(row: VehicleRow) => VehicleRow> {
+async function readLicence(qc: QueryClient, file: File): Promise<(row: VehicleRow) => VehicleRow> {
   try {
     const result = await api.scanVehicleLicence(file)
     const found = [result.plate_no, result.make_model].filter(Boolean).length
     const state = found === 2 ? 'read' : found === 1 ? 'partial' : 'failed'
     return (row) => finishScan(row, file, state, VEHICLE_SCAN_FIELDS, result)
-  } catch {
+  } catch (err) {
+    lostAccess(qc, err)
+    // The scan is still attached; only the reading failed.
     return (row) => finishScan(row, file, 'failed', VEHICLE_SCAN_FIELDS)
   }
 }
@@ -65,6 +69,7 @@ export function VehicleFields({
   onFile?: (file: File) => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
+  const qc = useQueryClient()
   const set = (field: keyof VehicleRow, value: string): void => onRow((current) => ({ ...current, [field]: value }))
 
   const unread = (['plate_emirate', 'reg_expiry'] as const).flatMap((field) => {
@@ -74,7 +79,7 @@ export function VehicleFields({
 
   const read = async (file: File): Promise<void> => {
     onRow((current) => startScan(current, file, VEHICLE_SCAN_FIELDS))
-    onRow(await readLicence(file))
+    onRow(await readLicence(qc, file))
   }
 
   return (
@@ -168,13 +173,14 @@ export function VehiclesEditor({
   onPasted: (text: string) => void
 }): React.JSX.Element {
   const { t } = useTranslation()
+  const qc = useQueryClient()
   const suggestId = useId()
   const queue = useScanQueue<VehicleRow>({
     onRows,
     blank: newVehicle,
     isBlank: isBlankVehicle,
     start: (row, file) => startScan(row, file, VEHICLE_SCAN_FIELDS),
-    read: readLicence,
+    read: (file) => readLicence(qc, file),
   })
 
   return (

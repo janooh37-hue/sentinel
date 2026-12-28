@@ -48,7 +48,8 @@ import {
   type PersonRow,
   type VehicleRow,
 } from './rosterRows'
-import { isGone, lostAccess } from './lostAccess'
+import { attachScans, lastChange } from './attachScans'
+import { SessionEnded, forThisAccount, forgetPermit, isGone, lostAccess } from './lostAccess'
 import { useLeaveGuard } from './useLeaveGuard'
 import { loadPreviousPermit, sameName, usePreviousPermit } from './usePreviousPermit'
 
@@ -86,9 +87,6 @@ function accessOf(permit: PermitRead | null | undefined): FormAccessAreas {
       }
     : { ...EMPTY_ACCESS_AREAS, work_residence: permit?.zones.includes('work_residence') ?? false }
 }
-
-/** What an edit names as the version of the permit it was made on. */
-const lastChange = (permit: PermitRead): string => permit.updated_at ?? permit.created_at
 
 const sameAccess = (one: FormAccessAreas, other: FormAccessAreas): boolean =>
   one.work_residence === other.work_residence &&
@@ -254,7 +252,7 @@ function PermitForm({
   ]
 
   const copyPrevious = useMutation({
-    mutationFn: (id: number) => loadPreviousPermit(id),
+    mutationFn: (id: number) => loadPreviousPermit(id, canAttach),
     onSuccess: (copied) => {
       onDirty()
       // A second copy takes the place of the first: only one company's details belong here.
@@ -294,7 +292,7 @@ function PermitForm({
   const canSave = blockers.length === 0 && !copyPrevious.isPending
 
   /** Saves the header, people and vehicles together, then attaches the new scans. */
-  const saveEdit = async (before: PermitRead, header: PermitUpdate): Promise<SavedPermit> => {
+  const saveEdit = async (before: PermitRead, header: PermitUpdate, still: () => void): Promise<SavedPermit> => {
     let saved = before
     let letterError: ApiError | undefined
     if (!onlyScans) {
@@ -315,25 +313,21 @@ function PermitForm({
     const added = <T extends { id: number }>(now: T[], old: T[]): T[] => now.filter((entry) => !old.some(({ id }) => id === entry.id))
     const newPeople = added(saved.people, before.people)
     const newVehicles = added(saved.vehicles, before.vehicles)
-    let failed = 0
+    let lost = 0
+    const uploads: ((seen: string) => Promise<PermitRead>)[] = []
     for (const row of [...listed, ...listedVehicles]) {
       const isPerson = 'uae_id' in row
       const id = row.id ?? (isPerson ? newPeople : newVehicles).shift()?.id
-      if (!row.file) continue
-      if (id === undefined) {
-        failed += 1
-        continue
-      }
-      try {
-        saved = await (isPerson
-          ? api.uploadPersonDocument(before.id, id, row.file, false, lastChange(saved))
-          : api.uploadVehicleDocument(before.id, id, row.file, false, lastChange(saved)))
-      } catch (err) {
-        // Nothing is saved yet: the form stays open and says why.
-        if (saved === before && err instanceof ApiError && [401, 403, 404, 409].includes(err.status)) throw err
-        failed += 1
-      }
+      const { file } = row
+      if (!file) continue
+      if (id === undefined) lost += 1
+      else uploads.push((seen) => (isPerson ? api.uploadPersonDocument : api.uploadVehicleDocument)(before.id, id, file, false, seen))
     }
+    const scans = await attachScans(qc, saved, uploads, still)
+    // Nothing is saved: say why, and keep the form and its scans to try again.
+    if (onlyScans && scans.permit === before && scans.failed > 0) throw scans.error
+    saved = scans.permit
+    const failed = scans.failed + lost
     if (failed > 0) toast.warning(t('permits.attachFailed', { count: failed }), { reference: saved.permit_no ?? undefined })
     return { permit: saved, letterError }
   }
@@ -341,7 +335,7 @@ function PermitForm({
   const mutation = useMutation({
     onMutate: () => onSaving(true),
     onSettled: () => onSaving(false),
-    mutationFn: async (): Promise<SavedPermit> => {
+    mutationFn: () => forThisAccount(qc, async (still): Promise<SavedPermit> => {
       const header = {
         company: company.trim(),
         access_areas: accessAreas,
@@ -349,9 +343,9 @@ function PermitForm({
         validity,
         purpose: purpose.trim() || null,
       }
-      if (permit) return saveEdit(permit, header)
+      if (permit) return saveEdit(permit, header, still)
 
-      let created = await api.createPermit({
+      const created = await api.createPermit({
         ...header,
         manager_id: managerId,
         send_for_approval: sendForApproval,
@@ -361,30 +355,23 @@ function PermitForm({
       // Scans are attached after the permit exists. A failure leaves the permit standing,
       // so it is counted and reported once instead of failing the save.
       const { id } = created
-      const uploads: (() => Promise<PermitRead>)[] = []
+      const uploads: ((seen: string) => Promise<PermitRead>)[] = []
       if (docFile) uploads.push(() => api.uploadPermitDocument(id, docFile))
       // The server returns people and vehicles in the order they were sent.
       listed.forEach((row, index) => {
         const { file } = row
         const person = created.people?.[index]
-        if (file && person) uploads.push(() => api.uploadPersonDocument(id, person.id, file, false))
+        if (file && person) uploads.push((seen) => api.uploadPersonDocument(id, person.id, file, false, seen))
       })
       listedVehicles.forEach((row, index) => {
         const { file } = row
         const vehicle = created.vehicles?.[index]
-        if (file && vehicle) uploads.push(() => api.uploadVehicleDocument(id, vehicle.id, file, false))
+        if (file && vehicle) uploads.push((seen) => api.uploadVehicleDocument(id, vehicle.id, file, false, seen))
       })
-      let failed = 0
-      for (const upload of uploads) {
-        try {
-          created = await upload()
-        } catch {
-          failed += 1
-        }
-      }
-      if (failed > 0) toast.warning(t('permits.attachFailed', { count: failed }), { reference: created.permit_no ?? undefined })
-      return { permit: created }
-    },
+      const { permit: saved, failed } = await attachScans(qc, created, uploads, still)
+      if (failed > 0) toast.warning(t('permits.attachFailed', { count: failed }), { reference: saved.permit_no ?? undefined })
+      return { permit: saved }
+    }),
     onSuccess: ({ permit: data, letterError }) => {
       void qc.invalidateQueries({ queryKey: ['permits-list'] })
       void qc.invalidateQueries({ queryKey: ['permits-summary'] })
@@ -405,10 +392,11 @@ function PermitForm({
       onDone(data)
     },
     onError: (err) => {
+      if (err instanceof SessionEnded) return
       toast.error(apiErrorMessage(err))
+      if (permit && isGone(err)) void forgetPermit(qc, permit.id)
       // So that the permit under the form, and the form when reopened, show how it is now.
-      for (const queryKey of permit ? [['permit', permit.id], ['permits-list'], ['permits-summary']] : [])
-        void qc.invalidateQueries({ queryKey })
+      else if (permit) for (const queryKey of [['permit', permit.id], ['permits-list'], ['permits-summary']]) void qc.invalidateQueries({ queryKey })
       if (lostAccess(qc, err) || isGone(err)) onLost()
     },
   })

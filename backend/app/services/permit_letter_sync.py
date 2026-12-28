@@ -16,14 +16,14 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.errors import ConflictError, ValidationFailedError
+from app.api.errors import AppError, ConflictError, ValidationFailedError
 from app.core.extraction.vehicle_licence import normalize_arabic_digits
 from app.core.permit_letter import VEHICLES_TITLE
 from app.core.permit_letter_reader import LetterRoster, LetterRow, read_permit_letter
 from app.core.record_lock import record_lock
-from app.db.models import AuditLog, BookVersion, Permit, PermitPerson, PermitVehicle, User
+from app.db.models import AuditLog, Book, BookVersion, Permit, PermitPerson, PermitVehicle, User
 from app.schemas.permit import PermitLetterChanges, PermitLetterReplaced
-from app.services import perm_service, permit_service
+from app.services import book_service, perm_service, permit_service
 from app.services.employee_service import arabic_fold
 
 log = logging.getLogger(__name__)
@@ -54,7 +54,8 @@ class _Key:
     optional: tuple[str, ...] = ()
     # Names the entry by itself. Without it one row must be alike to one entry only.
     sure: bool = False
-    # A sure number on a row that has another entry's name is a mix-up, not that number's row.
+    # A sure number on a row that is another entry by its name, or by what the car is, is a
+    # mix-up, not that number's row.
     but_not: _Key | None = None
     # Every detail is the same, so as many rows as entries are those entries, in any order.
     whole: bool = False
@@ -87,6 +88,7 @@ _CAR = ("traffic_no", "make_model", "colour", "reg_expiry")
 # Surest first, so a corrected name or number changes that entry and its scan stays with it.
 # A scan proves one vehicle, so a key never pairs two whose other details differ.
 _NAME = _Key(("name",))
+_SAME_CAR = _Key(("make_model",), agree=_CAR)
 _PERSON_KEYS = (
     _Key(_PERSON, optional=_PERSON, whole=True),
     _Key(("uae_id",), sure=True, but_not=_NAME),
@@ -94,7 +96,7 @@ _PERSON_KEYS = (
 )
 _VEHICLE_KEYS = (
     _Key(_PLATE + _CAR, optional=_PLATE + _CAR, whole=True),
-    _Key(_PLATE, optional=_PLATE[1:], sure=True),
+    _Key(_PLATE, optional=_PLATE[1:], sure=True, but_not=_SAME_CAR),
     _Key(("plate_no",), agree=_CAR),  # A corrected emirate or category.
     _Key(_CAR),  # A corrected plate. The traffic number alone is the owner's.
     _Key(("make_model",), agree=_PLATE + _CAR, one_plate=True),
@@ -145,10 +147,23 @@ def _differences(entry: Entry, row: LetterRow) -> dict[str, Any]:
     }
 
 
+def _current_letter(db: Session, row: Permit, user: User) -> Book | None:
+    """The letter's Record, when ``user`` may read the paper as it is now. Seeing the
+    Record on a permit is not enough: its names and numbers come from the paper."""
+    book = db.get(Book, row.book_id) if row.book_id is not None else None
+    if book is None or not book.versions:
+        return None
+    try:
+        book_service.resolve_book_read_access(db, user, book, version_id=book.versions[-1].id)
+    except AppError:
+        return None
+    return book
+
+
 def _letter(db: Session, row: Permit, user: User) -> LetterRoster | None:
     """The tables of the current letter, when it was edited in Word and ``user`` may
     read it. A letter Sentinel wrote comes from the permit, so it has nothing to add."""
-    book = permit_service.readable_book(db, row.book_id, user)
+    book = _current_letter(db, row, user)
     if book is None or not permit_service.edited_in_word(book):
         return None
     return _tables(db, book.versions[-1])
@@ -246,7 +261,7 @@ def letter_changes(db: Session, row: Permit, *, user: User) -> PermitLetterChang
     if row.status == "revoked":
         return PermitLetterChanges()
     changes = _summary(_plan(row, _letter(db, row, user)))
-    book = permit_service.readable_book(db, row.book_id, user)
+    book = _current_letter(db, row, user)
     if book is not None and _found(changes):
         changes.token = f"{book.versions[-1].id}-{(row.updated_at or row.created_at).isoformat()}"
     return changes
@@ -290,7 +305,7 @@ def apply_letter(db: Session, permit_id: int, *, user: User, token: str | None =
 def _only_word_changed(db: Session, row: Permit, *, user: User, opened_at: datetime) -> bool:
     """Whether what differs now was changed in Word, and not on the permit: the letter
     before this save said what the permit says, and neither moved while Word was open."""
-    book = permit_service.readable_book(db, row.book_id, user)
+    book = _current_letter(db, row, user)
     if book is None or len(book.versions) < 2:
         return False
     if row.updated_at is not None and row.updated_at > opened_at:

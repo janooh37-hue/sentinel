@@ -936,7 +936,9 @@ def update_permit(
     db: Session, permit_id: int, payload: PermitUpdate, *, actor: str | None = None
 ) -> Permit:
     row = get_permit(db, permit_id)
-    _refuse_moved(row, payload.seen_at)
+    if "seen_at" in payload.model_fields_set:
+        # An empty ``updated_at`` was seen: the permit was as it was made.
+        _refuse_moved(row, payload.seen_at or row.created_at)
     if row.status == "revoked":
         raise ValidationFailedError(
             "PERMIT_REVOKED", "A revoked permit cannot be edited.", id=permit_id
@@ -1025,7 +1027,8 @@ def _save_roster(row: Permit, payload: PermitUpdate) -> None:
         if car.id in payload.remove_vehicles:
             car.removed_at = now
     for entry in payload.people:
-        values = entry.model_dump(exclude={"id"})
+        # As for a vehicle, what an edit of someone does not name stays.
+        values = entry.model_dump(exclude={"id"}, exclude_unset=True)
         if entry.id is not None:
             _assign(_active_entry(row, "person", entry.id), values)
         else:

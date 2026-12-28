@@ -186,8 +186,8 @@ def read_permit_letter(path: Path) -> LetterRoster:
         found = _recognise(rows, roster)
         if found is not None:
             known = found
-            # A renamed or repeated heading would lose what is under it, so nothing is
-            # taken unasked.
+            # A renamed or repeated heading would lose what is under it, so the table is not
+            # taken at all.
             other = [
                 cell or "—"
                 for index, cell in enumerate(found.headings)
@@ -195,6 +195,7 @@ def read_permit_letter(path: Path) -> LetterRoster:
             ]
             if other:
                 roster.unread.append(_line(other))
+                known.entries = []
         elif known is None or not _continues(known, rows):
             # Not one of ours, nor the rest of one split in two. The facts above the tables
             # have two columns; anything wider may be a list with its headings changed.

@@ -256,6 +256,7 @@ class PermitUpdate(BaseModel):
     remove_vehicles: list[int] = Field(default_factory=list)
     # When the permit had last changed (or was made) as it was opened. The edit is refused
     # when it moved since, also when that was this same edit and only its answer was lost.
+    # Left out, nothing is checked: sent twice, a new entry without a number is added twice.
     seen_at: datetime | None = None
 
     @model_validator(mode="after")

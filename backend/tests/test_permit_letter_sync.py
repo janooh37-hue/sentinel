@@ -19,7 +19,15 @@ from pydantic import ValidationError
 from app.api.errors import ConflictError, ValidationFailedError
 from app.api.v1.permits import update_permit
 from app.core.clock import organization_today
-from app.db.models import AuditLog, Book, BookCategory, BookEditSession, User
+from app.db.models import (
+    AuditLog,
+    Book,
+    BookCategory,
+    BookEditSession,
+    BookRevisionAccess,
+    User,
+    UserPermission,
+)
 from app.schemas.permit import PermitCreate, PermitUpdate, VehicleLicenceScan
 from app.services import (
     artifact_service,
@@ -780,9 +788,13 @@ def test_a_renamed_heading_loses_nothing_silently(env, admin):
     _edit_in_word(env, permit, admin, change)
     assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر"]
     assert _changes(env, permit, admin)["unread"] == ["الوظيفة"]
+    # Asked for, it still takes nobody without the job that could not be read.
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر"]
 
 
-def test_plates_swapped_between_two_cars_wait_for_a_person(env, admin):
+@pytest.mark.parametrize("colour", ["أبيض", None])
+def test_plates_swapped_between_two_cars_wait_for_a_person(env, admin, colour):
     other = {**CAR, "plate_no": "67890", "make_model": "نيسان", "traffic_no": "888"}
     permit = _permit(env, vehicles=[CAR, other])
 
@@ -790,13 +802,30 @@ def test_plates_swapped_between_two_cars_wait_for_a_person(env, admin):
         first, second = vehicles.rows[2].cells[0], vehicles.rows[3].cells[0]
         first.text, second.text = second.text, first.text
 
+    for car, licence in zip(permit.vehicles, ("toyota.png", "nissan.png"), strict=True):
+        car.license_doc_path = licence
+        car.colour = colour
+    env.commit()
+    permit_service.regenerate_permit_book(env, permit)
+
+    def cars() -> list[tuple[str | None, ...]]:
+        env.expire_all()
+        row = permit_service.get_permit(env, permit.id)
+        return [(v.plate_no, v.make_model, v.license_doc_path) for v in row.vehicles]
+
+    before = [("12345", "تويوتا", "toyota.png"), ("67890", "نيسان", "nissan.png")]
     _edit_in_word(env, permit, admin, swap)
-    row = permit_service.get_permit(env, permit.id)
-    assert [(v.plate_no, v.make_model) for v in row.vehicles] == [
-        ("12345", "تويوتا"),
-        ("67890", "نيسان"),
-    ]
-    assert len(_changes(env, permit, admin)["replaced"]) == 2
+    assert cars() == before
+    changes = _changes(env, permit, admin)
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    if colour:
+        assert len(changes["replaced"]) == 2
+        # Each licence stays with its car, whose plate is now the other one.
+        assert cars() == [("67890", "تويوتا", "toyota.png"), ("12345", "نيسان", "nissan.png")]
+    else:
+        # Cars that are not described in full may be others, so nothing is taken.
+        assert changes == {"unread": ["67890", "12345"]}
+        assert cars() == before
 
 
 def test_two_new_rows_with_one_id_both_wait(env, admin):
@@ -840,6 +869,8 @@ def test_a_repeated_id_column_loses_nothing_silently(env, admin):
     _edit_in_word(env, permit, admin, change)
     assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر"]
     assert _changes(env, permit, admin)["unread"]
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر"]
 
 
 def test_a_letter_cannot_give_two_people_one_id(env, admin):
@@ -853,3 +884,59 @@ def test_a_letter_cannot_give_two_people_one_id(env, admin):
         permit_letter_sync.apply_letter(env, permit.id, user=admin)
     env.rollback()
     assert [p.uae_id for p in permit.people] == [PERSON["uae_id"], OTHER["uae_id"]]
+
+
+def test_a_letter_is_read_only_by_someone_who_may_open_its_current_paper(env, admin, monkeypatch):
+    permit = _permit(env)
+    with monkeypatch.context() as patch:
+        patch.setattr(permit_letter_sync, "after_word_save", lambda *a, **k: None)
+        _edit_in_word(env, permit, admin, _add_two)
+    editor = _user(env, "manager")
+    for capability, effect in (("permits.edit", "grant"), ("books.view", "deny")):
+        env.add(UserPermission(user_id=editor.id, capability=capability, effect=effect))
+    env.commit()
+    shown = permit_letter_sync.letter_changes(env, permit, user=admin).token
+
+    assert _changes(env, permit, editor) == {}
+    with pytest.raises(ConflictError):
+        permit_letter_sync.apply_letter(env, permit.id, user=editor, token=shown)
+    permit_letter_sync.apply_letter(env, permit.id, user=editor)
+    assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر"]
+
+    # Whoever the current paper was sent to may read it. An older revision is not enough.
+    versions = env.get(Book, permit.book_id).versions
+    access = BookRevisionAccess(
+        version_id=versions[0].id,
+        user_id=editor.id,
+        kind="reviewer",
+        state="approved",
+        decided_at=permit_service._utcnow(),
+    )
+    env.add(access)
+    env.commit()
+    assert _changes(env, permit, editor) == {}
+    access.version_id = versions[-1].id
+    env.commit()
+    assert _changes(env, permit, editor)["people_added"] == ["خالد سالم"]
+
+
+def test_an_edit_made_on_a_permit_never_edited_is_not_repeated(env):
+    permit = _permit(env)
+    assert permit.updated_at is None
+    payload = PermitUpdate(vehicles=[{"make_model": "رافعة"}], seen_at=None)
+    permit_service.update_permit(env, permit.id, payload)
+    with pytest.raises(ConflictError):
+        permit_service.update_permit(env, permit.id, payload)
+    assert _state(env, permit)[1] == ["12345", None]
+
+
+def test_an_edit_of_a_name_keeps_the_other_details(env):
+    permit = _permit(env)
+    edit = PermitUpdate(people=[{"id": permit.people[0].id, "name": "علي حسين"}])
+    person = permit_service.update_permit(env, permit.id, edit).people[0]
+    assert (person.name, person.uae_id, person.nationality, person.role) == (
+        "علي حسين",
+        PERSON["uae_id"],
+        PERSON["nationality"],
+        PERSON["role"],
+    )
