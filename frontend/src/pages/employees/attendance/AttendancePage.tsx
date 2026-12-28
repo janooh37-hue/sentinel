@@ -11,6 +11,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Clock3 } from 'lucide-react'
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Trans, useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
@@ -209,9 +210,10 @@ function AttendancePageBody(): React.JSX.Element | null {
   const client = useQueryClient()
   const periodQuery = useQuery({
     queryKey: ['attendance-period', periodParams] as const,
-    queryFn: async (): Promise<AttendancePeriodRegister | ApiError> => {
+    queryFn: async (): Promise<(AttendancePeriodRegister & { judgedAt: number }) | ApiError> => {
       try {
-        return await api.getAttendancePeriod(periodParams)
+        // Rows kept while the next filter loads are still judged by their own time.
+        return { ...await api.getAttendancePeriod(periodParams), judgedAt: Date.now() }
       } catch (error) {
         if (!lostAccess(error)) throw error
         // A thrown refusal would leave the rows cached, and Ctrl+P would still print them.
@@ -227,7 +229,8 @@ function AttendancePageBody(): React.JSX.Element | null {
   })
   const refused = period !== null && periodQuery.data instanceof ApiError
   const periodData = period && !(periodQuery.data instanceof ApiError) ? periodQuery.data : undefined
-  const periodNow = useMemo(() => new Date(periodQuery.dataUpdatedAt), [periodQuery.dataUpdatedAt])
+  const judgedAt = periodData?.judgedAt ?? 0
+  const periodNow = useMemo(() => new Date(judgedAt), [judgedAt])
   const query = period ? periodQuery : dayQuery
   const printable = query.isSuccess && !query.isPlaceholderData && !refused
 
@@ -361,8 +364,11 @@ function AttendancePageBody(): React.JSX.Element | null {
         saveOrShareBlob(blob, filename)
         return
       }
-      // The very sheet «Print» prints, printed by the server's browser.
+      // The very sheet «Print» prints, printed by the server's browser. The events stamp it with
+      // the present time, as the print dialog does, and then restore the page title.
+      flushSync(() => { window.dispatchEvent(new Event('beforeprint')) })
       const html = document.querySelector('.print-attendance')?.outerHTML ?? ''
+      window.dispatchEvent(new Event('afterprint'))
       saveOrShareBlob(await api.attendanceRegisterPdf({ html, lang: language }), `${name}.pdf`)
     },
     onMutate: () => toast.loading(t('attendance.toolbar.exporting')),

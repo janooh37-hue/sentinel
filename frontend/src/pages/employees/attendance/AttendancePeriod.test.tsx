@@ -9,7 +9,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 import { ApiError, type AttendancePeriodRegister, type AttendancePeriodRow } from '@/lib/api'
 
-const { getAttendancePeriod, listAttendanceDay, fetchAttendancePeriodExport } = vi.hoisted(() => ({
+const { getAttendancePeriod, listAttendanceDay, fetchAttendancePeriodExport, attendanceRegisterPdf } = vi.hoisted(() => ({
+  attendanceRegisterPdf: vi.fn(),
   getAttendancePeriod: vi.fn(),
   listAttendanceDay: vi.fn(),
   fetchAttendancePeriodExport: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('@/lib/api', async (orig) => {
       getAttendancePeriod,
       listAttendanceDay,
       fetchAttendancePeriodExport,
+      attendanceRegisterPdf,
       listAttendanceExceptions: async () => ({ items: [], next_cursor: null }),
     },
   }
@@ -88,6 +90,7 @@ beforeEach(() => {
   getAttendancePeriod.mockResolvedValue(register())
   listAttendanceDay.mockResolvedValue({ items: ITEMS, next_cursor: null })
   fetchAttendancePeriodExport.mockResolvedValue({ blob: new Blob(), filename: 'x.xlsx' })
+  attendanceRegisterPdf.mockResolvedValue(new Blob())
 })
 
 it('prints every company of a period in one continuous list', async () => {
@@ -162,6 +165,39 @@ it('has nothing to print while a new filter is still loading', async () => {
 
   await waitFor(() => expect(document.querySelector('.print-attendance')).toBeNull())
   expect(screen.getAllByTestId('attendance-register-unit')).not.toHaveLength(0)
+})
+
+it('keeps the verdicts of the rows on screen while a new filter is loading', async () => {
+  const unjudged: AttendancePeriodRow = { ...row(4, '2026-12-04', 'Alpha', 'Never Came', true), presence_state: 'scheduled' }
+  getAttendancePeriod.mockResolvedValue(register({ items: [unjudged] }))
+  open(DECEMBER)
+  const unit = await screen.findByTestId('attendance-register-unit')
+  const verdict = unit.textContent
+  expect(verdict).toContain('Absent')
+  getAttendancePeriod.mockReturnValue(new Promise(() => {}))
+  await userEvent.click(button(/^Absent 2$/))
+
+  await waitFor(() => expect(getAttendancePeriod).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'absent' })))
+  expect(screen.getByTestId('attendance-register-unit').textContent).toBe(verdict)
+})
+
+it('stamps a saved PDF with the time it was saved', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-12-28T04:00:00Z') })
+  try {
+    open(DECEMBER)
+    await screen.findAllByTestId('attendance-register-unit')
+    const title = document.title
+    vi.setSystemTime(new Date('2026-12-28T06:00:00Z'))
+    fireEvent.click(button('PDF'))
+
+    await waitFor(() => expect(attendanceRegisterPdf).toHaveBeenCalled())
+    const html = String(attendanceRegisterPdf.mock.calls[0]![0].html)
+    const stamp = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-testid="attendance-print-stamp"]')
+    expect(stamp?.textContent).toContain('10:00')
+    expect(document.title).toBe(title)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('keeps the chosen shift clearable when the company has none', async () => {
