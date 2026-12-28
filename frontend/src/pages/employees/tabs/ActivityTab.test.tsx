@@ -305,6 +305,18 @@ describe('ActivityTab summary and filter', () => {
     expect(screen.getByTestId('activity-entry-leave-1')).toBeInTheDocument()
   })
 
+  it('reads an earlier period again on the way back, and shows it', async () => {
+    renderActivity([item('violation', 1)])
+    await screen.findByTestId('activity-entry-violation-1')
+    const periods = screen.getByRole('combobox', { name: 'Period' })
+    fireEvent.change(periods, { target: { value: 'all' } })
+    await waitFor(() => expect(getActivityStatement).toHaveBeenCalledTimes(2))
+    await screen.findByTestId('activity-entry-violation-1')
+    fireEvent.change(periods, { target: { value: 'year' } })
+    await waitFor(() => expect(getActivityStatement).toHaveBeenCalledTimes(3))
+    expect(await screen.findByTestId('activity-entry-violation-1')).toBeInTheDocument()
+  })
+
   it.each([0, 1])('says that absences are withheld beside %s other entries', async (others) => {
     const items = others ? [item('violation', 1)] : []
     getActivityStatement.mockResolvedValue({ ...statement(items), absences_withheld: true })

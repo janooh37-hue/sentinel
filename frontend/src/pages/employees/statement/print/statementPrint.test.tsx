@@ -34,6 +34,7 @@ vi.mock('@/components/employees/useAttendanceAttention', () => ({ siteToday: () 
 
 import { activityStatementQueryKey } from '../activityStatementQuery'
 import { ACTIVITY_STATEMENT_QUERY } from '../statementModel'
+import { DUTY_COVER_READ_CAPS } from '@/lib/dutyCover'
 import { ActivityPrintPage } from './ActivityPrintPage'
 import { AttendancePrintPage } from './AttendancePrintPage'
 
@@ -205,18 +206,29 @@ describe('activity print setup', () => {
     expect(section).not.toHaveTextContent(/[٠-٩]/)
   })
 
-  it('does not show a protected preview from cache before its scope is refreshed', async () => {
+  it.each([
+    { rows: 'cover', canReadCover: true, cached: () => withCovers, fresh: () => ({ ...withCovers, items: ITEMS }) },
+    {
+      rows: 'absence', canReadCover: false,
+      cached: () => ({ ...withCovers, items: [item('absence', 9, { note: 'Restricted receiving post' })], absences_withheld: false }),
+      fresh: () => ({ ...withCovers, items: [], absences_withheld: true }),
+    },
+  ])('shows no $rows rows from cache before this visit has read them', async ({ canReadCover, cached, fresh }) => {
+    if (!canReadCover) DUTY_COVER_READ_CAPS.forEach((cap) => denied.add(cap))
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    client.setQueryData(activityStatementQueryKey(7, 'G3190', '2026-01-01', '2026-10-27', true), withCovers)
+    client.setQueryData(activityStatementQueryKey(7, 'G3190', '2026-01-01', '2026-10-27', canReadCover), cached())
+    const earlier = activityStatementQueryKey(7, 'G3190', '2025-01-01', '2025-12-31', canReadCover)
+    client.setQueryData(earlier, cached())
     const request = deferred()
     getActivityStatement.mockReturnValueOnce(request.promise)
-    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=duty_cover,leave.annual', client)
-    await waitFor(() => expect(sheet()).toBeInTheDocument())
-    expect(sheet()).not.toHaveTextContent('Restricted receiving post')
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=duty_cover,absence,leave.annual', client)
+    await waitFor(() => expect(getActivityStatement).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText('Restricted receiving post')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Print' })).toBeDisabled()
-    request.resolve({ ...withCovers, items: ITEMS })
+    request.resolve(fresh())
     await waitFor(() => expect(screen.getByRole('button', { name: 'Print' })).toBeEnabled())
     expect(sheet()).not.toHaveTextContent('Restricted receiving post')
+    if (!canReadCover) expect(client.getQueryData(earlier)).toBeUndefined()
   })
 
   it('hides and evicts restricted paper rows after scope denial and recovers on retry without clearing other caches', async () => {

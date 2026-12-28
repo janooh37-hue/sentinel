@@ -57,7 +57,6 @@ export function ActivityPrintPage(): React.JSX.Element {
     toDate: requested.to,
     enabled: id !== '',
     canReadCover,
-    staleTime: canReadCover ? 0 : 60_000,
   })
 
   const absencesWithheld = statement.data?.absences_withheld === true
@@ -102,7 +101,7 @@ export function ActivityPrintPage(): React.JSX.Element {
   const emp = employee.data?.employee
   // A cut list cannot print as a complete statement.
   const truncated = statement.data?.truncated === true
-  const ready = !!emp && !!stationery && statement.isSuccess && !truncated && (!included.includes('duty_cover') || statement.coverAuthorized)
+  const ready = !!emp && !!stationery && statement.isSuccess && !truncated
 
   const print = (): void => {
     const coverIds = new Set<number>()
