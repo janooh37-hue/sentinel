@@ -120,7 +120,12 @@ export function AbsencesPage(): React.JSX.Element {
   }
 
   const writeFailed = (error: unknown): void => {
-    if (lostAccess(error)) void registerQuery.refetch()
+    if (lostAccess(error)) {
+      setSelected(new Set())
+      setDeleteKey(null)
+      if (overlay.value === 'edit' || overlay.value === 'email') overlay.close()
+      void registerQuery.discardAndReload()
+    }
     toast.error(apiErrorMessage(error))
   }
 
@@ -226,12 +231,12 @@ export function AbsencesPage(): React.JSX.Element {
     : selectedRows
   useEffect(() => {
     if (capabilitiesLoading) return
-    if (overlay.value === 'edit' && (!canEdit || (!registerQuery.isPending && !editing))) {
+    if (overlay.value === 'edit' && (!canEdit || lostAccess(registerQuery.error) || (registerQuery.isSuccess && !editing))) {
       overlay.close()
     } else if (emailOpen && (!canEmail || emailRows.length === 0)) {
       overlay.close()
     }
-  }, [canEdit, canEmail, capabilitiesLoading, editing, emailOpen, overlay, registerQuery.isPending, emailRows.length])
+  }, [canEdit, canEmail, capabilitiesLoading, editing, emailOpen, overlay, registerQuery.error, registerQuery.isSuccess, emailRows.length])
   const allFilteredSelected =
     filteredRows.length > 0 && filteredRows.every((row) => selected.has(rowKey(row)))
   const today = todayIso()
@@ -800,8 +805,8 @@ export function AbsencesPage(): React.JSX.Element {
         })}
         confirmLabel={t('common.delete')}
         destructive
-        onConfirm={async () => {
-          if (deleting) await deleteMutation.mutateAsync(deleting)
+        onConfirm={() => {
+          if (deleting) deleteMutation.mutate(deleting)
         }}
       />
     </div>

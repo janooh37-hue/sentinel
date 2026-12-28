@@ -74,6 +74,8 @@ export function useScopedRead<T extends object>(
     isPending: !settled || query.isPending,
     isSuccess: settled && query.isSuccess && !!snapshot,
     refetch: query.refetch,
+    // A refused write invalidates the snapshot even if the recovery read fails.
+    discardAndReload: () => client.resetQueries({ queryKey, exact: true }),
     confirmSnapshot: () => confirmSnapshot(client, queryKey, query),
   }
 }

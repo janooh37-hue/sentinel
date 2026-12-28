@@ -101,6 +101,25 @@ describe('AbsencesTab', () => {
     expect(JSON.stringify(client.getQueriesData({ queryKey: ['employee-absence-episodes'] }))).not.toContain('no call')
   })
 
+  it('keeps a confirmation through refresh but discards the episodes on a refused delete', async () => {
+    let finish!: (value: typeof RECORD) => void
+    listEmployeeAbsenceEpisodes.mockResolvedValueOnce(RECORD)
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      .mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Unavailable'))
+    deleteEmployeeAbsenceRange.mockRejectedValueOnce(new ApiError(403, 'ABSENCE_OUTSIDE_SCOPE', 'Denied'))
+    const { client } = renderTab()
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Delete' }))[0])
+    await screen.findByRole('dialog')
+    const refresh = client.refetchQueries({ queryKey: ['employee-absence-episodes'] })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await act(async () => { finish(RECORD); await refresh })
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    await screen.findByRole('button', { name: 'Retry' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(JSON.stringify(client.getQueriesData({ queryKey: ['employee-absence-episodes'] }))).not.toContain('no call')
+  })
+
   it('lists the episode runs with start, end, total, and notes', async () => {
     renderTab()
     expect(await screen.findByText('Jul 9, 2026')).toBeInTheDocument()

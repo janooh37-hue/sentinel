@@ -42,7 +42,7 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
     [i18n.language],
   )
 
-  const { data: record, isPending, error, refetch } = useScopedRead(
+  const { data: record, snapshot, isPending, error, refetch, discardAndReload } = useScopedRead(
     ['employee-absence-episodes', employeeId],
     (signal) => api.listEmployeeAbsenceEpisodes(employeeId, signal),
   )
@@ -50,7 +50,7 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
     if (lostAccess(error)) withholdAbsences(qc, employeeId)
   }, [error, qc, employeeId])
   const episodes = record?.episodes ?? []
-  if (deleting && (!canEdit || !episodes.includes(deleting))) setDeleting(null)
+  if (deleting && (!canEdit || !snapshot?.episodes.includes(deleting))) setDeleting(null)
 
   const deleteMutation = useMutation({
     mutationFn: (episode: AbsenceEpisodeRead) =>
@@ -64,7 +64,11 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
       toast.success(t('absences.deleted'))
     },
     onError: (err) => {
-      if (lostAccess(err)) void refetch()
+      if (lostAccess(err)) {
+        setDeleting(null)
+        withholdAbsences(qc, employeeId)
+        void discardAndReload()
+      }
       toast.error(apiErrorMessage(err))
     },
   })
@@ -144,8 +148,8 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
         })}
         confirmLabel={t('common.delete')}
         destructive
-        onConfirm={async () => {
-          if (deleting) await deleteMutation.mutateAsync(deleting)
+        onConfirm={() => {
+          if (deleting) deleteMutation.mutate(deleting)
         }}
       />
     </div>

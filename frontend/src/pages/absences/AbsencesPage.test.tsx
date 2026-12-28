@@ -286,6 +286,33 @@ describe('AbsencesPage', () => {
     expect(await screen.findByDisplayValue('Unsaved')).toHaveFocus()
   })
 
+  it('discards a refused editor and register even when the recovery read fails', async () => {
+    const client = makeClient()
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER)
+      .mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Unavailable'))
+      .mockResolvedValue(REGISTER)
+    updateEmployeeAbsenceEpisode.mockRejectedValueOnce(new ApiError(403, 'ABSENCE_OUTSIDE_SCOPE', 'Denied'))
+    renderPage(undefined, client)
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit absence' }))[0])
+    fireEvent.change(await screen.findByLabelText('Note (optional)'), { target: { value: 'Private draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(JSON.stringify(client.getQueriesData({ queryKey: ['absence-register'] }))).not.toContain('no call')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(retry)
+    await screen.findByText('no call')
+    expect(screen.queryByDisplayValue('Private draft')).toBeNull()
+    expect(screen.getByTestId('location').textContent).toBe('/absences')
+  })
+
+  it('opens the requested editor after a failed initial read is retried', async () => {
+    listAbsenceRegister.mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Unavailable'))
+      .mockResolvedValue(REGISTER)
+    renderPage(['/absences?action=edit&open=G1001%7C2026-07-09%7C2026-07-10'])
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByLabelText('Note (optional)')).toHaveValue('no call')
+  })
+
   it('retries the register in place without treating a failed request as empty', async () => {
     listAbsenceRegister.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(REGISTER)
     renderPage(['/absences?q=John'])
