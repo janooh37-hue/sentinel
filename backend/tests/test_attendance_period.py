@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.core.attendance_register_xlsx import RegisterFilters, build_attendance_register_workbook
-from app.db.models import User
+from app.db.models import Employee, User
 from app.services import attendance_period_service, perm_service, sheet_pdf_service
 from tests.factories.attendance import AttendanceDayFixture, build_attendance_day, local, utc_naive
 from tests.test_workforce_api_permissions import _client, _scope, _user
@@ -110,6 +110,18 @@ def test_company_and_search_narrow_the_scope(client: TestClient) -> None:
     assert _get(client, duty_unit="السرية الأولى")["total"] == 0
     found = _get(client, search="g-9001", shift_code="morning")
     assert [row["employee_id"] for row in found["items"]] == ["G-9001"]
+
+
+@pytest.mark.parametrize("text", ["G-٩٠٠١", "احمد", "إيمان", "مني", "jose"])
+def test_search_matches_everyday_typing(client: TestClient, api_db: Session, text: str) -> None:
+    person = api_db.get(Employee, "G-9001")
+    assert person is not None
+    person.name_ar, person.name_en = "أحمد ايمان منى", "José Ali"
+    api_db.commit()
+
+    found = _get(client, search=text, shift_code="morning")
+    assert [row["employee_id"] for row in found["items"]] == ["G-9001"]
+    assert [row[5] for row in _sheet(client, search=text, shift_code="morning")[0]] == ["G-9001"]
 
 
 def test_a_register_too_long_for_paper_reports_counts_without_partial_rows(

@@ -24,6 +24,7 @@ import { unitOptions } from '@/lib/dutyUnits'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
+import { searchKey } from '@/lib/searchKey'
 import { toast } from '@/lib/toast'
 import { canViewAttendanceRoster } from '@/lib/workforceAttendance'
 import { addDays } from '@/pages/employees/companyStats/companyStatsModel'
@@ -267,7 +268,7 @@ function AttendancePageBody(): React.JSX.Element | null {
     () => company ? allRows.filter((row) => matchesCompany(row, company)) : allRows,
     [allRows, company],
   )
-  const needle = search.trim().toLowerCase()
+  const needle = searchKey(search)
   // Shift buttons show the cost of switching: company and search apply, but
   // the current shift doesn't narrow the counts for the other shifts.
   const shiftCountRows = useMemo(() => {
@@ -278,9 +279,9 @@ function AttendancePageBody(): React.JSX.Element | null {
         i18n.language,
       )
       return (
-        name.toLowerCase().includes(needle) ||
-        row.employee_id.toLowerCase().includes(needle) ||
-        (row.duty_post ?? '').toLowerCase().includes(needle)
+        searchKey(name).includes(needle) ||
+        searchKey(row.employee_id).includes(needle) ||
+        searchKey(row.duty_post ?? '').includes(needle)
       )
     })
   }, [companyRows, i18n.language, needle])

@@ -5,13 +5,17 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from typing import Any
+from unicodedata import combining, normalize
 
 from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.core.attendance_register_xlsx import RegisterFilters, build_attendance_register_workbook
 from app.core.attendance_verdict import RowState, is_attendance_unit, judge_register_row
+from app.core.book_text import normalize_ar
+from app.core.extraction.vehicle_licence import normalize_arabic_digits
 from app.core.report_xlsx import WorkbookLanguage
 from app.services.sheet_pdf_service import STATIC_DIR
 from app.services.workforce_company_stats_service import (
@@ -37,9 +41,16 @@ class _Register:
     companies: set[str] = field(default_factory=set)
 
 
+@lru_cache(maxsize=4096)
+def _search_key(text: str) -> str:
+    """Match everyday typing: no hamza, vowel marks or accents, and digits of either script."""
+    plain = "".join(c for c in normalize("NFKD", text) if not combining(c))
+    return normalize_arabic_digits(normalize_ar(plain)).casefold()
+
+
 def _matches(row: dict[str, Any], needle: str) -> bool:
     fields = (row["name_en"], row["name_ar"], row["employee_id"], row["duty_post"])
-    return any(needle in value.casefold() for value in fields if value)
+    return any(needle in _search_key(value) for value in fields if value)
 
 
 def _read(
@@ -52,7 +63,7 @@ def _read(
     now: datetime,
 ) -> _Register:
     result = _Register()
-    needle = (filters.search or "").strip().casefold()
+    needle = _search_key(filters.search or "")
     for row, judgment in iter_attendance_register(
         db, scope=scope, from_date=from_date, to_date=to_date
     ):
