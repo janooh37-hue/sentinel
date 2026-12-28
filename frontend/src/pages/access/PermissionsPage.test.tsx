@@ -20,6 +20,8 @@ vi.mock('@/lib/api', async (importOriginal) => ({
     getUserWorkforceScopes: vi.fn(),
     replaceUserWorkforceScopes: vi.fn(),
     lookupEmployees: vi.fn(),
+    listPlacesOfWork: vi.fn(),
+    setEmployeePlaces: vi.fn(),
   },
 }))
 
@@ -68,6 +70,7 @@ const operator: AdminUserRead = {
   is_default_manager: false,
   password_change_required: false,
   line_manager_user_id: null,
+  employee_places: null,
 }
 
 const admin: AdminUserRead = {
@@ -502,6 +505,24 @@ describe('PermissionsPage', () => {
       { capability: 'friday_duty.view', effect: 'grant' },
       { capability: 'friday_duty.manage', effect: null },
     ]]]))
+  })
+
+  it('limits an existing person to places of work and saves it on its own', async () => {
+    const messengers = { site: 'al_wathba_2', duty_unit: 'الدوام الرسمي', duty_post: 'فرع الأمن والحراسة - إرساليات' } as const
+    vi.mocked(api.listPlacesOfWork).mockResolvedValue([{ ...messengers, employee_ids: ['G-1', 'G-2'] }])
+    vi.mocked(api.setEmployeePlaces).mockResolvedValue({ ...operator, employee_places: [messengers] })
+    const user = userEvent.setup()
+    renderPage()
+    const section = await screen.findByRole('region', { name: 'Employees this person can choose' })
+    expect(within(section).queryByRole('button', { name: 'Save places' })).not.toBeInTheDocument()
+    await user.click(within(section).getByRole('radio', { name: 'Only employees from chosen places of work' }))
+    await user.type(await within(section).findByRole('searchbox'), 'ارساليات')
+    await user.click(within(section).getByRole('checkbox', { name: /إرساليات/ }))
+    // The two of them, and the person the account belongs to.
+    expect(within(section).getByRole('status')).toHaveTextContent('3 employees will be listed')
+    await user.click(screen.getByRole('button', { name: 'Save places' }))
+    await waitFor(() => expect(api.setEmployeePlaces).toHaveBeenCalledWith(operator.id, [messengers]))
+    expect(api.setUserPermissionsBulk).not.toHaveBeenCalled()
   })
 
   it.each([false, true])('shows the attendance scope while the person can see absences on mobile=%s', async (mobile) => {

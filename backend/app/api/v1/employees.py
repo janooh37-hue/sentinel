@@ -91,6 +91,7 @@ from app.services import (
     employee_bulk_service,
     employee_detail_service,
     employee_id_change_service,
+    employee_place_service,
     employee_service,
     employee_statement_service,
     leave_service,
@@ -230,13 +231,19 @@ def list_employees(
 @router.get("/lookup", response_model=EmployeeLookupResponse)
 def lookup_employees(
     db: Annotated[Session, Depends(get_db)],
-    _user: Annotated[User, Depends(_require_employee_lookup)],
+    user: Annotated[User, Depends(_require_employee_lookup)],
     q: str | None = None,
     limit: int = Query(LIST_DEFAULT_LIMIT, ge=1, le=LIST_MAX_LIMIT),
     offset: int = Query(0, ge=0),
 ) -> EmployeeLookupResponse:
-    """Search employee identities for services without granting profile access."""
-    rows, total = employee_service.list_employees(db, q=q, limit=limit, offset=offset)
+    """Search the employees the caller may choose, without granting profile access."""
+    rows, total = employee_service.list_employees(
+        db,
+        q=q,
+        eligible=employee_place_service.selectable_clause(user),
+        limit=limit,
+        offset=offset,
+    )
     return EmployeeLookupResponse(
         items=[EmployeeLookupItem.model_validate(row) for row in rows],
         total=total,
@@ -252,6 +259,7 @@ def get_employee_lookup(
     user: Annotated[User, Depends(_require_employee_lookup)],
 ) -> EmployeeLookupRead:
     """Resolve a selection; document fields only for the release-list service using them."""
+    employee_place_service.require_selectable(db, user, {employee_id})
     row = employee_service.get_employee(db, employee_id)
     out = EmployeeLookupRead.model_validate(row)
 

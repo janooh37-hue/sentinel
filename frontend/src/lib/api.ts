@@ -654,7 +654,13 @@ export interface AdminUserRead {
   /** The approving account for a `fleet_reporter`; null for other roles.
    * Set via `api.setLineManager`. */
   line_manager_user_id: number | null
+  /** Places of work whose employees this account may choose; null is everyone. */
+  employee_places: EmployeePlace[] | null
 }
+
+/** A site, a unit there (`duty_unit`), or one duty location in it (`duty_post`). */
+export type EmployeePlace = Required<components['schemas']['EmployeePlace']>
+export type PlaceOfWork = Required<components['schemas']['PlaceOfWorkRead']>
 
 export interface AdminUserCreateRequest {
   email: string
@@ -663,6 +669,7 @@ export interface AdminUserCreateRequest {
   role: UserRole
   /** Differences from the role, saved with the account itself. */
   permissions: InitialPermission[]
+  employee_places: EmployeePlace[] | null
 }
 
 export interface InitialPermission {
@@ -3341,8 +3348,11 @@ export const api = {
    * it is never retained or shown again after this call returns. */
   createAuthUser: (body: AdminUserCreateRequest) =>
     request<AdminUserCreateResult>('POST', '/auth/users', body),
-  approveAuthUser: (id: number, role: string, employee_id: string | null, permissions: InitialPermission[]) =>
-    request<AdminUserRead>('POST', `/auth/users/${id}/approve`, { role, employee_id, permissions }),
+  approveAuthUser: (id: number, body: Pick<AdminUserCreateRequest, 'role' | 'employee_id' | 'permissions' | 'employee_places'>) =>
+    request<AdminUserRead>('POST', `/auth/users/${id}/approve`, body),
+  listPlacesOfWork: () => request<PlaceOfWork[]>('GET', '/auth/employee-places'),
+  setEmployeePlaces: (id: number, places: EmployeePlace[] | null) =>
+    request<AdminUserRead>('PUT', `/auth/users/${id}/employee-places`, { places }),
   rejectAuthUser: (id: number, reason?: string | null) =>
     request<AdminUserRead>('POST', `/auth/users/${id}/reject`, { reason }),
   resetAuthPassword: (id: number, password: string) =>

@@ -59,7 +59,10 @@ OPT_IN_HR_SERVICES = frozenset(HR_SERVICES[11:])
 #: ``users`` columns added by migrations after REVISION. The ORM model maps them,
 #: but a database stopped at REVISION lacks them; never select them here, and
 #: raise if a code path under test ever reads one.
-LATER_USER_COLUMNS = (User.line_manager_user_id,)  # 0120_user_line_manager
+LATER_USER_COLUMNS = (
+    User.line_manager_user_id,  # 0120_user_line_manager
+    User.employee_places,  # 0155_employee_places
+)
 
 
 def _user_at_revision(db: Session, user_id: int) -> User | None:

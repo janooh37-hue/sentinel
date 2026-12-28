@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 
+import { EmployeePlacesSection } from '@/components/access/EmployeePlacesField'
 import { ServicePermissionsEditor } from '@/components/access/ServicePermissionsEditor'
 import { WorkforceScopeSection } from '@/components/access/WorkforceScopeSection'
 import { ServiceArtwork, type ServiceArtworkId } from '@/components/ui/service-artwork'
@@ -821,6 +822,11 @@ export function PermissionsPage(): React.JSX.Element {
                   </div>
 
                   <div className="p-5 sm:p-6">
+                    <EmployeePlacesSection
+                      key={`places-${selectedUser.id}`}
+                      user={selectedUser}
+                      seesEmployeesPage={effective.has('employees.view')}
+                    />
                     <WorkforceScopeSection user={selectedUser} effective={effective} />
                     {access ? (
                       <ServicePermissionsEditor

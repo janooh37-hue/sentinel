@@ -2420,6 +2420,11 @@ class User(Base):
     lock_layout: Mapped[str] = mapped_column(
         String(16), nullable=False, default="band", server_default="band"
     )
+    # Places of work whose employees this account may choose in services; null is
+    # everyone (services/employee_place_service.py).
+    employee_places: Mapped[list[dict[str, str | None]] | None] = mapped_column(
+        JSON(none_as_null=True), nullable=True
+    )
     # operator | manager | admin | inmate_reporter | fleet_reporter — stored
     # (admin-assigned), authoritative for auth. inmate_reporter and
     # fleet_reporter are scoped roles with a fixed capability ceiling (see

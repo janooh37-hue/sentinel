@@ -33,6 +33,7 @@ const target: AdminUserRead = {
   is_default_manager: false,
   password_change_required: false,
   line_manager_user_id: null,
+  employee_places: null,
 }
 
 const roster: EmployeeLookupItem[] = [

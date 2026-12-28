@@ -635,6 +635,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/employee-places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Places Of Work
+         * @description The places an account's employee lists can be limited to.
+         */
+        get: operations["list_places_of_work_api_v1_auth_employee_places_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/users/{user_id}/employee-places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Employee Places
+         * @description Limit the employees an account may choose to these places of work.
+         */
+        put: operations["set_employee_places_api_v1_auth_users__user_id__employee_places_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/users/{user_id}/permissions/bulk": {
         parameters: {
             query?: never;
@@ -845,7 +885,7 @@ export interface paths {
         };
         /**
          * Lookup Employees
-         * @description Search employee identities for services without granting profile access.
+         * @description Search the employees the caller may choose, without granting profile access.
          */
         get: operations["lookup_employees_api_v1_employees_lookup_get"];
         put?: never;
@@ -11610,6 +11650,8 @@ export interface components {
             role: "operator" | "manager" | "admin" | "inmate_reporter" | "fleet_reporter";
             /** Permissions */
             permissions?: components["schemas"]["InitialPermission"][];
+            /** Employee Places */
+            employee_places?: components["schemas"]["EmployeePlace"][] | null;
         };
         /**
          * AdminUserCreateResult
@@ -11654,6 +11696,8 @@ export interface components {
             password_change_required: boolean;
             /** Line Manager User Id */
             line_manager_user_id?: number | null;
+            /** Employee Places */
+            employee_places?: components["schemas"]["EmployeePlace"][] | null;
         };
         /** AnnouncementOut */
         AnnouncementOut: {
@@ -11885,6 +11929,8 @@ export interface components {
             employee_id: string | null;
             /** Permissions */
             permissions?: components["schemas"]["InitialPermission"][] | null;
+            /** Employee Places */
+            employee_places?: components["schemas"]["EmployeePlace"][] | null;
         };
         /** ApprovedViolationImportRead */
         ApprovedViolationImportRead: {
@@ -17314,6 +17360,21 @@ export interface components {
             /** Aliases */
             aliases: string[];
         };
+        /**
+         * EmployeePlace
+         * @description A site, a unit there, or one duty location in that unit.
+         */
+        EmployeePlace: {
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
+            /** Duty Unit */
+            duty_unit?: string | null;
+            /** Duty Post */
+            duty_post?: string | null;
+        };
         /** EmployeeRead */
         EmployeeRead: {
             /** Id */
@@ -21984,6 +22045,23 @@ export interface components {
             /** Nationality */
             nationality?: string | null;
         };
+        /**
+         * PlaceOfWorkRead
+         * @description A place of work in use and who works exactly there.
+         */
+        PlaceOfWorkRead: {
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
+            /** Duty Unit */
+            duty_unit?: string | null;
+            /** Duty Post */
+            duty_post?: string | null;
+            /** Employee Ids */
+            employee_ids: string[];
+        };
         /** PostDetail */
         PostDetail: {
             /** Id */
@@ -23480,6 +23558,11 @@ export interface components {
              * @default band
              */
             lock_layout: string;
+        };
+        /** SetEmployeePlacesRequest */
+        SetEmployeePlacesRequest: {
+            /** Places */
+            places: components["schemas"]["EmployeePlace"][] | null;
         };
         /**
          * SetLineManagerRequest
@@ -29462,6 +29545,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserPermissionRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_places_of_work_api_v1_auth_employee_places_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceOfWorkRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    set_employee_places_api_v1_auth_users__user_id__employee_places_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetEmployeePlacesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserRead"];
                 };
             };
             /** @description Validation Error */

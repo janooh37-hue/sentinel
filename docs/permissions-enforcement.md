@@ -577,6 +577,17 @@ grants count; a temporary grant never creates standing organization scope, even
 before it expires. Existing narrower scope assignments remain unchanged; the
 fixed-scope inmate and fleet reporters are excluded.
 
+**Employees an account may choose.** `users.employee_places` limits the employee lists in
+Reports and the other services to places of work: a site, a unit there, or one duty location
+(`employee_place_service`). Null is everyone, and the person's own record is always
+included. It is separate from the workforce scope above: it changes neither attendance nor the
+Employees page, which `employees.view` still opens in full. The shared lookup, the vehicle
+lookup, a Report's employee and every employee a generated form names answer
+`EMPLOYEE_NOT_FOUND` for someone outside it; a correction may keep the employees it already
+names. An administrator sets it with the account, on approval, or later with
+`PUT /auth/users/{id}/employee-places`. A new employee picker must read one of those lookups
+or apply `selectable_clause`.
+
 **Friday Duty.** In **Permissions studio → Duty & attendance**, View (`friday_duty.view`)
 allows staff to read and download issued site-wide rosters, including previous
 issued revisions. It does not reveal proposals or drafts. Manage
@@ -647,7 +658,8 @@ session and a published working copy answer to the Record's own classification
 take `permissions`, the differences from the role. They are saved in the same transaction as
 the account, so a refused permission creates nothing. Approval replaces any earlier overrides.
 `GET /auth/roles/{role}/permissions` returns what a role starts with. Copying another person
-leaves out temporary grants, Secret clearance and the attendance scope.
+leaves out temporary grants, Secret clearance and the attendance scope; the places of work
+(§10) are copied.
 
 **Migration `0154_books_ledger_capability`** copies every role row and user override of
 `books.view` to `books.ledger` with the same effect and expiry, so nobody's access changes.

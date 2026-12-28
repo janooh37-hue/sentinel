@@ -2,11 +2,12 @@ import { useId, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
+import { canLimitEmployees, EmployeePlacesField } from '@/components/access/EmployeePlacesField'
 import { ServicePermissionsEditor } from '@/components/access/ServicePermissionsEditor'
 import { EmptyState } from '@/components/ui/empty-state'
 import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api, type InitialPermission, type UserRole } from '@/lib/api'
+import { api, type EmployeePlace, type InitialPermission, type UserRole } from '@/lib/api'
 import {
   applyPermissionChanges,
   copiedAccess,
@@ -25,8 +26,10 @@ const START_LEDGER = 'ledger'
  * The access an account is created or approved with. `permissions` is null until
  * the role is loaded, so an account is never saved with access nobody saw.
  */
-export function useNewAccountAccess(role: UserRole, enabled = true): {
+export function useNewAccountAccess(role: UserRole, employeeId: string | null, enabled = true): {
   permissions: InitialPermission[] | null
+  /** Whose names the account may choose; null is everyone. */
+  employeePlaces: EmployeePlace[] | null
   section: React.JSX.Element
 } {
   const { t } = useTranslation()
@@ -36,12 +39,14 @@ export function useNewAccountAccess(role: UserRole, enabled = true): {
   const load = enabled && !isAdmin
   const [start, setStart] = useState(START_ROLE)
   const [edits, setEdits] = useState<readonly PermissionChange[]>([])
+  const [places, setPlaces] = useState<EmployeePlace[] | null>(null)
   const [editedRole, setEditedRole] = useState(role)
   if (editedRole !== role) {
     // Another role is another starting point; edits made against the old one do not carry over.
     setEditedRole(role)
     setStart(START_ROLE)
     setEdits([])
+    setPlaces(null)
   }
 
   const catalog = useCapabilityCatalog()
@@ -96,6 +101,7 @@ export function useNewAccountAccess(role: UserRole, enabled = true): {
             onChange={(event) => {
               setStart(event.target.value)
               setEdits([])
+              setPlaces(people.find((user) => String(user.id) === event.target.value)?.employee_places ?? null)
             }}
             className={cn(NATIVE_SELECT, 'h-11 w-full max-w-md')}
           >
@@ -129,6 +135,16 @@ export function useNewAccountAccess(role: UserRole, enabled = true): {
       ) : access === null ? (
         <Skeleton className="h-64 w-full rounded-xl" />
       ) : (
+        <>
+        {canLimitEmployees(role) ? (
+          <EmployeePlacesField
+            key={`${role}:${start}`}
+            value={places}
+            onChange={setPlaces}
+            employeeId={employeeId}
+            seesEmployeesPage={access.effective.has('employees.view')}
+          />
+        ) : null}
         <ServicePermissionsEditor
           access={access}
           catalog={catalog.entries}
@@ -136,12 +152,14 @@ export function useNewAccountAccess(role: UserRole, enabled = true): {
           saving={false}
           onChange={(changes) => setEdits((previous) => [...previous, ...changes])}
         />
+        </>
       )}
     </section>
   )
 
   return {
     permissions: isAdmin ? [] : access === null || failed ? null : permissionOverrides(access.effective, access.roleDefaults),
+    employeePlaces: isAdmin ? null : places,
     section,
   }
 }

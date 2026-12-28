@@ -73,6 +73,7 @@ from app.schemas.vehicle import (
     VehicleUpdate,
 )
 from app.services import (
+    employee_place_service,
     employee_service,
     settings_service,
     vehicle_evg_jobs,
@@ -146,7 +147,7 @@ def update_maintenance_contractor(
 @router.get("/employees", response_model=VehicleEmployeeSearch)
 def search_vehicle_employees(
     db: Annotated[Session, Depends(get_db)],
-    _user: Annotated[User, Depends(require_capability("vehicles.edit"))],
+    user: Annotated[User, Depends(require_capability("vehicles.edit"))],
     q: str | None = None,
     limit: int = Query(
         employee_service.LIST_DEFAULT_LIMIT, ge=1, le=employee_service.LIST_MAX_LIMIT
@@ -156,7 +157,12 @@ def search_vehicle_employees(
     """The driver or responsible employee on a fine, accident or maintenance request:
     searched by G number or name, answered with the G number and names only."""
     rows, total = employee_service.list_employees(
-        db, q=q, identity_only=True, limit=limit, offset=offset
+        db,
+        q=q,
+        identity_only=True,
+        eligible=employee_place_service.selectable_clause(user),
+        limit=limit,
+        offset=offset,
     )
     return VehicleEmployeeSearch(
         items=[VehicleEmployeeItem.model_validate(row) for row in rows],
@@ -170,8 +176,9 @@ def search_vehicle_employees(
 def get_vehicle_employee(
     employee_id: str,
     db: Annotated[Session, Depends(get_db)],
-    _user: Annotated[User, Depends(require_capability("vehicles.edit"))],
+    user: Annotated[User, Depends(require_capability("vehicles.edit"))],
 ) -> VehicleEmployeeItem:
+    employee_place_service.require_selectable(db, user, {employee_id})
     return VehicleEmployeeItem.model_validate(employee_service.get_employee(db, employee_id))
 
 
