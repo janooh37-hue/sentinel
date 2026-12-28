@@ -54,7 +54,7 @@ def branch_manager_user_ids(db: Session) -> set[int]:
         db.scalars(select(User.id).where(User.status == "active", User.employee_id.in_(holders)))
     )
     titled = db.execute(
-        select(Manager.user_id, Manager.title)
+        select(User.id, Manager.title)
         .join(User, User.id == Manager.user_id)
         .where(Manager.active.is_(True), User.status == "active")
     )
