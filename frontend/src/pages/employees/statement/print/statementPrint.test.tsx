@@ -305,15 +305,27 @@ describe('activity print setup', () => {
     expect(getActivityStatement).toHaveBeenCalledTimes(2)
   })
 
-  it('does not print when absences became withheld after the preview', async () => {
-    getActivityStatement.mockResolvedValueOnce({ ...withCovers, absences_withheld: false })
-      .mockResolvedValue({ ...withCovers, absences_withheld: true })
+  it.each([true, false])('does not print when absences became withheld after the preview (cover rows: %s)', async (covers) => {
+    const loaded = covers ? withCovers : { ...withCovers, items: ITEMS }
+    getActivityStatement.mockResolvedValueOnce({ ...loaded, absences_withheld: false })
+      .mockResolvedValue({ ...loaded, absences_withheld: true })
     createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
-    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=duty_cover,absence')
-    await waitFor(() => expect(sheet()).toHaveTextContent('Restricted receiving post'))
+    renderAt(`/employees/G3190/activity/print?period=year&lang=en&cats=absence${covers ? ',duty_cover' : ''}`)
+    await waitFor(() => expect(sheet()?.querySelector('[data-section="absence"]')).toBeTruthy())
     await userEvent.click(screen.getByRole('button', { name: 'Print' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Review the current preview')
+    expect(sheet().querySelector('[data-section="absence"]')).toBeNull()
     expect(window.print).not.toHaveBeenCalled()
+  })
+
+  it('prints absences while the unselected cover rows stay out', async () => {
+    getActivityStatement.mockResolvedValue({ ...withCovers, absences_withheld: false })
+    createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=absence')
+    await waitFor(() => expect(sheet()?.querySelector('[data-section="absence"]')).toBeTruthy())
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }))
+    await waitFor(() => expect(window.print).toHaveBeenCalledTimes(1))
+    expect(sheet()).not.toHaveTextContent('Restricted receiving post')
   })
 
   it('prints employee number corrections with the original numbers, reason and actor', async () => {

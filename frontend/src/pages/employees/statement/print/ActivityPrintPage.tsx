@@ -106,18 +106,19 @@ export function ActivityPrintPage(): React.JSX.Element {
 
   const print = (): void => {
     const coverIds = new Set<number>()
-    if (included.includes('duty_cover')) {
+    const withCover = included.includes('duty_cover')
+    if (withCover) {
       for (const item of items) if (item.kind === 'duty_cover') coverIds.add(item.source_id)
     }
     // Issuing a print serial does not authorize a cached copy of restricted
     // facts. Re-read their scope after issuing and before the native dialog.
-    const confirmCover = coverIds.size ? async (): Promise<boolean> => {
+    const confirmAccess = coverIds.size || included.includes('absence') ? async (): Promise<boolean> => {
       const fresh = await statement.refetch({ throwOnError: true })
       const freshData = fresh.data
       if (!fresh.isSuccess || !freshData || freshData.truncated) return false
       if (freshData.absences_withheld !== statement.data?.absences_withheld) return false
       for (const item of freshData.items) {
-        if (item.kind === 'duty_cover' && !coverIds.delete(item.source_id)) return false
+        if (withCover && item.kind === 'duty_cover' && !coverIds.delete(item.source_id)) return false
       }
       return coverIds.size === 0
     } : undefined
@@ -132,7 +133,7 @@ export function ActivityPrintPage(): React.JSX.Element {
         signature: settings.sign,
         orientation: settings.orient,
       },
-    }, confirmCover)
+    }, confirmAccess)
   }
 
   const settingsColumn = (
