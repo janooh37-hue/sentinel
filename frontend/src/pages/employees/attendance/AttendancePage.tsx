@@ -91,9 +91,13 @@ function AttendancePageBody(): React.JSX.Element | null {
   const shift = params.get('shift')
   const shiftCode = isAttendanceShift(shift) ? shift : null
   const view: AttendanceView = isView(params.get('view')) ? (params.get('view') as AttendanceView) : 'register'
-  const filter = useMemo(() => parseAttendanceFilter(params, { isToday: operationalDate === today }), [params, operationalDate, today])
   const company = parseCompany(params)
   const period = useMemo(() => parsePeriod(params, today), [params, today])
+  const filter = useMemo(() => {
+    const parsed = parseAttendanceFilter(params, { isToday: operationalDate === today })
+    // A period has nobody "on site now": a link that carries the filter must not declare it.
+    return period ? { ...parsed, who: null } : parsed
+  }, [params, operationalDate, period, today])
   const filterActive = isFilterActive(filter)
   const attentionAnchorId = useId()
   const attentionTargetId = useId()
@@ -364,6 +368,15 @@ function AttendancePageBody(): React.JSX.Element | null {
         saveOrShareBlob(blob, filename)
         return
       }
+      // The server prints what it is sent, so read the register again: the viewer's scope may
+      // have changed since these rows arrived.
+      const address = window.location.href
+      const fresh = await query.refetch()
+      if (fresh.data instanceof ApiError) throw fresh.data
+      if (!fresh.isSuccess) throw fresh.error
+      // The new rows reach the sheet in a later task.
+      await new Promise((resolve) => { setTimeout(resolve) })
+      if (window.location.href !== address) throw new Error('REGISTER_CHANGED')
       // The very sheet «Print» prints, printed by the server's browser. The events stamp it with
       // the present time, as the print dialog does, and then restore the page title.
       flushSync(() => { window.dispatchEvent(new Event('beforeprint')) })
@@ -594,7 +607,7 @@ function AttendancePageBody(): React.JSX.Element | null {
             />
             <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs text-muted-foreground">
               <div role="status" aria-label={t('attendance.results.label')} aria-live="polite" aria-atomic="true">
-                {query.isSuccess && !refused && (
+                {query.isPlaceholderData ? t('attendance.results.updating') : query.isSuccess && !refused && (
                   <>
                     <Trans
                       i18nKey="attendance.results.people"
@@ -621,7 +634,7 @@ function AttendancePageBody(): React.JSX.Element | null {
               )}
             </div>
             <AttendanceReviewCases.Provider value={!period && exceptionsQuery.isSuccess ? decisionIds : null}>
-              {body()}
+              <div aria-busy={query.isPlaceholderData} className={query.isPlaceholderData ? 'opacity-60' : undefined}>{body()}</div>
             </AttendanceReviewCases.Provider>
           </div>
         </div>

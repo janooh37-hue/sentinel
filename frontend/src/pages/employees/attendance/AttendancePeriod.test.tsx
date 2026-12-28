@@ -179,6 +179,37 @@ it('keeps the verdicts of the rows on screen while a new filter is loading', asy
 
   await waitFor(() => expect(getAttendancePeriod).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'absent' })))
   expect(screen.getByTestId('attendance-register-unit').textContent).toBe(verdict)
+  expect(screen.getByRole('status', { name: 'Filter results' })).toHaveTextContent('still reflect the previous filters')
+  expect(screen.getByTestId('attendance-register-unit').closest('[aria-busy="true"]')).not.toBeNull()
+})
+
+it('saves the rows the viewer may see now, not the ones read earlier', async () => {
+  open(DECEMBER)
+  await screen.findAllByTestId('attendance-register-unit')
+  getAttendancePeriod.mockResolvedValue(register({ items: [ITEMS[2]!], companies: ['Bravo'] }))
+  await userEvent.click(button('PDF'))
+
+  await waitFor(() => expect(attendanceRegisterPdf).toHaveBeenCalled())
+  const { html } = attendanceRegisterPdf.mock.calls[0]![0]
+  expect(html).toContain('Faisal Hamad')
+  expect(html).not.toContain('Ahmed Ali')
+})
+
+it('saves no PDF once access is refused', async () => {
+  open(DECEMBER)
+  await screen.findAllByTestId('attendance-register-unit')
+  getAttendancePeriod.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'no'))
+  await userEvent.click(button('PDF'))
+
+  expect(await screen.findByText('Attendance could not be loaded.')).toBeInTheDocument()
+  expect(attendanceRegisterPdf).not.toHaveBeenCalled()
+})
+
+it('drops an "on site now" filter that a period link carries', async () => {
+  const router = open(`${DECEMBER}&who=notArrived`)
+  await screen.findAllByTestId('attendance-register-unit')
+  expect(document.querySelector('[data-testid="attendance-print-declaration"]')).not.toHaveTextContent(/not arrived/i)
+  await waitFor(() => expect(router.state.location.search).not.toContain('who='))
 })
 
 it('stamps a saved PDF with the time it was saved', async () => {
