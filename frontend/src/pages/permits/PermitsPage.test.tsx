@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
@@ -45,11 +45,12 @@ vi.mock('./PermitFormDialog', () => ({
     ) : null,
 }))
 
+const caps = vi.hoisted(() => ({ edit: true }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({
     capabilities: new Set(['permits.view', 'permits.create', 'permits.edit', 'permits.revoke', 'permits.delete']),
     isLoading: false,
-    has: () => true,
+    has: (cap: string) => cap !== 'permits.edit' || caps.edit,
   }),
 }))
 
@@ -324,9 +325,32 @@ describe('PermitsPage', () => {
   it('opens a directly linked permit and Close stays on the permits list', async () => {
     renderPage(['/permits?open=1'])
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
-    expect(await screen.findByText('Acme Contracting')).toBeInTheDocument()
+    expect(await within(screen.getByRole('dialog')).findByText('Acme Contracting')).toBeInTheDocument()
     await screen.getByRole('button', { name: /close/i }).click()
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/permits$/))
+  })
+
+  it('closes the edit form when its permit was deleted elsewhere', async () => {
+    renderPage(['/permits', '/permits?open=1'])
+    await userEvent.click(await screen.findByRole('button', { name: /^edit/i }))
+    expect(await screen.findByRole('button', { name: 'Mock issue' })).toBeInTheDocument()
+    vi.mocked(api.getPermit).mockRejectedValueOnce(new ApiError(404, 'PERMIT_NOT_FOUND', 'Gone'))
+    act(() => { window.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Mock issue', hidden: true })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/permits$/))
+  })
+
+  it('closes the edit form when the right to edit is taken away', async () => {
+    renderPage(['/permits', '/permits?open=1'])
+    await userEvent.click(await screen.findByRole('button', { name: /^edit/i }))
+    expect(await screen.findByRole('button', { name: 'Mock issue' })).toBeInTheDocument()
+    try {
+      caps.edit = false
+      fireEvent.click(screen.getByTestId('back'))
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Mock issue', hidden: true })).not.toBeInTheDocument())
+    } finally {
+      caps.edit = true
+    }
   })
 
   it('Back from the full detail returns to the quick view, then to the list with filters intact', async () => {

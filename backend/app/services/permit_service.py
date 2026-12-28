@@ -16,18 +16,19 @@ import re
 from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
+from itertools import combinations
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import ValidationError
 from sqlalchemy import ColumnElement, Select, and_, case, false, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, aliased, selectinload
 
-from app.api.errors import AppError, NotFoundError, ValidationFailedError
+from app.api.errors import AppError, ConflictError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core.clock import ORGANIZATION_TIMEZONE, organization_today
-from app.core.extraction.vehicle_licence import normalize_arabic_digits
+from app.core.extraction.vehicle_licence import normalize_arabic_digits, normalize_emirate
 from app.core.permit_letter import PermitRenewalReference
 from app.core.permit_validity import period_end
 from app.core.record_lock import record_lock
@@ -48,6 +49,7 @@ from app.schemas.permit import (
     PermitPersonCreate,
     PermitPersonRead,
     PermitRead,
+    PermitSuggestions,
     PermitUpdate,
     PermitValidityPeriod,
     PermitVehicleCreate,
@@ -137,6 +139,11 @@ def _vehicle_read(v: PermitVehicle) -> PermitVehicleRead:
     return PermitVehicleRead.model_validate(v).model_copy(
         update={"license_doc_name": _basename(v.license_doc_path)}
     )
+
+
+def edited_in_word(book: Book | None) -> bool:
+    """Whether the current letter was saved from Word. Such a version has no fields."""
+    return book is not None and bool(book.versions) and book.versions[-1].fields == {}
 
 
 def readable_book(db: Session, book_id: int | None, user: User | None) -> Book | None:
@@ -904,16 +911,46 @@ def submit_permit_book(db: Session, permit_id: int, *, actor: str | None = None)
     return get_permit(db, permit_id)
 
 
+class PermitLetterNotMadeError(AppError):
+    """The edit is saved, but its new letter could not be made."""
+
+
+def _roster_changed(**details: Any) -> ConflictError:
+    return ConflictError(
+        "PERMIT_ROSTER_CHANGED",
+        "The permit was changed or saved meanwhile. Reopen it to see how it is now.",
+        **details,
+    )
+
+
+def _refuse_moved(row: Permit, seen_at: datetime | None) -> None:
+    """``seen_at`` is when the permit had last changed as the person saw it, or ``None`` for
+    a caller that does not say."""
+    if seen_at is None:
+        return
+    seen = seen_at.astimezone(UTC).replace(tzinfo=None) if seen_at.tzinfo else seen_at
+    if seen != (row.updated_at or row.created_at):
+        raise _roster_changed(id=row.id)
+
+
 def update_permit(
     db: Session, permit_id: int, payload: PermitUpdate, *, actor: str | None = None
 ) -> Permit:
     row = get_permit(db, permit_id)
+    if "seen_at" in payload.model_fields_set:
+        # An empty ``updated_at`` was seen: the permit was as it was made.
+        _refuse_moved(row, payload.seen_at or row.created_at)
     if row.status == "revoked":
         raise ValidationFailedError(
             "PERMIT_REVOKED", "A revoked permit cannot be edited.", id=permit_id
         )
-    data = payload.model_dump(exclude_unset=True)
-    fields = sorted(data.keys())
+    data = payload.model_dump(
+        exclude_unset=True,
+        exclude={"people", "vehicles", "remove_people", "remove_vehicles", "seen_at"},
+    )
+    fields = sorted(payload.model_fields_set - {"seen_at"})
+    # First, so an entry that is no longer there stops the whole edit.
+    _save_roster(row, payload)
     access = data.pop("access_areas", None)
     validity = data.pop("validity", None)
     start_supplied = "start_date" in data
@@ -943,8 +980,131 @@ def update_permit(
     row.updated_at = _utcnow()
     _audit(db, "permit.updated", permit_id, actor, {"fields": fields})
     db.commit()
-    regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
+    try:
+        regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
+    except Exception as exc:
+        db.rollback()
+        code, message = (
+            (exc.code, exc.message)
+            if isinstance(exc, AppError)
+            else ("PERMIT_LETTER_FAILED", "The letter could not be made.")
+        )
+        raise PermitLetterNotMadeError(code, message, http_status=500) from exc
     return get_permit(db, permit_id)
+
+
+def suggestions(db: Session, *, limit: int = 100) -> PermitSuggestions:
+    def used(column: Any) -> list[str]:
+        model = column.class_
+        value = func.trim(column)
+        stmt = (
+            select(value)
+            .join(Permit, Permit.id == model.permit_id)
+            .where(model.removed_at.is_(None), Permit.deleted_at.is_(None), value != "")
+            .group_by(value)
+            .order_by(func.count().desc(), value)
+            .limit(limit)
+        )
+        return list(db.scalars(stmt))
+
+    return PermitSuggestions(
+        nationality=used(PermitPerson.nationality),
+        role=used(PermitPerson.role),
+        make_model=used(PermitVehicle.make_model),
+        colour=used(PermitVehicle.colour),
+        plate_category=used(PermitVehicle.plate_category),
+    )
+
+
+def _save_roster(row: Permit, payload: PermitUpdate) -> None:
+    """Add, change and remove people and vehicles as one edit names them."""
+    now = _utcnow()
+    before = _numbers(row)
+    # First, so a new entry may take the number of one that leaves.
+    for person in _active_people(row):
+        if person.id in payload.remove_people:
+            person.removed_at = now
+    for car in _active_vehicles(row):
+        if car.id in payload.remove_vehicles:
+            car.removed_at = now
+    for entry in payload.people:
+        # As for a vehicle, what an edit of someone does not name stays.
+        values = entry.model_dump(exclude={"id"}, exclude_unset=True)
+        if entry.id is not None:
+            _assign(_active_entry(row, "person", entry.id), values)
+        else:
+            row.people.append(PermitPerson(**values))
+    for vehicle in payload.vehicles:
+        values = vehicle.model_dump(exclude={"id"}, exclude_unset=True)
+        values = {k: (v.strip() or None) if isinstance(v, str) else v for k, v in values.items()}
+        if vehicle.id is not None:
+            _assign(_active_entry(row, "vehicle", vehicle.id), values)
+        else:
+            row.vehicles.append(PermitVehicle(**values))
+    _refuse_repeated_numbers(row, before)
+    if payload.remove_people and not _active_people(row):
+        raise ValidationFailedError(
+            "PERMIT_NO_PEOPLE", "A permit must authorize at least one person."
+        )
+
+
+def _number(entry: PermitPerson | PermitVehicle) -> tuple[str, ...] | None:
+    """The ID, or the plate with its emirate and category. ``None`` without a number."""
+    names = (
+        ("uae_id",)
+        if isinstance(entry, PermitPerson)
+        else ("plate_no", "plate_emirate", "plate_category")
+    )
+    values = [normalize_arabic_digits(getattr(entry, name) or "") for name in names]
+    if isinstance(entry, PermitVehicle):
+        values[1] = normalize_emirate(values[1]) or values[1]
+    parts = tuple(re.sub(r"[\W_]", "", value).upper() for value in values)
+    return parts if parts[0] else None
+
+
+def _numbers(row: Permit) -> dict[int, tuple[str, ...]]:
+    """The numbers now on the permit, by the entry that has them."""
+    entries: list[PermitPerson | PermitVehicle] = [*_active_people(row), *_active_vehicles(row)]
+    return {id(entry): number for entry in entries if (number := _number(entry))}
+
+
+def _refuse_repeated_numbers(row: Permit, before: dict[int, tuple[str, ...]]) -> None:
+    """No change may put an ID or plate on the permit twice, also when one of two plates
+    lacks its emirate or category. A number that an older permit has twice already does not
+    stop another edit."""
+
+    def same(one: tuple[str, ...], other: tuple[str, ...]) -> bool:
+        if len(one) != len(other) or one[0] != other[0]:
+            return False
+        return all(a == b or not a or not b for a, b in zip(one[1:], other[1:], strict=True))
+
+    def repeated(one: int, other: int) -> bool:
+        if one not in before or other not in before:
+            return same(now[one], now[other])
+        was, became = (before[one], before[other]), (now[one], now[other])
+        # Two that could be one plate already may be told apart one after the other.
+        return (same(*became) and not same(*was)) or (became[0] == became[1] and was[0] != was[1])
+
+    now = _numbers(row)
+    if any(repeated(one, other) for one, other in combinations(now, 2)):
+        raise ValidationFailedError(
+            "PERMIT_NUMBER_TAKEN", "This ID or plate number is already on the permit."
+        )
+
+
+def _assign(entry: PermitPerson | PermitVehicle, values: dict[str, Any]) -> None:
+    for field, value in values.items():
+        setattr(entry, field, value)
+
+
+def _active_entry(
+    row: Permit, kind: Literal["person", "vehicle"], entry_id: int
+) -> PermitPerson | PermitVehicle:
+    entries = _active_people(row) if kind == "person" else _active_vehicles(row)
+    entry = next((e for e in entries if e.id == entry_id), None)
+    if entry is None:
+        raise _roster_changed(kind=kind, entry_id=entry_id)
+    return entry
 
 
 def renew_permit(
@@ -1230,8 +1390,10 @@ def update_vehicle(
             "This vehicle has already been removed from the permit.",
             vehicle_id=vehicle_id,
         )
+    before = _numbers(row)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(vehicle, field, value)
+    _refuse_repeated_numbers(row, before)
     row.updated_at = _utcnow()
     _audit(db, "permit.vehicle_updated", permit_id, actor, {"vehicle_id": vehicle_id})
     db.commit()
@@ -1403,10 +1565,17 @@ def _safe_filename(filename: str) -> str:
 
 
 def attach_document(
-    db: Session, permit_id: int, filename: str, data: bytes, *, actor: str | None = None
+    db: Session,
+    permit_id: int,
+    filename: str,
+    data: bytes,
+    *,
+    seen_at: datetime | None = None,
+    actor: str | None = None,
 ) -> Permit:
     """Attach (or replace) the scanned paper permit. Stored under the data dir."""
     row = get_permit(db, permit_id)
+    _refuse_moved(row, seen_at)
     _check_size(data)
     data_dir = get_settings().data_dir
     dest_dir = data_dir / "permit_documents" / str(permit_id)
@@ -1536,16 +1705,19 @@ def attach_person_document(
     filename: str,
     data: bytes,
     *,
+    fill: bool = True,
+    seen_at: datetime | None = None,
     actor: str | None = None,
 ) -> Permit:
     """Attach (or replace) a scan of the person's UAE ID card. Opportunistically
-    OCR-fills the UAE ID number when it is not already set."""
+    OCR-fills the UAE ID number when it is not already set, unless ``fill`` is off."""
     person = _find_person(get_permit(db, permit_id), person_id)
     _check_size(data)  # before the slow read
-    extracted = None if person.uae_id else _extract_uae_id(data)
+    extracted = _extract_uae_id(data) if fill and not person.uae_id else None
     with record_lock("permit", permit_id):
         db.rollback()  # reading the scan took seconds: load the permit as it is now
         row = get_permit(db, permit_id)
+        _refuse_moved(row, seen_at)
         person = _find_person(row, person_id)
         person.id_doc_path = _store_entity_file(permit_id, f"person_{person_id}", filename, data)
         if person.uae_id:
@@ -1600,17 +1772,21 @@ def attach_vehicle_document(
     filename: str,
     data: bytes,
     *,
+    fill: bool = True,
+    seen_at: datetime | None = None,
     actor: str | None = None,
 ) -> Permit:
     """Attach (or replace) a scan of the vehicle licence (mulkiya).
     Opportunistically OCR-fills the plate number and extended mulkiya fields
     when they are not already set, then regenerates the permit book if anything
-    changed and a book has been issued."""
+    changed, unless its letter was edited in Word. Without ``fill`` the scan is only
+    attached: the form has read it already, and what it left blank is meant."""
     _find_vehicle(get_permit(db, permit_id), vehicle_id)
     _check_size(data)  # before the slow read
-    filled = scan_vehicle_licence(data)
+    filled = scan_vehicle_licence(data) if fill else VehicleLicenceScan()
     with record_lock("permit", permit_id):
         db.rollback()  # reading the scan took seconds: load the permit as it is now
+        _refuse_moved(get_permit(db, permit_id), seen_at)
         return _save_vehicle_document(
             db, permit_id, vehicle_id, filename, data, filled=filled, actor=actor
         )
@@ -1655,7 +1831,9 @@ def _save_vehicle_document(
         {"vehicle_id": vehicle_id, "ocr_plate": bool(extracted)},
     )
     db.commit()
-    if changed and row.book_id:
+    # A scan is an attachment: it must not replace a letter somebody wrote in Word, or
+    # take its approval away. The details it filled stay on the permit.
+    if changed and row.book_id and not edited_in_word(db.get(Book, row.book_id)):
         regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
     return get_permit(db, permit_id)
 

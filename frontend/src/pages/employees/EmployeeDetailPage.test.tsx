@@ -54,6 +54,7 @@ vi.mock('@/lib/api', () => ({
   },
   api: {
     getEmployeeDetail: vi.fn(),
+    listEmployeeAbsenceEpisodes: vi.fn(),
     getVault: vi.fn(),
     updateEmployee: vi.fn(),
     fetchTimesheetEmployeeExport: vi.fn(),
@@ -93,7 +94,7 @@ vi.mock('./EmployeeGapsCard', () => ({
 vi.mock('./EmployeeTabChips', () => ({
   EmployeeTabChips: ({ active, counts, onChange }: {
     active: string
-    counts: { documents: number | null; leaves: string }
+    counts: { documents: number | null; leaves: string; absences: number | null }
     onChange: (tab: string) => void
   }) => (
     <>
@@ -102,6 +103,7 @@ vi.mock('./EmployeeTabChips', () => ({
         data-active={active}
         data-documents={counts.documents === null ? '' : String(counts.documents)}
         data-leaves={counts.leaves}
+        data-absences={counts.absences}
       />
       <button type="button" onClick={() => onChange('documents')}>change-tab</button>
     </>
@@ -189,9 +191,10 @@ const detail = {
   completeness: { filled: 10, tracked: 14 },
 }
 
-function renderPage(initialEntry = '/employees/G100', previous: string[] = [], linkedEmployeeId: string | null = null) {
+function renderPage(initialEntry = '/employees/G100', previous: string[] = [], linkedEmployeeId: string | null = null,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <AuthContext.Provider value={{
         user: linkedEmployeeId ? {
           id: 1, email: 'self@example.com', employee_id: linkedEmployeeId, name_en: 'Omar Ali',
@@ -325,6 +328,40 @@ test('violation deep link activates the tab and forwards the exact row id', asyn
   renderPage('/employees/G100?tab=violations&open=42')
   expect(await screen.findByTestId('tab-chips')).toHaveAttribute('data-active', 'violations')
   expect(screen.getByTestId('violations-tab')).toHaveAttribute('data-open-id', '42')
+})
+
+test('does not show a previous visit’s absence count before a fresh detail response', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+  vi.mocked(api.getEmployeeDetail)
+    .mockResolvedValueOnce({ ...detail, stats: { ...detail.stats, absence_days: 8 } } as never)
+    .mockResolvedValueOnce({ ...detail, stats: { ...detail.stats, absence_days: null } } as never)
+  const first = renderPage(undefined, [], null, client)
+  expect(await screen.findByTestId('tab-chips')).toHaveAttribute('data-absences', '8')
+  first.unmount()
+  renderPage(undefined, [], null, client)
+  expect(screen.queryByTestId('tab-chips')?.getAttribute('data-absences')).not.toBe('8')
+  expect(await screen.findByTestId('tab-chips')).not.toHaveAttribute('data-absences')
+})
+
+test('episode denial removes the mounted file’s count and cached absence history', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  vi.mocked(api.getEmployeeDetail).mockResolvedValue({
+    ...detail, stats: { ...detail.stats, absence_days: 8 },
+    recent_absences: [{ note: 'Sensitive' }],
+    recent_activity: [{ kind: 'absence', summary: 'Sensitive' }],
+  } as never)
+  vi.mocked(api.listEmployeeAbsenceEpisodes).mockRejectedValueOnce(new ApiError(403, 'ABSENCE_OUTSIDE_SCOPE', ''))
+  renderPage('/employees/G100?tab=absences', [], null, client)
+  await screen.findByTestId('tab-chips')
+  await waitFor(() => expect(screen.getByTestId('tab-chips')).not.toHaveAttribute('data-absences'))
+  expect(JSON.stringify(client.getQueriesData({ queryKey: ['employee-detail'] }))).not.toContain('Sensitive')
+})
+
+test('absence deep link without leaves.view falls back to profile even with edit access', async () => {
+  mockHasCapability.mockImplementation((cap) => cap !== 'leaves.view')
+  vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+  renderPage('/employees/G100?tab=absences')
+  expect(await screen.findByTestId('tab-chips')).toHaveAttribute('data-active', 'profile')
 })
 
 test('uniform deep link without uniform.view falls back to the profile tab', async () => {

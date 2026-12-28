@@ -1,14 +1,9 @@
-import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { ApiError, api } from '@/lib/api'
+import { api } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
+import { confirmSnapshot, lostAccess, withholdAbsences } from '../useScopedRead'
 import { ACTIVITY_STATEMENT_QUERY } from './statementModel'
-import type { ActivityStatement } from './statementTypes'
-
-function lostAccess(error: unknown): boolean {
-  return error instanceof ApiError && [401, 403, 404].includes(error.status)
-}
 
 export function activityStatementQueryKey(
   userId: number | null,
@@ -16,8 +11,9 @@ export function activityStatementQueryKey(
   fromDate: string | null,
   toDate: string,
   canReadCover: boolean,
+  canViewLeaves: boolean,
 ) {
-  return [ACTIVITY_STATEMENT_QUERY, employeeId, userId, fromDate, toDate, canReadCover] as const
+  return [ACTIVITY_STATEMENT_QUERY, employeeId, userId, fromDate, toDate, canReadCover, canViewLeaves] as const
 }
 
 interface UseScopedActivityStatementOptions {
@@ -26,37 +22,54 @@ interface UseScopedActivityStatementOptions {
   toDate: string
   enabled: boolean
   canReadCover: boolean
-  staleTime?: number
+  canViewLeaves: boolean
 }
 
-/** Only a successful scoped read on this mount can expose cover events. */
+/** Shows only what the server returned to this mount: the viewer may have lost
+ *  access to absences or cover events since the cached copy was read. */
 export function useScopedActivityStatement({
   employeeId,
   fromDate,
   toDate,
   enabled,
   canReadCover,
-  staleTime,
+  canViewLeaves,
 }: UseScopedActivityStatementOptions) {
   const { user } = useAuth()
   const userId = user?.id ?? null
   const active = enabled && userId !== null
+  // Lost access covers the employee, not just the currently selected dates.
+  const client = useQueryClient()
+  const queryKey = activityStatementQueryKey(userId, employeeId, fromDate, toDate, canReadCover, canViewLeaves)
+  const evictOthers = (): void => {
+    client.removeQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY, employeeId, userId], type: 'inactive' })
+    withholdAbsences(client, employeeId)
+  }
   const query = useQuery({
-    queryKey: activityStatementQueryKey(userId, employeeId, fromDate, toDate, canReadCover),
+    queryKey,
+    gcTime: 0,
     enabled: active,
-    refetchOnMount: canReadCover ? 'always' : true,
-    ...(staleTime !== undefined ? { staleTime } : {}),
-    queryFn: async ({ client }) => {
+    refetchOnMount: 'always',
+    staleTime: 0, // returning to an earlier period reads it again too
+    queryFn: async ({ signal }) => {
       try {
-        return await api.getActivityStatement(employeeId, {
+        const statement = await api.getActivityStatement(employeeId, {
           ...(fromDate ? { from_date: fromDate } : {}),
           to_date: toDate,
+        }, signal)
+        if (!signal.aborted && statement.absences_withheld) evictOthers()
+        if (canViewLeaves && canReadCover && !statement.absences_withheld) return statement
+        const items = statement.items.filter((item) => {
+          if (item.kind === 'absence') return canViewLeaves && !statement.absences_withheld
+          if (item.kind === 'leave') return canViewLeaves
+          if (item.kind === 'duty_cover') return canReadCover
+          return true
         })
+        return { ...statement, items }
       } catch (error) {
         // A refetch error normally preserves the last payload. A denial must replace it.
-        if (lostAccess(error)) {
-          // The denial covers the employee, not just the currently selected dates.
-          client.removeQueries({ queryKey: [ACTIVITY_STATEMENT_QUERY, employeeId, userId], type: 'inactive' })
+        if (!signal.aborted && lostAccess(error)) {
+          evictOthers()
           return null
         }
         throw error
@@ -64,25 +77,20 @@ export function useScopedActivityStatement({
     },
   })
 
-  const unavailable = active && query.data === null
-  const isSuccess = active && query.isSuccess && query.data !== null
-  const coverAuthorized = isSuccess && canReadCover && query.isFetchedAfterMount
-  const statement = useMemo<ActivityStatement | undefined>(() => {
-    const raw = query.data
-    if (!isSuccess || !raw) return undefined
-    if (coverAuthorized || !raw.items.some((item) => item.kind === 'duty_cover')) return raw
-    return { ...raw, items: raw.items.filter((item) => item.kind !== 'duty_cover') }
-  }, [coverAuthorized, isSuccess, query.data])
+  const read = active && query.isFetchedAfterMount && query.fetchStatus === 'idle'
+  const unavailable = read && query.data === null
+  const isSuccess = read && query.isSuccess && query.data !== null
 
   return {
-    data: statement,
+    data: isSuccess ? query.data ?? undefined : undefined,
     error: query.error,
-    isPending: query.isPending,
-    isError: unavailable || query.isError,
+    isPending: !read || query.isPending,
+    isError: unavailable || (read && query.isError),
     isSuccess,
     dataUpdatedAt: query.dataUpdatedAt,
     refetch: query.refetch,
+    confirmSnapshot: () => confirmSnapshot(client, queryKey, query),
+    absencesWithheld: query.isFetchedAfterMount && query.data?.absences_withheld === true,
     unavailable,
-    coverAuthorized,
   }
 }
