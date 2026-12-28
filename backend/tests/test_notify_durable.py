@@ -332,3 +332,40 @@ def test_an_sms_timeout_after_the_phone_accepted_is_sent_once(sessions, monkeypa
         notify_dispatch.retry_queued(db, now=row.created_at + timedelta(days=1))
         assert not notify_dispatch._may_auto_send(db, "announcement_direct", "G1")
     assert len(requests) == 1
+
+
+@pytest.mark.parametrize("sms", [False, True])
+@pytest.mark.parametrize("automatic", [False, True])
+def test_a_whatsapp_timeout_is_sent_once_on_one_channel(sessions, monkeypatch, sms, automatic):
+    _channels(monkeypatch, whatsapp=True)
+    monkeypatch.setenv("GSSG_SMS_ENABLED", "1" if sms else "0")
+    get_settings.cache_clear()
+    posts: list[str] = []
+    texts: list[str] = []
+
+    def gateway(request: httpx.Request) -> httpx.Response:
+        posts.append(request.url.path)
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    _gateway(monkeypatch, False, lambda: texts.append("sms"))
+    monkeypatch.setattr(openwa_client, "_transport", httpx.MockTransport(gateway))
+    with sessions() as db:
+        if automatic:
+            row = _queued("hello")
+            row.event_ref = "announcement_direct:G1"
+            db.add(row)
+            db.commit()
+            notify_dispatch.deliver_queued(db, row.id)
+        else:
+            _press_send(db)
+        for minutes in (1, 6, 60 * 24):
+            later = notify_dispatch._now() + timedelta(minutes=minutes)
+            notify_dispatch.retry_queued(db, now=later)
+        assert not notify_dispatch._may_auto_send(db, "announcement_direct", "G1")
+    (row,) = _rows(sessions)
+    assert (row.status, row.channel, row.error) == (
+        "failed",
+        "whatsapp",
+        notify_dispatch._OUTCOME_UNKNOWN,
+    )
+    assert (len(posts), texts) == (1, [])

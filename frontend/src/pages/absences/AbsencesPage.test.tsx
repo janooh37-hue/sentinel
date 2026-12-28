@@ -9,7 +9,8 @@
  *   5. View-only users keep read affordances but see no absence write actions.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { ApiError } from '@/lib/api'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -117,9 +118,9 @@ function makeClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } })
 }
 
-function renderPage(initialEntries = ['/absences']) {
+function renderPage(initialEntries = ['/absences'], client = makeClient()) {
   return render(
-    <QueryClientProvider client={makeClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={initialEntries}>
         <AbsencesPage />
         <NavigationProbe />
@@ -160,7 +161,7 @@ function renderPageWithLedgerProbe() {
 beforeEach(() => {
   vi.clearAllMocks()
   hasCapability.mockReturnValue(true)
-  listAbsenceRegister.mockResolvedValue({ rows: [] })
+  listAbsenceRegister.mockReset().mockResolvedValue({ rows: [] })
   copyTable.mockResolvedValue(undefined)
   createEmployeeAbsences.mockResolvedValue({
     created: [ROW(1, '2026-07-09', 'no call'), ROW(2, '2026-07-10', 'no call')],
@@ -183,6 +184,189 @@ afterEach(() => {
 })
 
 describe('AbsencesPage', () => {
+  it.each(['settled', 'pending'])('does not expose a previous visit’s %s register or copy action', async (state) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+    let finish!: (value: typeof REGISTER) => void
+    const old = new Promise<typeof REGISTER>((resolve) => { finish = resolve })
+    listAbsenceRegister.mockReturnValueOnce(old).mockResolvedValueOnce({ rows: [], limited: true })
+    const first = renderPage(undefined, client)
+    if (state === 'settled') {
+      finish(REGISTER)
+      await screen.findByText('no call')
+    }
+    first.unmount()
+    renderPage(undefined, client)
+    expect(screen.queryByRole('button', { name: 'Copy table' })).not.toBeInTheDocument()
+    await act(async () => finish(REGISTER))
+    expect(listAbsenceRegister).toHaveBeenCalledTimes(2)
+    expect(await screen.findByText('No absences recorded yet.')).toBeVisible()
+    expect(screen.queryByText('no call')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+  })
+
+  it('does not copy a reverted snapshot after leaving during authorization', async () => {
+    let finish!: (value: typeof REGISTER) => void
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER)
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    const page = renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy table' }))
+    page.unmount()
+    await act(async () => finish(REGISTER))
+    expect(copyTable).not.toHaveBeenCalled()
+  })
+
+  it('stays on the register after Back cancels a pending email handoff', async () => {
+    let finish!: (value: typeof REGISTER) => void
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER)
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    renderPage()
+    fireEvent.click((await screen.findAllByRole('checkbox', { name: /Select John Doe/ }))[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Send by email (1)' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open in email' }))
+    await waitFor(() => expect(listAbsenceRegister).toHaveBeenCalledTimes(2))
+    fireEvent.click(screen.getByTestId('back'))
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/absences'))
+    await act(async () => finish(REGISTER))
+    expect(await screen.findByText('no call')).toBeVisible()
+    expect(screen.getByTestId('location').textContent).toBe('/absences')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('stops an email handoff when access changes after preview', async () => {
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER).mockResolvedValue({ rows: [], limited: true })
+    renderPageWithLedgerProbe()
+    fireEvent.click((await screen.findAllByRole('checkbox', { name: /Select John Doe/ }))[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Send by email (1)' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open in email' }))
+    expect(await screen.findByText('No absences recorded yet.')).toBeVisible()
+    expect(screen.queryByTestId('ledger-probe')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it.each([401, 403, 404, 503])('keeps the email selection only across transient failures (%s)', async (status) => {
+    const client = makeClient()
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER)
+      .mockRejectedValueOnce(new ApiError(status, 'FAILED', 'Failed'))
+      .mockResolvedValue(REGISTER)
+    renderPage(undefined, client)
+    fireEvent.click((await screen.findAllByRole('checkbox', { name: /Select John Doe/ }))[0])
+    await act(async () => { await client.refetchQueries({ queryKey: ['absence-register'] }) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    const [row] = await screen.findAllByRole('checkbox', { name: /Select John Doe/ })
+    const email = screen.queryByRole('button', { name: 'Send by email (1)' })
+    if (status === 503) {
+      expect(row).toBeChecked()
+      expect(email).toBeVisible()
+    } else {
+      expect(row).not.toBeChecked()
+      expect(email).toBeNull()
+    }
+  })
+
+  it('forgets an episode omitted by a narrower scope even if it later returns', async () => {
+    const client = makeClient()
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER)
+      .mockResolvedValueOnce({ rows: REGISTER.rows.slice(1), limited: true })
+      .mockResolvedValue(REGISTER)
+    renderPage(undefined, client)
+    fireEvent.click((await screen.findAllByRole('checkbox', { name: /Select John Doe/ }))[0])
+    await act(async () => { await client.refetchQueries({ queryKey: ['absence-register'] }) })
+    await waitFor(() => expect(screen.queryByText('no call')).toBeNull())
+    await act(async () => { await client.refetchQueries({ queryKey: ['absence-register'] }) })
+    await screen.findByText('no call')
+    expect(screen.queryByRole('button', { name: 'Send by email (1)' })).toBeNull()
+  })
+
+  it('rechecks selected rows before copying and never substitutes a different row', async () => {
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER).mockResolvedValue({ rows: REGISTER.rows.slice(1), limited: true })
+    renderPage()
+    fireEvent.click((await screen.findAllByRole('checkbox', { name: /Select John Doe/ }))[0])
+    await userEvent.click(screen.getByRole('button', { name: 'Copy table' }))
+    expect(copyTable).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByText('no call')).not.toBeInTheDocument())
+    expect(copyTable).not.toHaveBeenCalled()
+  })
+
+  it.each(['Delete', 'Edit absence', 'Send by email (1)'])('drops %s and its cached rows on denial', async (action) => {
+    const client = makeClient()
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Denied'))
+    renderPage(undefined, client)
+    fireEvent.click((await screen.findAllByRole('checkbox', { name: /Select John Doe/ }))[0])
+    fireEvent.click(screen.getAllByRole('button', { name: action })[0])
+    await screen.findByRole('dialog')
+    await act(async () => { await client.refetchQueries({ queryKey: ['absence-register'] }) })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Copy table' })).toBeNull()
+    expect(JSON.stringify(client.getQueriesData({ queryKey: ['absence-register'] }))).not.toContain('no call')
+  })
+
+  it('withdraws the register during refresh but preserves a draft through a transient failure', async () => {
+    const client = makeClient()
+    let fail!: (reason: unknown) => void
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER)
+      .mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+      .mockResolvedValue(REGISTER)
+    renderPage(undefined, client)
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit absence' }))[0])
+    await userEvent.clear(await screen.findByLabelText('Note (optional)'))
+    await userEvent.keyboard('Unsaved')
+    const refresh = client.refetchQueries({ queryKey: ['absence-register'] })
+    await waitFor(() => expect(screen.queryByText('no call')).toBeNull())
+    await act(async () => {
+      fail(new ApiError(503, 'UNAVAILABLE', 'Unavailable'))
+      await refresh
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByDisplayValue('Unsaved')).toHaveFocus()
+  })
+
+  it('discards a refused editor and register even when the recovery read fails', async () => {
+    const client = makeClient()
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER)
+      .mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Unavailable'))
+      .mockResolvedValue(REGISTER)
+    updateEmployeeAbsenceEpisode.mockRejectedValueOnce(new ApiError(403, 'ABSENCE_OUTSIDE_SCOPE', 'Denied'))
+    renderPage(undefined, client)
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit absence' }))[0])
+    fireEvent.change(await screen.findByLabelText('Note (optional)'), { target: { value: 'Private draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(JSON.stringify(client.getQueriesData({ queryKey: ['absence-register'] }))).not.toContain('no call')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(retry)
+    await screen.findByText('no call')
+    expect(screen.queryByDisplayValue('Private draft')).toBeNull()
+    expect(screen.getByTestId('location').textContent).toBe('/absences')
+  })
+
+  it.each(['saved', 'denied'])('does not go back twice when a pending edit is %s', async (outcome) => {
+    let finish!: () => void
+    const pending = new Promise<void>((resolve) => { finish = resolve })
+    listAbsenceRegister.mockResolvedValue(REGISTER)
+    updateEmployeeAbsenceEpisode.mockImplementationOnce(async () => {
+      await pending
+      if (outcome === 'denied') throw new ApiError(403, 'ABSENCE_OUTSIDE_SCOPE', 'Denied')
+      return { created: [], skipped_off_roster: [] }
+    })
+    renderPage(['/before', '/absences'])
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit absence' }))[0])
+    fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(updateEmployeeAbsenceEpisode).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByTestId('back'))
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/absences'))
+    await act(async () => finish())
+    await waitFor(() => expect(listAbsenceRegister).toHaveBeenCalledTimes(2))
+    expect(screen.getByTestId('location').textContent).toBe('/absences')
+  })
+
+  it('opens the requested editor after a failed initial read is retried', async () => {
+    listAbsenceRegister.mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'Unavailable'))
+      .mockResolvedValue(REGISTER)
+    renderPage(['/absences?action=edit&open=G1001%7C2026-07-09%7C2026-07-10'])
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByLabelText('Note (optional)')).toHaveValue('no call')
+  })
+
   it('retries the register in place without treating a failed request as empty', async () => {
     listAbsenceRegister.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(REGISTER)
     renderPage(['/absences?q=John'])
@@ -237,6 +421,20 @@ describe('AbsencesPage', () => {
     expect(screen.getAllByText('Jul 9, 2026')).toHaveLength(1)
     expect(screen.getAllByText('Jul 12, 2026')).toHaveLength(2)
     expect(screen.queryByLabelText('First day')).not.toBeInTheDocument()
+  })
+
+  it('says when the register leaves people out, also when it is empty', async () => {
+    const note = 'You see only your own absences and those of people in your assigned scope.'
+    listAbsenceRegister.mockResolvedValueOnce({ ...REGISTER, limited: false })
+    const everyone = renderPage()
+    await screen.findAllByText('John Doe')
+    expect(screen.queryByText(note)).toBeNull()
+    everyone.unmount()
+
+    listAbsenceRegister.mockResolvedValueOnce({ rows: [], limited: true })
+    renderPage()
+    expect(await screen.findByText(note)).toBeVisible()
+    expect(screen.getByText('No absences recorded yet.')).toBeVisible()
   })
 
   it('gives repeated employee episodes distinct checkbox names with ID and dates', async () => {
@@ -446,6 +644,28 @@ describe('AbsencesPage', () => {
     expect(probe.textContent).toMatch(/"bodyHtml":"[^"]+/)
     expect(probe).toHaveTextContent('جون دو')
     expect(probe).toHaveTextContent('09/07/2026')
+  })
+
+  it('restores a pending delete only when the refreshed register still contains that episode', async () => {
+    const client = makeClient()
+    let finish!: (value: typeof REGISTER) => void
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER)
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      .mockResolvedValueOnce({ rows: REGISTER.rows.slice(1) })
+      .mockResolvedValue(REGISTER)
+    renderPage(undefined, client)
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Delete' }))[0])
+    const title = (await screen.findByRole('dialog')).textContent
+    const refresh = client.refetchQueries({ queryKey: ['absence-register'] })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await act(async () => { finish(REGISTER); await refresh })
+    expect((await screen.findByRole('dialog')).textContent).toBe(title)
+    await act(async () => { await client.refetchQueries({ queryKey: ['absence-register'] }) })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await act(async () => { await client.refetchQueries({ queryKey: ['absence-register'] }) })
+    await screen.findByText('no call')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(deleteEmployeeAbsenceRange).not.toHaveBeenCalled()
   })
 
   it('asks before removing an episode, then deletes its day range', async () => {

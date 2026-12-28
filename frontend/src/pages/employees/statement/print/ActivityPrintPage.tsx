@@ -45,35 +45,39 @@ export function ActivityPrintPage(): React.JSX.Element {
   const canViewLeaves = has('employees.view') && has('leaves.view')
   const canViewViolations = has('violations.view')
   const canReadCover = canViewDutyCover(has)
+  const requested = useMemo(() => parseActivitySettings(params, today, i18n.language), [params, today, i18n.language])
+  const employee = useQuery({
+    queryKey: ['employee-detail', id, 'activity-print'],
+    queryFn: async ({ signal }) => (await api.getEmployeeDetail(id, signal)).employee,
+    gcTime: 0,
+    staleTime: 0,
+    enabled: id !== '',
+  })
+  const statement = useScopedActivityStatement({
+    employeeId: id,
+    fromDate: requested.from,
+    toDate: requested.to,
+    enabled: id !== '',
+    canReadCover,
+    canViewLeaves,
+  })
+
+  const { absencesWithheld } = statement
   const sections = useMemo(
     () => ACTIVITY_SECTIONS.filter((s) => {
       if (s === 'duty_cover') return canReadCover
       if (s === 'violation') return canViewViolations
-      return s.startsWith('leave.') || s === 'absence' ? canViewLeaves : true
+      if (s === 'absence') return canViewLeaves && !absencesWithheld
+      return s.startsWith('leave.') ? canViewLeaves : true
     }),
-    [canReadCover, canViewLeaves, canViewViolations],
+    [absencesWithheld, canReadCover, canViewLeaves, canViewViolations],
   )
-  const requested = useMemo(() => parseActivitySettings(params, today, i18n.language), [params, today, i18n.language])
   // URL defaults and hand-edited categories never turn withheld data into
   // certified empty sections. The same readable scope drives every surface.
   const settings: ActivitySettings = { ...requested, cats: requested.cats.filter((s) => sections.includes(s)) }
   const search = activitySearch(settings)
   const update = (patch: Partial<ActivitySettings>): void =>
     setParams(activitySearch({ ...settings, ...patch }), { replace: true })
-
-  const employee = useQuery({
-    queryKey: ['employee-detail', id, canViewLeaves],
-    queryFn: () => api.getEmployeeDetail(id),
-    enabled: id !== '',
-  })
-  const statement = useScopedActivityStatement({
-    employeeId: id,
-    fromDate: settings.from,
-    toDate: settings.to,
-    enabled: id !== '',
-    canReadCover,
-    staleTime: canReadCover ? 0 : 60_000,
-  })
 
   const items = useMemo(
     () => (statement.data?.items ?? []).filter((item) => sections.includes(sectionOf(item))),
@@ -97,27 +101,13 @@ export function ActivityPrintPage(): React.JSX.Element {
 
   const range = (from: string | null, to: string, lang: string): string =>
     formatStatementRange(from, to, lang, i18n.getFixedT(lang)('statementPrint.recordStart'))
-  const emp = employee.data?.employee
+  const emp = employee.isSuccess && employee.isFetchedAfterMount ? employee.data : undefined
   // A cut list cannot print as a complete statement.
   const truncated = statement.data?.truncated === true
-  const ready = !!emp && !!stationery && statement.isSuccess && !truncated && (!included.includes('duty_cover') || statement.coverAuthorized)
+  const ready = !!emp && !!stationery && statement.isSuccess && !truncated
 
   const print = (): void => {
-    const coverIds = new Set<number>()
-    if (included.includes('duty_cover')) {
-      for (const item of items) if (item.kind === 'duty_cover') coverIds.add(item.source_id)
-    }
-    // Issuing a print serial does not authorize a cached copy of restricted
-    // facts. Re-read their scope after issuing and before the native dialog.
-    const confirmCover = coverIds.size ? async (): Promise<boolean> => {
-      const fresh = await statement.refetch({ throwOnError: true })
-      const freshData = fresh.data
-      if (!fresh.isSuccess || !freshData || freshData.truncated) return false
-      for (const item of freshData.items) {
-        if (item.kind === 'duty_cover' && !coverIds.delete(item.source_id)) return false
-      }
-      return coverIds.size === 0
-    } : undefined
+    const protectedPaper = included.includes('absence') || included.includes('duty_cover')
     flow.print({
       kind: 'activity',
       from_date: settings.from,
@@ -129,7 +119,7 @@ export function ActivityPrintPage(): React.JSX.Element {
         signature: settings.sign,
         orientation: settings.orient,
       },
-    }, confirmCover)
+    }, protectedPaper ? statement.confirmSnapshot : undefined)
   }
 
   const settingsColumn = (

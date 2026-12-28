@@ -313,13 +313,11 @@ def list_episodes(db: Session, employee_id: str) -> list[Episode]:
 
 
 def _covers(scope: WorkforceScope, employee: Employee) -> bool:
-    """Whether the holder of ``scope`` may read this employee's absences.
+    """Whether the holder of ``scope`` may see and change this employee's absences.
 
-    Only a ``scoped`` workforce grant narrows them, to the people the grant covers.
-    ``self`` and ``none`` keep everyone: a user with no grant resolves to their
-    own record alone, and ``leaves.view`` has always meant everyone.
+    A user with no grant has their own record alone.
     """
-    return scope.workforce_access_tier != "scoped" or scope.allows_employee(
+    return scope.allows_employee(
         employee_id=employee.id,
         department=employee.department,
         duty_unit=employee.duty_unit,
@@ -332,12 +330,14 @@ def may_read(db: Session, viewer: User | None, employee: Employee) -> bool:
     return viewer is None or _covers(resolve_workforce_scope(db, viewer), employee)
 
 
-def readable_employee(db: Session, viewer: User, employee_id: str) -> Employee:
-    """The employee, or a refusal when ``viewer`` may not read their absences."""
+def employee_in_reach(db: Session, viewer: User, employee_id: str) -> Employee:
+    """The employee, or a refusal when their absences are not ``viewer``'s to see or change."""
     employee = _get_employee_or_404(db, employee_id)
     if not may_read(db, viewer, employee):
         raise AppError(
-            "FORBIDDEN", "The employee is outside the assigned workforce scope.", http_status=403
+            "ABSENCE_OUTSIDE_SCOPE",
+            "The employee is outside the assigned workforce scope.",
+            http_status=403,
         )
     return employee
 
@@ -422,12 +422,12 @@ __all__ = [
     "add_range",
     "delete_absences_covered_by",
     "delete_range",
+    "employee_in_reach",
     "list_episodes",
     "list_for_employee",
     "list_register",
     "mark_course_days",
     "may_read",
-    "readable_employee",
     "replace_episode",
     "supersedes_absence",
 ]

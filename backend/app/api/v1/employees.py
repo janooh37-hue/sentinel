@@ -629,7 +629,7 @@ def list_employee_absences(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("leaves.view"))],
 ) -> list[AbsenceRead]:
-    absence_service.readable_employee(db, user, employee_id)
+    absence_service.employee_in_reach(db, user, employee_id)
     rows = absence_service.list_for_employee(db, employee_id)
     return [AbsenceRead.model_validate(r) for r in rows]
 
@@ -640,7 +640,7 @@ def list_employee_absence_episodes(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("leaves.view"))],
 ) -> AbsenceRecordRead:
-    emp = absence_service.readable_employee(db, user, employee_id)
+    emp = absence_service.employee_in_reach(db, user, employee_id)
     episodes = absence_service.list_episodes(db, employee_id)
     return AbsenceRecordRead(
         employee_id=emp.id,
@@ -671,6 +671,7 @@ def create_employee_absences(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("leaves.edit"))],
 ) -> AbsenceCreateResult:
+    absence_service.employee_in_reach(db, user, employee_id)
     result = absence_service.add_range(
         db,
         employee_id,
@@ -692,9 +693,10 @@ def delete_employee_absences(
     start_date: Annotated[date, Query()],
     end_date: Annotated[date, Query()],
     db: Annotated[Session, Depends(get_db)],
-    _user: Annotated[User, Depends(require_capability("leaves.edit"))],
+    user: Annotated[User, Depends(require_capability("leaves.edit"))],
 ) -> Response:
     """Un-mark a whole episode (any day range) from the register."""
+    absence_service.employee_in_reach(db, user, employee_id)
     absence_service.delete_range(db, employee_id, start_date, end_date)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -707,6 +709,7 @@ def update_employee_absence_episode(
     user: Annotated[User, Depends(require_capability("leaves.edit"))],
 ) -> AbsenceCreateResult:
     """Redraw one register row (dates and note) in a single unit of work."""
+    absence_service.employee_in_reach(db, user, employee_id)
     result = absence_service.replace_episode(
         db,
         employee_id,

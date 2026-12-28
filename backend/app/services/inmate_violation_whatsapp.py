@@ -43,9 +43,9 @@ SETTING_KEY = "settings.inmate_violation_whatsapp_group"
 SENT_ACTION = "inmate_violation.whatsapp_sent"
 KEY_PREFIX = "inmate_violation:"  # + version id: one post per approved version
 _PENDING = "inmate_violation_whatsapp_pending"
-_MAX_ATTEMPTS = 8  # with the steps below, the last comes 10.6 hours after the first
-_RETRY_WINDOW = timedelta(hours=12)  # an older post is no longer news
-_RETRY_STEP = timedelta(minutes=5)  # doubles after every failed attempt
+_MAX_ATTEMPTS = 4  # with the steps below, the last comes 70 minutes after the first
+_RETRY_WINDOW = timedelta(minutes=90)  # an older post is no longer news
+_RETRY_STEP = timedelta(minutes=10)  # doubles after every failed attempt
 
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="icv-whatsapp")
 
