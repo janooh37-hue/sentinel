@@ -19,7 +19,7 @@ from openpyxl.utils.units import pixels_to_EMU
 from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.worksheet import Worksheet
 
-from app.core.attendance_verdict import RowState, parse_instant
+from app.core.attendance_verdict import RowState, parse_instant, shown_arrival
 from app.core.report_xlsx import WorkbookLanguage, add_sheet, append_row, make_view_only
 
 _SITE = ZoneInfo("Asia/Dubai")
@@ -260,7 +260,7 @@ def build_attendance_register_workbook(
     for row, state, late in sorted(rows, key=lambda entry: _STATE_ORDER[entry[1]]):
         count += 1
         day: date = row["operational_date"]
-        first, last = _site_time(row["first_in_at"]), _site_time(row["final_out_at"])
+        first, last = _site_time(shown_arrival(row)), _site_time(row["final_out_at"])
         status = _STATES[state][at]
         if state == "leave":
             other = (row["leave_label"] or "").strip().lower().removesuffix(" leave")

@@ -318,7 +318,7 @@ describe('QuickCorrection', () => {
       reason: 'Supervisor confirmation: Confirmed by the post supervisor\nAudit note: Gate register 11',
     }))
     for (const queryKey of [
-      ['attendance-case', 42], ['attendance-exceptions'], ['attendance-day'], ['employee-attendance'],
+      ['attendance-case', 42], ['attendance-exceptions'], ['attendance-day'], ['attendance-period'], ['employee-attendance'],
       ['workforce', 'snapshot'], ['workforce', 'coverage'], ['notification-counts'], ['attendance-punches'],
     ]) expect(invalidate).toHaveBeenCalledWith({ queryKey })
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())

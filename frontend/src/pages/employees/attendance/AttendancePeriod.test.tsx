@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 
-import type { AttendancePeriodRegister, AttendancePeriodRow } from '@/lib/api'
+import { ApiError, type AttendancePeriodRegister, type AttendancePeriodRow } from '@/lib/api'
 
 const { getAttendancePeriod, listAttendanceDay, fetchAttendancePeriodExport } = vi.hoisted(() => ({
   getAttendancePeriod: vi.fn(),
@@ -65,12 +65,15 @@ function register(patch: Partial<AttendancePeriodRegister> = {}): AttendancePeri
   }
 }
 
+let client: QueryClient
+
 function open(search: string) {
   const router = createMemoryRouter([{ path: '*', element: <AttendancePage /> }], {
     initialEntries: [`/employees/attendance${search}`],
   })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
@@ -134,6 +137,52 @@ it('keeps both statuses when they are chosen in quick succession', async () => {
     expect.objectContaining({ from_date: '2026-12-01', to_date: '2026-12-27', state: 'late,absent' }),
   ))
   expect(listAttendanceDay).not.toHaveBeenCalled()
+})
+
+it('drops every row, on screen, on paper and in the cache, when access is refused', async () => {
+  open(DECEMBER)
+  await screen.findAllByTestId('attendance-register-unit')
+  getAttendancePeriod.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'no'))
+  void client.refetchQueries({ queryKey: ['attendance-period'] })
+
+  expect(await screen.findByRole('alert')).toBeInTheDocument()
+  expect(document.querySelector('.print-attendance')).toBeNull()
+  expect(document.body).not.toHaveTextContent('Ahmed Ali')
+  expect(screen.queryByRole('option', { name: 'Alpha' })).toBeNull()
+  expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data ?? null))).not.toContain('Ahmed Ali')
+  expect(button('Print register')).toBeDisabled()
+})
+
+it('has nothing to print while a new filter is still loading', async () => {
+  open(DECEMBER)
+  await screen.findAllByTestId('attendance-register-unit')
+  expect(document.querySelector('.print-attendance')).not.toBeNull()
+  getAttendancePeriod.mockReturnValue(new Promise(() => {}))
+  await userEvent.click(button(/^Absent 2$/))
+
+  await waitFor(() => expect(document.querySelector('.print-attendance')).toBeNull())
+  expect(screen.getAllByTestId('attendance-register-unit')).not.toHaveLength(0)
+})
+
+it('keeps the chosen shift clearable when the company has none', async () => {
+  getAttendancePeriod.mockResolvedValue(register({ shifts: { night: { seen: 1, due: 1 } } }))
+  const router = open(`${DECEMBER}&shift=morning&company=Alpha`)
+  await screen.findAllByTestId('attendance-register-unit')
+
+  await userEvent.click(button(/^Morning/))
+  expect(new URLSearchParams(router.state.location.search).get('shift')).toBeNull()
+})
+
+it('reads the period again every minute', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    open(DECEMBER)
+    await screen.findAllByTestId('attendance-register-unit')
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(getAttendancePeriod).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('never prints part of a register that is too long, but still offers Excel', async () => {

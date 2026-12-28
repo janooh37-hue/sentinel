@@ -159,6 +159,32 @@ def test_the_workbook_groups_rows_by_status(api_db: Session) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("change", "shown"),
+    [
+        ({}, datetime(2026, 8, 19, 5, 47)),
+        ({"corrected": True}, None),
+        ({"reason_code": "PUNCH_OUT_ONLY_INFERRED"}, None),
+    ],
+)
+def test_the_workbook_shows_a_punch_before_its_evaluation(
+    client: TestClient, change: dict[str, Any], shown: datetime | None
+) -> None:
+    late = _get(client, state="late")["items"][0]
+    row = {**late, "operational_date": DAY, "first_in_at": None, "final_out_at": None}
+    row["first_punch_at"] = utc_naive(local(DAY, time(5, 47)))
+    content = build_attendance_register_workbook(
+        [({**row, **change}, "late", 17)],
+        from_date=DAY,
+        to_date=DAY,
+        filters=RegisterFilters(),
+        language="en",
+        created_at=clock.utcnow(),
+        logo=Path("missing.png"),
+    )
+    assert load_workbook(BytesIO(content)).worksheets[0]["H5"].value == shown
+
+
 def test_the_workbook_names_temporary_duty_and_the_exact_leave(client: TestClient) -> None:
     row = {**_get(client)["items"][0], "operational_date": DAY, "first_in_at": None}
     row |= {"final_out_at": None, "shift_code": "duty_cover", "leave_kind": "other"}

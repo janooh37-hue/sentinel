@@ -8,7 +8,7 @@
  * Keyboard: ← / → change day, 1–4 pick a shift, `/` focuses search.
  */
 
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Clock3 } from 'lucide-react'
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -17,7 +17,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { EmployeesSectionTabs } from '@/components/employees/EmployeesSectionTabs'
 import { Button } from '@/components/ui/button'
 import { siteToday } from '@/components/employees/useAttendanceAttention'
-import { api, apiErrorMessage, type AttendancePeriodParams } from '@/lib/api'
+import { api, ApiError, apiErrorMessage, type AttendancePeriodParams, type AttendancePeriodRegister } from '@/lib/api'
 import { unitOptions } from '@/lib/dutyUnits'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -26,6 +26,7 @@ import { toast } from '@/lib/toast'
 import { canViewAttendanceRoster } from '@/lib/workforceAttendance'
 import { addDays } from '@/pages/employees/companyStats/companyStatsModel'
 import { StatsPeriodLabel } from '@/pages/employees/companyStats/PeriodSummary'
+import { lostAccess } from '@/pages/employees/useScopedRead'
 
 import { AttentionQueue } from './AttentionQueue'
 import { AttendanceCorrectionProvider } from './AttendanceCorrectionEntry'
@@ -205,16 +206,30 @@ function AttendancePageBody(): React.JSX.Element | null {
   const periodParams: AttendancePeriodParams = {
     from_date: period?.range.from ?? operationalDate, to_date: period?.range.to ?? operationalDate, ...scopeParams,
   }
+  const client = useQueryClient()
   const periodQuery = useQuery({
     queryKey: ['attendance-period', periodParams] as const,
-    queryFn: () => api.getAttendancePeriod(periodParams),
+    queryFn: async (): Promise<AttendancePeriodRegister | ApiError> => {
+      try {
+        return await api.getAttendancePeriod(periodParams)
+      } catch (error) {
+        if (!lostAccess(error)) throw error
+        // A thrown refusal would leave the rows cached, and Ctrl+P would still print them.
+        for (const key of ['attendance-period', 'attendance-day', 'attendance-exceptions']) {
+          client.removeQueries({ queryKey: [key], type: 'inactive' })
+        }
+        return error
+      }
+    },
     enabled: canReview && period !== null,
     placeholderData: keepPreviousData,
+    refetchInterval: ({ state }) => state.data instanceof ApiError ? false : refresh,
   })
-  const periodData = period ? periodQuery.data : undefined
+  const refused = period !== null && periodQuery.data instanceof ApiError
+  const periodData = period && !(periodQuery.data instanceof ApiError) ? periodQuery.data : undefined
   const periodNow = useMemo(() => new Date(periodQuery.dataUpdatedAt), [periodQuery.dataUpdatedAt])
   const query = period ? periodQuery : dayQuery
-  const printable = query.isSuccess && !query.isPlaceholderData
+  const printable = query.isSuccess && !query.isPlaceholderData && !refused
 
   const allRows = useMemo<AttendanceRow[]>(() => dayQuery.data?.items.filter(isAttendanceAssignment) ?? [], [dayQuery.data])
   const exceptions = useMemo(() => exceptionsQuery.data?.items.filter(isAttendanceAssignment), [exceptionsQuery.data])
@@ -363,7 +378,7 @@ function AttendancePageBody(): React.JSX.Element | null {
         </p>
       )
     }
-    if (query.isError) {
+    if (query.isError || refused) {
       return (
         <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-hairline bg-surface p-4 text-sm">
           <p>{t('attendance.loadFailed')}</p>
@@ -441,7 +456,7 @@ function AttendancePageBody(): React.JSX.Element | null {
   const [source, setSource] = useState<{ at: number; through: string | null } | null>(null)
   const answer = query.isPending || query.isPlaceholderData ? null : query.isError
     ? { at: query.errorUpdatedAt, through: null }
-    : { at: query.dataUpdatedAt, through: query.data.punches_fresh_through ?? null }
+    : { at: query.dataUpdatedAt, through: (period ? periodData : dayQuery.data)?.punches_fresh_through ?? null }
   if (answer && (!source || answer.at > source.at || (answer.at === source.at && answer.through !== source.through))) {
     setSource(answer)
   }
@@ -506,11 +521,12 @@ function AttendancePageBody(): React.JSX.Element | null {
           dayStrip={dayStrip}
           period={period}
           closedThrough={addDays(today, -1)}
-          shifts={periodData ? orderedShifts(Object.keys(periodData.shifts)) : dayShifts}
+          // The chosen shift and company stay listed when nothing matches, so they can be cleared.
+          shifts={periodData ? orderedShifts([...Object.keys(periodData.shifts), ...(shiftCode ? [shiftCode] : [])]) : dayShifts}
           counts={periodData?.shifts ?? dayShiftCounts}
           shiftCode={shiftCode}
           company={company}
-          companies={periodData?.companies ?? companies}
+          companies={periodData ? [...new Set([...periodData.companies, ...(company ? [company] : [])])] : companies}
           view={view}
           search={search}
           onDateChange={onDateChange}
@@ -572,7 +588,7 @@ function AttendancePageBody(): React.JSX.Element | null {
             />
             <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs text-muted-foreground">
               <div role="status" aria-label={t('attendance.results.label')} aria-live="polite" aria-atomic="true">
-                {query.isSuccess && (
+                {query.isSuccess && !refused && (
                   <>
                     <Trans
                       i18nKey="attendance.results.people"
@@ -606,7 +622,7 @@ function AttendancePageBody(): React.JSX.Element | null {
       </div>
 
       {/* Paper uses the same rows and declares both attendance and scope filters. */}
-      {periodData && !periodData.limited && (
+      {printable && periodData && !periodData.limited && (
         <AttendancePrintSheet
           rows={periodData.items}
           now={periodNow}
