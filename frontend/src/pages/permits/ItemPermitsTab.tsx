@@ -526,7 +526,7 @@ function ItemPermitRow({
         <bdi dir="ltr">{row.book_ref ?? '—'}</bdi>
       </TableCell>
       <TableCell>
-        <div className="max-w-[14rem] font-medium wrap-anywhere">
+        <div className="max-w-[14rem] font-medium wrap-break-word">
           <bdi>{employeeName(row, i18n.language)}</bdi>
         </div>
         <div className="font-mono text-xs text-muted-foreground">
