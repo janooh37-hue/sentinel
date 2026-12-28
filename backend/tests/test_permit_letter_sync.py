@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from app.api.errors import ValidationFailedError
 from app.core.clock import organization_today
-from app.db.models import Book, BookCategory, BookEditSession, User
+from app.db.models import AuditLog, Book, BookCategory, BookEditSession, User
 from app.schemas.permit import PermitCreate, PermitUpdate
 from app.services import (
     artifact_service,
@@ -121,6 +121,8 @@ def test_rows_added_in_word_join_the_permit_without_a_new_letter(env, admin):
     assert (added.plate_emirate, added.reg_expiry) == ("أبوظبي", date(2028, 1, 31))
     # The issued letter and the Word revision, and nothing made by the update.
     assert len(env.get(Book, permit.book_id).versions) == 2
+    env.rollback()  # History is saved with the change, not left waiting for another commit.
+    assert env.query(AuditLog).filter_by(action="permit.updated_from_letter").count() == 1
 
 
 def test_an_unchanged_word_save_changes_nothing(env, admin):

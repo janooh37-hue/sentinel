@@ -22,7 +22,7 @@
  *    it never translates and never mirrors (dir="ltr").
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { Controller, useFormContext, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -31,6 +31,7 @@ import { toast } from '@/lib/toast'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { SignatureDrawPanel } from '@/components/signature/SignatureDrawPanel'
+import { FieldDefaultContext } from '../fieldDefaults'
 import { api, type SubmitterRead, apiErrorMessage } from '@/lib/api'
 import { invalidateSignatures } from '@/lib/globalRefresh'
 
@@ -54,7 +55,8 @@ export function EmployeeSignatureCard({
 }: EmployeeSignatureCardProps): React.JSX.Element {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const { control, setValue } = useFormContext()
+  const { control, setValue, getValues } = useFormContext()
+  const noteDefault = useContext(FieldDefaultContext)
   const [replaceMode, setReplaceMode] = useState(false)
 
   const query = useQuery({
@@ -109,16 +111,20 @@ export function EmployeeSignatureCard({
     bindingRef.current += 1
   }, [employeeId])
 
-  // Embed default — re-evaluated when the employee or the existence answer
-  // changes (NOT on every render): saved signature on file → embed pre-ticked;
-  // none → unticked. A drawn sig never survives an employee switch.
+  // Embed default: saved signature on file → embed pre-ticked; none → unticked.
+  // A choice already on the form (a restored draft, or one made before this card
+  // was shown again) wins over it. A drawn sig never survives an employee switch.
   const hasSaved = query.data !== undefined ? query.data !== null : undefined
+  const defaultedFor = useRef(employeeId)
   useEffect(() => {
     if (hasSaved === undefined) return // still loading
+    if (defaultedFor.current === employeeId && getValues(embedName) !== undefined) return
+    defaultedFor.current = employeeId
+    noteDefault(embedName, hasSaved)
     setValue(embedName, hasSaved, { shouldDirty: false })
+    noteDefault(name, undefined)
     setValue(name, undefined)
     // Spec'd reset: the draw pad never stays open across an employee switch.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setReplaceMode(false)
   }, [employeeId, hasSaved]) // eslint-disable-line react-hooks/exhaustive-deps
 

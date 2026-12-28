@@ -9,6 +9,8 @@ import type * as Rtl from '@testing-library/react'
 import { vi } from 'vitest'
 
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { withEveryPluralForm } from '@/lib/pluralForms'
+import ar from '@/locales/ar.json'
 import en from '@/locales/en.json'
 
 // Polyfill localStorage for jsdom (used in tests for basket storage)
@@ -138,10 +140,15 @@ vi.mock('@testing-library/react', async (importOriginal) => {
 })
 
 // Initialise i18n synchronously for tests so translation keys resolve to
-// English strings without hitting the language detector.
+// English strings without hitting the language detector. Both bundles are
+// registered here because the app fetches them lazily and tests stay synchronous,
+// through the app's own transform so tests read what users get.
 void i18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
-  resources: { en: { translation: en } },
+  resources: {
+    en: { translation: withEveryPluralForm('en', en) },
+    ar: { translation: withEveryPluralForm('ar', ar) },
+  },
   interpolation: { escapeValue: false },
 })

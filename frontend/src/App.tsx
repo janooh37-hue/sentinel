@@ -40,6 +40,8 @@ import { serviceHref } from '@/lib/quickActions'
 import { scopedRoleOf, scopedRouteAllowed } from '@/lib/scopedRole'
 import { canOpenServiceCatalog, canUseDocumentServices, DOCUMENT_SERVICE_CAPS } from '@/lib/servicePermissions'
 import {
+  loadAbsencesPage,
+  loadArmoryPage,
   loadAccessRequestsPage,
   loadActivityPrintPage,
   loadApplicationPage,
@@ -132,15 +134,13 @@ const StoreCountPage = lazy(loadStoreCountPage)
 const StoreDisposalsPage = lazy(loadStoreDisposalsPage)
 const StoreMovementsPage = lazy(loadStoreMovementsPage)
 const UniformPage = lazy(() => import('@/pages/assets/uniform/UniformPage').then(m => ({ default: m.UniformPage })))
-const ArmoryPage = lazy(() => import('@/pages/assets/armory/ArmoryPage').then(m => ({ default: m.ArmoryPage })))
+const ArmoryPage = lazy(loadArmoryPage)
 const LedgerPage = lazy(loadLedgerPage)
 const SettingsPage = lazy(loadSettingsPage)
 const DashboardPage = lazy(loadDashboardPage)
 const AttendancePage = lazy(loadAttendancePage)
 const CompanyStatsPage = lazy(loadCompanyStatsPage)
-const AbsencesPage = lazy(() =>
-  import('@/pages/absences/AbsencesPage').then((m) => ({ default: m.AbsencesPage })),
-)
+const AbsencesPage = lazy(loadAbsencesPage)
 const TrainingPage = lazy(() =>
   import('@/pages/training/TrainingPage').then((m) => ({ default: m.TrainingPage })),
 )

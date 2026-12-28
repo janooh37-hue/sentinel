@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app import __version__
@@ -19,8 +22,10 @@ from app.db.models import User
 from app.db.session import get_db
 from app.schemas.crash import CrashReportPayload
 from app.schemas.migration import MigrateRequest, MigrationResult, MigrationStatus
-from app.schemas.system import SystemInfo
+from app.schemas.system import ReadinessChecks, ReadinessResponse, SystemInfo
 from app.services import crash_service, migration_service, settings_service, system_service
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/system", tags=["system"])
 
@@ -50,6 +55,41 @@ def health() -> HealthResponse:
         status="ok",
         version=__version__,
         uptime_seconds=round(time.monotonic() - _STARTED_AT, 3),
+    )
+
+
+@router.get(
+    "/ready",
+    response_model=ReadinessResponse,
+    responses={503: {"model": ReadinessResponse}},
+)
+def ready(
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+) -> ReadinessResponse:
+    """Readiness probe: the database answers and startup seeding finished.
+
+    Public like ``/health``, so the body names component states only.
+    """
+    try:
+        # A bare SELECT 1 never reads the SQLite file, so it passes on a damaged one.
+        db.execute(text("SELECT 1 FROM sqlite_master LIMIT 1"))
+        database_ok = True
+    except SQLAlchemyError:
+        log.exception("readiness: database query failed")
+        database_ok = False
+    # Set by the lifespan; an app that has not run it is not ready.
+    seeded = getattr(request.app.state, "startup_ready", False)
+    is_ready = database_ok and seeded
+    if not is_ready:
+        response.status_code = 503
+    return ReadinessResponse(
+        status="ready" if is_ready else "degraded",
+        checks=ReadinessChecks(
+            database="ok" if database_ok else "error",
+            startup_seed="ok" if seeded else "failed",
+        ),
     )
 
 

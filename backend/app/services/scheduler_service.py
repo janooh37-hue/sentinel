@@ -49,6 +49,7 @@ from app.schemas.employee import (
 from app.schemas.workforce import WorkforceConfiguration
 from app.services import (
     admin_notify,
+    announce_service,
     attendance_evaluation_service,
     attendance_profile_service,
     attendance_queue_service,
@@ -58,6 +59,7 @@ from app.services import (
     employee_service,
     friday_attendance,
     holiday_announcements,
+    inmate_violation_whatsapp,
     notification_service,
     notify_dispatch,
     openwa_client,
@@ -156,23 +158,29 @@ def _run_email_sync() -> bool:
     return True
 
 
-def run_drain_once() -> int:
-    """Drain one batch of pending scan-inbox rows. Callable from the scheduler
-    job and from tests. Opens a short-lived session like _run_email_sync."""
+def _drain_scan_inbox() -> int | None:
+    """Drain one batch of pending scan-inbox rows; ``None`` when the drain failed.
+    Opens a short-lived session like _run_email_sync."""
     session = SessionLocal()
     try:
         return scan_inbox_service.drain_pending(session)
     except Exception:
         log.exception("scheduler: scan-inbox drain failed")
-        return 0
+        return None
     finally:
         session.close()
 
 
-def _run_scan_drain() -> None:
-    n = run_drain_once()
+def run_drain_once() -> int:
+    """Drain one batch for a direct caller; a failed drain counts as zero rows."""
+    return _drain_scan_inbox() or 0
+
+
+def _run_scan_drain() -> bool:
+    n = _drain_scan_inbox()
     if n:
         log.info("scheduler: scan-inbox drained %d item(s)", n)
+    return n is not None
 
 
 def _resolve_verified_attendance_provider(
@@ -720,6 +728,8 @@ def _run_notify_retry() -> None:
     with SessionLocal() as session:
         try:
             n = notify_dispatch.retry_queued(session)
+            n += announce_service.fail_interrupted_sends(session)
+            n += inmate_violation_whatsapp.retry_due(session)
             if n:
                 log.info("scheduler: %d queued WhatsApp message(s) finalized", n)
         except Exception:
@@ -752,7 +762,7 @@ def _run_monthly_digest() -> None:
     if not (cfg.openwa_enabled or cfg.sms_enabled):
         return
     try:
-        with SessionLocal() as session:
+        with SessionLocal() as session, digest_service.SEND_LOCK:
             result = digest_service.send_all_digests(session, month=date.today(), sent_by=None)
         log.info(
             "scheduler: monthly leave digest sent=%d skips=%d",

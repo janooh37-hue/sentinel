@@ -21,6 +21,7 @@ import { useLeaveDateMath } from '@/lib/useLeaveDateMath'
 import { ExtractionDropzone } from '@/components/extraction/ExtractionDropzone'
 import { ExtractionReviewPanel } from '@/components/extraction/ExtractionReviewPanel'
 import { CapabilityGate } from '@/components/shell/CapabilityGate'
+import { Button } from '@/components/ui/button'
 import type { ExtractionResponse } from '@/lib/extraction'
 import type { TemplateDetailResponse, TemplateField } from './types'
 import { findViolationOthersField } from './templateFieldHelpers'
@@ -51,6 +52,7 @@ import { ClassificationField } from './fields/ClassificationField'
 import { EmployeePickerField } from './fields/EmployeePickerField'
 import { TableGridField } from './TableGridField'
 import { WordTemplateManager } from './WordTemplateManager'
+import { wordTemplateState } from './wordTemplateState'
 
 export interface TemplateFormProps {
   templateId: string
@@ -80,6 +82,8 @@ export interface TemplateFormProps {
   /** General Book Word mode: selected template name (including .docx), or null for no template. */
   templateName?: string | null
   onTemplateNameChange?: (v: string | null) => void
+  /** See `wordTemplateState`: set while the name is a restored one. */
+  templateSince?: number
 }
 
 /**
@@ -316,6 +320,7 @@ export function TemplateForm({
   // are unchanged; re-destructure it when the toggle block is restored.
   templateName,
   onTemplateNameChange,
+  templateSince = 0,
 }: TemplateFormProps): React.JSX.Element {
   const { t } = useTranslation()
 
@@ -421,7 +426,19 @@ export function TemplateForm({
     queryKey: ['word-templates'],
     queryFn: api.listWordTemplates,
     enabled: !!wordMode,
+    // A restored template is only sent on a list read during this visit.
+    refetchOnMount: 'always',
   })
+
+  // A restored draft can name a template that has since left the library, or
+  // arrive while the library cannot be read. The picker names it either way.
+  const templateUnlisted =
+    !!templateName && !wordTemplatesQuery.data?.some((tpl) => tpl.name === templateName)
+  const templateState = templateName
+    ? wordTemplateState(wordTemplatesQuery, templateName, templateSince)
+    : null
+  const libraryMissing = templateState === 'failed'
+  const templateGone = templateState === 'gone'
 
   const tableSchemaQuery = useQuery({
     queryKey: ['word-template-table', templateName],
@@ -525,6 +542,11 @@ export function TemplateForm({
               aria-label={t('books.word.templatePicker')}
             >
               <option value="">{t('books.word.templateNone')}</option>
+              {templateUnlisted && (
+                <option value={templateName} disabled>
+                  {templateName.replace(/\.docx$/i, '')}
+                </option>
+              )}
               {(['base', 'custom'] as const).map((kind) => {
                 const group = (wordTemplatesQuery.data ?? []).filter((tpl) => tpl.kind === kind)
                 if (group.length === 0) return null
@@ -558,7 +580,18 @@ export function TemplateForm({
               ⚙
             </button>
           </div>
-          {templateName && (
+          {libraryMissing ? (
+            <div role="alert" className="mt-1 flex flex-wrap items-center gap-2 text-sm text-destructive-text">
+              {t('common.loadError')}
+              <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-[44px]" onClick={() => void wordTemplatesQuery.refetch()}>
+                {t('common.retry')}
+              </Button>
+            </div>
+          ) : templateGone ? (
+            <p role="alert" className="mt-1 text-sm text-destructive-text">
+              {t('books.word.templateUnavailable')}
+            </p>
+          ) : templateName && (
             <p className="mt-1 text-[0.72em] text-muted-foreground">
               {t('books.word.managerWithTemplate')}
             </p>
@@ -570,17 +603,17 @@ export function TemplateForm({
             onSelectedTemplateNameChange={onTemplateNameChange}
           />
           {/* Table grid — only when template has a table */}
-          {templateName && tableSchemaQuery.isPending && (
+          {templateName && !templateGone && tableSchemaQuery.isPending && (
             <p className="mt-2 text-[0.75em] text-muted-foreground">
               {t('books.word.tableGrid.loading')}
             </p>
           )}
-          {templateName && tableSchemaQuery.isError && (
+          {templateName && !templateGone && tableSchemaQuery.isError && (
             <p className="mt-2 text-[0.75em] text-destructive">
               {t('books.word.tableGrid.error')}
             </p>
           )}
-          {templateName && tableSchemaQuery.data?.has_table && (
+          {templateName && !templateGone && tableSchemaQuery.data?.has_table && (
             <div className="mt-3">
               <TableGridField
                 name="table_rows"

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_capability
+from app.api.errors import ConflictError
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.digest import (
@@ -43,12 +44,18 @@ def send_leave_digest(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("settings.edit"))],
 ) -> DigestSendResult:
-    month = date.today()
-    if payload.duty_unit:
-        res = ds.send_unit_digest(db, payload.duty_unit, month=month, sent_by=user.id)
-    else:
-        res = ds.send_all_digests(db, month=month, sent_by=user.id)
+    month, unit = date.today(), payload.duty_unit or None
+    with ds.SEND_LOCK:
+        if not payload.repeat and ds.may_have_been_sent(db, unit, month):
+            raise ConflictError(
+                "DIGEST_ALREADY_SENT", "This month's digest was already sent, or may have arrived."
+            )
+        if unit is None:
+            res = ds.send_all_digests(db, month=month, sent_by=user.id)
+        else:
+            res = ds.send_unit_digest(db, unit, month=month, sent_by=user.id)
     return DigestSendResult(
         sent=res.sent,
+        unknown=res.unknown,
         skips=[DigestSkipOut(duty_unit=s.duty_unit, reason=s.reason) for s in res.skips],
     )

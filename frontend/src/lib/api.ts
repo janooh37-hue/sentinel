@@ -1254,6 +1254,7 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   ACCOUNT_LOCKED: 'auth.errLocked',
   DOCX_LOCKED_AFTER_SIGNING: 'errors.forbidden.docxLockedAfterSigning',
   TEMPLATE_SESSION_NOT_FOUND: 'books.word.templateSessionNotFound',
+  STAGED_ATTACHMENT_MISSING: 'application.attachments.stagedMissing',
   WORD_EXTERNAL_CONTENT: 'books.word.externalContent',
   WORD_FILE_UNREADABLE: 'books.word.fileUnreadable',
   SECRET_CLEARANCE_REQUIRED: 'errors.forbidden.secretClearance',
@@ -2570,8 +2571,9 @@ export const api = {
   // --- leave digests (Phase 2a OpenWA — Task 10/11) ---
   previewLeaveDigest: (dutyUnit: string) =>
     request<DigestPreview>('GET', `/digests/leave/preview?duty_unit=${encodeURIComponent(dutyUnit)}`),
-  sendLeaveDigest: (dutyUnit: string | null) =>
-    request<DigestSendResult>('POST', '/digests/leave/send', { duty_unit: dutyUnit }),
+  /** Refused with `DIGEST_ALREADY_SENT` unless `repeat` confirms a second one. */
+  sendLeaveDigest: (dutyUnit: string | null, repeat: boolean) =>
+    request<DigestSendResult>('POST', '/digests/leave/send', { duty_unit: dutyUnit, repeat }),
 
   // --- submitters (Phase 04) ---
   listSubmitters: () => request<SubmitterRead[]>('GET', '/submitters'),

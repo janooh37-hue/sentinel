@@ -1,14 +1,20 @@
 """Thin transport to the on-site SMS Gateway (SMS Gate, local mode).
 
 The ONLY module that knows the gateway's HTTP shape. Sends a plain-text SMS to
-one recipient via the Android phone's local HTTP API. One retry on
-network/timeout; HTTP errors are mapped to a ``SendResult`` so callers never
-see a raw exception.
+one recipient via the Android phone's local HTTP API. A send is tried again only
+when no connection was made: after any other transport error the phone may
+already hold the message, so the outcome is unknown. HTTP errors are mapped to a
+``SendResult`` so callers never see a raw exception.
 
 SMS Gate local API:
   POST {gateway_url}/message            (HTTP Basic auth)
-  body: {"textMessage": {"text": ...}, "phoneNumbers": ["+9715..."]}
+  body: {"textMessage": {"text": ...}, "phoneNumbers": ["+9715..."], "id": "..."}
   → 2xx: {"id": "...", "state": "Pending", ...}
+
+``id`` is the optional, caller-chosen unique message id:
+https://docs.sms-gate.app/features/sending-messages/ ("Request Fields"). The
+local server takes the same request format:
+https://docs.sms-gate.app/integration/api/
 """
 
 from __future__ import annotations
@@ -33,6 +39,8 @@ class SendResult:
     ok: bool
     message_id: str | None = None
     error: str | None = None
+    # The phone may have the message although no answer came back.
+    unknown: bool = False
 
 
 @dataclass(frozen=True)
@@ -62,21 +70,27 @@ def _get(url: str, auth: tuple[str, str], headers: dict[str, str]) -> httpx.Resp
         return client.get(url, auth=auth, headers=headers)
 
 
-def send(phone: str, text: str) -> SendResult:
+def send(phone: str, text: str, *, message_id: str | None = None) -> SendResult:
     cfg = get_settings()
     url = f"{_base_url()}/message"
     auth = (cfg.sms_username, cfg.sms_password)
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    payload = {"textMessage": {"text": text}, "phoneNumbers": [phone]}
+    payload: dict[str, Any] = {"textMessage": {"text": text}, "phoneNumbers": [phone]}
+    if message_id:
+        payload["id"] = message_id
 
     last_err: str | None = None
-    for attempt in range(2):  # initial + one retry on transport error
+    for attempt in range(2):  # initial + one retry when nothing was connected
         try:
             resp = _post(url, auth, headers, payload)
-        except httpx.HTTPError as e:
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:
             last_err = str(e) or e.__class__.__name__
-            log.warning("sms: transport error (attempt %d): %s", attempt + 1, last_err)
+            log.warning("sms: could not connect (attempt %d): %s", attempt + 1, last_err)
             continue
+        except httpx.HTTPError as e:
+            error = str(e) or e.__class__.__name__
+            log.warning("sms: no answer, outcome unknown: %s", error)
+            return SendResult(ok=False, error=error, unknown=True)
         if resp.status_code // 100 == 2:
             try:
                 data = resp.json()

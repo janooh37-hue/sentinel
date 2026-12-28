@@ -10,7 +10,7 @@
  *
  * Everything the operator needs is stated in words: which code, how many
  * employees, how many cells, who the sheet is parked on, and where that is in
- * the list. The code's fill arrives through `data-code` and `index.css`, so
+ * the list. The code's fill arrives through `data-code` and `styles/timesheet.css`, so
  * this is a second surface reading the workbook's own conditional formats
  * rather than a second palette (design §"Counts and colors"), and the strip
  * survives greyscale because none of it is signalled by colour.

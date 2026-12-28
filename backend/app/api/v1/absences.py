@@ -19,7 +19,7 @@ router = APIRouter(prefix="/absences", tags=["absences"])
 @router.get("/episodes", response_model=AbsenceRegisterRead)
 def list_absence_register(
     db: Annotated[Session, Depends(get_db)],
-    _user: Annotated[User, Depends(require_capability("leaves.view"))],
+    user: Annotated[User, Depends(require_capability("leaves.view"))],
 ) -> AbsenceRegisterRead:
     """Every employee's absence rows, newest first — the Services register."""
     rows = [
@@ -34,6 +34,6 @@ def list_absence_register(
             days=episode.day_count,
             notes=episode.notes,
         )
-        for employee, episode in absence_service.list_register(db)
+        for employee, episode in absence_service.list_register(db, user)
     ]
     return AbsenceRegisterRead(rows=rows)

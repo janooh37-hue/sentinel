@@ -74,7 +74,7 @@ def test_update_leave_status_change_triggers_sms(db_session, monkeypatch):
     get_settings.cache_clear()
     calls = []
 
-    def fake_send(phone, text):
+    def fake_send(phone, text, **_):
         calls.append((phone, text))
         return sms_client.SendResult(ok=True, message_id=f"sms-{len(calls)}")
 

@@ -18,7 +18,7 @@ import { api, ApiError } from '@/lib/api'
 import { ApplicationPage } from './ApplicationPage'
 import { messageTemplatesApi } from '@/lib/messageTemplates'
 import type * as MessageTemplatesModule from '@/lib/messageTemplates'
-import { clearDraft, loadDraft, saveDraft } from '@/lib/formDrafts'
+import { clearDraft, loadDraft, saveDraft, settleDraftJob } from '@/lib/formDrafts'
 
 const jobStatusState = vi.hoisted(() => ({
   handlers: new Map<string, (job: JobStatusResponse) => void>(),
@@ -128,8 +128,13 @@ vi.mock('./EmployeeHeader', async (importOriginal) => {
 vi.mock('@/lib/formDrafts', () => ({
   clearAllDrafts: vi.fn(),
   clearDraft: vi.fn(),
+  draftVersion: vi.fn(() => null),
   loadDraft: vi.fn(() => null),
-  saveDraft: vi.fn(),
+  markDraft: vi.fn(),
+  markDraftSent: vi.fn(),
+  saveDraft: vi.fn(() => 'written'),
+  settleDraftJob: vi.fn(),
+  unmarkDraft: vi.fn(),
 }))
 vi.mock('@/lib/useKeyboardShortcuts', () => ({
   useShortcutAction: vi.fn(),
@@ -280,7 +285,8 @@ describe('ApplicationPage generated handoff reset', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Switch employee' }))
     const saved = vi.mocked(saveDraft).mock.lastCall?.[1]
     page.unmount()
-    vi.mocked(loadDraft).mockReturnValueOnce(saved ?? null)
+    // Read twice on a visit: for a waiting job, then to restore.
+    vi.mocked(loadDraft).mockReturnValueOnce(saved ?? null).mockReturnValueOnce(saved ?? null)
     renderPage('/services/demo')
     expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue('Check dates')
     const preview = screen.getAllByRole('button', { name: 'Preview' }).find((button) => button.getAttribute('type') === 'submit')!
@@ -294,10 +300,11 @@ describe('ApplicationPage generated handoff reset', () => {
     ['/services/demo', 11, false],
     ['/services/demo?employee_id=G1', 8, false],
   ] as const)('resumes the picker selection only for its operator and employee (%s, %s)', async (route, owner, resume) => {
-    vi.mocked(loadDraft).mockReturnValueOnce({
+    const draft = (): Record<string, unknown> => ({
       __ownerId: owner, __employeeId: 'G2', notes: 'In progress',
       __attachments: { slots: {}, extras: [{ kind: 'staged', token: 'upload-token', filename: 'work.pdf', size: 42 }] },
     })
+    vi.mocked(loadDraft).mockReturnValueOnce(draft()).mockReturnValueOnce(draft())
     renderPage(route)
     expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue(resume ? 'In progress' : '')
     expect(screen.getByRole('button', { name: `Add test attachment (${resume ? 1 : 0})` })).toBeVisible()
@@ -386,7 +393,7 @@ describe('ApplicationPage generated handoff reset', () => {
         original_name: 'evidence.pdf',
       }],
     })))
-    expect(clearDraft).toHaveBeenCalledWith(templateId)
+    expect(clearDraft).toHaveBeenCalledWith(templateId, 'written')
     expect(await screen.findByText('Word session')).toBeVisible()
   })
 
@@ -654,6 +661,7 @@ describe('ApplicationPage generated handoff reset', () => {
   it('replaces the save loading toast on a failed job without clearing the draft', async () => {
     const user = userEvent.setup()
     renderPage()
+    await user.type(await screen.findByRole('textbox', { name: 'Notes' }), 'Gate')
     await waitFor(() => expect(screen.getAllByRole('button', { name: /^Preview$/ })
       .some((button) => !button.hasAttribute('disabled'))).toBe(true))
     const preview = screen.getAllByRole('button', { name: /^Preview$/ })
@@ -671,25 +679,26 @@ describe('ApplicationPage generated handoff reset', () => {
     expect(toast.error).toHaveBeenCalledWith(en.application.toast.generateFailed, { id: 'loading-toast', description: 'boom' })
     expect(toast.success).not.toHaveBeenCalled()
     expect(clearDraft).not.toHaveBeenCalled()
+    expect(settleDraftJob).toHaveBeenCalledWith('Demo', 'job-2', false)
     expect(screen.queryByTestId('saved-actions')).not.toBeInTheDocument()
   })
 
   it('retains the pending save through an interruption and settles without regenerating', async () => {
     const user = userEvent.setup()
     renderPage()
+    await user.type(await screen.findByRole('textbox', { name: 'Notes' }), 'Gate')
     await startPendingSave(user)
 
     await act(async () => jobStatusState.stopped.get('job-2')?.())
     expect(screen.queryByRole('button', { name: 'Stop waiting for preview' })).toBeNull()
 
     expect(toast.warning).toHaveBeenCalledWith(en.application.jobStatus.unknown, { id: 'loading-toast' })
-    expect(clearDraft).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Fields' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'New form' })).toBeNull()
     await act(async () => jobStatusState.handlers.get('job-2')?.(completedSavedJob('job-2')))
     expect(await screen.findByTestId('saved-actions')).toHaveTextContent('saved:42')
     expect(mockedApi.generateDocument).toHaveBeenCalledTimes(2)
-    expect(clearDraft).toHaveBeenCalledWith('Demo')
+    expect(clearDraft).toHaveBeenCalledWith('Demo', 'written')
   })
 
   it('dismisses the pending save toast on unmount', async () => {

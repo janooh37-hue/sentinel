@@ -219,11 +219,8 @@ describe('AttendancePage', () => {
     await i18n.changeLanguage('ar')
     try {
       renderPage()
-      // The test setup loads EN resources only, so the title falls back to
-      // English; what matters is that the Arabic echo is gone.
-      const title = await heading()
-      expect(title).toHaveTextContent(/^Attendance$/)
-      expect(within(title).queryByText('الحضور')).not.toBeInTheDocument()
+      // Anchored: the Arabic echo beside the Arabic title would print it twice.
+      expect(await heading()).toHaveTextContent(/^الحضور$/)
     } finally {
       await i18n.changeLanguage('en')
     }

@@ -52,7 +52,7 @@ def test_direct_attachment_uses_whatsapp_file_send(db_session, monkeypatch):
 
     def fake_send_file(chat_id, *, data, filename, caption, mentions=None):
         sent.append({"chat": chat_id, "filename": filename, "caption": caption})
-        return SimpleNamespace(ok=True, message_id="m1", error=None)
+        return openwa_client.SendResult(ok=True, message_id="m1")
 
     monkeypatch.setattr(openwa_client, "send_file", fake_send_file)
     att = announce_service.Attachment(filename="roster.pdf", data=b"%PDF")

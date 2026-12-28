@@ -11,19 +11,20 @@ time (never stored), so the register is correct without a nightly job.
 
 from __future__ import annotations
 
-import json
 import logging
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import ValidationError
 from sqlalchemy import ColumnElement, Select, and_, case, false, func, or_, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, aliased, selectinload
 
-from app.api.errors import NotFoundError, ValidationFailedError
+from app.api.errors import AppError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core.clock import ORGANIZATION_TIMEZONE, organization_today
 from app.core.extraction.vehicle_licence import normalize_arabic_digits
@@ -31,14 +32,15 @@ from app.core.permit_letter import PermitRenewalReference
 from app.core.permit_validity import period_end
 from app.core.record_lock import record_lock
 from app.db.models import (
-    AuditLog,
     Book,
+    Document,
     Permit,
     PermitPerson,
     PermitVehicle,
     PermitVisit,
     User,
 )
+from app.db.repos.audit_repo import append_audit
 from app.schemas.permit import (
     PermitAccessAreas,
     PermitCreate,
@@ -515,8 +517,6 @@ def create_permit(db: Session, payload: PermitCreate, *, actor: str | None = Non
     db.add(row)
     db.flush()  # assign row.id so we can stamp the reference
     row.permit_no = f"PMT-{row.id:04d}"
-    db.commit()
-    db.refresh(row)
     _audit(
         db,
         "permit.created",
@@ -528,6 +528,8 @@ def create_permit(db: Session, payload: PermitCreate, *, actor: str | None = Non
             "zones": list(row.zones),
         },
     )
+    db.commit()
+    db.refresh(row)
     regenerate_permit_book(db, row, actor=actor, submit=payload.send_for_approval)
     return get_permit(db, row.id)
 
@@ -558,12 +560,23 @@ def _letter_dicts(row: Permit) -> tuple[list[dict[str, Any]], list[dict[str, Any
 
 
 def submit_letter_book(
-    db: Session, book_id: int, *, actor: str | None, record_access_user: User | None = None
+    db: Session,
+    book_id: int,
+    *,
+    actor: str | None,
+    audit: Callable[[], None],
+    audit_failed: Callable[[dict[str, Any]], None],
+    record_access_user: User | None = None,
 ) -> None:
     """Send a permit-style letter into the book approval chain (shared by the
     security- and item-permit services). Raises ``ValidationFailedError`` when
     the submitter can't be resolved or the chain refuses (e.g. the manager has
-    no login account); the auto paths catch it, the manual path surfaces it."""
+    no login account); the auto paths catch it, the manual path surfaces it.
+
+    ``audit`` stages the caller's audit row. The submission's own commit saves
+    it, so neither is stored without the other. ``audit_failed`` records why a
+    send failed, on every path, before the error is re-raised. A refused access
+    check is not a send and records nothing."""
     from app.services import book_service
 
     if record_access_user is not None:
@@ -571,40 +584,75 @@ def submit_letter_book(
             db, record_access_user, book_service.get_book(db, book_id), write=True
         )
 
-    submitter = db.scalar(select(User).where(User.email == actor)) if actor else None
-    if submitter is None:
-        raise ValidationFailedError(
-            "SUBMITTER_UNRESOLVED", "Could not resolve the submitting user account."
+    try:
+        submitter = db.scalar(select(User).where(User.email == actor)) if actor else None
+        if submitter is None:
+            raise ValidationFailedError(
+                "SUBMITTER_UNRESOLVED", "Could not resolve the submitting user account."
+            )
+        # Sessions run expire_on_commit=False. Refresh the collection defensively so
+        # submission always resolves the just-generated current revision.
+        book = db.get(Book, book_id)
+        if book is not None:
+            db.expire(book, ["versions"])
+        audit()
+        book_service.submit_for_approval(
+            db,
+            book_id,
+            priority="Normal",
+            approver_user_id=None,
+            reviewer_user_ids=[],
+            submitted_by_user_id=submitter.id,
         )
-    # Sessions run expire_on_commit=False. Refresh the collection defensively so
-    # submission always resolves the just-generated current revision.
-    book = db.get(Book, book_id)
-    if book is not None:
-        db.expire(book, ["versions"])
-    book_service.submit_for_approval(
-        db,
-        book_id,
-        priority="Normal",
-        approver_user_id=None,
-        reviewer_user_ids=[],
-        submitted_by_user_id=submitter.id,
-    )
+    except Exception as exc:
+        audit_letter_failure(db, audit_failed, exc)  # also drops the staged audit row
+        raise
 
 
-def _submit_book(db: Session, permit: Permit, *, actor: str | None) -> None:
+def audit_letter_failure(
+    db: Session, audit: Callable[[dict[str, Any]], None], exc: Exception
+) -> None:
+    """Drop what a failed letter step half wrote, then record why it failed
+    (shared with item permits).
+
+    Only the error's code or type is kept: messages can name people. A failure
+    to write the row is logged, so the caller still raises the letter's error."""
+    db.rollback()
+    try:
+        audit({"error": exc.code if isinstance(exc, AppError) else type(exc).__name__})
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        log.exception("could not audit a failed permit letter step")
+
+
+def audit_letter_without_pdf(
+    db: Session, audit: Callable[[dict[str, Any]], None], book_id: int
+) -> None:
+    """Also record a failure when the letter just generated has no PDF (shared
+    with item permits). The conversion fails without raising, so the letter is
+    still saved. Call inside the letter's transaction."""
+    version = db.get_one(Book, book_id).versions[-1]
+    if db.get_one(Document, version.document_id).pdf_path is None:
+        audit({"error": "GENERATION_PDF_FAILED"})
+
+
+def _submit_book(db: Session, permit_id: int, book_id: int, *, actor: str | None) -> None:
     """Send the permit's letter into the book approval chain. Best-effort on the
     auto paths: a failure (e.g. the manager has no login account) leaves the
     book a draft and audits why — the permit mutation itself stands."""
-    if permit.book_id is None:
-        _audit(db, "permit.book_submit_failed", permit.id, actor, {"error": "NO_BOOK"})
-        return
     try:
-        submit_letter_book(db, permit.book_id, actor=actor)
+        submit_letter_book(
+            db,
+            book_id,
+            actor=actor,
+            audit=partial(
+                _audit, db, "permit.book_submitted", permit_id, actor, {"book_id": book_id}
+            ),
+            audit_failed=partial(_audit, db, "permit.book_submit_failed", permit_id, actor),
+        )
     except ValidationFailedError as exc:
-        log.warning("permit %s: book submit failed: %s", permit.id, exc.message)
-        _audit(db, "permit.book_submit_failed", permit.id, actor, {"error": exc.code})
-        return
-    _audit(db, "permit.book_submitted", permit.id, actor, {"book_id": permit.book_id})
+        log.warning("permit %s: book submit failed: %s", permit_id, exc.message)
 
 
 def regenerate_letter_book(
@@ -616,12 +664,17 @@ def regenerate_letter_book(
     body: str,
     recipient: str,
     actor: str | None,
+    before_commit: Callable[[int], None],
     record_access_user: User | None = None,
 ) -> tuple[int | None, str | None]:
     """Generate (or re-version) a 1/5 letter on the Security Permit paper and
     return ``(book_id, prior_approval_state)``. Shared by the security- and
-    item-permit services; the caller stores a new ``book_id``, audits, and
-    resubmits when ``prior_approval_state`` is pending/approved.
+    item-permit services; the caller resubmits when ``prior_approval_state`` is
+    pending/approved.
+
+    ``before_commit`` receives the Record's id inside the letter's own
+    transaction: the caller links and audits it there, so the letter is never
+    saved without them. It is not called when no Record was made.
 
     A letter already in the approval loop needs the manager's signature again
     after any content change: a pending request is withdrawn and an approved
@@ -728,6 +781,7 @@ def regenerate_letter_book(
         manager_id=manager_id,
         revise_of_book_id=book_id,  # None on first gen → fresh 1/5 ref
         current_user=submitter,
+        before_commit=before_commit,
     )
     if book_id is not None:
         current_book = db.get(Book, book_id)
@@ -753,39 +807,57 @@ def regenerate_permit_book(
     """
     from app.core.permit_letter import PERMIT_RECIPIENT, build_permit_letter_html
 
-    people, vehicles = _letter_dicts(permit)
-    body = build_permit_letter_html(
-        company=permit.company,
-        access_areas=permit.access_areas,
-        zones=list(permit.zones),
-        start_date=permit.start_date,
-        validity_value=permit.validity_value,
-        validity_unit=permit.validity_unit,
-        people=people,
-        vehicles=vehicles,
-        purpose=permit.purpose,
-        renewal=_renewal_reference(db, permit),
-    )
-    # Clean الموضوع line; the company renders as a header line under it (see
-    # build_permit_letter_html). The book stays identifiable by its 1/5 ref and
-    # its body text (company) is in the search index.
-    book_id, prior_state = regenerate_letter_book(
-        db,
-        book_id=permit.book_id,
-        manager_id=permit.manager_id,
-        subject=(
-            "تجديد التصاريح الأمنية" if permit.renewed_from_id is not None else "التصاريح الأمنية"
-        ),
-        body=body,
-        recipient=PERMIT_RECIPIENT,
-        actor=actor,
-    )
+    permit_id = permit.id
+
+    def save_with_letter(book_id: int) -> None:
+        if permit.book_id is None:
+            permit.book_id = book_id
+        _audit(db, "permit.book_generated", permit_id, actor, {"book_id": permit.book_id})
+        failed = partial(_audit, db, "permit.book_generate_failed", permit_id, actor)
+        audit_letter_without_pdf(db, failed, book_id)
+
+    try:
+        people, vehicles = _letter_dicts(permit)
+        body = build_permit_letter_html(
+            company=permit.company,
+            access_areas=permit.access_areas,
+            zones=list(permit.zones),
+            start_date=permit.start_date,
+            validity_value=permit.validity_value,
+            validity_unit=permit.validity_unit,
+            people=people,
+            vehicles=vehicles,
+            purpose=permit.purpose,
+            renewal=_renewal_reference(db, permit),
+        )
+        # Clean الموضوع line; the company renders as a header line under it (see
+        # build_permit_letter_html). The book stays identifiable by its 1/5 ref
+        # and its body text (company) is in the search index.
+        _, prior_state = regenerate_letter_book(
+            db,
+            book_id=permit.book_id,
+            manager_id=permit.manager_id,
+            subject=(
+                "تجديد التصاريح الأمنية"
+                if permit.renewed_from_id is not None
+                else "التصاريح الأمنية"
+            ),
+            body=body,
+            recipient=PERMIT_RECIPIENT,
+            actor=actor,
+            before_commit=save_with_letter,
+        )
+    except Exception as exc:
+        failed = partial(_audit, db, "permit.book_generate_failed", permit_id, actor)
+        audit_letter_failure(db, failed, exc)
+        raise
     if permit.book_id is None:
-        permit.book_id = book_id
+        # No Record category is configured, so the document was saved without one.
+        _audit(db, "permit.book_generate_failed", permit_id, actor, {"error": "NO_BOOK"})
         db.commit()
-    _audit(db, "permit.book_generated", permit.id, actor, {"book_id": permit.book_id})
+        return
     if submit or prior_state in ("pending", "approved"):
-        _submit_book(db, permit, actor=actor)
+        _submit_book(db, permit_id, permit.book_id, actor=actor)
 
 
 def _renewal_reference(db: Session, permit: Permit) -> PermitRenewalReference | None:
@@ -826,8 +898,15 @@ def submit_permit_book(db: Session, permit_id: int, *, actor: str | None = None)
         raise ValidationFailedError(
             "PERMIT_NO_BOOK", "This permit has no generated letter to submit.", id=permit_id
         )
-    submit_letter_book(db, row.book_id, actor=actor)
-    _audit(db, "permit.book_submitted", permit_id, actor, {"book_id": row.book_id})
+    submit_letter_book(
+        db,
+        row.book_id,
+        actor=actor,
+        audit=partial(
+            _audit, db, "permit.book_submitted", permit_id, actor, {"book_id": row.book_id}
+        ),
+        audit_failed=partial(_audit, db, "permit.book_submit_failed", permit_id, actor),
+    )
     return get_permit(db, permit_id)
 
 
@@ -872,8 +951,8 @@ def update_permit(
         row.access_areas = access
         row.zones = _zones_from_access(PermitAccessAreas.model_validate(access))
     row.updated_at = _utcnow()
-    db.commit()
     _audit(db, "permit.updated", permit_id, actor, {"fields": fields})
+    db.commit()
     regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
     return get_permit(db, permit_id)
 
@@ -987,8 +1066,6 @@ def renew_permit(
     row.renewal_reason = (reason or "").strip() or None
     _set_validity(row, start=max(_today(), old.end_date + timedelta(days=1)), validity=validity)
     _copy_roster(db, old, row)
-    db.commit()
-    db.refresh(row)
     _audit(
         db,
         "permit.renewed",
@@ -1001,6 +1078,8 @@ def renew_permit(
             "reason": row.renewal_reason,
         },
     )
+    db.commit()
+    db.refresh(row)
     regenerate_permit_book(db, row, actor=actor, submit=True)
     return get_permit(db, row.id)
 
@@ -1090,10 +1169,8 @@ def revoke_permit(
         permit.revoked_at = now
         permit.revoke_reason = reason
         permit.updated_at = now
-    ids = [permit.id for permit in ending]
+        _audit(db, "permit.revoked", permit.id, actor, {"reason": reason})
     db.commit()
-    for ended in ids:
-        _audit(db, "permit.revoked", ended, actor, {"reason": reason})
     return get_permit(db, permit_id)
 
 
@@ -1102,8 +1179,8 @@ def soft_delete_permit(db: Session, permit_id: int, *, actor: str | None = None)
     now = _utcnow()
     row.deleted_at = now
     row.updated_at = now
-    db.commit()
     _audit(db, "permit.deleted", permit_id, actor, {})
+    db.commit()
 
 
 # ─── people ────────────────────────────────────────────────────────────────────
@@ -1139,9 +1216,9 @@ def add_people(
         )
     row.people.extend(_new_person(payload) for payload in payloads)
     row.updated_at = _utcnow()
-    db.commit()
     for payload in payloads:
         _audit(db, "permit.person_added", permit_id, actor, {"name": payload.name})
+    db.commit()
     regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
     return get_permit(db, permit_id)
 
@@ -1166,8 +1243,8 @@ def remove_person(
         )
     person.removed_at = _utcnow()
     row.updated_at = _utcnow()
-    db.commit()
     _audit(db, "permit.person_removed", permit_id, actor, {"person_id": person_id})
+    db.commit()
     regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
     return get_permit(db, permit_id)
 
@@ -1199,8 +1276,8 @@ def add_vehicle(
         )
     row.vehicles.append(_new_vehicle(payload))
     row.updated_at = _utcnow()
-    db.commit()
     _audit(db, "permit.vehicle_added", permit_id, actor, {"plate_no": payload.plate_no})
+    db.commit()
     regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
     return get_permit(db, permit_id)
 
@@ -1235,8 +1312,8 @@ def update_vehicle(
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(vehicle, field, value)
     row.updated_at = _utcnow()
-    db.commit()
     _audit(db, "permit.vehicle_updated", permit_id, actor, {"vehicle_id": vehicle_id})
+    db.commit()
     regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
     return get_permit(db, permit_id)
 
@@ -1261,8 +1338,8 @@ def remove_vehicle(
         )
     vehicle.removed_at = _utcnow()
     row.updated_at = _utcnow()
-    db.commit()
     _audit(db, "permit.vehicle_removed", permit_id, actor, {"vehicle_id": vehicle_id})
+    db.commit()
     regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
     return get_permit(db, permit_id)
 
@@ -1310,8 +1387,6 @@ def record_visit(
         source=payload.source,
     )
     db.add(visit)
-    db.commit()
-    db.refresh(visit)
     _audit(
         db,
         "permit.visit_recorded",
@@ -1319,6 +1394,8 @@ def record_visit(
         actor,
         {"direction": visit.direction, "source": visit.source},
     )
+    db.commit()
+    db.refresh(visit)
     return visit
 
 
@@ -1417,9 +1494,9 @@ def attach_document(
     dest.write_bytes(data)
     row.document_path = dest.relative_to(data_dir).as_posix()
     row.updated_at = _utcnow()
+    _audit(db, "permit.document_attached", permit_id, actor, {"filename": dest.name})
     db.commit()
     db.refresh(row)
-    _audit(db, "permit.document_attached", permit_id, actor, {"filename": dest.name})
     return get_permit(db, permit_id)
 
 
@@ -1446,8 +1523,8 @@ def remove_document(db: Session, permit_id: int, *, actor: str | None = None) ->
     if row.document_path:
         row.document_path = None
         row.updated_at = _utcnow()
-        db.commit()
         _audit(db, "permit.document_removed", permit_id, actor, {})
+        db.commit()
     return get_permit(db, permit_id)
 
 
@@ -1555,14 +1632,14 @@ def attach_person_document(
         elif extracted:
             person.uae_id = extracted
         row.updated_at = _utcnow()
+        _audit(
+            db,
+            "permit.person_id_attached",
+            permit_id,
+            actor,
+            {"person_id": person_id, "ocr_uae_id": bool(extracted)},
+        )
         db.commit()
-    _audit(
-        db,
-        "permit.person_id_attached",
-        permit_id,
-        actor,
-        {"person_id": person_id, "ocr_uae_id": bool(extracted)},
-    )
     return get_permit(db, permit_id)
 
 
@@ -1649,7 +1726,6 @@ def _save_vehicle_document(
             setattr(vehicle, attr, getattr(filled, attr))
             changed = True
     row.updated_at = _utcnow()
-    db.commit()
     _audit(
         db,
         "permit.vehicle_license_attached",
@@ -1657,6 +1733,7 @@ def _save_vehicle_document(
         actor,
         {"vehicle_id": vehicle_id, "ocr_plate": bool(extracted)},
     )
+    db.commit()
     # A scan is an attachment: it must not replace a letter somebody wrote in Word, or
     # take its approval away. The details it filled stay on the permit.
     if changed and row.book_id and not edited_in_word(db.get(Book, row.book_id)):
@@ -1685,12 +1762,13 @@ def get_vehicle_document_file(db: Session, permit_id: int, vehicle_id: int) -> P
 def _audit(
     db: Session, action: str, permit_id: int, actor: str | None, payload: dict[str, Any]
 ) -> None:
-    entry = AuditLog(
-        actor=actor,
+    """Stage an audit row; the commit that saves the change saves it too."""
+    append_audit(
+        db,
         action=action,
         entity_type="permit",
-        entity_id=str(permit_id),
-        payload=json.dumps(payload),
+        entity_id=permit_id,
+        actor=actor,
+        payload=payload,
+        ensure_ascii=True,  # the form permit history is already stored in
     )
-    db.add(entry)
-    db.commit()

@@ -57,13 +57,28 @@ def settings_dep() -> Settings:
     return get_settings()
 
 
+_PASSIVE_SESSION_ATTR = "_passive_session"
+
+
+def passive_session[Endpoint: Callable[..., Any]](endpoint: Endpoint) -> Endpoint:
+    """Mark a background endpoint: it checks the session without counting as activity.
+
+    A marker rather than a second dependency, because the router-level
+    ``get_current_user`` resolves the session before the route's own parameters.
+    """
+    setattr(endpoint, _PASSIVE_SESSION_ATTR, True)
+    return endpoint
+
+
 def get_optional_user(
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
     gssg_session: Annotated[str | None, Cookie()] = None,
 ) -> User | None:
     if not gssg_session:
         return None
-    return auth_service.resolve_session(db, gssg_session)
+    passive = getattr(request.scope.get("endpoint"), _PASSIVE_SESSION_ATTR, False)
+    return auth_service.resolve_session(db, gssg_session, touch=not passive)
 
 
 def get_current_user(

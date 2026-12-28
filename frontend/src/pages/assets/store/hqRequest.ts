@@ -35,5 +35,5 @@ export function openHqMaterialRequest(navigate: NavigateFunction, rows: HqReques
       remarks: '',
     })),
   })
-  navigate(`${serviceHref(HQ_MRF)}?paper=en`)
+  navigate(`${serviceHref(HQ_MRF)}?paper=en`, { state: { carriedDraft: true } })
 }

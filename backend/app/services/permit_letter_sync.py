@@ -172,8 +172,8 @@ def apply_letter(db: Session, permit_id: int, *, user: User) -> Permit:
     row.people.extend(PermitPerson(**values) for values in plan.people.added)
     row.vehicles.extend(PermitVehicle(**values) for values in plan.vehicles.added)
     row.updated_at = permit_service._utcnow()
-    db.commit()
     permit_service._audit(db, "permit.updated_from_letter", permit_id, user.email, counts)
+    db.commit()
     return permit_service.get_permit(db, permit_id)
 
 

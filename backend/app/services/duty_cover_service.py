@@ -54,6 +54,7 @@ from app.services.duty_cover_access_service import cover_scope_clause
 from app.services.workforce_access_service import allows_hierarchy
 from app.services.workforce_schedule_service import iter_crew_shift_plans
 from app.services.workforce_scope_service import (
+    STRIP_CHARS,
     WorkforceScope,
     normalize_scope_value,
     resolve_workforce_scope,
@@ -66,8 +67,6 @@ _OPEN_LETTER_CAPS = {
     f"books.servicerecords.{_LETTER_TEMPLATE}",
     f"books.category.{_LETTER_CLASSIFICATION}",
 }
-# SQLite trim defaults to ASCII space; hierarchy grants use Python str.strip().
-_STRIP_CHARS = "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 
 
 def _local(value: datetime) -> datetime:
@@ -430,7 +429,7 @@ def _manageable_filter(db: Session, user: User) -> ColumnElement[bool] | None:
     paths = (
         and_(
             *(
-                func.trim(column, _STRIP_CHARS) == value
+                func.trim(column, STRIP_CHARS) == value
                 for column, value in zip(
                     columns, (entry.department, entry.duty_unit, entry.duty_post), strict=True
                 )

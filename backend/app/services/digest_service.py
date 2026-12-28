@@ -8,6 +8,8 @@ touching resolution.
 from __future__ import annotations
 
 import calendar
+import hashlib
+import threading
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -15,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.constants import ARABIC_MONTHS
-from app.db.models import DutySupervisor, Employee, Leave
+from app.db.models import DutySupervisor, Employee, Leave, OutboundMessage
 from app.services import duty_supervisor_service, leave_service, notify_dispatch
 from app.services import notify_format as nf
 
@@ -76,6 +78,48 @@ class DigestRunResult:
     failed: int = 0
     queued: int = 0
     skipped: int = 0
+    unknown: int = 0  # the part of ``failed`` that may have arrived
+
+
+# Hold it from the check for an earlier digest until the messages are saved, so that
+# two senders cannot both find none. One process sends, as everywhere in the app.
+SEND_LOCK = threading.Lock()
+
+
+def _full_ref(duty_unit: str, month: date) -> str:
+    return f"leave_digest:{month:%Y-%m}:{duty_unit}"
+
+
+def _digest_ref(duty_unit: str, month: date) -> str:
+    """The unit and month in the 64 characters of ``event_ref``; a name too long for
+    them ends in its hash, so that two such units stay apart."""
+    ref = _full_ref(duty_unit, month)
+    if len(ref) <= 64:
+        return ref
+    return f"{ref[:51]}:{hashlib.sha256(duty_unit.encode()).hexdigest()[:12]}"
+
+
+def _mapped_units(db: Session) -> list[str]:
+    return list(db.scalars(select(DutySupervisor.duty_unit).distinct()))
+
+
+def may_have_been_sent(db: Session, duty_unit: str | None, month: date) -> bool:
+    """Whether a digest for *month* went out, or may have, to the unit or, for
+    ``None``, to any mapped unit."""
+    units = _mapped_units(db) if duty_unit is None else [duty_unit]
+    # Before 0153 a long reference was only cut, without the hash.
+    refs = {
+        ref for unit in units for ref in (_digest_ref(unit, month), _full_ref(unit, month)[:64])
+    }
+    return any(
+        message.status in ("sent", "queued") or notify_dispatch.is_outcome_unknown(message)
+        for message in db.scalars(
+            select(OutboundMessage).where(
+                OutboundMessage.event_type == "leave_digest",
+                OutboundMessage.event_ref.in_(refs),
+            )
+        )
+    )
 
 
 def send_unit_digest(
@@ -95,7 +139,7 @@ def send_unit_digest(
     if not pairs:
         res.skips.append(DigestSkip(duty_unit, "no_leaves"))
         return res
-    ref = f"leave_digest:{month:%Y-%m}:{duty_unit}"[:64]
+    ref = _digest_ref(duty_unit, month)
     for sup in supervisors:
         lang = "ar" if (sup.msg_language or "ar") == "ar" else "en"
         body = render_leave_digest(duty_unit, month, pairs, lang)
@@ -112,6 +156,7 @@ def send_unit_digest(
             res.sent += 1
         elif msg.status == "failed":
             res.failed += 1
+            res.unknown += notify_dispatch.is_outcome_unknown(msg)
         elif msg.status == "queued":
             res.queued += 1
         elif msg.status == "skipped":
@@ -122,14 +167,14 @@ def send_unit_digest(
 
 def send_all_digests(db: Session, *, month: date, sent_by: int | None) -> DigestRunResult:
     """Send the monthly digest to every mapped duty unit and aggregate results."""
-    units = list(db.scalars(select(DutySupervisor.duty_unit).distinct()))
     agg = DigestRunResult()
-    for unit in units:
+    for unit in _mapped_units(db):
         r = send_unit_digest(db, unit, month=month, sent_by=sent_by)
         agg.sent += r.sent
         agg.failed += r.failed
         agg.queued += r.queued
         agg.skipped += r.skipped
+        agg.unknown += r.unknown
         agg.messages.extend(r.messages)
         agg.skips.extend(r.skips)
     return agg
