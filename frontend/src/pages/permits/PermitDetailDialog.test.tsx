@@ -6,14 +6,12 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import i18n from '@/lib/i18n'
 
 import { ApiError, api } from '@/lib/api'
+import { toast } from '@/lib/toast'
 import { PermitDetailDialog } from './PermitDetailDialog'
 
+const caps = vi.hoisted(() => ({ edit: true }))
 vi.mock('@/lib/useCapabilities', () => ({
-  useCapabilities: () => ({
-    capabilities: new Set(['permits.create', 'permits.edit', 'permits.revoke', 'permits.delete']),
-    isLoading: false,
-    has: () => true,
-  }),
+  useCapabilities: () => ({ isLoading: false, has: (cap: string) => cap !== 'permits.edit' || caps.edit }),
 }))
 
 vi.mock('@/lib/toast', () => ({ toast: { loading: vi.fn(() => 'pending-upload'), dismiss: vi.fn(), success: vi.fn(), error: vi.fn(), warning: vi.fn() } }))
@@ -116,6 +114,225 @@ describe('PermitDetailDialog', () => {
     expect(screen.getByText('Access areas')).toBeInTheDocument()
     expect(screen.getByText('Al Wathba 1 · Green zone')).toBeInTheDocument()
     expect(screen.getByText('Al Wathba 2 · Red zone')).toBeInTheDocument()
+  })
+
+  it('names what only the letter has, and updates the permit from it', async () => {
+    const none = {
+      people_added: [], people_changed: [], people_removed: [],
+      vehicles_added: [], vehicles_changed: [], vehicles_removed: [], replaced: [], unread: [], token: '7-1',
+    }
+    vi.spyOn(api, 'getPermitLetterChanges')
+      .mockResolvedValueOnce({ ...none, people_added: ['Khalid', 'Omar'], vehicles_added: ['67890'] })
+      .mockResolvedValueOnce({
+        ...none, token: '8-1',
+        people_changed: [{ old: 'Khalid · Driver', new: 'Khalid · Electrician' }],
+        replaced: [{ old: '12345 · Dubai', new: '99999 · Dubai' }],
+      })
+      .mockResolvedValue({ ...none, token: '' })
+    const apply = vi.spyOn(api, 'applyPermitLetterChanges')
+      .mockRejectedValueOnce(new ApiError(409, 'PERMIT_LETTER_MOVED', 'Moved'))
+      .mockResolvedValue({ ...basePermit } as never)
+    renderDetail({ book_id: 7 })
+    const notice = await screen.findByRole('region', { name: /edited in word/i })
+    expect(notice).toHaveTextContent('People only in the letter: Khalid, Omar')
+    expect(notice).toHaveTextContent('Vehicles only in the letter: 67890')
+    await userEvent.click(within(notice).getByRole('button', { name: /update permit from letter/i }))
+    expect(apply).toHaveBeenLastCalledWith(99, '7-1')
+    // The letter moved on, so the person sees what is there now before agreeing to it.
+    await waitFor(() => expect(notice).toHaveTextContent('Other details in the letter: 12345 · Dubai becomes 99999 · Dubai'))
+    expect(notice).toHaveTextContent('Other details in the letter: Khalid · Driver becomes Khalid · Electrician')
+    await userEvent.click(within(notice).getByRole('button', { name: /update permit from letter/i }))
+    expect(apply).toHaveBeenLastCalledWith(99, '8-1')
+    await waitFor(() => expect(notice).not.toBeInTheDocument())
+  })
+
+  it('takes the letter notice away with the right to edit permits', async () => {
+    const changes = {
+      people_added: ['Khalid'], people_changed: [], people_removed: [],
+      vehicles_added: [], vehicles_changed: [], vehicles_removed: [], replaced: [], unread: [], token: '7-1',
+    }
+    vi.spyOn(api, 'getPermitLetterChanges').mockResolvedValue(changes)
+    const apply = vi.spyOn(api, 'applyPermitLetterChanges')
+      .mockRejectedValueOnce(new ApiError(503, 'DOWN', 'Down'))
+      .mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No'))
+    renderDetail({ book_id: 7 })
+    const notice = await screen.findByRole('region', { name: /edited in word/i })
+    const update = within(notice).getByRole('button', { name: /update permit from letter/i })
+    await userEvent.click(update)
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(update).toBeEnabled())
+    expect(notice).toHaveTextContent('Khalid')
+    await userEvent.click(update)
+    await waitFor(() => expect(notice).not.toBeInTheDocument())
+    expect(screen.queryByText(/Khalid/)).not.toBeInTheDocument()
+  })
+
+  const onlyInLetter = {
+    people_added: ['Khalid'], people_changed: [], people_removed: [],
+    vehicles_added: [], vehicles_changed: [], vehicles_removed: [], replaced: [], unread: [], token: '7-1',
+  }
+  const withClient = (): { client: QueryClient; onNotFound: ReturnType<typeof vi.fn> } => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const onNotFound = vi.fn()
+    render(
+      <QueryClientProvider client={client}>
+        <PermitDetailDialog permitId={99} open onOpenChange={vi.fn()} onEdit={vi.fn()} onNotFound={onNotFound} onOpenPermit={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    return { client, onNotFound }
+  }
+
+  it('asks who is signed in after an update from the letter gets 401', async () => {
+    vi.spyOn(api, 'getPermit').mockResolvedValue({ ...basePermit, book_id: 7 } as never)
+    vi.spyOn(api, 'getPermitLetterChanges').mockResolvedValue(onlyInLetter)
+    vi.spyOn(api, 'applyPermitLetterChanges').mockRejectedValue(new ApiError(401, 'NOT_AUTHENTICATED', 'No'))
+    const { client } = withClient()
+    const refresh = vi.spyOn(client, 'invalidateQueries')
+    await userEvent.click(await screen.findByRole('button', { name: /update permit from letter/i }))
+    await waitFor(() => expect(refresh).toHaveBeenCalledWith({ queryKey: ['auth-me'] }))
+  })
+
+  it('drops a deleted permit at once, whether or not it can be read again', async () => {
+    const read = vi.spyOn(api, 'getPermit').mockResolvedValueOnce({ ...basePermit, book_id: 7 } as never)
+    vi.spyOn(api, 'getPermitLetterChanges').mockResolvedValueOnce(onlyInLetter).mockRejectedValue(new ApiError(503, 'DOWN', 'Down'))
+    vi.spyOn(api, 'applyPermitLetterChanges').mockRejectedValue(new ApiError(404, 'PERMIT_NOT_FOUND', 'Gone'))
+    const { client, onNotFound } = withClient()
+    const update = await screen.findByRole('button', { name: /update permit from letter/i })
+    read.mockRejectedValue(new ApiError(503, 'DOWN', 'Down'))
+    await userEvent.click(update)
+    await waitFor(() => expect(onNotFound).toHaveBeenCalled())
+    expect(client.getQueryData(['permit', 99])).toBeNull()
+    expect(client.getQueryData(['permit', 99, 'letter-changes'])).toBeNull()
+    expect(screen.queryByText(/Khalid/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['getPermit', 404, 'PERMIT_NOT_FOUND', null],
+    ['getPermit', 403, 'FORBIDDEN', 'my-capabilities'],
+    ['getPermit', 401, 'NOT_AUTHENTICATED', 'auth-me'],
+    ['getPermitLetterChanges', 404, 'PERMIT_NOT_FOUND', null],
+  ] as const)('leaves nothing behind when %s is refused later with %i', async (method, status, code, asked) => {
+    vi.spyOn(api, 'getPermit').mockReset().mockResolvedValueOnce({ ...basePermit, book_id: 7 } as never)
+      .mockRejectedValue(new ApiError(503, 'DOWN', 'Down'))
+    vi.spyOn(api, 'getPermitLetterChanges').mockReset().mockResolvedValueOnce(onlyInLetter)
+      .mockRejectedValue(new ApiError(503, 'DOWN', 'Down'))
+    const { client, onNotFound } = withClient()
+    await screen.findByRole('button', { name: /update permit from letter/i })
+    const refresh = vi.spyOn(client, 'invalidateQueries')
+    vi.mocked(api[method]).mockReset().mockRejectedValue(new ApiError(status, code, 'No'))
+    await act(() => client.refetchQueries({ queryKey: ['permit', 99] }))
+    // When the session is over, the page itself goes: see AuthProvider.
+    if (status === 401) await waitFor(() => expect(client.getQueryData(['auth-me'])).toBeNull())
+    else await waitFor(() => expect(onNotFound).toHaveBeenCalled())
+    await waitFor(() => expect(client.getQueryData(['permit', 99, 'letter-changes']) ?? null).toBeNull())
+    expect(client.getQueryData(['permit', 99]) ?? null).toBeNull()
+    if (asked) expect(refresh).toHaveBeenCalledWith({ queryKey: [asked] })
+  })
+
+  it('drops what was being added with the right to edit, also when it comes back', async () => {
+    vi.spyOn(api, 'getPermit').mockReset().mockImplementation(async () => ({ ...basePermit }) as never)
+    vi.spyOn(api, 'scanEmiratesId').mockResolvedValue({ name: 'Read', uae_id: '784-9', nationality: null })
+    const { client } = withClient()
+    await screen.findByText('Test Corp')
+    await userEvent.upload(screen.getByLabelText(/scan several ids/i), new File(['x'], 'id.jpg', { type: 'image/jpeg' }))
+    await screen.findByDisplayValue('Read')
+    const show = (company: string): Promise<unknown> => {
+      act(() => client.setQueryData(['permit', 99], { ...basePermit, company }))
+      return screen.findByText(company)
+    }
+    try {
+      caps.edit = false
+      await show('Without')
+      expect(screen.queryByDisplayValue('Read')).not.toBeInTheDocument()
+      caps.edit = true
+      await show('With')
+    } finally {
+      caps.edit = true
+    }
+    expect(screen.getByLabelText(/scan several ids/i)).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('Read')).not.toBeInTheDocument()
+    expect(screen.queryByText(/attached and read/i)).not.toBeInTheDocument()
+  })
+
+  it.each(['letter', 'permit'])('leaves the next account alone when a late answer refuses the old one (%s)', async (what) => {
+    let refuse: (reason: unknown) => void = () => {}
+    const late = (): Promise<never> => new Promise((_, reject) => { refuse = reject })
+    vi.spyOn(api, 'getPermit').mockReset().mockResolvedValue({ ...basePermit, book_id: 7 } as never)
+    vi.spyOn(api, 'getPermitLetterChanges').mockReset().mockResolvedValue(onlyInLetter)
+    vi.spyOn(api, 'applyPermitLetterChanges').mockReset().mockImplementation(late)
+    vi.spyOn(api, 'submitPermitApproval').mockReset().mockImplementation(late)
+    vi.mocked(toast.error).mockClear()
+    const { client } = withClient()
+    client.setQueryData(['auth-me'], { id: 1 })
+    await userEvent.click(await screen.findByRole('button', { name: what === 'letter' ? /update permit from letter/i : /send for approval/i }))
+    client.setQueryData(['auth-me'], { id: 2 })
+    client.setQueryData(['other'], 'of account 2')
+    await act(async () => refuse(new ApiError(401, 'NOT_AUTHENTICATED', 'No')))
+    expect(client.getQueryData(['auth-me'])).toEqual({ id: 2 })
+    expect(client.getQueryData(['other'])).toBe('of account 2')
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('takes no right to edit away when only the letter is refused', async () => {
+    vi.spyOn(api, 'getPermit').mockReset().mockResolvedValue({ ...basePermit, book_id: 7 } as never)
+    vi.spyOn(api, 'getPermitLetterChanges').mockReset().mockResolvedValue({ ...onlyInLetter, people_added: [] })
+    vi.spyOn(api, 'getBook').mockReset().mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'You do not have access to this revision.'))
+    vi.mocked(toast.error).mockClear()
+    const { client } = withClient()
+    client.setQueryData(['my-capabilities'], ['permits.view', 'permits.edit'])
+    await userEvent.type((await screen.findAllByLabelText('Full name'))[0], 'Omar')
+    await userEvent.click(screen.getByRole('button', { name: /print permit/i }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(client.getQueryData(['my-capabilities'])).toEqual(['permits.view', 'permits.edit'])
+    expect(screen.getAllByLabelText('Full name')[0]).toHaveValue('Omar')
+  })
+
+  it('opens a permit again as soon as the right to see it is back', async () => {
+    vi.spyOn(api, 'getPermit').mockReset().mockResolvedValue({ ...basePermit } as never)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+    client.setQueryData(['permit', 99], null)
+    const onNotFound = vi.fn()
+    render(
+      <QueryClientProvider client={client}>
+        <PermitDetailDialog permitId={99} open onOpenChange={vi.fn()} onEdit={vi.fn()} onNotFound={onNotFound} onOpenPermit={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('Test Corp')).toBeInTheDocument()
+    expect(onNotFound).not.toHaveBeenCalled()
+  })
+
+  it('does not let an older read bring the letter names back after a refusal', async () => {
+    let answer: (changes: typeof onlyInLetter) => void = () => {}
+    vi.spyOn(api, 'getPermit').mockResolvedValue({ ...basePermit, book_id: 7 } as never)
+    vi.spyOn(api, 'getPermitLetterChanges').mockResolvedValueOnce(onlyInLetter)
+      .mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    vi.spyOn(api, 'applyPermitLetterChanges').mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No'))
+    const { client } = withClient()
+    const update = await screen.findByRole('button', { name: /update permit from letter/i })
+    void client.refetchQueries({ queryKey: ['permit', 99, 'letter-changes'] })
+    await userEvent.click(update)
+    await waitFor(() => expect(screen.queryByText(/Khalid/)).not.toBeInTheDocument())
+    await act(async () => answer(onlyInLetter))
+    expect(client.getQueryData(['permit', 99, 'letter-changes'])).toBeNull()
+    expect(screen.queryByText(/Khalid/)).not.toBeInTheDocument()
+  })
+
+  it('replaces a scan for the version that is shown, and fills nothing in', async () => {
+    const upload = vi.spyOn(api, 'uploadVehicleDocument').mockReset()
+      .mockRejectedValueOnce(new ApiError(409, 'PERMIT_ROSTER_CHANGED', 'Moved'))
+      .mockResolvedValue({ ...basePermit, updated_at: 'v2' } as never)
+    const read = vi.spyOn(api, 'getPermit').mockReset().mockResolvedValue({
+      ...basePermit, updated_at: 'v1', vehicles: [{ id: 5, permit_id: 99, plate_no: 'A 1', license_doc_name: null, removed_at: null }],
+    } as never)
+    withClient()
+    await screen.findByText('Test Corp')
+    const licence = new File(['x'], 'licence.jpg', { type: 'image/jpeg' })
+    const picker = (await screen.findByText('A 1', { selector: 'span' })).closest('li')!.querySelector<HTMLInputElement>('input[type=file]')!
+    const reads = read.mock.calls.length
+    await userEvent.upload(picker, licence)
+    await waitFor(() => expect(upload).toHaveBeenCalledWith(99, 5, licence, false, 'v1'))
+    // Refused because it moved: what is shown is read again.
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(reads))
   })
 
   it('Add vehicle sends the chosen emirate', async () => {
@@ -369,7 +586,7 @@ describe('PermitDetailDialog', () => {
       { name: 'Jane Doe', uae_id: '784-123', nationality: null, role: 'Electrician' },
       { name: 'Omar', uae_id: '784-2', nationality: null, role: 'Driver' },
     ]))
-    await waitFor(() => expect(uploadSpy).toHaveBeenCalledWith(99, 9, scan))
+    await waitFor(() => expect(uploadSpy).toHaveBeenCalledWith(99, 9, scan, false, basePermit.created_at))
     expect(uploadSpy).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.getByLabelText('Full name')).toHaveValue(''))
   })
@@ -413,7 +630,7 @@ describe('PermitDetailDialog', () => {
     await userEvent.upload(screen.getByLabelText(/scan licence/i), second)
     await screen.findByDisplayValue('14/58216')
     await userEvent.click(screen.getByRole('button', { name: /^add vehicle$/i }))
-    await waitFor(() => expect(upload).toHaveBeenCalledWith(99, 8, second))
+    await waitFor(() => expect(upload).toHaveBeenCalledWith(99, 8, second, false, basePermit.created_at))
   })
 
   it('asks before leaving with people who were not added', async () => {
