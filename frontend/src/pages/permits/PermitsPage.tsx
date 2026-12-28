@@ -44,6 +44,7 @@ import { PermitFilterBar, type FilterTile } from './PermitFilterBar'
 import { PermitQuickView } from './PermitQuickView'
 import { ItemPermitsTab } from './ItemPermitsTab'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { STATIONERY } from '@/lib/stationery'
 import { useSearchParam, useUrlOverlay } from '@/lib/urlState'
 import {
   approvalTone,
@@ -228,12 +229,16 @@ export function PermitsPage(): React.JSX.Element {
     queryKey: ['permits-detailed', printParams],
     queryFn: () => api.listPermitsDetailed(printParams),
     enabled: printing,
+    // Every print needs current approvals and rosters, including a repeat of the same selection.
+    staleTime: 0,
   })
+  // A retry can still carry the last print's data or error until the new read settles.
+  const printSettled = printing && printQuery.fetchStatus === 'idle'
 
   // Once the detailed data has loaded (and the print view has committed to the
   // DOM), hand it to the browser to print.
   useEffect(() => {
-    if (!printing) return
+    if (!printSettled) return
     if (printQuery.isError) {
       const overLimit = printQuery.error instanceof ApiError && printQuery.error.code === 'PERMIT_PRINT_LIMIT'
       toast.error(overLimit ? t('permits.printLimit') : t('permits.loadError'))
@@ -244,7 +249,7 @@ export function PermitsPage(): React.JSX.Element {
     if (!printQuery.isSuccess) return
     window.print()
     setPrinting(false)
-  }, [printing, printQuery.isSuccess, printQuery.isError, printQuery.error, t])
+  }, [printSettled, printQuery.isSuccess, printQuery.isError, printQuery.error, t])
 
   const openNew = (): void => {
     setEditing(null)
@@ -541,46 +546,44 @@ export function PermitsPage(): React.JSX.Element {
                 ))}
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-10">
-                        <input
-                          type="checkbox"
-                          aria-label={t('permits.selectAll')}
-                          checked={allSelected}
-                          onChange={toggleAll}
-                          className="h-4 w-4 cursor-pointer accent-primary"
-                        />
-                      </TableHead>
-                      <TableHead>{t('permits.columns.company')}</TableHead>
-                      <TableHead>{t('permits.columns.people')}</TableHead>
-                      <TableHead>{t('permits.columns.vehicles')}</TableHead>
-                      <TableHead>{t('permits.columns.zone')}</TableHead>
-                      <TableHead>{t('permits.columns.ends')}</TableHead>
-                      <TableHead>{t('permits.columns.approval')}</TableHead>
-                      <TableHead>{t('permits.columns.status')}</TableHead>
-                      <TableHead className="text-end">{t('permits.columns.actions')}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {rows.map((row) => (
-                      <PermitRowView
-                        key={row.id}
-                        row={row}
-                        selected={selected.has(row.id)}
-                        canRenew={canRenew}
-                        onRenew={() => openRenewal(row.id)}
-                        highlighted={highlightedId === row.id}
-                        onToggle={() => toggleOne(row.id)}
-                        onOpen={() => previewOverlay.open(String(row.id))}
-                        prefetch={letterPrefetch(row.book_id)}
+              <Table className="text-start [&_th]:tracking-normal">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-10">
+                      <input
+                        type="checkbox"
+                        aria-label={t('permits.selectAll')}
+                        checked={allSelected}
+                        onChange={toggleAll}
+                        className="h-4 w-4 cursor-pointer accent-primary"
                       />
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+                    </TableHead>
+                    <TableHead>{t('permits.columns.company')}</TableHead>
+                    <TableHead>{t('permits.columns.people')}</TableHead>
+                    <TableHead>{t('permits.columns.vehicles')}</TableHead>
+                    <TableHead>{t('permits.columns.zone')}</TableHead>
+                    <TableHead>{t('permits.columns.ends')}</TableHead>
+                    <TableHead>{t('permits.columns.approval')}</TableHead>
+                    <TableHead>{t('permits.columns.status')}</TableHead>
+                    <TableHead className="text-end">{t('permits.columns.actions')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((row) => (
+                    <PermitRowView
+                      key={row.id}
+                      row={row}
+                      selected={selected.has(row.id)}
+                      canRenew={canRenew}
+                      onRenew={() => openRenewal(row.id)}
+                      highlighted={highlightedId === row.id}
+                      onToggle={() => toggleOne(row.id)}
+                      onOpen={() => previewOverlay.open(String(row.id))}
+                      prefetch={letterPrefetch(row.book_id)}
+                    />
+                  ))}
+                </TableBody>
+              </Table>
             )}
           </TabsContent>
           <TabsContent value="items" className="mt-0">
@@ -591,7 +594,7 @@ export function PermitsPage(): React.JSX.Element {
 
       {/* Print-only view — mounted once the detailed records load, hidden on
           screen. The selected rows, or the whole filtered set when none ticked. */}
-      {printing && printQuery.isSuccess && (
+      {printSettled && printQuery.isSuccess && (
         <PermitPrintView permits={printQuery.data} scope={selected.size ? 'selected' : 'all'} />
       )}
 
@@ -899,7 +902,7 @@ function PermitCard({
  *
  * One block per permit — header facts + full people & vehicle tables — so the
  * printout carries ALL of a permit's data, not just the register summary.
- * Tight small font; a permit block never splits across pages.
+ * A permit that fits on one sheet never splits across two.
  */
 function PermitPrintView({
   permits,
@@ -913,20 +916,19 @@ function PermitPrintView({
     // print-register = the named @page that carries this printout's 12mm margin
     // (the default @page has none, so the record sheet prints full-bleed).
     <div className="print-register hidden bg-white p-0 text-black print:block">
-      <div className="mb-2">
-        <div className="mb-2 border-b-2 pb-2" style={{ borderColor: '#0d2845' }}>
-          <img src="/brand/gssg-wordmark.png" alt="GSSG" width={1440} height={229} className="block h-[9mm] w-auto" />
-        </div>
+      <div className="mb-5 flex break-after-avoid items-center justify-between gap-5">
         <div>
-          <h1 className="text-base font-bold">{t('permits.printout.title')}</h1>
-          <p className="text-[10px] text-neutral-600">
+          <h1 className="text-xl font-bold">{t('permits.printout.title')}</h1>
+          <p className="text-xs text-neutral-600">
             {t(scope === 'selected' ? 'permits.printout.subtitleSelected' : 'permits.printout.subtitleAll', {
               count: permits.length,
             })}
           </p>
         </div>
+        {/* A company register, about no one employee: PROTECT paper. */}
+        <img {...STATIONERY.protect.logo} alt={STATIONERY.protect.name} className="h-[19mm] w-auto shrink-0" />
       </div>
-      <div className="flex flex-col gap-2.5">
+      <div className="space-y-5">
         {permits.map((p) => (
           <PermitPrintCard key={p.id} permit={p} />
         ))}
@@ -943,33 +945,30 @@ function PermitPrintCard({ permit }: { permit: PermitRead }): React.JSX.Element 
   const showType = vehicles.some((v) => v.vehicle_type)
   const showDriver = vehicles.some((v) => v.driver_name)
   return (
-    <section className="break-inside-avoid border border-neutral-400">
-      {/* Facts strip */}
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-neutral-400 bg-neutral-100 px-2 py-1 text-[10px]">
-        <span className="font-mono text-[11px] font-bold">{permit.permit_no ?? `#${permit.id}`}</span>
-        <span className="text-[11px] font-semibold" dir="auto">{permit.company}</span>
-        <PermitAccessBadge accessAreas={permit.access_areas} zones={permit.zones} square />
-        <span className="font-mono">
+    <section className="break-inside-avoid border-t-2 text-[11px] leading-snug wrap-anywhere">
+      <div className="flex break-after-avoid items-baseline gap-3 pt-2">
+        <bdi dir="ltr" className="font-mono font-bold">{permit.permit_no ?? `#${permit.id}`}</bdi>
+        <h2 className="min-w-0 flex-1 text-[14px] font-bold"><bdi>{permit.company}</bdi></h2>
+        <span className="font-semibold">{rowStatus(t, permit).label}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
+        <span>
           {t('permits.validityFrom', {
             period: t(`permits.validityPeriod.${permit.validity.unit}`, { count: permit.validity.value }),
             date: fmtLongDate(permit.start_date, i18n.language),
           })}
         </span>
-        <span className="font-semibold">{t(`permits.status.${permit.derived_status}`)}</span>
-        {permit.purpose && (
-          <span className="text-neutral-600" dir="auto">
-            · {permit.purpose}
-          </span>
-        )}
+        <PermitAccessBadge accessAreas={permit.access_areas} zones={permit.zones} square />
+        {permit.purpose && <bdi className="text-neutral-600">{permit.purpose}</bdi>}
       </div>
 
       {/* People */}
-      <table className="w-full border-collapse text-[9px]">
+      <table className="w-full table-fixed border-collapse">
         <thead>
-          <tr className="bg-neutral-50">
-            <PrintTh className="w-6 text-center">#</PrintTh>
-            <PrintTh>{t('permits.person.name')}</PrintTh>
-            <PrintTh>{t('permits.person.uaeId')}</PrintTh>
+          <tr>
+            <PrintTh className="w-[5%]">#</PrintTh>
+            <PrintTh className="w-[31%]">{t('permits.person.name')}</PrintTh>
+            <PrintTh className="w-[25%]">{t('permits.person.uaeId')}</PrintTh>
             <PrintTh>{t('permits.person.nationality')}</PrintTh>
             <PrintTh>{t('permits.person.role')}</PrintTh>
           </tr>
@@ -983,10 +982,10 @@ function PermitPrintCard({ permit }: { permit: PermitRead }): React.JSX.Element 
             </tr>
           ) : (
             people.map((p, i) => (
-              <tr key={p.id} className="border-t border-neutral-200">
-                <PrintTd className="text-center">{i + 1}</PrintTd>
+              <tr key={p.id} className="break-inside-avoid border-t">
+                <PrintTd>{i + 1}</PrintTd>
                 <PrintTd dir="auto">{p.name}</PrintTd>
-                <PrintTd className="font-mono">{p.uae_id ?? ''}</PrintTd>
+                <PrintTd dir="ltr" className="font-mono">{p.uae_id ?? ''}</PrintTd>
                 <PrintTd dir="auto">{p.nationality ?? ''}</PrintTd>
                 <PrintTd dir="auto">{p.role ?? ''}</PrintTd>
               </tr>
@@ -997,31 +996,31 @@ function PermitPrintCard({ permit }: { permit: PermitRead }): React.JSX.Element 
 
       {/* Vehicles */}
       {vehicles.length > 0 && (
-        <table className="w-full border-collapse border-t border-neutral-400 text-[9px]">
+        <table className="mt-2 w-full table-fixed border-collapse text-[10px]">
           <thead>
-            <tr className="bg-neutral-50">
+            <tr>
               <PrintTh>{t('permits.vehicle.plate')}</PrintTh>
               <PrintTh>{t('permits.vehicle.plateEmirate')}</PrintTh>
               <PrintTh>{t('permits.vehicle.plateCategory')}</PrintTh>
               <PrintTh>{t('permits.vehicle.trafficNo')}</PrintTh>
-              <PrintTh>{t('permits.vehicle.makeModel')}</PrintTh>
+              <PrintTh className="w-[13%]">{t('permits.vehicle.makeModel')}</PrintTh>
               {showType && <PrintTh>{t('permits.vehicle.vehicleType')}</PrintTh>}
               <PrintTh>{t('permits.vehicle.colour')}</PrintTh>
-              <PrintTh>{t('permits.vehicle.regExpiry')}</PrintTh>
-              {showDriver && <PrintTh>{t('permits.vehicle.driver')}</PrintTh>}
+              <PrintTh className="w-[13%]">{t('permits.vehicle.regExpiry')}</PrintTh>
+              {showDriver && <PrintTh className="w-[16%]">{t('permits.vehicle.driver')}</PrintTh>}
             </tr>
           </thead>
           <tbody>
             {vehicles.map((v) => (
-              <tr key={v.id} className="border-t border-neutral-200">
-                <PrintTd className="font-mono">{v.plate_no ?? ''}</PrintTd>
+              <tr key={v.id} className="break-inside-avoid border-t">
+                <PrintTd dir="ltr" className="font-mono">{v.plate_no ?? ''}</PrintTd>
                 <PrintTd dir="auto">{v.plate_emirate ?? ''}</PrintTd>
                 <PrintTd dir="auto">{v.plate_category ?? ''}</PrintTd>
-                <PrintTd className="font-mono">{v.traffic_no ?? ''}</PrintTd>
+                <PrintTd dir="ltr" className="font-mono">{v.traffic_no ?? ''}</PrintTd>
                 <PrintTd dir="auto">{v.make_model ?? ''}</PrintTd>
                 {showType && <PrintTd dir="auto">{v.vehicle_type ?? ''}</PrintTd>}
                 <PrintTd dir="auto">{v.colour ?? ''}</PrintTd>
-                <PrintTd className="font-mono">{v.reg_expiry ? fmtDate(v.reg_expiry) : ''}</PrintTd>
+                <PrintTd dir="ltr" className="font-mono">{v.reg_expiry ? fmtDate(v.reg_expiry) : ''}</PrintTd>
                 {showDriver && <PrintTd dir="auto">{v.driver_name ?? ''}</PrintTd>}
               </tr>
             ))}
@@ -1040,7 +1039,7 @@ function PrintTh({
   className?: string
 }): React.JSX.Element {
   return (
-    <th className={`border-e border-neutral-200 px-1 py-0.5 text-start font-semibold ${className}`}>
+    <th scope="col" className={`py-1 pe-2 text-start align-bottom font-semibold text-neutral-600 ${className}`}>
       {children}
     </th>
   )
@@ -1058,8 +1057,8 @@ function PrintTd({
   dir?: 'auto' | 'ltr' | 'rtl'
 }): React.JSX.Element {
   return (
-    <td colSpan={colSpan} dir={dir} className={`border-e border-neutral-200 px-1 py-0.5 align-top ${className}`}>
-      {children}
+    <td colSpan={colSpan} className={`py-1.5 pe-2 text-start align-top ${className}`}>
+      <bdi dir={dir}>{children}</bdi>
     </td>
   )
 }
