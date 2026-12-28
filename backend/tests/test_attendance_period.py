@@ -64,7 +64,7 @@ def _sheet(client: TestClient, **params: Any) -> tuple[list[tuple[Any, ...]], di
     assert response.status_code == 200, response.text
     book = load_workbook(BytesIO(response.content))
     return (
-        list(book.worksheets[0].iter_rows(min_row=6, values_only=True)),
+        list(book.worksheets[0].iter_rows(min_row=5, values_only=True)),
         dict(book.worksheets[1].iter_rows(min_row=2, values_only=True)),
     )
 
@@ -137,10 +137,9 @@ def test_the_workbook_is_locked_and_says_when_it_was_created(client: TestClient)
     book = load_workbook(BytesIO(response.content))
     register = book.worksheets[0]
 
-    heading = [register.cell(row, 2).value for row in range(1, 5)]
+    heading = [register.cell(row, 2).value for row in range(1, 4)]
     assert heading[1] == "من 19/08/2026 إلى 19/08/2026"
     assert "20/08/2026 12:00" in heading[2]
-    assert "للعرض والنسخ فقط" in heading[3]
     assert book.security.lockStructure
     for sheet in book.worksheets:
         assert sheet.protection.sheet
@@ -148,7 +147,7 @@ def test_the_workbook_is_locked_and_says_when_it_was_created(client: TestClient)
         assert not sheet.protection.selectLockedCells
         assert all(cell.protection.locked for cells in sheet.iter_rows() for cell in cells)
     assert not register.protection.autoFilter
-    assert register.auto_filter.ref == f"A5:L{register.max_row}"
+    assert register.auto_filter.ref == f"A4:L{register.max_row}"
 
 
 def test_a_single_day_workbook_carries_only_the_chosen_rows(client: TestClient) -> None:

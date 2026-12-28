@@ -28,11 +28,6 @@ _COPY = {
     "title": ("Biometric attendance register", "سجل الحضور والانصراف بالبصمة"),
     "period": ("From {start} to {end}", "من {start} إلى {end}"),
     "created": ("Created", "تاريخ الإنشاء"),
-    "use": ("Use", "الاستخدام"),
-    "view_only": (
-        "View and copy only. This file is locked against changes.",
-        "للعرض والنسخ فقط. الملف مقفل ولا يمكن تعديله.",
-    ),
     "register": ("Attendance", "الحضور"),
     "summary": ("Period summary", "ملخص الفترة"),
     "date": ("Date", "التاريخ"),
@@ -113,10 +108,9 @@ _INSTANT_FORMAT = f"{_DATE_FORMAT} hh:mm"
 _CENTER = Alignment(horizontal="center", vertical="center")
 _RULE = Border(bottom=Side(style="thick", color="B92027"))
 _MAST = (
-    (30, Font(name="Arial", size=18, bold=True, color="0D2845")),
-    (21, Font(name="Arial", size=13, color="0D2845")),
-    (18, Font(name="Arial", size=10, color="425773")),
-    (18, Font(name="Arial", size=10, bold=True, color="9F2937")),
+    (36, Font(name="Arial", size=18, bold=True, color="0D2845")),
+    (27, Font(name="Arial", size=13, color="0D2845")),
+    (24, Font(name="Arial", size=10, color="425773")),
 )
 _HEADER_ROW = len(_MAST) + 1
 _LOGO_SIZE = (82, 107)  # pixels, in the artwork's 556:726 ratio
@@ -218,7 +212,6 @@ def build_attendance_register_workbook(
             label("title"),
             label("period").format(start=f"{from_date:%d/%m/%Y}", end=f"{to_date:%d/%m/%Y}"),
             f"{label('created')}: {created:%d/%m/%Y %H:%M}",
-            label("view_only"),
         ),
         logo,
         rtl=language == "ar",
@@ -295,7 +288,6 @@ def build_attendance_register_workbook(
     append_row(summary, (label("rows"), count))
     created_row = append_row(summary, (label("created"), None))
     summary.cell(created_row, 2, created).number_format = _INSTANT_FORMAT
-    append_row(summary, (label("use"), label("view_only")))
     for table, first_row in ((sheet, _HEADER_ROW), (summary, 1)):
         for cells in table.iter_rows(min_row=first_row):
             for cell in cells:
