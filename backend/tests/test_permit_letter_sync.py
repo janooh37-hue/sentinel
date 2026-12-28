@@ -950,7 +950,6 @@ def test_an_edit_of_a_name_keeps_the_other_details(env):
 @pytest.mark.parametrize(
     ("changes", "kept"),
     [
-        ({"make_model": "Mercedes-AMG"}, True),
         ({"make_model": "نيسان"}, True),  # Another car under the same plate, or a mistake.
         ({"make_model": "نيسان", "traffic_no": "888", "colour": "أسود"}, True),
         ({"traffic_no": "888", "colour": "أسود"}, True),
@@ -1063,8 +1062,9 @@ def test_an_entry_without_a_number_is_not_taken_over_while_its_row_cannot_be_rea
     assert (crane.plate_no, crane.license_doc_path) == (None, "toyota.png")
 
 
+@pytest.mark.parametrize("expiry", [None, "2028/01/31"])
 @pytest.mark.parametrize("make", ["تويوتا", None])
-def test_swapped_plates_with_other_corrections_move_no_licence(env, admin, make):
+def test_swapped_plates_with_other_corrections_move_no_licence(env, admin, make, expiry):
     white = {**CAR, "make_model": make}
     black = {**white, "plate_no": "67890", "colour": "أسود"}
     permit = _permit(env, vehicles=[white, black])
@@ -1072,23 +1072,34 @@ def test_swapped_plates_with_other_corrections_move_no_licence(env, admin, make)
         car.license_doc_path = licence
     env.commit()
 
-    for expiry in (None, "2028/01/31"):
+    def swap(people, vehicles):
+        for row, plate in zip(vehicles.rows[2:], ("67890", "12345"), strict=True):
+            row.cells[0].text = plate
+            if expiry:
+                row.cells[6].text = expiry
 
-        def swap(people, vehicles, expiry=expiry):
-            for row, plate in zip(vehicles.rows[2:], ("67890", "12345"), strict=True):
-                row.cells[0].text = plate
-                if expiry:
-                    row.cells[6].text = expiry
+    _edit_in_word(env, permit, admin, swap)
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    env.expire_all()
+    cars = permit_service._active_vehicles(permit_service.get_permit(env, permit.id))
+    assert {(v.colour, v.license_doc_path) for v in cars} == {
+        ("أبيض", "white.png"),
+        ("أسود", "black.png"),
+    }
+    assert len({v.plate_no for v in cars}) == 2
 
-        _edit_in_word(env, permit, admin, swap)
-        permit_letter_sync.apply_letter(env, permit.id, user=admin)
-        env.expire_all()
-        cars = permit_service._active_vehicles(permit_service.get_permit(env, permit.id))
-        assert {(v.colour, v.license_doc_path) for v in cars} == {
-            ("أبيض", "white.png"),
-            ("أسود", "black.png"),
-        }
-        assert len({v.plate_no for v in cars}) == 2
+
+def test_one_make_is_not_another_whose_name_contains_it(env, admin):
+    permit = _permit(env, vehicles=[{**CAR, "make_model": "MG"}])
+    _with_cards(env, permit)
+
+    def change(people, vehicles):
+        vehicles.rows[2].cells[4].text = "Mercedes-AMG"
+
+    _edit_in_word(env, permit, admin, change)
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    (car,) = permit_service._active_vehicles(permit_service.get_permit(env, permit.id))
+    assert (car.make_model, car.license_doc_path) == ("MG", "toyota.png")
 
 
 def test_someone_new_without_an_id_does_not_become_an_unread_namesake(env, admin):
