@@ -274,7 +274,8 @@ describe('AbsencesPage', () => {
       .mockResolvedValue(REGISTER)
     renderPage(undefined, client)
     fireEvent.click((await screen.findAllByRole('button', { name: 'Edit absence' }))[0])
-    fireEvent.change(await screen.findByLabelText('Note (optional)'), { target: { value: 'Unsaved' } })
+    await userEvent.clear(await screen.findByLabelText('Note (optional)'))
+    await userEvent.keyboard('Unsaved')
     const refresh = client.refetchQueries({ queryKey: ['absence-register'] })
     await waitFor(() => expect(screen.queryByText('no call')).toBeNull())
     await act(async () => {
@@ -282,7 +283,7 @@ describe('AbsencesPage', () => {
       await refresh
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
-    expect(await screen.findByDisplayValue('Unsaved')).toBeVisible()
+    expect(await screen.findByDisplayValue('Unsaved')).toHaveFocus()
   })
 
   it('retries the register in place without treating a failed request as empty', async () => {

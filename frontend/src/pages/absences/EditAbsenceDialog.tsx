@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
@@ -35,6 +35,7 @@ export function EditAbsenceDialog({
   const [start, setStart] = useState(row.start_date)
   const [end, setEnd] = useState(row.end_date)
   const [note, setNote] = useState(row.notes ?? '')
+  const focusedField = useRef<string | null>(null)
 
   const mutation = useMutation({
     mutationFn: (targetRow: AbsenceRegisterRowRead) =>
@@ -75,7 +76,19 @@ export function EditAbsenceDialog({
 
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent
+        onFocusCapture={({ target }) => {
+          focusedField.current = target instanceof HTMLInputElement ? target.id : null
+        }}
+        onOpenAutoFocus={(event) => {
+          // The register hides the editor while it checks access on a tab switch.
+          const field = focusedField.current && document.getElementById(focusedField.current)
+          if (field) {
+            event.preventDefault()
+            field.focus()
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t('absences.edit.title')}</DialogTitle>
           <DialogDescription>{t('absences.edit.description')}</DialogDescription>
