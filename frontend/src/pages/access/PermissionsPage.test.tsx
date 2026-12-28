@@ -364,18 +364,20 @@ describe('PermissionsPage Mirror editor', () => {
       removeListener: vi.fn(),
       dispatchEvent: vi.fn(),
     }))
-    const base = permissionFixture()
+    const everything = permissionFixture()
+    // The scope covers absences too, so those rights would keep it on the page.
+    const base = { ...everything, effective: everything.effective.filter((cap) => !cap.startsWith('leaves.')) }
     const withPeople = { ...base, effective: [...base.effective, 'workforce.people.view'] }
     renderPage(withPeople, {
       capabilities: [...capabilities, catalogEntry('workforce.people.view', 'workforce', 'View workforce people', 'View other employees’ attendance.')],
     })
-    expect(await screen.findByRole('heading', { name: 'Attendance scope' })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: 'Attendance and absence scope' })).toBeVisible()
     const controls = await screen.findByRole('group', { name: 'View workforce people' })
     vi.mocked(api.setUserPermission).mockResolvedValue({
       ...base, overrides: { ...base.overrides, 'workforce.people.view': 'deny' },
     })
     await userEvent.click(within(controls).getByRole('button', { name: 'Deny' }))
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Attendance scope' })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Attendance and absence scope' })).not.toBeInTheDocument())
   })
 
   it('announces truthful blueprint and chip state on the approved paper/device surfaces', async () => {

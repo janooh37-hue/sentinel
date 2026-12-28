@@ -365,13 +365,12 @@ def test_retries_stop_at_the_cap(env: Any, monkeypatch: pytest.MonkeyPatch) -> N
     calls = _gateway_answers(env, monkeypatch, _REFUSED)
     _approved_post(env)
     _run_queued(env)
-    for _ in range(10):
-        post = _post(env.db)
-        if post.status == "queued":
-            inmate_violation_whatsapp.retry_due(env.db, now=post.next_retry_at)
-    post = _post(env.db)
-    assert len(calls) == inmate_violation_whatsapp._MAX_ATTEMPTS
-    assert post.status == "failed" and post.error.startswith("Gave up after 8 attempts")
+    first_retry = last = _post(env.db).next_retry_at
+    while (post := _post(env.db)).status == "queued":
+        last = post.next_retry_at
+        inmate_violation_whatsapp.retry_due(env.db, now=last)
+    assert (len(calls), last - first_retry) == (4, timedelta(hours=1))
+    assert post.status == "failed" and post.error.startswith("Gave up after 4 attempts")
     # Nothing was delivered, so approving the record again queues the alert again.
     version = env.db.scalars(select(BookVersion)).one()
     inmate_violation_whatsapp.queue_send(env.db, version)
@@ -382,7 +381,7 @@ def test_retries_stop_at_the_cap(env: Any, monkeypatch: pytest.MonkeyPatch) -> N
 def test_retries_stop_at_the_time_window(env: Any) -> None:
     _approved_post(env)
     env.queued.clear()
-    late = _post(env.db).created_at + inmate_violation_whatsapp._RETRY_WINDOW
+    late = _post(env.db).created_at + timedelta(minutes=90)
     assert inmate_violation_whatsapp.retry_due(env.db, now=late + timedelta(seconds=1)) == 1
     assert env.sends == [] and "too long" in _post(env.db).error
 

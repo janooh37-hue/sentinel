@@ -97,7 +97,10 @@ def get_employee_detail(
 
     tenure_years = _tenure_years(emp.doj)
     can_view_violations = user is None or perm_service.has_capability(db, user, "violations.view")
-    can_view_absences = absence_service.may_read(db, user, emp)
+    can_view_absences = user is None or (
+        perm_service.has_capability(db, user, "leaves.view")
+        and absence_service.may_read(db, user, emp)
+    )
     doc_filters = document_filters(emp.id)
     ledger_filters = ledger_filters_for(db, emp.id, user)
 

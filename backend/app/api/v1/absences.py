@@ -12,6 +12,7 @@ from app.db.models import User
 from app.db.session import get_db
 from app.schemas.absence import AbsenceRegisterRead, AbsenceRegisterRowRead
 from app.services import absence_service
+from app.services.workforce_scope_service import resolve_workforce_scope
 
 router = APIRouter(prefix="/absences", tags=["absences"])
 
@@ -36,4 +37,5 @@ def list_absence_register(
         )
         for employee, episode in absence_service.list_register(db, user)
     ]
-    return AbsenceRegisterRead(rows=rows)
+    limited = not resolve_workforce_scope(db, user).is_organization
+    return AbsenceRegisterRead(rows=rows, limited=limited)
