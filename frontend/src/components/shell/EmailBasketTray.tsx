@@ -66,7 +66,7 @@ export function EmailBasketTray(): React.JSX.Element | null {
     // basket is the one cleared on a successful send.
     prefill.basketKey = key
     setOpen(false)
-    navigate('/email', { state: { composePrefill: prefill } })
+    navigate('/ledger/email', { state: { composePrefill: prefill } })
   }
 
   return (

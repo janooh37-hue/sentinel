@@ -398,7 +398,7 @@ function ExternalCard({ result, file, onDismiss }: ExternalCardProps): React.JSX
               {has('documents.generate') && <Button type="button" variant="outline" onClick={() => navigate('/services')}>
                 {t('intake.external.openForm')}
               </Button>}
-              {has(EMAIL_CAP) && <Button type="button" variant="outline" onClick={() => navigate('/email')}>
+              {has(EMAIL_CAP) && <Button type="button" variant="outline" onClick={() => navigate('/ledger/email')}>
                 {t('intake.external.logLedger')}
               </Button>}
             </>

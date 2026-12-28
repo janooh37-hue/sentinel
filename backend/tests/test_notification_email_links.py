@@ -25,4 +25,4 @@ def test_email_notification_links_to_specific_ledger_message(api_db):
 
     item = next(item for item in actionable_items(api_db, user) if item.kind == "email")
 
-    assert item.url == f"/email?mail={entry.id}"
+    assert item.url == f"/ledger/email?mail={entry.id}"

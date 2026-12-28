@@ -353,7 +353,7 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
         "books.ledger",
         "books_ledger",
         "Use Books Ledger",
-        "استخدام سجل الكتب",
+        "استخدام المراسلات",
         "Send and receive internal correspondence. Without Records, only books the "
         "person wrote, received or was assigned can be opened.",
         "إرسال المراسلات الداخلية واستلامها. من دون «المستندات» لا يفتح الشخص إلا "

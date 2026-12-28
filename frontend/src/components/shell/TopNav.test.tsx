@@ -103,16 +103,15 @@ describe('TopNav', () => {
     renderNav()
 
     expect(screen.queryByRole('link', { name: 'Records' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Email' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Services' })).toHaveAttribute('href', '/services')
-    expect(screen.getByRole('link', { name: 'Books Ledger' })).toHaveAttribute('href', '/ledger')
+    expect(screen.getByRole('link', { name: 'Ledger' })).toHaveAttribute('href', '/ledger')
   })
 
-  it('shows both Books Ledger and Email with their own capabilities', () => {
+  it('keeps Books Ledger and Email under one Ledger entry', () => {
     renderNav()
 
-    expect(screen.getByRole('link', { name: 'Books Ledger' })).toHaveAttribute('href', '/ledger')
-    expect(screen.getByRole('link', { name: 'Email' })).toHaveAttribute('href', '/email')
+    expect(screen.getByRole('link', { name: 'Ledger' })).toHaveAttribute('href', '/ledger')
+    expect(screen.queryByRole('link', { name: 'Email' })).not.toBeInTheDocument()
   })
 
   it('keeps utilities available alongside navigation', () => {

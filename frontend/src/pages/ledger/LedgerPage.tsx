@@ -1,6 +1,6 @@
 import { BooksRoutingDesk } from './BooksRoutingDesk'
 
-/** `/ledger` — the Books Ledger desk. Email lives on `/email`. */
+/** `/ledger` — the Books Ledger tab. Its Email tab is `/ledger/email`. */
 export function LedgerPage(): React.JSX.Element {
   return <BooksRoutingDesk />
 }

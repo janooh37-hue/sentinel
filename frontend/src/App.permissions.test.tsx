@@ -201,7 +201,7 @@ const routes = [
   ['/scan-back', ['books.view', 'books.edit'], 'scanback-page'],
   ['/leaves', ['leaves.view'], 'leaves-page'],
   ['/ledger', ['books.ledger'], 'ledger-page'],
-  ['/email', ['ledger.view'], 'email-page'],
+  ['/ledger/email', ['ledger.view'], 'email-page'],
   ['/settings', ['settings.view'], 'settings-page'],
   ['/expiry', ['expiry.view'], 'expiry-page'],
   ['/permissions', ['users.manage'], 'permissions-page'],
@@ -473,8 +473,8 @@ describe('App route capability gates', () => {
   })
 
   it.each([
-    ['/ledger?mail=42', '/email', '?mail=42'],
-    ['/ledger?tab=email&view=followups', '/email', '?view=followups'],
+    ['/ledger?mail=42', '/ledger/email', '?mail=42'],
+    ['/ledger?tab=email&view=followups', '/ledger/email', '?view=followups'],
   ] as const)('redirects legacy email link %s to %s keeping other params and navigation state', async (legacy, pathname, search) => {
     capabilityState.allowed = new Set(['ledger.view', 'books.ledger'])
     const state = { composePrefill: { subject: 'Private draft' } }
@@ -493,7 +493,7 @@ describe('App route capability gates', () => {
     render(<App />)
 
     expect(await screen.findByText('email-page')).toBeVisible()
-    expect(window.location.pathname).toBe('/email')
+    expect(window.location.pathname).toBe('/ledger/email')
   })
 
   it('keeps a Books link on /ledger for a user with both capabilities', async () => {
@@ -507,7 +507,7 @@ describe('App route capability gates', () => {
 
   it('denies /email to a Books Ledger user without ledger.view', async () => {
     capabilityState.allowed = new Set(['books.ledger'])
-    window.history.pushState({}, '', '/email')
+    window.history.pushState({}, '', '/ledger/email')
     render(<App />)
 
     expect(await screen.findByText("You don't have access to this page")).toBeVisible()

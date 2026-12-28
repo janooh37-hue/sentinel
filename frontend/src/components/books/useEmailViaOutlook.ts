@@ -1,7 +1,7 @@
 /**
  * Shared "Email via Outlook" handoff for a single record.
  * Builds the exact same one-item basket prefill the tray builds (subject/body
- * templates, reference PDF, book link) and routes to `/email`.
+ * templates, reference PDF, book link) and routes to `/ledger/email`.
  * Used by BookRecordPage, RecordPane and useRecordRowMenu so there is one path.
  */
 import { useQueryClient } from '@tanstack/react-query'
@@ -77,7 +77,7 @@ export function useEmailViaOutlook(
           getRecentRecipientsForForm(key),
           draftOverrides,
         )
-        navigate('/email', { state: { composePrefill: prefill } })
+        navigate('/ledger/email', { state: { composePrefill: prefill } })
       } catch (err) {
         toast.error(apiErrorMessage(err))
       } finally {

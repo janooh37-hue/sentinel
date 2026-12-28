@@ -386,7 +386,7 @@ describe('Access chosen with the account', () => {
     await screen.findByText('Test User')
     await userEvent.click(screen.getAllByRole('button', { name: 'Show details' })[0]!)
     await userEvent.click(screen.getByRole('checkbox', { name: 'No employee link' }))
-    await userEvent.click(within(await screen.findByRole('region', { name: 'Email' })).getByRole('switch'))
+    await userEvent.click(within(await screen.findByRole('region', { name: 'Email tab' })).getByRole('switch'))
     await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
     await waitFor(() => expect(api.approveAuthUser).toHaveBeenCalledWith(42, 'operator', null, [
       { capability: 'ledger.view', effect: 'deny' },

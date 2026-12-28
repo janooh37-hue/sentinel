@@ -35,6 +35,7 @@ import { useCapabilities } from '@/lib/useCapabilities'
 import { canSendEmail } from '@/lib/paperAccess'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { useLedgerTabs } from '../useLedgerTabs'
 import { OutlookComposePage, type OutlookComposePrefill } from '../OutlookComposePage'
 import { ContextPanel } from './ContextPanel'
 import { useContextSource } from './useContextSource'
@@ -104,6 +105,7 @@ export function LedgerOutlookShell({ onNavigate }: LedgerOutlookShellProps = {})
   const { t } = useTranslation()
   const { has, isLoading: loadingCapabilities } = useCapabilities()
   const canSend = canSendEmail(has)
+  const switcher = useLedgerTabs()
   // The expanded rails and message list alone take 860px. Use the same
   // list → reader navigation and sheets on tablets as on phones.
   const [compactQuery] = useState(() => window.matchMedia('(max-width: 1199px)'))
@@ -575,6 +577,7 @@ export function LedgerOutlookShell({ onNavigate }: LedgerOutlookShellProps = {})
       <div
         className="flex flex-1 flex-col items-center justify-center gap-4 bg-background p-6"
       >
+        {switcher && <div className="w-full max-w-[236px]">{switcher}</div>}
         <div
           dir="auto"
           role="alert"
@@ -600,6 +603,11 @@ export function LedgerOutlookShell({ onNavigate }: LedgerOutlookShellProps = {})
     if (selectedId != null) {
       return (
         <div className="relative flex flex-1 flex-col overflow-hidden bg-background">
+          {switcher && (
+            <div className="flex-none border-b border-border bg-surface px-3 py-2">
+              <div className="max-w-[236px]">{switcher}</div>
+            </div>
+          )}
           <div className="flex flex-none items-center gap-2 border-b border-border bg-surface px-3 py-2">
             <button
               type="button"
@@ -652,6 +660,7 @@ export function LedgerOutlookShell({ onNavigate }: LedgerOutlookShellProps = {})
     return (
       <div className="relative flex flex-1 flex-col overflow-hidden bg-background">
         <div className="flex flex-none flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-2">
+          {switcher && <div className="min-w-0 basis-full sm:max-w-[236px] sm:flex-1">{switcher}</div>}
           <Sheet open={folderDrawerOpen} onOpenChange={setFolderDrawerOpen}>
             <SheetTrigger
               type="button"
@@ -684,7 +693,7 @@ export function LedgerOutlookShell({ onNavigate }: LedgerOutlookShellProps = {})
     <div className="relative grid min-w-0 flex-1 grid-cols-[auto_312px_minmax(0,1fr)_auto] overflow-hidden bg-background">
       {/* Folder rail at the inline start; the list, reading pane, and context panel follow. */}
       <div className="flex min-h-0">
-        <FolderRail activeView={activeView} onSelectView={handleSelectView} onNewEmail={canSend ? handleNewEmail : undefined} allMail={allMail} onToggleAllMail={setAllMail} onReviewSuggestions={() => setReviewOpen(true)} suggestionCount={suggestions.length} />
+        <FolderRail header={switcher} activeView={activeView} onSelectView={handleSelectView} onNewEmail={canSend ? handleNewEmail : undefined} allMail={allMail} onToggleAllMail={setAllMail} onReviewSuggestions={() => setReviewOpen(true)} suggestionCount={suggestions.length} />
       </div>
 
       {/* Message list — the middle pane. */}

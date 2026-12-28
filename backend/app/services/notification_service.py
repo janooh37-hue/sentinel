@@ -211,7 +211,7 @@ def actionable_items(
             ActionableItem(
                 "email",
                 f"email:{e.id}",
-                f"/email?mail={e.id}",
+                f"/ledger/email?mail={e.id}",
                 f"#{e.id}",
                 subject=e.subject,
                 requester=_sender_name(e.counterparty),

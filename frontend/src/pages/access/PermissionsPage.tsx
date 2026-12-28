@@ -51,7 +51,7 @@ const PAGE_BLUEPRINT: readonly PageBlueprintItem[] = [
   { key: 'nav.dashboard', capability: null, locked: true },
   { key: 'nav.employees', capability: 'employees.view' },
   { key: 'nav.ledger', capability: BOOKS_LEDGER_CAP },
-  { key: 'nav.email', capability: EMAIL_CAP },
+  { key: 'ledger.tabs.email', capability: EMAIL_CAP },
   { key: 'nav.leaves', capability: 'leaves.view' },
   { key: 'nav.services', capability: 'documents.generate' },
   { key: 'nav.records', capability: RECORDS_CAP },

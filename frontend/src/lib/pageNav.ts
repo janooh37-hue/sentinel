@@ -23,7 +23,7 @@ export const PAGE_PATHS: Record<Page, string> = {
   books: '/books',
   leaves: '/leaves',
   ledger: '/ledger',
-  email: '/email',
+  email: '/ledger/email',
   settings: '/settings',
 }
 

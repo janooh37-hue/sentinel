@@ -189,7 +189,7 @@ function renderRecord(): void {
         <RecordDeleteProvider>
           <Routes>
             <Route path="/books/:id" element={<BookRecordPage />} />
-            <Route path="/email" element={<LedgerProbe />} />
+            <Route path="/ledger/email" element={<LedgerProbe />} />
           </Routes>
         </RecordDeleteProvider>
       </MemoryRouter>

@@ -223,7 +223,7 @@ function EmailRoute(): React.JSX.Element {
   return <EmailPage onNavigate={navigatePage} />
 }
 
-/** Legacy Ledger links and email-only users land on `/email` before the Books Ledger gate. */
+/** Legacy Ledger links and email-only users land on `/ledger/email` before the Books Ledger gate. */
 function LedgerRoute(): React.JSX.Element {
   const location = useLocation()
   const { has, isLoading } = useCapabilities()
@@ -237,7 +237,7 @@ function LedgerRoute(): React.JSX.Element {
     return (
       <Navigate
         replace
-        to={{ pathname: '/email', search: search ? `?${search}` : '', hash: location.hash }}
+        to={{ pathname: '/ledger/email', search: search ? `?${search}` : '', hash: location.hash }}
         state={location.state}
       />
     )
@@ -780,7 +780,7 @@ function Shell(): React.JSX.Element {
               />
               <Route path="/ledger" element={<LedgerRoute />} />
               <Route
-                path="/email"
+                path="/ledger/email"
                 element={
                   <RequireCapability cap={EMAIL_CAP}>
                     <EmailRoute />

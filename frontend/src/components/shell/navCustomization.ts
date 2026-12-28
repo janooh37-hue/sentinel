@@ -67,7 +67,7 @@ export const SIGNAL_ENTRIES: readonly DockEntry[] = [
     kind: 'signal',
     labelKey: 'nav.signals.ledgerUnread',
     Icon: Inbox,
-    to: '/email',
+    to: '/ledger/email',
     cap: EMAIL_CAP,
     signal: 'ledgerUnread',
   },

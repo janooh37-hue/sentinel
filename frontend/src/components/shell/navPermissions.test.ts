@@ -13,8 +13,7 @@ const expectedPrimaryCaps: Record<string, string | undefined> = {
   '/employees': 'employees.view',
   '/vehicles': 'vehicles.view',
   '/holdings': undefined,
-  '/ledger': 'books.ledger',
-  '/email': 'ledger.view',
+  '/ledger': undefined,
   '/leaves': 'leaves.view',
   '/services': undefined,
   '/books': 'books.view',
@@ -52,23 +51,11 @@ describe('permission-aware navigation', () => {
     { caps: [], allowed: false },
     { caps: ['books.ledger'], allowed: true },
     { caps: ['books.view'], allowed: false },
-    { caps: ['ledger.view'], allowed: false },
-  ])('gates Books Ledger on books.ledger: $caps', ({ caps, allowed }) => {
+    { caps: ['ledger.view'], allowed: true },
+  ])('opens the one Ledger entry with either of its tabs: $caps', ({ caps, allowed }) => {
     const entry = NAV_ITEMS.find((item) => item.to === '/ledger')!
     expect(isNavEntryAllowed(entry, (cap) => caps.includes(cap))).toBe(allowed)
     const dockEntry = SECTION_ENTRIES.find((item) => item.to === '/ledger')!
-    expect(isNavEntryAllowed(dockEntry, (cap) => caps.includes(cap))).toBe(allowed)
-  })
-
-  it.each([
-    { caps: [], allowed: false },
-    { caps: ['ledger.view'], allowed: true },
-    { caps: ['books.ledger'], allowed: false },
-    { caps: ['books.view'], allowed: false },
-  ])('gates Email on ledger.view: $caps', ({ caps, allowed }) => {
-    const entry = NAV_ITEMS.find((item) => item.to === '/email')!
-    expect(isNavEntryAllowed(entry, (cap) => caps.includes(cap))).toBe(allowed)
-    const dockEntry = SECTION_ENTRIES.find((item) => item.to === '/email')!
     expect(isNavEntryAllowed(dockEntry, (cap) => caps.includes(cap))).toBe(allowed)
   })
 
@@ -143,7 +130,7 @@ describe('permission-aware navigation', () => {
         to: '/books/approvals',
       },
       'sig:scanback': { caps: ['books.view', 'books.edit'], to: '/scan-back' },
-      'sig:ledgerUnread': { cap: 'ledger.view', to: '/email' },
+      'sig:ledgerUnread': { cap: 'ledger.view', to: '/ledger/email' },
       'sig:inbox': { cap: 'books.ledger', to: '/ledger?tab=books&scope=incoming' },
     })
   })

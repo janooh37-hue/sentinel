@@ -724,7 +724,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
               type="button"
               onClick={() => {
                 setOpen(false)
-                navigate('/email', { state: { ledgerView: 'followups' } })
+                navigate('/ledger/email', { state: { ledgerView: 'followups' } })
               }}
               className="flex w-full items-center gap-3 border-b border-hairline px-4 py-3 @max-[13rem]:flex-wrap @max-[13rem]:px-3 text-start transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
@@ -891,7 +891,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
                       type="button"
                       onClick={() => {
                         setOpen(false)
-                        navigate(`/email?mail=${item.id}`)
+                        navigate(`/ledger/email?mail=${item.id}`)
                       }}
                       className="flex w-full items-start gap-3 px-4 py-3 @max-[13rem]:flex-wrap @max-[13rem]:px-3 text-start transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
@@ -972,7 +972,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
             )}
             {canViewLedger ? (
               <Link
-                to="/email"
+                to="/ledger/email"
                 onClick={() => setOpen(false)}
                 className="flex items-center justify-between gap-2 px-4 py-2.5 text-sm text-primary transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:outline-none pointer-coarse:min-h-[44px]"
               >

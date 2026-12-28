@@ -535,7 +535,7 @@ describe('Books routing desk (Arabic)', () => {
     vi.mocked(api.listBooks).mockResolvedValue({ items, total: 4, limit: 50, offset: 0 })
     vi.spyOn(api, 'getBook').mockImplementation(async (id) => items[id - 1])
     mount()
-    const desk = screen.getByRole('region', { name: 'الكتب' })
+    const desk = screen.getByRole('region', { name: 'المراسلات' })
     await screen.findByRole('button', { name: /GS-1/ })
     for (const label of ['للاطلاع', 'للتنفيذ', 'للإفادة', 'للتعميم']) expect(within(desk).getByText(label)).toBeInTheDocument()
     expect(rendered(desk)).not.toMatch(/[A-Za-z]/)

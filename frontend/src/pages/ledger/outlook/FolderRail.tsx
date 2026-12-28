@@ -37,6 +37,7 @@ import { SmartFolders } from './SmartFolders'
 const RAIL_COLLAPSED_KEY = 'ledger.railCollapsed'
 
 interface FolderRailProps {
+  header?: ReactNode
   activeView: MailboxView
   onSelectView: (view: MailboxView) => void
   /** Called when the ＋ New email button is clicked (Phase 6). */
@@ -51,7 +52,7 @@ interface FolderRailProps {
   suggestionCount?: number
 }
 
-export function FolderRail({ activeView, onSelectView, onNewEmail, allMail, onToggleAllMail, onReviewSuggestions, suggestionCount = 0 }: FolderRailProps): React.JSX.Element {
+export function FolderRail({ header, activeView, onSelectView, onNewEmail, allMail, onToggleAllMail, onReviewSuggestions, suggestionCount = 0 }: FolderRailProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const { identity, isAdmin } = useIdentity()
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -100,6 +101,7 @@ export function FolderRail({ activeView, onSelectView, onNewEmail, allMail, onTo
         collapsed ? 'w-[60px]' : 'w-[236px]',
       )}
     >
+      {!collapsed && header && <div className="mb-2">{header}</div>}
       {/* Collapse / expand the folder pane (Outlook-style; state persists). */}
       <button
         type="button"

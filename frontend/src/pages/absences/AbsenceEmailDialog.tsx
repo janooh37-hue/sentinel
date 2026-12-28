@@ -74,7 +74,7 @@ export function AbsenceEmailDialog({ open, rows, onOpenChange, draftOverrides, c
     const check = confirmAccess()
     handoff.current = check
     if (!await check || handoff.current !== check) return
-    navigate('/email', {
+    navigate('/ledger/email', {
       state: {
         composePrefill: {
           subject,

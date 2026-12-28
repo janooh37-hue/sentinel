@@ -5,7 +5,7 @@
 
 **Sources:** [Books Ledger page](../../frontend/src/pages/ledger/LedgerPage.tsx), [Books routing desk](../../frontend/src/pages/ledger/BooksRoutingDesk.tsx), [purpose mark](../../frontend/src/components/books/PurposeMark.tsx).
 
-- Books Ledger (`/ledger`, `books.ledger`) and Email (`/email`, `ledger.view`) are separate pages with separate menu entries. Earlier `/ledger?tab=email`, `?mail=` and `?action=` links redirect to Email with their state; a person with only Email who opens `/ledger` lands there too.
+- Ledger (المراسلات) is one menu entry with two tabs: Books Ledger (`/ledger`, `books.ledger`) and Email (`/ledger/email`, `ledger.view`). A person with only one of them sees no tabs (`useLedgerTabs`). Earlier `/ledger?tab=email`, `?mail=` and `?action=` links redirect to Email with their state; a person with only Email who opens `/ledger` lands there too.
 - Incoming / Done / Outgoing / Archived are personal routing scopes. Done means
   the caller marked their received book done; Archived takes precedence over
   Incoming and Done. Incoming shows the unread count as plain mono text.

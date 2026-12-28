@@ -308,7 +308,7 @@ describe('PermissionsPage', () => {
 
   it('puts Books Ledger, Records and Email under separate switches', async () => {
     renderPage(permissionFixture(), { requests: [] })
-    const email = await screen.findByRole('region', { name: 'Email' })
+    const email = await screen.findByRole('region', { name: 'Email tab' })
     await userEvent.click(within(email).getByRole('switch', { name: 'Open Email' }))
     // Everything inside Email goes with it; the role still decides Books Ledger and Records.
     await waitFor(() => expect(saved()).toEqual([[operator.id, [
@@ -390,7 +390,7 @@ describe('PermissionsPage', () => {
       { users: [{ ...operator, role: 'fleet_reporter' }], requests: [] },
     )
     expect(await screen.findByRole('region', { name: 'Records' })).toBeVisible()
-    for (const name of ['Books Ledger', 'Email', 'General Book & Reports', 'Duty & attendance']) {
+    for (const name of ['Books Ledger', 'Email tab', 'General Book & Reports', 'Duty & attendance']) {
       expect(screen.queryByRole('region', { name })).not.toBeInTheDocument()
     }
   })
@@ -416,7 +416,7 @@ describe('PermissionsPage', () => {
     await waitFor(() => expect(only).toBeChecked())
     expect(within(mirror).queryByText('General Book')).not.toBeInTheDocument()
     expect(document.activeElement).toBe(only)
-    const email = within(screen.getByRole('region', { name: 'Email' })).getByRole('switch', { name: 'Open Email' })
+    const email = within(screen.getByRole('region', { name: 'Email tab' })).getByRole('switch', { name: 'Open Email' })
     expect(email).toHaveAttribute('aria-disabled', 'true')
     await userEvent.click(email)
     expect(saved()).toHaveLength(1)
@@ -449,7 +449,7 @@ describe('PermissionsPage', () => {
       effective: base.effective.filter((id) => id !== 'ledger.send'),
       overrides: { 'ledger.send': 'deny' },
     }), { requests: [] })
-    const group = await openGroup('Email')
+    const group = await openGroup('Email tab')
     await userEvent.click(within(group).getByRole('button', { name: 'Reset to the role' }))
     await waitFor(() => expect(saved()).toEqual([[operator.id, [{ capability: 'ledger.send', effect: null }]]]))
   })

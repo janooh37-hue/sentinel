@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Settings2 } from 'lucide-react'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useLedgerDirectory } from './org/directory'
+import { useLedgerTabs } from './useLedgerTabs'
 
 const PostDesk = lazy(() => import('./post/PostDesk').then(m => ({ default: m.PostDesk })))
 
@@ -39,6 +40,7 @@ function Administration({ oversight }: { oversight: boolean }) {
 export function LedgerChannels({ records }: { records: ReactNode }) {
   const { t } = useTranslation()
   const { has } = useCapabilities()
+  const switcher = useLedgerTabs()
   const [params] = useSearchParams()
   const admin = has('books.routing_admin')
   const directory = useLedgerDirectory(admin)
@@ -63,7 +65,8 @@ export function LedgerChannels({ records }: { records: ReactNode }) {
     </Suspense>
   }
   return <>
-    {!bookOpen && settings && <div className="flex shrink-0 items-center gap-2 bg-surface pe-3 text-muted-foreground shadow-[inset_0_-1px_var(--hairline)] sm:pe-5">
+    {!bookOpen && (switcher || settings) && <div className="flex shrink-0 items-center gap-2 bg-surface pe-3 text-muted-foreground shadow-[inset_0_-1px_var(--hairline)] sm:pe-5">
+      {switcher && <div className="min-w-0 flex-1 py-1 ps-3 sm:max-w-[236px] xl:self-stretch xl:border-e xl:border-hairline xl:bg-rail xl:px-3 xl:py-2">{switcher}</div>}
       <div className="ms-auto">{settings}</div>
     </div>}
     {inAdmin ? <Administration oversight={directory.isSuccess && directory.data.direct_oversight} /> : records}

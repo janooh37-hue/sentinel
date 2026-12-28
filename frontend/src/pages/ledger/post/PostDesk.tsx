@@ -9,6 +9,7 @@ import { readCreatedRecord } from '../booksLedgerReturn'
 import { RelatedSearch } from '../RelatedSearch'
 import { usePassiveRestore } from '../usePassiveRestore'
 import { useDirectUnread } from '../chat/useDirectUnread'
+import { useLedgerTabs } from '../useLedgerTabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -164,6 +165,7 @@ export function PostDesk({ direct, settings }: {
   direct: boolean
   settings: ReactNode
 }) {
+  const switcher = useLedgerTabs()
   const directUnread = useDirectUnread()
   const { t, i18n } = useTranslation()
   const { user } = useAuth()
@@ -311,12 +313,13 @@ export function PostDesk({ direct, settings }: {
   const sidebar = <div className={cn(
     'flex min-h-0 shrink-0 items-center gap-2 text-muted-foreground',
     !full && 'xl:w-[236px] xl:flex-col xl:items-stretch xl:bg-rail xl:text-rail-text',
-    settings && 'max-xl:border-b max-xl:px-3 max-xl:py-1',
+    (switcher || settings) && 'max-xl:border-b max-xl:px-3 max-xl:py-1',
     full && 'xl:border-b xl:px-3 xl:py-1',
   )}>
+    {switcher && <div className={cn('min-w-0 flex-1 sm:max-w-[236px]', !full && 'xl:flex-none xl:px-3 xl:pt-3')}>{switcher}</div>}
     {!full && <>
-      {compose && <div className="hidden px-3 pt-3 xl:grid">{compose}</div>}
-      <div className="hidden min-h-0 flex-1 xl:flex">{rail}</div>
+      {compose && <div className={cn('hidden px-3 xl:grid', !switcher && 'pt-3')}>{compose}</div>}
+      <div className={cn('hidden min-h-0 flex-1 xl:flex', !switcher && !compose && 'pt-3')}>{rail}</div>
     </>}
     {settings && <div className={cn('ms-auto shrink-0', !full && 'xl:ms-0 xl:border-t xl:border-rail-line! xl:px-2 xl:py-1 xl:[&>a]:justify-start xl:[&>a]:px-2 xl:[&>a:focus-visible]:outline-rail-text!')}>{settings}</div>}
   </div>

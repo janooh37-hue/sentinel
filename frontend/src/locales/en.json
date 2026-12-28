@@ -262,8 +262,7 @@
     "employees": "Employees",
     "vehicles": "Vehicles",
     "assets": "Assets",
-    "ledger": "Books Ledger",
-    "email": "Email",
+    "ledger": "Ledger",
     "leaves": "Leaves",
     "services": "Services",
     "inmateReport": "New report",
@@ -5956,7 +5955,8 @@
       }
     },
     "tabs": {
-      "books": "Books"
+      "books": "Books Ledger",
+      "email": "Email"
     },
     "post": {
       "errors": {
@@ -9588,7 +9588,7 @@
         "booksLedger": "Books Ledger",
         "generalBook": "General Book & Reports",
         "records": "Records",
-        "email": "Email",
+        "email": "Email tab",
         "services": "Services",
         "employees": "Employees",
         "expiry": "Expiry",

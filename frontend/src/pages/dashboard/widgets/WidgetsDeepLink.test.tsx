@@ -226,7 +226,7 @@ it.each(['en', 'ar'])('links empty record widgets directly to their destinations
     [MyDraftsWidget, 'drafts', '/services'],
     [InboxWidget, 'inbox', '/ledger?tab=books&scope=incoming'],
     [SentApprovalsWidget, 'sent_approvals', approvalQueueUrl({ tab: 'sent', status: 'pending', sort: 'newest', page: 1 })],
-    [UnreadMailWidget, 'ledger', '/email'],
+    [UnreadMailWidget, 'ledger', '/ledger/email'],
   ] as const) {
     const { unmount } = mount(<Component tier="glance" rows={0} />)
     expect(await screen.findByRole('link', { name: i18n.t(`dashboard.widgets.${key}.emptyAction`) })).toHaveAttribute('href', to)
@@ -248,9 +248,9 @@ it('keeps empty-state actions in accessible Records scopes without document-gene
 
 it('uses unread summary count, email list and supported mail overlay, not incoming-today count', async () => {
   mount(<UnreadMailWidget tier="list" rows={2} />)
-  expect(await screen.findByRole('link', { name: '9 unread' })).toHaveAttribute('href', '/email')
-  expect(screen.getByRole('link', { name: /Mail 0/ })).toHaveAttribute('href', '/email?mail=200')
-  expect(screen.getByRole('link', { name: '+7 more' })).toHaveAttribute('href', '/email')
+  expect(await screen.findByRole('link', { name: '9 unread' })).toHaveAttribute('href', '/ledger/email')
+  expect(screen.getByRole('link', { name: /Mail 0/ })).toHaveAttribute('href', '/ledger/email?mail=200')
+  expect(screen.getByRole('link', { name: '+7 more' })).toHaveAttribute('href', '/ledger/email')
   expect(screen.queryByText('12')).not.toBeInTheDocument()
 })
 

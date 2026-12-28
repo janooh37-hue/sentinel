@@ -14,7 +14,7 @@ import { BIG_NUMBER, INLINE_LINK, MoreRecords, RECORD_ROW, WidgetFeedback } from
 import { recordAge } from './recordWidgetTime'
 import type { WidgetProps } from './types'
 
-const MAIL_URL = '/email'
+const MAIL_URL = '/ledger/email'
 
 export function UnreadMailWidget({ tier, rows }: WidgetProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -49,7 +49,7 @@ export function UnreadMailWidget({ tier, rows }: WidgetProps): React.JSX.Element
         {tier === 'summary' && mail.count > 0 && <p className="pt-1 text-[0.75em] text-muted-foreground">{t('dashboard.widgets.ledger.receivedToday', { count: emailSync.incoming_today })}</p>}
         {mail.count === 0 ? <WidgetEmpty message={t('dashboard.widgets.ledger.empty')} to={MAIL_URL} action={t('dashboard.widgets.ledger.emptyAction')} /> : list && <>
           <ul ref={listRef} className="min-h-0 flex-1 overflow-hidden divide-y divide-hairline pt-1">
-            {visible.map((item) => <li key={item.id}><Link to={`/email?mail=${item.id}`} className={RECORD_ROW}>
+            {visible.map((item) => <li key={item.id}><Link to={`/ledger/email?mail=${item.id}`} className={RECORD_ROW}>
               <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
               <span className="min-w-0 flex-1"><span className="block truncate" dir="auto">{item.subject || t('dashboard.widgets.ledger.noSubject')}</span><span className="block truncate text-muted-foreground" dir="auto">{item.counterparty}</span></span>
               <bdi dir="ltr" className="shrink-0 font-mono text-muted-foreground">{formatDmy(item.entry_date)}</bdi>

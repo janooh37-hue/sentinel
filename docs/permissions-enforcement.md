@@ -604,6 +604,8 @@ employment status or permanent posting.
 
 ## 11. Books Ledger, Records and Email are separate (2026-12-28)
 
+Books Ledger and Email are tabs of one Ledger page and menu entry; each keeps its own permission.
+
 `books.view` used to open the Records page, Books Ledger and document creation
 together, so nobody could be given the ledger without the whole register.
 
@@ -611,7 +613,7 @@ together, so nobody could be given the ledger without the whole register.
 | --- | --- |
 | `books.view` | The Records page: browse and search the register |
 | `books.ledger` | Books Ledger: correspondence, Direct, desk folders, received and sent books |
-| `ledger.view` and the other `ledger.*` ids, `email.manage` | The Email page (`/email`) and the person's mailbox |
+| `ledger.view` and the other `ledger.*` ids, `email.manage` | The Email tab of Ledger (`/ledger/email`) and the person's mailbox |
 
 **Paper access.** Opening or creating a single paper needs `books.view` **or**
 `books.ledger` (`core.permissions.PAPER_ACCESS_CAPS`): `deps.require_paper_access` on a
