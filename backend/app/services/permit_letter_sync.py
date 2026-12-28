@@ -36,7 +36,7 @@ class _Match:
     pairs: list[tuple[Entry, LetterRow]] = field(default_factory=list)
     added: list[LetterRow] = field(default_factory=list)
     removed: list[Entry] = field(default_factory=list)
-    # Rows that may be any of several entries, or repeat one that is matched.
+    # Rows that may be any of several entries, or have the number of another row or entry.
     unsure: list[LetterRow] = field(default_factory=list)
 
 
@@ -122,6 +122,11 @@ def _match(entries: Sequence[Entry], rows: Sequence[LetterRow], keys: Sequence[_
     for row in waiting:
         unsure = any(
             key.alike(entry, row) for key in keys for entry in (entries if key.sure else left)
+        ) or any(
+            key.sure and key.value(row.get) and key.value(row.get) == key.value(other.get)
+            for key in keys
+            for other in waiting
+            if other is not row
         )
         (match.unsure if unsure else match.added).append(row)
     match.removed = left
@@ -186,25 +191,25 @@ def _name(row: LetterRow | Entry) -> str:
     return str(get("name") or get("plate_no") or get("make_model") or "—")
 
 
-def _number(row: LetterRow | Entry) -> str:
-    """Whose row it is: the name with the ID, or the plate."""
+def _whole(row: LetterRow | Entry) -> str:
     get = row.get if isinstance(row, dict) else lambda f: getattr(row, f, None)
-    parts = [get("name"), get("uae_id"), *(get(name) for name in _PLATE)]
-    return " · ".join(str(part) for part in parts if part)
+    values = [get(name) for name in dict.fromkeys(_PERSON + _PLATE + _CAR)]
+    return " · ".join(str(value) for value in values if value)
 
 
 def _is_replaced(entry: Entry, row: LetterRow) -> bool:
-    """Whether the entry would go on under another name, ID or plate. It may be a correction,
-    or someone else typed over the row, who must not take over the scan unseen. An ID that
-    was missing may be a namesake's when the nationality is another too."""
+    """Whether the entry may be somebody or something else now: another name, ID or plate,
+    or another car under the same plate. It may be a correction too, but whoever is typed
+    over a row must not take over its scan unseen."""
     other = {
         name
         for name, value in _differences(entry, row).items()
         if _squash(getattr(entry, name)) not in ("", _squash(value))
     }
-    return bool(other & {"name", "uae_id", *_PLATE}) or (
-        "nationality" in other and isinstance(entry, PermitPerson) and not entry.uae_id
-    )
+    if isinstance(entry, PermitVehicle):
+        return bool(other - {"reg_expiry"})
+    # An ID that was missing may be a namesake's when the nationality is another too.
+    return bool(other & {"name", "uae_id"}) or ("nationality" in other and not entry.uae_id)
 
 
 def _summary(plan: _Plan) -> PermitLetterChanges:
@@ -223,7 +228,7 @@ def _summary(plan: _Plan) -> PermitLetterChanges:
         vehicles_changed=changed(plan.vehicles),
         vehicles_removed=[_name(entry) for entry in plan.vehicles.removed],
         replaced=[
-            PermitLetterReplaced(old=_number(entry), new=_number(row))
+            PermitLetterReplaced(old=_whole(entry), new=_whole(row))
             for entry, row in plan.people.pairs + plan.vehicles.pairs
             if _is_replaced(entry, row)
         ],

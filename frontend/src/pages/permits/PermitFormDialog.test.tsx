@@ -747,6 +747,8 @@ describe('PermitFormDialog', () => {
       await userEvent.click(save)
       await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
       expect(update).toHaveBeenCalledTimes(1)
+      // Nobody answered, so nothing is claimed about the letter.
+      expect(toast.error).toHaveBeenLastCalledWith(i18n.t('permits.form.savedUnanswered'), expect.anything())
       get.mockRestore()
     })
 
@@ -757,11 +759,14 @@ describe('PermitFormDialog', () => {
         updated_at: '2026-08-01T00:05:00Z',
         access_areas: { al_wathba_1: ['green', 'red'], al_wathba_2: [], work_residence: false },
       }, false],
+      ['stays open when only a similar entry of someone else is there', {
+        updated_at: '2026-08-01T00:05:00Z', people: [{ ...omar, id: 11 }],
+      }, false],
     ])('%s', async (_name, now, stands) => {
       const permit = withAli()
       const update = vi.mocked(api.updatePermit).mockReset().mockRejectedValue(new ApiError(404, 'BOOK_NOT_FOUND', 'Book 9 not found'))
       const get = vi.spyOn(api, 'getPermit').mockResolvedValue(
-        withAli({ ...now, ...('updated_at' in now && { people: [permit.people[0], omar] }) }),
+        withAli({ ...('updated_at' in now && { people: [permit.people[0], omar] }), ...now }),
       )
       vi.mocked(toast.error).mockClear()
       const onSaved = vi.fn()

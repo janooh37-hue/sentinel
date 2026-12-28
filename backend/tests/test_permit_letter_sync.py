@@ -154,7 +154,12 @@ def test_a_correction_keeps_the_scan_and_a_deleted_row_leaves(env, admin):
     # Nobody leaves a permit by themselves: a deleted row waits for a person to agree.
     assert _changes(env, permit, admin) == {
         "people_removed": ["سعيد عمر"],
-        "replaced": [{"old": "علي حسن · 784-1990-1", "new": "علي حسن · 784-1990-9"}],
+        "replaced": [
+            {
+                "old": "علي حسن · 784-1990-1 · مصر · كهربائي",
+                "new": "علي حسن · 784-1990-9 · مصر · لحام",
+            }
+        ],
     }
     permit_letter_sync.apply_letter(env, permit.id, user=admin)
     (person,) = permit_service._active_people(permit_service.get_permit(env, permit.id))
@@ -729,3 +734,62 @@ def test_a_missing_id_is_filled_in_unless_it_may_be_a_namesake(env, admin, natio
     _edit_in_word(env, permit, admin, change)
     assert bool(_changes(env, permit, admin)) == waits
     assert _scanned(env, permit)[PERSON["name"]][0] == (None if waits else "784-2001-9")
+
+
+def test_a_renamed_heading_loses_nothing_silently(env, admin):
+    permit = _permit(env)
+
+    def change(people, vehicles):
+        people.rows[1].cells[4].text = "الوظيفة"
+        _add_row(people, "3", "خالد", "784-1992-3", "مصر", "فني")
+
+    _edit_in_word(env, permit, admin, change)
+    assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر"]
+    assert _changes(env, permit, admin)["unread"] == ["الوظيفة"]
+
+
+def test_plates_swapped_between_two_cars_wait_for_a_person(env, admin):
+    other = {**CAR, "plate_no": "67890", "make_model": "نيسان", "traffic_no": "888"}
+    permit = _permit(env, vehicles=[CAR, other])
+
+    def swap(people, vehicles):
+        first, second = vehicles.rows[2].cells[0], vehicles.rows[3].cells[0]
+        first.text, second.text = second.text, first.text
+
+    _edit_in_word(env, permit, admin, swap)
+    row = permit_service.get_permit(env, permit.id)
+    assert [(v.plate_no, v.make_model) for v in row.vehicles] == [
+        ("12345", "تويوتا"),
+        ("67890", "نيسان"),
+    ]
+    assert len(_changes(env, permit, admin)["replaced"]) == 2
+
+
+def test_two_new_rows_with_one_id_both_wait(env, admin):
+    permit = _permit(env)
+
+    def change(people, vehicles):
+        _add_row(people, "3", "خالد", "784-1992-3", "مصر", "فني")
+        _add_row(people, "4", "عمر", "784-1992-3", "مصر", "فني")
+
+    _edit_in_word(env, permit, admin, change)
+    assert _changes(env, permit, admin) == {"unread": ["خالد", "عمر"]}
+    assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر"]
+
+
+def test_an_edit_cannot_give_someone_the_number_of_another(env):
+    permit = _permit(env, vehicles=[CAR, {**CAR, "plate_no": "67890"}])
+    _ali, saeed = permit.people
+    car = permit.vehicles[1]
+    for payload in (
+        PermitUpdate(people=[{"id": saeed.id, **OTHER, "uae_id": "784 1990 1"}]),
+        PermitUpdate(vehicles=[{"id": car.id, "plate_no": CAR["plate_no"]}]),
+    ):
+        with pytest.raises(ValidationFailedError, match="already on the permit"):
+            permit_service.update_permit(env, permit.id, payload)
+        env.rollback()
+    # A number that an older permit has twice does not stop an unrelated edit.
+    saeed.uae_id = PERSON["uae_id"]
+    env.commit()
+    payload = PermitUpdate(people=[{"id": saeed.id, **OTHER, "uae_id": PERSON["uae_id"]}])
+    permit_service.update_permit(env, permit.id, payload)

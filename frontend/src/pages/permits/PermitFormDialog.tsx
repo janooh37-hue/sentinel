@@ -291,16 +291,22 @@ function PermitForm({
    *  the new letter could not be made. Sent again, a car without a plate would be added twice. */
   const stands = (now: PermitRead): boolean => {
     if (!permit || now.updated_at === permit.updated_at) return false
-    const people = now.people.map(savedPerson)
-    const vehicles = now.vehicles.map(savedVehicle)
+    /** Each saved row by its own id, and each new one by an entry of its own that was not there. */
+    const holds = <T extends { id: number }>(entries: T[], old: T[], id: number | undefined, taken: Set<number>, same: (entry: T) => boolean): boolean => {
+      const own = entries.find((entry) =>
+        (id === undefined ? !old.some((one) => one.id === entry.id) && !taken.has(entry.id) : entry.id === id) && same(entry))
+      if (own) taken.add(own.id)
+      return own !== undefined
+    }
+    const [people, vehicles] = [new Set<number>(), new Set<number>()]
     return (
       now.company === company.trim() && now.start_date.slice(0, 10) === startDate &&
       (now.purpose ?? '') === purpose.trim() && now.access_areas != null && sameAccess(accessOf(now), accessAreas) &&
       now.validity.value === validity.value && now.validity.unit === validity.unit &&
-      gone(permit.people, listed).every((id) => people.every((row) => row.id !== id)) &&
-      gone(permit.vehicles, listedVehicles).every((id) => vehicles.every((row) => row.id !== id)) &&
-      changedPeople.every((row) => people.some((other) => !isChanged(other.saved, personPayload(row)))) &&
-      changedVehicles.every((row) => vehicles.some((other) => !isChanged(other.saved, vehiclePayload(row))))
+      gone(permit.people, listed).every((id) => now.people.every((entry) => entry.id !== id)) &&
+      gone(permit.vehicles, listedVehicles).every((id) => now.vehicles.every((entry) => entry.id !== id)) &&
+      changedPeople.every((row) => holds(now.people, permit.people, row.id, people, (entry) => !isChanged(savedPerson(entry).saved, personPayload(row)))) &&
+      changedVehicles.every((row) => holds(now.vehicles, permit.vehicles, row.id, vehicles, (entry) => !isChanged(savedVehicle(entry).saved, vehiclePayload(row))))
     )
   }
 
@@ -416,9 +422,11 @@ function PermitForm({
         void qc.invalidateQueries({ queryKey: ['permit', data.id] })
         void qc.invalidateQueries({ queryKey: ['books', 'permit'] })
         if (letterError !== undefined) {
-          toast.error(t('permits.form.savedWithoutLetter', { reason: apiErrorMessage(letterError) }), {
-            reference: data.permit_no ?? undefined,
-          })
+          // Only an answer from the server tells that the letter failed.
+          const known = letterError instanceof ApiError && !letterError.code.startsWith('HTTP_')
+          toast.error(known
+            ? t('permits.form.savedWithoutLetter', { reason: apiErrorMessage(letterError) })
+            : t('permits.form.savedUnanswered'), { reference: data.permit_no ?? undefined })
         } else if (onlyScans) toast.success(t('common.savedToast'), { reference: data.permit_no ?? undefined })
         else reportPermitEdit(t, permit, data)
       } else {

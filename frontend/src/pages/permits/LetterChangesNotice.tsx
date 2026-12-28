@@ -10,6 +10,7 @@ import { FileSymlink } from 'lucide-react'
 import { api, ApiError, apiErrorMessage, type PermitLetterChanges } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/lib/toast'
+import { lostAccess, readWhileAllowed } from './lostAccess'
 
 const CHANGES = [
   'people_added', 'people_changed', 'people_removed',
@@ -28,22 +29,9 @@ export function LetterChangesNotice({
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const queryKey = ['permit', permitId, 'letter-changes'] as const
-  /** The right to edit permits is gone: so are the names and the button. */
-  const lostAccess = (err: unknown): boolean => {
-    if (!(err instanceof ApiError) || (err.status !== 401 && err.status !== 403)) return false
-    void qc.invalidateQueries({ queryKey: ['my-capabilities'] })
-    return true
-  }
   const { data } = useQuery({
     queryKey,
-    queryFn: async () => {
-      try {
-        return await api.getPermitLetterChanges(permitId)
-      } catch (err) {
-        if (lostAccess(err)) return null
-        throw err
-      }
-    },
+    queryFn: () => readWhileAllowed(qc, () => api.getPermitLetterChanges(permitId)),
   })
   const update = useMutation({
     mutationFn: (token: string) => api.applyPermitLetterChanges(permitId, token),
@@ -52,7 +40,7 @@ export function LetterChangesNotice({
       toast.success(t('permits.letterChanges.done'), { reference })
     },
     onError: (err) => {
-      if (lostAccess(err)) qc.setQueryData(queryKey, null)
+      if (lostAccess(qc, err)) qc.setQueryData(queryKey, null)
       // Refused because the list is no longer what was agreed to: show the present one.
       else if (err instanceof ApiError && err.status === 409) void qc.invalidateQueries({ queryKey })
       toast.error(apiErrorMessage(err))

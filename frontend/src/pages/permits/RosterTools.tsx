@@ -4,13 +4,14 @@
  */
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClipboardPaste, Plus, ScanLine } from 'lucide-react'
 
 import { api, type PermitSuggestions } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { cn } from '@/lib/utils'
+import { readWhileAllowed } from './lostAccess'
 import { scanInputCls } from './ScanSlot'
 
 const actionCls = 'h-11 md:h-9'
@@ -129,9 +130,10 @@ export function RosterTools({
 
 /** Lists for `<input list={`${id}-${field}`}>`. Typing something new stays possible. */
 export function RosterSuggestions({ id, fields }: { id: string; fields: readonly (keyof PermitSuggestions)[] }): React.JSX.Element {
+  const qc = useQueryClient()
   const { data } = useQuery({
     queryKey: ['permits-suggestions'],
-    queryFn: () => api.permitSuggestions(),
+    queryFn: () => readWhileAllowed(qc, () => api.permitSuggestions()),
     staleTime: 5 * 60_000,
   })
   return (

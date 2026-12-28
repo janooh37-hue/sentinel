@@ -986,6 +986,7 @@ def _save_roster(row: Permit, payload: PermitUpdate) -> None:
     Safe to send again after an answer was lost: the same person or plate is not added
     twice, and removing an entry that is gone does nothing."""
     now = _utcnow()
+    numbers = {id(entry): _number(entry) for entry in _roster_of(row)}
     # First, so a new entry may take the number of one that leaves.
     for person in _active_people(row):
         if person.id in payload.remove_people:
@@ -997,45 +998,61 @@ def _save_roster(row: Permit, payload: PermitUpdate) -> None:
         values = entry.model_dump(exclude={"id"})
         if entry.id is not None:
             _assign(_active_entry(row, "person", entry.id), values)
-        elif not _listed(_active_people(row), values, ("uae_id",)):
-            row.people.append(PermitPerson(**values))
+        elif not _listed(_active_people(row), person := PermitPerson(**values)):
+            row.people.append(person)
     for vehicle in payload.vehicles:
         values = vehicle.model_dump(exclude={"id"}, exclude_unset=True)
         values = {k: (v.strip() or None) if isinstance(v, str) else v for k, v in values.items()}
-        plate = ("plate_no", "plate_emirate", "plate_category")
         if vehicle.id is not None:
             _assign(_active_entry(row, "vehicle", vehicle.id), values)
-        elif not _listed(_active_vehicles(row), values, plate):
-            row.vehicles.append(PermitVehicle(**values))
+        elif not _listed(_active_vehicles(row), car := PermitVehicle(**values)):
+            row.vehicles.append(car)
+    taken = [_number(entry) for entry in _roster_of(row)]
+    for one in _roster_of(row):
+        number = _number(one)
+        # A number that was there twice already does not stop another edit.
+        if number and numbers.get(id(one)) != number and taken.count(number) > 1:
+            raise ValidationFailedError(
+                "PERMIT_NUMBER_TAKEN",
+                "This ID or plate number is already on the permit with other details.",
+            )
     if payload.remove_people and not _active_people(row):
         raise ValidationFailedError(
             "PERMIT_NO_PEOPLE", "A permit must authorize at least one person."
         )
 
 
-def _listed(
-    entries: Sequence[PermitPerson | PermitVehicle], values: dict[str, Any], number: Sequence[str]
-) -> bool:
-    """Whether the permit has this very entry. The same number with other details is a
-    mistake to correct, not an edit of whoever has it. ``number`` starts with the number
-    itself; without one nothing can be told apart."""
+def _roster_of(row: Permit) -> list[PermitPerson | PermitVehicle]:
+    return [*_active_people(row), *_active_vehicles(row)]
 
-    def key(values: dict[str, Any]) -> list[str]:
-        return [re.sub(r"[\W_]", "", str(values.get(name) or "")) for name in number]
 
-    wanted = key(values)
-    entry = next(
-        (e for e in entries if key({name: getattr(e, name) for name in number}) == wanted), None
+def _number(entry: PermitPerson | PermitVehicle) -> tuple[str, ...] | None:
+    """The ID, or the plate with its emirate and category. ``None`` without a number."""
+    names = (
+        ("uae_id",)
+        if isinstance(entry, PermitPerson)
+        else ("plate_no", "plate_emirate", "plate_category")
     )
-    if not wanted[0] or entry is None:
-        return False
-    if any((getattr(entry, name) or None) != value for name, value in values.items()):
-        raise ValidationFailedError(
-            "PERMIT_NUMBER_TAKEN",
-            "This ID or plate number is already on the permit with other details.",
-            number=values[number[0]],
-        )
-    return True
+    parts = tuple(re.sub(r"[\W_]", "", str(getattr(entry, name) or "")) for name in names)
+    return parts if parts[0] else None
+
+
+def _listed(
+    entries: Sequence[PermitPerson | PermitVehicle], new: PermitPerson | PermitVehicle
+) -> bool:
+    """Whether the permit has this very entry, as when an edit is sent again. The same number
+    with other details is a mistake to correct, and refused by ``_save_roster``."""
+    names = (
+        ("name", "nationality", "role")
+        if isinstance(new, PermitPerson)
+        else ("traffic_no", "make_model", "colour", "reg_expiry")
+    )
+    number = _number(new)
+    return number is not None and any(
+        _number(entry) == number
+        and all((getattr(entry, name) or None) == (getattr(new, name) or None) for name in names)
+        for entry in entries
+    )
 
 
 def _assign(entry: PermitPerson | PermitVehicle, values: dict[str, Any]) -> None:
