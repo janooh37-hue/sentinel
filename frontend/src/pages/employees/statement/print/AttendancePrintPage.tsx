@@ -424,7 +424,6 @@ export function AttendancePrintPage(): React.JSX.Element {
             }}
             settings={settings}
             days={days}
-            leaveHidden={!canViewLeaveFacts}
           />
         ) : (
           <div className="grid h-[297mm] w-[210mm] place-items-center bg-white text-sm text-neutral-600">

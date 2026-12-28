@@ -788,7 +788,7 @@ describe('fix round', () => {
     expect(screen.getByTestId('print-blocked')).toHaveTextContent('Choose a shorter period')
   })
 
-  it('marks withheld leave and absence as withheld, not rest, and hides the absence count', async () => {
+  it('prints the attendance verdicts, but not which leave it was, without leave record access', async () => {
     denied.add('leaves.view')
     getEmployeeAttendance.mockImplementation((_id: string, params: { from_date: string; to_date: string }) =>
       Promise.resolve({
@@ -796,7 +796,7 @@ describe('fix round', () => {
         from_date: params.from_date,
         to_date: params.to_date,
         days: [
-          { operational_date: '2026-09-02', shift_code: 'noon', presence_state: 'excused_leave', punch_count: 0, punches: [] },
+          { operational_date: '2026-09-02', shift_code: 'noon', presence_state: 'excused_leave', leave_kind: 'sick', leave_label: 'Sick Leave', punch_count: 0, punches: [] },
           { operational_date: '2026-09-03', shift_code: 'noon', presence_state: 'absent', corrected: true, punch_count: 0, punches: [] },
           { operational_date: '2026-09-04', shift_code: 'noon', presence_state: 'excused_leave', leave_kind: 'national_service', punch_count: 0, punches: [] },
         ],
@@ -808,13 +808,14 @@ describe('fix round', () => {
       within(sheet())
         .getAllByTestId('calendar-day')
         .find((c) => c.querySelector('.dn')?.textContent === day) as HTMLElement
-    expect(cell('2').dataset.state).toBe('withheld')
-    expect(cell('3').dataset.state).toBe('withheld')
-    expect(cell('4').dataset.state).toBe('withheld')
-    expect(cell('4')).toHaveTextContent('Withheld')
-    expect(sheet()).not.toHaveTextContent('National Service')
+    expect(cell('2')).toHaveTextContent('On leave')
+    expect(cell('3')).toHaveTextContent('Absent')
+    expect(cell('4')).toHaveTextContent('National Service')
+    expect(sheet()).not.toHaveTextContent(/withheld|sick leave/i)
     const summary = sheet().querySelector('[data-section="summary"]') as HTMLElement
-    expect(summary).toHaveTextContent(/Absent:\s*Withheld/)
+    expect(summary).toHaveTextContent(/On leave:\s*1/)
+    expect(summary).toHaveTextContent(/National Service:\s*1/)
+    expect(summary).toHaveTextContent(/Absent:\s*1/)
   })
 })
 
@@ -834,11 +835,11 @@ describe('fix round 3: say each fact once', () => {
     expect(identity).not.toHaveTextContent('2026')
   })
 
-  it('summarises every requested section, zeros included, and gives each empty section its own line', async () => {
+  it('keeps zero counts in the summary without repeating empty sections below it', async () => {
     renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=leave.annual,leave.sick,absence,document')
     await waitFor(() => expect(sheet()).toBeInTheDocument())
     const summary = sheet().querySelector('[data-section="summary"]') as HTMLElement
-    const rows = Array.from(summary.querySelectorAll('tbody tr'))
+    const rows = Array.from(summary.querySelectorAll('tbody > tr'))
       .map((r) => Array.from(r.querySelectorAll('td')).map((td) => td.textContent))
       .filter((cells) => cells.length > 0)
     expect(rows).toEqual([
@@ -849,12 +850,26 @@ describe('fix round 3: say each fact once', () => {
       ['Total', '2', '28'],
     ])
     for (const id of ['leave.sick', 'absence']) {
-      const section = sheet().querySelector(`[data-section="${id}"]`) as HTMLElement
-      expect(section.querySelector('table')).toBeNull()
-      expect(section).toHaveTextContent('No records in this period')
+      expect(sheet().querySelector(`[data-section="${id}"]`)).toBeNull()
     }
     expect(sheet().querySelector('[data-section="leave.annual"] table')).not.toBeNull()
     expect(within(sheet()).queryByTestId('statement-empty-categories')).toBeNull()
+  })
+
+  it('prints the overall total once at the end of the landscape summary', async () => {
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&orient=landscape')
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    const summary = sheet().querySelector('[data-section="summary"]') as HTMLElement
+    const tables = summary.querySelectorAll('table')
+    expect(tables).toHaveLength(2)
+    expect(within(summary).getAllByText('Total')).toHaveLength(1)
+    expect(tables[1].rows[tables[1].rows.length - 1].cells[1]).toHaveTextContent(String(ITEMS.length))
+  })
+
+  it('still accounts for empty selected categories when the summary is off', async () => {
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=absence&summary=0')
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(sheet().querySelector('[data-section="absence"] .st-none')).toBeInTheDocument()
   })
 
   it('prints the recorder as a G-number, the system as System, and a recorder without an employee as -', async () => {

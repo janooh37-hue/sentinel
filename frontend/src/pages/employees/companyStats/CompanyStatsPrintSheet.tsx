@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import type { CompanyStats, CompanyStatsTotals } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { STATIONERY } from '@/lib/stationery'
 
 import { companyDisplayName, formatStatsDate, formatStatsDuration, formatStatsHours, formatStatsNumber, formatStatsPercent, formatStatsPermitHours, formatStatsQuantity } from './companyStatsFormat'
 import { deltaPercent, DISCIPLINE_METRICS, disciplineValue, LEAVE_COLUMNS, rankingAbsenceField, rankingBadge, TREND_METRICS, type CountUnit, type RankingSort } from './companyStatsModel'
@@ -189,7 +190,8 @@ export function CompanyStatsPrintSheet({ data, unit, sort }: { data: CompanyStat
   return (
     <article className="print-company-stats hidden text-[9pt] leading-snug text-black print:block" lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'} aria-label={title}>
       <div className="flex break-inside-avoid items-center gap-5 border-b-[1.5px] pb-[2mm]" style={{ borderColor: 'var(--primary)' }}>
-        <img src="/brand/gssg-wordmark.png" alt="GSSG" className="h-[9mm] w-auto shrink-0" />
+        {/* A company report, about no one employee: PROTECT paper. */}
+        <img {...STATIONERY.protect.logo} alt={STATIONERY.protect.name} className="h-[19mm] w-auto shrink-0" />
         <div className="min-w-0 flex-1">
           <h1 className="whitespace-nowrap text-[15pt] font-bold">{title}</h1>
           <p className="text-[11pt] font-semibold"><bdi>{scope}</bdi></p>

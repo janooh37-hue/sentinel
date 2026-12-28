@@ -1,9 +1,7 @@
 /**
- * The printed activity statement (mockup frame 3). Every requested section
- * prints on its own under its own heading: one per leave kind, then
- * absences, violations, documents, correspondence, placement and temporary duty. A section
- * with records prints its table; one without prints one quiet "No records in
- * this period" line. The summary (Section, Entries, Days) lists every
+ * The printed activity statement. Sections with records print their tables.
+ * Empty sections get a separate line only when the summary is off.
+ * The summary (Section, Entries, Days) lists every
  * requested section, zeros included. Every table reads what, when, how much,
  * state, then who recorded it (by G-number).
  */
@@ -346,46 +344,69 @@ export function ActivityPaper({ frame, settings, items, sections }: Props): Reac
 
   const blocks: ReactNode[] = []
   if (settings.summary && included.length > 0) {
-    blocks.push(
-      ...tableBlocks({
-        id: 'summary',
-        heading: t('statementPrint.paper.periodSummary'),
-        columns: [
-          { label: t('statementPrint.paper.col.section') },
-          { label: t('statementPrint.paper.col.entries'), kind: 'num' },
-          // Leave kinds and absences count days; every other section prints
-          // '-', and the column drops away when none of them is requested.
-          { label: t('statementPrint.paper.col.days'), kind: 'num' },
-        ],
-        rows: [
-          ...included.map((s) => ({
-            key: s,
-            cells: [
-              sectionName(s),
-              String(itemsOf(s).length),
-              sectionCountsDays(s) ? String(sectionDays(s, itemsOf(s))) : '-',
-            ],
-          })),
-          {
-            key: 'total',
-            total: true,
-            cells: [
-              t('statementPrint.paper.total'),
-              String(entryCount),
-              daySections.length > 0
-                ? String(daySections.reduce((sum, s) => sum + sectionDays(s, itemsOf(s)), 0))
-                : '',
-            ],
-          },
-        ],
-        emptyText: '',
-      }),
-    )
+    const heading = t('statementPrint.paper.periodSummary')
+    const columns: Column[] = [
+      { label: t('statementPrint.paper.col.section') },
+      { label: t('statementPrint.paper.col.entries'), kind: 'num' },
+      { label: t('statementPrint.paper.col.days'), kind: 'num' },
+    ]
+    const rows: TableRow[] = included.map((s) => ({
+      key: s,
+      cells: [
+        sectionName(s),
+        String(itemsOf(s).length),
+        sectionCountsDays(s) ? String(sectionDays(s, itemsOf(s))) : '-',
+      ],
+    }))
+    rows.push({
+      key: 'total',
+      total: true,
+      cells: [
+        t('statementPrint.paper.total'),
+        String(entryCount),
+        daySections.length > 0
+          ? String(daySections.reduce((sum, s) => sum + sectionDays(s, itemsOf(s)), 0))
+          : '',
+      ],
+    })
+    // Use the width of a landscape sheet rather than pushing the signature
+    // onto a page of its own. The overall total ends the second column.
+    if (settings.orient === 'landscape' && rows.length > 10) {
+      const split = Math.ceil(rows.length / 2)
+      blocks.push(
+        <section key="summary" className="st-sec" data-section="summary">
+          <h2>{heading}</h2>
+          <div className="st-summary-pair">
+            {[rows.slice(0, split), rows.slice(split)].map((part) => (
+              <table key={part[0].key} className="st-dt">
+                <thead>
+                  <tr>{columns.map((col) => (
+                    <th key={col.label} scope="col" className={`k-${col.kind ?? 'text'}`}>{col.label}</th>
+                  ))}</tr>
+                </thead>
+                <tbody>
+                  {part.map((row) => (
+                    <tr key={row.key} className={row.total ? 'tot' : undefined}>
+                      {row.cells.map((cell, i) => (
+                        <td key={columns[i].label} className={`k-${columns[i].kind ?? 'text'}`}>{cell}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ))}
+          </div>
+        </section>,
+      )
+    } else {
+      blocks.push(...tableBlocks({ id: 'summary', heading, columns, rows, emptyText: '' }))
+    }
   }
   if (excluded.length > 0) blocks.push(<ScopeLine key="scope" t={t} items={excluded.map(sectionName)} />)
-  // Every requested section under its own heading: its table, or one quiet line.
   for (const s of included) {
     const sectionItems = itemsOf(s)
+    // The summary already accounts for selected categories with zero entries.
+    if (settings.summary && sectionItems.length === 0) continue
     const { columns, rows } =
       sectionItems.length > 0
         ? sectionRows(s, sectionItems, settings.lang, t, frame.employee)
