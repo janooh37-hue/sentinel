@@ -259,20 +259,21 @@ export function ServicePermissionsEditor({ access, catalog, templates, saving, o
 
   const needle = searchKey(query)
   const matches = (...values: string[]): boolean => values.some((value) => searchKey(value).includes(needle))
-  const categoryMatches = (code: string, capability: string): boolean =>
-    matches(code, capability, textOf(recordCategoryCap(code)).label, textOf(capability).label, textOf(capability).description)
+  const matchesAny = (ids: string[], ...names: string[]): boolean =>
+    matches(...names) || ids.some((id) => matches(id, textOf(id).label, textOf(id).description))
   /** The group with only what the search finds; the whole group when its own name matches. */
   const narrow = (group: PermissionGroup): PermissionGroup | null => {
     if (!needle || matches(t(`access.permissions.groups.${group.id}`))) return group
     const found: PermissionGroup = {
       ...group,
-      actions: group.actions.filter((id) => matches(id, textOf(id).label, textOf(id).description)),
-      services: group.services.filter((id) => matches(id, serviceName(id))),
-      recordCategories: group.recordCategories.filter((code) => categoryMatches(code, recordCategoryCap(code))),
-      writeCategories: group.writeCategories.filter((code) => categoryMatches(code, writeCategoryCap(code))),
-      fridayDuty: group.fridayDuty && matches(t('fridayDuty.title')),
+      actions: group.actions.filter((id) => matchesAny([id])),
+      services: group.services.filter((id) => matchesAny([serviceCap(id), serviceRecordsCap(id)], id, serviceName(id))),
+      recordCategories: group.recordCategories.filter((code) => matchesAny([recordCategoryCap(code)], code)),
+      writeCategories: group.writeCategories.filter((code) =>
+        matchesAny([writeCategoryCap(code)], code, textOf(recordCategoryCap(code)).label)),
+      fridayDuty: group.fridayDuty && matchesAny([FRIDAY_DUTY_VIEW_CAP, FRIDAY_DUTY_MANAGE_CAP], t('fridayDuty.title')),
     }
-    const mainFound = group.main !== null && matches(group.main, textOf(group.main).label, textOf(group.main).description)
+    const mainFound = group.main !== null && matchesAny([group.main])
     const inner = groupCapabilities({ ...found, main: null }).length
     return mainFound || inner > 0 ? found : null
   }

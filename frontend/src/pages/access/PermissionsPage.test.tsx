@@ -384,6 +384,17 @@ describe('PermissionsPage', () => {
     expect(within(group).getByRole('checkbox', { name: '1/1 Classification 1' })).toBeVisible()
   })
 
+  it.each([
+    ['books.servicerecords.General Book', 'General Book & Reports'],
+    ['books.service.Report', 'General Book & Reports'],
+    ['See General Book.', 'General Book & Reports'],
+    ['friday_duty.manage', 'Duty & attendance'],
+  ])('finds the service control for %s', async (text, group) => {
+    renderPage(permissionFixture(), { requests: [] })
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search permissions…' }), text)
+    expect(screen.getAllByRole('region', { name: group })).toHaveLength(1)
+  })
+
   it('finds a permission typed without its hamza', async () => {
     renderPage(permissionFixture(), {
       requests: [],
