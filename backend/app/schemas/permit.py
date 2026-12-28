@@ -343,6 +343,13 @@ class PermitRead(ORMBase):
     vehicles: list[PermitVehicleRead] = Field(default_factory=list)
 
 
+class PermitLetterReplaced(BaseModel):
+    """An entry that the letter gives another name, ID or plate."""
+
+    old: str
+    new: str
+
+
 class PermitLetterChanges(BaseModel):
     """GET /permits/{id}/letter-changes — how a letter edited in Word differs from the
     permit. Each list names the people or vehicles. All empty: nothing to update."""
@@ -353,8 +360,11 @@ class PermitLetterChanges(BaseModel):
     vehicles_added: list[str] = Field(default_factory=list)
     vehicles_changed: list[str] = Field(default_factory=list)
     vehicles_removed: list[str] = Field(default_factory=list)
+    replaced: list[PermitLetterReplaced] = Field(default_factory=list)
     # Rows of the letter that could not be read. Nothing is removed while there are any.
     unread: list[str] = Field(default_factory=list)
+    # Sent back to update the permit, so that only what was shown is applied.
+    token: str = ""
 
 
 class PermitSuggestions(BaseModel):

@@ -736,6 +736,14 @@ describe('PermitFormDialog', () => {
         await waitFor(() => expect(save).toBeEnabled())
         expect(onSaved).not.toHaveBeenCalled()
       }
+      // Changed since: the rows of the saved try are not new any more, so nothing is sent.
+      await userEvent.type(screen.getByLabelText(/company/i), ' Two')
+      vi.mocked(toast.error).mockClear()
+      await userEvent.click(save)
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(i18n.t('permits.form.rosterChanged')))
+      expect(onSaved).not.toHaveBeenCalled()
+
+      await userEvent.type(screen.getByLabelText(/company/i), '{Backspace>4/}')
       await userEvent.click(save)
       await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
       expect(update).toHaveBeenCalledTimes(1)

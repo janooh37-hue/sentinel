@@ -16,12 +16,12 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.errors import ValidationFailedError
+from app.api.errors import ConflictError, ValidationFailedError
 from app.core.permit_letter import VEHICLES_TITLE
 from app.core.permit_letter_reader import LetterRoster, LetterRow, read_permit_letter
 from app.core.record_lock import record_lock
 from app.db.models import AuditLog, BookVersion, Permit, PermitPerson, PermitVehicle, User
-from app.schemas.permit import PermitLetterChanges
+from app.schemas.permit import PermitLetterChanges, PermitLetterReplaced
 from app.services import perm_service, permit_service
 from app.services.employee_service import arabic_fold
 
@@ -53,6 +53,8 @@ class _Key:
     optional: tuple[str, ...] = ()
     # Names the entry by itself. Without it one row must be alike to one entry only.
     sure: bool = False
+    # A sure number on a row that has another entry's name is a mix-up, not that number's row.
+    but_not: _Key | None = None
     # Every detail is the same, so as many rows as entries are those entries, in any order.
     whole: bool = False
     # Values that must not contradict each other; a blank one does not.
@@ -83,14 +85,15 @@ _PLATE = ("plate_no", "plate_emirate", "plate_category")
 _CAR = ("traffic_no", "make_model", "colour", "reg_expiry")
 # Surest first, so a corrected name or number changes that entry and its scan stays with it.
 # A scan proves one vehicle, so a key never pairs two whose other details differ.
+_NAME = _Key(("name",))
 _PERSON_KEYS = (
-    _Key(("uae_id",), sure=True),
     _Key(_PERSON, optional=_PERSON, whole=True),
-    _Key(("name",)),
+    _Key(("uae_id",), sure=True, but_not=_NAME),
+    _NAME,
 )
 _VEHICLE_KEYS = (
-    _Key(_PLATE, optional=_PLATE[1:], sure=True),
     _Key(_PLATE + _CAR, optional=_PLATE + _CAR, whole=True),
+    _Key(_PLATE, optional=_PLATE[1:], sure=True),
     _Key(("plate_no",), agree=_CAR),  # A corrected emirate or category.
     _Key(_CAR),  # A corrected plate. The traffic number alone is the owner's.
     _Key(("make_model",), agree=_PLATE + _CAR, one_plate=True),
@@ -106,7 +109,12 @@ def _match(entries: Sequence[Entry], rows: Sequence[LetterRow], keys: Sequence[_
                 continue
             same = [entry for entry in left if key.alike(entry, row)]
             alike = [r for r in waiting if any(key.alike(entry, r) for entry in same)]
-            if key.sure or (len(same) == len(alike) and (key.whole or len(same) == 1)):
+            name = key.but_not
+            theirs = name and same and not name.alike(same[0], row)
+            if name and theirs and any(name.alike(entry, row) for entry in entries):
+                continue
+            one = len(alike) == 1 and (key.sure or len(same) == 1)
+            if one or (key.whole and len(same) == len(alike)):
                 pairs = list(zip(same, alike, strict=False))
                 match.pairs += pairs
                 left = [e for e in left if not any(e is entry for entry, _ in pairs)]
@@ -178,9 +186,30 @@ def _name(row: LetterRow | Entry) -> str:
     return str(get("name") or get("plate_no") or get("make_model") or "—")
 
 
+def _number(row: LetterRow | Entry) -> str:
+    """Whose row it is: the name with the ID, or the plate."""
+    get = row.get if isinstance(row, dict) else lambda f: getattr(row, f, None)
+    parts = [get("name"), get("uae_id"), *(get(name) for name in _PLATE)]
+    return " · ".join(str(part) for part in parts if part)
+
+
+def _is_replaced(entry: Entry, row: LetterRow) -> bool:
+    """Whether the entry would go on under another name, ID or plate. It may be a correction,
+    or someone else typed over the row, who must not take over the scan unseen."""
+    return any(
+        _squash(getattr(entry, name)) not in ("", _squash(value))
+        for name, value in _differences(entry, row).items()
+        if name in ("name", "uae_id", *_PLATE)
+    )
+
+
 def _summary(plan: _Plan) -> PermitLetterChanges:
     def changed(match: _Match) -> list[str]:
-        return [_name(row) for entry, row in match.pairs if _differences(entry, row)]
+        return [
+            _name(row)
+            for entry, row in match.pairs
+            if _differences(entry, row) and not _is_replaced(entry, row)
+        ]
 
     return PermitLetterChanges(
         people_added=[_name(row) for row in plan.people.added],
@@ -189,26 +218,48 @@ def _summary(plan: _Plan) -> PermitLetterChanges:
         vehicles_added=[_name(row) for row in plan.vehicles.added],
         vehicles_changed=changed(plan.vehicles),
         vehicles_removed=[_name(entry) for entry in plan.vehicles.removed],
+        replaced=[
+            PermitLetterReplaced(old=_number(entry), new=_number(row))
+            for entry, row in plan.people.pairs + plan.vehicles.pairs
+            if _is_replaced(entry, row)
+        ],
         unread=plan.unread,
     )
+
+
+def _found(changes: PermitLetterChanges) -> dict[str, list[Any]]:
+    values = changes.model_dump(exclude={"token"})
+    return {name: found for name, found in values.items() if found}
 
 
 def letter_changes(db: Session, row: Permit, *, user: User) -> PermitLetterChanges:
     if row.status == "revoked":
         return PermitLetterChanges()
-    return _summary(_plan(row, _letter(db, row, user)))
+    changes = _summary(_plan(row, _letter(db, row, user)))
+    book = permit_service.readable_book(db, row.book_id, user)
+    if book is not None and _found(changes):
+        changes.token = f"{book.versions[-1].id}-{(row.updated_at or row.created_at).isoformat()}"
+    return changes
 
 
-def apply_letter(db: Session, permit_id: int, *, user: User) -> Permit:
+def apply_letter(db: Session, permit_id: int, *, user: User, token: str | None = None) -> Permit:
     """Make the permit's people and vehicles the letter's. Scans stay with the entries
-    they belong to, and removed entries stay in the permit's history."""
+    they belong to, and removed entries stay in the permit's history.
+
+    ``token`` is that of the changes a person agreed to; others are not applied for them."""
     row = permit_service.get_permit(db, permit_id)
     if row.status == "revoked":
         raise ValidationFailedError(
             "PERMIT_REVOKED", "A revoked permit cannot be edited.", id=permit_id
         )
+    if token is not None and token != letter_changes(db, row, user=user).token:
+        raise ConflictError(
+            "PERMIT_LETTER_MOVED", "The letter or the permit changed. Check the list again."
+        )
     plan = _plan(row, _letter(db, row, user))
-    counts = {name: len(values) for name, values in _summary(plan).model_dump().items() if values}
+    found = _found(_summary(plan))
+    # The numbers that go stay in the history.
+    counts = {n: values if n == "replaced" else len(values) for n, values in found.items()}
     if not counts.keys() - {"unread"}:
         return row
     for match in (plan.people, plan.vehicles):
@@ -241,15 +292,15 @@ def _only_word_changed(db: Session, row: Permit, *, user: User, opened_at: datet
     if db.scalar(made_since.limit(1)) is not None:
         return False
     before = _tables(db, book.versions[-2])
-    return before is not None and not any(_summary(_plan(row, before)).model_dump().values())
+    return before is not None and not _found(_summary(_plan(row, before)))
 
 
 def after_word_save(db: Session, book_id: int, *, user: User, opened_at: datetime) -> None:
     """Update the permit as soon as its letter is saved from Word, when that is certain.
 
     The letter is already saved, so nothing here may fail that save. The rest is offered on
-    the permit for a person to decide: anyone who would leave it, a row that cannot be read,
-    a difference that Word did not make, or no right to edit permits.
+    the permit for a person to decide: anyone who would leave it or change name or number,
+    an unread row, a difference that Word did not make, or no right to edit permits.
     """
     try:
         permit_id = db.scalar(
@@ -260,7 +311,8 @@ def after_word_save(db: Session, book_id: int, *, user: User, opened_at: datetim
         with record_lock("permit", permit_id):
             row = permit_service.get_permit(db, permit_id)
             changes = letter_changes(db, row, user=user)
-            if changes.unread or changes.people_removed or changes.vehicles_removed:
+            guess = changes.unread or changes.replaced
+            if guess or changes.people_removed or changes.vehicles_removed:
                 return
             if _only_word_changed(db, row, user=user, opened_at=opened_at):
                 apply_letter(db, permit_id, user=user)

@@ -15,7 +15,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from pydantic import ValidationError
 
-from app.api.errors import ValidationFailedError
+from app.api.errors import ConflictError, ValidationFailedError
 from app.core.clock import organization_today
 from app.db.models import AuditLog, Book, BookCategory, BookEditSession, User
 from app.schemas.permit import PermitCreate, PermitUpdate, VehicleLicenceScan
@@ -137,13 +137,7 @@ def test_an_unchanged_word_save_changes_nothing(env, admin):
     _edit_in_word(env, permit, admin, lambda people, vehicles: None)
     row = permit_service.get_permit(env, permit.id)
     assert row.updated_at == before
-    assert permit_letter_sync.letter_changes(env, row, user=admin).model_dump() == {
-        key: []
-        for key in (
-            "people_added", "people_changed", "people_removed",
-            "vehicles_added", "vehicles_changed", "vehicles_removed", "unread",
-        )
-    }  # fmt: skip
+    assert _changes(env, permit, admin) == {}
 
 
 def test_a_correction_keeps_the_scan_and_a_deleted_row_leaves(env, admin):
@@ -159,8 +153,8 @@ def test_a_correction_keeps_the_scan_and_a_deleted_row_leaves(env, admin):
     _edit_in_word(env, permit, admin, change)
     # Nobody leaves a permit by themselves: a deleted row waits for a person to agree.
     assert _changes(env, permit, admin) == {
-        "people_changed": ["علي حسن"],
         "people_removed": ["سعيد عمر"],
+        "replaced": [{"old": "علي حسن · 784-1990-1", "new": "علي حسن · 784-1990-9"}],
     }
     permit_letter_sync.apply_letter(env, permit.id, user=admin)
     (person,) = permit_service._active_people(permit_service.get_permit(env, permit.id))
@@ -319,7 +313,7 @@ def test_a_licence_upload_keeps_a_word_letter_and_its_approval(env, admin, monke
 def _changes(db, permit, user) -> dict[str, list[str]]:
     row = permit_service.get_permit(db, permit.id)
     found = permit_letter_sync.letter_changes(db, row, user=user).model_dump()
-    return {name: values for name, values in found.items() if values}
+    return {name: values for name, values in found.items() if values and name != "token"}
 
 
 def _scans(db, permit) -> dict[str | None, str | None]:
@@ -631,3 +625,92 @@ def test_a_number_already_on_the_permit_does_not_overwrite_whoever_has_it(env, p
     env.rollback()
     assert _state(env, permit) == (["علي حسن", "سعيد عمر"], ["12345"])
     assert permit_service.get_permit(env, permit.id).vehicles[0].colour == CAR["colour"]
+
+
+def _scanned(db, permit) -> dict[str, tuple[str | None, str | None]]:
+    row = permit_service.get_permit(db, permit.id)
+    return {p.name: (p.uae_id, p.id_doc_path) for p in permit_service._active_people(row)}
+
+
+def test_someone_typed_over_a_row_waits_and_the_old_number_stays_in_the_history(env, admin):
+    permit = _permit(env)
+
+    def change(people, vehicles):
+        _fill(people.rows[2], "1", "علي حسن", "784-2000-5", "سوريا", "طباخ")
+        vehicles.rows[2].cells[0].text = "99999"
+
+    _edit_in_word(env, permit, admin, change)
+    assert _state(env, permit)[1] == ["12345"]
+    replaced = _changes(env, permit, admin)["replaced"]
+    assert [r["old"].split(" · ")[:2] for r in replaced] == [
+        ["علي حسن", "784-1990-1"],
+        ["12345", "دبي"],
+    ]
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    entry = env.query(AuditLog).filter_by(action="permit.updated_from_letter").one()
+    assert "784-1990-1" in entry.payload and "12345" in entry.payload
+
+
+def test_ids_swapped_between_two_people_keep_each_card_with_its_holder(env, admin):
+    permit = _permit(env)
+    for person, card in zip(permit.people, ("ali.png", "saeed.png"), strict=True):
+        person.id_doc_path = card
+    env.commit()
+    before = _scanned(env, permit)
+
+    def swap(people, vehicles):
+        first, second = people.rows[2].cells[2], people.rows[3].cells[2]
+        first.text, second.text = second.text, first.text
+
+    _edit_in_word(env, permit, admin, swap)
+    assert _scanned(env, permit) == before
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    assert _scanned(env, permit) == {
+        "علي حسن": (OTHER["uae_id"], "ali.png"),
+        "سعيد عمر": (PERSON["uae_id"], "saeed.png"),
+    }
+
+
+def test_a_repeated_id_never_hands_over_whoever_has_it(env, admin):
+    permit = _permit(env)
+
+    def change(people, vehicles):
+        new = deepcopy(people.rows[2]._tr)
+        people.rows[2]._tr.addprevious(new)
+        _fill(people.rows[2], "1", "خالد", PERSON["uae_id"], "مصر", "فني")
+
+    _edit_in_word(env, permit, admin, change)
+    assert _changes(env, permit, admin) == {"unread": ["خالد"]}
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر"]
+
+
+def test_only_the_changes_that_were_shown_are_applied(env, admin):
+    permit = _permit(env)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(permit_letter_sync, "after_word_save", lambda *a, **k: None)
+        _edit_in_word(env, permit, admin, _add_two)
+        row = permit_service.get_permit(env, permit.id)
+        seen = permit_letter_sync.letter_changes(env, row, user=admin).token
+        _edit_in_word(env, permit, admin, lambda p, vehicles: p._tbl.remove(p.rows[3]._tr))
+    with pytest.raises(ConflictError):
+        permit_letter_sync.apply_letter(env, permit.id, user=admin, token=seen)
+    assert _state(env, permit) == (["علي حسن", "سعيد عمر"], ["12345"])
+    now = permit_letter_sync.letter_changes(env, row, user=admin)
+    assert now.people_removed == ["سعيد عمر"]
+    permit_letter_sync.apply_letter(env, permit.id, user=admin, token=now.token)
+    assert _state(env, permit) == (["علي حسن", "خالد سالم"], ["12345", "67890"])
+
+
+def test_two_people_of_one_name_are_told_apart_by_their_ids(env, admin):
+    permit = _permit(env, people=[PERSON, {**OTHER, "name": PERSON["name"]}])
+
+    def change(people, vehicles):
+        people.rows[3].cells[4].text = "لحام"
+
+    _edit_in_word(env, permit, admin, change)
+    row = permit_service.get_permit(env, permit.id)
+    assert [(p.uae_id, p.role) for p in row.people] == [
+        (PERSON["uae_id"], PERSON["role"]),
+        (OTHER["uae_id"], "لحام"),
+    ]

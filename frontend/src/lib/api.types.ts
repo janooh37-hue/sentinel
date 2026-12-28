@@ -7693,7 +7693,8 @@ export interface paths {
         put?: never;
         /**
          * Apply Letter Changes
-         * @description Update the permit from its letter. The letter and its approval stay as they are.
+         * @description Update the permit from its letter, if the changes are still those of ``token``.
+         *     The letter and its approval stay as they are.
          */
         post: operations["apply_letter_changes_api_v1_permits__permit_id__letter_changes_post"];
         delete?: never;
@@ -21273,8 +21274,25 @@ export interface components {
             vehicles_changed?: string[];
             /** Vehicles Removed */
             vehicles_removed?: string[];
+            /** Replaced */
+            replaced?: components["schemas"]["PermitLetterReplaced"][];
             /** Unread */
             unread?: string[];
+            /**
+             * Token
+             * @default
+             */
+            token: string;
+        };
+        /**
+         * PermitLetterReplaced
+         * @description An entry that the letter gives another name, ID or plate.
+         */
+        PermitLetterReplaced: {
+            /** Old */
+            old: string;
+            /** New */
+            new: string;
         };
         /** PermitListItem */
         PermitListItem: {
@@ -44594,7 +44612,9 @@ export interface operations {
     };
     apply_letter_changes_api_v1_permits__permit_id__letter_changes_post: {
         parameters: {
-            query?: never;
+            query: {
+                token: string;
+            };
             header?: never;
             path: {
                 permit_id: number;

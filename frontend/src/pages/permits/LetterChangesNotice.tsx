@@ -3,7 +3,7 @@
  * vehicles than the permit, and takes them over. A Word save normally does this by itself;
  * this is for letters edited before that, and for rows that could not be read.
  */
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileSymlink } from 'lucide-react'
 
@@ -46,19 +46,23 @@ export function LetterChangesNotice({
     },
   })
   const update = useMutation({
-    mutationFn: () => api.applyPermitLetterChanges(permitId),
+    mutationFn: (token: string) => api.applyPermitLetterChanges(permitId, token),
     onSuccess: () => {
       onUpdated()
       toast.success(t('permits.letterChanges.done'), { reference })
     },
     onError: (err) => {
       if (lostAccess(err)) qc.setQueryData(queryKey, null)
+      // Refused because the list is no longer what was agreed to: show the present one.
+      else if (err instanceof ApiError && err.status === 409) void qc.invalidateQueries({ queryKey })
       toast.error(apiErrorMessage(err))
     },
   })
   if (!data) return null
   const lines = CHANGES.filter((change) => data[change]?.length)
-  if (lines.length === 0 && !data.unread?.length) return null
+  const replaced = data.replaced ?? []
+  const applies = lines.length > 0 || replaced.length > 0
+  if (!applies && !data.unread?.length) return null
   const comma = i18n.language === 'ar' ? '، ' : ', '
 
   return (
@@ -70,15 +74,24 @@ export function LetterChangesNotice({
             {t(`permits.letterChanges.${change}`)}: <bdi>{data[change].join(comma)}</bdi>
           </li>
         ))}
+        {replaced.map(({ old, new: next }) => (
+          <li key={`${old} ${next}`}>
+            <Trans
+              i18nKey="permits.letterChanges.replaced"
+              values={{ old, new: next }}
+              components={{ old: <bdi />, new: <bdi /> }}
+            />
+          </li>
+        ))}
         {data.unread?.map((row) => (
           <li key={row}>
             {t('permits.letterChanges.unread')}: <bdi>{row}</bdi>
           </li>
         ))}
       </ul>
-      {lines.length > 0 && (
+      {applies && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Button type="button" size="sm" className="h-11 md:h-9" disabled={update.isPending} onClick={() => update.mutate()}>
+          <Button type="button" size="sm" className="h-11 md:h-9" disabled={update.isPending} onClick={() => update.mutate(data.token)}>
             <FileSymlink className="me-1.5 h-4 w-4" aria-hidden />
             {t('permits.letterChanges.update')}
           </Button>

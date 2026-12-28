@@ -285,35 +285,37 @@ function PermitForm({
     purpose.trim() === (permit.purpose ?? '') &&
     permit.access_areas != null && sameAccess(accessAreas, accessOf(permit))
 
-  /** Set while it is not known whether the last try was saved. */
-  const unanswered = useRef<unknown>(undefined)
-  /** The permit when this edit is on it although the save failed: its answer was lost, or only
+  /** A try of which it is not known whether it was saved, and how to tell. */
+  const unanswered = useRef<{ err: unknown; stands: (now: PermitRead) => boolean } | null>(null)
+  /** Whether this edit is on the permit although the save failed: its answer was lost, or only
    *  the new letter could not be made. Sent again, a car without a plate would be added twice. */
-  const standing = async (before: PermitRead): Promise<PermitRead | null> => {
-    const now = await api.getPermit(before.id)
-    if (now.updated_at === before.updated_at) return null
+  const stands = (now: PermitRead): boolean => {
+    if (!permit || now.updated_at === permit.updated_at) return false
     const people = now.people.map(savedPerson)
     const vehicles = now.vehicles.map(savedVehicle)
-    const stands =
+    return (
       now.company === company.trim() && now.start_date.slice(0, 10) === startDate &&
       (now.purpose ?? '') === purpose.trim() && now.access_areas != null && sameAccess(accessOf(now), accessAreas) &&
       now.validity.value === validity.value && now.validity.unit === validity.unit &&
-      gone(before.people, listed).every((id) => people.every((row) => row.id !== id)) &&
-      gone(before.vehicles, listedVehicles).every((id) => vehicles.every((row) => row.id !== id)) &&
+      gone(permit.people, listed).every((id) => people.every((row) => row.id !== id)) &&
+      gone(permit.vehicles, listedVehicles).every((id) => vehicles.every((row) => row.id !== id)) &&
       changedPeople.every((row) => people.some((other) => !isChanged(other.saved, personPayload(row)))) &&
       changedVehicles.every((row) => vehicles.some((other) => !isChanged(other.saved, vehiclePayload(row))))
-    return stands ? now : null
+    )
   }
 
   /** Saves the header, people and vehicles together, then attaches the new scans. */
   const saveEdit = async (before: PermitRead, header: PermitUpdate): Promise<SavedPermit> => {
     let saved = before
     let letterError: unknown
+    const last = unanswered.current
     // Not knowing is no reason to send it again: this fails until the permit can be read.
-    const already = unanswered.current === undefined ? null : await standing(before)
-    if (already) {
-      saved = already
-      letterError = unanswered.current
+    const now = last && await api.getPermit(before.id)
+    if (last && now && last.stands(now)) {
+      // The form was changed after the try that was saved, so its rows are no longer new.
+      if (!stands(now)) throw new ApiError(409, 'PERMIT_ROSTER_CHANGED', 'The permit was saved already. Reopen it.')
+      saved = now
+      letterError = last.err
     } else if (!onlyScans) {
       try {
         saved = await api.updatePermit(before.id, {
@@ -325,10 +327,12 @@ function PermitForm({
         })
       } catch (err) {
         const refused = err instanceof ApiError && [401, 403, 409, 422].includes(err.status)
-        unanswered.current = refused ? undefined : err
-        const now = refused ? null : await standing(before).catch(() => null)
-        if (!now) throw err
-        saved = now
+        unanswered.current = refused ? null : { err, stands }
+        const found = refused ? null : await api.getPermit(before.id).catch(() => null)
+        // Without an answer the server may still be saving it, so the next try looks again.
+        if (found && !stands(found) && err instanceof ApiError) unanswered.current = null
+        if (!found || !stands(found)) throw err
+        saved = found
         letterError = err
       }
     }

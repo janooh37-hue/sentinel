@@ -1254,6 +1254,7 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   ACCOUNT_LOCKED: 'auth.errLocked',
   DOCX_LOCKED_AFTER_SIGNING: 'errors.forbidden.docxLockedAfterSigning',
   PERMIT_ROSTER_CHANGED: 'permits.form.rosterChanged',
+  PERMIT_LETTER_MOVED: 'permits.letterChanges.moved',
   PERMIT_NUMBER_TAKEN: 'permits.form.numberTaken',
   TEMPLATE_SESSION_NOT_FOUND: 'books.word.templateSessionNotFound',
   STAGED_ATTACHMENT_MISSING: 'application.attachments.stagedMissing',
@@ -1859,8 +1860,8 @@ export const api = {
   getPermitLetterChanges: (id: number) =>
     request<PermitLetterChanges>('GET', `/permits/${id}/letter-changes`),
   /** Take the letter's people and vehicles. The letter and its approval stay as they are. */
-  applyPermitLetterChanges: (id: number) =>
-    request<PermitRead>('POST', `/permits/${id}/letter-changes`),
+  applyPermitLetterChanges: (id: number, token: string) =>
+    request<PermitRead>('POST', `/permits/${id}/letter-changes${qs({ token })}`),
   /** Wording already used on permits, offered while typing. */
   permitSuggestions: () => request<PermitSuggestions>('GET', '/permits/suggestions'),
   renewPermit: (id: number, body: PermitRenew) =>

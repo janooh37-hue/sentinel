@@ -28194,7 +28194,7 @@
           "permits"
         ],
         "summary": "Apply Letter Changes",
-        "description": "Update the permit from its letter. The letter and its approval stay as they are.",
+        "description": "Update the permit from its letter, if the changes are still those of ``token``.\nThe letter and its approval stay as they are.",
         "operationId": "apply_letter_changes_api_v1_permits__permit_id__letter_changes_post",
         "responses": {
           "200": {
@@ -28231,6 +28231,15 @@
             "schema": {
               "type": "integer",
               "title": "Permit Id"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
             }
           }
         ]
@@ -74256,17 +74265,48 @@
             "type": "array",
             "title": "Vehicles Removed"
           },
+          "replaced": {
+            "items": {
+              "$ref": "#/components/schemas/PermitLetterReplaced"
+            },
+            "type": "array",
+            "title": "Replaced"
+          },
           "unread": {
             "items": {
               "type": "string"
             },
             "type": "array",
             "title": "Unread"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token",
+            "default": ""
           }
         },
         "type": "object",
         "title": "PermitLetterChanges",
         "description": "GET /permits/{id}/letter-changes — how a letter edited in Word differs from the\npermit. Each list names the people or vehicles. All empty: nothing to update."
+      },
+      "PermitLetterReplaced": {
+        "properties": {
+          "old": {
+            "type": "string",
+            "title": "Old"
+          },
+          "new": {
+            "type": "string",
+            "title": "New"
+          }
+        },
+        "type": "object",
+        "required": [
+          "old",
+          "new"
+        ],
+        "title": "PermitLetterReplaced",
+        "description": "An entry that the letter gives another name, ID or plate."
       },
       "PermitListItem": {
         "properties": {

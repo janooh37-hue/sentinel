@@ -243,12 +243,14 @@ def get_letter_changes(
 @router.post("/{permit_id}/letter-changes", response_model=PermitRead)
 def apply_letter_changes(
     permit_id: int,
+    token: str,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
 ) -> PermitRead:
-    """Update the permit from its letter. The letter and its approval stay as they are."""
+    """Update the permit from its letter, if the changes are still those of ``token``.
+    The letter and its approval stay as they are."""
     with record_lock("permit", permit_id):
-        row = permit_letter_sync.apply_letter(db, permit_id, user=user)
+        row = permit_letter_sync.apply_letter(db, permit_id, user=user, token=token)
         return permit_service.to_read(row, db=db, user=user)
 
 

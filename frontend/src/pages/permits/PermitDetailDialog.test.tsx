@@ -121,25 +121,32 @@ describe('PermitDetailDialog', () => {
   it('names what only the letter has, and updates the permit from it', async () => {
     const none = {
       people_added: [], people_changed: [], people_removed: [],
-      vehicles_added: [], vehicles_changed: [], vehicles_removed: [], unread: [],
+      vehicles_added: [], vehicles_changed: [], vehicles_removed: [], replaced: [], unread: [], token: '7-1',
     }
     vi.spyOn(api, 'getPermitLetterChanges')
       .mockResolvedValueOnce({ ...none, people_added: ['Khalid', 'Omar'], vehicles_added: ['67890'] })
-      .mockResolvedValue(none)
-    const apply = vi.spyOn(api, 'applyPermitLetterChanges').mockResolvedValue({ ...basePermit } as never)
+      .mockResolvedValueOnce({ ...none, replaced: [{ old: '12345 · Dubai', new: '99999 · Dubai' }], token: '8-1' })
+      .mockResolvedValue({ ...none, token: '' })
+    const apply = vi.spyOn(api, 'applyPermitLetterChanges')
+      .mockRejectedValueOnce(new ApiError(409, 'PERMIT_LETTER_MOVED', 'Moved'))
+      .mockResolvedValue({ ...basePermit } as never)
     renderDetail({ book_id: 7 })
     const notice = await screen.findByRole('region', { name: /edited in word/i })
     expect(notice).toHaveTextContent('People only in the letter: Khalid, Omar')
     expect(notice).toHaveTextContent('Vehicles only in the letter: 67890')
     await userEvent.click(within(notice).getByRole('button', { name: /update permit from letter/i }))
-    expect(apply).toHaveBeenCalledWith(99)
+    expect(apply).toHaveBeenLastCalledWith(99, '7-1')
+    // The letter moved on, so the person sees what is there now before agreeing to it.
+    await waitFor(() => expect(notice).toHaveTextContent('Another name or number in the letter: 12345 · Dubai becomes 99999 · Dubai'))
+    await userEvent.click(within(notice).getByRole('button', { name: /update permit from letter/i }))
+    expect(apply).toHaveBeenLastCalledWith(99, '8-1')
     await waitFor(() => expect(notice).not.toBeInTheDocument())
   })
 
   it('takes the letter notice away with the right to edit permits', async () => {
     const changes = {
       people_added: ['Khalid'], people_changed: [], people_removed: [],
-      vehicles_added: [], vehicles_changed: [], vehicles_removed: [], unread: [],
+      vehicles_added: [], vehicles_changed: [], vehicles_removed: [], replaced: [], unread: [], token: '7-1',
     }
     vi.spyOn(api, 'getPermitLetterChanges').mockResolvedValue(changes)
     const apply = vi.spyOn(api, 'applyPermitLetterChanges')
