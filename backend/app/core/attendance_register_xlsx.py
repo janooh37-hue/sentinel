@@ -135,6 +135,12 @@ _MARKS: dict[RowState, tuple[Font, PatternFill]] = {
     "unpaired": _mark("984536", "FDF3EF"),
 }
 
+_SHIFT_FILLS = {
+    "morning": PatternFill("solid", fgColor="BDD9F5"),
+    "noon": PatternFill("solid", fgColor="FFE66D"),
+    "night": PatternFill("solid", fgColor="D9C6F5"),
+}
+
 # What needs review comes first; the locked sheet cannot be sorted by its reader.
 _STATE_ORDER: dict[RowState, int] = {
     "late": 0,
@@ -280,6 +286,8 @@ def build_attendance_register_workbook(
             if value is not None:
                 cell = sheet.cell(number, column, value)
                 cell.number_format = number_format
+        if fill := _SHIFT_FILLS.get(row["shift_code"]):
+            sheet.cell(number, 4).fill = fill
         if mark := _MARKS.get(state):
             columns = (len(_COLUMNS) - 1, len(_COLUMNS)) if state == "late" else (len(_COLUMNS),)
             for column in columns:
