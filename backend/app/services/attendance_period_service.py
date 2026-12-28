@@ -13,6 +13,7 @@ from app.core import clock
 from app.core.attendance_register_xlsx import RegisterFilters, build_attendance_register_workbook
 from app.core.attendance_verdict import RowState, is_attendance_unit, judge_register_row
 from app.core.report_xlsx import WorkbookLanguage
+from app.services.sheet_pdf_service import STATIC_DIR
 from app.services.workforce_company_stats_service import (
     company_sort_key,
     period_end,
@@ -130,7 +131,14 @@ def export_workbook(
 ) -> bytes:
     """Every matching row, without the page's limit."""
     end, _ = period_end(from_date, to_date, _last_day(from_date, to_date), MAX_DAYS)
-    register = _read(db, scope, from_date, end, filters, case_ids, clock.utcnow())
+    now = clock.utcnow()
+    register = _read(db, scope, from_date, end, filters, case_ids, now)
     return build_attendance_register_workbook(
-        register.rows, from_date=from_date, to_date=end, filters=filters, language=language
+        register.rows,
+        from_date=from_date,
+        to_date=end,
+        filters=filters,
+        language=language,
+        created_at=now,
+        logo=STATIC_DIR / "brand" / "protect-logo.png",
     )

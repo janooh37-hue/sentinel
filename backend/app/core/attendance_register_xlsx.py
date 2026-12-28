@@ -6,18 +6,33 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from io import BytesIO
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from openpyxl import Workbook
+from openpyxl.drawing.image import Image
+from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
+from openpyxl.drawing.xdr import XDRPositiveSize2D
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils.units import pixels_to_EMU
+from openpyxl.worksheet.worksheet import Worksheet
 
 from app.core.attendance_verdict import RowState, parse_instant
-from app.core.report_xlsx import WorkbookLanguage, add_sheet, append_row
+from app.core.report_xlsx import WorkbookLanguage, add_sheet, append_row, make_view_only
 
 _SITE = ZoneInfo("Asia/Dubai")
 
 # Match attendance.* in frontend/src/locales/{en,ar}.json.
 _COPY = {
+    "title": ("Biometric attendance register", "سجل الحضور والانصراف بالبصمة"),
+    "period": ("From {start} to {end}", "من {start} إلى {end}"),
+    "created": ("Created", "تاريخ الإنشاء"),
+    "use": ("Use", "الاستخدام"),
+    "view_only": (
+        "View and copy only. This file is locked against changes.",
+        "للعرض والنسخ فقط. الملف مقفل ولا يمكن تعديله.",
+    ),
     "register": ("Attendance", "الحضور"),
     "summary": ("Period summary", "ملخص الفترة"),
     "date": ("Date", "التاريخ"),
@@ -91,7 +106,31 @@ _COLUMNS = (
     ("late_minutes", 13),
     ("state", 24),
 )
-_INSTANT_FORMAT = "dd/mm/yyyy hh:mm"
+_DATE_FORMAT = "dd/mm/yyyy"
+_INSTANT_FORMAT = f"{_DATE_FORMAT} hh:mm"
+
+# The printed register's title, rule and status colours (frontend/src/styles/print.css).
+_CENTER = Alignment(horizontal="center", vertical="center")
+_RULE = Border(bottom=Side(style="thick", color="B92027"))
+_MAST = (
+    (30, Font(name="Arial", size=18, bold=True, color="0D2845")),
+    (21, Font(name="Arial", size=13, color="0D2845")),
+    (18, Font(name="Arial", size=10, color="425773")),
+    (18, Font(name="Arial", size=10, bold=True, color="9F2937")),
+)
+_HEADER_ROW = len(_MAST) + 1
+_LOGO_SIZE = (82, 107)  # pixels, in the artwork's 556:726 ratio
+
+
+def _mark(ink: str, wash: str) -> tuple[Font, PatternFill]:
+    return Font(name="Arial", size=11, bold=True, color=ink), PatternFill("solid", fgColor=wash)
+
+
+_MARKS: dict[RowState, tuple[Font, PatternFill]] = {
+    "absent": _mark("9F2937", "FDF0F1"),
+    "late": _mark("875200", "FFF6E4"),
+    "unpaired": _mark("984536", "FDF3EF"),
+}
 
 
 @dataclass(frozen=True)
@@ -112,6 +151,35 @@ def _site_time(value: datetime | None) -> datetime | None:
     return None if instant is None else instant.astimezone(_SITE).replace(tzinfo=None, second=0)
 
 
+def _add_mast(sheet: Worksheet, lines: Sequence[str], logo: Path, *, rtl: bool) -> None:
+    """The printed register's heading: PROTECT at the left edge, the title centred."""
+    for row, (text, (height, font)) in enumerate(zip(lines, _MAST, strict=True), start=1):
+        sheet.row_dimensions[row].height = height
+        cell = sheet.cell(row, 2, text)
+        cell.font, cell.alignment = font, _CENTER
+        sheet.merge_cells(start_row=row, end_row=row, start_column=2, end_column=len(_COLUMNS) - 1)
+    for column in range(1, len(_COLUMNS) + 1):
+        sheet.cell(_HEADER_ROW - 1, column).border = _RULE
+    # The frontend build supplies the artwork; a checkout without one still exports.
+    if not logo.is_file():
+        return
+    image = Image(logo)
+    width, height = _LOGO_SIZE
+    # Columns run right to left in Arabic, so the left edge is the last column.
+    column = len(_COLUMNS) - 1 if rtl else 0
+    column_width = _COLUMNS[column][1] * 7 + 5
+    image.anchor = OneCellAnchor(
+        _from=AnchorMarker(
+            col=column,
+            colOff=pixels_to_EMU((column_width - width) // 2),
+            row=0,
+            rowOff=pixels_to_EMU(3),
+        ),
+        ext=XDRPositiveSize2D(pixels_to_EMU(width), pixels_to_EMU(height)),
+    )
+    sheet.add_image(image)
+
+
 def build_attendance_register_workbook(
     rows: Iterable[tuple[dict[str, Any], RowState, int]],
     *,
@@ -119,8 +187,10 @@ def build_attendance_register_workbook(
     to_date: date,
     filters: RegisterFilters,
     language: WorkbookLanguage,
+    created_at: datetime,
+    logo: Path,
 ) -> bytes:
-    """Write each register row with its verdict and minutes past grace."""
+    """Write each register row with its verdict and minutes past grace, for viewing only."""
     at = 1 if language == "ar" else 0
 
     def label(key: str) -> str:
@@ -137,6 +207,21 @@ def build_attendance_register_workbook(
         tuple(label(key) for key, _ in _COLUMNS),
         language,
         widths=tuple(width for _, width in _COLUMNS),
+        freeze=f"A{_HEADER_ROW + 1}",
+        header_row=_HEADER_ROW,
+    )
+    created = _site_time(created_at)
+    assert created is not None
+    _add_mast(
+        sheet,
+        (
+            label("title"),
+            label("period").format(start=f"{from_date:%d/%m/%Y}", end=f"{to_date:%d/%m/%Y}"),
+            f"{label('created')}: {created:%d/%m/%Y %H:%M}",
+            label("view_only"),
+        ),
+        logo,
+        rtl=language == "ar",
     )
     count = 0
     for row, state, late in rows:
@@ -166,6 +251,7 @@ def build_attendance_register_workbook(
                 status,
             ),
         )
+        sheet.cell(number, 1).number_format = _DATE_FORMAT
         worked = last - first if first and last and last > first else None
         for column, value, number_format in (
             (8, first, _INSTANT_FORMAT),
@@ -175,8 +261,14 @@ def build_attendance_register_workbook(
             if value is not None:
                 cell = sheet.cell(number, column, value)
                 cell.number_format = number_format
-    sheet.auto_filter.ref = sheet.dimensions
-    sheet.print_title_rows = "1:1"
+        if mark := _MARKS.get(state):
+            columns = (len(_COLUMNS) - 1, len(_COLUMNS)) if state == "late" else (len(_COLUMNS),)
+            for column in columns:
+                cell = sheet.cell(number, column)
+                cell.font, cell.fill = mark
+    sheet.auto_filter.ref = f"A{_HEADER_ROW}:L{sheet.max_row}"
+    sheet.print_title_rows = f"1:{_HEADER_ROW}"
+    sheet.print_options.horizontalCentered = True
     sheet.page_setup.orientation = "landscape"
     sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
     sheet.page_setup.fitToWidth = 1
@@ -187,10 +279,10 @@ def build_attendance_register_workbook(
     if filters.corrected:
         states.append(label("corrected"))
     summary = add_sheet(
-        workbook, label("summary"), (label("item"), label("value")), language, widths=(24, 44)
+        workbook, label("summary"), (label("item"), label("value")), language, widths=(24, 58)
     )
-    append_row(summary, (label("from"), from_date))
-    append_row(summary, (label("to"), to_date))
+    for key, day in (("from", from_date), ("to", to_date)):
+        summary.cell(append_row(summary, (label(key), day)), 2).number_format = _DATE_FORMAT
     append_row(summary, (label("company"), filters.duty_unit or label("all_companies")))
     append_row(summary, (label("shift"), shift(filters.shift_code) or label("all_shifts")))
     append_row(
@@ -201,6 +293,14 @@ def build_attendance_register_workbook(
     if filters.selected_cases:
         append_row(summary, (label("selection"), label("selected")))
     append_row(summary, (label("rows"), count))
+    created_row = append_row(summary, (label("created"), None))
+    summary.cell(created_row, 2, created).number_format = _INSTANT_FORMAT
+    append_row(summary, (label("use"), label("view_only")))
+    for table, first_row in ((sheet, _HEADER_ROW), (summary, 1)):
+        for cells in table.iter_rows(min_row=first_row):
+            for cell in cells:
+                cell.alignment = _CENTER
+    make_view_only(workbook)
     with BytesIO() as buffer:
         workbook.save(buffer)
         return buffer.getvalue()

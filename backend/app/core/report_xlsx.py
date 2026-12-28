@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import secrets
+from base64 import b64encode
 from datetime import date
 from typing import Literal
 
@@ -9,6 +11,7 @@ from openpyxl import Workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from openpyxl.workbook.protection import WorkbookProtection
 from openpyxl.worksheet.worksheet import Worksheet
 
 type WorkbookLanguage = Literal["ar", "en"]
@@ -56,13 +59,43 @@ def add_sheet(
     *,
     widths: tuple[int, ...],
     freeze: str = "A2",
+    header_row: int = 1,
 ) -> Worksheet:
     sheet = workbook.create_sheet(title)
     sheet.sheet_view.rightToLeft = language == "ar"
     sheet.freeze_panes = freeze
-    sheet.row_dimensions[1].height = 30
+    sheet.row_dimensions[header_row].height = 30
     for index, (header, width) in enumerate(zip(headers, widths, strict=True), start=1):
-        cell = sheet.cell(1, index, header)
+        cell = sheet.cell(header_row, index, header)
         cell.font, cell.fill, cell.alignment = _HEADER_FONT, _HEADER_FILL, _HEADER_ALIGNMENT
         sheet.column_dimensions[get_column_letter(index)].width = width
     return sheet
+
+
+def make_view_only(workbook: Workbook) -> None:
+    """Lock every sheet for viewing, copying and filtering.
+
+    The stored hash is random, so no password matches it and none has to be kept.
+    """
+
+    def random_hash() -> tuple[str, str]:
+        return b64encode(secrets.token_bytes(64)).decode(), b64encode(
+            secrets.token_bytes(16)
+        ).decode()
+
+    for sheet in workbook.worksheets:
+        lock = sheet.protection
+        lock.algorithmName, lock.spinCount = "SHA-512", 100_000
+        lock.hashValue, lock.saltValue = random_hash()
+        lock.objects = lock.scenarios = True
+        # False permits the action on a protected sheet.
+        lock.autoFilter = False
+        lock.enable()
+    book_hash, book_salt = random_hash()
+    workbook.security = WorkbookProtection(
+        lockStructure=True,
+        workbookAlgorithmName="SHA-512",
+        workbookHashValue=book_hash,
+        workbookSaltValue=book_salt,
+        workbookSpinCount=100_000,
+    )
