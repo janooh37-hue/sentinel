@@ -219,8 +219,9 @@ function AttendancePageBody(): React.JSX.Element | null {
   const client = useQueryClient()
   // Scope can change between visits: reopening the page never starts from the last one's rows.
   const [visit] = useState(() => performance.now())
+  const periodKey = ['attendance-period', visit, periodParams] as const
   const periodQuery = useQuery({
-    queryKey: ['attendance-period', visit, periodParams] as const,
+    queryKey: periodKey,
     queryFn: async (): Promise<(AttendancePeriodRegister & { judgedAt: number }) | ApiError> => {
       try {
         // Rows kept while the next filter loads are still judged by their own time.
@@ -394,9 +395,15 @@ function AttendancePageBody(): React.JSX.Element | null {
       }
       // The server prints what it is sent, so read the register again: the viewer's scope may
       // have changed since these rows arrived.
+      const key = period ? periodKey : ['attendance-day', operationalDate]
+      const before = client.getQueryState(key)?.dataUpdateCount ?? 0
       const fresh = await query.refetch()
       if (fresh.data instanceof ApiError) throw fresh.data
       if (!fresh.isSuccess) throw fresh.error
+      // A cancelled read resolves with the old rows.
+      if (fresh.fetchStatus !== 'idle' || (client.getQueryState(key)?.dataUpdateCount ?? 0) <= before) {
+        throw new Error(REGISTER_CHANGED)
+      }
       // The new rows reach the sheet in a later task.
       await new Promise((resolve) => { setTimeout(resolve) })
       const sheet = document.querySelector('.print-attendance')
@@ -577,11 +584,11 @@ function AttendancePageBody(): React.JSX.Element | null {
           period={period}
           closedThrough={addDays(today, -1)}
           // The chosen shift and company stay listed when nothing matches, so they can be cleared.
-          shifts={periodData ? orderedShifts([...Object.keys(periodData.shifts), ...(shiftCode ? [shiftCode] : [])]) : dayShifts}
+          shifts={period ? orderedShifts([...Object.keys(periodData?.shifts ?? {}), ...(shiftCode ? [shiftCode] : [])]) : dayShifts}
           counts={periodData?.shifts ?? dayShiftCounts}
           shiftCode={shiftCode}
           company={company}
-          companies={periodData ? [...new Set([...periodData.companies, ...(company ? [company] : [])])] : companies}
+          companies={period ? [...new Set([...(periodData?.companies ?? []), ...(company ? [company] : [])])] : companies}
           view={view}
           search={search}
           onDateChange={onDateChange}

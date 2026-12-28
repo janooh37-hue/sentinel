@@ -10705,7 +10705,7 @@
       "day": "Day",
       "period": "Period",
       "exporting": "Preparing the register…",
-      "changed": "The filters changed, so nothing was saved. Save the PDF again.",
+      "changed": "The register changed, so nothing was saved. Save the PDF again.",
       "exported": "Register downloaded",
       "today": "Today",
       "previousDay": "Previous day",

@@ -301,8 +301,40 @@ it('saves no PDF when the search changes while the register is read again', asyn
   await waitFor(() => expect(getAttendancePeriod).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'salem' })))
   resolve(register())
 
-  await waitFor(() => expect(errorToast).toHaveBeenCalledWith('The filters changed, so nothing was saved. Save the PDF again.', expect.anything()))
+  await waitFor(() => expect(errorToast).toHaveBeenCalledWith('The register changed, so nothing was saved. Save the PDF again.', expect.anything()))
   expect(attendanceRegisterPdf).not.toHaveBeenCalled()
+})
+
+it('waits for the rows a holiday change brings before saving a PDF', async () => {
+  open(DECEMBER)
+  await screen.findAllByTestId('attendance-register-unit')
+  getAttendancePeriod.mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(register({ items: [ITEMS[2]!] }))
+  await userEvent.click(button('PDF'))
+  await waitFor(() => expect(getAttendancePeriod).toHaveBeenCalledTimes(2))
+  act(() => { void client.invalidateQueries({ queryKey: ['attendance-period'] }) })
+
+  await waitFor(() => expect(attendanceRegisterPdf).toHaveBeenCalled())
+  expect(attendanceRegisterPdf.mock.calls[0]![0].html).not.toContain('Ahmed Ali')
+})
+
+it('saves no PDF from a read that was cancelled', async () => {
+  open(DECEMBER)
+  await screen.findAllByTestId('attendance-register-unit')
+  getAttendancePeriod.mockReturnValue(new Promise(() => {}))
+  await userEvent.click(button('PDF'))
+  await waitFor(() => expect(getAttendancePeriod).toHaveBeenCalledTimes(2))
+  act(() => { void client.cancelQueries({ queryKey: ['attendance-period'] }) })
+
+  await waitFor(() => expect(errorToast).toHaveBeenCalledWith('The register changed, so nothing was saved. Save the PDF again.', expect.anything()))
+  expect(attendanceRegisterPdf).not.toHaveBeenCalled()
+})
+
+it('lets the chosen shift be cleared when the period fails to load', async () => {
+  getAttendancePeriod.mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'no'))
+  const router = open(`${DECEMBER}&shift=morning`)
+  await screen.findByRole('alert')
+  await userEvent.click(button(/^Morning/))
+  expect(new URLSearchParams(router.state.location.search).get('shift')).toBeNull()
 })
 
 it('drops an "on site now" filter that a period link carries', async () => {
