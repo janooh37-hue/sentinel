@@ -59,6 +59,7 @@ from app.schemas.permit import (
     PersonIdScan,
     VehicleLicenceScan,
 )
+from app.services import manager_service
 
 log = logging.getLogger(__name__)
 
@@ -568,9 +569,11 @@ def submit_letter_book(
     audit: Callable[[], None],
     audit_failed: Callable[[dict[str, Any]], None],
     record_access_user: User | None = None,
+    manager_id: int | None = None,
 ) -> None:
     """Send a permit-style letter into the book approval chain (shared by the
-    security- and item-permit services). Raises ``ValidationFailedError`` when
+    security- and item-permit services), to ``manager_id`` or else the letter's
+    own manager. Raises ``ValidationFailedError`` when
     the submitter can't be resolved or the chain refuses (e.g. the manager has
     no login account); the auto paths catch it, the manual path surfaces it.
 
@@ -601,7 +604,9 @@ def submit_letter_book(
             db,
             book_id,
             priority="Normal",
-            approver_user_id=None,
+            approver_user_id=(
+                manager_service.signing_user_id(db, manager_id) if manager_id is not None else None
+            ),
             reviewer_user_ids=[],
             submitted_by_user_id=submitter.id,
         )
@@ -886,10 +891,12 @@ def _roster(permit: Permit) -> set[str]:
     }
 
 
-def submit_permit_book(db: Session, permit_id: int, *, actor: str | None = None) -> Permit:
-    """Manual "Send for approval". Unlike the auto paths this does NOT swallow
-    chain errors — the operator sees exactly why it can't be sent (e.g. the
-    manager needs a login account in Settings → Managers)."""
+def submit_permit_book(
+    db: Session, permit_id: int, *, manager_id: int | None = None, actor: str | None = None
+) -> Permit:
+    """Manual "Send for approval", to the chosen manager. Unlike the auto paths
+    this does NOT swallow chain errors — the operator sees exactly why it can't be
+    sent (e.g. the manager needs a login account in Settings → Managers)."""
     row = get_permit(db, permit_id)
     if row.status == "revoked":
         raise ValidationFailedError(
@@ -899,9 +906,12 @@ def submit_permit_book(db: Session, permit_id: int, *, actor: str | None = None)
         raise ValidationFailedError(
             "PERMIT_NO_BOOK", "This permit has no generated letter to submit.", id=permit_id
         )
+    if manager_id is not None:
+        row.manager_id = manager_id  # saved with the submission; a refusal rolls it back
     submit_letter_book(
         db,
         row.book_id,
+        manager_id=manager_id,
         actor=actor,
         audit=partial(
             _audit, db, "permit.book_submitted", permit_id, actor, {"book_id": row.book_id}
@@ -1113,6 +1123,7 @@ def renew_permit(
     *,
     validity: PermitValidityPeriod,
     reason: str | None = None,
+    manager_id: int | None = None,
     actor: str | None = None,
 ) -> Permit:
     """Issue the renewal as a new permit with its own 1/5 letter, and return it.
@@ -1143,7 +1154,7 @@ def renew_permit(
     row.zones = list(old.zones)
     row.purpose = old.purpose
     row.notes = old.notes
-    row.manager_id = old.manager_id
+    row.manager_id = manager_id if manager_id is not None else old.manager_id
     row.renewal_reason = (reason or "").strip() or None
     _set_validity(row, start=max(_today(), old.end_date + timedelta(days=1)), validity=validity)
     _copy_roster(db, old, row)

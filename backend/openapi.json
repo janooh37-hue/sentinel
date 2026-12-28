@@ -20212,7 +20212,7 @@
           "books"
         ],
         "summary": "List Branch Candidates",
-        "description": "Accounts the pending line manager may forward to: active approvers other\nthan the author and the line manager.",
+        "description": "Branch managers the pending line manager may forward to: active approvers\nother than the author and the line manager.",
         "operationId": "list_branch_candidates_api_v1_books__book_id__branch_candidates_get",
         "responses": {
           "200": {
@@ -28365,8 +28365,25 @@
           "permits"
         ],
         "summary": "Submit Permit Approval",
-        "description": "Send the permit's 1/5 letter into the book approval chain.",
+        "description": "Send the permit's 1/5 letter to the chosen manager for approval.",
         "operationId": "submit_permit_approval_api_v1_permits__permit_id__submit_approval_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PermitSubmitApproval"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -29722,8 +29739,25 @@
           "item-permits"
         ],
         "summary": "Submit Item Permit Approval",
-        "description": "Send the permit's 1/5 letter into the book approval chain.",
+        "description": "Send the permit's 1/5 letter to the chosen manager for approval.",
         "operationId": "submit_item_permit_approval_api_v1_item_permits__permit_id__submit_approval_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PermitSubmitApproval"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -45542,6 +45576,11 @@
             "type": "boolean",
             "title": "Is Default",
             "default": false
+          },
+          "is_branch_manager": {
+            "type": "boolean",
+            "title": "Is Branch Manager",
+            "default": false
           }
         },
         "type": "object",
@@ -50992,6 +51031,17 @@
               }
             ],
             "title": "Classification Code"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
           }
         },
         "type": "object",
@@ -71047,6 +71097,11 @@
             "type": "boolean",
             "title": "Has Signature",
             "default": false
+          },
+          "is_branch_manager": {
+            "type": "boolean",
+            "title": "Is Branch Manager",
+            "default": false
           }
         },
         "type": "object",
@@ -75158,6 +75213,17 @@
               }
             ],
             "title": "Reason"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
           }
         },
         "additionalProperties": false,
@@ -75190,6 +75256,25 @@
         "type": "object",
         "title": "PermitRevoke",
         "description": "POST /permits/{id}/revoke — end a permit before its expiry."
+      },
+      "PermitSubmitApproval": {
+        "properties": {
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PermitSubmitApproval",
+        "description": "POST /permits/{id}/submit-approval and /item-permits/{id}/submit-approval."
       },
       "PermitSuggestions": {
         "properties": {
@@ -75366,6 +75451,17 @@
               }
             ],
             "title": "Notes"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
           },
           "people": {
             "items": {
@@ -86930,6 +87026,11 @@
               }
             ],
             "title": "Max Rows"
+          },
+          "branch_managers_only": {
+            "type": "boolean",
+            "title": "Branch Managers Only",
+            "default": false
           },
           "item_catalog": {
             "anyOf": [

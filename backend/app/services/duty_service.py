@@ -460,8 +460,6 @@ def transfer(
     fields: dict[str, Any] = {"subject": _SUBJECT, "body": body_html}
     if recipient_id is not None:
         fields["recipient_id"] = recipient_id
-    if manager_id is not None:
-        fields["manager_id"] = manager_id
     if cc:
         fields["cc"] = cc
 
@@ -470,6 +468,7 @@ def transfer(
         employee_id=None,  # admin form — no bound employee
         template_id="General Book",
         fields=fields,
+        manager_id=manager_id,
         current_user=current_user,
         commit=True,
         # Transfer letters file under شؤون القوة (Force affairs) in the

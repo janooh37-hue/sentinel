@@ -3,17 +3,26 @@
 from __future__ import annotations
 
 import contextlib
+import re
 from pathlib import Path
+from typing import Final
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.errors import AppError, NotFoundError
+from app.api.errors import AppError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core import signature as signature_core
+from app.core.book_text import normalize_ar
 from app.db.models import Manager, User
 from app.schemas.manager import ManagerCreate, ManagerUpdate
-from app.services import perm_service, user_signature_service
+from app.services import org_tree_service, perm_service, user_signature_service
+
+#: A signing title that names a branch manager, acting («ع\ مدير فرع …») or not.
+#: Deputies and assistants start with another word, so they do not match.
+_BRANCH_MANAGER_TITLE: Final = re.compile(
+    r"(?:ع\s*[\\/.]\s*)?(?:مديره?\s+(?:ال)?فرع\b|branch\s+manager\b)", re.IGNORECASE
+)
 
 
 def list_managers(db: Session, *, include_inactive: bool = False) -> list[Manager]:
@@ -31,6 +40,42 @@ def sole_active_manager_id(db: Session, user_id: int) -> int | None:
         db.scalars(select(Manager.id).where(Manager.user_id == user_id, Manager.active.is_(True)))
     )
     return ids[0] if len(ids) == 1 else None
+
+
+def _is_branch_title(title: str | None) -> bool:
+    return _BRANCH_MANAGER_TITLE.match(normalize_ar(title or "")) is not None
+
+
+def branch_manager_user_ids(db: Session) -> set[int]:
+    """Active accounts of branch managers: the linked employee holds the Branch
+    Manager designation, or the account signs under a branch-manager title."""
+    holders = org_tree_service.employees_holding(db, "branch_manager")
+    user_ids = set(
+        db.scalars(select(User.id).where(User.status == "active", User.employee_id.in_(holders)))
+    )
+    titled = db.execute(
+        select(Manager.user_id, Manager.title)
+        .join(User, User.id == Manager.user_id)
+        .where(Manager.active.is_(True), User.status == "active")
+    )
+    return user_ids | {user_id for user_id, title in titled if _is_branch_title(title)}
+
+
+def is_branch_manager(manager: Manager, branch_user_ids: set[int]) -> bool:
+    """Whether this signer row may sign as a branch manager."""
+    return manager.user_id in branch_user_ids or _is_branch_title(manager.title)
+
+
+def signing_user_id(db: Session, manager_id: int) -> int:
+    """The login account that signs as ``manager_id``; refuses one without any."""
+    manager = db.get(Manager, manager_id)
+    if manager is None or not manager.active or manager.user_id is None:
+        raise ValidationFailedError(
+            "APPROVER_REQUIRED",
+            "The chosen signing manager has no login account. Link the manager to an "
+            "account in Settings → Managers, or pick another one.",
+        )
+    return manager.user_id
 
 
 def _get_or_404(db: Session, manager_id: int) -> Manager:

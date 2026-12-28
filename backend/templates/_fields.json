@@ -532,6 +532,13 @@
         "required": false
       },
       {
+        "key": "manager_id",
+        "type": "manager_picker",
+        "label_en": "Signing Manager",
+        "label_ar": "المدير الموقع",
+        "required": true
+      },
+      {
         "key": "hand_sign_employee",
         "type": "hand_sign_checkbox",
         "label_en": "Embed my saved signature",
@@ -615,7 +622,7 @@
         "type": "manager_picker",
         "label_en": "Signing Manager",
         "label_ar": "المدير الموقع",
-        "required": false
+        "required": true
       }
     ]
   },
@@ -884,6 +891,13 @@
         "label_en": "Violation Type",
         "label_ar": "نوع المخالفة",
         "required": true
+      },
+      {
+        "key": "manager_id",
+        "type": "manager_picker",
+        "label_en": "Signing Manager",
+        "label_ar": "المدير الموقع",
+        "required": true
       }
     ]
   },
@@ -1045,8 +1059,8 @@
       {
         "key": "manager_id",
         "type": "manager_picker",
-        "label_en": "Signing manager",
-        "label_ar": "المُوقِّع",
+        "label_en": "Signing Branch Manager",
+        "label_ar": "مدير الفرع الموقّع",
         "required": false
       }
     ]

@@ -1873,8 +1873,8 @@ export const api = {
   revokePermit: (id: number, body: { reason?: string; include_renewal?: boolean }) =>
     request<PermitRead>('POST', `/permits/${id}/revoke`, body),
   /** POST /permits/{id}/submit-approval — send the 1/5 letter into the approval chain. */
-  submitPermitApproval: (id: number) =>
-    request<PermitRead>('POST', `/permits/${id}/submit-approval`),
+  submitPermitApproval: (id: number, managerId: number) =>
+    request<PermitRead>('POST', `/permits/${id}/submit-approval`, { manager_id: managerId }),
   deletePermit: (id: number) => request<void>('DELETE', `/permits/${id}`),
   /** Add people with one new letter version, so the letter is approved again once. */
   addPermitPeople: (id: number, people: PermitPersonCreate[]) =>
@@ -1910,8 +1910,8 @@ export const api = {
     request<ItemPermitRead>('POST', '/item-permits', body),
   updateItemPermit: (id: number, body: ItemPermitUpdate) =>
     request<ItemPermitRead>('PATCH', `/item-permits/${id}`, body),
-  submitItemPermitApproval: (id: number) =>
-    request<ItemPermitRead>('POST', `/item-permits/${id}/submit-approval`),
+  submitItemPermitApproval: (id: number, managerId: number) =>
+    request<ItemPermitRead>('POST', `/item-permits/${id}/submit-approval`, { manager_id: managerId }),
   deleteItemPermit: (id: number) => request<void>('DELETE', `/item-permits/${id}`),
 
   // Per-person UAE ID scan.
@@ -2673,8 +2673,11 @@ export const api = {
     request<BookRead>('GET', `/books/by-ref/${encodeURIComponent(ref)}`),
   /** GET /books/{id}/versions/{vid}/fields — raw stored fields for revise-mode
    * prefill (the detail payload only exposes has_fields). */
-  getBookVersionFields: (bookId: number, versionId: number): Promise<{ fields: Record<string, unknown> }> =>
-    request<{ fields: Record<string, unknown> }>('GET', `/books/${bookId}/versions/${versionId}/fields`),
+  getBookVersionFields: (bookId: number, versionId: number) =>
+    request<{ fields: Record<string, unknown>; manager_id?: number | null }>(
+      'GET',
+      `/books/${bookId}/versions/${versionId}/fields`,
+    ),
   createBook: (body: BookCreate) => request<BookRead>('POST', '/books', body),
   deriveBook: (id: number, body: BookDeriveRequest) =>
     request<WordSessionRead>('POST', `/books/${id}/derive`, body),

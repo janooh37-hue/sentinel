@@ -719,9 +719,13 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       const versions = reviseBookQuery.data?.versions ?? []
       const latest = versions[versions.length - 1]
       if (!latest) return null
-      const { fields } = await api.getBookVersionFields(reviseBookId!, latest.id)
+      const { fields, manager_id } = await api.getBookVersionFields(reviseBookId!, latest.id)
       const { _stationery, ...rest } = fields as Record<string, unknown>
-      return { fields: rest, stationery: (_stationery as StationeryId | undefined) ?? null }
+      return {
+        // A revision starts from the manager already chosen for the record.
+        fields: manager_id != null ? { ...rest, manager_id } : rest,
+        stationery: (_stationery as StationeryId | undefined) ?? null,
+      }
     },
   })
   const reviseFields = reviseFieldsQuery.data?.fields ?? null
@@ -977,6 +981,13 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
           setSubmitError(t('books.word.subjectRequired'))
           return
         }
+        const managerField = schema?.fields.find((f) => f.type === 'manager_picker')
+        if (managerField?.required && !values[managerField.id]) {
+          form.setError(managerField.id, { message: t('books.word.managerRequired') })
+          document.getElementById(`${managerField.id}-input`)?.focus()
+          setSubmitError(t('books.word.managerRequired'))
+          return
+        }
         if (missingSlotKeys.length > 0) {
           toast.error(t('application.attachments.requiredHint', { slot: firstMissingSlotLabel }))
           return
@@ -993,7 +1004,6 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
           return
         }
         const attachmentSpecs = toGenerateSpecs(filterStateToSlots(attachmentsState, visibleSlots))
-        const managerField = schema?.fields.find((f) => f.type === 'manager_picker')
         const recipientField = schema?.fields.find((f) => f.type === 'recipient_picker')
         const ccField = schema?.fields.find((f) => f.type === 'recipient_multi_picker')
         const tableRowsValue = form.getValues('table_rows') as Record<string, string>[] | undefined

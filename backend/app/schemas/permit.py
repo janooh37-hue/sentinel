@@ -250,6 +250,7 @@ class PermitUpdate(BaseModel):
     validity: PermitValidityRead | None = None
     purpose: str | None = None
     notes: str | None = None
+    manager_id: int | None = None
     people: list[PermitPersonSave] = Field(default_factory=list, max_length=200)
     vehicles: list[PermitVehicleSave] = Field(default_factory=list, max_length=200)
     remove_people: list[int] = Field(default_factory=list)
@@ -273,6 +274,17 @@ class PermitRenew(BaseModel):
 
     validity: PermitValidityPeriod
     reason: str | None = None
+    # Who signs the renewal. Omitted: the manager of the permit it renews.
+    manager_id: int | None = None
+
+
+class PermitSubmitApproval(BaseModel):
+    """POST /permits/{id}/submit-approval and /item-permits/{id}/submit-approval."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Who signs, kept on the permit for its later letters. Omitted: the permit's manager.
+    manager_id: int | None = None
 
 
 class PermitRevoke(BaseModel):

@@ -257,7 +257,7 @@ def derive(
         recipient_name=recipient_name,
         subject=subject,
         cc=[],
-        manager_id=None,
+        manager_id=payload.manager_id,
         confidentiality=level,
         body_html=body_html,
         body_docx=(

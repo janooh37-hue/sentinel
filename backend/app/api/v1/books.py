@@ -1946,7 +1946,11 @@ def get_version_fields(
         raise AppError("FORBIDDEN", "You do not have access to this revision.", http_status=403)
     version = next(item for item in row.versions if item.id == version_id)
     # ``_signing`` is the generation-time signing snapshot, not an editable field.
-    return {"fields": {k: v for k, v in (version.fields or {}).items() if k != "_signing"}}
+    return {
+        "fields": {k: v for k, v in (version.fields or {}).items() if k != "_signing"},
+        # The picked manager is kept on the record, not in ``fields``.
+        "manager_id": row.doc_manager_id if current is None else None,
+    }
 
 
 @router.get(
@@ -2254,8 +2258,8 @@ def list_branch_candidates(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("books.approve"))],
 ) -> list[ApproverOptionRead]:
-    """Accounts the pending line manager may forward to: active approvers other
-    than the author and the line manager."""
+    """Branch managers the pending line manager may forward to: active approvers
+    other than the author and the line manager."""
     return book_service.branch_candidates(db, book_id, user_id=user.id)
 
 

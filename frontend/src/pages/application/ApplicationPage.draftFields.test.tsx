@@ -38,6 +38,7 @@ vi.mock('@/lib/api', async (original) => {
       lookupEmployees: async () => ({ items: [{ id: 'G1', name_en: 'Person one' }, { id: 'G2', name_en: 'Person two' }], total: 2 }),
       getEmployeeLookup: vi.fn(),
       listSubmitters: vi.fn(),
+      listManagers: async () => [{ id: 5, name_en: 'Chosen Manager', name_ar: null, title: null, active: true }],
       listBookClassifications: async () => ({ items: [] }),
       listWordTemplates: vi.fn(),
       getWordTemplateTable: async () => ({ has_table: true, columns: ['Item'] }),
@@ -352,6 +353,27 @@ describe('ApplicationPage drafts with the real fields', () => {
       template_name: 'Tools.docx',
       table_rows: [{ c0: 'Radio' }],
     })
+  })
+
+  it('starts a General Book in Word only once its signing manager is chosen', async () => {
+    vi.mocked(api.getTemplateFields).mockResolvedValue({
+      meta: {}, needs_manager: true, needs_submitter: false, attachment_slots: [],
+      fields: [...FIELDS[BOOK]!, { ...field('manager_id', 'manager_picker'), required: true }],
+    } as never)
+    saveDraft(BOOK, { subject: 'Letter', __classification: '1/2' })
+    const user = userEvent.setup()
+    open(BOOK)
+    await waitFor(async () => expect(await textbox('subject')).toHaveValue('Letter'))
+    const start = screen.getByRole('button', { name: en.application.startWord })
+    await user.click(start)
+    expect(await screen.findAllByText(en.books.word.managerRequired)).not.toHaveLength(0)
+    expect(api.createWordBook).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('combobox', { name: /manager_id/ }))
+    await user.click(await screen.findByRole('option', { name: 'Chosen Manager' }))
+    await user.click(start)
+    await waitFor(() => expect(api.createWordBook).toHaveBeenCalled())
+    expect(vi.mocked(api.createWordBook).mock.calls[0]![0]).toMatchObject({ manager_id: 5 })
   })
 
   it('does not submit on another template when the chosen one is gone', async () => {

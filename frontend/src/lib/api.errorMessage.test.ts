@@ -54,7 +54,7 @@ describe('apiErrorMessage', () => {
   it.each([
     [409, 'LINE_MANAGER_REQUIRED', 'Ask an administrator to set your line manager.', 'اطلب من المسؤول تعيين مديرك المباشر.'],
     [409, 'NOT_LINE_MANAGER_STAGE', 'This record is no longer waiting for your approval as line manager. Reload to see its current stage.', 'لم تعد هذه المعاملة بانتظار اعتمادك بصفتك المدير المباشر. أعد التحميل لمعرفة مرحلتها الحالية.'],
-    [422, 'BRANCH_APPROVER_NOT_ELIGIBLE', 'Choose an active approver other than the author and the line manager.', 'اختر معتمِدًا نشطًا غير كاتب المعاملة والمدير المباشر.'],
+    [422, 'BRANCH_APPROVER_NOT_ELIGIBLE', 'Choose an active branch manager other than the author and the line manager.', 'اختر مدير فرع حسابه نشط، غير كاتب المعاملة والمدير المباشر.'],
     [422, 'LINE_MANAGER_NOT_APPLICABLE', 'Only fleet reporter accounts have a line manager.', 'لا يُعيَّن المدير المباشر إلا لحسابات موظفي النقليات.'],
     [422, 'NOT_A_VEHICLE_LETTER', 'Only Fines, Accident and Odometer letters can be rebuilt.', 'لا يمكن إعادة إنشاء إلا خطابات المخالفات والحوادث وعداد المسافة.'],
     [422, 'ACCIDENT_ARABIC_REQUIRED', 'Add the Arabic location and description before issuing the letter.', 'أضف الموقع والوصف بالعربية قبل إصدار الخطاب.'],

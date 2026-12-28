@@ -32,7 +32,7 @@ from app.core.classifications import (
     classified_ref,
     get_classification,
 )
-from app.core.constants import TEMPLATE_FILES
+from app.core.constants import DEFAULT_MANAGER_NAME, TEMPLATE_FILES
 from app.core.docx_engine import aztec_corner_for
 from app.core.docx_external import require_safe_docx
 from app.core.scoped_roles import is_scoped_role, scoped_role
@@ -213,7 +213,10 @@ def create_word_book(
     if table_rows is not None:
         data["table_rows"] = [{k: str(v) for k, v in row.items()} for row in table_rows]
 
-    # Manager name/title (same tokens as General Book: manager_name, manager_title)
+    # Manager name/title (same tokens as General Book: manager_name, manager_title).
+    # The signature is placed by the printed name, so a caller that names no
+    # manager (the forms require one) still gets the default name to sign over.
+    data["manager_name"] = DEFAULT_MANAGER_NAME
     if manager_id is not None:
         mgr = db.get(Manager, manager_id)
         if mgr is not None:

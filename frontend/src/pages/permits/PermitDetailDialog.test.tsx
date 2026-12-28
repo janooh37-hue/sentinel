@@ -53,6 +53,11 @@ vi.mock('@/lib/api', async (importOriginal) => {
       getPermit: vi.fn(),
       getBook: vi.fn(),
       submitPermitApproval: vi.fn(),
+      listManagers: vi.fn().mockResolvedValue([
+        { id: 4, name_en: 'First Manager', active: true, user_id: 40 },
+        { id: 5, name_en: 'Second Manager', active: true, user_id: 50 },
+        { id: 6, name_en: 'No Account', active: true, user_id: null },
+      ]),
     },
   }
 })
@@ -257,7 +262,7 @@ describe('PermitDetailDialog', () => {
   it.each(['letter', 'permit'])('leaves the next account alone when a late answer refuses the old one (%s)', async (what) => {
     let refuse: (reason: unknown) => void = () => {}
     const late = (): Promise<never> => new Promise((_, reject) => { refuse = reject })
-    vi.spyOn(api, 'getPermit').mockReset().mockResolvedValue({ ...basePermit, book_id: 7 } as never)
+    vi.spyOn(api, 'getPermit').mockReset().mockResolvedValue({ ...basePermit, book_id: 7, manager_id: 4 } as never)
     vi.spyOn(api, 'getPermitLetterChanges').mockReset().mockResolvedValue(onlyInLetter)
     vi.spyOn(api, 'applyPermitLetterChanges').mockReset().mockImplementation(late)
     vi.spyOn(api, 'submitPermitApproval').mockReset().mockImplementation(late)
@@ -265,6 +270,11 @@ describe('PermitDetailDialog', () => {
     const { client } = withClient()
     client.setQueryData(['auth-me'], { id: 1 })
     await userEvent.click(await screen.findByRole('button', { name: what === 'letter' ? /update permit from letter/i : /send for approval/i }))
+    if (what === 'permit') {
+      await screen.findByRole('option', { name: 'First Manager' })
+      await userEvent.click(screen.getByRole('button', { name: 'Send to manager' }))
+      await waitFor(() => expect(api.submitPermitApproval).toHaveBeenCalled())
+    }
     client.setQueryData(['auth-me'], { id: 2 })
     client.setQueryData(['other'], 'of account 2')
     await act(async () => refuse(new ApiError(401, 'NOT_AUTHENTICATED', 'No')))
@@ -468,12 +478,22 @@ describe('PermitDetailDialog', () => {
       .spyOn(api, 'submitPermitApproval')
       .mockResolvedValue({ ...basePermit, book_id: 7, approval_state: 'pending' } as never)
 
-    renderDetail({ book_id: 7, book_ref: '1/5/GSSG/0042', approval_state: 'none' })
+    renderDetail({ book_id: 7, book_ref: '1/5/GSSG/0042', approval_state: 'none', manager_id: 4 })
     await waitFor(() => expect(screen.getByText('Test Corp')).toBeInTheDocument())
 
     expect(screen.getByText('Draft')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /send for approval/i }))
-    await waitFor(() => expect(submitSpy).toHaveBeenCalledWith(99))
+    // The permit's own manager is offered first, and another one can be chosen.
+    await screen.findByRole('option', { name: 'Second Manager' })
+    const signer = screen.getByRole('combobox', { name: 'Signing manager' })
+    expect(signer).toHaveValue('4')
+    expect(submitSpy).not.toHaveBeenCalled()
+    await userEvent.selectOptions(signer, '6')
+    expect(screen.getByRole('button', { name: 'Send to manager' })).toBeDisabled()
+    expect(screen.getByText('Choose a signing manager who has a login account.')).toBeVisible()
+    await userEvent.selectOptions(signer, '5')
+    await userEvent.click(screen.getByRole('button', { name: 'Send to manager' }))
+    await waitFor(() => expect(submitSpy).toHaveBeenCalledWith(99, 5))
   })
 
   it('pending letter shows the Pending badge and hides the send button', async () => {
@@ -687,11 +707,13 @@ describe('PermitDetailDialog', () => {
     await userEvent.clear(screen.getByLabelText('Duration'))
     await userEvent.type(screen.getByLabelText('Duration'), '2')
     await userEvent.type(screen.getByLabelText(/based on/i), 'Extended works')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Signing manager' }), await screen.findByRole('option', { name: 'Second Manager' }))
     await userEvent.click(screen.getByRole('button', { name: /issue the renewal/i }))
 
     await waitFor(() => expect(renewSpy).toHaveBeenCalledWith(99, {
       validity: { value: 2, unit: 'month' },
       reason: 'Extended works',
+      manager_id: 5,
     }))
     // The renewal is a permit of its own, so the page moves on to it.
     await waitFor(() => expect(onOpenPermit).toHaveBeenCalledWith(120))

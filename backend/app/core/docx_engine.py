@@ -60,8 +60,8 @@ from app.core._docx_helpers import (
 )
 from app.core.constants import (
     ARABIC_WEEKDAYS,
-    DEFAULT_MANAGER_NAME,
     DEFAULT_MANAGER_TITLE,
+    INMATE_AFFAIRS_MANAGER_TITLE,
     PROJECT_LOCATION,
     STAMP_STYLE_HEADER,
     STAMP_STYLE_TOP_RIGHT,
@@ -167,6 +167,24 @@ def _adapt_common(data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _blank_title_without_manager(out: dict[str, Any]) -> dict[str, Any]:
+    """No manager picked: print neither a name nor the default designation."""
+    if not str(out.get("manager_name") or "").strip():
+        out["manager_name"] = out["manager_title"] = ""
+    return out
+
+
+def _adapt_warning(data: dict[str, Any]) -> dict[str, Any]:
+    return _blank_title_without_manager(_adapt_common(data))
+
+
+def _adapt_inmate_violations(data: dict[str, Any]) -> dict[str, Any]:
+    """The paper's rank line: the signer's own title, else the branch it is for."""
+    out = _adapt_common(data)
+    out["manager_title"] = data.get("manager_title") or INMATE_AFFAIRS_MANAGER_TITLE
+    return out
+
+
 def _adapt_resignation_letter(data: dict[str, Any]) -> dict[str, Any]:
     """Split the operator's resignation date into the body cell's three slots.
 
@@ -196,7 +214,7 @@ def _adapt_resignation_letter(data: dict[str, Any]) -> dict[str, Any]:
     out["year"] = dt.strftime("%Y")
     out["reason"] = (out.get("purpose_plain") or out.get("reason") or "").strip()
     out["submitter_g"] = ""
-    return out
+    return _blank_title_without_manager(out)
 
 
 def _adapt_leave_undertaking(data: dict[str, Any]) -> dict[str, Any]:
@@ -257,7 +275,7 @@ def _adapt_resignation_declaration(data: dict[str, Any]) -> dict[str, Any]:
     dt = excel_date_to_datetime(today_str) or datetime.now()
     out["weekday_ar"] = ARABIC_WEEKDAYS[dt.weekday()]
     out["submitter_g"] = ""
-    return out
+    return _blank_title_without_manager(out)
 
 
 def _adapt_employee_clearance(data: dict[str, Any]) -> dict[str, Any]:
@@ -329,9 +347,9 @@ def _adapt_general_book(data: dict[str, Any]) -> dict[str, Any]:
     single comma-joined string for the ``{{ cc }}`` token — see ``_normalize_cc``.
 
     ``manager_name`` is whatever ``manager_override.apply`` produced (English
-    name preferred, Arabic fallback — see ``core.manager_override``); when no
-    manager is picked, falls back to ``DEFAULT_MANAGER_NAME`` so the template
-    still has a value to render.
+    name preferred, Arabic fallback — see ``core.manager_override``). With no
+    manager picked the signing block stays empty until someone signs: the letter
+    never names a manager nobody chose.
     """
     out = _adapt_common(data)
     # General Book overrides the date format and discards the default the common
@@ -369,10 +387,7 @@ def _adapt_general_book(data: dict[str, Any]) -> dict[str, Any]:
     else:
         parts = [p.strip() for p in cc_str.split(",") if p.strip()]
         out["cc"] = "\n".join(parts)
-    # Default manager_name when no picker / override resolved it — the template
-    # never has to render a blank signature line.
-    if not (out.get("manager_name") or "").strip():
-        out["manager_name"] = DEFAULT_MANAGER_NAME
+    _blank_title_without_manager(out)
     # Submitter G-number for the footer on every page (``{{ submitter_g }}``).
     out["submitter_g"] = str(data.get("submitter_g") or "")
     # recipient_id → recipient_name is resolved upstream on the REQUEST session
@@ -1417,7 +1432,7 @@ _FORM_REGISTRY: dict[str, dict[str, Any]] = {
         "adapter": _adapt_admin_leave,
         "post_process": _pp_admin_leave,
     },
-    "Warning Form": {"adapter": _adapt_common, "post_process": None},
+    "Warning Form": {"adapter": _adapt_warning, "post_process": None},
     # The templates render every item, then paginate complete receipt sheets.
     "Passport Release List": {"adapter": _adapt_common, "post_process": paginate_release_list},
     "Work ID Release List": {"adapter": _adapt_common, "post_process": paginate_release_list},
@@ -1425,7 +1440,7 @@ _FORM_REGISTRY: dict[str, dict[str, Any]] = {
     # Report: no-classification, no-ref General Book paper; reuses the General
     # Book body + footer pipeline, submitter G-number included.
     "Report": {"adapter": _adapt_report, "post_process": _pp_general_book},
-    "Inmate Conduct Violations": {"adapter": _adapt_common, "post_process": None},
+    "Inmate Conduct Violations": {"adapter": _adapt_inmate_violations, "post_process": None},
     "Vehicle Fines": {"adapter": _adapt_common, "post_process": None},
     "Vehicle Accident Report": {"adapter": _adapt_common, "post_process": None},
     "Vehicle Mileage Log": {"adapter": _adapt_general_book, "post_process": _pp_header_reference},

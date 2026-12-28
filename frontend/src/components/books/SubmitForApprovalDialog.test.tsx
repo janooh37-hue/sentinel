@@ -2,7 +2,7 @@
  * Submit stays focusable but inert, and says why, until an approver is chosen.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -26,7 +26,7 @@ vi.mock('@/lib/api', async (orig) => {
         doc_manager_name: null,
         doc_manager_has_signature: true,
       }),
-      listApprovers: vi.fn().mockResolvedValue([{ id: 2, name: 'Manager Khalid', is_default: false }]),
+      listApprovers: vi.fn().mockResolvedValue([{ id: 2, name: 'Manager Khalid', is_default: false, is_branch_manager: false }]),
       listReviewerCandidates: vi.fn().mockResolvedValue([]),
       submitBook: vi.fn().mockResolvedValue({ id: 48, ref_number: 'GS-48' }),
     },
@@ -59,8 +59,8 @@ describe('SubmitForApprovalDialog — submit reason', () => {
     vi.mocked(api.submitBook).mockClear()
     vi.mocked(api.getBook).mockResolvedValue({ id: 48, can_write: true } as never)
     vi.mocked(api.listApprovers).mockResolvedValue([
-      { id: 2, name: 'Manager Khalid', is_default: false },
-      { id: 3, name: 'Branch Ali', is_default: false },
+      { id: 2, name: 'Manager Khalid', is_default: false, is_branch_manager: false },
+      { id: 3, name: 'Branch Ali', is_default: false, is_branch_manager: true },
     ])
     vi.mocked(api.submitBook).mockResolvedValue({ id: 48, ref_number: 'GS-48' } as never)
   })
@@ -95,19 +95,35 @@ describe('SubmitForApprovalDialog — submit reason', () => {
     renderDialog()
     const project = await screen.findByRole('combobox', { name: 'Project Manager' })
     const branch = screen.getByRole('combobox', { name: 'Branch Manager' })
-    await userEvent.selectOptions(project, '2')
+    expect(within(project).getAllByRole('option')).toHaveLength(3)
+    expect(within(branch).getAllByRole('option').map((option) => option.textContent)).toEqual(['Select a branch manager…', 'Branch Ali'])
+    await userEvent.selectOptions(project, '3')
     const submit = screen.getByRole('button', { name: 'Send for approval' })
     expect(submit).toHaveAttribute('aria-disabled', 'true')
     await userEvent.click(submit)
     expect(api.submitBook).not.toHaveBeenCalled()
-    await userEvent.selectOptions(branch, '2')
+    await userEvent.selectOptions(branch, '3')
     expect(submit).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByText('Branch Manager and Project Manager must be different accounts.')).toBeVisible()
-    await userEvent.selectOptions(branch, '3')
+    await userEvent.selectOptions(project, '2')
     await userEvent.click(submit)
     await waitFor(() => expect(api.submitBook).toHaveBeenCalledWith(48, {
       priority: 'Normal', approver_user_id: 2, branch_approver_user_id: 3, reviewer_user_ids: [],
     }))
+  })
+
+  it('offers only branch managers on a paper a branch manager signs, even when another manager is linked', async () => {
+    vi.mocked(api.getBook).mockResolvedValue({
+      id: 48, can_write: true, doc_manager_user_id: 2, doc_manager_name: 'Manager Khalid',
+      versions: [{ template_id: 'Inmate Conduct Violations' }],
+    } as never)
+    renderDialog()
+    const branch = await screen.findByRole('combobox', { name: 'Branch Manager' })
+    expect(screen.queryByTestId('linked-manager-chip')).not.toBeInTheDocument()
+    expect(within(branch).getAllByRole('option').map((option) => option.textContent)).toEqual(['Select a branch manager…', 'Branch Ali'])
+    await userEvent.selectOptions(branch, '3')
+    await userEvent.click(screen.getByRole('button', { name: 'Send for approval' }))
+    await waitFor(() => expect(api.submitBook).toHaveBeenCalledWith(48, expect.objectContaining({ approver_user_id: 3 })))
   })
 
   it.each(['General Book', 'Leave Permit Form'])('does not ask for a branch manager for %s', async (template) => {

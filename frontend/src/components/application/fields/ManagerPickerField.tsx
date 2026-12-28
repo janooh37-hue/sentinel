@@ -23,7 +23,8 @@ export function ManagerPickerField({
   label_en,
   label_ar,
   required,
-}: FieldProps): React.JSX.Element {
+  branchManagersOnly = false,
+}: FieldProps & { branchManagersOnly?: boolean }): React.JSX.Element {
   const { i18n, t } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const label = isAr ? label_ar : label_en
@@ -45,14 +46,16 @@ export function ManagerPickerField({
     staleTime: 5 * 60 * 1000,
   })
 
+  const offered = branchManagersOnly ? managers.filter((m) => m.is_branch_manager) : managers
+  const hint = required ? undefined : t('application.managerPickerHint')
   const q = query.toLowerCase()
   const filtered = query.trim()
-    ? managers.filter(
+    ? offered.filter(
         (m) =>
           (m.name_en ?? '').toLowerCase().includes(q) ||
           (m.name_ar ?? '').toLowerCase().includes(q),
       )
-    : managers
+    : offered
 
   const error = (errors[name] as { message?: string } | undefined)?.message
 
@@ -145,7 +148,7 @@ export function ManagerPickerField({
                     setActiveIndex(-1)
                   }}
                   onKeyDown={onKeyDown}
-                  title={t('application.managerPickerHint')}
+                  title={hint}
                 />
                 {field.value && (
                   <Button
@@ -216,7 +219,7 @@ export function ManagerPickerField({
           {t('application.pickerLoadError')}
         </span>
       )}
-      <p className="text-xs text-muted-foreground">{t('application.managerPickerHint')}</p>
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       {error && (
         <span role="alert" className="text-xs text-destructive">
           {error}

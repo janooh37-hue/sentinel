@@ -10,6 +10,7 @@
  *    back to the approver <select> otherwise or after "Change" is clicked.
  *  - No-signature warning (amber inline note) when the linked manager has no
  *    signature on file. Submit stays ENABLED (lenient — manager adds it later).
+ *  - A branch stage, and a paper a branch manager signs, list branch managers only.
  *  - Reviewers multi-select (bounded checkbox list) from listReviewerCandidates,
  *    excluding the currently-selected approver.
  *  - Submit calls api.submitBook, invalidates ['books'], ['books','awaiting'],
@@ -66,9 +67,20 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
   const docManagerHasSignature: boolean = book?.doc_manager_has_signature ?? true
   // A Report already carries its author's signature: the manager only reviews it.
   const isReport = book?.service_id === 'Report'
-  const requiresBranch = book?.versions?.at(-1)?.template_id === 'Administrative Leave Form'
+  const templateId = book?.versions?.at(-1)?.template_id
+  const requiresBranch = templateId === 'Administrative Leave Form'
+  // This paper's only signature is a branch manager's.
+  const branchSigns = templateId === 'Inmate Conduct Violations'
   const sendLabel = t(isReport ? 'books.approval.sendForReview' : 'books.approval.submitForApproval')
-  const managerLabel = t(isReport ? 'books.approval.reviewManager' : requiresBranch ? 'books.approval.projectManager' : 'books.approval.signingManager')
+  const managerLabel = t(
+    isReport
+      ? 'books.approval.reviewManager'
+      : requiresBranch
+        ? 'books.approval.projectManager'
+        : branchSigns
+          ? 'books.approval.branchManager'
+          : 'books.approval.signingManager',
+  )
 
   // --- approver candidates (for the <select> fallback) ---
   const approversQuery = useQuery({
@@ -78,7 +90,9 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
     staleTime: 5 * 60_000,
   })
 
-  const approvers: ApproverOptionRead[] = approversQuery.data ?? []
+  const allApprovers: ApproverOptionRead[] = approversQuery.data ?? []
+  const branchManagers = allApprovers.filter((a) => a.is_branch_manager)
+  const approvers = branchSigns ? branchManagers : allApprovers
 
   // Preselect the admin-designated default manager (forms signing paths,
   // 2026-06-11 §5) while the picker is untouched — derived, not synced
@@ -90,16 +104,18 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
   //  2. linked doc manager id
   //  3. default approver from the list
   //  4. ''
+  const linkedAllowed =
+    docManagerUserId != null && (!branchSigns || branchManagers.some((a) => a.id === docManagerUserId))
   const selectedUserId =
     pickedUserId ??
-    (docManagerUserId != null
+    (linkedAllowed
       ? String(docManagerUserId)
       : defaultApproverId != null
         ? String(defaultApproverId)
         : '')
 
   // Whether we're showing the linked-manager chip (not manually overridden).
-  const showLinkedChip = docManagerUserId != null && pickedUserId === null
+  const showLinkedChip = linkedAllowed && pickedUserId === null
 
   // --- reviewer candidates ---
   const reviewerQuery = useQuery({
@@ -146,6 +162,8 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
         toast.error(t('books.approval.managerNotLinked'))
       } else if (err instanceof ApiError && err.code === 'BRANCH_APPROVER_REQUIRED') {
         toast.error(t('books.approval.branchApproverRequired'))
+      } else if (err instanceof ApiError && err.code === 'BRANCH_APPROVER_NOT_ELIGIBLE') {
+        toast.error(t('books.approval.branchApproverNotEligible'))
       } else if (err instanceof ApiError && err.code === 'BRANCH_APPROVER_SAME_AS_PROJECT') {
         toast.error(t('books.approval.branchApproverDistinct'))
       } else if (err instanceof ApiError && err.code === 'BRANCH_STAGE_WORD_REVISION_UNSUPPORTED') {
@@ -297,9 +315,9 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
               ) : approvers.length === 0 ? (
                 /* Empty state: no approvers configured at all */
                 <div className="rounded-lg border border-warning/40 bg-warning-soft/50 p-4">
-                  <p className="text-[0.84em] font-semibold text-foreground">{t('books.approval.noApproversTitle')}</p>
-                  <p className="mt-1 text-[0.8em] text-muted-foreground">{t('books.approval.noApproversBody')}</p>
-                  {canApprove && (
+                  <p className="text-[0.84em] font-semibold text-foreground">{t(branchSigns ? 'books.fleetReporter.noCandidatesTitle' : 'books.approval.noApproversTitle')}</p>
+                  <p className="mt-1 text-[0.8em] text-muted-foreground">{t(branchSigns ? 'books.fleetReporter.noCandidatesBody' : 'books.approval.noApproversBody')}</p>
+                  {canApprove && !branchSigns && (
                     <p className="mt-1 text-[0.8em] text-muted-foreground">{t('books.approval.noApproversSelfHint')}</p>
                   )}
                   <button
@@ -319,7 +337,7 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
                     className="w-full rounded-lg border border-hairline bg-background px-3 py-2 text-[0.84em] text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30"
                     aria-label={managerLabel}
                   >
-                    <option value="">{t(isReport ? 'books.approval.selectReviewManager' : 'books.approval.selectApprover')}</option>
+                    <option value="">{t(isReport ? 'books.approval.selectReviewManager' : branchSigns ? 'books.approval.selectBranchManager' : 'books.approval.selectApprover')}</option>
                     {approvers.map((a) => (
                       <option key={a.id} value={a.id}>{pickEmployeeName({ name_en: a.name ?? '', name_ar: a.name_ar }, i18n.language)}</option>
                     ))}
@@ -343,10 +361,13 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
                   className="w-full rounded-lg border border-hairline bg-background px-3 py-2 text-[0.84em] text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30"
                 >
                   <option value="">{t('books.approval.selectBranchManager')}</option>
-                  {approvers.map((a) => (
+                  {branchManagers.map((a) => (
                     <option key={a.id} value={a.id}>{pickEmployeeName({ name_en: a.name ?? '', name_ar: a.name_ar }, i18n.language)}</option>
                   ))}
                 </select>
+                {approversQuery.isSuccess && branchManagers.length === 0 && (
+                  <p className="mt-2 text-[0.76em] text-warning">{t('books.fleetReporter.noCandidatesBody')}</p>
+                )}
               </div>
             )}
 

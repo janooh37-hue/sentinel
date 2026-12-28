@@ -49,6 +49,8 @@ export interface TemplateField {
   columns?: { key: string; label_en: string; label_ar: string }[]
   /** items_table only: fixed row capacity backing the DOCX's `item(i, …)` cells. */
   max_rows?: number
+  /** manager_picker only: a branch manager signs this paper, so list no one else. */
+  branch_managers_only?: boolean
   /** Optional store catalogue suggestions; entered rows retain their legacy shape. */
   item_catalog?: components['schemas']['TemplateField']['item_catalog']
 }

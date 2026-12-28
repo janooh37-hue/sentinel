@@ -35,6 +35,7 @@ from app.db.models import (
 from app.db.session import attach_sqlite_pragmas, get_db
 from app.main import create_app
 from app.services import perm_service
+from tests.conftest import make_branch_manager
 
 
 @pytest.fixture()
@@ -1050,6 +1051,7 @@ def test_admin_leave_api_builds_ordered_chain_and_only_active_stage_is_actionabl
 
     submitter = _user(api_db, "branch-submit@x.ae", "admin")
     branch = _user(api_db, "branch-manager@x.ae", "manager")
+    make_branch_manager(api_db, branch)
     project = _user(api_db, "project-manager@x.ae", "manager")
     book = _submitted_book(api_db, book_id=1, ref="HR-0001", submitter=submitter, approver=project)
     version = book.versions[0]

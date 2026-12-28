@@ -131,7 +131,13 @@ def fleet_env(api_db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     db.add_all(
         [
             Manager(name_en="Line Manager", name_ar="المدير المباشر", user_id=line.id, active=True),
-            Manager(name_en="Branch Manager", name_ar="مدير الفرع", user_id=branch.id, active=True),
+            Manager(
+                name_en="Branch Manager",
+                name_ar="مدير الفرع",
+                title="مدير فرع",
+                user_id=branch.id,
+                active=True,
+            ),
         ]
     )
     reporter = _user(

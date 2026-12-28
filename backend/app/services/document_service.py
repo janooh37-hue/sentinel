@@ -1690,6 +1690,8 @@ def _build_template_data(
                     "Administrative Leave Form",
                     "Inmate Conduct Violations",
                     "Material Request Form (Arabic)",
+                    "Warning Form",
+                    "Resignation Letter",
                 )
             ),
         )
@@ -2808,8 +2810,8 @@ def generate_document(
     # both revise scenarios (so a returned Material Request auto-resubmits,
     # a revised Violation goes back to awaiting_scan, an auto form
     # re-approves). ``chain`` books keep the existing none → submit flow,
-    # and so does an ``in_app`` book when no default manager is set (the
-    # Submit dialog takes over, preselecting the default).
+    # and so does an ``in_app`` book whose operator picked no manager with a
+    # login account: the signer is chosen in the Submit dialog, never here.
     # ------------------------------------------------------------------
     if commit and _logged_book is not None and _state_version is not None and is_scoped_author:
         # Scoped role: no approval steps, no signature, no default-manager
@@ -2875,15 +2877,10 @@ def generate_document(
             _state_version.status = "awaiting_scan"
         elif signing_path == "in_app":
             assignee_id: int | None = None
-            if _doc_mgr is not None and _doc_mgr.user_id is not None:
+            if manager_id is not None and _doc_mgr is not None and _doc_mgr.user_id is not None:
                 linked = db.get(User, _doc_mgr.user_id)
                 if linked is not None and linked.status == "active":
                     assignee_id = linked.id
-            if assignee_id is None:
-                default_mgr = db.execute(
-                    select(User).where(User.is_default_manager.is_(True), User.status == "active")
-                ).scalar_one_or_none()
-                assignee_id = default_mgr.id if default_mgr is not None else None
             if assignee_id is not None:
                 submitted_at = datetime.now(UTC).replace(tzinfo=None)
                 _state_version.approval_steps.append(

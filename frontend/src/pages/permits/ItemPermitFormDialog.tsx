@@ -1,11 +1,11 @@
 /**
  * ItemPermitFormDialog — issue (or edit) an item-entry permit: the materials an
- * employee may bring into a zone. Create also picks the signing manager and
- * whether to send the generated 1/5 letter for approval straight away.
+ * employee may bring into a zone, and the manager who signs its letter. Create
+ * also picks whether to send the generated 1/5 letter for approval straight away.
  */
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { Check, Plus, Trash2 } from 'lucide-react'
@@ -21,6 +21,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { SigningManagerSelect } from '@/components/books/SigningManagerSelect'
 import { NotifyEmployeeToggle as ToggleRow } from '@/components/notify/NotifyEmployeeToggle'
 import { EmployeePicker } from '@/pages/application/EmployeePicker'
 import { permitEditNotice, reportPermitEdit } from './permitEdit'
@@ -109,7 +110,6 @@ export function ItemPermitFormDialog({
     defaultValues: defaults(permit),
   })
   const { fields, append, remove } = useFieldArray({ control, name: 'items' })
-  const managerId = useWatch({ control, name: 'manager_id' })
   const sendForApproval = useWatch({ control, name: 'send_for_approval' })
 
   // Re-seed each time the dialog opens so a reopen starts clean (create) or
@@ -117,16 +117,6 @@ export function ItemPermitFormDialog({
   useEffect(() => {
     if (open) reset(defaults(permit))
   }, [open, permit, reset])
-
-  // Managers list (only needed in create mode; skip in edit)
-  const { data: managers } = useQuery({
-    queryKey: ['managers-list'],
-    queryFn: () => api.listManagers(),
-    enabled: !isEdit,
-    staleTime: 60_000,
-  })
-  // The approval chain reaches the manager through his linked login account.
-  const canRoute = Boolean(managers?.find((m) => m.id === managerId)?.user_id)
 
   const mutation = useMutation({
     mutationFn: (v: Values): Promise<ItemPermitRead> => {
@@ -138,7 +128,10 @@ export function ItemPermitFormDialog({
         items: v.items,
       }
       return permit
-        ? api.updateItemPermit(permit.id, body)
+        ? api.updateItemPermit(
+            permit.id,
+            v.manager_id === permit.manager_id ? body : { ...body, manager_id: v.manager_id },
+          )
         : api.createItemPermit({
             ...body,
             manager_id: v.manager_id,
@@ -300,23 +293,20 @@ export function ItemPermitFormDialog({
               })}
             </div>
 
-            {/* Signing manager — create only */}
-            {!isEdit && (
-              <label className="flex flex-col gap-1.5">
-                <span className="text-xs text-muted-foreground">{t('permits.form.signingManager')}</span>
-                <select
-                  className={inputCls}
-                  {...register('manager_id', { setValueAs: (v) => (v ? Number(v) : null) })}
-                >
-                  <option value="">—</option>
-                  {managers?.filter((m) => m.active).map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name_en ?? m.name_ar ?? m.title ?? String(m.id)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            {/* The chain routes via the manager's login account. Without one
+                the letter silently stays a draft — say so before it happens. */}
+            <Controller
+              control={control}
+              name="manager_id"
+              render={({ field }) => (
+                <SigningManagerSelect
+                  label={t('permits.form.signingManager')}
+                  value={field.value}
+                  onChange={field.onChange}
+                  unroutableHint={!isEdit && sendForApproval ? t('permits.form.sendForApprovalUnroutable') : undefined}
+                />
+              )}
+            />
 
             {/* Send for approval — on by default; off holds the letter as a draft */}
             {!isEdit && (
@@ -333,13 +323,6 @@ export function ItemPermitFormDialog({
                     />
                   )}
                 />
-                {/* The chain routes via the manager's login account. Without one
-                    the letter silently stays a draft — say so before it happens. */}
-                {sendForApproval && !canRoute && (
-                  <p className="text-[0.75em] text-warning">
-                    {t('permits.form.sendForApprovalUnroutable')}
-                  </p>
-                )}
               </div>
             )}
           </div>

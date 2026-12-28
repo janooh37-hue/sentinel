@@ -179,7 +179,7 @@ function renderField(
       return <CheckboxField key={field.id} {...common} />
 
     case 'manager_picker':
-      return <ManagerPickerField key={field.id} {...common} />
+      return <ManagerPickerField key={field.id} {...common} branchManagersOnly={field.branch_managers_only} />
 
     case 'submitter_picker':
       return <SubmitterPickerField key={field.id} {...common} />

@@ -22,7 +22,7 @@ vi.mock('./PermitSendButton', () => ({ PermitSendButton: () => null }))
 vi.mock('@/lib/api', async (importOriginal) => {
   const mod = await importOriginal<typeof ApiModule>()
   return { ...mod, api: { ...mod.api,
-    listManagers: vi.fn().mockResolvedValue([]),
+    listManagers: vi.fn(),
     getItemPermit: vi.fn(), createItemPermit: vi.fn(), updateItemPermit: vi.fn(),
     submitItemPermitApproval: vi.fn(), deleteItemPermit: vi.fn(),
   } }
@@ -38,6 +38,9 @@ const permit: ItemPermitRead = {
 const zones = [undefined, 'red', 'green', 'work_residence']
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(api.listManagers).mockResolvedValue([
+    { id: 5, name_en: 'Chosen Manager', active: true, user_id: 50 },
+  ] as never)
   vi.mocked(api.getItemPermit).mockResolvedValue(permit)
   vi.mocked(api.createItemPermit).mockResolvedValue(permit)
   vi.mocked(api.updateItemPermit).mockResolvedValue(permit)
@@ -69,6 +72,16 @@ it.each([
   })
 })
 
+it('changes the signing manager of a saved item permit', async () => {
+  render(<QueryClientProvider client={new QueryClient()}>
+    <ItemPermitFormDialog open permit={permit} onOpenChange={vi.fn()} />
+  </QueryClientProvider>)
+  await screen.findByRole('option', { name: 'Chosen Manager' })
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: /signing manager/i }), '5')
+  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(api.updateItemPermit).toHaveBeenCalledWith(1, expect.objectContaining({ manager_id: 5 })))
+})
+
 it.each(['create', 'edit', 'submit', 'delete'] as const)('%s invalidates every cached item-permit summary zone', async (action) => {
   const user = userEvent.setup()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
@@ -87,6 +100,12 @@ it.each(['create', 'edit', 'submit', 'delete'] as const)('%s invalidates every c
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
   } else if (action === 'submit') {
     await user.click(await screen.findByRole('button', { name: 'Send for approval' }))
+    const send = screen.getByRole('button', { name: 'Send to manager' })
+    expect(send).toBeDisabled()
+    await screen.findByRole('option', { name: 'Chosen Manager' })
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Signing manager' }), '5')
+    await user.click(send)
+    await waitFor(() => expect(api.submitItemPermitApproval).toHaveBeenCalledWith(1, 5))
   } else {
     await user.click(await screen.findByRole('button', { name: 'Delete' }))
     const confirm = screen.getByRole('dialog', { name: 'Delete item permit' })

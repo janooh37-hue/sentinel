@@ -42,6 +42,7 @@ const MANAGER_ROW = {
   user_id: null,
   user_name: null,
   has_signature: false,
+  is_branch_manager: false,
 }
 
 function renderSection(): void {
@@ -69,6 +70,7 @@ describe('ManagersSection', () => {
       user_id: null,
       user_name: null,
       has_signature: false,
+      is_branch_manager: false,
     })
 
     renderSection()

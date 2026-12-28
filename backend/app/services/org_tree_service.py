@@ -6,8 +6,8 @@ import json
 from datetime import date
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, exists, func, select
+from sqlalchemy.orm import Session, aliased
 
 from app.db.models import (
     AuditLog,
@@ -16,6 +16,30 @@ from app.db.models import (
     TimesheetRosterAssignment,
     User,
 )
+
+
+def employees_holding(db: Session, system_key: str) -> set[str]:
+    """Employees whose current designation is the built-in ``system_key``."""
+    later = aliased(TimesheetRosterAssignment)
+    month_start = date.today().replace(day=1)
+    return set(
+        db.scalars(
+            select(TimesheetRosterAssignment.employee_id)
+            .join(
+                TimesheetDesignation,
+                TimesheetDesignation.id == TimesheetRosterAssignment.designation_id,
+            )
+            .where(
+                TimesheetDesignation.system_key == system_key,
+                TimesheetRosterAssignment.effective_from <= month_start,
+                ~exists().where(
+                    later.employee_id == TimesheetRosterAssignment.employee_id,
+                    later.effective_from <= month_start,
+                    later.effective_from > TimesheetRosterAssignment.effective_from,
+                ),
+            )
+        )
+    )
 
 
 def list_nodes(db: Session) -> list[tuple[Employee, TimesheetDesignation | None]]:

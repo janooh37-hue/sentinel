@@ -300,18 +300,24 @@ def update_item_permit(
     return get_item_permit(db, permit_id)
 
 
-def submit_item_permit_book(db: Session, permit_id: int, *, user: User) -> ItemPermit:
-    """Manual "Send for approval". Unlike the auto paths this does NOT swallow
-    chain errors — the operator sees exactly why it can't be sent."""
+def submit_item_permit_book(
+    db: Session, permit_id: int, *, manager_id: int | None = None, user: User
+) -> ItemPermit:
+    """Manual "Send for approval", to the chosen manager. Unlike the auto paths
+    this does NOT swallow chain errors — the operator sees exactly why it can't
+    be sent."""
     actor = user.email
     row = get_item_permit(db, permit_id)
     if row.book_id is None:
         raise ValidationFailedError(
             "ITEM_PERMIT_NO_BOOK", "This permit has no generated letter to submit.", id=permit_id
         )
+    if manager_id is not None:
+        row.manager_id = manager_id  # saved with the submission; a refusal rolls it back
     permit_service.submit_letter_book(
         db,
         row.book_id,
+        manager_id=manager_id,
         actor=actor,
         record_access_user=user,
         audit=partial(

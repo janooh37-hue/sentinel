@@ -53,6 +53,7 @@ from app.services import (
     sms_templates,
     word_book_service,
 )
+from tests.conftest import make_branch_manager, make_user
 
 
 @pytest.fixture()
@@ -95,7 +96,7 @@ def _make_gate_env(db_session, tmp_path, monkeypatch):
     db_session.flush()
     manager = Manager(name_en="Gate Manager", user_id=signer.id)
     db_session.add(manager)
-    db_session.commit()
+    make_branch_manager(db_session, branch)
     signature = tmp_path / "signature.png"
     Image.new("RGBA", (100, 40), (0, 0, 0, 255)).save(signature)
     monkeypatch.setattr(
@@ -1191,9 +1192,10 @@ def test_deleted_leave_gets_no_message_on_signing(gate_env, template, fields):
     [
         ("missing", "BRANCH_APPROVER_REQUIRED"),
         ("same", "BRANCH_APPROVER_SAME_AS_PROJECT"),
-        ("inactive", "APPROVER_NOT_ELIGIBLE"),
-        ("unprivileged", "APPROVER_NOT_ELIGIBLE"),
-        ("unknown", "APPROVER_NOT_ELIGIBLE"),
+        ("inactive", "BRANCH_APPROVER_NOT_ELIGIBLE"),
+        ("unprivileged", "BRANCH_APPROVER_NOT_ELIGIBLE"),
+        ("unknown", "BRANCH_APPROVER_NOT_ELIGIBLE"),
+        ("another manager", "BRANCH_APPROVER_NOT_ELIGIBLE"),
     ],
 )
 def test_admin_leave_requires_distinct_eligible_branch_approver(gate_env, selection, expected_code):
@@ -1210,6 +1212,8 @@ def test_admin_leave_requires_distinct_eligible_branch_approver(gate_env, select
         env.branch.role = "operator"
     elif selection == "unknown":
         branch_id = 999999
+    elif selection == "another manager":
+        branch_id = make_user(env.db, role="manager", email="other-manager@gate.test").id
     env.db.commit()
     with pytest.raises(document_service.ValidationFailedError) as caught:
         book_service.submit_for_approval(

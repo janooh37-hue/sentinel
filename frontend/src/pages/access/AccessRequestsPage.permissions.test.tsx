@@ -83,12 +83,12 @@ beforeEach(async () => {
   permissionState.canManageUsers = true
   permissionState.mobile = false
   vi.spyOn(api, 'listApprovers').mockResolvedValue([
-    { id: 42, name: 'Reporter himself', name_ar: 'المُبلّغ نفسه', is_default: false },
-    { id: 7, name: 'Approving Manager', name_ar: 'المدير المعتمد', is_default: false },
+    { id: 42, name: 'Reporter himself', name_ar: 'المُبلّغ نفسه', is_default: false, is_branch_manager: false },
+    { id: 7, name: 'Approving Manager', name_ar: 'المدير المعتمد', is_default: false, is_branch_manager: false },
   ])
   vi.spyOn(api, 'listManagers').mockResolvedValue([
-    { id: 1, user_id: 7, name_en: 'Approving Manager', name_ar: null, title: null, active: true, has_signature: false },
-    { id: 2, user_id: 42, name_en: 'Reporter himself', name_ar: null, title: null, active: true, has_signature: false },
+    { id: 1, user_id: 7, name_en: 'Approving Manager', name_ar: null, title: null, active: true, has_signature: false, is_branch_manager: false },
+    { id: 2, user_id: 42, name_en: 'Reporter himself', name_ar: null, title: null, active: true, has_signature: false, is_branch_manager: false },
   ])
   vi.spyOn(api, 'setLineManager').mockResolvedValue(user({ role: 'fleet_reporter', line_manager_user_id: 7 }))
   vi.spyOn(api, 'listAuthUsers').mockResolvedValue([])
@@ -193,14 +193,14 @@ describe('Fleet reporter line manager', () => {
 
   it('excludes approvers without an active linked Manager row and signers without approval capability', async () => {
     vi.mocked(api.listApprovers).mockResolvedValue([
-      { id: 7, name: 'Approving Manager', is_default: false },
-      { id: 8, name: 'No Manager row', is_default: false },
-      { id: 9, name: 'Inactive Manager row', is_default: false },
+      { id: 7, name: 'Approving Manager', is_default: false, is_branch_manager: false },
+      { id: 8, name: 'No Manager row', is_default: false, is_branch_manager: false },
+      { id: 9, name: 'Inactive Manager row', is_default: false, is_branch_manager: false },
     ])
     vi.mocked(api.listManagers).mockResolvedValue([
-      { id: 1, user_id: 7, name_en: 'Approving Manager', name_ar: null, title: null, active: true, has_signature: false },
-      { id: 2, user_id: 9, name_en: 'Inactive Manager row', name_ar: null, title: null, active: false, has_signature: false },
-      { id: 3, user_id: 10, name_en: 'Signer without approval', name_ar: null, title: null, active: true, has_signature: false },
+      { id: 1, user_id: 7, name_en: 'Approving Manager', name_ar: null, title: null, active: true, has_signature: false, is_branch_manager: false },
+      { id: 2, user_id: 9, name_en: 'Inactive Manager row', name_ar: null, title: null, active: false, has_signature: false, is_branch_manager: false },
+      { id: 3, user_id: 10, name_en: 'Signer without approval', name_ar: null, title: null, active: true, has_signature: false, is_branch_manager: false },
     ])
     renderRow(user({ role: 'fleet_reporter' }))
     await userEvent.click(await screen.findByRole('combobox', { name: 'Line manager' }))

@@ -17,6 +17,8 @@ import { toast } from '@/lib/toast'
 import { api, apiErrorMessage, ApiError, type PermitRead, type PermitValidityPeriod } from '@/lib/api'
 import { PermitDocumentVersions } from './PermitDocumentVersions'
 import { PermitSendButton } from './PermitSendButton'
+import { SendForApprovalPanel } from './SendForApprovalPanel'
+import { SigningManagerSelect } from '@/components/books/SigningManagerSelect'
 import { RowDocButton } from './RowDocButton'
 import {
   DialogRoot,
@@ -118,6 +120,9 @@ export function PermitDetailDialog({
   >(null)
   const [renewValidity, setRenewValidity] = useState<PermitValidityPeriod>({ value: 1, unit: 'month' })
   const [renewReason, setRenewReason] = useState('')
+  // undefined: not chosen here, so the renewal keeps this permit's manager.
+  const [renewManager, setRenewManager] = useState<number | null | undefined>(undefined)
+  const [sendOpen, setSendOpen] = useState(false)
   const [revokeReason, setRevokeReason] = useState('')
   // On by default: the renewal lets the same people in for the next period.
   const [revokeRenewal, setRevokeRenewal] = useState(true)
@@ -135,6 +140,8 @@ export function PermitDetailDialog({
       setPasted('')
       setRenewOpen(false)
       setRenewReason('')
+      setRenewManager(undefined)
+      setSendOpen(false)
     }
   }
   const suggestId = useId()
@@ -200,11 +207,13 @@ export function PermitDetailDialog({
     mutationFn: () => forThisAccount(qc, () => api.renewPermit(permitId, {
       validity: renewValidity,
       reason: renewReason.trim() || undefined,
+      manager_id: renewManager ?? undefined,
     })),
     onSuccess: (renewal) => {
       invalidate()
       setRenewOpen(false)
       setRenewReason('')
+      setRenewManager(undefined)
       toast.success(t('permits.renew.issued'), { reference: renewal.permit_no ?? undefined })
       const open = (): void => onOpenPermit(renewal.id)
       if (draft) guard.ask(open)
@@ -231,9 +240,10 @@ export function PermitDetailDialog({
   })
 
   const submitApproval = useMutation({
-    mutationFn: () => forThisAccount(qc, () => api.submitPermitApproval(permitId)),
+    mutationFn: (managerId: number) => forThisAccount(qc, () => api.submitPermitApproval(permitId, managerId)),
     onSuccess: () => {
       invalidate()
+      setSendOpen(false)
       toast.success(t('permits.approval.sentToast'))
     },
     onError: onErr,
@@ -475,6 +485,15 @@ export function PermitDetailDialog({
                 )}
               </div>
 
+              {sendOpen && canSend && (
+                <SendForApprovalPanel
+                  managerId={permit.manager_id ?? null}
+                  pending={submitApproval.isPending}
+                  onSend={(managerId) => submitApproval.mutate(managerId)}
+                  onCancel={() => setSendOpen(false)}
+                />
+              )}
+
               {/* Renew panel */}
               {renewOpen && canEdit && !isRevoked && permit.renewed_by_id == null && (
                 <div ref={renewPanel} className="flex flex-col gap-2 rounded-lg border border-border p-3">
@@ -499,6 +518,13 @@ export function PermitDetailDialog({
                       onChange={(e) => setRenewReason(e.target.value)}
                     />
                   </label>
+                  <SigningManagerSelect
+                    label={t('books.approval.signingManager')}
+                    value={renewManager ?? permit.manager_id ?? null}
+                    onChange={setRenewManager}
+                    disabled={renew.isPending}
+                    unroutableHint={t('permits.form.sendForApprovalUnroutable')}
+                  />
                   <div className="flex justify-end gap-2">
                     <Button type="button" variant="ghost" onClick={() => setRenewOpen(false)}>
                       {t('common.cancel')}
@@ -939,8 +965,12 @@ export function PermitDetailDialog({
                 {canSend && (
                   <Button
                     type="button"
-                    disabled={submitApproval.isPending}
-                    onClick={() => submitApproval.mutate()}
+                    aria-expanded={sendOpen}
+                    onClick={() => {
+                      setSendOpen((open) => !open)
+                      setRenewOpen(false)
+                      setRevokeOpen(false)
+                    }}
                   >
                     <Send className="me-1.5 h-4 w-4" aria-hidden />
                     {t('permits.detail.sendForApproval')}
@@ -958,8 +988,10 @@ export function PermitDetailDialog({
                     onClick={() => {
                       setRenewValidity({ value: 1, unit: 'month' })
                       setRenewReason('')
+                      setRenewManager(undefined)
                       setRenewOpen((v) => !v)
                       setRevokeOpen(false)
+                      setSendOpen(false)
                     }}
                   >
                     {t('permits.actions.renew')}
@@ -972,6 +1004,7 @@ export function PermitDetailDialog({
                     onClick={() => {
                       setRevokeOpen((v) => !v)
                       setRenewOpen(false)
+                      setSendOpen(false)
                     }}
                   >
                     {t('permits.actions.revoke')}

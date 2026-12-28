@@ -62,6 +62,11 @@ function Actions({ book = BOOK, openOverlay }: { book?: BookRead; openOverlay?: 
   return <>{reply.actions.map((action) => <button key={action.key} onClick={action.onSelect}>{action.label}</button>)}{reply.dialog}</>
 }
 
+async function chooseManager(): Promise<void> {
+  await screen.findByRole('option', { name: 'Chosen Manager' })
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Signing manager' }), '5')
+}
+
 beforeEach(() => {
   vi.restoreAllMocks()
   vi.clearAllMocks()
@@ -69,6 +74,7 @@ beforeEach(() => {
   auth.authenticated = true
   auth.denied.clear()
   vi.spyOn(api, 'getBookThread').mockResolvedValue([])
+  vi.spyOn(api, 'listManagers').mockResolvedValue([{ id: 5, name_en: 'Chosen Manager', active: true, user_id: 50 }] as never)
 })
 afterEach(cleanup)
 
@@ -89,9 +95,10 @@ describe('derive and reply actions', () => {
     await userEvent.selectOptions(level, 'directed')
     await userEvent.click(attached)
     expect(level).toHaveValue('secret')
+    await chooseManager()
     await userEvent.click(screen.getByRole('button', { name: 'Reply' }))
     await waitFor(() => expect(derive).toHaveBeenCalledWith(7, {
-      kind: 'reply', confidentiality: 'secret', attach_reference: true, classification_code: '1/1',
+      kind: 'reply', confidentiality: 'secret', attach_reference: true, classification_code: '1/1', manager_id: 5,
     }))
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/books/99/word'))
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['books'] })
@@ -115,9 +122,11 @@ describe('derive and reply actions', () => {
     const allowed = await screen.findByRole('option', { name: /2\/1/ })
     expect(screen.queryByRole('option', { name: /3\/1/ })).toBeNull()
     await userEvent.click(allowed)
+    expect(submit).toBeDisabled()
+    await chooseManager()
     await userEvent.click(submit)
     await waitFor(() => expect(derive).toHaveBeenCalledWith(7, {
-      kind: 'based_on', confidentiality: 'general', attach_reference: true, classification_code: '2/1',
+      kind: 'based_on', confidentiality: 'general', attach_reference: true, classification_code: '2/1', manager_id: 5,
     }))
   })
 
@@ -130,6 +139,7 @@ describe('derive and reply actions', () => {
     vi.spyOn(api, 'deriveBook').mockRejectedValue(new ApiError(422, code, 'Server error'))
     mount(<DeriveRecordDialog book={BOOK} kind="reply" open onOpenChange={vi.fn()} />)
     expect(screen.queryByRole('combobox', { name: /Classification/ })).toBeNull()
+    await chooseManager()
     await userEvent.click(screen.getByRole('button', { name: 'Reply' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message, expect.anything()))
   })
@@ -199,9 +209,10 @@ describe('derive and reply actions', () => {
     expect(screen.getByRole('checkbox', { name: 'Attach the original as reference' })).toBeChecked()
     view.rerender(<DeriveRecordDialog book={{ ...BOOK, confidentiality: 'secret' }} kind="based_on" open onOpenChange={close} />)
     expect(screen.getByRole('combobox', { name: 'Level' })).toHaveValue('secret')
+    await chooseManager()
     await userEvent.click(screen.getByRole('button', { name: 'Create from' }))
     await waitFor(() => expect(derive).toHaveBeenCalledWith(7, {
-      kind: 'based_on', confidentiality: 'secret', attach_reference: true, classification_code: '1/1',
+      kind: 'based_on', confidentiality: 'secret', attach_reference: true, classification_code: '1/1', manager_id: 5,
     }))
   })
 

@@ -45,6 +45,7 @@ from app.services import (
     signature_placement_service,
     staging_service,
 )
+from tests.conftest import make_branch_manager
 
 
 @pytest.fixture()
@@ -86,7 +87,7 @@ def env(db_session, tmp_path, monkeypatch):
     db_session.flush()
     manager = Manager(name_en="Sync Manager", user_id=signer.id)
     db_session.add(manager)
-    db_session.commit()
+    make_branch_manager(db_session, branch)
     signature = tmp_path / "signature.png"
     Image.new("RGBA", (100, 40), (0, 0, 0, 255)).save(signature)
     monkeypatch.setattr(

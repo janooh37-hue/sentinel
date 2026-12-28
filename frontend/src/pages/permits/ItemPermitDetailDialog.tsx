@@ -23,6 +23,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { PermitDocumentVersions } from './PermitDocumentVersions'
 import { PermitSendButton } from './PermitSendButton'
+import { SendForApprovalPanel } from './SendForApprovalPanel'
 import { approvalTone, fmtDate, zoneTone, type PermitApprovalState } from './permitUtils'
 
 interface Props {
@@ -46,6 +47,7 @@ export function ItemPermitDetailDialog({
   const canEdit = has('permits.edit')
   const canDelete = has('permits.delete')
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [sendOpen, setSendOpen] = useState(false)
 
   const query = useQuery({
     queryKey: ['item-permit', permitId],
@@ -68,9 +70,10 @@ export function ItemPermitDetailDialog({
   }
 
   const submitApproval = useMutation({
-    mutationFn: () => api.submitItemPermitApproval(permitId),
+    mutationFn: (managerId: number) => api.submitItemPermitApproval(permitId, managerId),
     onSuccess: () => {
       invalidate()
+      setSendOpen(false)
       toast.success(t('permits.approval.sentToast'))
     },
     onError: (err) => toast.error(apiErrorMessage(err)),
@@ -123,6 +126,15 @@ export function ItemPermitDetailDialog({
                   </Badge>
                 )}
               </div>
+
+              {sendOpen && canSend && (
+                <SendForApprovalPanel
+                  managerId={permit.manager_id}
+                  pending={submitApproval.isPending}
+                  onSend={(managerId) => submitApproval.mutate(managerId)}
+                  onCancel={() => setSendOpen(false)}
+                />
+              )}
 
               <dl className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
                 {permit.book_ref && (
@@ -198,8 +210,8 @@ export function ItemPermitDetailDialog({
             {canSend && (
               <Button
                 type="button"
-                disabled={submitApproval.isPending}
-                onClick={() => submitApproval.mutate()}
+                aria-expanded={sendOpen}
+                onClick={() => setSendOpen((open) => !open)}
               >
                 <Send className="me-1.5 h-4 w-4" aria-hidden />
                 {t('permits.detail.sendForApproval')}

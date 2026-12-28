@@ -7,7 +7,7 @@
  */
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, Copy, Upload } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
@@ -23,6 +23,8 @@ import {
 } from '@/lib/api'
 import { DialogRoot, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { SigningManagerSelect } from '@/components/books/SigningManagerSelect'
+import { useSigningManagers } from '@/components/books/useSigningManagers'
 // Generic labelled switch — same control the notify surfaces use.
 import { NotifyEmployeeToggle as ToggleRow } from '@/components/notify/NotifyEmployeeToggle'
 import { cn } from '@/lib/utils'
@@ -196,18 +198,12 @@ function PermitForm({
     }
   }
 
-  const { data: managers } = useQuery({
-    queryKey: ['managers-list'],
-    queryFn: () => api.listManagers(),
-    enabled: !isEdit,
-    staleTime: 60_000,
-  })
-  const activeManagers = managers?.filter((manager) => manager.active) ?? []
+  const { loaded: managersLoaded, managers, canRoute } = useSigningManagers()
+  const startManager = permit ? permit.manager_id : lastManager
   const managerId = pickedManager !== undefined
     ? pickedManager
-    : (activeManagers.find((manager) => manager.id === lastManager)?.id ?? null)
-  // The approval chain reaches the manager through his linked login account.
-  const canRoute = Boolean(activeManagers.find((manager) => manager.id === managerId)?.user_id)
+    : (managers.find((manager) => manager.id === startManager)?.id ?? null)
+  const managerChanged = permit !== null && pickedManager !== undefined && pickedManager !== (permit.manager_id ?? null)
 
   const { companies, previous } = usePreviousPermit(company, !isEdit)
 
@@ -239,6 +235,7 @@ function PermitForm({
     startDate === permit.start_date.slice(0, 10) &&
     validity.value === permit.validity.value && validity.unit === permit.validity.unit &&
     purpose.trim() === (permit.purpose ?? '').trim() &&
+    !managerChanged &&
     sameAccess(accessAreas, accessOf(permit))
 
   /** What stops the permit from being saved, each with the step that fixes it. */
@@ -368,7 +365,7 @@ function PermitForm({
         validity,
         purpose: purpose.trim() || null,
       }
-      if (permit) return saveEdit(permit, header, run)
+      if (permit) return saveEdit(permit, managerChanged ? { ...header, manager_id: managerId } : header, run)
 
       const created = await api.createPermit({
         ...header,
@@ -412,7 +409,7 @@ function PermitForm({
       } else {
         // The page owns the "issued" toast (it knows the new permit_no).
         // Without the list there was no choice to remember.
-        if (managers) setLastManager(managerId)
+        if (managersLoaded) setLastManager(managerId)
       }
       onDone(data)
     },
@@ -635,24 +632,15 @@ function PermitForm({
                   <span className="text-xs text-muted-foreground">{t('permits.form.purpose')}</span>
                   <input className={inputCls} value={purpose} dir="auto" onChange={(e) => setPurpose(e.target.value)} />
                 </label>
+                {/* Without a login account the letter silently stays a draft: say so first. */}
+                <SigningManagerSelect
+                  label={t('permits.form.signingManager')}
+                  value={managerId}
+                  onChange={setPickedManager}
+                  unroutableHint={!isEdit && sendForApproval ? t('permits.form.sendForApprovalUnroutable') : undefined}
+                />
                 {!isEdit && (
                   <>
-                    <label className="flex flex-col gap-1.5">
-                      <span className="text-xs text-muted-foreground">{t('permits.form.signingManager')}</span>
-                      <select
-                        className={inputCls}
-                        value={managerId ?? ''}
-                        onChange={(e) => setPickedManager(e.target.value ? Number(e.target.value) : null)}
-                      >
-                        <option value="">—</option>
-                        {activeManagers.map((manager) => (
-                          <option key={manager.id} value={manager.id}>
-                            {(i18n.language.startsWith('ar') ? manager.name_ar || manager.name_en : manager.name_en || manager.name_ar)
-                              ?? manager.title ?? String(manager.id)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
                     <div className="flex flex-col gap-1.5">
                       <ToggleRow
                         checked={sendForApproval}
@@ -663,10 +651,6 @@ function PermitForm({
                         label={t('permits.form.sendForApproval')}
                         hint={t('permits.form.sendForApprovalHint')}
                       />
-                      {/* Without a login account the letter silently stays a draft: say so first. */}
-                      {sendForApproval && !canRoute && (
-                        <p className="text-xs text-warning">{t('permits.form.sendForApprovalUnroutable')}</p>
-                      )}
                     </div>
                     {/* Optional and last: the issued paper is rarely in hand at creation. */}
                     {canAttach && (
@@ -717,7 +701,7 @@ function PermitForm({
               </dl>
               {stillNeeded ?? (!isEdit && (
                 <p className="text-muted-foreground">
-                  {t(sendForApproval && canRoute ? 'permits.form.readySend' : 'permits.form.readyDraft')}
+                  {t(sendForApproval && canRoute(managerId) ? 'permits.form.readySend' : 'permits.form.readyDraft')}
                 </p>
               ))}
             </aside>
