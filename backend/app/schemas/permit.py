@@ -254,6 +254,9 @@ class PermitUpdate(BaseModel):
     vehicles: list[PermitVehicleSave] = Field(default_factory=list, max_length=200)
     remove_people: list[int] = Field(default_factory=list)
     remove_vehicles: list[int] = Field(default_factory=list)
+    # The ``updated_at`` of the permit as it was opened. The edit is refused when the permit
+    # moved since, also when that was this same edit and only its answer was lost.
+    seen_at: datetime | None = None
 
     @model_validator(mode="after")
     def _reject_explicit_null_access(self) -> PermitUpdate:
@@ -341,6 +344,17 @@ class PermitRead(ORMBase):
     renewed_by_no: str | None = None
     people: list[PermitPersonRead] = Field(default_factory=list)
     vehicles: list[PermitVehicleRead] = Field(default_factory=list)
+
+
+class PermitLetterError(BaseModel):
+    code: str
+    message: str
+
+
+class PermitUpdated(PermitRead):
+    """The saved permit, and why its new letter could not be made if it could not."""
+
+    letter_error: PermitLetterError | None = None
 
 
 class PermitLetterReplaced(BaseModel):

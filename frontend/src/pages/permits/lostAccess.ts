@@ -1,11 +1,13 @@
 import type { QueryClient } from '@tanstack/react-query'
 
 import { ApiError } from '@/lib/api'
+import { AUTH_KEY } from '@/lib/authContext'
 
-/** Whether the answer says the right to this is gone. The buttons it gave go with it. */
+/** Whether the answer says the right to this is gone. The buttons it gave go with it; when
+ *  the session itself ended, so does everything read in it. */
 export function lostAccess(qc: QueryClient, err: unknown): boolean {
   if (!(err instanceof ApiError) || (err.status !== 401 && err.status !== 403)) return false
-  void qc.invalidateQueries({ queryKey: ['my-capabilities'] })
+  void qc.invalidateQueries({ queryKey: err.status === 401 ? AUTH_KEY : ['my-capabilities'] })
   return true
 }
 

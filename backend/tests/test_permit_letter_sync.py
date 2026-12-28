@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import date
+from typing import Any
 
 import pytest
 from docx import Document as open_docx
@@ -16,6 +17,7 @@ from docx.oxml.ns import qn
 from pydantic import ValidationError
 
 from app.api.errors import ConflictError, ValidationFailedError
+from app.api.v1.permits import update_permit
 from app.core.clock import organization_today
 from app.db.models import AuditLog, Book, BookCategory, BookEditSession, User
 from app.schemas.permit import PermitCreate, PermitUpdate, VehicleLicenceScan
@@ -251,7 +253,7 @@ def test_an_edit_of_an_entry_removed_meanwhile_saves_nothing(env):
     gone = permit.people[1].id
     permit_service.remove_person(env, permit.id, gone)
     payload = PermitUpdate(company="NEW", people=[{"id": gone, **OTHER}])
-    with pytest.raises(ValidationFailedError, match="Someone changed"):
+    with pytest.raises(ConflictError, match="changed or saved meanwhile"):
         permit_service.update_permit(env, permit.id, payload)
     env.rollback()
     assert permit_service.get_permit(env, permit.id).company == "ACME"
@@ -585,16 +587,30 @@ def test_vehicles_that_look_alike_are_kept_and_never_guessed(env, admin):
     assert _changes(env, permit, admin) == {"unread": ["رافعة"]}
 
 
-def test_sending_an_edit_again_adds_and_removes_nothing_twice(env):
+def test_an_edit_sent_again_is_refused_and_adds_nothing_twice(env):
     permit = _permit(env)
-    payload = PermitUpdate(
-        people=[{"name": "خالد", "uae_id": "784-9", "role": "فني"}],
-        vehicles=[{"plate_no": "67890", "plate_emirate": "دبي"}],
-        remove_people=[permit.people[1].id],
-    )
+    edit: dict[str, Any] = {"vehicles": [{"make_model": "رافعة"}]}
     for _ in range(2):
+        seen = permit_service.to_read(permit).model_dump(mode="json")["updated_at"]
+        payload = PermitUpdate(**edit, seen_at=seen)
         permit_service.update_permit(env, permit.id, payload)
-    assert _state(env, permit) == (["علي حسن", "خالد"], ["12345", "67890"])
+        with pytest.raises(ConflictError, match="changed or saved meanwhile"):
+            permit_service.update_permit(env, permit.id, payload)
+        env.expire_all()
+    assert _state(env, permit)[1] == ["12345", None, None]
+
+
+def test_an_edit_whose_letter_fails_is_answered_as_saved(env, admin, monkeypatch):
+    permit = _permit(env)
+
+    def fail(*_: Any, **__: Any) -> None:
+        raise RuntimeError("Word is closed")
+
+    monkeypatch.setattr(permit_service, "regenerate_letter_book", fail)
+    payload = PermitUpdate(company="NEW", people=[{**OTHER, "name": "خالد", "uae_id": "784-7"}])
+    saved = update_permit(permit.id, payload, env, admin).model_dump(mode="json")
+    assert (saved["company"], saved["people"][-1]["name"]) == ("NEW", "خالد")
+    assert saved["letter_error"]["code"] == "PERMIT_LETTER_FAILED"
 
 
 def test_a_scan_the_form_has_read_is_only_attached(env, monkeypatch):
@@ -783,6 +799,7 @@ def test_an_edit_cannot_give_someone_the_number_of_another(env):
     car = permit.vehicles[1]
     for payload in (
         PermitUpdate(people=[{"id": saeed.id, **OTHER, "uae_id": "784 1990 1"}]),
+        PermitUpdate(people=[{**OTHER, "name": "خالد", "uae_id": "٧٨٤-١٩٩٠-١"}]),  # noqa: RUF001
         PermitUpdate(vehicles=[{"id": car.id, "plate_no": CAR["plate_no"]}]),
     ):
         with pytest.raises(ValidationFailedError, match="already on the permit"):
@@ -793,3 +810,28 @@ def test_an_edit_cannot_give_someone_the_number_of_another(env):
     env.commit()
     payload = PermitUpdate(people=[{"id": saeed.id, **OTHER, "uae_id": PERSON["uae_id"]}])
     permit_service.update_permit(env, permit.id, payload)
+
+
+def test_a_repeated_id_column_loses_nothing_silently(env, admin):
+    permit = _permit(env)
+
+    def change(people, vehicles):
+        people.rows[1].cells[4].text = people.rows[1].cells[2].text
+        _add_row(people, "3", "خالد", "784-1992-3", "مصر", "784-1992-4")
+
+    _edit_in_word(env, permit, admin, change)
+    assert _state(env, permit)[0] == ["علي حسن", "سعيد عمر"]
+    assert _changes(env, permit, admin)["unread"]
+
+
+def test_a_letter_cannot_give_two_people_one_id(env, admin):
+    permit = _permit(env)
+
+    def change(people, vehicles):
+        people.rows[3].cells[2].text = PERSON["uae_id"]
+
+    _edit_in_word(env, permit, admin, change)
+    with pytest.raises(ValidationFailedError, match="already on the permit"):
+        permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    env.rollback()
+    assert [p.uae_id for p in permit.people] == [PERSON["uae_id"], OTHER["uae_id"]]

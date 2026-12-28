@@ -67,11 +67,12 @@ _TITLES = {_heading_key(title) for title in (PEOPLE_TITLE, VEHICLES_TITLE)}
 
 def _columns(cells: Sequence[str], headings: Mapping[str, str]) -> dict[int, str]:
     names = {_heading_key(heading): name for heading, name in headings.items()}
-    return {
-        index: names[key]
-        for index, cell in enumerate(cells)
-        if (key := _heading_key(cell)) in names
-    }
+    columns: dict[int, str] = {}
+    for index, cell in enumerate(cells):
+        name = names.get(_heading_key(cell))
+        if name and name not in columns.values():
+            columns[index] = name
+    return columns
 
 
 def _read_date(text: str) -> date | None:
@@ -185,7 +186,8 @@ def read_permit_letter(path: Path) -> LetterRoster:
         found = _recognise(rows, roster)
         if found is not None:
             known = found
-            # A renamed heading would lose what is under it, so nothing is taken unasked.
+            # A renamed or repeated heading would lose what is under it, so nothing is
+            # taken unasked.
             other = [
                 cell or "—"
                 for index, cell in enumerate(found.headings)

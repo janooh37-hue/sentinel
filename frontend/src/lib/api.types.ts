@@ -21284,6 +21284,13 @@ export interface components {
              */
             token: string;
         };
+        /** PermitLetterError */
+        PermitLetterError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
         /**
          * PermitLetterReplaced
          * @description An entry that the letter gives another name, ID or plate.
@@ -21638,6 +21645,105 @@ export interface components {
             remove_people?: number[];
             /** Remove Vehicles */
             remove_vehicles?: number[];
+            /** Seen At */
+            seen_at?: string | null;
+        };
+        /**
+         * PermitUpdated
+         * @description The saved permit, and why its new letter could not be made if it could not.
+         */
+        PermitUpdated: {
+            /** Id */
+            id: number;
+            /** Permit No */
+            permit_no?: string | null;
+            /** Company */
+            company: string;
+            /** Zones */
+            zones: ("green" | "red" | "work_residence")[];
+            access_areas?: components["schemas"]["PermitAccessAreas"] | null;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            validity: components["schemas"]["PermitValidityRead"];
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "revoked";
+            /** Purpose */
+            purpose?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Revoked At */
+            revoked_at?: string | null;
+            /** Revoke Reason */
+            revoke_reason?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Updated At */
+            updated_at?: string | null;
+            /**
+             * Derived Status
+             * @default active
+             * @enum {string}
+             */
+            derived_status: "active" | "upcoming" | "expiring" | "expired" | "revoked";
+            /**
+             * Duration Days
+             * @default 0
+             */
+            duration_days: number;
+            /** Days Remaining */
+            days_remaining?: number | null;
+            /**
+             * People Count
+             * @default 0
+             */
+            people_count: number;
+            /**
+             * Vehicle Count
+             * @default 0
+             */
+            vehicle_count: number;
+            /** Document Name */
+            document_name?: string | null;
+            /** Manager Id */
+            manager_id?: number | null;
+            /**
+             * Letter Missing
+             * @default false
+             */
+            letter_missing: boolean;
+            /** Book Id */
+            book_id?: number | null;
+            /** Book Ref */
+            book_ref?: string | null;
+            /** Approval State */
+            approval_state?: string | null;
+            /** Renewed From Id */
+            renewed_from_id?: number | null;
+            /** Renewed From No */
+            renewed_from_no?: string | null;
+            /** Renewed By Id */
+            renewed_by_id?: number | null;
+            /** Renewed By No */
+            renewed_by_no?: string | null;
+            /** People */
+            people?: components["schemas"]["PermitPersonRead"][];
+            /** Vehicles */
+            vehicles?: components["schemas"]["PermitVehicleRead"][];
+            letter_error?: components["schemas"]["PermitLetterError"] | null;
         };
         /** PermitValidityPeriod */
         PermitValidityPeriod: {
@@ -44565,7 +44671,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PermitRead"];
+                    "application/json": components["schemas"]["PermitUpdated"];
                 };
             };
             /** @description Validation Error */

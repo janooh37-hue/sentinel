@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import { toast } from '@/lib/toast'
 
 import { api, ApiError, type PermitRead } from '@/lib/api'
@@ -716,72 +716,54 @@ describe('PermitFormDialog', () => {
       await userEvent.type(screen.getAllByLabelText('Job / trade')[1], 'Driver')
     }
 
-    it('does not send an edit again until it knows whether the first try was saved', async () => {
-      const permit = withAli()
-      const update = vi.mocked(api.updatePermit).mockReset().mockRejectedValue(new TypeError('offline'))
-      const get = vi.spyOn(api, 'getPermit').mockRejectedValueOnce(new TypeError('offline'))
-        .mockRejectedValueOnce(new TypeError('offline'))
-        .mockResolvedValue(withAli({ updated_at: '2026-08-01T00:05:00Z', people: [permit.people[0], omar] }))
+    const openEdit = (permit: PermitRead): { onSaved: Mock; client: QueryClient } => {
       const onSaved = vi.fn()
+      const client = new QueryClient()
       render(
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider client={client}>
           <PermitFormDialog open permit={permit} onOpenChange={vi.fn()} onSaved={onSaved} />
         </QueryClientProvider>,
       )
+      return { onSaved, client }
+    }
+
+    it('sends an unanswered edit again for the same version of the permit, which is then refused', async () => {
+      const update = vi.mocked(api.updatePermit).mockReset()
+        .mockRejectedValueOnce(new TypeError('offline'))
+        .mockRejectedValueOnce(new ApiError(409, 'PERMIT_ROSTER_CHANGED', 'Moved'))
+      const { onSaved, client } = openEdit(withAli())
+      const refresh = vi.spyOn(client, 'invalidateQueries')
       await addOmar()
+      vi.mocked(toast.error).mockClear()
       const save = screen.getByRole('button', { name: /save permit/i })
       for (const tries of [1, 2]) {
         await userEvent.click(save)
-        await waitFor(() => expect(get).toHaveBeenCalledTimes(tries))
+        await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(tries))
         await waitFor(() => expect(save).toBeEnabled())
-        expect(onSaved).not.toHaveBeenCalled()
+        expect(update).toHaveBeenLastCalledWith(7, expect.objectContaining({ seen_at: '2026-08-01T00:00:00Z' }))
       }
-      // Changed since: the rows of the saved try are not new any more, so nothing is sent.
-      await userEvent.type(screen.getByLabelText(/company/i), ' Two')
-      vi.mocked(toast.error).mockClear()
-      await userEvent.click(save)
-      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(i18n.t('permits.form.rosterChanged')))
+      expect(toast.error).toHaveBeenLastCalledWith(i18n.t('permits.form.rosterChanged'))
+      expect(refresh).toHaveBeenCalledWith({ queryKey: ['permit', 7] })
       expect(onSaved).not.toHaveBeenCalled()
-
-      await userEvent.type(screen.getByLabelText(/company/i), '{Backspace>4/}')
-      await userEvent.click(save)
-      await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
-      expect(update).toHaveBeenCalledTimes(1)
-      // Nobody answered, so nothing is claimed about the letter.
-      expect(toast.error).toHaveBeenLastCalledWith(i18n.t('permits.form.savedUnanswered'), expect.anything())
-      get.mockRestore()
     })
 
-    it.each([
-      ['closes when the edit stands without its letter', { updated_at: '2026-08-01T00:05:00Z' }, true],
-      ['stays open when nothing was saved', {}, false],
-      ['stays open when someone else changed the permit and the access areas are still theirs', {
-        updated_at: '2026-08-01T00:05:00Z',
-        access_areas: { al_wathba_1: ['green', 'red'], al_wathba_2: [], work_residence: false },
-      }, false],
-      ['stays open when only a similar entry of someone else is there', {
-        updated_at: '2026-08-01T00:05:00Z', people: [{ ...omar, id: 11 }],
-      }, false],
-    ])('%s', async (_name, now, stands) => {
+    it('attaches the scans and closes when the edit is saved without its letter', async () => {
       const permit = withAli()
-      const update = vi.mocked(api.updatePermit).mockReset().mockRejectedValue(new ApiError(404, 'BOOK_NOT_FOUND', 'Book 9 not found'))
-      const get = vi.spyOn(api, 'getPermit').mockResolvedValue(
-        withAli({ ...('updated_at' in now && { people: [permit.people[0], omar] }), ...now }),
-      )
+      vi.mocked(api.updatePermit).mockReset().mockResolvedValue({
+        ...withAli({ people: [permit.people[0], omar] }),
+        letter_error: { code: 'BOOK_NOT_FOUND', message: 'Book 9 not found' },
+      })
+      const upload = vi.mocked(api.uploadPersonDocument).mockReset().mockResolvedValue({ id: 7 } as never)
+      vi.mocked(api.scanEmiratesId).mockReset().mockResolvedValue({ name: 'Omar', uae_id: '784-2', nationality: null })
       vi.mocked(toast.error).mockClear()
-      const onSaved = vi.fn()
-      render(
-        <QueryClientProvider client={new QueryClient()}>
-          <PermitFormDialog open permit={permit} onOpenChange={vi.fn()} onSaved={onSaved} />
-        </QueryClientProvider>,
-      )
-      await addOmar()
+      const { onSaved } = openEdit(permit)
+      await userEvent.upload(screen.getByLabelText(/scan several ids/i), scan('omar.jpg'))
+      await screen.findByDisplayValue('Omar')
+      await userEvent.type(screen.getAllByLabelText('Job / trade')[1], 'Driver')
       await userEvent.click(screen.getByRole('button', { name: /save permit/i }))
-      await waitFor(() => expect(toast.error).toHaveBeenCalled())
-      expect(update).toHaveBeenCalledTimes(1)
-      expect(onSaved).toHaveBeenCalledTimes(stands ? 1 : 0)
-      expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(stands ? /was saved, but its letter/ : /^Book 9 not found$/)
-      get.mockRestore()
+      await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+      expect(upload).toHaveBeenCalledWith(7, 12, expect.objectContaining({ name: 'omar.jpg' }), false)
+      expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(/was saved, but its letter/)
     })
 
     it('takes no more changes while it is being saved', async () => {

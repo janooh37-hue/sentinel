@@ -70,16 +70,8 @@ interface Props {
 
 interface SavedPermit {
   permit: PermitRead
-  /** Why the letter was not made again, when the edit itself stands. */
-  letterError?: unknown
-}
-
-/** The entry a new row became. The server gives it to one already there with the same number. */
-function entryOf<T extends { id: number }>(entries: T[], before: T[], taken: Set<number>, same: (entry: T) => boolean): number | undefined {
-  const alike = entries.filter((entry) => !taken.has(entry.id) && same(entry))
-  const id = (alike.find((entry) => !before.some((old) => old.id === entry.id)) ?? alike[0])?.id
-  if (id !== undefined) taken.add(id)
-  return id
+  /** Why the letter was not made again, although the edit is saved. */
+  letterError?: ApiError
 }
 
 function accessOf(permit: PermitRead | null | undefined): FormAccessAreas {
@@ -285,72 +277,32 @@ function PermitForm({
     purpose.trim() === (permit.purpose ?? '') &&
     permit.access_areas != null && sameAccess(accessAreas, accessOf(permit))
 
-  /** A try of which it is not known whether it was saved, and how to tell. */
-  const unanswered = useRef<{ err: unknown; stands: (now: PermitRead) => boolean } | null>(null)
-  /** Whether this edit is on the permit although the save failed: its answer was lost, or only
-   *  the new letter could not be made. Sent again, a car without a plate would be added twice. */
-  const stands = (now: PermitRead): boolean => {
-    if (!permit || now.updated_at === permit.updated_at) return false
-    /** Each saved row by its own id, and each new one by an entry of its own that was not there. */
-    const holds = <T extends { id: number }>(entries: T[], old: T[], id: number | undefined, taken: Set<number>, same: (entry: T) => boolean): boolean => {
-      const own = entries.find((entry) =>
-        (id === undefined ? !old.some((one) => one.id === entry.id) && !taken.has(entry.id) : entry.id === id) && same(entry))
-      if (own) taken.add(own.id)
-      return own !== undefined
-    }
-    const [people, vehicles] = [new Set<number>(), new Set<number>()]
-    return (
-      now.company === company.trim() && now.start_date.slice(0, 10) === startDate &&
-      (now.purpose ?? '') === purpose.trim() && now.access_areas != null && sameAccess(accessOf(now), accessAreas) &&
-      now.validity.value === validity.value && now.validity.unit === validity.unit &&
-      gone(permit.people, listed).every((id) => now.people.every((entry) => entry.id !== id)) &&
-      gone(permit.vehicles, listedVehicles).every((id) => now.vehicles.every((entry) => entry.id !== id)) &&
-      changedPeople.every((row) => holds(now.people, permit.people, row.id, people, (entry) => !isChanged(savedPerson(entry).saved, personPayload(row)))) &&
-      changedVehicles.every((row) => holds(now.vehicles, permit.vehicles, row.id, vehicles, (entry) => !isChanged(savedVehicle(entry).saved, vehiclePayload(row))))
-    )
-  }
-
   /** Saves the header, people and vehicles together, then attaches the new scans. */
   const saveEdit = async (before: PermitRead, header: PermitUpdate): Promise<SavedPermit> => {
     let saved = before
-    let letterError: unknown
-    const last = unanswered.current
-    // Not knowing is no reason to send it again: this fails until the permit can be read.
-    const now = last && await api.getPermit(before.id)
-    if (last && now && last.stands(now)) {
-      // The form was changed after the try that was saved, so its rows are no longer new.
-      if (!stands(now)) throw new ApiError(409, 'PERMIT_ROSTER_CHANGED', 'The permit was saved already. Reopen it.')
-      saved = now
-      letterError = last.err
-    } else if (!onlyScans) {
-      try {
-        saved = await api.updatePermit(before.id, {
-          ...header,
-          people: changedPeople.map((row) => ({ id: row.id, ...personPayload(row) })),
-          vehicles: changedVehicles.map((row) => ({ id: row.id, ...vehiclePayload(row) })),
-          remove_people: gone(before.people, people),
-          remove_vehicles: gone(before.vehicles, vehicles),
-        })
-      } catch (err) {
-        const refused = err instanceof ApiError && [401, 403, 409, 422].includes(err.status)
-        unanswered.current = refused ? null : { err, stands }
-        const found = refused ? null : await api.getPermit(before.id).catch(() => null)
-        // Without an answer the server may still be saving it, so the next try looks again.
-        if (found && !stands(found) && err instanceof ApiError) unanswered.current = null
-        if (!found || !stands(found)) throw err
-        saved = found
-        letterError = err
-      }
+    let letterError: ApiError | undefined
+    if (!onlyScans) {
+      const updated = await api.updatePermit(before.id, {
+        ...header,
+        people: changedPeople.map((row) => ({ id: row.id, ...personPayload(row) })),
+        vehicles: changedVehicles.map((row) => ({ id: row.id, ...vehiclePayload(row) })),
+        remove_people: gone(before.people, people),
+        remove_vehicles: gone(before.vehicles, vehicles),
+        // Refused if the permit moved since, so an edit whose answer was lost is not made twice.
+        seen_at: before.updated_at,
+      })
+      saved = updated
+      const { letter_error: error } = updated
+      if (error) letterError = new ApiError(500, error.code, error.message)
     }
-    const takenPeople = new Set<number>()
-    const takenVehicles = new Set<number>()
-    const { people: savedPeople, vehicles: savedVehicles } = saved
+    // Nothing else changed since the form opened, and new entries come in the order they were sent.
+    const added = <T extends { id: number }>(now: T[], old: T[]): T[] => now.filter((entry) => !old.some(({ id }) => id === entry.id))
+    const newPeople = added(saved.people, before.people)
+    const newVehicles = added(saved.vehicles, before.vehicles)
     let failed = 0
     for (const row of [...listed, ...listedVehicles]) {
       const isPerson = 'uae_id' in row
-      const id = row.id ?? (isPerson
-        ? entryOf(savedPeople, before.people, takenPeople, (person) => !isChanged(savedPerson(person).saved, personPayload(row)))
-        : entryOf(savedVehicles, before.vehicles, takenVehicles, (vehicle) => !isChanged(savedVehicle(vehicle).saved, vehiclePayload(row))))
+      const id = row.id ?? (isPerson ? newPeople : newVehicles).shift()?.id
       if (!row.file) continue
       if (id === undefined) {
         failed += 1
@@ -421,12 +373,10 @@ function PermitForm({
       if (permit) {
         void qc.invalidateQueries({ queryKey: ['permit', data.id] })
         void qc.invalidateQueries({ queryKey: ['books', 'permit'] })
-        if (letterError !== undefined) {
-          // Only an answer from the server tells that the letter failed.
-          const known = letterError instanceof ApiError && !letterError.code.startsWith('HTTP_')
-          toast.error(known
-            ? t('permits.form.savedWithoutLetter', { reason: apiErrorMessage(letterError) })
-            : t('permits.form.savedUnanswered'), { reference: data.permit_no ?? undefined })
+        if (letterError) {
+          toast.error(t('permits.form.savedWithoutLetter', { reason: apiErrorMessage(letterError) }), {
+            reference: data.permit_no ?? undefined,
+          })
         } else if (onlyScans) toast.success(t('common.savedToast'), { reference: data.permit_no ?? undefined })
         else reportPermitEdit(t, permit, data)
       } else {
@@ -436,7 +386,12 @@ function PermitForm({
       }
       onDone(data)
     },
-    onError: (err) => toast.error(apiErrorMessage(err)),
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
+      // So that the permit under the form, and the form when reopened, show how it is now.
+      for (const queryKey of permit ? [['permit', permit.id], ['permits-list'], ['permits-summary']] : [])
+        void qc.invalidateQueries({ queryKey })
+    },
   })
 
   const toggleZone = (location: 'al_wathba_1' | 'al_wathba_2', zone: PermitLocationZone): void =>

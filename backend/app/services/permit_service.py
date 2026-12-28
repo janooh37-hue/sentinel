@@ -24,7 +24,7 @@ from sqlalchemy import ColumnElement, Select, and_, case, false, func, or_, sele
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, aliased, selectinload
 
-from app.api.errors import AppError, NotFoundError, ValidationFailedError
+from app.api.errors import AppError, ConflictError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core.clock import ORGANIZATION_TIMEZONE, organization_today
 from app.core.extraction.vehicle_licence import normalize_arabic_digits
@@ -910,18 +910,37 @@ def submit_permit_book(db: Session, permit_id: int, *, actor: str | None = None)
     return get_permit(db, permit_id)
 
 
+class PermitLetterNotMadeError(AppError):
+    """The edit is saved, but its new letter could not be made."""
+
+
+def _roster_changed(**details: Any) -> ConflictError:
+    return ConflictError(
+        "PERMIT_ROSTER_CHANGED",
+        "The permit was changed or saved meanwhile. Reopen it to see how it is now.",
+        **details,
+    )
+
+
+def _naive_utc(value: datetime | None) -> datetime | None:
+    return value.astimezone(UTC).replace(tzinfo=None) if value and value.tzinfo else value
+
+
 def update_permit(
     db: Session, permit_id: int, payload: PermitUpdate, *, actor: str | None = None
 ) -> Permit:
     row = get_permit(db, permit_id)
+    if "seen_at" in payload.model_fields_set and _naive_utc(payload.seen_at) != row.updated_at:
+        raise _roster_changed(id=permit_id)
     if row.status == "revoked":
         raise ValidationFailedError(
             "PERMIT_REVOKED", "A revoked permit cannot be edited.", id=permit_id
         )
     data = payload.model_dump(
-        exclude_unset=True, exclude={"people", "vehicles", "remove_people", "remove_vehicles"}
+        exclude_unset=True,
+        exclude={"people", "vehicles", "remove_people", "remove_vehicles", "seen_at"},
     )
-    fields = sorted(payload.model_fields_set)
+    fields = sorted(payload.model_fields_set - {"seen_at"})
     # First, so an entry that is no longer there stops the whole edit.
     _save_roster(row, payload)
     access = data.pop("access_areas", None)
@@ -953,7 +972,16 @@ def update_permit(
     row.updated_at = _utcnow()
     _audit(db, "permit.updated", permit_id, actor, {"fields": fields})
     db.commit()
-    regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
+    try:
+        regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
+    except Exception as exc:
+        db.rollback()
+        code, message = (
+            (exc.code, exc.message)
+            if isinstance(exc, AppError)
+            else ("PERMIT_LETTER_FAILED", "The letter could not be made.")
+        )
+        raise PermitLetterNotMadeError(code, message, http_status=500) from exc
     return get_permit(db, permit_id)
 
 
@@ -981,12 +1009,9 @@ def suggestions(db: Session, *, limit: int = 100) -> PermitSuggestions:
 
 
 def _save_roster(row: Permit, payload: PermitUpdate) -> None:
-    """Add, change and remove people and vehicles as one edit names them.
-
-    Safe to send again after an answer was lost: the same person or plate is not added
-    twice, and removing an entry that is gone does nothing."""
+    """Add, change and remove people and vehicles as one edit names them."""
     now = _utcnow()
-    numbers = {id(entry): _number(entry) for entry in _roster_of(row)}
+    before = _numbers(row)
     # First, so a new entry may take the number of one that leaves.
     for person in _active_people(row):
         if person.id in payload.remove_people:
@@ -998,32 +1023,20 @@ def _save_roster(row: Permit, payload: PermitUpdate) -> None:
         values = entry.model_dump(exclude={"id"})
         if entry.id is not None:
             _assign(_active_entry(row, "person", entry.id), values)
-        elif not _listed(_active_people(row), person := PermitPerson(**values)):
-            row.people.append(person)
+        else:
+            row.people.append(PermitPerson(**values))
     for vehicle in payload.vehicles:
         values = vehicle.model_dump(exclude={"id"}, exclude_unset=True)
         values = {k: (v.strip() or None) if isinstance(v, str) else v for k, v in values.items()}
         if vehicle.id is not None:
             _assign(_active_entry(row, "vehicle", vehicle.id), values)
-        elif not _listed(_active_vehicles(row), car := PermitVehicle(**values)):
-            row.vehicles.append(car)
-    taken = [_number(entry) for entry in _roster_of(row)]
-    for one in _roster_of(row):
-        number = _number(one)
-        # A number that was there twice already does not stop another edit.
-        if number and numbers.get(id(one)) != number and taken.count(number) > 1:
-            raise ValidationFailedError(
-                "PERMIT_NUMBER_TAKEN",
-                "This ID or plate number is already on the permit with other details.",
-            )
+        else:
+            row.vehicles.append(PermitVehicle(**values))
+    _refuse_repeated_numbers(row, before)
     if payload.remove_people and not _active_people(row):
         raise ValidationFailedError(
             "PERMIT_NO_PEOPLE", "A permit must authorize at least one person."
         )
-
-
-def _roster_of(row: Permit) -> list[PermitPerson | PermitVehicle]:
-    return [*_active_people(row), *_active_vehicles(row)]
 
 
 def _number(entry: PermitPerson | PermitVehicle) -> tuple[str, ...] | None:
@@ -1033,26 +1046,26 @@ def _number(entry: PermitPerson | PermitVehicle) -> tuple[str, ...] | None:
         if isinstance(entry, PermitPerson)
         else ("plate_no", "plate_emirate", "plate_category")
     )
-    parts = tuple(re.sub(r"[\W_]", "", str(getattr(entry, name) or "")) for name in names)
+    values = (normalize_arabic_digits(getattr(entry, name) or "") for name in names)
+    parts = tuple(re.sub(r"[\W_]", "", value).upper() for value in values)
     return parts if parts[0] else None
 
 
-def _listed(
-    entries: Sequence[PermitPerson | PermitVehicle], new: PermitPerson | PermitVehicle
-) -> bool:
-    """Whether the permit has this very entry, as when an edit is sent again. The same number
-    with other details is a mistake to correct, and refused by ``_save_roster``."""
-    names = (
-        ("name", "nationality", "role")
-        if isinstance(new, PermitPerson)
-        else ("traffic_no", "make_model", "colour", "reg_expiry")
-    )
-    number = _number(new)
-    return number is not None and any(
-        _number(entry) == number
-        and all((getattr(entry, name) or None) == (getattr(new, name) or None) for name in names)
-        for entry in entries
-    )
+def _numbers(row: Permit) -> dict[int, tuple[str, ...]]:
+    """The numbers now on the permit, by the entry that has them."""
+    entries: list[PermitPerson | PermitVehicle] = [*_active_people(row), *_active_vehicles(row)]
+    return {id(entry): number for entry in entries if (number := _number(entry))}
+
+
+def _refuse_repeated_numbers(row: Permit, before: dict[int, tuple[str, ...]]) -> None:
+    """No change may put an ID or plate on the permit twice. One that an older permit has
+    twice already does not stop another edit."""
+    now = _numbers(row)
+    taken = list(now.values())
+    if any(before.get(key) != number and taken.count(number) > 1 for key, number in now.items()):
+        raise ValidationFailedError(
+            "PERMIT_NUMBER_TAKEN", "This ID or plate number is already on the permit."
+        )
 
 
 def _assign(entry: PermitPerson | PermitVehicle, values: dict[str, Any]) -> None:
@@ -1066,12 +1079,7 @@ def _active_entry(
     entries = _active_people(row) if kind == "person" else _active_vehicles(row)
     entry = next((e for e in entries if e.id == entry_id), None)
     if entry is None:
-        raise ValidationFailedError(
-            "PERMIT_ROSTER_CHANGED",
-            "Someone changed this permit meanwhile. Reopen it and try again.",
-            kind=kind,
-            entry_id=entry_id,
-        )
+        raise _roster_changed(kind=kind, entry_id=entry_id)
     return entry
 
 

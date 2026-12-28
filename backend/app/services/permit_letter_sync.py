@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, ValidationFailedError
+from app.core.extraction.vehicle_licence import normalize_arabic_digits
 from app.core.permit_letter import VEHICLES_TITLE
 from app.core.permit_letter_reader import LetterRoster, LetterRow, read_permit_letter
 from app.core.record_lock import record_lock
@@ -41,7 +42,7 @@ class _Match:
 
 
 def _squash(value: object) -> str:
-    return re.sub(r"[\W_]", "", arabic_fold(str(value or "")))
+    return re.sub(r"[\W_]", "", normalize_arabic_digits(arabic_fold(str(value or ""))))
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,6 +272,7 @@ def apply_letter(db: Session, permit_id: int, *, user: User, token: str | None =
     counts = {n: values if n == "replaced" else len(values) for n, values in found.items()}
     if not counts.keys() - {"unread"}:
         return row
+    before = permit_service._numbers(row)
     for match in (plan.people, plan.vehicles):
         for entry, values in match.pairs:
             permit_service._assign(entry, _differences(entry, values))
@@ -278,6 +280,7 @@ def apply_letter(db: Session, permit_id: int, *, user: User, token: str | None =
             entry.removed_at = permit_service._utcnow()
     row.people.extend(PermitPerson(**values) for values in plan.people.added)
     row.vehicles.extend(PermitVehicle(**values) for values in plan.vehicles.added)
+    permit_service._refuse_repeated_numbers(row, before)
     row.updated_at = permit_service._utcnow()
     permit_service._audit(db, "permit.updated_from_letter", permit_id, user.email, counts)
     db.commit()

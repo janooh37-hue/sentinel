@@ -328,6 +328,7 @@ export type VehicleLicenceScan = components['schemas']['VehicleLicenceScan']
 export type PersonIdScan = components['schemas']['PersonIdScan']
 
 export type PermitUpdate = components['schemas']['PermitUpdate']
+export type PermitUpdated = PermitRead & Pick<components['schemas']['PermitUpdated'], 'letter_error'>
 export type PermitLetterChanges = Required<components['schemas']['PermitLetterChanges']>
 export type PermitSuggestions = components['schemas']['PermitSuggestions']
 export type PermitSummary = components['schemas']['PermitSummary']
@@ -1855,7 +1856,7 @@ export const api = {
   getPermit: (id: number) => request<PermitRead>('GET', `/permits/${id}`),
   createPermit: (body: PermitCreate) => request<PermitRead>('POST', '/permits', body),
   updatePermit: (id: number, body: PermitUpdate) =>
-    request<PermitRead>('PATCH', `/permits/${id}`, body),
+    request<PermitUpdated>('PATCH', `/permits/${id}`, body),
   /** How a letter edited in Word differs from the permit; all empty when it does not. */
   getPermitLetterChanges: (id: number) =>
     request<PermitLetterChanges>('GET', `/permits/${id}/letter-changes`),
@@ -1883,7 +1884,7 @@ export const api = {
     request<PermitRead>('DELETE', `/permits/${id}/vehicles/${vehicleId}`),
   /** Partial-update a vehicle already on the permit (e.g. back-fill its emirate). */
   updatePermitVehicle: (id: number, vehicleId: number, body: Partial<PermitVehicleCreate>) =>
-    request<PermitRead>('PATCH', `/permits/${id}/vehicles/${vehicleId}`, body),
+    request<PermitUpdated>('PATCH', `/permits/${id}/vehicles/${vehicleId}`, body),
   /** Upload (or replace) the scanned paper permit. */
   uploadPermitDocument: (id: number, file: File) => {
     const form = new FormData()

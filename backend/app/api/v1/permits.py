@@ -43,6 +43,7 @@ from app.db.session import get_db
 from app.schemas.permit import (
     PermitCreate,
     PermitLetterChanges,
+    PermitLetterError,
     PermitListResponse,
     PermitPeopleCreate,
     PermitPersonCreate,
@@ -52,6 +53,7 @@ from app.schemas.permit import (
     PermitSuggestions,
     PermitSummary,
     PermitUpdate,
+    PermitUpdated,
     PermitVehicleCreate,
     PermitVehicleUpdate,
     PermitVisitCreate,
@@ -218,16 +220,22 @@ def get_permit(
     return permit_service.to_read(row, db=db, user=user)
 
 
-@router.patch("/{permit_id}", response_model=PermitRead)
+@router.patch("/{permit_id}", response_model=PermitUpdated)
 def update_permit(
     permit_id: int,
     payload: PermitUpdate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
-) -> PermitRead:
+) -> PermitUpdated:
+    error = None
     with record_lock("permit", permit_id):
-        row = permit_service.update_permit(db, permit_id, payload, actor=user.email)
-        return permit_service.to_read(row, db=db, user=user)
+        try:
+            row = permit_service.update_permit(db, permit_id, payload, actor=user.email)
+        except permit_service.PermitLetterNotMadeError as exc:
+            row = permit_service.get_permit(db, permit_id)
+            error = PermitLetterError(code=exc.code, message=exc.message)
+        read = permit_service.to_read(row, db=db, user=user)
+        return PermitUpdated(**read.model_dump(), letter_error=error)
 
 
 @router.get("/{permit_id}/letter-changes", response_model=PermitLetterChanges)
