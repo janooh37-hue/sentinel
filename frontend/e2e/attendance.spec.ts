@@ -84,10 +84,9 @@ test.describe('Attendance register', () => {
     // Nine posts per shift.
     await expect(page.getByTestId('attendance-register-post')).toHaveCount(18)
 
-    // The source line names the provider exactly once per section, and nowhere
-    // else does the UI say BioTime.
+    // The whole day shares one source line, even with two shift sections.
     const bodyText = (await page.locator('body').innerText()).toLowerCase()
-    expect(bodyText.match(/biotime/g)?.length ?? 0).toBe(2)
+    expect(bodyText.match(/biotime/g)?.length ?? 0).toBe(1)
     expect(bodyText).toContain('attendance')
 
     expect(errors, `console errors: ${errors.join(' | ')}`).toHaveLength(0)

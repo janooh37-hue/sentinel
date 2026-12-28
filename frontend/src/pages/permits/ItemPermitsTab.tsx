@@ -349,32 +349,30 @@ export function ItemPermitsTab(): React.JSX.Element {
           ))}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('permits.items.columns.ref')}</TableHead>
-                <TableHead>{t('permits.items.columns.employee')}</TableHead>
-                <TableHead>{t('permits.items.columns.zone')}</TableHead>
-                <TableHead>{t('permits.items.columns.items')}</TableHead>
-                <TableHead>{t('permits.items.columns.approval')}</TableHead>
-                <TableHead>{t('permits.items.columns.created')}</TableHead>
-                <TableHead className="w-16 text-end">{t('permits.columns.actions')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {visible.map((row) => (
-                <ItemPermitRow
-                  key={row.id}
-                  row={row}
-                  highlighted={row.id === highlightedId}
-                  onOpen={() => openPreview(row)}
-                  prefetch={letterPrefetch(row.book_id)}
-                />
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <Table className="text-start [&_th]:tracking-normal">
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t('permits.items.columns.ref')}</TableHead>
+              <TableHead>{t('permits.items.columns.employee')}</TableHead>
+              <TableHead>{t('permits.items.columns.zone')}</TableHead>
+              <TableHead>{t('permits.items.columns.items')}</TableHead>
+              <TableHead>{t('permits.items.columns.approval')}</TableHead>
+              <TableHead>{t('permits.items.columns.created')}</TableHead>
+              <TableHead className="w-16 text-end">{t('permits.columns.actions')}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {visible.map((row) => (
+              <ItemPermitRow
+                key={row.id}
+                row={row}
+                highlighted={row.id === highlightedId}
+                onOpen={() => openPreview(row)}
+                prefetch={letterPrefetch(row.book_id)}
+              />
+            ))}
+          </TableBody>
+        </Table>
       )}
 
       <ItemPermitFormDialog
@@ -528,8 +526,8 @@ function ItemPermitRow({
         <bdi dir="ltr">{row.book_ref ?? '—'}</bdi>
       </TableCell>
       <TableCell>
-        <div className="max-w-[14rem] truncate font-medium" dir="auto">
-          {employeeName(row, i18n.language)}
+        <div className="max-w-[14rem] font-medium wrap-break-word">
+          <bdi>{employeeName(row, i18n.language)}</bdi>
         </div>
         <div className="font-mono text-xs text-muted-foreground">
           <bdi dir="ltr">{row.employee_id}</bdi>

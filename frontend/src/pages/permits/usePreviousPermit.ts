@@ -43,8 +43,10 @@ async function scan(name: string | null | undefined, fetcher: () => Promise<Blob
   }
 }
 
+/** `withScans` only for someone who may attach them to the new permit. */
 export async function loadPreviousPermit(
   id: number,
+  withScans: boolean,
 ): Promise<{ permit: PermitRead; people: PersonRow[]; vehicles: VehicleRow[] }> {
   const permit = await api.getPermit(id)
   const [people, vehicles] = await Promise.all([
@@ -55,7 +57,7 @@ export async function loadPreviousPermit(
           uae_id: person.uae_id ?? '',
           role: person.role ?? '',
           nationality: person.nationality ?? '',
-          file: await scan(person.id_doc_name, () => api.fetchPersonDocumentBlob(id, person.id)),
+          file: await scan(withScans ? person.id_doc_name : null, () => api.fetchPersonDocumentBlob(id, person.id)),
         }),
       ),
     ),
@@ -69,7 +71,7 @@ export async function loadPreviousPermit(
           plate_category: vehicle.plate_category ?? '',
           traffic_no: vehicle.traffic_no ?? '',
           reg_expiry: vehicle.reg_expiry ?? '',
-          file: await scan(vehicle.license_doc_name, () => api.fetchVehicleDocumentBlob(id, vehicle.id)),
+          file: await scan(withScans ? vehicle.license_doc_name : null, () => api.fetchVehicleDocumentBlob(id, vehicle.id)),
         }),
       ),
     ),

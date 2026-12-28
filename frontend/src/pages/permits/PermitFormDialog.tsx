@@ -1,9 +1,9 @@
 /**
- * PermitFormDialog — issue a new permit, or edit an existing one's header.
+ * PermitFormDialog — issue a new permit, or edit one with its people and vehicles.
  *
  * On create the page is five sections beside a summary that says when the permit ends
- * and what is still missing; on a phone the sections become steps. On edit people and
- * vehicles are managed from the detail dialog, so only the header fields show.
+ * and what is still missing; on a phone the sections become steps. An edit shows the same
+ * sections filled in and saves them together, so the letter is made again only once.
  */
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,10 +13,12 @@ import { toast } from '@/lib/toast'
 
 import {
   api,
+  ApiError,
   apiErrorMessage,
   type PermitAccessAreas,
   type PermitLocationZone,
   type PermitRead,
+  type PermitUpdate,
   type PermitValidityPeriod,
 } from '@/lib/api'
 import { DialogRoot, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
@@ -24,6 +26,7 @@ import { Button } from '@/components/ui/button'
 // Generic labelled switch — same control the notify surfaces use.
 import { NotifyEmployeeToggle as ToggleRow } from '@/components/notify/NotifyEmployeeToggle'
 import { cn } from '@/lib/utils'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { PeopleEditor } from './PeopleEditor'
@@ -32,15 +35,23 @@ import { ValidityPicker } from './ValidityPicker'
 import { fmtLongDate, periodEnd, todayISO } from './permitUtils'
 import { permitEditNotice, reportPermitEdit } from './permitEdit'
 import {
+  hasScan,
   isBlankPerson,
   isBlankVehicle,
+  isChanged,
   missingFields,
   newPerson,
   personPayload,
+  savedPerson,
+  savedVehicle,
+  unreadCells,
   vehiclePayload,
+  withoutScan,
   type PersonRow,
   type VehicleRow,
 } from './rosterRows'
+import { attachScans, lastChange } from './attachScans'
+import { SessionEnded, forThisAccount, forgetPermit, isGone, lostAccess, type Run } from './lostAccess'
 import { useLeaveGuard } from './useLeaveGuard'
 import { loadPreviousPermit, sameName, usePreviousPermit } from './usePreviousPermit'
 
@@ -62,6 +73,12 @@ interface Props {
   onSaved: (permit: PermitRead) => void
 }
 
+interface SavedPermit {
+  permit: PermitRead
+  /** Why the letter was not made again, although the edit is saved. */
+  letterError?: ApiError
+}
+
 function accessOf(permit: PermitRead | null | undefined): FormAccessAreas {
   const existing = permit?.access_areas
   return existing
@@ -72,6 +89,11 @@ function accessOf(permit: PermitRead | null | undefined): FormAccessAreas {
       }
     : { ...EMPTY_ACCESS_AREAS, work_residence: permit?.zones.includes('work_residence') ?? false }
 }
+
+const sameAccess = (one: FormAccessAreas, other: FormAccessAreas): boolean =>
+  one.work_residence === other.work_residence &&
+  (['al_wathba_1', 'al_wathba_2'] as const).every((place) =>
+    LOCATION_ZONES.every((zone) => one[place].includes(zone) === other[place].includes(zone)))
 
 const isNoAccess = (areas: FormAccessAreas): boolean =>
   !areas.al_wathba_1.length && !areas.al_wathba_2.length && !areas.work_residence
@@ -90,12 +112,17 @@ function PermitFormWindow({ permit, onOpenChange, onSaved }: Props): React.JSX.E
 
   return (
     <DialogRoot open onOpenChange={(next) => (next ? onOpenChange(true) : requestClose())}>
-      <DialogContent className={permit ? 'max-w-4xl' : 'max-w-6xl'}>
+      <DialogContent className="max-w-[min(100rem,calc(100%-1.5rem))]">
         <PermitForm
           permit={permit ?? null}
           onDirty={() => setDirty(true)}
           onSaving={setSaving}
           onCancel={requestClose}
+          onLost={() => {
+            // Nothing can be saved any more, so do not ask.
+            guard.release()
+            onOpenChange(false)
+          }}
           onDone={(saved) => {
             guard.release()
             onSaved(saved)
@@ -113,17 +140,22 @@ function PermitForm({
   onDirty,
   onSaving,
   onCancel,
+  onLost,
   onDone,
 }: {
   permit: PermitRead | null
   onDirty: () => void
   onSaving: (saving: boolean) => void
   onCancel: () => void
+  /** The permit, or the right to save it, is gone. */
+  onLost: () => void
   onDone: (permit: PermitRead) => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const isMobile = useIsMobile()
+  // The issued paper is attached with this right, like every scan.
+  const canAttach = useCapabilities().has('permits.edit')
   const isEdit = permit !== null
   const companyList = useId()
 
@@ -138,8 +170,9 @@ function PermitForm({
   // On by default: a new permit should reach its signing manager without a second step.
   const [sendForApproval, setSendForApproval] = useState(true)
   // A permit must authorize at least one person, so create starts with one row.
-  const [people, setPeople] = useState<PersonRow[]>(() => (isEdit ? [] : [newPerson()]))
+  const [people, setPeople] = useState<PersonRow[]>(() => permit?.people.map(savedPerson) ?? [newPerson()])
   const [pasted, setPasted] = useState('')
+  const [pastedVehicles, setPastedVehicles] = useState('')
   // What the last copy brought, to tell it from what was typed.
   const [copiedRows, setCopiedRows] = useState<{
     company: string
@@ -147,10 +180,21 @@ function PermitForm({
     access: FormAccessAreas
     purpose: string
   } | null>(null)
-  const [vehicles, setVehicles] = useState<VehicleRow[]>([])
+  const [vehicles, setVehicles] = useState<VehicleRow[]>(() => permit?.vehicles.map(savedVehicle) ?? [])
   const [docFile, setDocFile] = useState<File | null>(null)
   const [step, setStep] = useState<Step>('company')
   const fileRef = useRef<HTMLInputElement>(null)
+  // Files chosen under a right that is gone are dropped, not only hidden: they must not be
+  // sent when it comes back.
+  const [couldAttach, setCouldAttach] = useState(canAttach)
+  if (couldAttach !== canAttach) {
+    setCouldAttach(canAttach)
+    if (!canAttach) {
+      setPeople((rows) => rows.map(withoutScan))
+      setVehicles((rows) => rows.map(withoutScan))
+      setDocFile(null)
+    }
+  }
 
   const { data: managers } = useQuery({
     queryKey: ['managers-list'],
@@ -169,8 +213,8 @@ function PermitForm({
 
   const listed = people.filter((row) => !isBlankPerson(row))
   const listedVehicles = vehicles.filter((row) => !isBlankVehicle(row))
-  const missingIds = listed.filter((row) => !row.file).length
-  const missingLicences = listedVehicles.filter((row) => !row.file).length
+  const missingIds = listed.filter((row) => !hasScan(row)).length
+  const missingLicences = listedVehicles.filter((row) => !hasScan(row)).length
   const peopleReading = people.some((row) => row.scan === 'reading')
   const vehiclesReading = !peopleReading && vehicles.some((row) => row.scan === 'reading')
 
@@ -181,17 +225,35 @@ function PermitForm({
   const validPeriod = Number.isInteger(validity.value) && validity.value > 0
   const endDate = startDate && validPeriod ? periodEnd(startDate, validity) : null
 
+  const gone = <T extends { id: number }>(entries: T[], rows: { id?: number }[]): number[] =>
+    entries.filter((entry) => !rows.some((row) => row.id === entry.id)).map((entry) => entry.id)
+  const changedPeople = listed.filter((row) => isChanged(row.saved, personPayload(row)))
+  const changedVehicles = listedVehicles.filter((row) => isChanged(row.saved, vehiclePayload(row)))
+  /** Only scans were added. They are not in the letter, so it and its approval can stay. */
+  const onlyScans =
+    permit !== null &&
+    [...listed, ...listedVehicles].some((row) => row.file) &&
+    changedPeople.length + changedVehicles.length === 0 &&
+    gone(permit.people, people).length + gone(permit.vehicles, vehicles).length === 0 &&
+    company.trim() === permit.company.trim() &&
+    startDate === permit.start_date.slice(0, 10) &&
+    validity.value === permit.validity.value && validity.unit === permit.validity.unit &&
+    purpose.trim() === (permit.purpose ?? '').trim() &&
+    sameAccess(accessAreas, accessOf(permit))
+
   /** What stops the permit from being saved, each with the step that fixes it. */
   const blockers: { step: Step; text: string }[] = [
     ...(company.trim() ? [] : [{ step: 'company' as const, text: t('permits.form.needs.company') }]),
-    ...(hasAnyAccess && (legacyLocationZones.length === 0 || hasLocationAccess)
+    // An older permit without sites needs one for a new letter, not for a scan.
+    ...(onlyScans || (hasAnyAccess && (legacyLocationZones.length === 0 || hasLocationAccess))
       ? []
       : [{ step: 'access' as const, text: t('permits.form.needs.access') }]),
     ...(endDate ? [] : [{ step: 'access' as const, text: t('permits.form.needs.validity') }]),
     ...(peopleReading ? [{ step: 'people' as const, text: t('permits.form.needs.reading') }] : []),
     ...(vehiclesReading ? [{ step: 'vehicles' as const, text: t('permits.form.needs.reading') }] : []),
     ...(pasted.trim() ? [{ step: 'people' as const, text: t('permits.form.needs.pasted') }] : []),
-    ...(isEdit || listed.length > 0 ? [] : [{ step: 'people' as const, text: t('permits.form.needs.person') }]),
+    ...(pastedVehicles.trim() ? [{ step: 'vehicles' as const, text: t('permits.form.needs.pasted') }] : []),
+    ...(listed.length > 0 || permit?.people.length === 0 ? [] : [{ step: 'people' as const, text: t('permits.form.needs.person') }]),
     ...listed.flatMap((row, index) =>
       missingFields(row).map((field) => ({
         step: 'people' as const,
@@ -200,10 +262,20 @@ function PermitForm({
         }),
       })),
     ),
+    // A vehicle of which nothing at all was understood would be saved empty.
+    ...listedVehicles
+      .filter((row) => row.id === undefined && !row.file && Object.values(vehiclePayload(row)).every((value) => !value))
+      .map((row) => ({ step: 'vehicles' as const, text: `${t('permits.roster.pasteUnread')} ${unreadCells(row).join(i18n.language === 'ar' ? '، ' : ', ')}` })),
   ]
 
   const copyPrevious = useMutation({
-    mutationFn: (id: number) => loadPreviousPermit(id),
+    mutationFn: (id: number) => forThisAccount(qc, async ({ maySend }) => {
+      const loaded = await loadPreviousPermit(id, canAttach)
+      // The right to attach may have gone while the scans were on their way.
+      return maySend()
+        ? loaded
+        : { ...loaded, people: loaded.people.map(withoutScan), vehicles: loaded.vehicles.map(withoutScan) }
+    }),
     onSuccess: (copied) => {
       onDirty()
       // A second copy takes the place of the first: only one company's details belong here.
@@ -221,7 +293,9 @@ function PermitForm({
         purpose: nextPurpose,
       })
     },
-    onError: (err) => toast.error(apiErrorMessage(err)),
+    onError: (err) => {
+      if (!(err instanceof SessionEnded)) toast.error(apiErrorMessage(err))
+    },
   })
   const copied = copyPrevious.isSuccess && copyPrevious.variables === previous?.id
   const copiedFromOther =
@@ -242,10 +316,51 @@ function PermitForm({
   }
   const canSave = blockers.length === 0 && !copyPrevious.isPending
 
+  /** Saves the header, people and vehicles together, then attaches the new scans. */
+  const saveEdit = async (before: PermitRead, header: PermitUpdate, run: Run): Promise<SavedPermit> => {
+    let saved = before
+    let letterError: ApiError | undefined
+    if (!onlyScans) {
+      const updated = await api.updatePermit(before.id, {
+        ...header,
+        people: changedPeople.map((row) => ({ id: row.id, ...personPayload(row) })),
+        vehicles: changedVehicles.map((row) => ({ id: row.id, ...vehiclePayload(row) })),
+        remove_people: gone(before.people, people),
+        remove_vehicles: gone(before.vehicles, vehicles),
+        // Refused if the permit moved since, so an edit whose answer was lost is not made twice.
+        seen_at: lastChange(before),
+      })
+      saved = updated
+      const { letter_error: error } = updated
+      if (error) letterError = new ApiError(500, error.code, error.message)
+    }
+    // Nothing else changed since the form opened, and new entries come in the order they were sent.
+    const added = <T extends { id: number }>(now: T[], old: T[]): T[] => now.filter((entry) => !old.some(({ id }) => id === entry.id))
+    const newPeople = added(saved.people, before.people)
+    const newVehicles = added(saved.vehicles, before.vehicles)
+    let lost = 0
+    const uploads: ((seen: string) => Promise<PermitRead>)[] = []
+    for (const row of [...listed, ...listedVehicles]) {
+      const isPerson = 'uae_id' in row
+      const id = row.id ?? (isPerson ? newPeople : newVehicles).shift()?.id
+      const { file } = row
+      if (!file) continue
+      if (id === undefined) lost += 1
+      else uploads.push((seen) => (isPerson ? api.uploadPersonDocument : api.uploadVehicleDocument)(before.id, id, file, false, seen))
+    }
+    const scans = await attachScans(qc, saved, uploads, run)
+    // Nothing is saved: say why, and keep the form and its scans to try again.
+    if (onlyScans && scans.permit === before && scans.failed > 0) throw scans.error
+    saved = scans.permit
+    const failed = scans.failed + lost
+    if (failed > 0) toast.warning(t('permits.attachFailed', { count: failed }), { reference: saved.permit_no ?? undefined })
+    return { permit: saved, letterError }
+  }
+
   const mutation = useMutation({
     onMutate: () => onSaving(true),
     onSettled: () => onSaving(false),
-    mutationFn: async (): Promise<PermitRead> => {
+    mutationFn: () => forThisAccount(qc, async (run): Promise<SavedPermit> => {
       const header = {
         company: company.trim(),
         access_areas: accessAreas,
@@ -253,9 +368,9 @@ function PermitForm({
         validity,
         purpose: purpose.trim() || null,
       }
-      if (permit) return api.updatePermit(permit.id, header)
+      if (permit) return saveEdit(permit, header, run)
 
-      let created = await api.createPermit({
+      const created = await api.createPermit({
         ...header,
         manager_id: managerId,
         send_for_approval: sendForApproval,
@@ -265,37 +380,35 @@ function PermitForm({
       // Scans are attached after the permit exists. A failure leaves the permit standing,
       // so it is counted and reported once instead of failing the save.
       const { id } = created
-      const uploads: (() => Promise<PermitRead>)[] = []
-      if (docFile) uploads.push(() => api.uploadPermitDocument(id, docFile))
+      const uploads: ((seen: string) => Promise<PermitRead>)[] = []
+      if (docFile) uploads.push((seen) => api.uploadPermitDocument(id, docFile, seen))
       // The server returns people and vehicles in the order they were sent.
       listed.forEach((row, index) => {
         const { file } = row
         const person = created.people?.[index]
-        if (file && person) uploads.push(() => api.uploadPersonDocument(id, person.id, file))
+        if (file && person) uploads.push((seen) => api.uploadPersonDocument(id, person.id, file, false, seen))
       })
       listedVehicles.forEach((row, index) => {
         const { file } = row
         const vehicle = created.vehicles?.[index]
-        if (file && vehicle) uploads.push(() => api.uploadVehicleDocument(id, vehicle.id, file))
+        if (file && vehicle) uploads.push((seen) => api.uploadVehicleDocument(id, vehicle.id, file, false, seen))
       })
-      let failed = 0
-      for (const upload of uploads) {
-        try {
-          created = await upload()
-        } catch {
-          failed += 1
-        }
-      }
-      if (failed > 0) toast.warning(t('permits.attachFailed', { count: failed }), { reference: created.permit_no ?? undefined })
-      return created
-    },
-    onSuccess: (data) => {
+      const { permit: saved, failed } = await attachScans(qc, created, uploads, run)
+      if (failed > 0) toast.warning(t('permits.attachFailed', { count: failed }), { reference: saved.permit_no ?? undefined })
+      return { permit: saved }
+    }),
+    onSuccess: ({ permit: data, letterError }) => {
       void qc.invalidateQueries({ queryKey: ['permits-list'] })
       void qc.invalidateQueries({ queryKey: ['permits-summary'] })
       if (permit) {
         void qc.invalidateQueries({ queryKey: ['permit', data.id] })
         void qc.invalidateQueries({ queryKey: ['books', 'permit'] })
-        reportPermitEdit(t, permit, data)
+        if (letterError) {
+          toast.error(t('permits.form.savedWithoutLetter', { reason: apiErrorMessage(letterError) }), {
+            reference: data.permit_no ?? undefined,
+          })
+        } else if (onlyScans) toast.success(t('common.savedToast'), { reference: data.permit_no ?? undefined })
+        else reportPermitEdit(t, permit, data)
       } else {
         // The page owns the "issued" toast (it knows the new permit_no).
         // Without the list there was no choice to remember.
@@ -303,7 +416,14 @@ function PermitForm({
       }
       onDone(data)
     },
-    onError: (err) => toast.error(apiErrorMessage(err)),
+    onError: (err) => {
+      if (err instanceof SessionEnded) return
+      toast.error(apiErrorMessage(err))
+      if (permit && isGone(err)) void forgetPermit(qc, permit.id)
+      // So that the permit under the form, and the form when reopened, show how it is now.
+      else if (permit) for (const queryKey of [['permit', permit.id], ['permits-list'], ['permits-summary']]) void qc.invalidateQueries({ queryKey })
+      if (lostAccess(qc, err) || isGone(err)) onLost()
+    },
   })
 
   const toggleZone = (location: 'al_wathba_1' | 'al_wathba_2', zone: PermitLocationZone): void =>
@@ -314,8 +434,10 @@ function PermitForm({
         : [...current[location], zone],
     }))
 
-  const stepped = isMobile && !isEdit
+  const stepped = isMobile
   const stepIndex = STEPS.indexOf(step)
+  // The dialog has one description. On an edit it is the notice about the letter.
+  const StepText = permit ? 'p' : DialogDescription
   const isLastStep = stepIndex === STEPS.length - 1
   const shows = (section: Step): boolean => !stepped || step === section
   const longEnd = endDate ? fmtLongDate(endDate, i18n.language) : null
@@ -361,12 +483,12 @@ function PermitForm({
     <>
       <DialogHeader className="pe-12">
         <DialogTitle className="text-base">{t(isEdit ? 'permits.form.editTitle' : 'permits.form.newTitle')}</DialogTitle>
-        {!permit && (
-          <DialogDescription>
+        {(stepped || !permit) && (
+          <StepText className="text-sm text-muted-foreground">
             {stepped
               ? t('permits.form.stepOf', { no: stepIndex + 1, total: STEPS.length, name: t(`permits.form.sections.${step}`) })
               : t('permits.form.help')}
-          </DialogDescription>
+          </StepText>
         )}
         {stepped && (
           <div className="mt-2 flex gap-1" aria-hidden>
@@ -377,11 +499,18 @@ function PermitForm({
         )}
       </DialogHeader>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-sm max-md:px-3" onChange={onDirty} onClick={(e) => {
-        // Zone, validity and row buttons change the form without a change event.
-        if ((e.target as HTMLElement).closest('button')) onDirty()
-      }}>
-        <div className={cn(!isEdit && 'lg:grid lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start lg:gap-5')}>
+      <div
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-4 text-sm max-md:px-3"
+        // The form closes once saved, so nothing may be typed or dropped into it meanwhile.
+        inert={mutation.isPending}
+        onChange={onDirty}
+        onDrop={onDirty}
+        onClick={(e) => {
+          // Zone, validity and row buttons change the form without a change event.
+          if ((e.target as HTMLElement).closest('button')) onDirty()
+        }}
+      >
+        <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start lg:gap-5">
           <div className="flex min-w-0 flex-col gap-6">
             {shows('company') && (
               <Section title={t('permits.form.sections.company')}>
@@ -488,19 +617,17 @@ function PermitForm({
             )}
 
             {/* Hidden, not removed, on the other steps: it holds the queue of scans to read. */}
-            {!isEdit && (
-              <div hidden={!shows('people')}>
-                <Section title={t('permits.form.sections.people')} count={listed.length}>
-                  <PeopleEditor rows={people} onRows={setPeople} pasted={pasted} onPasted={setPasted} />
-                </Section>
-              </div>
-            )}
-
-            {!isEdit && shows('vehicles') && (
-              <Section title={t('permits.form.sections.vehicles')} count={listedVehicles.length}>
-                <VehiclesEditor rows={vehicles} onRows={setVehicles} />
+            <div hidden={!shows('people')}>
+              <Section title={t('permits.form.sections.people')} count={listed.length}>
+                <PeopleEditor rows={people} onRows={setPeople} pasted={pasted} onPasted={setPasted} />
               </Section>
-            )}
+            </div>
+
+            <div hidden={!shows('vehicles')}>
+              <Section title={t('permits.form.sections.vehicles')} count={listedVehicles.length}>
+                <VehiclesEditor rows={vehicles} onRows={setVehicles} pasted={pastedVehicles} onPasted={setPastedVehicles} />
+              </Section>
+            </div>
 
             {shows('details') && (
               <Section title={t('permits.form.sections.details')}>
@@ -542,35 +669,36 @@ function PermitForm({
                       )}
                     </div>
                     {/* Optional and last: the issued paper is rarely in hand at creation. */}
-                    <div className="flex flex-col gap-1.5">
-                      <span className="text-xs text-muted-foreground">{t('permits.paper.formLabel')}</span>
-                      <input
-                        ref={fileRef}
-                        type="file"
-                        accept="application/pdf,image/*"
-                        className="hidden"
-                        onChange={(e) => setDocFile(e.target.files?.[0] ?? null)}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => fileRef.current?.click()}
-                        className="flex min-h-11 items-center gap-3 rounded-lg border border-dashed border-border-strong bg-surface px-3 py-2 text-start hover:border-ring hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <Upload className="h-4 w-4 flex-none text-muted-foreground" aria-hidden />
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium text-foreground">{docFile ? docFile.name : t('permits.paper.upload')}</span>
-                          <span className="block text-xs text-muted-foreground">{t('permits.paper.uploadHelp')}</span>
-                        </span>
-                      </button>
-                    </div>
+                    {canAttach && (
+                      <div className="flex flex-col gap-1.5">
+                        <span className="text-xs text-muted-foreground">{t('permits.paper.formLabel')}</span>
+                        <input
+                          ref={fileRef}
+                          type="file"
+                          accept="application/pdf,image/*"
+                          className="hidden"
+                          onChange={(e) => setDocFile(e.target.files?.[0] ?? null)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => fileRef.current?.click()}
+                          className="flex min-h-11 items-center gap-3 rounded-lg border border-dashed border-border-strong bg-surface px-3 py-2 text-start hover:border-ring hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Upload className="h-4 w-4 flex-none text-muted-foreground" aria-hidden />
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium text-foreground">{docFile ? docFile.name : t('permits.paper.upload')}</span>
+                            <span className="block text-xs text-muted-foreground">{t('permits.paper.uploadHelp')}</span>
+                          </span>
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
               </Section>
             )}
           </div>
 
-          {isEdit && stillNeeded && <div className="mt-4">{stillNeeded}</div>}
-          {!isEdit && (!stepped || isLastStep) && (
+          {(!stepped || isLastStep) && (
             <aside aria-label={t('permits.form.summary')} className="flex flex-col gap-3 rounded-xl border border-border bg-surface-raised p-4 max-lg:mt-6 lg:sticky lg:top-0">
               <h3 className="font-semibold">{t('permits.form.summary')}</h3>
               <dl className="flex flex-col gap-2.5">
@@ -587,11 +715,11 @@ function PermitForm({
                   warning={missingLicences > 0 ? t('permits.missing.licences', { count: missingLicences }) : undefined}
                 />
               </dl>
-              {stillNeeded ?? (
+              {stillNeeded ?? (!isEdit && (
                 <p className="text-muted-foreground">
                   {t(sendForApproval && canRoute ? 'permits.form.readySend' : 'permits.form.readyDraft')}
                 </p>
-              )}
+              ))}
             </aside>
           )}
         </div>
@@ -600,7 +728,7 @@ function PermitForm({
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3">
         {permit && (
           <DialogDescription className="me-auto basis-full text-sm leading-snug text-foreground sm:flex-1 max-md:min-w-0 max-md:[overflow-wrap:anywhere]">
-            {permitEditNotice(t, permit)}
+            {onlyScans ? t('permits.form.editScansOnly') : permitEditNotice(t, permit)}
           </DialogDescription>
         )}
         {stepped && stepIndex > 0 ? (

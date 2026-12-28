@@ -205,8 +205,42 @@ class PermitCreate(BaseModel):
         return v
 
 
+class PermitPersonSave(BaseModel):
+    """A person in a permit edit: a new one, or with ``id`` one already on the permit."""
+
+    id: int | None = None
+    name: str = Field(min_length=1, max_length=255)
+    # Older permits have people without these, so they are required of new people only.
+    uae_id: str | None = Field(default=None, max_length=32)
+    nationality: str | None = Field(default=None, max_length=64)
+    role: str | None = Field(default=None, max_length=128)
+
+    @field_validator("name", "uae_id", "nationality", "role")
+    @classmethod
+    def _strip(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
+
+    @model_validator(mode="after")
+    def _require_details(self) -> PermitPersonSave:
+        if not self.name:
+            raise ValueError("name must not be empty")
+        if self.id is None and not (self.uae_id and self.role):
+            raise ValueError("uae_id and role are required for a new person")
+        return self
+
+
+class PermitVehicleSave(PermitVehicleUpdate):
+    """A vehicle in a permit edit: a new one, or with ``id`` one already on the permit."""
+
+    id: int | None = None
+
+
 class PermitUpdate(BaseModel):
-    """PATCH /permits/{id} — edit header fields (not the lifecycle status)."""
+    """PATCH /permits/{id} — edit the header, people and vehicles with one new letter.
+
+    ``people`` and ``vehicles`` carry only new and changed entries. Removals are named,
+    so an entry someone else added meanwhile is never dropped by leaving it out.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -216,6 +250,14 @@ class PermitUpdate(BaseModel):
     validity: PermitValidityRead | None = None
     purpose: str | None = None
     notes: str | None = None
+    people: list[PermitPersonSave] = Field(default_factory=list, max_length=200)
+    vehicles: list[PermitVehicleSave] = Field(default_factory=list, max_length=200)
+    remove_people: list[int] = Field(default_factory=list)
+    remove_vehicles: list[int] = Field(default_factory=list)
+    # When the permit had last changed (or was made) as it was opened. The edit is refused
+    # when it moved since, also when that was this same edit and only its answer was lost.
+    # Left out, nothing is checked: sent twice, a new entry without a number is added twice.
+    seen_at: datetime | None = None
 
     @model_validator(mode="after")
     def _reject_explicit_null_access(self) -> PermitUpdate:
@@ -303,6 +345,52 @@ class PermitRead(ORMBase):
     renewed_by_no: str | None = None
     people: list[PermitPersonRead] = Field(default_factory=list)
     vehicles: list[PermitVehicleRead] = Field(default_factory=list)
+
+
+class PermitLetterError(BaseModel):
+    code: str
+    message: str
+
+
+class PermitUpdated(PermitRead):
+    """The saved permit, and why its new letter could not be made if it could not."""
+
+    letter_error: PermitLetterError | None = None
+
+
+class PermitLetterEdit(BaseModel):
+    """An entry as the permit has it, and as the letter would make it."""
+
+    old: str
+    new: str
+
+
+class PermitLetterChanges(BaseModel):
+    """GET /permits/{id}/letter-changes — how a letter edited in Word differs from the
+    permit. Each list names the people or vehicles. All empty: nothing to update."""
+
+    people_added: list[str] = Field(default_factory=list)
+    people_changed: list[PermitLetterEdit] = Field(default_factory=list)
+    people_removed: list[str] = Field(default_factory=list)
+    vehicles_added: list[str] = Field(default_factory=list)
+    vehicles_changed: list[PermitLetterEdit] = Field(default_factory=list)
+    vehicles_removed: list[str] = Field(default_factory=list)
+    # Changed ones that also get another name, ID or plate, or are cars described otherwise.
+    replaced: list[PermitLetterEdit] = Field(default_factory=list)
+    # Rows of the letter that could not be read. Nothing is removed while there are any.
+    unread: list[str] = Field(default_factory=list)
+    # Sent back to update the permit, so that only what was shown is applied.
+    token: str = ""
+
+
+class PermitSuggestions(BaseModel):
+    """GET /permits/suggestions — wording already used on permits, most used first."""
+
+    nationality: list[str]
+    role: list[str]
+    make_model: list[str]
+    colour: list[str]
+    plate_category: list[str]
 
 
 class PermitListItem(ORMBase):

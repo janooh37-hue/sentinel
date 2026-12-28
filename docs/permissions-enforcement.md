@@ -554,9 +554,13 @@ Additional rows grant organization, department, duty-unit, or duty-post scope;
 admins implicitly have organization scope. Attendance capabilities alone do not
 widen a non-admin user's employee scope.
 
-Grant scope from **Permissions > user > Attendance scope**. The section requires
-`users.manage` and is shown when the selected user holds `workforce.people.view`
-or `workforce.duty_cover.manage`.
+The same scope covers absences: `leaves.view` and `leaves.edit` show and change
+only the absences of the employees in it. The monthly time sheet is not limited.
+
+Grant scope from **Permissions > user > Attendance and absence scope**. The
+section requires `users.manage` and is shown when the selected user holds
+`workforce.people.view`, `workforce.duty_cover.manage`, `leaves.view` or
+`leaves.edit`.
 The API is `GET` / `PUT /api/v1/workforce/access/users/{user_id}/scopes`: read the
 current collection and its `ETag`, then send that value as `If-Match` with the
 replacement scope list. A stale version is rejected rather than overwriting

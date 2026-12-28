@@ -95,10 +95,13 @@ describe('National Service on attendance paper', () => {
     expect(attendanceStats(days).missing).toEqual({ in: 1, out: 0, unknown: 0 })
   })
 
-  it('withholds National Service just like other leave without exposing it as a rest day', () => {
-    const days = paperDays([day()], '2026-11-17', '2026-11-17', NOW, false)
-    expect(days[0].state).toBe('withheld')
-    expect(days[0].cases[0].state).toBe('withheld')
-    expect(attendanceStats(days)).toMatchObject({ completed: 0, absent: 0, leaveDays: new Map() })
+  it('counts National Service without leave record access, and other leave without its type', () => {
+    const service = paperDays([day()], '2026-11-17', '2026-11-17', NOW, false)
+    expect(service[0].state).toBe('national_service')
+    expect(attendanceStats(service)).toMatchObject({ completed: 0, absent: 0, leaveDays: new Map([['National Service', 1]]) })
+
+    const sick = paperDays([day({ leave_kind: 'sick', leave_label: 'Sick Leave' })], '2026-11-17', '2026-11-17', NOW, false)
+    expect(sick[0].state).toBe('leave')
+    expect(attendanceStats(sick).leaveDays).toEqual(new Map([['', 1]]))
   })
 })

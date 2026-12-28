@@ -116,6 +116,12 @@ it('prints late before absent inside a company, whatever the dates', async () =>
   ])
 })
 
+it('says how far the punches behind a period reach', async () => {
+  getAttendancePeriod.mockResolvedValue(register({ punches_fresh_through: '2026-12-27T11:40:00Z' }))
+  open(DECEMBER)
+  expect(await screen.findByText(/15:40/)).toBeInTheDocument()
+})
+
 it('keeps both statuses when they are chosen in quick succession', async () => {
   const router = open(DECEMBER)
   await screen.findAllByTestId('attendance-register-unit')

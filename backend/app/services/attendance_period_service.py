@@ -19,7 +19,7 @@ from app.services.workforce_company_stats_service import (
     period_end,
     period_payload,
 )
-from app.services.workforce_read_service import iter_attendance_register
+from app.services.workforce_read_service import iter_attendance_register, punches_fresh_through
 from app.services.workforce_scope_service import WorkforceScope
 
 #: One printed register of this many rows is about 200 pages and 3 MB of HTML.
@@ -116,6 +116,7 @@ def attendance_period(
         "counts": dict(register.states),
         "shifts": register.shifts,
         "companies": sorted(register.companies, key=company_sort_key),
+        "punches_fresh_through": punches_fresh_through(db),
     }
 
 

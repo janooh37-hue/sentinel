@@ -1441,6 +1441,10 @@
     },
     "form": {
       "newTitle": "Issue a permit",
+      "editScansOnly": "Only scans were added. The letter and its approval stay as they are.",
+      "savedWithoutLetter": "The permit was saved, but its letter was not made again: {{reason}}",
+      "rosterChanged": "The permit was changed or saved meanwhile. Reopen it to see how it is now.",
+      "numberTaken": "This ID or plate number is already on the permit. Correct one of them.",
       "editTitle": "Edit permit",
       "help": "Fill in the company, zones and people. The summary shows what is still missing.",
       "company": "Company",
@@ -1562,16 +1566,37 @@
     },
     "scan": {
       "reading": "Reading the scan…",
+      "offered": "On the scan, but not on the permit:",
+      "accept": "Fill in",
       "missing": "{{document}} missing",
       "attached": "{{document}} attached",
       "read": "{{document}} attached and read. Check the details.",
       "partial": "{{document}} attached, but some details could not be read. Fill in the rest.",
       "failed": "{{document}} attached, but it could not be read. Type the details."
     },
+    "letterChanges": {
+      "title": "The letter was edited in Word and differs from this permit",
+      "people_added": "People only in the letter",
+      "people_removed": "People not in the letter",
+      "vehicles_added": "Vehicles only in the letter",
+      "vehicles_removed": "Vehicles not in the letter",
+      "changed": "Other details in the letter: <old>{{old}}</old> becomes <new>{{new}}</new>",
+      "moved": "The letter or the permit changed meanwhile. Check the list again.",
+      "unread": "Not taken from the letter, check it and use Edit",
+      "update": "Update permit from letter",
+      "keepsLetter": "The letter and its approval stay as they are. Attached scans stay with their entries.",
+      "done": "Permit updated from its letter"
+    },
     "roster": {
       "scanMany": "Scan several IDs",
+      "scanManyLicences": "Scan several licences",
+      "dropHint": "Or drop the scans here.",
+      "pasteVehicles": "Paste vehicles from Excel",
+      "pasteVehiclesHelp": "Copy the rows in Excel and paste them here: plate no., emirate, category, traffic no., make / model, colour, reg. expiry.",
+      "pasteVehiclesAdd": "Add these vehicles",
       "paste": "Paste from Excel",
       "pasteHelp": "Copy the rows in Excel and paste them here: name, UAE ID, nationality, job.",
+      "pasteUnread": "Not understood in the pasted list, so left empty:",
       "pasteAdd": "Add these people",
       "removeRow": "Remove this row"
     }
@@ -7117,6 +7142,7 @@
       "docxLockedAfterSigning": "This document is signed, so its editable Word file is locked.",
       "secretClearance": "Secret clearance is required for Secret records.",
       "recordType": "You don't have access to this record type.",
+      "absenceScope": "This employee is outside your scope. Ask an administrator to add them to it.",
       "includedPapersCreatorOnly": "Only the person who created this record can manage its included papers.",
       "wordSessionNotOwner": "This Word session belongs to another user.",
       "signerMismatch": "The signer must be the employee linked to your account.",
@@ -7447,6 +7473,7 @@
     "expand": "Show details",
     "collapse": "Hide details",
     "linkedDocuments": "Linked documents",
+    "absencesWithheld": "Absences are not shown because this employee is outside your scope.",
     "truncated": "This period has more entries than can be shown. Choose a shorter period to see them all.",
     "kind": {
       "duty_cover": "Temporary duty",
@@ -8826,6 +8853,7 @@
     "list": {
       "title": "Recorded absences",
       "empty": "No absences recorded yet.",
+      "limited": "You see only your own absences and those of people in your assigned scope.",
       "search": "Search by ID or name",
       "noMatch": "No absences match the search.",
       "selectAll": "Select all rows",
@@ -9492,7 +9520,7 @@
         "deny": "Deny every permission in this group, replacing existing overrides."
       },
       "scope": {
-        "title": "Attendance scope",
+        "title": "Attendance and absence scope",
         "selfHint": "The user always sees their own record. With no entries, only their own record is visible.",
         "coverTitle": "Duty cover scope",
         "coverHint": "The supervisor can assign temporary duty only for employees whose home post is in this scope.",
@@ -10469,6 +10497,10 @@
     "title": "Attendance",
     "titleAr": "الحضور",
     "subtitle": "{{date}} · duty register by unit and post",
+    "source": {
+      "through": "Source: BioTime mirror · read-only · fresh through {{through}}",
+      "unknown": "Source: BioTime mirror · read-only · freshness unknown"
+    },
     "holidays": {
       "title": "Holiday calendar",
       "year": "Calendar year",
@@ -10695,8 +10727,6 @@
       "leave": "leave",
       "posts_one": "{{count}} post",
       "posts_other": "{{count}} posts",
-      "source": "Source: BioTime mirror · read-only · fresh through {{through}}",
-      "sourceUnknown": "Source: BioTime mirror · read-only · freshness unknown",
       "absent": "absent",
       "in": "In",
       "out": "Out",
@@ -11058,7 +11088,6 @@
       "statusCancelled": "Scheduled change cancelled",
       "statusCancelledDetail": "{{to}} did not take effect",
       "scheduledFor": "Scheduled for {{date}}",
-      "withheld": "Withheld",
       "effective": "Effective {{date}}",
       "returnDate": "Return {{date}}",
       "preparedBy": "Prepared by",
@@ -11114,8 +11143,7 @@
         "leave": "On leave",
         "national_service": "National Service",
         "pending": "Not judged yet",
-        "rest": "Rest day or not rostered",
-        "withheld": "Withheld: leave or absence not visible to this account"
+        "rest": "Rest day or not rostered"
       },
       "shiftLetter": {
         "morning": "M",
@@ -11132,7 +11160,7 @@
       "daysWithoutExceptions_one": "{{count}} day without exceptions",
       "daysWithoutExceptions_other": "{{count}} days without exceptions",
       "noData": "No attendance record in this period.",
-      "leaveHidden": "Leave and absence are not shown: this account cannot view leave records."
+      "dutyLeaveOnly": "Leave and National Service are counted on scheduled duty days only. Leave on rest days and exit permits are not listed."
     }
   },
   "stationery": {

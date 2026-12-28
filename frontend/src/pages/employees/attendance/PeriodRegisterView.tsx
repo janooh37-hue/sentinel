@@ -7,10 +7,9 @@ import { registerDate } from './attendancePeriod'
 import { groupByUnitAndPost, type StateInput } from './attendanceModel'
 import { RegisterSection } from './RegisterView'
 
-export function PeriodRegisterView({ rows, input, freshThrough, onOpenEmployee }: {
+export function PeriodRegisterView({ rows, input, onOpenEmployee }: {
   rows: readonly AttendancePeriodRow[]
   input: StateInput
-  freshThrough?: string | null
   onOpenEmployee: (employeeId: string) => void
 }): React.JSX.Element {
   const { i18n } = useTranslation()
@@ -32,7 +31,6 @@ export function PeriodRegisterView({ rows, input, freshThrough, onOpenEmployee }
               key: iso, label: registerDate(iso, i18n.language), operationalDate: iso, rows: dayRows,
             }))}
             input={input}
-            freshThrough={freshThrough}
             onOpenEmployee={onOpenEmployee}
             showDuty
             heading={<h3 className="text-[0.95em] font-extrabold"><bdi dir="auto">{unit}</bdi></h3>}

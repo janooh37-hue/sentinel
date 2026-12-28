@@ -119,6 +119,8 @@ class ActivityStatementRead(BaseModel):
     to_date: date | None
     items: list[ActivityStatementItemRead]
     truncated: bool
+    absences_withheld: bool
+    """Absences may exist but the viewer may not see them: never "no absences"."""
 
 
 class StatementPrintCreate(BaseModel):

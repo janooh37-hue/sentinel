@@ -74,6 +74,7 @@ def test_the_period_repeats_each_day_register_and_stops_yesterday(client: TestCl
     body = _get(client, start)
 
     expected = []
+    page: dict[str, Any] = {}
     for day in (start, DAY):
         page = client.get(
             "/api/v1/workforce/attendance/day", params={"operational_date": str(day)}
@@ -82,6 +83,7 @@ def test_the_period_repeats_each_day_register_and_stops_yesterday(client: TestCl
 
     assert expected
     assert body["items"] == expected
+    assert body["punches_fresh_through"] == page["punches_fresh_through"]
     assert body["period"]["to_date"] == str(DAY)
     assert body["period"]["clamped"] is True
 

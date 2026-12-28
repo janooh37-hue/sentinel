@@ -33,7 +33,7 @@ from app.schemas.workforce import (
     AdjustmentRevokeWrite,
     AttendanceAdjustmentWrite,
     AttendanceCaseRead,
-    AttendanceDayRowRead,
+    AttendanceDayPage,
     AttendanceExceptionRead,
     AttendancePeriodRead,
     AttendancePolicyWrite,
@@ -468,7 +468,7 @@ def get_attendance_exceptions(
     return {"items": items, "next_cursor": next_cursor}
 
 
-@router.get("/attendance/day", response_model=CursorPage[AttendanceDayRowRead])
+@router.get("/attendance/day", response_model=AttendanceDayPage)
 def get_attendance_day(
     operational_date: date,
     user: Annotated[User, Depends(require_capability("workforce.attendance.review"))],
@@ -491,7 +491,11 @@ def get_attendance_day(
         limit=limit,
         cursor=cursor,
     )
-    return {"items": items, "next_cursor": next_cursor}
+    return {
+        "items": items,
+        "next_cursor": next_cursor,
+        "punches_fresh_through": workforce_read_service.punches_fresh_through(db),
+    }
 
 
 def _register_filters(

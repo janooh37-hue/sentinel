@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { api, ApiError } from '@/lib/api'
@@ -45,11 +45,12 @@ vi.mock('./PermitFormDialog', () => ({
     ) : null,
 }))
 
+const caps = vi.hoisted(() => ({ edit: true }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({
     capabilities: new Set(['permits.view', 'permits.create', 'permits.edit', 'permits.revoke', 'permits.delete']),
     isLoading: false,
-    has: () => true,
+    has: (cap: string) => cap !== 'permits.edit' || caps.edit,
   }),
 }))
 
@@ -294,6 +295,40 @@ describe('PermitsPage', () => {
     }
   })
 
+  it('prints the latest approval, not the dates or a previous print of the same permit', async () => {
+    const permit = await api.getPermit(1)
+    const detailed = vi.mocked(api.listPermitsDetailed)
+    detailed.mockResolvedValueOnce([{ ...permit, approval_state: 'approved' }])
+      .mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', ''))
+      .mockResolvedValueOnce([{ ...permit, approval_state: 'returned', derived_status: 'expiring' }])
+      .mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', ''))
+    const papers: string[] = []
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {
+      papers.push(document.querySelector('.print-register')?.textContent ?? '')
+    })
+    const error = vi.spyOn(toast, 'error').mockImplementation(() => 'toast-1')
+    try {
+      renderPage()
+      await screen.findByText('Acme Contracting')
+      const button = screen.getByRole('button', { name: /^print$/i })
+      fireEvent.click(button)
+      await waitFor(() => expect(papers[0]).toContain('Active'))
+      fireEvent.click(button)
+      await waitFor(() => expect(error).toHaveBeenCalled())
+      expect(papers).toHaveLength(1)
+      error.mockClear()
+      fireEvent.click(button)
+      await waitFor(() => expect(papers[1]).toContain('Not approved yet'))
+      expect(error).not.toHaveBeenCalled()
+      fireEvent.click(button)
+      await waitFor(() => expect(error).toHaveBeenCalled())
+      expect(papers).toHaveLength(2)
+    } finally {
+      print.mockRestore()
+      error.mockRestore()
+    }
+  })
+
   it('prints start and validity without printing the visible end date', async () => {
     let printed = ''
     const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {
@@ -324,9 +359,32 @@ describe('PermitsPage', () => {
   it('opens a directly linked permit and Close stays on the permits list', async () => {
     renderPage(['/permits?open=1'])
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
-    expect(await screen.findByText('Acme Contracting')).toBeInTheDocument()
+    expect(await within(screen.getByRole('dialog')).findByText('Acme Contracting')).toBeInTheDocument()
     await screen.getByRole('button', { name: /close/i }).click()
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/permits$/))
+  })
+
+  it('closes the edit form when its permit was deleted elsewhere', async () => {
+    renderPage(['/permits', '/permits?open=1'])
+    await userEvent.click(await screen.findByRole('button', { name: /^edit/i }))
+    expect(await screen.findByRole('button', { name: 'Mock issue' })).toBeInTheDocument()
+    vi.mocked(api.getPermit).mockRejectedValueOnce(new ApiError(404, 'PERMIT_NOT_FOUND', 'Gone'))
+    act(() => { window.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Mock issue', hidden: true })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/permits$/))
+  })
+
+  it('closes the edit form when the right to edit is taken away', async () => {
+    renderPage(['/permits', '/permits?open=1'])
+    await userEvent.click(await screen.findByRole('button', { name: /^edit/i }))
+    expect(await screen.findByRole('button', { name: 'Mock issue' })).toBeInTheDocument()
+    try {
+      caps.edit = false
+      fireEvent.click(screen.getByTestId('back'))
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Mock issue', hidden: true })).not.toBeInTheDocument())
+    } finally {
+      caps.edit = true
+    }
   })
 
   it('Back from the full detail returns to the quick view, then to the list with filters intact', async () => {

@@ -3,7 +3,8 @@
 The router owns the channel policy: WhatsApp-first via OpenWA; SMS immediately
 when the number is not on WhatsApp; when WhatsApp is transiently down, mark the
 row ``queued`` and let the retry worker re-attempt for RETRY_WINDOW_MINUTES,
-then fall back to SMS as a last resort. Every message has an OutboundMessage that
+then fall back to SMS as a last resort. A send that got no answer may have arrived,
+so it is not repeated on either channel. Every message has an OutboundMessage that
 is committed before the gateway is called, and only the sender that claims it
 sends it. Messages that follow a save or a signature are saved with it
 (``Outbox``) and sent in the background; a person pressing Send waits for the
@@ -383,6 +384,9 @@ def _attempt_whatsapp(message: OutboundMessage) -> dict[str, object]:
                 "provider_msg_id": result.message_id,
                 "error": None,
             }
+        if result.unknown:
+            # Never resent by itself, and no SMS: a person is asked to confirm first.
+            return {**tried, "status": "failed", "error": _OUTCOME_UNKNOWN}
         if not result.not_registered:
             return {
                 **tried,

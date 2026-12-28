@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Mail } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
@@ -29,6 +29,7 @@ interface Props {
   rows: AbsenceRegisterRowRead[]
   onOpenChange: (open: boolean) => void
   draftOverrides?: DraftOverrides
+  confirmAccess: () => Promise<boolean>
 }
 
 function rowKey(row: AbsenceRegisterRowRead): string {
@@ -39,27 +40,14 @@ function caseSelectId(row: AbsenceRegisterRowRead): string {
   return `absence-email-case-${encodeURIComponent(rowKey(row))}`
 }
 
-export function AbsenceEmailDialog({ open, rows, onOpenChange, draftOverrides }: Props): React.JSX.Element {
+export function AbsenceEmailDialog({ open, rows, onOpenChange, draftOverrides, confirmAccess }: Props): React.JSX.Element {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const [cases, setCases] = useState<Record<string, AbsenceCase>>({})
-  const [violationAttached, setViolationAttached] = useState(false)
-  const wasOpen = useRef(false)
-
-  useEffect(() => {
-    const isOpening = open && !wasOpen.current
-    wasOpen.current = open
-    if (!isOpening) return
-
-    const today = todayIso()
-    // Opening is the intentional synchronization point for dialog-local draft state.
-    setCases(
-      Object.fromEntries(rows.map((row) => [rowKey(row), defaultCase(row, today)])),
-    )
-    setViolationAttached(false)
-  }, [open, rows])
-
   const today = todayIso()
+  const [cases, setCases] = useState<Record<string, AbsenceCase>>(() =>
+    Object.fromEntries(rows.map((row) => [rowKey(row), defaultCase(row, today)])),
+  )
+  const [violationAttached, setViolationAttached] = useState(false)
   const emailRows = useMemo(
     () =>
       rows.map((row) => ({
@@ -73,7 +61,14 @@ export function AbsenceEmailDialog({ open, rows, onOpenChange, draftOverrides }:
     [emailRows, violationAttached, draftOverrides],
   )
 
-  const openInEmail = (): void => {
+  // A recheck temporarily hides the preview. Back unmounts it and cancels the handoff.
+  const handoff = useRef<Promise<boolean> | null>(null)
+  useLayoutEffect(() => () => { handoff.current = null }, [])
+
+  const openInEmail = async (): Promise<void> => {
+    const check = confirmAccess()
+    handoff.current = check
+    if (!await check || handoff.current !== check) return
     navigate('/ledger?tab=email', {
       state: {
         composePrefill: {

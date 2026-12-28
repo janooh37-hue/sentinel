@@ -6,7 +6,6 @@
  * exceptions come first. Verified rows stay muted so they never compete.
  */
 
-import { Clock3 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -39,7 +38,6 @@ interface Props {
   operationalDate: string
   now: Date
   graceMinutes?: number
-  freshThrough?: string | null
   onOpenEmployee: (employeeId: string) => void
 }
 
@@ -48,7 +46,6 @@ export function RegisterView({
   operationalDate,
   now,
   graceMinutes,
-  freshThrough,
   onOpenEmployee,
 }: Props): React.JSX.Element {
   const { t } = useTranslation()
@@ -76,7 +73,6 @@ export function RegisterView({
             rows={unitRows}
             groups={ordered.map(([post, rows]) => ({ key: post, label: post, operationalDate, rows }))}
             input={input}
-            freshThrough={freshThrough}
             onOpenEmployee={onOpenEmployee}
             heading={
               <div>
@@ -118,12 +114,11 @@ export interface RegisterGroup {
 }
 
 /** One company's block. The day register groups it by post, a period by day. */
-export function RegisterSection({ rows: unitRows, groups, heading, input, freshThrough, onOpenEmployee, showDuty = false }: {
+export function RegisterSection({ rows: unitRows, groups, heading, input, onOpenEmployee, showDuty = false }: {
   rows: readonly AttendanceRow[]
   groups: readonly RegisterGroup[]
   heading: React.ReactNode
   input: StateInput
-  freshThrough?: string | null
   onOpenEmployee: (employeeId: string) => void
   /** Name the shift and post on each row when the group heading does not. */
   showDuty?: boolean
@@ -288,15 +283,6 @@ export function RegisterSection({ rows: unitRows, groups, heading, input, freshT
           )
         })}
       </div>
-
-      <footer className="flex flex-wrap items-center gap-2 border-t border-hairline px-4 py-2 text-[0.7em] text-muted-foreground">
-        <Clock3 aria-hidden className="h-3.5 w-3.5 shrink-0" />
-        <span className="isolate-bidi">
-          {freshThrough
-            ? t('attendance.register.source', { through: siteTime(freshThrough) })
-            : t('attendance.register.sourceUnknown')}
-        </span>
-      </footer>
     </section>
   )
 }

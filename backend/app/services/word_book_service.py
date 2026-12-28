@@ -1065,6 +1065,11 @@ def finish_word_session(
         src.unlink()
     _cleanup_preview_files(src.parent)
     db.refresh(book)
+    db.expire(book, ["versions"])  # the new version is not in a list loaded earlier
+    if template_id == "Security Permit":
+        from app.services import permit_letter_sync
+
+        permit_letter_sync.after_word_save(db, book_id, user=user, opened_at=session.created_at)
     return book
 
 

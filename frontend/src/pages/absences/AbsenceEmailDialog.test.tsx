@@ -37,7 +37,7 @@ const ROWS: AbsenceRegisterRowRead[] = [
 function renderDialog(rows: AbsenceRegisterRowRead[]) {
   return render(
     <MemoryRouter>
-      <AbsenceEmailDialog open rows={rows} onOpenChange={() => undefined} />
+      <AbsenceEmailDialog open rows={rows} confirmAccess={async () => true} onOpenChange={() => undefined} />
     </MemoryRouter>,
   )
 }
@@ -78,7 +78,7 @@ describe('AbsenceEmailDialog accessibility', () => {
 
     view.rerender(
       <MemoryRouter>
-        <AbsenceEmailDialog open rows={ROWS} onOpenChange={() => undefined} />
+        <AbsenceEmailDialog open rows={ROWS} confirmAccess={async () => true} onOpenChange={() => undefined} />
       </MemoryRouter>,
     )
     expect(
@@ -95,7 +95,7 @@ describe('AbsenceEmailDialog accessibility', () => {
 
     view.rerender(
       <MemoryRouter>
-        <AbsenceEmailDialog open rows={ROWS} onOpenChange={() => undefined} />
+        <AbsenceEmailDialog open rows={ROWS} confirmAccess={async () => true} onOpenChange={() => undefined} />
       </MemoryRouter>,
     )
     expect(

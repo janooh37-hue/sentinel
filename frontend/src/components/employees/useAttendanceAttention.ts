@@ -61,7 +61,7 @@ export function useAttendanceAttention(operationalDate = siteToday()): Attendanc
 
   const query = useQuery({
     queryKey: ['attendance-day', operationalDate] as const,
-    queryFn: () => api.listAttendanceDay({ operational_date: operationalDate, limit: 500 }),
+    queryFn: ({ signal }) => api.listAttendanceDay({ operational_date: operationalDate, limit: 500 }, signal),
     enabled: allowed && !capsLoading,
     staleTime: 60_000,
   })
