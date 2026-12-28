@@ -141,16 +141,15 @@ function AttendancePageBody(): React.JSX.Element | null {
     if (canonical.toString() !== params.toString()) setParams(canonical, { replace: true })
   }, [company, filter, params, setParams, shiftCode])
 
-  // Yesterday may still be on duty after midnight. Refresh the evidence and
-  // the shared elapsed-time clock together, only while the page is visible.
-  const refresh = operationalDate >= shiftIsoDate(today, -1) ? 60_000 : false
+  // Refresh the evidence and the shared elapsed-time clock together, only while the page is
+  // visible. Older days too: late punches reach them, and the day says how fresh BioTime is.
+  const refresh = 60_000
   const dayQuery = useQuery({
     queryKey: ['attendance-day', operationalDate] as const,
     queryFn: () => api.listAttendanceDay({ operational_date: operationalDate, limit: 500 }),
     enabled: canReview,
     staleTime: 30_000,
-    // On any day: it also says how far BioTime was read by now.
-    refetchInterval: 60_000,
+    refetchInterval: refresh,
   })
 
   // The attention queue covers the whole day; shift only filters the register.
