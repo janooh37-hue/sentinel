@@ -195,11 +195,15 @@ def _number(row: LetterRow | Entry) -> str:
 
 def _is_replaced(entry: Entry, row: LetterRow) -> bool:
     """Whether the entry would go on under another name, ID or plate. It may be a correction,
-    or someone else typed over the row, who must not take over the scan unseen."""
-    return any(
-        _squash(getattr(entry, name)) not in ("", _squash(value))
+    or someone else typed over the row, who must not take over the scan unseen. An ID that
+    was missing may be a namesake's when the nationality is another too."""
+    other = {
+        name
         for name, value in _differences(entry, row).items()
-        if name in ("name", "uae_id", *_PLATE)
+        if _squash(getattr(entry, name)) not in ("", _squash(value))
+    }
+    return bool(other & {"name", "uae_id", *_PLATE}) or (
+        "nationality" in other and isinstance(entry, PermitPerson) and not entry.uae_id
     )
 
 

@@ -714,3 +714,18 @@ def test_two_people_of_one_name_are_told_apart_by_their_ids(env, admin):
         (PERSON["uae_id"], PERSON["role"]),
         (OTHER["uae_id"], "لحام"),
     ]
+
+
+@pytest.mark.parametrize(("nationality", "waits"), [("مصر", False), ("سوريا", True)])
+def test_a_missing_id_is_filled_in_unless_it_may_be_a_namesake(env, admin, nationality, waits):
+    permit = _permit(env)
+    permit.people[0].uae_id = None
+    env.commit()
+    permit_service.regenerate_permit_book(env, permit)
+
+    def change(people, vehicles):
+        _fill(people.rows[2], "1", PERSON["name"], "784-2001-9", nationality, PERSON["role"])
+
+    _edit_in_word(env, permit, admin, change)
+    assert bool(_changes(env, permit, admin)) == waits
+    assert _scanned(env, permit)[PERSON["name"]][0] == (None if waits else "784-2001-9")
