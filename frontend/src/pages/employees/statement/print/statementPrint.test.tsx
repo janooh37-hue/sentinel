@@ -857,6 +857,18 @@ describe('fix round 3: say each fact once', () => {
     expect(within(sheet()).queryByTestId('statement-empty-categories')).toBeNull()
   })
 
+  it('names withheld absences as left out instead of certifying that there are none', async () => {
+    getActivityStatement.mockResolvedValue({
+      employee_id: 'G3190', from_date: '2026-01-01', to_date: '2026-10-27', truncated: false, items: [], absences_withheld: true,
+    })
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=absence,violation')
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(within(sheet()).getByTestId('statement-scope')).toHaveTextContent('Absences')
+    expect(sheet().querySelector('[data-section="violation"]')).not.toBeNull()
+    expect(sheet().querySelector('[data-section="absence"]')).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: /Absences/ })).toBeNull()
+  })
+
   it('prints the recorder as a G-number, the system as System, and a recorder without an employee as -', async () => {
     getActivityStatement.mockResolvedValue({
       employee_id: 'G3190',

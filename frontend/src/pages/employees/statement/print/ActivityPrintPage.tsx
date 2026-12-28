@@ -45,22 +45,7 @@ export function ActivityPrintPage(): React.JSX.Element {
   const canViewLeaves = has('employees.view') && has('leaves.view')
   const canViewViolations = has('violations.view')
   const canReadCover = canViewDutyCover(has)
-  const sections = useMemo(
-    () => ACTIVITY_SECTIONS.filter((s) => {
-      if (s === 'duty_cover') return canReadCover
-      if (s === 'violation') return canViewViolations
-      return s.startsWith('leave.') || s === 'absence' ? canViewLeaves : true
-    }),
-    [canReadCover, canViewLeaves, canViewViolations],
-  )
   const requested = useMemo(() => parseActivitySettings(params, today, i18n.language), [params, today, i18n.language])
-  // URL defaults and hand-edited categories never turn withheld data into
-  // certified empty sections. The same readable scope drives every surface.
-  const settings: ActivitySettings = { ...requested, cats: requested.cats.filter((s) => sections.includes(s)) }
-  const search = activitySearch(settings)
-  const update = (patch: Partial<ActivitySettings>): void =>
-    setParams(activitySearch({ ...settings, ...patch }), { replace: true })
-
   const employee = useQuery({
     queryKey: ['employee-detail', id, canViewLeaves],
     queryFn: () => api.getEmployeeDetail(id),
@@ -68,12 +53,29 @@ export function ActivityPrintPage(): React.JSX.Element {
   })
   const statement = useScopedActivityStatement({
     employeeId: id,
-    fromDate: settings.from,
-    toDate: settings.to,
+    fromDate: requested.from,
+    toDate: requested.to,
     enabled: id !== '',
     canReadCover,
     staleTime: canReadCover ? 0 : 60_000,
   })
+
+  const absencesWithheld = statement.data?.absences_withheld === true
+  const sections = useMemo(
+    () => ACTIVITY_SECTIONS.filter((s) => {
+      if (s === 'duty_cover') return canReadCover
+      if (s === 'violation') return canViewViolations
+      if (s === 'absence') return canViewLeaves && !absencesWithheld
+      return s.startsWith('leave.') ? canViewLeaves : true
+    }),
+    [absencesWithheld, canReadCover, canViewLeaves, canViewViolations],
+  )
+  // URL defaults and hand-edited categories never turn withheld data into
+  // certified empty sections. The same readable scope drives every surface.
+  const settings: ActivitySettings = { ...requested, cats: requested.cats.filter((s) => sections.includes(s)) }
+  const search = activitySearch(settings)
+  const update = (patch: Partial<ActivitySettings>): void =>
+    setParams(activitySearch({ ...settings, ...patch }), { replace: true })
 
   const items = useMemo(
     () => (statement.data?.items ?? []).filter((item) => sections.includes(sectionOf(item))),

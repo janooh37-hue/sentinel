@@ -44023,6 +44023,10 @@
           "truncated": {
             "type": "boolean",
             "title": "Truncated"
+          },
+          "absences_withheld": {
+            "type": "boolean",
+            "title": "Absences Withheld"
           }
         },
         "type": "object",
@@ -44031,7 +44035,8 @@
           "from_date",
           "to_date",
           "items",
-          "truncated"
+          "truncated",
+          "absences_withheld"
         ],
         "title": "ActivityStatementRead"
       },

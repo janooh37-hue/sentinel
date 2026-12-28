@@ -84,13 +84,6 @@ export function ActivityTab({
   const canViewEmployee = has('employees.view')
   const canViewLeaves = canViewEmployee && has('leaves.view')
   const canReadCover = canViewEmployee && canViewDutyCover(has)
-  const unavailable = useMemo<ReadonlySet<StatementCategory>>(() => {
-    const blocked = new Set<StatementCategory>()
-    if (!canViewLeaves) blocked.add('leave').add('absence')
-    if (!canReadCover) blocked.add('duty_cover')
-    return blocked
-  }, [canReadCover, canViewLeaves])
-
   const today = siteToday()
   const { preset, period, customFrom, customTo } = periodFromSearch(searchParams, today)
   const fromDate = period.from
@@ -103,6 +96,12 @@ export function ActivityTab({
     enabled: canViewEmployee,
     canReadCover,
   })
+
+  const absencesWithheld = statement.data?.absences_withheld === true
+  const unavailable = new Set<StatementCategory>()
+  if (!canViewLeaves) unavailable.add('leave').add('absence')
+  if (absencesWithheld) unavailable.add('absence')
+  if (!canReadCover) unavailable.add('duty_cover')
 
   const items = useMemo(() => statement.data?.items ?? [], [statement.data])
   const counts = useMemo(() => {

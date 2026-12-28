@@ -7117,6 +7117,7 @@
       "docxLockedAfterSigning": "This document is signed, so its editable Word file is locked.",
       "secretClearance": "Secret clearance is required for Secret records.",
       "recordType": "You don't have access to this record type.",
+      "absenceScope": "This employee is outside your scope. Ask an administrator to add them to it.",
       "includedPapersCreatorOnly": "Only the person who created this record can manage its included papers.",
       "wordSessionNotOwner": "This Word session belongs to another user.",
       "signerMismatch": "The signer must be the employee linked to your account.",
@@ -9493,7 +9494,7 @@
         "deny": "Deny every permission in this group, replacing existing overrides."
       },
       "scope": {
-        "title": "Attendance scope",
+        "title": "Attendance and absence scope",
         "selfHint": "The user always sees their own record. With no entries, only their own record is visible.",
         "coverTitle": "Duty cover scope",
         "coverHint": "The supervisor can assign temporary duty only for employees whose home post is in this scope.",

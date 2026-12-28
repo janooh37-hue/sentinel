@@ -3,8 +3,8 @@
 The router owns the channel policy: WhatsApp-first via OpenWA; SMS immediately
 when the number is not on WhatsApp; when WhatsApp is transiently down, mark the
 row ``queued`` and let the retry worker re-attempt for RETRY_WINDOW_MINUTES,
-then fall back to SMS as a last resort. A message WhatsApp may already have taken
-is not sent again on either channel. Every message has an OutboundMessage that
+then fall back to SMS as a last resort. A send that got no answer may have arrived,
+so it is not repeated on either channel. Every message has an OutboundMessage that
 is committed before the gateway is called, and only the sender that claims it
 sends it. Messages that follow a save or a signature are saved with it
 (``Outbox``) and sent in the background; a person pressing Send waits for the

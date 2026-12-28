@@ -11488,6 +11488,8 @@ export interface components {
             items: components["schemas"]["ActivityStatementItemRead"][];
             /** Truncated */
             truncated: boolean;
+            /** Absences Withheld */
+            absences_withheld: boolean;
         };
         /**
          * AddressBookContactCreate

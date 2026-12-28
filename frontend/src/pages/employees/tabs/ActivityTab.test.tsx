@@ -101,7 +101,7 @@ function item(kind: ActivityStatementItem['kind'], sourceId: number, extra: Part
 }
 
 function statement(items: ActivityStatementItem[], truncated = false): ActivityStatement {
-  return { employee_id: 'G100', from_date: null, to_date: null, items, truncated }
+  return { employee_id: 'G100', from_date: null, to_date: null, items, truncated, absences_withheld: false }
 }
 
 interface Callbacks {
@@ -303,6 +303,14 @@ describe('ActivityTab summary and filter', () => {
     fireEvent.click(leave)
     expect(screen.getByTestId('activity-showing')).toHaveTextContent('Showing 5 of 5 entries')
     expect(screen.getByTestId('activity-entry-leave-1')).toBeInTheDocument()
+  })
+
+  it('does not offer absences that were withheld as if there were none', async () => {
+    getActivityStatement.mockResolvedValue({ ...statement([item('violation', 1)]), absences_withheld: true })
+    renderActivity([], undefined, { mock: false })
+    await screen.findByTestId('activity-entry-violation-1')
+    expect(screen.getByRole('button', { name: /^Leave/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Absence/ })).not.toBeInTheDocument()
   })
 
   it('does not offer leave and absence categories without leaves.view', async () => {

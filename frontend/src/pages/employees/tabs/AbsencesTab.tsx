@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next'
 import { CalendarClock, Trash2 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
-import { api, apiErrorMessage } from '@/lib/api'
+import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import type { AbsenceEpisodeRead } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -63,13 +63,14 @@ export function AbsencesTab({ employeeId }: Props): React.JSX.Element {
 
   // A refused or failed read is not an employee without absences.
   if (error) {
+    const refused = error instanceof ApiError && error.status === 403
     return (
       <div className="rounded-2xl bg-surface">
         <EmptyState
           icon={CalendarClock}
           message={apiErrorMessage(error)}
-          actionLabel={t('common.retry')}
-          onAction={() => void refetch()}
+          actionLabel={refused ? undefined : t('common.retry')}
+          onAction={refused ? undefined : () => void refetch()}
         />
       </div>
     )

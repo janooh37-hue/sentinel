@@ -397,13 +397,17 @@ def test_register_follows_the_viewers_workforce_tier(api_db, tier, grant, linked
         base = f"/api/v1/employees/{employee_id}"
         allowed = employee_id in visible
         for path in ("absences", "absences/episodes"):
-            assert viewer.get(f"{base}/{path}").status_code == (200 if allowed else 403)
+            answer = viewer.get(f"{base}/{path}")
+            assert answer.status_code == (200 if allowed else 403)
+            if not allowed:
+                assert answer.json()["error"]["code"] == "ABSENCE_OUTSIDE_SCOPE"
         detail = viewer.get(f"{base}/detail").json()
         assert len(detail["recent_absences"]) == int(allowed)
         assert detail["stats"]["absence_days"] == (1 if allowed else None)
         assert ("absence" in {i["kind"] for i in detail["recent_activity"]}) is allowed
         statement = viewer.get(f"{base}/statement/activity").json()
         assert ("absence" in {i["kind"] for i in statement["items"]}) is allowed
+        assert statement["absences_withheld"] is not allowed
 
 
 @pytest.mark.parametrize("scope", [None, {"scope_kind": "duty_unit", "duty_unit": "Tower"}])

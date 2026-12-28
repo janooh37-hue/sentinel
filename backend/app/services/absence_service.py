@@ -335,7 +335,9 @@ def employee_in_reach(db: Session, viewer: User, employee_id: str) -> Employee:
     employee = _get_employee_or_404(db, employee_id)
     if not may_read(db, viewer, employee):
         raise AppError(
-            "FORBIDDEN", "The employee is outside the assigned workforce scope.", http_status=403
+            "ABSENCE_OUTSIDE_SCOPE",
+            "The employee is outside the assigned workforce scope.",
+            http_status=403,
         )
     return employee
 

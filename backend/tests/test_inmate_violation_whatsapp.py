@@ -381,7 +381,7 @@ def test_retries_stop_at_the_cap(env: Any, monkeypatch: pytest.MonkeyPatch) -> N
 def test_retries_stop_at_the_time_window(env: Any) -> None:
     _approved_post(env)
     env.queued.clear()
-    late = _post(env.db).created_at + inmate_violation_whatsapp._RETRY_WINDOW
+    late = _post(env.db).created_at + timedelta(minutes=90)
     assert inmate_violation_whatsapp.retry_due(env.db, now=late + timedelta(seconds=1)) == 1
     assert env.sends == [] and "too long" in _post(env.db).error
 
