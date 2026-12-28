@@ -940,3 +940,37 @@ def test_an_edit_of_a_name_keeps_the_other_details(env):
         PERSON["nationality"],
         PERSON["role"],
     )
+
+
+@pytest.mark.parametrize(
+    ("changes", "kept"),
+    [
+        ({"make_model": "نيسان"}, True),  # Another car under the same plate, or a mistake.
+        ({"make_model": "نيسان", "traffic_no": "888", "colour": "أسود"}, True),
+        ({"make_model": "تويوتا هايلكس"}, False),
+        ({"colour": "أسود"}, False),
+        ({"reg_expiry": "2028-01-31"}, False),
+    ],
+)
+def test_update_never_gives_a_scan_to_another_car_of_the_same_plate(env, admin, changes, kept):
+    permit = _permit(env)
+    permit.vehicles[0].license_doc_path = "toyota.png"
+    env.commit()
+
+    def change(people, vehicles):
+        car = {**CAR, **changes}
+        _fill(vehicles.rows[2], *(car[name] for name in CAR))
+        _add_row(people, "3", "خالد سالم", "784-1992-3", "باكستان", "فني")
+
+    _edit_in_word(env, permit, admin, change)
+    changed = _changes(env, permit, admin)
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    env.expire_all()
+    (car,) = permit_service._active_vehicles(permit_service.get_permit(env, permit.id))
+    now = {name: str(getattr(car, name)) for name in CAR}
+    assert car.license_doc_path == "toyota.png"
+    assert now == (CAR if kept else {**CAR, **changes})
+    if kept:
+        assert changed["unread"] == ["12345"]
+        assert "replaced" not in changed
+    assert "خالد سالم" in _state(env, permit)[0]

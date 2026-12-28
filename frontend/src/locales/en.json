@@ -1584,9 +1584,9 @@
       "vehicles_removed": "Vehicles not in the letter",
       "replaced": "Another name or number in the letter: <old>{{old}}</old> becomes <new>{{new}}</new>",
       "moved": "The letter or the permit changed meanwhile. Check the list again.",
-      "unread": "Row in the letter that could not be read",
+      "unread": "Not taken from the letter, check it and use Edit",
       "update": "Update permit from letter",
-      "keepsLetter": "The letter and its approval stay as they are.",
+      "keepsLetter": "The letter and its approval stay as they are. Attached scans stay with their entries.",
       "done": "Permit updated from its letter"
     },
     "roster": {

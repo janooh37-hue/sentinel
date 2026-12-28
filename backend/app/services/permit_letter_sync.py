@@ -62,6 +62,9 @@ class _Key:
     # Values that must not contradict each other; a blank one does not.
     agree: tuple[str, ...] = ()
     one_plate: bool = False  # The plate is known on one side only.
+    # Another make under the same plate may be another car, which must not get the scan.
+    # "Toyota" and "Toyota Hilux" are the same make, written more or less fully.
+    same_make: bool = False
 
     def value(self, get: Callable[[str], Any]) -> str:
         parts = {name: _squash(get(name)) for name in self.names}
@@ -69,13 +72,20 @@ class _Key:
             return ""
         return "|".join(parts.values()) if any(parts.values()) else ""
 
+    def equal(self, entry: Entry, row: LetterRow) -> bool:
+        value = self.value(row.get)
+        return bool(value) and self.value(lambda name: getattr(entry, name)) == value
+
     def alike(self, entry: Entry, row: LetterRow) -> bool:
         def ours(name: str) -> Any:
             return getattr(entry, name)
 
-        value = self.value(row.get)
-        if not value or self.value(ours) != value:
+        if not self.equal(entry, row):
             return False
+        if self.same_make:
+            mine, theirs = _squash(ours("make_model")), _squash(row.get("make_model"))
+            if mine not in theirs and theirs not in mine:
+                return False
         if self.one_plate and _squash(ours("plate_no")) and _squash(row.get("plate_no")):
             return False
         pairs = ((_squash(ours(name)), _squash(row.get(name))) for name in self.agree)
@@ -96,7 +106,7 @@ _PERSON_KEYS = (
 )
 _VEHICLE_KEYS = (
     _Key(_PLATE + _CAR, optional=_PLATE + _CAR, whole=True),
-    _Key(_PLATE, optional=_PLATE[1:], sure=True, but_not=_SAME_CAR),
+    _Key(_PLATE, optional=_PLATE[1:], sure=True, but_not=_SAME_CAR, same_make=True),
     _Key(("plate_no",), agree=_CAR),  # A corrected emirate or category.
     _Key(_CAR),  # A corrected plate. The traffic number alone is the owner's.
     _Key(("make_model",), agree=_PLATE + _CAR, one_plate=True),
@@ -124,7 +134,9 @@ def _match(entries: Sequence[Entry], rows: Sequence[LetterRow], keys: Sequence[_
                 waiting = [r for r in waiting if not any(r is other for _, other in pairs)]
     for row in waiting:
         unsure = any(
-            key.alike(entry, row) for key in keys for entry in (entries if key.sure else left)
+            key.equal(entry, row) if key.sure else entry in left and key.alike(entry, row)
+            for key in keys
+            for entry in entries
         ) or any(
             key.sure and key.value(row.get) and key.value(row.get) == key.value(other.get)
             for key in keys
