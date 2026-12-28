@@ -81,6 +81,8 @@ export function AttendancePage(): React.JSX.Element {
   )
 }
 
+const REGISTER_CHANGED = 'REGISTER_CHANGED'
+
 function AttendancePageBody(): React.JSX.Element | null {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
@@ -354,6 +356,12 @@ function AttendancePageBody(): React.JSX.Element | null {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [canReview, clearFilters, filterActive, onDateChange, operationalDate, overlayOpen, period, setParam, shiftCode, today])
 
+  // Search is not in the address, so both together say which register is on screen.
+  const selection = `${params}\n${search}`
+  const currentSelection = useRef(selection)
+  useEffect(() => {
+    currentSelection.current = selection
+  }, [selection])
   const download = useMutation({
     mutationFn: async (file: RegisterFile) => {
       const language = i18n.language.startsWith('ar') ? 'ar' as const : 'en' as const
@@ -370,13 +378,12 @@ function AttendancePageBody(): React.JSX.Element | null {
       }
       // The server prints what it is sent, so read the register again: the viewer's scope may
       // have changed since these rows arrived.
-      const address = window.location.href
       const fresh = await query.refetch()
       if (fresh.data instanceof ApiError) throw fresh.data
       if (!fresh.isSuccess) throw fresh.error
       // The new rows reach the sheet in a later task.
       await new Promise((resolve) => { setTimeout(resolve) })
-      if (window.location.href !== address) throw new Error('REGISTER_CHANGED')
+      if (currentSelection.current !== selection) throw new Error(REGISTER_CHANGED)
       // The very sheet «Print» prints, printed by the server's browser. The events stamp it with
       // the present time, as the print dialog does, and then restore the page title.
       flushSync(() => { window.dispatchEvent(new Event('beforeprint')) })
@@ -386,7 +393,15 @@ function AttendancePageBody(): React.JSX.Element | null {
     },
     onMutate: () => toast.loading(t('attendance.toolbar.exporting')),
     onSuccess: (_result, _file, id) => toast.success(t('attendance.toolbar.exported'), { id }),
-    onError: (error, _file, id) => toast.error(apiErrorMessage(error), { id }),
+    onError: (error, _file, id) => {
+      if (lostAccess(error)) {
+        // Withhold every row at once; the server then says what the viewer may still read.
+        for (const key of ['attendance-period', 'attendance-day', 'attendance-exceptions']) {
+          void client.resetQueries({ queryKey: [key] })
+        }
+      }
+      toast.error(error.message === REGISTER_CHANGED ? t('attendance.toolbar.changed') : apiErrorMessage(error), { id })
+    },
   })
 
   const body = (): React.JSX.Element => {

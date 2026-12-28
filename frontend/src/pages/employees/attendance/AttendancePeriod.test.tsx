@@ -5,12 +5,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { ApiError, type AttendancePeriodRegister, type AttendancePeriodRow } from '@/lib/api'
 
-const { getAttendancePeriod, listAttendanceDay, fetchAttendancePeriodExport, attendanceRegisterPdf } = vi.hoisted(() => ({
+const { getAttendancePeriod, listAttendanceDay, fetchAttendancePeriodExport, attendanceRegisterPdf, errorToast } = vi.hoisted(() => ({
   attendanceRegisterPdf: vi.fn(),
+  errorToast: vi.fn(),
   getAttendancePeriod: vi.fn(),
   listAttendanceDay: vi.fn(),
   fetchAttendancePeriodExport: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock('@/lib/api', async (orig) => {
   }
 })
 vi.mock('@/lib/pwaFileTransfer', () => ({ saveOrShareBlob: vi.fn() }))
+vi.mock('@/lib/toast', () => ({ toast: { loading: vi.fn(), success: vi.fn(), error: errorToast } }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ capabilities: new Set<string>(), isLoading: false, has: () => true }),
 }))
@@ -85,7 +87,10 @@ function open(search: string) {
 const DECEMBER = '?period=custom&from=2026-12-01&to=2026-12-27'
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 
+afterEach(() => { vi.useRealTimers() })
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-28T08:00:00Z') })
   vi.clearAllMocks()
   getAttendancePeriod.mockResolvedValue(register())
   listAttendanceDay.mockResolvedValue({ items: ITEMS, next_cursor: null })
@@ -202,6 +207,33 @@ it('saves no PDF once access is refused', async () => {
   await userEvent.click(button('PDF'))
 
   expect(await screen.findByText('Attendance could not be loaded.')).toBeInTheDocument()
+  expect(attendanceRegisterPdf).not.toHaveBeenCalled()
+})
+
+it('withholds the register when an Excel export is refused', async () => {
+  open(DECEMBER)
+  await screen.findAllByTestId('attendance-register-unit')
+  fetchAttendancePeriodExport.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'no'))
+  getAttendancePeriod.mockReturnValue(new Promise(() => {}))
+  await userEvent.click(button('Excel'))
+
+  await waitFor(() => expect(document.querySelector('.print-attendance')).toBeNull())
+  expect(document.body).not.toHaveTextContent('Ahmed Ali')
+  expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data ?? null))).not.toContain('Ahmed Ali')
+})
+
+it('saves no PDF when the search changes while the register is read again', async () => {
+  open(DECEMBER)
+  await screen.findAllByTestId('attendance-register-unit')
+  let resolve!: (value: AttendancePeriodRegister) => void
+  const promise = new Promise<AttendancePeriodRegister>((done) => { resolve = done })
+  getAttendancePeriod.mockReturnValueOnce(promise)
+  await userEvent.click(button('PDF'))
+  await userEvent.type(screen.getByRole('searchbox'), 'salem')
+  await waitFor(() => expect(getAttendancePeriod).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'salem' })))
+  resolve(register())
+
+  await waitFor(() => expect(errorToast).toHaveBeenCalledWith('The filters changed, so nothing was saved. Save the PDF again.', expect.anything()))
   expect(attendanceRegisterPdf).not.toHaveBeenCalled()
 })
 
