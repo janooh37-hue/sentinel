@@ -2,16 +2,19 @@ import '@testing-library/jest-dom/vitest'
 import '@/lib/i18n'
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { ApiError, type AttendancePeriodRegister, type AttendancePeriodRow } from '@/lib/api'
+import { AUTH_KEY } from '@/lib/authContext'
 
-const { getAttendancePeriod, listAttendanceDay, fetchAttendancePeriodExport, attendanceRegisterPdf, errorToast } = vi.hoisted(() => ({
+const { getAttendancePeriod, listAttendanceDay, fetchAttendancePeriodExport, attendanceRegisterPdf, dismissToast, errorToast, saveOrShareBlob } = vi.hoisted(() => ({
   attendanceRegisterPdf: vi.fn(),
+  dismissToast: vi.fn(),
   errorToast: vi.fn(),
+  saveOrShareBlob: vi.fn(),
   getAttendancePeriod: vi.fn(),
   listAttendanceDay: vi.fn(),
   fetchAttendancePeriodExport: vi.fn(),
@@ -31,8 +34,8 @@ vi.mock('@/lib/api', async (orig) => {
     },
   }
 })
-vi.mock('@/lib/pwaFileTransfer', () => ({ saveOrShareBlob: vi.fn() }))
-vi.mock('@/lib/toast', () => ({ toast: { loading: vi.fn(), success: vi.fn(), error: errorToast } }))
+vi.mock('@/lib/pwaFileTransfer', () => ({ saveOrShareBlob }))
+vi.mock('@/lib/toast', () => ({ toast: { loading: vi.fn(), success: vi.fn(), error: errorToast, dismiss: dismissToast } }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ capabilities: new Set<string>(), isLoading: false, has: () => true }),
 }))
@@ -72,7 +75,7 @@ function register(patch: Partial<AttendancePeriodRegister> = {}): AttendancePeri
 let client: QueryClient
 
 function open(search: string) {
-  const router = createMemoryRouter([{ path: '*', element: <AttendancePage /> }], {
+  const router = createMemoryRouter([{ path: '/employees/attendance', element: <AttendancePage /> }, { path: '*', element: null }], {
     initialEntries: [`/employees/attendance${search}`],
   })
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -222,6 +225,36 @@ it('withholds the register when an Excel export is refused', async () => {
   expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data ?? null))).not.toContain('Ahmed Ali')
 })
 
+it('shows no earlier rows when the page is opened again', async () => {
+  const router = open(DECEMBER)
+  await screen.findAllByTestId('attendance-register-unit')
+  await act(() => router.navigate('/elsewhere'))
+  await waitFor(() => expect(screen.queryByTestId('attendance-register-unit')).toBeNull())
+  getAttendancePeriod.mockReturnValue(new Promise(() => {}))
+  await act(() => router.navigate(`/employees/attendance${DECEMBER}`))
+
+  expect(await screen.findByText('Loading…')).toBeInTheDocument()
+  expect(document.body).not.toHaveTextContent('Ahmed Ali')
+  expect(document.querySelector('.print-attendance')).toBeNull()
+})
+
+it.each(['Excel', 'PDF'])('does not save the %s of an account that has signed out', async (file) => {
+  open(DECEMBER)
+  client.setQueryData(AUTH_KEY, { id: 1 })
+  await screen.findAllByTestId('attendance-register-unit')
+  let finish!: () => void
+  const slow = new Promise<void>((done) => { finish = done })
+  fetchAttendancePeriodExport.mockReturnValue(slow.then(() => ({ blob: new Blob(), filename: 'x.xlsx' })))
+  attendanceRegisterPdf.mockReturnValue(slow.then(() => new Blob()))
+  await userEvent.click(button(file))
+  await waitFor(() => expect(file === 'PDF' ? attendanceRegisterPdf : fetchAttendancePeriodExport).toHaveBeenCalled())
+  client.setQueryData(AUTH_KEY, { id: 2 })
+  finish()
+
+  await waitFor(() => expect(dismissToast).toHaveBeenCalled())
+  expect(saveOrShareBlob).not.toHaveBeenCalled()
+})
+
 it('saves no PDF when the search changes while the register is read again', async () => {
   open(DECEMBER)
   await screen.findAllByTestId('attendance-register-unit')
@@ -289,6 +322,7 @@ it('never prints part of a register that is too long, but still offers Excel', a
   open(DECEMBER)
 
   expect(await screen.findByText(/9000 rows match/)).toBeInTheDocument()
+  expect(screen.getByRole('status', { name: 'Filter results' })).toBeEmptyDOMElement()
   expect(button('Print register')).toBeDisabled()
   expect(button('PDF')).toBeDisabled()
   expect(document.querySelector('.print-attendance')).toBeNull()

@@ -18,7 +18,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { EmployeesSectionTabs } from '@/components/employees/EmployeesSectionTabs'
 import { Button } from '@/components/ui/button'
 import { siteToday } from '@/components/employees/useAttendanceAttention'
-import { api, ApiError, apiErrorMessage, type AttendancePeriodParams, type AttendancePeriodRegister } from '@/lib/api'
+import { api, ApiError, apiErrorMessage, type AttendancePeriodParams, type AttendancePeriodRegister, type SessionUser } from '@/lib/api'
+import { AUTH_KEY } from '@/lib/authContext'
 import { unitOptions } from '@/lib/dutyUnits'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -82,6 +83,7 @@ export function AttendancePage(): React.JSX.Element {
 }
 
 const REGISTER_CHANGED = 'REGISTER_CHANGED'
+const ACCOUNT_CHANGED = 'ACCOUNT_CHANGED'
 
 function AttendancePageBody(): React.JSX.Element | null {
   const { t, i18n } = useTranslation()
@@ -231,6 +233,8 @@ function AttendancePageBody(): React.JSX.Element | null {
     },
     enabled: canReview && period !== null,
     placeholderData: keepPreviousData,
+    // Scope can change between visits: reopening the page waits for a new answer.
+    gcTime: 0,
     refetchInterval: ({ state }) => state.data instanceof ApiError ? false : refresh,
   })
   const refused = period !== null && periodQuery.data instanceof ApiError
@@ -366,6 +370,12 @@ function AttendancePageBody(): React.JSX.Element | null {
     mutationFn: async (file: RegisterFile) => {
       const language = i18n.language.startsWith('ar') ? 'ar' as const : 'en' as const
       const name = attendancePrintFilename({ rows: shownRows, operationalDate, shiftCode, period: periodData?.period })
+      const account = client.getQueryData<SessionUser | null>(AUTH_KEY)?.id
+      const save = (blob: Blob, filename: string): void => {
+        // The answer can arrive after a sign-out, even after someone else signed in.
+        if (client.getQueryData<SessionUser | null>(AUTH_KEY)?.id !== account) throw new Error(ACCOUNT_CHANGED)
+        saveOrShareBlob(blob, filename)
+      }
       if (file === 'xlsx') {
         // The day page filters people and names itself; send exactly its rows.
         const chosen = !period && (filter.who !== null || needle)
@@ -373,7 +383,7 @@ function AttendancePageBody(): React.JSX.Element | null {
           ...(chosen ? { ...periodParams, search: undefined, case_ids: filteredRows.map((row) => row.case_id).join(',') } : periodParams),
           language,
         }, `${name}.xlsx`)
-        saveOrShareBlob(blob, filename)
+        save(blob, filename)
         return
       }
       // The server prints what it is sent, so read the register again: the viewer's scope may
@@ -383,17 +393,22 @@ function AttendancePageBody(): React.JSX.Element | null {
       if (!fresh.isSuccess) throw fresh.error
       // The new rows reach the sheet in a later task.
       await new Promise((resolve) => { setTimeout(resolve) })
-      if (currentSelection.current !== selection) throw new Error(REGISTER_CHANGED)
+      const sheet = document.querySelector('.print-attendance')
+      if (!sheet || currentSelection.current !== selection) throw new Error(REGISTER_CHANGED)
       // The very sheet «Print» prints, printed by the server's browser. The events stamp it with
       // the present time, as the print dialog does, and then restore the page title.
       flushSync(() => { window.dispatchEvent(new Event('beforeprint')) })
-      const html = document.querySelector('.print-attendance')?.outerHTML ?? ''
+      const html = sheet.outerHTML
       window.dispatchEvent(new Event('afterprint'))
-      saveOrShareBlob(await api.attendanceRegisterPdf({ html, lang: language }), `${name}.pdf`)
+      save(await api.attendanceRegisterPdf({ html, lang: language }), `${name}.pdf`)
     },
     onMutate: () => toast.loading(t('attendance.toolbar.exporting')),
     onSuccess: (_result, _file, id) => toast.success(t('attendance.toolbar.exported'), { id }),
     onError: (error, _file, id) => {
+      if (error.message === ACCOUNT_CHANGED) {
+        toast.dismiss(id)
+        return
+      }
       if (lostAccess(error)) {
         // Withhold every row at once; the server then says what the viewer may still read.
         for (const key of ['attendance-period', 'attendance-day', 'attendance-exceptions']) {
@@ -622,7 +637,7 @@ function AttendancePageBody(): React.JSX.Element | null {
             />
             <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs text-muted-foreground">
               <div role="status" aria-label={t('attendance.results.label')} aria-live="polite" aria-atomic="true">
-                {query.isPlaceholderData ? t('attendance.results.updating') : query.isSuccess && !refused && (
+                {query.isPlaceholderData ? t('attendance.results.updating') : query.isSuccess && !refused && !periodData?.limited && (
                   <>
                     <Trans
                       i18nKey="attendance.results.people"
