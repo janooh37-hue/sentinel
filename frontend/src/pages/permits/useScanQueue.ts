@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
+import { useCapabilities } from '@/lib/useCapabilities'
 import { maySendScans } from './lostAccess'
 import type { RowsUpdate, ScanState } from './rosterRows'
 
@@ -31,6 +32,11 @@ export function useScanQueue<T extends { key: string; scan: ScanState }>({
     // Closed: do not take the reader's time for scans nobody will see.
     return () => waiting.clear()
   }, [])
+  const mayScan = useCapabilities().has('permits.edit')
+  useEffect(() => {
+    // Nor go on with them by itself when the right comes back.
+    if (!mayScan) picked.current.clear()
+  }, [mayScan])
 
   const readInto = async (key: string, file: File): Promise<void> => {
     if (picked.current.get(key) !== file) return

@@ -8,12 +8,9 @@ import i18n from '@/lib/i18n'
 import { ApiError, api } from '@/lib/api'
 import { PermitDetailDialog } from './PermitDetailDialog'
 
+const caps = vi.hoisted(() => ({ edit: true }))
 vi.mock('@/lib/useCapabilities', () => ({
-  useCapabilities: () => ({
-    capabilities: new Set(['permits.create', 'permits.edit', 'permits.revoke', 'permits.delete']),
-    isLoading: false,
-    has: () => true,
-  }),
+  useCapabilities: () => ({ isLoading: false, has: (cap: string) => cap !== 'permits.edit' || caps.edit }),
 }))
 
 vi.mock('@/lib/toast', () => ({ toast: { loading: vi.fn(() => 'pending-upload'), dismiss: vi.fn(), success: vi.fn(), error: vi.fn(), warning: vi.fn() } }))
@@ -229,6 +226,31 @@ describe('PermitDetailDialog', () => {
     await waitFor(() => expect(client.getQueryData(['permit', 99, 'letter-changes']) ?? null).toBeNull())
     expect(client.getQueryData(['permit', 99]) ?? null).toBeNull()
     if (asked) expect(refresh).toHaveBeenCalledWith({ queryKey: [asked] })
+  })
+
+  it('drops what was being added with the right to edit, also when it comes back', async () => {
+    vi.spyOn(api, 'getPermit').mockReset().mockImplementation(async () => ({ ...basePermit }) as never)
+    vi.spyOn(api, 'scanEmiratesId').mockResolvedValue({ name: 'Read', uae_id: '784-9', nationality: null })
+    const { client } = withClient()
+    await screen.findByText('Test Corp')
+    await userEvent.upload(screen.getByLabelText(/scan several ids/i), new File(['x'], 'id.jpg', { type: 'image/jpeg' }))
+    await screen.findByDisplayValue('Read')
+    const show = (company: string): Promise<unknown> => {
+      act(() => client.setQueryData(['permit', 99], { ...basePermit, company }))
+      return screen.findByText(company)
+    }
+    try {
+      caps.edit = false
+      await show('Without')
+      expect(screen.queryByDisplayValue('Read')).not.toBeInTheDocument()
+      caps.edit = true
+      await show('With')
+    } finally {
+      caps.edit = true
+    }
+    expect(screen.getByLabelText(/scan several ids/i)).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('Read')).not.toBeInTheDocument()
+    expect(screen.queryByText(/attached and read/i)).not.toBeInTheDocument()
   })
 
   it('opens a permit again as soon as the right to see it is back', async () => {

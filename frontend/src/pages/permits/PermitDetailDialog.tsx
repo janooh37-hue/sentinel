@@ -125,6 +125,18 @@ export function PermitDetailDialog({
   const [vehicle, setVehicle] = useState<VehicleRow>(() => newVehicle())
   const [pasted, setPasted] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
+  // What was entered under a right that is gone does not come back with it.
+  const [couldEdit, setCouldEdit] = useState(canEdit)
+  if (couldEdit !== canEdit) {
+    setCouldEdit(canEdit)
+    if (!canEdit) {
+      setNewPeople([newPerson()])
+      setVehicle(newVehicle())
+      setPasted('')
+      setRenewOpen(false)
+      setRenewReason('')
+    }
+  }
   const suggestId = useId()
   const renewPanel = useRef<HTMLDivElement>(null)
   useEffect(() => {

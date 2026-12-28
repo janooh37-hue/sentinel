@@ -45,6 +45,7 @@ import {
   savedPerson,
   savedVehicle,
   vehiclePayload,
+  withoutScan,
   type PersonRow,
   type VehicleRow,
 } from './rosterRows'
@@ -182,6 +183,17 @@ function PermitForm({
   const [docFile, setDocFile] = useState<File | null>(null)
   const [step, setStep] = useState<Step>('company')
   const fileRef = useRef<HTMLInputElement>(null)
+  // Files chosen under a right that is gone are dropped, not only hidden: they must not be
+  // sent when it comes back.
+  const [couldAttach, setCouldAttach] = useState(canAttach)
+  if (couldAttach !== canAttach) {
+    setCouldAttach(canAttach)
+    if (!canAttach) {
+      setPeople((rows) => rows.map(withoutScan))
+      setVehicles((rows) => rows.map(withoutScan))
+      setDocFile(null)
+    }
+  }
 
   const { data: managers } = useQuery({
     queryKey: ['managers-list'],

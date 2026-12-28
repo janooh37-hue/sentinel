@@ -1201,6 +1201,28 @@ def test_no_swap_of_plates_crosses_two_licences(env, admin, make, first, second,
     assert {v.plate_no for v in now} == {"12345", "67890"}
 
 
+@pytest.mark.parametrize("colour", ["أبيض", None])
+def test_swapped_plates_of_twins_do_not_exchange_their_expiry_dates(env, admin, colour):
+    twin = {**CAR, "colour": colour}
+    dates = [CAR["reg_expiry"], "2027-08-27"]
+    permit = _permit(env, vehicles=[twin, {**twin, "plate_no": "67890", "reg_expiry": dates[1]}])
+
+    def swap(people, vehicles):
+        for row, plate in zip(vehicles.rows[2:], ("67890", "12345"), strict=True):
+            row.cells[0].text = plate
+
+    def expiries() -> list[str]:
+        env.expire_all()
+        row = permit_service.get_permit(env, permit.id)
+        return [str(v.reg_expiry) for v in row.vehicles]
+
+    _edit_in_word(env, permit, admin, swap)
+    assert expiries() == dates
+    assert _changes(env, permit, admin)
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    assert expiries() == dates
+
+
 def test_no_entry_ever_takes_over_what_describes_another_car():
     """Each pair of cars, with their plates swapped and cells left blank, filled in or
     renewed. In the pairs that are taken, no entry gets the colour or owner of the other."""

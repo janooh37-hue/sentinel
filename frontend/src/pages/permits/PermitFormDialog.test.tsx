@@ -958,6 +958,37 @@ describe('PermitFormDialog', () => {
       expect(api.scanVehicleLicence).toHaveBeenCalledTimes(1)
     })
 
+    it('drops chosen scans with the right to attach them, also when it comes back', async () => {
+      let answer: (read: object) => void = () => {}
+      const ids = vi.mocked(api.scanEmiratesId).mockReset().mockReturnValue(new Promise((resolve) => { answer = resolve as never }))
+      vi.mocked(api.createPermit).mockReset().mockResolvedValue({ id: 7, created_at: 'new', people: [{ id: 70 }], vehicles: [] } as never)
+      const upload = vi.mocked(api.uploadPersonDocument).mockReset()
+      const paper = vi.spyOn(api, 'uploadPermitDocument').mockReset()
+      const { onSaved } = openEdit(null)
+      await userEvent.type(screen.getByLabelText('Full name'), 'Ali')
+      await userEvent.type(screen.getByLabelText('UAE ID'), '784-1')
+      await userEvent.type(screen.getByLabelText('Job / trade'), 'Electrician')
+      await userEvent.upload(screen.getByLabelText(/scan several ids/i), ['1.jpg', '2.jpg', '3.jpg'].map(scan))
+      await userEvent.upload(document.querySelector<HTMLInputElement>('input[accept="application/pdf,image/*"]')!, scan('paper.jpg'))
+      try {
+        caps.edit = false
+        await userEvent.type(screen.getByLabelText(/company/i), 'AC')
+        caps.edit = true
+        await userEvent.type(screen.getByLabelText(/company/i), 'ME')
+      } finally {
+        caps.edit = true
+      }
+      await act(async () => answer({ name: 'Read', uae_id: '784-9', nationality: null }))
+      expect(ids).toHaveBeenCalledTimes(1)
+      // What was typed is still there, and is all that is issued.
+      expect(screen.getAllByLabelText('Full name')[0]).toHaveValue('Ali')
+      await userEvent.click(screen.getByRole('button', { name: /al wathba 1.*green/i }))
+      await userEvent.click(screen.getByRole('button', { name: /issue permit/i }))
+      await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+      expect(upload).not.toHaveBeenCalled()
+      expect(paper).not.toHaveBeenCalled()
+    })
+
     it('says nothing about a scan that fails after another account signed in', async () => {
       const permit = withAli()
       let fail: (reason: unknown) => void = () => {}

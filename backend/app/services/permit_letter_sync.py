@@ -265,10 +265,11 @@ def _has_rival(entry: Entry, row: LetterRow, entries: Sequence[Entry]) -> bool:
         return False
 
     def against(car: PermitVehicle) -> int:
-        # A new expiry is a renewal, and tells no car from another.
+        # A new expiry is a renewal, so it does not speak against a car.
         return len(_car_conflicts(car, row) - {"reg_expiry"})
 
-    described = _differences(entry, row).keys() & {"traffic_no", "make_model", "colour"}
+    # One that another car has exactly may still be that car's.
+    described = _differences(entry, row).keys() & set(_CAR)
     mine = against(entry)
     return bool(described) and any(
         against(car) <= mine

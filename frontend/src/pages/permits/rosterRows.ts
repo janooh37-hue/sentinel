@@ -142,6 +142,11 @@ export function acceptOffered<T extends PersonRow | VehicleRow>(row: T): T {
   return { ...row, ...Object.fromEntries(offeredBy(row)), offered: undefined }
 }
 
+/** The row as typed, for someone who may no longer attach scans. */
+export const withoutScan = <T extends PersonRow | VehicleRow>(row: T): T => ({
+  ...row, file: null, scan: 'idle', filled: undefined, offered: undefined,
+})
+
 export const personPayload = (row: PersonRow): PermitPersonCreate => ({
   name: row.name.trim(),
   uae_id: row.uae_id.trim(),
