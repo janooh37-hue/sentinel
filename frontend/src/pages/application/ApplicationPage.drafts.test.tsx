@@ -752,9 +752,11 @@ describe('ApplicationPage drafts a Save job still holds', () => {
   /** The job can take a few polls to answer, or to be given up on. */
   const answered = (): Promise<HTMLElement> => screen.findByRole('textbox', { name: 'Subject' }, { timeout: 5000 })
   /** The field is drawn just before the draft is put in it. */
-  const answeredWith = (value: string): Promise<HTMLElement> => waitFor(
-    () => expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveValue(value), { timeout: 5000 },
-  )
+  const answeredWith = (value: string): Promise<HTMLElement> => waitFor(() => {
+    const field = screen.getByRole('textbox', { name: 'Subject' })
+    expect(field).toHaveValue(value)
+    return field
+  }, { timeout: 5000 })
 
   it.each(['failed', 'done'] as const)('asks before offering a form whose job has %s since it was left', async (status) => {
     await saveAndLeave()
