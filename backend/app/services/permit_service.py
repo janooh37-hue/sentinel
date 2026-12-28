@@ -16,6 +16,7 @@ import re
 from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
+from itertools import combinations
 from pathlib import Path
 from typing import Any, Literal
 
@@ -1077,11 +1078,15 @@ def _refuse_repeated_numbers(row: Permit, before: dict[int, tuple[str, ...]]) ->
             return False
         return all(a == b or not a or not b for a, b in zip(one[1:], other[1:], strict=True))
 
+    def repeated(one: int, other: int) -> bool:
+        if one not in before or other not in before:
+            return same(now[one], now[other])
+        was, became = (before[one], before[other]), (now[one], now[other])
+        # Two that could be one plate already may be told apart one after the other.
+        return (same(*became) and not same(*was)) or (became[0] == became[1] and was[0] != was[1])
+
     now = _numbers(row)
-    if any(
-        before.get(key) != number and any(same(number, now[one]) for one in now if one != key)
-        for key, number in now.items()
-    ):
+    if any(repeated(one, other) for one, other in combinations(now, 2)):
         raise ValidationFailedError(
             "PERMIT_NUMBER_TAKEN", "This ID or plate number is already on the permit."
         )

@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 
 import { ApiError, type PermitRead } from '@/lib/api'
-import { isGone, lostAccess } from './lostAccess'
+import { isGone, lostAccess, maySendScans } from './lostAccess'
 
 /** What an edit or a scan names as the version of the permit it was made on. */
 export const lastChange = (permit: PermitRead): string => permit.updated_at ?? permit.created_at
@@ -23,7 +23,7 @@ export async function attachScans(
   let error: unknown
   for (const [index, upload] of uploads.entries()) {
     still()
-    if (qc.getQueryData<string[]>(['my-capabilities'])?.includes('permits.edit') === false)
+    if (!maySendScans(qc))
       return { permit: saved, failed: failed + uploads.length - index, error: new ApiError(403, 'FORBIDDEN', 'Missing capability: permits.edit') }
     try {
       const answer = await upload(lastChange(saved))
@@ -33,7 +33,9 @@ export async function attachScans(
       still()
       if (isGone(err)) throw err
       const moved = err instanceof ApiError && err.status === 409
-      if (moved || lostAccess(qc, err))
+      const refused = lostAccess(qc, err)
+      still()
+      if (moved || refused)
         return { permit: saved, failed: failed + uploads.length - index, error: err }
       failed += 1
       error = err

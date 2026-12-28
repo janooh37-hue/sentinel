@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 
+import { maySendScans } from './lostAccess'
 import type { RowsUpdate, ScanState } from './rosterRows'
 
 /**
@@ -21,6 +23,7 @@ export function useScanQueue<T extends { key: string; scan: ScanState }>({
    *  read scans is gone: then the waiting ones are not sent. */
   read: (file: File) => Promise<(row: T) => T>
 }): { pick: (key: string, file: File) => void; readMany: (files: File[]) => void; drop: (key: string) => void } {
+  const qc = useQueryClient()
   /** The scan each row holds now. */
   const picked = useRef(new Map<string, File>())
   useEffect(() => {
@@ -32,6 +35,8 @@ export function useScanQueue<T extends { key: string; scan: ScanState }>({
   const readInto = async (key: string, file: File): Promise<void> => {
     if (picked.current.get(key) !== file) return
     try {
+      // A refusal may have come to the other list of this form.
+      if (!maySendScans(qc)) throw new Error('No right to read scans')
       const change = await read(file)
       onRows((rows) => rows.map((row) => (row.key === key ? change(row) : row)))
     } catch {

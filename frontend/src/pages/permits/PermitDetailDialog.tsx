@@ -101,6 +101,8 @@ export function PermitDetailDialog({
     queryKey: ['permit', permitId],
     // Once it is deleted, or access is lost, nothing stays behind for the next time either.
     queryFn: () => readWhileAllowed(qc, () => api.getPermit(permitId)),
+    // Nothing was left last time, but the right to see it may be back.
+    refetchOnMount: (last) => (last.state.data === null ? 'always' : true),
     enabled: open,
   })
   const permit = query.data
@@ -297,9 +299,9 @@ export function PermitDetailDialog({
     onError: onErrRefresh,
   })
 
-  // A revoked permit takes no more rows, so nothing of them is left to save.
+  // A revoked permit, or one that may no longer be edited, takes no more rows.
   const draft =
-    permit?.status !== 'revoked' &&
+    canEdit && permit?.status !== 'revoked' &&
     (peopleToAdd.length > 0 || pasted.trim() !== '' || !isBlankVehicle(vehicle))
   const guard = useLeaveGuard(
     draft ||
@@ -311,14 +313,14 @@ export function PermitDetailDialog({
   const { release } = guard
   useEffect(() => {
     const missing =
-      (query.isSuccess && !query.data) ||
+      (query.isSuccess && !query.data && !query.isFetching) ||
       (query.error instanceof ApiError && query.error.status === 404)
     if (!missing) return
     // Nothing can be saved on it any more, so do not ask.
     release()
     void forget(qc, ['permit', permitId, 'letter-changes'])
     onNotFound()
-  }, [onNotFound, permitId, qc, release, query.data, query.error, query.isSuccess])
+  }, [onNotFound, permitId, qc, release, query.data, query.error, query.isFetching, query.isSuccess])
 
   const removeVehicle = useMutation({
     mutationFn: (vehicleId: number) => api.removePermitVehicle(permitId, vehicleId),

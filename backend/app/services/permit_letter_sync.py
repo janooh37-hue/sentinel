@@ -54,8 +54,7 @@ class _Key:
     optional: tuple[str, ...] = ()
     # Names the entry by itself. Without it one row must be alike to one entry only.
     sure: bool = False
-    # A sure number on a row that is another entry by its name, or by what the car is, is a
-    # mix-up, not that number's row.
+    # A sure number on a row that has another entry's name is a mix-up, not that number's row.
     but_not: _Key | None = None
     # Every detail is the same, so as many rows as entries are those entries, in any order.
     whole: bool = False
@@ -88,8 +87,6 @@ _CAR = ("traffic_no", "make_model", "colour", "reg_expiry")
 # Surest first, so a corrected name or number changes that entry and its scan stays with it.
 # A scan proves one vehicle, so a key never pairs two whose other details differ.
 _NAME = _Key(("name",))
-# Its other details are all as the letter has them, whatever its plate.
-_SAME_CAR = _Key(_CAR, optional=_CAR)
 _PERSON_KEYS = (
     _Key(_PERSON, optional=_PERSON, whole=True),
     _Key(("uae_id",), sure=True, but_not=_NAME),
@@ -97,7 +94,7 @@ _PERSON_KEYS = (
 )
 _VEHICLE_KEYS = (
     _Key(_PLATE + _CAR, optional=_PLATE + _CAR, whole=True),
-    _Key(_PLATE, optional=_PLATE[1:], sure=True, but_not=_SAME_CAR),
+    _Key(_PLATE, optional=_PLATE[1:], sure=True),
     _Key(("plate_no",), agree=_CAR),  # A corrected emirate or category.
     _Key(_CAR),  # A corrected plate. The traffic number alone is the owner's.
     _Key(("make_model",), agree=_PLATE + _CAR, one_plate=True),
@@ -116,6 +113,8 @@ def _match(entries: Sequence[Entry], rows: Sequence[LetterRow], keys: Sequence[_
             name = key.but_not
             theirs = name and same and not name.alike(same[0], row)
             if name and theirs and any(name.alike(entry, row) for entry in entries):
+                continue
+            if same and not key.whole and _has_rival(same[0], row, entries):
                 continue
             one = len(alike) == 1 and (key.sure or len(same) == 1)
             if one or (key.whole and len(same) == len(alike)):
@@ -252,18 +251,44 @@ def _is_uncertain(entry: Entry, row: LetterRow) -> bool:
     return bool(changes) and (_is_replaced(entry, row) or not _same_number(entry, row))
 
 
+def _car_conflicts(car: PermitVehicle, row: LetterRow) -> set[str]:
+    """The details, apart from the plate, that speak against the row being this car."""
+    details = _conflicts(car, row) & set(_CAR)
+    mine, theirs = _words(car.make_model), _words(row.get("make_model"))
+    return details - {"make_model"} if mine <= theirs or theirs <= mine else details
+
+
+def _has_rival(entry: Entry, row: LetterRow, entries: Sequence[Entry]) -> bool:
+    """Whether the row describes the car differently, and another car on the permit fits it
+    as well: plates may have been swapped, and each licence has to stay with its car."""
+    if not isinstance(entry, PermitVehicle):
+        return False
+
+    def against(car: PermitVehicle) -> int:
+        # A new expiry is a renewal, and tells no car from another.
+        return len(_car_conflicts(car, row) - {"reg_expiry"})
+
+    described = _differences(entry, row).keys() & {"traffic_no", "make_model", "colour"}
+    mine = against(entry)
+    return bool(described) and any(
+        against(car) <= mine
+        and (mine > 0 or any(_squash(getattr(car, n)) == _squash(row[n]) for n in described))
+        for car in entries
+        if isinstance(car, PermitVehicle) and car is not entry
+    )
+
+
 def _may_be_another(entry: Entry, row: LetterRow) -> bool:
     """Whether the row is too different to be a correction. Then the entry stays as it is,
     because whoever was typed over it must not get its scan."""
-    other = _conflicts(entry, row)
     if isinstance(entry, PermitPerson):
-        return "nationality" in other and not _same_number(entry, row)
+        return "nationality" in _conflicts(entry, row) and not _same_number(entry, row)
     # The same car has the same make, and one other detail corrected at most.
-    details = other & set(_CAR)
-    if not details - {"reg_expiry"}:
-        return False
-    mine, theirs = _words(entry.make_model), _words(row.get("make_model"))
-    return len(details) > 1 or not mine or not theirs or not (mine <= theirs or theirs <= mine)
+    against = _car_conflicts(entry, row)
+    known = _squash(entry.make_model) and _squash(row.get("make_model"))
+    return (
+        "make_model" in against or len(against) > 1 or bool(against - {"reg_expiry"} and not known)
+    )
 
 
 def _words(value: object) -> set[str]:

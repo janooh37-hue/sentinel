@@ -223,10 +223,26 @@ describe('PermitDetailDialog', () => {
     const refresh = vi.spyOn(client, 'invalidateQueries')
     vi.mocked(api[method]).mockReset().mockRejectedValue(new ApiError(status, code, 'No'))
     await act(() => client.refetchQueries({ queryKey: ['permit', 99] }))
-    await waitFor(() => expect(onNotFound).toHaveBeenCalled())
-    await waitFor(() => expect(client.getQueryData(['permit', 99, 'letter-changes'])).toBeNull())
-    expect(client.getQueryData(['permit', 99])).toBeNull()
+    // When the session is over, the page itself goes: see AuthProvider.
+    if (status === 401) await waitFor(() => expect(client.getQueryData(['auth-me'])).toBeNull())
+    else await waitFor(() => expect(onNotFound).toHaveBeenCalled())
+    await waitFor(() => expect(client.getQueryData(['permit', 99, 'letter-changes']) ?? null).toBeNull())
+    expect(client.getQueryData(['permit', 99]) ?? null).toBeNull()
     if (asked) expect(refresh).toHaveBeenCalledWith({ queryKey: [asked] })
+  })
+
+  it('opens a permit again as soon as the right to see it is back', async () => {
+    vi.spyOn(api, 'getPermit').mockReset().mockResolvedValue({ ...basePermit } as never)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+    client.setQueryData(['permit', 99], null)
+    const onNotFound = vi.fn()
+    render(
+      <QueryClientProvider client={client}>
+        <PermitDetailDialog permitId={99} open onOpenChange={vi.fn()} onEdit={vi.fn()} onNotFound={onNotFound} onOpenPermit={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('Test Corp')).toBeInTheDocument()
+    expect(onNotFound).not.toHaveBeenCalled()
   })
 
   it('does not let an older read bring the letter names back after a refusal', async () => {

@@ -11,7 +11,7 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { EMIRATES } from './emirates'
 import { rosterInputCls } from './PeopleEditor'
-import { lostAccess } from './lostAccess'
+import { accessGuard } from './lostAccess'
 import { RosterSuggestions, RosterTools } from './RosterTools'
 import { ScanSlot } from './ScanSlot'
 import {
@@ -38,13 +38,14 @@ const TEXT_FIELDS: { field: 'plate_category' | 'traffic_no' | 'make_model' | 'co
 const fieldCls = 'flex min-w-0 flex-col gap-1'
 
 async function readLicence(qc: QueryClient, file: File): Promise<(row: VehicleRow) => VehicleRow> {
+  const refused = accessGuard(qc)
   try {
     const result = await api.scanVehicleLicence(file)
     const found = [result.plate_no, result.make_model].filter(Boolean).length
     const state = found === 2 ? 'read' : found === 1 ? 'partial' : 'failed'
     return (row) => finishScan(row, file, state, VEHICLE_SCAN_FIELDS, result)
   } catch (err) {
-    if (lostAccess(qc, err)) throw err
+    if (refused(err)) throw err
     // The scan is still attached; only the reading failed.
     return (row) => finishScan(row, file, 'failed', VEHICLE_SCAN_FIELDS)
   }

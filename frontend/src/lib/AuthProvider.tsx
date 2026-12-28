@@ -6,23 +6,14 @@
  */
 
 import { useCallback, useEffect } from 'react'
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { closeFeedbackForm } from '@/components/feedback/feedbackFormStore'
+import { forgetAccountData } from '@/lib/accountData'
 import { api, ApiError, type SessionUser } from '@/lib/api'
 import { AUTH_KEY, AuthContext, type AuthContextValue, type AuthStatus } from '@/lib/authContext'
 import { adoptDraftOwner, draftSession, endDraftSession, SESSION_KEY } from '@/lib/formDrafts'
-import { purgePdfCaches } from '@/lib/pdfCachePurge'
 import { logoutWithPush, withPushDeviceLock } from '@/lib/push'
 import { markActivity } from '@/lib/useLockState'
-
-
-/** Drops what was read for one account, so that the next does not see it. */
-function forgetAccountData(queryClient: QueryClient): void {
-  queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'auth-me' })
-  closeFeedbackForm()
-  purgePdfCaches()
-}
 
 export function AuthProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const queryClient = useQueryClient()

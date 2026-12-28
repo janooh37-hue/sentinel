@@ -1,14 +1,37 @@
 import type { QueryClient } from '@tanstack/react-query'
 
 import { ApiError, type SessionUser } from '@/lib/api'
+import { forgetAccountData } from '@/lib/accountData'
 import { AUTH_KEY } from '@/lib/authContext'
 
-/** Whether the answer says the right to this is gone. The buttons it gave go with it; when
- *  the session itself ended, so does everything read in it. */
+/** Who is signed in. */
+const accountOf = (qc: QueryClient): number | undefined => qc.getQueryData<SessionUser | null>(AUTH_KEY)?.id
+
+/** Whether the answer says the right to this is gone. Then it is taken away here at once, and
+ *  the server is asked what is left: if it cannot answer now, nothing stays open meanwhile. */
 export function lostAccess(qc: QueryClient, err: unknown): boolean {
   if (!(err instanceof ApiError) || (err.status !== 401 && err.status !== 403)) return false
-  void qc.invalidateQueries({ queryKey: err.status === 401 ? AUTH_KEY : ['my-capabilities'] })
+  if (err.status === 401) {
+    qc.setQueryData(AUTH_KEY, null)
+    forgetAccountData(qc)
+    void qc.invalidateQueries({ queryKey: AUTH_KEY })
+    return true
+  }
+  const { capability = 'permits.edit' } = err.details
+  qc.setQueryData<string[]>(['my-capabilities'], (now) => (now ?? []).filter((one) => one !== capability))
+  void qc.invalidateQueries({ queryKey: ['my-capabilities'] })
   return true
+}
+
+/** Whether a scan may still be read or sent, as far as is known here right now. */
+export const maySendScans = (qc: QueryClient): boolean =>
+  qc.getQueryData(AUTH_KEY) !== null && qc.getQueryData<string[]>(['my-capabilities'])?.includes('permits.edit') !== false
+
+/** For a request about to be sent: judges its refusal, unless another account signed in
+ *  meanwhile, whom an old refusal says nothing about. */
+export function accessGuard(qc: QueryClient): (err: unknown) => boolean {
+  const asked = accountOf(qc)
+  return (err) => accountOf(qc) === asked && lostAccess(qc, err)
 }
 
 /** The permit was deleted. */
@@ -16,10 +39,11 @@ export const isGone = (err: unknown): boolean => err instanceof ApiError && err.
 
 /** Reads for a query, and gives null once access is lost, so nothing read before stays. */
 export async function readWhileAllowed<T>(qc: QueryClient, read: () => Promise<T>): Promise<T | null> {
+  const refused = accessGuard(qc)
   try {
     return await read()
   } catch (err) {
-    if (lostAccess(qc, err) || isGone(err)) return null
+    if (refused(err) || isGone(err)) return null
     throw err
   }
 }
@@ -42,10 +66,9 @@ export class SessionEnded extends Error {}
 /** Runs work of several requests for the account that began it. `still` throws once that
  *  account is gone, and whatever came back after that is dropped. */
 export async function forThisAccount<T>(qc: QueryClient, work: (still: () => void) => Promise<T>): Promise<T> {
-  const account = (): number | undefined => qc.getQueryData<SessionUser | null>(AUTH_KEY)?.id
-  const began = account()
+  const began = accountOf(qc)
   const still = (): void => {
-    if (account() !== began) throw new SessionEnded()
+    if (accountOf(qc) !== began) throw new SessionEnded()
   }
   try {
     return await work(still)

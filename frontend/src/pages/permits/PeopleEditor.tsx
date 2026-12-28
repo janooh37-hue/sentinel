@@ -10,7 +10,7 @@ import { Trash2 } from 'lucide-react'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { lostAccess } from './lostAccess'
+import { accessGuard } from './lostAccess'
 import { RosterSuggestions, RosterTools } from './RosterTools'
 import { ScanSlot } from './ScanSlot'
 import {
@@ -35,13 +35,14 @@ export const rosterInputCls =
 const SUGGESTED = ['nationality', 'role'] as const
 
 async function readId(qc: QueryClient, file: File): Promise<(row: PersonRow) => PersonRow> {
+  const refused = accessGuard(qc)
   try {
     const result = await api.scanEmiratesId(file)
     const found = [result.name, result.uae_id].filter(Boolean).length
     const state = found === 2 ? 'read' : found === 1 ? 'partial' : 'failed'
     return (row) => finishScan(row, file, state, PERSON_SCAN_FIELDS, result)
   } catch (err) {
-    if (lostAccess(qc, err)) throw err
+    if (refused(err)) throw err
     // The scan is still attached; only the reading failed.
     return (row) => finishScan(row, file, 'failed', PERSON_SCAN_FIELDS)
   }

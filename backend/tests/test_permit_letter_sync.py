@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import date
+from itertools import combinations, product
 from typing import Any
 
 import pytest
@@ -19,12 +20,15 @@ from pydantic import ValidationError
 from app.api.errors import ConflictError, ValidationFailedError
 from app.api.v1.permits import update_permit
 from app.core.clock import organization_today
+from app.core.permit_letter_reader import LetterRoster
 from app.db.models import (
     AuditLog,
     Book,
     BookCategory,
     BookEditSession,
     BookRevisionAccess,
+    Permit,
+    PermitVehicle,
     User,
     UserPermission,
 )
@@ -1156,3 +1160,108 @@ def test_the_paper_of_a_permit_that_moved_does_not_open_the_way_for_its_scans(en
     with pytest.raises(ConflictError):
         permit_service.attach_document(env, permit.id, "p.pdf", b"x", seen_at=seen)
     assert permit_service.get_permit(env, permit.id).document_path is None
+
+
+@pytest.mark.parametrize("make", ["تويوتا", None])
+@pytest.mark.parametrize(
+    ("first", "second", "typed"),
+    [
+        ({}, {}, {3: ""}),
+        ({}, {}, {6: ""}),
+        ({"reg_expiry": None}, {"reg_expiry": None}, {6: "2028/01/31"}),
+        ({"traffic_no": None}, {"traffic_no": None}, {3: "999"}),
+        ({"reg_expiry": None}, {}, {6: "2028/01/31"}),
+        ({"colour": None}, {}, {}),
+        ({}, {"traffic_no": "888", "colour": "أبيض"}, {6: "2028/01/31"}),
+        ({}, {"traffic_no": "888", "colour": "أبيض"}, {5: "أخضر"}),
+    ],
+)
+def test_no_swap_of_plates_crosses_two_licences(env, admin, make, first, second, typed):
+    base = {**CAR, "make_model": make}
+    cars = [{**base, **first}, {**base, "plate_no": "67890", "colour": "أحمر", **second}]
+    permit = _permit(env, vehicles=cars)
+    for car, licence in zip(permit.vehicles, ("first.png", "second.png"), strict=True):
+        car.license_doc_path = licence
+    env.commit()
+
+    def swap(people, vehicles):
+        for row, plate in zip(vehicles.rows[2:], ("67890", "12345"), strict=True):
+            row.cells[0].text = plate
+            for index, text in typed.items():
+                row.cells[index].text = text
+
+    _edit_in_word(env, permit, admin, swap)
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    env.expire_all()
+    now = permit_service._active_vehicles(permit_service.get_permit(env, permit.id))
+    # Either nothing was taken, or each car got its new plate and kept its licence.
+    for car, was in zip(now, cars, strict=True):
+        assert (car.colour, car.traffic_no) == (was["colour"], was["traffic_no"])
+    assert [v.license_doc_path for v in now] == ["first.png", "second.png"]
+    assert {v.plate_no for v in now} == {"12345", "67890"}
+
+
+def test_no_entry_ever_takes_over_what_describes_another_car():
+    """Each pair of cars, with their plates swapped and cells left blank, filled in or
+    renewed. In the pairs that are taken, no entry gets the colour or owner of the other."""
+    details = [
+        {"make_model": "Toyota", "colour": colour, "traffic_no": owner, "reg_expiry": expiry}
+        for colour, owner, expiry in product(
+            ("white", "red", None), ("7", "8", None), ("2027", None)
+        )
+    ]
+    typed: list[dict[str, str | None]] = [
+        {},
+        {"traffic_no": None},
+        {"colour": None},
+        {"reg_expiry": "2028"},
+        {"traffic_no": None, "reg_expiry": "2028"},
+        {"make_model": "Toyota Hilux"},
+    ]
+    taken = 0
+    for cars, (first, second) in product(combinations(details, 2), product(typed, repeat=2)):
+        entries = [PermitVehicle(plate_no=n, **car) for n, car in zip("12", cars, strict=True)]
+        rows = [{"plate_no": "2", **cars[0], **first}, {"plate_no": "1", **cars[1], **second}]
+        letter = LetterRoster(people=[], vehicles=rows)
+        plan = permit_letter_sync._plan(Permit(vehicles=entries, people=[]), letter)
+        for entry, row in plan.vehicles.pairs:
+            taken += 1
+            if row is not rows[entries.index(entry)]:
+                changed = permit_letter_sync._differences(entry, row).keys()
+                assert not changed & {"colour", "traffic_no"}, (cars, first, second)
+    assert taken > 1000
+
+
+def test_an_ordinary_correction_beside_a_similar_car_is_still_taken(env, admin):
+    twin = {**CAR, "plate_no": "67890"}
+    truck = {**CAR, "plate_no": "555", "make_model": "مان", "colour": "أحمر"}
+    permit = _permit(env, vehicles=[CAR, twin, truck])
+
+    def change(people, vehicles):
+        vehicles.rows[2].cells[6].text = "2028/01/31"  # A renewed licence.
+        vehicles.rows[4].cells[5].text = "أخضر"
+
+    _edit_in_word(env, permit, admin, change)
+    permit_letter_sync.apply_letter(env, permit.id, user=admin)
+    env.expire_all()
+    first, second, third = permit_service.get_permit(env, permit.id).vehicles
+    assert [str(v.reg_expiry) for v in (first, second)] == ["2028-01-31", CAR["reg_expiry"]]
+    assert third.colour == "أخضر"
+
+
+def test_two_plates_of_an_older_permit_get_their_emirates_one_after_the_other(env):
+    permit = _permit(env, vehicles=[{"plate_no": "5", "make_model": "أ"}, CAR])
+    first, second = permit.vehicles
+    second.plate_no, second.plate_emirate, second.plate_category = "5", None, None
+    env.commit()
+
+    def give(vehicle, emirate):
+        change = PermitVehicleUpdate(plate_emirate=emirate)
+        permit_service.update_vehicle(env, permit.id, vehicle.id, change)
+
+    give(first, "دبي")
+    with pytest.raises(ValidationFailedError, match="already on the permit"):
+        give(second, "دبي")
+    env.rollback()
+    give(second, "عجمان")
+    assert (first.plate_emirate, second.plate_emirate) == ("دبي", "عجمان")
