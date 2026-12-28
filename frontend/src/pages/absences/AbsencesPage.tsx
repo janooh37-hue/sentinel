@@ -225,6 +225,14 @@ export function AbsencesPage(): React.JSX.Element {
       )
     : rows
   const selectedRows = filteredRows.filter((row) => selected.has(rowKey(row)))
+  // A transient failure keeps the last snapshot. A denial or narrower scope
+  // must not reselect those episodes if a later read brings them back.
+  if (selected.size && !registerQuery.snapshot) {
+    setSelected(new Set())
+  } else if (registerQuery.isSuccess && selectedRows.length < selected.size) {
+    const remaining = rows.filter((row) => selected.has(rowKey(row)))
+    if (remaining.length < selected.size) setSelected(new Set(remaining.map(rowKey)))
+  }
   const emailRows = emailOpen && !registerQuery.isSuccess
     ? registerQuery.snapshot?.rows.filter((row) => selected.has(rowKey(row))) ?? []
     : selectedRows

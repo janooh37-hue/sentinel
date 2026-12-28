@@ -243,6 +243,40 @@ describe('AbsencesPage', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it.each([401, 403, 404, 503])('keeps the email selection only across transient failures (%s)', async (status) => {
+    const client = makeClient()
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER)
+      .mockRejectedValueOnce(new ApiError(status, 'FAILED', 'Failed'))
+      .mockResolvedValue(REGISTER)
+    renderPage(undefined, client)
+    fireEvent.click((await screen.findAllByRole('checkbox', { name: /Select John Doe/ }))[0])
+    await act(async () => { await client.refetchQueries({ queryKey: ['absence-register'] }) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    const [row] = await screen.findAllByRole('checkbox', { name: /Select John Doe/ })
+    const email = screen.queryByRole('button', { name: 'Send by email (1)' })
+    if (status === 503) {
+      expect(row).toBeChecked()
+      expect(email).toBeVisible()
+    } else {
+      expect(row).not.toBeChecked()
+      expect(email).toBeNull()
+    }
+  })
+
+  it('forgets an episode omitted by a narrower scope even if it later returns', async () => {
+    const client = makeClient()
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER)
+      .mockResolvedValueOnce({ rows: REGISTER.rows.slice(1), limited: true })
+      .mockResolvedValue(REGISTER)
+    renderPage(undefined, client)
+    fireEvent.click((await screen.findAllByRole('checkbox', { name: /Select John Doe/ }))[0])
+    await act(async () => { await client.refetchQueries({ queryKey: ['absence-register'] }) })
+    await waitFor(() => expect(screen.queryByText('no call')).toBeNull())
+    await act(async () => { await client.refetchQueries({ queryKey: ['absence-register'] }) })
+    await screen.findByText('no call')
+    expect(screen.queryByRole('button', { name: 'Send by email (1)' })).toBeNull()
+  })
+
   it('rechecks selected rows before copying and never substitutes a different row', async () => {
     listAbsenceRegister.mockResolvedValueOnce(REGISTER).mockResolvedValue({ rows: REGISTER.rows.slice(1), limited: true })
     renderPage()

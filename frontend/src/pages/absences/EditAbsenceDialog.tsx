@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
@@ -37,6 +37,11 @@ export function EditAbsenceDialog({
   const [end, setEnd] = useState(row.end_date)
   const [note, setNote] = useState(row.notes ?? '')
   const focusedField = useRef<string | null>(null)
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   const mutation = useMutation({
     mutationFn: (targetRow: AbsenceRegisterRowRead) =>
@@ -64,15 +69,13 @@ export function EditAbsenceDialog({
         )
       }
 
+      if (mounted.current) onOpenChange(false)
       onSaved(targetRow.employee_id)
     },
-    onError,
-  })
-
-  // Only the still-mounted editor may close its history entry. Back may have closed it already.
-  const save = (): void => mutation.mutate(row, {
-    onSettled: (_, error) => {
-      if (!error || lostAccess(error)) onOpenChange(false)
+    onError: (error) => {
+      // Close before resetting the register unmounts this draft, unless Back already did.
+      if (mounted.current && lostAccess(error)) onOpenChange(false)
+      onError(error)
     },
   })
 
@@ -150,7 +153,7 @@ export function EditAbsenceDialog({
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             {t('common.cancel')}
           </Button>
-          <Button type="button" disabled={!canSave} onClick={save}>
+          <Button type="button" disabled={!canSave} onClick={() => mutation.mutate(row)}>
             {t('absences.edit.save')}
           </Button>
         </div>
