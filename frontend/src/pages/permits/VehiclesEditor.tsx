@@ -24,6 +24,7 @@ import {
   offeredBy,
   parsePastedVehicles,
   startScan,
+  unreadCells,
   type RowsUpdate,
   type VehicleRow,
 } from './rosterRows'
@@ -73,10 +74,7 @@ export function VehicleFields({
   const qc = useQueryClient()
   const set = (field: keyof VehicleRow, value: string): void => onRow((current) => ({ ...current, [field]: value }))
 
-  const unread = (['plate_emirate', 'reg_expiry'] as const).flatMap((field) => {
-    const cell = row.unread?.[field]
-    return cell && !row[field] ? [[field, cell] as const] : []
-  })
+  const unread = unreadCells(row)
 
   const read = async (file: File): Promise<void> => {
     onRow((current) => startScan(current, file, VEHICLE_SCAN_FIELDS))
@@ -103,7 +101,7 @@ export function VehicleFields({
         <label className={fieldCls}>
           <span className="text-xs text-muted-foreground">{t('permits.vehicle.plateEmirate')}</span>
           <select
-            className={cn(rosterInputCls, unread.some(([field]) => field === 'plate_emirate') && 'border-warning')}
+            className={cn(rosterInputCls, row.unread?.plate_emirate && !row.plate_emirate && 'border-warning')}
             value={row.plate_emirate}
             onChange={(e) => set('plate_emirate', e.target.value)}
           >
@@ -131,7 +129,7 @@ export function VehicleFields({
           <input
             type="date"
             dir="ltr"
-            className={cn(rosterInputCls, unread.some(([field]) => field === 'reg_expiry') && 'border-warning')}
+            className={cn(rosterInputCls, row.unread?.reg_expiry && !row.reg_expiry && 'border-warning')}
             value={row.reg_expiry}
             onChange={(e) => set('reg_expiry', e.target.value)}
           />
@@ -148,7 +146,7 @@ export function VehicleFields({
       {unread.length > 0 && (
         <p role="status" className="mt-2 text-xs text-warning">
           {t('permits.roster.pasteUnread')}{' '}
-          <bdi>{unread.map(([, cell]) => cell).join(i18n.language === 'ar' ? '، ' : ', ')}</bdi>
+          <bdi>{unread.join(i18n.language === 'ar' ? '، ' : ', ')}</bdi>
         </p>
       )}
       <ScanSlot

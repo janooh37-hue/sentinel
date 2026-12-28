@@ -44,13 +44,14 @@ import {
   personPayload,
   savedPerson,
   savedVehicle,
+  unreadCells,
   vehiclePayload,
   withoutScan,
   type PersonRow,
   type VehicleRow,
 } from './rosterRows'
 import { attachScans, lastChange } from './attachScans'
-import { SessionEnded, forThisAccount, forgetPermit, isGone, lostAccess } from './lostAccess'
+import { SessionEnded, forThisAccount, forgetPermit, isGone, lostAccess, type Run } from './lostAccess'
 import { useLeaveGuard } from './useLeaveGuard'
 import { loadPreviousPermit, sameName, usePreviousPermit } from './usePreviousPermit'
 
@@ -261,16 +262,22 @@ function PermitForm({
         }),
       })),
     ),
+    // A vehicle of which nothing at all was understood would be saved empty.
+    ...listedVehicles
+      .filter((row) => row.id === undefined && !row.file && Object.values(vehiclePayload(row)).every((value) => !value))
+      .map((row) => ({ step: 'vehicles' as const, text: `${t('permits.roster.pasteUnread')} ${unreadCells(row).join(i18n.language === 'ar' ? '، ' : ', ')}` })),
   ]
 
   const copyPrevious = useMutation({
-    mutationFn: (id: number) => loadPreviousPermit(id, canAttach),
-    onSuccess: (loaded) => {
-      onDirty()
+    mutationFn: (id: number) => forThisAccount(qc, async ({ maySend }) => {
+      const loaded = await loadPreviousPermit(id, canAttach)
       // The right to attach may have gone while the scans were on their way.
-      const copied = canAttach
+      return maySend()
         ? loaded
         : { ...loaded, people: loaded.people.map(withoutScan), vehicles: loaded.vehicles.map(withoutScan) }
+    }),
+    onSuccess: (copied) => {
+      onDirty()
       // A second copy takes the place of the first: only one company's details belong here.
       const last = copiedRows
       const access = accessOf(copied.permit)
@@ -286,7 +293,9 @@ function PermitForm({
         purpose: nextPurpose,
       })
     },
-    onError: (err) => toast.error(apiErrorMessage(err)),
+    onError: (err) => {
+      if (!(err instanceof SessionEnded)) toast.error(apiErrorMessage(err))
+    },
   })
   const copied = copyPrevious.isSuccess && copyPrevious.variables === previous?.id
   const copiedFromOther =
@@ -308,7 +317,7 @@ function PermitForm({
   const canSave = blockers.length === 0 && !copyPrevious.isPending
 
   /** Saves the header, people and vehicles together, then attaches the new scans. */
-  const saveEdit = async (before: PermitRead, header: PermitUpdate, still: () => void): Promise<SavedPermit> => {
+  const saveEdit = async (before: PermitRead, header: PermitUpdate, run: Run): Promise<SavedPermit> => {
     let saved = before
     let letterError: ApiError | undefined
     if (!onlyScans) {
@@ -339,7 +348,7 @@ function PermitForm({
       if (id === undefined) lost += 1
       else uploads.push((seen) => (isPerson ? api.uploadPersonDocument : api.uploadVehicleDocument)(before.id, id, file, false, seen))
     }
-    const scans = await attachScans(qc, saved, uploads, still)
+    const scans = await attachScans(qc, saved, uploads, run)
     // Nothing is saved: say why, and keep the form and its scans to try again.
     if (onlyScans && scans.permit === before && scans.failed > 0) throw scans.error
     saved = scans.permit
@@ -351,7 +360,7 @@ function PermitForm({
   const mutation = useMutation({
     onMutate: () => onSaving(true),
     onSettled: () => onSaving(false),
-    mutationFn: () => forThisAccount(qc, async (still): Promise<SavedPermit> => {
+    mutationFn: () => forThisAccount(qc, async (run): Promise<SavedPermit> => {
       const header = {
         company: company.trim(),
         access_areas: accessAreas,
@@ -359,7 +368,7 @@ function PermitForm({
         validity,
         purpose: purpose.trim() || null,
       }
-      if (permit) return saveEdit(permit, header, still)
+      if (permit) return saveEdit(permit, header, run)
 
       const created = await api.createPermit({
         ...header,
@@ -384,7 +393,7 @@ function PermitForm({
         const vehicle = created.vehicles?.[index]
         if (file && vehicle) uploads.push((seen) => api.uploadVehicleDocument(id, vehicle.id, file, false, seen))
       })
-      const { permit: saved, failed } = await attachScans(qc, created, uploads, still)
+      const { permit: saved, failed } = await attachScans(qc, created, uploads, run)
       if (failed > 0) toast.warning(t('permits.attachFailed', { count: failed }), { reference: saved.permit_no ?? undefined })
       return { permit: saved }
     }),

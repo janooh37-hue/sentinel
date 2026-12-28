@@ -7,8 +7,10 @@ import { AUTH_KEY } from '@/lib/authContext'
 /** Who is signed in. */
 const accountOf = (qc: QueryClient): number | undefined => qc.getQueryData<SessionUser | null>(AUTH_KEY)?.id
 
-/** Whether the answer says the right to this is gone. Then it is taken away here at once, and
- *  the server is asked what is left: if it cannot answer now, nothing stays open meanwhile. */
+/** Whether the answer says the right to this is gone. The capability it names is taken away
+ *  here at once, and the server is asked what is left: if it cannot answer now, nothing stays
+ *  open meanwhile. A refusal that names none is about one record, such as a letter's paper,
+ *  and takes no capability away. */
 export function lostAccess(qc: QueryClient, err: unknown): boolean {
   if (!(err instanceof ApiError) || (err.status !== 401 && err.status !== 403)) return false
   if (err.status === 401) {
@@ -17,8 +19,8 @@ export function lostAccess(qc: QueryClient, err: unknown): boolean {
     void qc.invalidateQueries({ queryKey: AUTH_KEY })
     return true
   }
-  const { capability = 'permits.edit' } = err.details
-  qc.setQueryData<string[]>(['my-capabilities'], (now) => (now ?? []).filter((one) => one !== capability))
+  const { capability } = err.details
+  if (capability !== undefined) qc.setQueryData<string[]>(['my-capabilities'], (now) => (now ?? []).filter((one) => one !== capability))
   void qc.invalidateQueries({ queryKey: ['my-capabilities'] })
   return true
 }
@@ -63,16 +65,30 @@ export async function forgetPermit(qc: QueryClient, id: number): Promise<void> {
 /** The account that began something signed out before it was finished. */
 export class SessionEnded extends Error {}
 
-/** Runs work of several requests for the account that began it. `still` throws once that
- *  account is gone, and whatever came back after that is dropped. */
-export async function forThisAccount<T>(qc: QueryClient, work: (still: () => void) => Promise<T>): Promise<T> {
+/** What work of several requests has to ask before each of them. */
+export interface Run {
+  /** Throws once the account that began it is gone. */
+  still: () => void
+  /** Whether scans may be sent, and could be ever since it began. The right may have come
+   *  back meanwhile, but what was chosen before it went is not sent by itself. */
+  maySend: () => boolean
+}
+
+/** Runs work of several requests for the account that began it. Whatever comes back after
+ *  that account is gone is dropped. */
+export async function forThisAccount<T>(qc: QueryClient, work: (run: Run) => Promise<T>): Promise<T> {
   const began = accountOf(qc)
   const still = (): void => {
     if (accountOf(qc) !== began) throw new SessionEnded()
   }
+  let allowed = maySendScans(qc)
+  const stopWatching = qc.getQueryCache().subscribe(() => {
+    allowed &&= maySendScans(qc)
+  })
   try {
-    return await work(still)
+    return await work({ still, maySend: () => allowed })
   } finally {
+    stopWatching()
     still()
   }
 }

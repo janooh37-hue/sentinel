@@ -6,6 +6,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import i18n from '@/lib/i18n'
 
 import { ApiError, api } from '@/lib/api'
+import { toast } from '@/lib/toast'
 import { PermitDetailDialog } from './PermitDetailDialog'
 
 const caps = vi.hoisted(() => ({ edit: true }))
@@ -251,6 +252,39 @@ describe('PermitDetailDialog', () => {
     expect(screen.getByLabelText(/scan several ids/i)).toBeInTheDocument()
     expect(screen.queryByDisplayValue('Read')).not.toBeInTheDocument()
     expect(screen.queryByText(/attached and read/i)).not.toBeInTheDocument()
+  })
+
+  it.each(['letter', 'permit'])('leaves the next account alone when a late answer refuses the old one (%s)', async (what) => {
+    let refuse: (reason: unknown) => void = () => {}
+    const late = (): Promise<never> => new Promise((_, reject) => { refuse = reject })
+    vi.spyOn(api, 'getPermit').mockReset().mockResolvedValue({ ...basePermit, book_id: 7 } as never)
+    vi.spyOn(api, 'getPermitLetterChanges').mockReset().mockResolvedValue(onlyInLetter)
+    vi.spyOn(api, 'applyPermitLetterChanges').mockReset().mockImplementation(late)
+    vi.spyOn(api, 'submitPermitApproval').mockReset().mockImplementation(late)
+    vi.mocked(toast.error).mockClear()
+    const { client } = withClient()
+    client.setQueryData(['auth-me'], { id: 1 })
+    await userEvent.click(await screen.findByRole('button', { name: what === 'letter' ? /update permit from letter/i : /send for approval/i }))
+    client.setQueryData(['auth-me'], { id: 2 })
+    client.setQueryData(['other'], 'of account 2')
+    await act(async () => refuse(new ApiError(401, 'NOT_AUTHENTICATED', 'No')))
+    expect(client.getQueryData(['auth-me'])).toEqual({ id: 2 })
+    expect(client.getQueryData(['other'])).toBe('of account 2')
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('takes no right to edit away when only the letter is refused', async () => {
+    vi.spyOn(api, 'getPermit').mockReset().mockResolvedValue({ ...basePermit, book_id: 7 } as never)
+    vi.spyOn(api, 'getPermitLetterChanges').mockReset().mockResolvedValue({ ...onlyInLetter, people_added: [] })
+    vi.spyOn(api, 'getBook').mockReset().mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'You do not have access to this revision.'))
+    vi.mocked(toast.error).mockClear()
+    const { client } = withClient()
+    client.setQueryData(['my-capabilities'], ['permits.view', 'permits.edit'])
+    await userEvent.type((await screen.findAllByLabelText('Full name'))[0], 'Omar')
+    await userEvent.click(screen.getByRole('button', { name: /print permit/i }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(client.getQueryData(['my-capabilities'])).toEqual(['permits.view', 'permits.edit'])
+    expect(screen.getAllByLabelText('Full name')[0]).toHaveValue('Omar')
   })
 
   it('opens a permit again as soon as the right to see it is back', async () => {

@@ -155,7 +155,8 @@ export function PermitDetailDialog({
     if (err instanceof SessionEnded) return
     toast.error(apiErrorMessage(err))
     if (isGone(err)) void forgetPermit(qc, permitId)
-    else lostAccess(qc, err)
+    // What was refused may be on screen still, such as the letter.
+    else if (lostAccess(qc, err)) invalidate()
   }
   /** For a save that may stand with only its letter missing: show what was saved, so it is
    *  not sent twice. */
@@ -167,7 +168,7 @@ export function PermitDetailDialog({
   const canAddPeople =
     peopleToAdd.length > 0 && peopleToAdd.every((row) => missingFields(row).length === 0 && row.scan !== 'reading')
   const addPeople = useMutation({
-    mutationFn: (rows: PersonRow[]) => forThisAccount(qc, async (still) => {
+    mutationFn: (rows: PersonRow[]) => forThisAccount(qc, async (run) => {
       const saved = await api.addPermitPeople(permitId, rows.map(personPayload))
       // People come back oldest first, so these are the last ones, whoever else added some.
       const added = saved.people.slice(-rows.length)
@@ -175,7 +176,7 @@ export function PermitDetailDialog({
         const id = added[index]?.id
         return file && id !== undefined ? [(seen: string) => api.uploadPersonDocument(permitId, id, file, false, seen)] : []
       })
-      return (await attachScans(qc, saved, uploads, still)).failed
+      return (await attachScans(qc, saved, uploads, run)).failed
     }),
     onSuccess: (failed, rows) => {
       invalidate()
@@ -191,15 +192,15 @@ export function PermitDetailDialog({
   })
 
   const removePerson = useMutation({
-    mutationFn: (personId: number) => api.removePermitPerson(permitId, personId),
+    mutationFn: (personId: number) => forThisAccount(qc, () => api.removePermitPerson(permitId, personId)),
     onSuccess: invalidate,
     onError: onErr,
   })
   const renew = useMutation({
-    mutationFn: () => api.renewPermit(permitId, {
+    mutationFn: () => forThisAccount(qc, () => api.renewPermit(permitId, {
       validity: renewValidity,
       reason: renewReason.trim() || undefined,
-    }),
+    })),
     onSuccess: (renewal) => {
       invalidate()
       setRenewOpen(false)
@@ -216,10 +217,10 @@ export function PermitDetailDialog({
   })
 
   const revoke = useMutation({
-    mutationFn: () => api.revokePermit(permitId, {
+    mutationFn: () => forThisAccount(qc, () => api.revokePermit(permitId, {
       reason: revokeReason.trim() || undefined,
       include_renewal: permit?.renewed_by_id != null && revokeRenewal,
-    }),
+    })),
     onSuccess: () => {
       invalidate()
       setRevokeOpen(false)
@@ -230,7 +231,7 @@ export function PermitDetailDialog({
   })
 
   const submitApproval = useMutation({
-    mutationFn: () => api.submitPermitApproval(permitId),
+    mutationFn: () => forThisAccount(qc, () => api.submitPermitApproval(permitId)),
     onSuccess: () => {
       invalidate()
       toast.success(t('permits.approval.sentToast'))
@@ -239,7 +240,7 @@ export function PermitDetailDialog({
   })
 
   const del = useMutation({
-    mutationFn: () => api.deletePermit(permitId),
+    mutationFn: () => forThisAccount(qc, () => api.deletePermit(permitId)),
     onSuccess: () => {
       invalidate()
       guard.release()
@@ -249,19 +250,25 @@ export function PermitDetailDialog({
     onError: onErr,
   })
 
+  const onScanError = (err: unknown, _vars: unknown, toastId: string | number | undefined): void => {
+    if (err instanceof SessionEnded) return toast.dismiss(toastId)
+    toast.error(apiErrorMessage(err), { id: toastId, reference: permit?.permit_no ?? undefined })
+    if (isGone(err)) void forgetPermit(qc, permitId)
+    else if (!lostAccess(qc, err)) invalidate()
+  }
+
   const uploadDoc = useMutation({
     onMutate: () => toast.loading(t('application.attachments.uploading'), { reference: permit?.permit_no ?? undefined }),
-    mutationFn: (file: File) => api.uploadPermitDocument(permitId, file),
+    mutationFn: (file: File) => forThisAccount(qc, () => api.uploadPermitDocument(permitId, file)),
     onSuccess: (_data, _vars, toastId) => {
       invalidate()
       toast.success(t('common.savedToast'), { id: toastId, reference: permit?.permit_no ?? undefined })
     },
-    onError: (err, _vars, toastId) =>
-      toast.error(apiErrorMessage(err), { id: toastId, reference: permit?.permit_no ?? undefined }),
+    onError: onScanError,
   })
 
   const removeDoc = useMutation({
-    mutationFn: () => api.removePermitDocument(permitId),
+    mutationFn: () => forThisAccount(qc, () => api.removePermitDocument(permitId)),
     onSuccess: invalidate,
     onError: onErr,
   })
@@ -270,13 +277,6 @@ export function PermitDetailDialog({
     const file = e.target.files?.[0]
     if (file) uploadDoc.mutate(file)
     e.target.value = '' // allow re-picking the same filename
-  }
-
-  const onScanError = (err: unknown, _vars: unknown, toastId: string | number | undefined): void => {
-    if (err instanceof SessionEnded) return toast.dismiss(toastId)
-    toast.error(apiErrorMessage(err), { id: toastId, reference: permit?.permit_no ?? undefined })
-    if (isGone(err)) void forgetPermit(qc, permitId)
-    else if (!lostAccess(qc, err)) invalidate()
   }
 
   // The scan is only attached. What it could fill in is offered by Edit, which says that
@@ -295,12 +295,12 @@ export function PermitDetailDialog({
   })
 
   const addVehicle = useMutation({
-    mutationFn: (row: VehicleRow) => forThisAccount(qc, async (still) => {
+    mutationFn: (row: VehicleRow) => forThisAccount(qc, async (run) => {
       const saved = await api.addPermitVehicle(permitId, vehiclePayload(row))
       const id = saved.vehicles?.at(-1)?.id
       const { file } = row
       if (!file || id === undefined) return
-      const { failed } = await attachScans(qc, saved, [(seen) => api.uploadVehicleDocument(permitId, id, file, false, seen)], still)
+      const { failed } = await attachScans(qc, saved, [(seen) => api.uploadVehicleDocument(permitId, id, file, false, seen)], run)
       // The vehicle is saved, so keep the form clear and say what is left to attach.
       if (failed) toast.warning(t('permits.attachFailed', { count: failed }), { reference: permit?.permit_no ?? undefined })
     }),
@@ -335,7 +335,7 @@ export function PermitDetailDialog({
   }, [onNotFound, permitId, qc, release, query.data, query.error, query.isFetching, query.isSuccess])
 
   const removeVehicle = useMutation({
-    mutationFn: (vehicleId: number) => api.removePermitVehicle(permitId, vehicleId),
+    mutationFn: (vehicleId: number) => forThisAccount(qc, () => api.removePermitVehicle(permitId, vehicleId)),
     onSuccess: invalidate,
     onError: onErr,
   })
@@ -344,7 +344,7 @@ export function PermitDetailDialog({
   // (older vehicles were created before the dropdown existed).
   const updateVehicleEmirate = useMutation({
     mutationFn: ({ vehicleId, plate_emirate }: { vehicleId: number; plate_emirate: string }) =>
-      api.updatePermitVehicle(permitId, vehicleId, { plate_emirate: plate_emirate || null }),
+      forThisAccount(qc, () => api.updatePermitVehicle(permitId, vehicleId, { plate_emirate: plate_emirate || null })),
     onSuccess: () => {
       invalidate()
       toast.success(t('common.savedToast'))
@@ -367,7 +367,7 @@ export function PermitDetailDialog({
 
   const openBlob = async (fetcher: () => Promise<Blob>, fallbackName: string): Promise<void> => {
     try {
-      const blob = await fetcher()
+      const blob = await forThisAccount(qc, fetcher)
       saveOrShareBlob(blob, fallbackName, { openInTab: true, revokeAfterMs: 60_000 })
     } catch (err) {
       onErr(err)
@@ -383,7 +383,8 @@ export function PermitDetailDialog({
   const openBookPdf = async (): Promise<void> => {
     if (!permit?.book_id) return
     try {
-      const book = await qc.fetchQuery(permitBookQuery(permit.book_id))
+      const { book_id: bookId } = permit
+      const book = await forThisAccount(qc, () => qc.fetchQuery(permitBookQuery(bookId)))
       const latest = currentVersionOf(book)
       const pdfUrl = latest?.document_id
         ? paperUrl({ documentId: latest.document_id, signed: Boolean(latest.signed_pdf_url) })

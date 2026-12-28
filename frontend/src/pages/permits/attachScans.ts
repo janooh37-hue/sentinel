@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 
 import { ApiError, type PermitRead } from '@/lib/api'
-import { isGone, lostAccess, maySendScans } from './lostAccess'
+import { isGone, lostAccess, type Run } from './lostAccess'
 
 /** What an edit or a scan names as the version of the permit it was made on. */
 export const lastChange = (permit: PermitRead): string => permit.updated_at ?? permit.created_at
@@ -10,20 +10,20 @@ export const lastChange = (permit: PermitRead): string => permit.updated_at ?? p
  * Attaches scans one after another, each to the permit as the answer before left it, so a
  * scan never lands on an entry that someone changed meanwhile. A scan that fails is counted.
  * After a refusal that would meet every other scan too, the rest is not sent. Nor is it
- * once the right to edit is known to be gone. Throws when the permit was deleted.
+ * once the right to edit went, even if it came back. Throws when the permit was deleted.
  */
 export async function attachScans(
   qc: QueryClient,
   permit: PermitRead,
   uploads: ((seen: string) => Promise<PermitRead>)[],
-  still: () => void,
+  { still, maySend }: Run,
 ): Promise<{ permit: PermitRead; failed: number; error?: unknown }> {
   let saved = permit
   let failed = 0
   let error: unknown
   for (const [index, upload] of uploads.entries()) {
     still()
-    if (!maySendScans(qc))
+    if (!maySend())
       return { permit: saved, failed: failed + uploads.length - index, error: new ApiError(403, 'FORBIDDEN', 'Missing capability: permits.edit') }
     try {
       const answer = await upload(lastChange(saved))

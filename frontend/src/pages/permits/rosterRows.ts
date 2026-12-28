@@ -69,9 +69,16 @@ export function newVehicle(values: Partial<VehicleRow> = {}): VehicleRow {
 export const isBlankPerson = (row: PersonRow): boolean =>
   row.id === undefined && !row.name.trim() && !row.uae_id.trim() && !row.role.trim() && !row.nationality.trim() && !row.file
 
+/** Pasted cells of the row that were not understood, and are not filled in yet. */
+export const unreadCells = (row: VehicleRow): string[] =>
+  (['plate_emirate', 'reg_expiry'] as const).flatMap((field) => {
+    const cell = row.unread?.[field]
+    return cell && !row[field] ? [cell] : []
+  })
+
 export const isBlankVehicle = (row: VehicleRow): boolean =>
   row.id === undefined && [row.plate_no, row.plate_emirate, row.plate_category, row.traffic_no, row.make_model, row.colour, row.reg_expiry]
-    .every((value) => !value.trim()) && !row.file
+    .every((value) => !value.trim()) && !row.file && unreadCells(row).length === 0
 
 export type PersonField = 'name' | 'uaeId' | 'role'
 

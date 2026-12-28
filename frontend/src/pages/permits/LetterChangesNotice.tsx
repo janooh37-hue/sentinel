@@ -10,7 +10,7 @@ import { FileSymlink } from 'lucide-react'
 import { api, ApiError, apiErrorMessage, type PermitLetterChanges } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/lib/toast'
-import { forget, forgetPermit, isGone, lostAccess, readWhileAllowed } from './lostAccess'
+import { SessionEnded, forThisAccount, forget, forgetPermit, isGone, lostAccess, readWhileAllowed } from './lostAccess'
 
 const LISTS = ['people_added', 'people_removed', 'vehicles_added', 'vehicles_removed'] as const satisfies readonly (keyof PermitLetterChanges)[]
 
@@ -39,12 +39,13 @@ export function LetterChangesNotice({
     }),
   })
   const update = useMutation({
-    mutationFn: (token: string) => api.applyPermitLetterChanges(permitId, token),
+    mutationFn: (token: string) => forThisAccount(qc, () => api.applyPermitLetterChanges(permitId, token)),
     onSuccess: () => {
       onUpdated()
       toast.success(t('permits.letterChanges.done'), { reference })
     },
     onError: (err) => {
+      if (err instanceof SessionEnded) return
       if (lostAccess(qc, err)) void forget(qc, queryKey)
       else if (isGone(err)) void forgetPermit(qc, permitId)
       // Refused because the list is no longer what was agreed to: show the present one.

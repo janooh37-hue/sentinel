@@ -580,7 +580,7 @@ describe('PermitFormDialog', () => {
       }
     })
 
-    it('drops copied scans that arrive after the right to attach them went', async () => {
+    it.each(['before', 'after'])('drops copied scans whose right to be attached went, and came back %s they arrived', async (when) => {
       let answer: (scan: Blob) => void = () => {}
       vi.spyOn(api, 'listPermits').mockResolvedValue({
         items: [{ id: 3, permit_no: 'PMT-0003', company: 'ACME', people_count: 1, vehicle_count: 0 }], total: 1, limit: 20, offset: 0,
@@ -588,27 +588,36 @@ describe('PermitFormDialog', () => {
       vi.spyOn(api, 'getPermit').mockResolvedValue({
         ...editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }),
         people: [{ id: 11, name: 'Ali', uae_id: '784-1', role: 'Electrician', nationality: null, id_doc_name: 'ali.pdf' }],
+        vehicles: [{ id: 21, plate_no: 'A 1', make_model: 'Hilux', license_doc_name: 'a1.pdf' }],
       } as never)
       const read = vi.spyOn(api, 'fetchPersonDocumentBlob').mockReset().mockReturnValue(new Promise((resolve) => { answer = resolve }))
-      vi.mocked(api.createPermit).mockReset().mockResolvedValue({ id: 7, created_at: 'new', people: [{ id: 70 }], vehicles: [] } as never)
+      vi.mocked(api.createPermit).mockReset().mockResolvedValue({ id: 7, created_at: 'new', people: [{ id: 70 }], vehicles: [{ id: 80 }] } as never)
+      vi.spyOn(api, 'fetchVehicleDocumentBlob').mockReset().mockResolvedValue(new Blob(['scan']))
       const upload = vi.mocked(api.uploadPersonDocument).mockReset()
-      const { onSaved } = openEdit(null)
+      const licence = vi.mocked(api.uploadVehicleDocument).mockReset()
+      const { onSaved, client } = openEdit(null)
+      const allow = async (edit: boolean): Promise<void> => {
+        caps.edit = edit
+        act(() => { client.setQueryData(['my-capabilities'], edit ? ['permits.create', 'permits.edit'] : ['permits.create']) })
+        await userEvent.type(screen.getByLabelText(/purpose/i), 'x')
+      }
+      await allow(true)
       await userEvent.type(screen.getByLabelText(/company/i), 'ACME')
       await userEvent.click(await screen.findByRole('button', { name: /copy its details/i }))
       await waitFor(() => expect(read).toHaveBeenCalled())
       try {
-        caps.edit = false
-        await userEvent.type(screen.getByLabelText(/purpose/i), 'Work')
+        await allow(false)
+        if (when === 'before') await allow(true)
         await act(async () => answer(new Blob(['scan'])))
         await screen.findByDisplayValue('Ali')
-        caps.edit = true
-        await userEvent.type(screen.getByLabelText(/purpose/i), 's')
+        await allow(true)
       } finally {
         caps.edit = true
       }
       await userEvent.click(screen.getByRole('button', { name: /issue permit/i }))
       await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
       expect(upload).not.toHaveBeenCalled()
+      expect(licence).not.toHaveBeenCalled()
     })
 
     it('shows the last valid day', async () => {
@@ -978,7 +987,7 @@ describe('PermitFormDialog', () => {
     it.each([[401, 'NOT_AUTHENTICATED'], [403, 'FORBIDDEN']])('reads no more IDs once a licence is refused with %i', async (status, code) => {
       let answer: (read: object) => void = () => {}
       const ids = vi.mocked(api.scanEmiratesId).mockReset().mockReturnValue(new Promise((resolve) => { answer = resolve as never }))
-      vi.mocked(api.scanVehicleLicence).mockReset().mockRejectedValue(new ApiError(status, code, 'No'))
+      vi.mocked(api.scanVehicleLicence).mockReset().mockRejectedValue(new ApiError(status, code, 'No', status === 403 ? { capability: 'permits.edit' } : {}))
       openEdit(null)
       await userEvent.upload(screen.getByLabelText(/scan several ids/i), ['1.jpg', '2.jpg', '3.jpg'].map(scan))
       await userEvent.upload(screen.getByLabelText(/scan several licences/i), ['4.jpg', '5.jpg'].map(scan))
@@ -1042,7 +1051,7 @@ describe('PermitFormDialog', () => {
       expect(onSaved).not.toHaveBeenCalled()
     })
 
-    it('sends no scans when the right to edit went away during the save', async () => {
+    it.each([false, true])('sends no scans when the right to edit went away during the save (back again: %s)', async (back) => {
       const permit = withAli({ people: [withAli().people[0], omar] })
       let answer: (saved: PermitRead) => void = () => {}
       vi.mocked(api.updatePermit).mockReset().mockReturnValue(new Promise((resolve) => { answer = resolve }))
@@ -1051,6 +1060,7 @@ describe('PermitFormDialog', () => {
       client.setQueryData(['my-capabilities'], ['permits.edit'])
       await userEvent.click(await twoScans())
       client.setQueryData(['my-capabilities'], ['permits.view'])
+      if (back) client.setQueryData(['my-capabilities'], ['permits.edit'])
       await act(async () => answer({ ...permit }))
       await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
       expect(upload).not.toHaveBeenCalled()
@@ -1149,6 +1159,25 @@ describe('PermitFormDialog', () => {
       } finally {
         caps.edit = true
       }
+    })
+
+    it('keeps a pasted vehicle of which nothing was understood until someone deals with it', async () => {
+      const update = vi.mocked(api.updatePermit).mockReset()
+      renderForm(withAli())
+      const paste = async (text: string): Promise<void> => {
+        await userEvent.click(screen.getByRole('button', { name: /paste vehicles|paste.*vehicle/i }))
+        fireEvent.change(screen.getAllByRole('textbox', { name: /plate/i }).find((field) => field.tagName === 'TEXTAREA')!, { target: { value: text } })
+        await userEvent.click(screen.getByRole('button', { name: /add these vehicles/i }))
+      }
+      await paste('\tDubay\t\t\t\t\t03/14/2027')
+      await paste('111\tDubai\tB\t888\tHilux\tWhite\t2027/03/14')
+      expect(screen.getByDisplayValue('Hilux')).toBeInTheDocument()
+      expect(screen.getAllByText(/Dubay, 03\/14\/2027/).length).toBeGreaterThan(0)
+      expect(screen.getByRole('button', { name: /save permit/i })).toBeDisabled()
+      expect(update).not.toHaveBeenCalled()
+      await userEvent.click(screen.getAllByRole('button', { name: 'Remove this row' })[1])
+      expect(screen.queryByText(/Dubay/)).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /save permit/i })).toBeEnabled()
     })
 
     it('keeps saying what it could not read in a pasted list', async () => {
