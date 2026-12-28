@@ -9,6 +9,7 @@
  */
 
 import { useQuery } from '@tanstack/react-query'
+import { Clock3 } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -48,6 +49,7 @@ import {
   parseCompany,
   rowState,
   shiftIsoDate,
+  siteTimeWithDay,
   stateCounts,
   writeAttendanceFilter,
 } from './attendanceModel'
@@ -88,7 +90,6 @@ function AttendancePageBody(): React.JSX.Element | null {
   const reviewingDay = reviewDate === operationalDate
   const { viewEvidence, overlayOpen } = useAttendanceCorrection()
   const { has } = useCapabilities()
-  const hasIntegrationView = has('workforce.integration.manage')
   const canReview = canViewAttendanceRoster(has)
   // The router commits search-param updates in a transition, so its updater
   // receives the params of the last render: a second change made before that
@@ -139,16 +140,6 @@ function AttendancePageBody(): React.JSX.Element | null {
     if (!company) canonical.delete('company')
     if (canonical.toString() !== params.toString()) setParams(canonical, { replace: true })
   }, [company, filter, params, setParams, shiftCode])
-
-  // Provenance for the register's source line: how far the mirror is trusted.
-  // Gated by its own capability, and a failure here must never hide the register.
-  const integrationQuery = useQuery({
-    queryKey: ['workforce-integration-status'] as const,
-    queryFn: () => api.getWorkforceIntegrationStatus(),
-    enabled: canReview && hasIntegrationView,
-    staleTime: 60_000,
-    retry: false,
-  })
 
   // Yesterday may still be on duty after midnight. Refresh the evidence and
   // the shared elapsed-time clock together, only while the page is visible.
@@ -339,13 +330,14 @@ function AttendancePageBody(): React.JSX.Element | null {
         rows={filteredRows}
         now={now}
         operationalDate={operationalDate}
-        freshThrough={integrationQuery.data?.streams?.punches?.fresh_through ?? null}
         onOpenEmployee={openEmployee}
       />
     )
   }
 
   if (!canReview) return null
+
+  const freshThrough = dayQuery.data?.punches_fresh_through
 
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
@@ -378,6 +370,19 @@ function AttendancePageBody(): React.JSX.Element | null {
           </h1>
           <p className="mt-1 text-[0.8em] opacity-[.76]">
             {t('attendance.subtitle', { date: operationalDate })}
+          </p>
+          {/* Blank while the day loads, with its height held: "unknown" is an answer. */}
+          <p className="mt-1 flex min-h-[1.5em] items-center gap-1.5 text-[0.7em] opacity-[.76]">
+            {!dayQuery.isPending && (
+              <>
+                <Clock3 aria-hidden className="h-3.5 w-3.5 shrink-0" />
+                <span className="isolate-bidi">
+                  {freshThrough
+                    ? t('attendance.source.through', { through: siteTimeWithDay(freshThrough, today, i18n.language) })
+                    : t('attendance.source.unknown')}
+                </span>
+              </>
+            )}
           </p>
         </div>
         <div className="mt-3.5">

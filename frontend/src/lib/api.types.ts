@@ -12684,6 +12684,18 @@ export interface components {
             /** Adjustment Audit */
             adjustment_audit?: components["schemas"]["AttendanceAdjustmentAuditRead"][];
         };
+        /**
+         * AttendanceDayPage
+         * @description One day of the register, and how far its punches can be trusted.
+         */
+        AttendanceDayPage: {
+            /** Items */
+            items: components["schemas"]["AttendanceDayRowRead"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Punches Fresh Through */
+            punches_fresh_through?: string | null;
+        };
         /** AttendanceDayRowRead */
         AttendanceDayRowRead: {
             /** Employee Id */
@@ -15151,13 +15163,6 @@ export interface components {
             verified_coverage_percent?: number | null;
             /** Staffing Status */
             staffing_status?: ("adequate" | "deficient" | "indeterminate") | null;
-        };
-        /** CursorPage[AttendanceDayRowRead] */
-        CursorPage_AttendanceDayRowRead_: {
-            /** Items */
-            items: components["schemas"]["AttendanceDayRowRead"][];
-            /** Next Cursor */
-            next_cursor?: string | null;
         };
         /** CursorPage[AttendanceExceptionRead] */
         CursorPage_AttendanceExceptionRead_: {
@@ -51302,7 +51307,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CursorPage_AttendanceDayRowRead_"];
+                    "application/json": components["schemas"]["AttendanceDayPage"];
                 };
             };
             /** @description Validation Error */

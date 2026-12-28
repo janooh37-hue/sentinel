@@ -36,7 +36,7 @@ function row(overrides: Partial<AttendanceRow> = {}): AttendanceRow {
 }
 function renderRegister(rows: AttendanceRow[] = [row()]) {
   const onOpenEmployee = vi.fn()
-  const result = render(<AttendanceCorrectionProvider><RegisterView rows={rows} now={now} operationalDate="2026-11-18" onOpenEmployee={onOpenEmployee} freshThrough="2026-11-18T07:35:00Z" /></AttendanceCorrectionProvider>)
+  const result = render(<AttendanceCorrectionProvider><RegisterView rows={rows} now={now} operationalDate="2026-11-18" onOpenEmployee={onOpenEmployee} /></AttendanceCorrectionProvider>)
   return { ...result, onOpenEmployee }
 }
 beforeEach(() => hasCapability.mockReturnValue(true))

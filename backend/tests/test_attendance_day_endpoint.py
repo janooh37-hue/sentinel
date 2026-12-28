@@ -21,8 +21,8 @@ from datetime import date, datetime, time
 
 import pytest
 
-from app.db.models import Leave
-from app.db.workforce_models import AttendanceEvaluation
+from app.db.models import Leave, User, UserPermission
+from app.db.workforce_models import AttendanceEvaluation, AttendanceSyncState
 from app.services import (
     attendance_correction_service,
     attendance_evaluation_service,
@@ -33,6 +33,31 @@ from tests.factories.attendance import build_attendance_day, local
 from tests.test_workforce_api_permissions import _client
 
 DAY = date(2026, 8, 19)
+
+
+def test_the_day_says_how_far_punches_were_read_to_whoever_may_review_it(api_db) -> None:
+    fixture = build_attendance_day(api_db, operational_date=DAY, posts=[("Gate 1", 1)])
+    reviewer = User(email="reviewer@test.ae", password_hash="x", status="active", role="operator")
+    api_db.add(reviewer)
+    api_db.flush()
+    for capability in ("workforce.attendance.review", "workforce.people.view"):
+        api_db.add(UserPermission(user_id=reviewer.id, capability=capability, effect="grant"))
+    api_db.commit()
+
+    def fresh_through(user) -> str | None:
+        response = _client(api_db, user).get(
+            "/api/v1/workforce/attendance/day", params={"operational_date": DAY.isoformat()}
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["punches_fresh_through"]
+
+    status = _client(api_db, reviewer).get("/api/v1/workforce/integration/status")
+    assert status.status_code == 403
+    assert fresh_through(reviewer) == fresh_through(fixture.admin) == "2026-08-19T19:59:00Z"
+
+    api_db.get(AttendanceSyncState, ("biotime", "punches")).fresh_through = None
+    api_db.commit()
+    assert fresh_through(reviewer) is None
 
 
 def test_day_rows_carry_punch_bounds(db_session) -> None:

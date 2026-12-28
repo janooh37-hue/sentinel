@@ -226,6 +226,39 @@ describe('AttendancePage', () => {
     }
   })
 
+  it('says once under the title how far BioTime was read, dated when that was not today', async () => {
+    // The day's own answer, for a reviewer who cannot open the integration settings.
+    hasCapability.mockImplementation((cap) => cap !== 'workforce.integration.manage')
+    listAttendanceDay.mockResolvedValue({ items: DAY_ROWS, next_cursor: null, punches_fresh_through: '2026-08-19T11:40:00Z' })
+    const { unmount } = renderPage()
+    expect(screen.queryByText(/BioTime mirror/)).not.toBeInTheDocument()
+    expect(await screen.findByText(/BioTime mirror/)).toHaveTextContent(/fresh through 15:40$/)
+    expect(await screen.findAllByTestId('attendance-register-unit')).toHaveLength(2)
+    unmount()
+
+    listAttendanceDay.mockResolvedValue({ items: DAY_ROWS, next_cursor: null, punches_fresh_through: '2026-08-18T12:26:00Z' })
+    const yesterday = renderPage('/employees/attendance?view=board')
+    expect(await screen.findByText(/BioTime mirror/)).toHaveTextContent(/fresh through 18 Aug 16:26$/)
+    yesterday.unmount()
+
+    await i18n.changeLanguage('ar')
+    try {
+      renderPage()
+      expect(await screen.findByText(/مرآة BioTime/)).toHaveTextContent(/محدث حتى 18 أغسطس 16:26$/)
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+  })
+
+  it.each([
+    ['nothing was read yet', () => listAttendanceDay.mockResolvedValue({ items: DAY_ROWS, next_cursor: null, punches_fresh_through: null })],
+    ['the day failed to load', () => listAttendanceDay.mockRejectedValue(new Error('offline'))],
+  ])('says the freshness is unknown when %s', async (_case, arrange) => {
+    arrange()
+    renderPage()
+    expect(await screen.findByText(/BioTime mirror/)).toHaveTextContent(/freshness unknown$/)
+  })
+
   it('prints the filtered register with one action', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
