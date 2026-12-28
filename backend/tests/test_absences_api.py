@@ -8,6 +8,7 @@ the same way a sick leave is — a fact on the employee's record.
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,11 +17,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user
 from app.db import session as session_mod
-from app.db.models import Absence, Base, Employee, Leave, User, UserWorkforceScope
+from app.db.models import Absence, Base, Employee, Leave, User, UserPermission, UserWorkforceScope
 from app.db.session import attach_sqlite_pragmas, get_db
 from app.main import create_app
 from app.services import perm_service
 from app.services.workforce_scope_service import resolve_workforce_scope
+
+_EVERYONE = {"scope_kind": "organization"}
 
 
 @pytest.fixture()
@@ -49,11 +52,16 @@ def db_session(api_db) -> Session:
     return api_db
 
 
-def _client_for(api_db: Session, role: str, email: str) -> TestClient:
+def _client_for(
+    api_db: Session, role: str, email: str, scope: dict[str, str] | None = _EVERYONE
+) -> TestClient:
     user = User(email=email, password_hash="x", role=role, status="active")
     api_db.add(user)
     api_db.commit()
     api_db.refresh(user)
+    if scope:
+        api_db.add(UserWorkforceScope(user_id=user.id, created_by_user_id=user.id, **scope))
+        api_db.commit()
     app = create_app()
     app.dependency_overrides[get_db] = lambda: api_db
     app.dependency_overrides[get_current_user] = lambda: user
@@ -350,9 +358,9 @@ def test_viewer_can_read_but_not_write(viewer_client, client):
         ("scoped", {"scope_kind": "duty_unit", "duty_unit": "Gate"}, "G2003", ["G2001", "G2003"]),
         ("scoped", {"scope_kind": "department", "department": "Ops"}, None, ["G2002"]),
         ("organization", {"scope_kind": "organization"}, None, ["G2001", "G2002", "G2003"]),
-        # Without a grant the register is unchanged: leaves.view covers everyone.
-        ("self", None, "G2003", ["G2001", "G2002", "G2003"]),
-        ("none", None, None, ["G2001", "G2002", "G2003"]),
+        # Without a grant there is only the viewer's own record.
+        ("self", None, "G2003", ["G2003"]),
+        ("none", None, None, []),
     ],
 )
 def test_register_follows_the_viewers_workforce_tier(api_db, tier, grant, linked, visible):
@@ -372,11 +380,9 @@ def test_register_follows_the_viewers_workforce_tier(api_db, tier, grant, linked
         )
         api_db.flush()
         api_db.add(Absence(employee_id=employee_id, date=date(date.today().year, 7, 9)))
-    viewer = _client_for(api_db, "operator", "scope@x.ae")
+    viewer = _client_for(api_db, "operator", "scope@x.ae", grant)
     user = api_db.get(User, viewer.user_id)
     user.employee_id = linked
-    if grant:
-        api_db.add(UserWorkforceScope(user_id=user.id, created_by_user_id=user.id, **grant))
     api_db.commit()
     assert resolve_workforce_scope(api_db, user).workforce_access_tier == tier
 
@@ -384,16 +390,64 @@ def test_register_follows_the_viewers_workforce_tier(api_db, tier, grant, linked
 
     assert response.status_code == 200
     assert sorted(row["employee_id"] for row in response.json()["rows"]) == visible
+    assert response.json()["limited"] is (tier != "organization")
 
     # The employee file follows the same rule on every path that shows absences.
     for employee_id in ("G2001", "G2002", "G2003"):
         base = f"/api/v1/employees/{employee_id}"
         allowed = employee_id in visible
         for path in ("absences", "absences/episodes"):
-            assert viewer.get(f"{base}/{path}").status_code == (200 if allowed else 403)
+            answer = viewer.get(f"{base}/{path}")
+            assert answer.status_code == (200 if allowed else 403)
+            if not allowed:
+                assert answer.json()["error"]["code"] == "ABSENCE_OUTSIDE_SCOPE"
         detail = viewer.get(f"{base}/detail").json()
         assert len(detail["recent_absences"]) == int(allowed)
         assert detail["stats"]["absence_days"] == (1 if allowed else None)
         assert ("absence" in {i["kind"] for i in detail["recent_activity"]}) is allowed
         statement = viewer.get(f"{base}/statement/activity").json()
         assert ("absence" in {i["kind"] for i in statement["items"]}) is allowed
+        assert statement["absences_withheld"] is not allowed
+
+
+def test_detail_withholds_absences_when_view_denied_even_with_scope(api_db, client):
+    api_db.add(Absence(employee_id="G1001", date=date(date.today().year, 7, 9), note="Private"))
+    api_db.add(UserPermission(user_id=client.user_id, capability="leaves.view", effect="deny"))
+    api_db.commit()
+
+    base = "/api/v1/employees/G1001"
+    assert client.get(f"{base}/absences/episodes").status_code == 403
+    assert client.get(f"{base}/statement/activity").json()["absences_withheld"] is True
+    response = client.get(f"{base}/detail")
+    assert response.status_code == 200
+    detail = response.json()
+    assert detail["stats"]["absence_days"] is None
+    assert detail["recent_absences"] == []
+    assert all(item["kind"] != "absence" for item in detail["recent_activity"])
+    assert "Private" not in response.text
+
+
+@pytest.mark.parametrize("scope", [None, {"scope_kind": "duty_unit", "duty_unit": "Tower"}])
+def test_absences_outside_the_scope_cannot_be_changed(api_db, scope):
+    day = date(2026, 7, 9)
+    api_db.add(Absence(employee_id="G1001", date=day, note="no call"))
+    api_db.add(Employee(id="G2001", name_en="TOWER", name_ar="برج", duty_unit="Tower"))
+    api_db.commit()
+    manager = _client_for(api_db, "manager", "limited@x.ae", scope)
+    span = {"start_date": "2026-07-09", "end_date": "2026-07-09"}
+
+    def answers(employee_id: str) -> list[Any]:
+        base = f"/api/v1/employees/{employee_id}/absences"
+        moved = {**span, "new_start_date": "2026-07-10", "new_end_date": "2026-07-10", "note": None}
+        return [
+            manager.post(base, json={"start_date": "2026-07-12", "end_date": "2026-07-12"}),
+            manager.put(f"{base}/episodes", json=moved),
+            manager.delete(base, params=span),
+        ]
+
+    assert [r.status_code for r in answers("G1001")] == [403, 403, 403]
+    row = api_db.query(Absence).filter_by(employee_id="G1001").one()
+    assert (row.date, row.note) == (day, "no call")
+    assert [r.status_code for r in answers("G2001")] == (
+        [201, 200, 204] if scope else [403, 403, 403]
+    )

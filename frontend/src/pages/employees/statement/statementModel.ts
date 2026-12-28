@@ -81,7 +81,7 @@ export const ACTIVITY_PRESETS: readonly ActivityPreset[] = ['month', 'last3', 'y
 
 /**
  * Query-key prefix for `api.getActivityStatement`, shared by the Activity tab
- * and the print setup: `[ACTIVITY_STATEMENT_QUERY, employeeId, userId, from, to, canReadCover]`.
+ * and the print setup. The viewer, dates and read permissions follow the employee ID.
  * Invalidate `[ACTIVITY_STATEMENT_QUERY]` wherever `employee-detail` is
  * invalidated, since both read the same sources.
  */

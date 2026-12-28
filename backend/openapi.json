@@ -43265,11 +43265,16 @@
             },
             "type": "array",
             "title": "Rows"
+          },
+          "limited": {
+            "type": "boolean",
+            "title": "Limited"
           }
         },
         "type": "object",
         "required": [
-          "rows"
+          "rows",
+          "limited"
         ],
         "title": "AbsenceRegisterRead"
       },
@@ -44227,6 +44232,10 @@
           "truncated": {
             "type": "boolean",
             "title": "Truncated"
+          },
+          "absences_withheld": {
+            "type": "boolean",
+            "title": "Absences Withheld"
           }
         },
         "type": "object",
@@ -44235,7 +44244,8 @@
           "from_date",
           "to_date",
           "items",
-          "truncated"
+          "truncated",
+          "absences_withheld"
         ],
         "title": "ActivityStatementRead"
       },

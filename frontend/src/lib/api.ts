@@ -1263,6 +1263,7 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   WORD_FILE_UNREADABLE: 'books.word.fileUnreadable',
   SECRET_CLEARANCE_REQUIRED: 'errors.forbidden.secretClearance',
   RECORD_TYPE_FORBIDDEN: 'errors.forbidden.recordType',
+  ABSENCE_OUTSIDE_SCOPE: 'errors.forbidden.absenceScope',
   INCLUDED_PAPERS_CREATOR_ONLY: 'errors.forbidden.includedPapersCreatorOnly',
   WORD_SESSION_NOT_OWNER: 'errors.forbidden.wordSessionNotOwner',
   INMATE_REPORTER_IDENTITY_MISMATCH: 'errors.forbidden.signerMismatch',
@@ -1706,13 +1707,15 @@ export const api = {
       'GET',
       `/workforce/employees/${encodeURIComponent(employeeId)}/attendance/history${qs({ ...params })}`,
     ),
-  getEmployeeDetail: (id: string) =>
-    request<EmployeeDetailRead>('GET', `/employees/${encodeURIComponent(id)}/detail`),
+  getEmployeeDetail: (id: string, signal?: AbortSignal) =>
+    request<EmployeeDetailRead>('GET', `/employees/${encodeURIComponent(id)}/detail`, undefined, signal),
   /** Omit `from_date` for "from the start of the record". */
-  getActivityStatement: (employeeId: string, params: { from_date?: string; to_date?: string }) =>
+  getActivityStatement: (employeeId: string, params: { from_date?: string; to_date?: string }, signal?: AbortSignal) =>
     request<ActivityStatement>(
       'GET',
       `/employees/${encodeURIComponent(employeeId)}/statement/activity${qs({ ...params })}`,
+      undefined,
+      signal,
     ),
   createStatementPrint: (employeeId: string, payload: StatementPrintCreate) =>
     request<StatementPrint>('POST', `/employees/${encodeURIComponent(employeeId)}/statement/prints`, payload),
@@ -1764,10 +1767,12 @@ export const api = {
   // --- absences (employee sub-resource; record-only, no document) ---
   listEmployeeAbsences: (employeeId: string) =>
     request<AbsenceRead[]>('GET', `/employees/${encodeURIComponent(employeeId)}/absences`),
-  listEmployeeAbsenceEpisodes: (employeeId: string) =>
+  listEmployeeAbsenceEpisodes: (employeeId: string, signal?: AbortSignal) =>
     request<AbsenceRecordRead>(
       'GET',
       `/employees/${encodeURIComponent(employeeId)}/absences/episodes`,
+      undefined,
+      signal,
     ),
   createEmployeeAbsences: (employeeId: string, body: AbsenceCreate) =>
     request<AbsenceCreateResult>(
@@ -1786,7 +1791,8 @@ export const api = {
       `/employees/${encodeURIComponent(employeeId)}/absences/episodes`,
       body,
     ),
-  listAbsenceRegister: () => request<AbsenceRegisterRead>('GET', '/absences/episodes'),
+  listAbsenceRegister: (signal?: AbortSignal) =>
+    request<AbsenceRegisterRead>('GET', '/absences/episodes', undefined, signal),
 
   // --- leaves (Phase 06 — standalone collection) ---
   listLeaves: (params: {

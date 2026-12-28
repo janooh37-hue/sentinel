@@ -80,14 +80,20 @@ afterEach(() => vi.unstubAllGlobals())
 describe('Attendance scope', () => {
   it('does not load scopes for an attendance reviewer without workforce read or cover management', () => {
     renderSection(['workforce.attendance.review'])
-    expect(screen.queryByRole('heading', { name: 'Attendance scope' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Attendance and absence scope' })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('is shown for a non-admin edited user with workforce.people.view', () => {
     renderSection()
-    expect(screen.getByRole('heading', { name: 'Attendance scope' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Attendance and absence scope' })).toBeInTheDocument()
     expect(screen.getByText('The user always sees their own record. With no entries, only their own record is visible.')).toBeInTheDocument()
+  })
+
+  it.each(['leaves.view', 'leaves.edit'])('is shown for a user whose only use of a scope is %s', async (capability) => {
+    renderSection([capability])
+    expect(screen.getByRole('heading', { name: 'Attendance and absence scope' })).toBeInTheDocument()
+    expect(await screen.findByText('Self only')).toBeInTheDocument()
   })
 
   it('lets an administrator set home-post scope for a cover-only supervisor', async () => {
@@ -109,7 +115,7 @@ describe('Attendance scope', () => {
 
   it('is absent for admin targets with implicit organization scope', () => {
     renderSection(['workforce.people.view'], { ...target, role: 'admin' })
-    expect(screen.queryByRole('heading', { name: 'Attendance scope' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Attendance and absence scope' })).not.toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
   })
   it('saves whole-organization scope with the ETag loaded from GET', async () => {

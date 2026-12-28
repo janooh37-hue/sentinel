@@ -84,13 +84,6 @@ export function ActivityTab({
   const canViewEmployee = has('employees.view')
   const canViewLeaves = canViewEmployee && has('leaves.view')
   const canReadCover = canViewEmployee && canViewDutyCover(has)
-  const unavailable = useMemo<ReadonlySet<StatementCategory>>(() => {
-    const blocked = new Set<StatementCategory>()
-    if (!canViewLeaves) blocked.add('leave').add('absence')
-    if (!canReadCover) blocked.add('duty_cover')
-    return blocked
-  }, [canReadCover, canViewLeaves])
-
   const today = siteToday()
   const { preset, period, customFrom, customTo } = periodFromSearch(searchParams, today)
   const fromDate = period.from
@@ -102,7 +95,14 @@ export function ActivityTab({
     toDate,
     enabled: canViewEmployee,
     canReadCover,
+    canViewLeaves,
   })
+
+  const { absencesWithheld } = statement
+  const unavailable = new Set<StatementCategory>()
+  if (!canViewLeaves) unavailable.add('leave').add('absence')
+  if (absencesWithheld) unavailable.add('absence')
+  if (!canReadCover) unavailable.add('duty_cover')
 
   const items = useMemo(() => statement.data?.items ?? [], [statement.data])
   const counts = useMemo(() => {
@@ -233,6 +233,9 @@ export function ActivityTab({
             <p className="text-base leading-relaxed text-foreground" data-testid="activity-summary">
               {summary}
             </p>
+            {canViewLeaves && absencesWithheld ? (
+              <p className="text-sm text-muted-foreground">{t('activityStatement.absencesWithheld')}</p>
+            ) : null}
             {statement.data?.truncated ? (
               <p role="status" className="text-sm text-muted-foreground">
                 {t('activityStatement.truncated')}

@@ -11316,6 +11316,8 @@ export interface components {
         AbsenceRegisterRead: {
             /** Rows */
             rows: components["schemas"]["AbsenceRegisterRowRead"][];
+            /** Limited */
+            limited: boolean;
         };
         /**
          * AbsenceRegisterRowRead
@@ -11525,6 +11527,8 @@ export interface components {
             items: components["schemas"]["ActivityStatementItemRead"][];
             /** Truncated */
             truncated: boolean;
+            /** Absences Withheld */
+            absences_withheld: boolean;
         };
         /**
          * AddressBookContactCreate
