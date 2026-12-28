@@ -36,6 +36,19 @@
   .print-vehicle-paper {
     page: register;
   }
+  /* The access zones are read by colour: their light-theme ink on white, whatever
+     the theme on screen. The rules take theirs from --border, which outranks a
+     border colour class. */
+  .print-register {
+    --border: var(--color-neutral-200);
+    --success: #047857;
+    --destructive: #dc2626;
+    --info: #1d4ed8;
+    print-color-adjust: exact;
+  }
+  .print-register section {
+    border-color: var(--color-neutral-800);
+  }
   /* The leave report repeats its letterhead and footer through its own table
      header/footer groups; the page number lives in the page's bottom margin
      box ("2 / 5", language-neutral), on a page of its own so the permits and
@@ -426,6 +439,10 @@
      that padding is another ~13mm off the width. */
   :has(> .print-paper) {
     padding: 0 !important;
+  }
+  /* A dark theme sets this inline, and the page margins would print black. */
+  html {
+    color-scheme: light !important;
   }
   /* `font-size` is pinned for EVERY printed document, not just this sheet:
      `[data-font-scale]` moves html{font-size} to 16/19/22/24px for reading
