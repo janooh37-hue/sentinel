@@ -365,6 +365,34 @@ describe('PermissionsPage', () => {
     expect(saved()).toEqual([])
   })
 
+  it('clears a hidden category too when none is chosen', async () => {
+    const base = permissionFixture()
+    renderPage(permissionFixture({
+      effective: base.effective.filter((id) => id !== 'books.category.1/1'),
+      overrides: { 'books.category.1/1': 'deny' },
+    }), { requests: [] })
+    const group = await openGroup('General Book & Reports')
+    const write = within(group).getByRole('group', { name: 'General Book categories this person can write' })
+    await userEvent.click(within(write).getByRole('button', { name: 'None' }))
+    await waitFor(() => expect(saved()).toEqual([[operator.id, [{ capability: 'books.writecategory.1/1', effect: 'deny' }]]]))
+  })
+
+  it.each(['1/1', '١/١', 'books.writecategory.1/1'])('finds a category by %s', async (text) => {
+    renderPage(permissionFixture(), { requests: [] })
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search permissions…' }), text)
+    const group = screen.getByRole('region', { name: 'General Book & Reports' })
+    expect(within(group).getByRole('checkbox', { name: '1/1 Classification 1' })).toBeVisible()
+  })
+
+  it('finds a permission typed without its hamza', async () => {
+    renderPage(permissionFixture(), {
+      requests: [],
+      capabilities: [...capabilities, catalogEntry('custom.add', 'custom', 'إضافة موظفين', 'Add.')],
+    })
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search permissions…' }), 'اضافة موظفين')
+    expect(screen.getByRole('switch', { name: 'إضافة موظفين' })).toBeVisible()
+  })
+
   it('says when General Book cannot work without Books Ledger or Records', async () => {
     const base = permissionFixture()
     const without = (...ids: string[]) => permissionFixture({ effective: base.effective.filter((id) => !ids.includes(id)) })

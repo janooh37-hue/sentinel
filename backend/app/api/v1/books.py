@@ -694,7 +694,10 @@ def finish_word_session(
         book_service.require_scoped_word_access(db, user, book_id)
     else:
         _require_word_capability(db, user, "books.edit")
-        _require_full_book(db, user, book_id, write=True)
+        # The category may have been denied after the session opened.
+        book_service.require_write_category(
+            db, user, _require_full_book(db, user, book_id, write=True)
+        )
     row = word_book_service.finish_word_session(db, user=user, book_id=book_id)
     return _build_book_response(db, row, user)
 

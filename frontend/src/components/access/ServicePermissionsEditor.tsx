@@ -1,3 +1,4 @@
+import { searchKey } from '@/lib/searchKey'
 import { useId, useMemo, useRef, useState } from 'react'
 import {
   AppWindow,
@@ -256,8 +257,10 @@ export function ServicePermissionsEditor({ access, catalog, templates, saving, o
     return (arabic ? template?.name_ar : template?.name_en) || textOf(serviceCap(id)).label
   }
 
-  const needle = query.trim().toLowerCase()
-  const matches = (...values: string[]): boolean => values.some((value) => value.toLowerCase().includes(needle))
+  const needle = searchKey(query)
+  const matches = (...values: string[]): boolean => values.some((value) => searchKey(value).includes(needle))
+  const categoryMatches = (code: string, capability: string): boolean =>
+    matches(code, capability, textOf(recordCategoryCap(code)).label, textOf(capability).label, textOf(capability).description)
   /** The group with only what the search finds; the whole group when its own name matches. */
   const narrow = (group: PermissionGroup): PermissionGroup | null => {
     if (!needle || matches(t(`access.permissions.groups.${group.id}`))) return group
@@ -265,8 +268,8 @@ export function ServicePermissionsEditor({ access, catalog, templates, saving, o
       ...group,
       actions: group.actions.filter((id) => matches(id, textOf(id).label, textOf(id).description)),
       services: group.services.filter((id) => matches(id, serviceName(id))),
-      recordCategories: group.recordCategories.filter((code) => matches(textOf(recordCategoryCap(code)).label)),
-      writeCategories: group.writeCategories.filter((code) => matches(textOf(recordCategoryCap(code)).label)),
+      recordCategories: group.recordCategories.filter((code) => categoryMatches(code, recordCategoryCap(code))),
+      writeCategories: group.writeCategories.filter((code) => categoryMatches(code, writeCategoryCap(code))),
       fridayDuty: group.fridayDuty && matches(t('fridayDuty.title')),
     }
     const mainFound = group.main !== null && matches(group.main, textOf(group.main).label, textOf(group.main).description)
@@ -615,7 +618,8 @@ function CategoryChoices({
   const titleId = useId()
   const free = codes.filter((code) => blockedBy(code) === null)
   const bulk = (granted: boolean): void => {
-    const changes = free.filter((code) => has(capOf(code)) !== granted).map((code) => set(capOf(code), granted))
+    // "None" also clears a category hidden in Records, or showing it again would make it writable.
+    const changes = (granted ? free : codes).filter((code) => has(capOf(code)) !== granted).map((code) => set(capOf(code), granted))
     if (!saving && changes.length > 0) onChange(changes)
   }
   return (

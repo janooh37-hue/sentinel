@@ -18,6 +18,7 @@ from app.core.clock import organization_today
 from app.db.models import (
     Book,
     BookCategory,
+    BookEditSession,
     BookRecipient,
     BookVersion,
     Document,
@@ -332,6 +333,86 @@ def test_category_limit_covers_rewriting_an_existing_book(world):
         assert response.status_code == 403, response.text
     assert client.post(f"/api/v1/books/{own.id}/word-sessions").status_code == 403
     assert client.get(f"/api/v1/books/{own.id}").status_code == 200
+
+
+def _deny_writing(db, user: User, code: str) -> None:
+    perm_service.set_user_override(db, user.id, "books.edit", "grant")
+    perm_service.set_user_override(db, user.id, f"books.writecategory.{code}", "deny")
+
+
+def test_category_limit_reaches_a_word_session_already_open(world, tmp_path):
+    db, employee, _author, books = world
+    own = books["own"][0]
+    perm_service.set_user_override(db, employee.id, "books.edit", "grant")
+    working = tmp_path / "book.docx"
+    working.write_bytes(b"PK-before")
+    db.add(
+        BookEditSession(
+            book_id=own.id,
+            user_id=employee.id,
+            token="open-session",
+            working_path=str(working),
+            state="active",
+        )
+    )
+    db.commit()
+    client = _client(db, employee)
+    url = "/dav/open-session/book.docx"
+    assert client.put(url, content=b"PK-allowed").status_code < 300
+
+    _deny_writing(db, employee, "13/1")
+
+    assert client.put(url, content=b"PK-denied").status_code == 404
+    assert working.read_bytes() == b"PK-allowed"
+    finished = client.post(f"/api/v1/books/{own.id}/word-sessions/finish")
+    assert finished.json()["error"]["code"] == "RECORD_TYPE_FORBIDDEN", finished.text
+
+
+def test_category_limit_covers_turning_a_form_into_a_general_book(world):
+    db, employee, _author, books = world
+    book, document = books["own"]
+    book.versions[0].template_id = document.template_id = "Leave Application Form"
+    book.classification_code = "3/1"
+    db.commit()
+    _deny_writing(db, employee, "3/1")
+
+    book_service.require_revise_access(db, employee, book, service_id="Leave Application Form")
+    with pytest.raises(AppError) as refused:
+        book_service.require_revise_access(db, employee, book, service_id="General Book")
+    assert refused.value.code == "RECORD_TYPE_FORBIDDEN"
+
+
+def test_category_limit_covers_a_fleet_reporters_revision(world, monkeypatch):
+    db, _employee, _author, books = world
+    book = books["own"][0]
+    book.classification_code = "11/1"
+    reporter = _user(db, "fleet@example.test", role="fleet_reporter")
+    monkeypatch.setattr(
+        book_service, "require_fleet_write_access", lambda *args, **kwargs: book.versions[0]
+    )
+    assert book_service.require_revise_access(db, reporter, book) is book.versions[0]
+
+    perm_service.set_user_override(db, reporter.id, "books.writecategory.11/1", "deny")
+    with pytest.raises(AppError) as refused:
+        book_service.require_revise_access(db, reporter, book)
+    assert refused.value.code == "RECORD_TYPE_FORBIDDEN"
+
+
+def test_losing_both_permissions_opens_no_preview(world):
+    db, _employee, author, _books = world
+    nobody = _user(db, "none@example.test", **{"books.view": "deny", "books.ledger": "deny"})
+    preview = Document(
+        submission_id="p",
+        template_id="General Book",
+        role="primary",
+        ref_number="DRAFT",
+        created_by_user_id=author.id,
+    )
+    db.add(preview)
+    db.commit()
+    with pytest.raises(AppError) as refused:
+        document_service.require_document_record_access(db, nobody, preview)
+    assert refused.value.http_status == 403
 
 
 def test_vehicle_requests_hide_letters_he_cannot_open(world):

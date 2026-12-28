@@ -399,7 +399,12 @@ def generate_document(
         revise_book = db.get(Book, payload.revise_of_book_id)
         if revise_book is not None and revise_book.deleted_at is not None:
             revise_book = None
-        previous_version = book_service.require_revise_access(db, user, revise_book)
+        previous_version = book_service.require_revise_access(
+            db,
+            user,
+            revise_book,
+            service_id=document_service.effective_document_service(payload.template_id),
+        )
         if routes_to_line_manager(user) and (
             previous_version is None or previous_version.template_id != "General Book"
         ):

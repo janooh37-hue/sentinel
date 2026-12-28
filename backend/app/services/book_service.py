@@ -908,15 +908,18 @@ def require_record_type_access(
         )
 
 
-def require_write_category(db: Session, user: User, row: Book) -> None:
+def require_write_category(
+    db: Session, user: User, row: Book, *, service_id: str | None = None
+) -> None:
     """Refuse rewriting a General Book in a category the user may not write in.
 
-    A revision keeps the Record's own classification, whatever the request says."""
+    A revision keeps the Record's own classification, whatever the request says.
+    ``service_id`` is what the revision writes, which may turn a form into one."""
     code = row.classification_code
     if (
         code is None
         or perm_service.has_capability(db, user, f"{WRITE_CATEGORY_CAP_PREFIX}{code}")
-        or _record_service(db, row) != "General Book"
+        or "General Book" not in (service_id, _record_service(db, row))
     ):
         return
     raise AppError(
@@ -1369,8 +1372,12 @@ def require_scoped_word_access(db: Session, user: User, book_id: int) -> Book:
     return require_inmate_report_word_access(db, user, book_id)
 
 
-def require_revise_access(db: Session, user: User, book: Book | None) -> BookVersion | None:
-    """Require revise authority; ``None`` skips only the non-reporter book check."""
+def require_revise_access(
+    db: Session, user: User, book: Book | None, *, service_id: str | None = None
+) -> BookVersion | None:
+    """Require revise authority; ``None`` skips only the non-reporter book check.
+
+    ``service_id`` is the service the revision is written with, when it is known."""
     if user.role == INMATE_REPORTER_ROLE:
         if book is None:
             raise NotFoundError("BOOK_NOT_FOUND", "Record not found")
@@ -1378,7 +1385,9 @@ def require_revise_access(db: Session, user: User, book: Book | None) -> BookVer
     if user.role == FLEET_REPORTER_ROLE:
         if book is None:
             raise NotFoundError("BOOK_NOT_FOUND", "Record not found")
-        return require_fleet_write_access(db, user, book, action="revise")
+        version = require_fleet_write_access(db, user, book, action="revise")
+        require_write_category(db, user, book, service_id=service_id)
+        return version
     if not perm_service.has_capability(db, user, "books.edit"):
         raise AppError(
             "FORBIDDEN",
@@ -1388,7 +1397,7 @@ def require_revise_access(db: Session, user: User, book: Book | None) -> BookVer
         )
     if book is not None:
         require_full_book_access(db, user, book, write=True)
-        require_write_category(db, user, book)
+        require_write_category(db, user, book, service_id=service_id)
     return None
 
 

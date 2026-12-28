@@ -993,7 +993,9 @@ def _require_owned_document_access(
         raise AppError(
             "FORBIDDEN", "You don't have permission to access this document", http_status=403
         )
-    if book_service.own_papers_only(db, user) and row.created_by_user_id != user.id:
+    if not perm_service.can_open_papers(db, user) or (
+        book_service.own_papers_only(db, user) and row.created_by_user_id != user.id
+    ):
         # Unfiled previews are numbered in sequence; Books Ledger alone reaches only its own.
         raise AppError(
             "FORBIDDEN", "You don't have permission to access this document", http_status=403
@@ -2361,7 +2363,12 @@ def generate_document(
         if record_access_user is not None:
             from app.services import book_service
 
-            book_service.require_revise_access(db, record_access_user, revise_book)
+            book_service.require_revise_access(
+                db,
+                record_access_user,
+                revise_book,
+                service_id=effective_document_service(template_id),
+            )
         if revise_book.approval_state not in (
             "returned",
             "rejected",
