@@ -139,6 +139,8 @@ export function tableBlocks({
         <tbody className="lead">{groups.lead.map(row)}</tbody>
         {groups.body.length > 0 && <tbody>{groups.body.map(row)}</tbody>}
         {groups.tail.length > 0 && <tbody className="tail">{groups.tail.map(row)}</tbody>}
+        {/* Repeat the closing rule when a page ends between data rows. */}
+        <tfoot aria-hidden="true"><tr><td colSpan={columns.length} /></tr></tfoot>
       </table>
     </section>,
   ]

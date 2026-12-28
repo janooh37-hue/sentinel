@@ -60,10 +60,9 @@ function permitLabel(t: TFunction, hours: number | null): string {
 interface Facts {
   t: TFunction
   days: PaperDay[]
-  leaveHidden: boolean
 }
 
-export function BiometricSummary({ days, t, leaveHidden }: Facts) {
+export function BiometricSummary({ days, t }: Facts) {
   const stats = attendanceStats(days)
   const office = stats.officeWindows.size === 1 && days.every((d) => d.cases.every((c) => c.shiftCode === 'office_day'))
   const items: [string, ReactNode][] = []
@@ -74,7 +73,7 @@ export function BiometricSummary({ days, t, leaveHidden }: Facts) {
   for (const hours of stats.permits) permits.set(hours, (permits.get(hours) ?? 0) + 1)
   for (const [hours, count] of permits) items.push([permitLabel(t, hours), count])
   items.push(
-    [t('statementPrint.paper.sum.absent'), leaveHidden ? t('statementPrint.paper.withheld') : stats.absent],
+    [t('statementPrint.paper.sum.absent'), stats.absent],
     [t('statementPrint.paper.state.late'), stats.late],
   )
   for (const key of ['out', 'in', 'unknown'] as const) {
@@ -91,14 +90,14 @@ export function BiometricSummary({ days, t, leaveHidden }: Facts) {
   )
 }
 
-export function PolicyNotes({ days, t, leaveHidden }: Facts) {
+export function PolicyNotes({ days, t }: Facts) {
   const cases = days.flatMap((day) => day.cases)
   const known = cases.flatMap((c) => c.grace ?? [])
   const grace = new Set(known.length ? known : [DEFAULT_GRACE_MINUTES])
   return (
     <div className="bio-notes" data-section="policy">
       <p>{grace.size === 1 ? t('statementPrint.bio.grace', { minutes: [...grace][0] }) : t('statementPrint.bio.variableGrace')}</p>
-      {!leaveHidden && cases.some((c) => c.shiftCode === 'night') && <p>{t('statementPrint.bio.nightPolicy')}</p>}
+      {cases.some((c) => c.shiftCode === 'night') && <p>{t('statementPrint.bio.nightPolicy')}</p>}
     </div>
   )
 }
@@ -128,7 +127,7 @@ function Shift({ c, number, t, settings }: CalendarProps & { c: PaperCase; numbe
     ? t(`statementPrint.bio.${code}`) : code ? t(`attendance.shift.${code}`, { defaultValue: code }) : null
   const holiday = holidayLabel(t, lang, c.holidayName)
   const state = c.state === 'holiday' ? holiday ?? t('attendance.review.reasons.office_public_holiday')
-    : c.state === 'withheld' ? t('statementPrint.paper.withheld') : t(`statementPrint.paper.state.${c.state}`)
+    : t(`statementPrint.paper.state.${c.state}`)
   // A later checkout has its own calendar cell unless it falls beyond the paper.
   const outHere = c.final_out_at && (!c.lastNextDay || (c.outDate && c.outDate > to))
   const hasTimes = punches && (c.first_in_at || outHere)

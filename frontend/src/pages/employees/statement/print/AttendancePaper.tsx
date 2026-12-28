@@ -22,8 +22,8 @@ interface Props {
   frame: Omit<PaperFrame, 'title' | 'lineTotal' | 'lang' | 'orient'>
   settings: AttendanceSettings
   days: PaperDay[]
-  /** Leave and absence verdicts were withheld for this reader. */
-  leaveHidden: boolean
+  /** The registered leave behind the calendar is this reader's to see, not only the duty verdicts. */
+  leaveRecords: boolean
 }
 
 const GLYPH: Record<PaperState, ReactNode> = {
@@ -56,12 +56,6 @@ const GLYPH: Record<PaperState, ReactNode> = {
   pending: <circle cx="6" cy="6" r="4.6" strokeDasharray="1.6 1.6" />,
   holiday: <path d="M6 1 7.5 4.3 11 4.7 8.4 7.1 9.1 10.6 6 8.8 2.9 10.6 3.6 7.1 1 4.7 4.5 4.3Z" />,
   rest: <path d="M3 6h6" />,
-  withheld: (
-    <>
-      <circle cx="6" cy="6" r="4.6" />
-      <path d="M3.2 8.8 8.8 3.2" />
-    </>
-  ),
 }
 
 function Glyph({ state }: { state: PaperState }): React.JSX.Element {
@@ -93,7 +87,7 @@ function weekdayOf(iso: string): number {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay()
 }
 
-export function AttendancePaper({ frame, settings, days, leaveHidden }: Props): React.JSX.Element {
+export function AttendancePaper({ frame, settings, days, leaveRecords }: Props): React.JSX.Element {
   const lang = settings.lang
   const t = usePaperT(lang)
   const exceptions = exceptionCases(days)
@@ -131,13 +125,6 @@ export function AttendancePaper({ frame, settings, days, leaveHidden }: Props): 
     )
 
   const blocks: ReactNode[] = []
-  if (leaveHidden) {
-    blocks.push(
-      <p className="st-note" key="privacy">
-        {t('statementPrint.paper.leaveHidden')}
-      </p>,
-    )
-  }
   if (days.every((day) => !day.cases.length && !day.leaves.length && !day.permits.length && !day.exits.length)) {
     blocks.push(
       <p className="st-note" key="nodata">
@@ -147,7 +134,7 @@ export function AttendancePaper({ frame, settings, days, leaveHidden }: Props): 
   }
 
   if (settings.summary) {
-    blocks.push(<BiometricSummary key="summary" days={days} t={t} leaveHidden={leaveHidden} />)
+    blocks.push(<BiometricSummary key="summary" days={days} t={t} />)
   }
   const months = monthsIn(settings.from, settings.to)
   const [year, monthNumber] = settings.from.split('-').map(Number)
@@ -160,7 +147,11 @@ export function AttendancePaper({ frame, settings, days, leaveHidden }: Props): 
       )
     }
   }
-  if (settings.notes) blocks.push(<PolicyNotes key="notes" days={days} t={t} leaveHidden={leaveHidden} />)
+  // Without the leave records the totals count duties, so the paper says what they leave out.
+  if (!leaveRecords) {
+    blocks.push(<p className="st-note" key="scope">{t('statementPrint.paper.dutyLeaveOnly')}</p>)
+  }
+  if (settings.notes) blocks.push(<PolicyNotes key="notes" days={days} t={t} />)
 
   if (settings.exceptions) {
     // What, when, then the measures.

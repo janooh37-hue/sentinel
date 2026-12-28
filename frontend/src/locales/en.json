@@ -11078,7 +11078,6 @@
       "statusCancelled": "Scheduled change cancelled",
       "statusCancelledDetail": "{{to}} did not take effect",
       "scheduledFor": "Scheduled for {{date}}",
-      "withheld": "Withheld",
       "effective": "Effective {{date}}",
       "returnDate": "Return {{date}}",
       "preparedBy": "Prepared by",
@@ -11134,8 +11133,7 @@
         "leave": "On leave",
         "national_service": "National Service",
         "pending": "Not judged yet",
-        "rest": "Rest day or not rostered",
-        "withheld": "Withheld: leave or absence not visible to this account"
+        "rest": "Rest day or not rostered"
       },
       "shiftLetter": {
         "morning": "M",
@@ -11152,7 +11150,7 @@
       "daysWithoutExceptions_one": "{{count}} day without exceptions",
       "daysWithoutExceptions_other": "{{count}} days without exceptions",
       "noData": "No attendance record in this period.",
-      "leaveHidden": "Leave and absence are not shown: this account cannot view leave records."
+      "dutyLeaveOnly": "Leave and National Service are counted on scheduled duty days only. Leave on rest days and exit permits are not listed."
     }
   },
   "stationery": {
