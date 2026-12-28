@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Mail } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
@@ -61,8 +61,14 @@ export function AbsenceEmailDialog({ open, rows, onOpenChange, draftOverrides, c
     [emailRows, violationAttached, draftOverrides],
   )
 
+  // A recheck temporarily hides the preview. Back unmounts it and cancels the handoff.
+  const handoff = useRef<Promise<boolean> | null>(null)
+  useLayoutEffect(() => () => { handoff.current = null }, [])
+
   const openInEmail = async (): Promise<void> => {
-    if (!await confirmAccess()) return
+    const check = confirmAccess()
+    handoff.current = check
+    if (!await check || handoff.current !== check) return
     navigate('/ledger?tab=email', {
       state: {
         composePrefill: {

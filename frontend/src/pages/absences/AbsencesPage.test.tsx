@@ -215,6 +215,23 @@ describe('AbsencesPage', () => {
     expect(copyTable).not.toHaveBeenCalled()
   })
 
+  it('stays on the register after Back cancels a pending email handoff', async () => {
+    let finish!: (value: typeof REGISTER) => void
+    listAbsenceRegister.mockResolvedValueOnce(REGISTER)
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    renderPage()
+    fireEvent.click((await screen.findAllByRole('checkbox', { name: /Select John Doe/ }))[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Send by email (1)' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open in email' }))
+    await waitFor(() => expect(listAbsenceRegister).toHaveBeenCalledTimes(2))
+    fireEvent.click(screen.getByTestId('back'))
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/absences'))
+    await act(async () => finish(REGISTER))
+    expect(await screen.findByText('no call')).toBeVisible()
+    expect(screen.getByTestId('location').textContent).toBe('/absences')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('stops an email handoff when access changes after preview', async () => {
     listAbsenceRegister.mockResolvedValueOnce(REGISTER).mockResolvedValue({ rows: [], limited: true })
     renderPageWithLedgerProbe()
