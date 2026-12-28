@@ -993,6 +993,11 @@ def _require_owned_document_access(
         raise AppError(
             "FORBIDDEN", "You don't have permission to access this document", http_status=403
         )
+    if book_service.own_papers_only(db, user) and row.created_by_user_id != user.id:
+        # Unfiled previews are numbered in sequence; Books Ledger alone reaches only its own.
+        raise AppError(
+            "FORBIDDEN", "You don't have permission to access this document", http_status=403
+        )
     book_service.require_record_type_access(
         db, user, service_id=effective_document_service(row.template_id)
     )
@@ -2640,6 +2645,7 @@ def generate_document(
         pdf_path=_rel(pdf_path),
         submission_id=submission_id,
         role="primary",
+        created_by_user_id=current_user.id if current_user is not None else None,
     )
     db.add(doc_row)
     db.flush()  # get doc_row.id without committing
@@ -3130,6 +3136,7 @@ def generate_document(
                 # Companion docs never get their own leave/violation row
                 leave_id=None,
                 violation_id=None,
+                created_by_user_id=current_user.id if current_user is not None else None,
             )
             db.add(comp_row)
             db.flush()

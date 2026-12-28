@@ -4816,7 +4816,7 @@
       "toolsDocument": "Document",
       "toolsEditing": "Editing",
       "toolsAdmin": "Administration",
-      "openRoutingDesk": "Open in routing desk",
+      "openRoutingDesk": "Open in Books Ledger",
       "employeeProfile": "Employee profile",
       "authorProfile": "Author profile",
       "fileInFolder": "File in folder…",
@@ -5111,7 +5111,7 @@
     }
   },
   "ledger": {
-    "title": "Ledger",
+    "title": "Email",
     "routingCompose": {
       "cancel": "Cancel",
       "origin": "Sending department",
@@ -6742,7 +6742,7 @@
       "renamed": "Folder renamed",
       "delete": "Delete",
       "deleteTitle": "Delete this smart folder?",
-      "deleteBody": "“{{name}}” will be removed. The emails stay in the Ledger.",
+      "deleteBody": "“{{name}}” will be removed. The emails stay in Email.",
       "deleted": "Smart folder deleted"
     }
   },
@@ -6933,7 +6933,7 @@
       "syncDisabledHint": "Sync is turned off. Turn on Enable sync and save to sync now.",
       "remove": "Remove mailbox",
       "removeHint": "Stops syncing and removes the saved address and password from GSSG.",
-      "description": "Connect an IMAP mailbox so incoming and outgoing messages are auto-imported into the General Ledger. Password is encrypted locally on this machine.",
+      "description": "Connect an IMAP mailbox so incoming and outgoing messages are auto-imported into the Email page. Password is encrypted locally on this machine.",
       "syncIntervalSuffix": "minutes (0 to disable)",
       "inboxFolder": "Inbox folder",
       "sentFolder": "Sent folder",
@@ -6943,7 +6943,7 @@
       "ionosOnly": "GSSG uses IONOS for email. Other providers are not supported.",
       "linkedHeading": "Linked employee",
       "confirmDelete": "Remove this mailbox?",
-      "confirmDeleteDesc": "GSSG stops syncing and forgets the saved address and password. Messages already imported stay in the General Ledger, and nothing is deleted from the IONOS mailbox."
+      "confirmDeleteDesc": "GSSG stops syncing and forgets the saved address and password. Messages already imported stay in the Email page, and nothing is deleted from the IONOS mailbox."
     },
     "signature": {
       "title": "Email signature",
@@ -7559,7 +7559,7 @@
       "previewDocument": "Preview document",
       "openLeaves": "Open in Leaves",
       "openViolation": "Open violation",
-      "openLedger": "Open in Ledger",
+      "openLedger": "Open in Email",
       "openAbsences": "Open in Absences"
     }
   },
@@ -8533,7 +8533,7 @@
         "from": "From {{name}}",
         "unknownSender": "Sender not recorded",
         "empty": "Nothing received.",
-        "emptyAction": "Open routing desk",
+        "emptyAction": "Open Books Ledger",
         "more": "+{{count}} more"
       },
       "workspace": {

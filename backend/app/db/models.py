@@ -2086,6 +2086,9 @@ class Document(Base):
     role: Mapped[str] = mapped_column(
         String(16), nullable=False, default="primary", server_default="primary"
     )
+    # Who generated it. An unfiled preview has no Record to answer for it; NULL on
+    # rows written before 0154 and by background work.
+    created_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     employee: Mapped[Employee | None] = relationship(back_populates="documents")
     leave: Mapped[Leave | None] = relationship(back_populates="documents")

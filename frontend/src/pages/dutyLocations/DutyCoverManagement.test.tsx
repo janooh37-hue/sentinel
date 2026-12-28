@@ -24,7 +24,7 @@ const API = '/api/v1/duty/covers'
 const CAPABILITIES = '/api/v1/auth/me/capabilities'
 const NOW = Date.parse('2026-12-09T06:30:00Z') // 10:30 Dubai time
 
-const BOOKS_OPEN_CAPS = ['books.view', 'books.servicerecords.General Book', 'books.category.12/1']
+const BOOKS_OPEN_CAPS = ['books.view', 'books.servicerecords.General Book', 'books.category.12/1', 'books.writecategory.12/1']
 const BOOKS_ISSUE_CAPS = ['documents.generate', 'books.service.General Book']
 const FULL_MANAGER_CAPS = [
   DUTY_COVER_MANAGE_CAP,

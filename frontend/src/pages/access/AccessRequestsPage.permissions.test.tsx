@@ -366,6 +366,12 @@ describe('Access chosen with the account', () => {
     expect(permissions).not.toHaveProperty('books.secret')
   })
 
+  it('searches permissions with Enter without creating the account', async () => {
+    await startCreating()
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search permissions…' }), 'email{Enter}')
+    expect(api.createAuthUser).not.toHaveBeenCalled()
+  })
+
   it('does not create an account before its access is known', async () => {
     vi.mocked(api.getRolePermissions).mockRejectedValue(new Error('offline'))
     await startCreating()

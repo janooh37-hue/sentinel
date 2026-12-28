@@ -622,7 +622,12 @@ Creation also needs `documents.generate` and the service. The gate opens the rou
 were assigned. The rule is `book_service._paper_access_clause` (SQL) and
 `_has_paper_access` (Python); change both together. Denied services and record categories
 still hide their own papers. Lists, counts, facets, folders, search, documents and
-document counts all follow it. A received paper is read-only.
+document counts all follow it. A received paper is read-only. An unfiled preview has no
+Record to answer for it, so it opens only for the person who generated it
+(`documents.created_by_user_id`).
+
+A person's own email stays theirs: a linked Record they can no longer open does not hide the
+message, unless its type or level is denied (`ledger_service.related_book_visible`).
 
 A General book **linked** in a message is not a send, so a recipient without `books.view`
 sees a restricted notice unless the sender confirms a limited view for that delivery, as for
@@ -632,8 +637,9 @@ a Directed book (`book_post_access._permit_levels`).
 General Book in. It is granted by default, deny-only, and never affects reading.
 `require_record_type_access` requires it with `books.category.<code>` whenever a General
 Book's classification is chosen, including letters written by other features (duty transfer
-`12/1`, vehicle maintenance `11/1`, the leave report `6/1`). A category hidden in Records
-cannot be written.
+`12/1`, vehicle maintenance `11/1`, the leave report `6/1`). A revision, a reopened Word
+session and a published working copy answer to the Record's own classification
+(`book_service.require_write_category`). A category hidden in Records cannot be written.
 
 **Access before the first sign-in.** `POST /auth/users` and `POST /auth/users/{id}/approve`
 take `permissions`, the differences from the role. They are saved in the same transaction as

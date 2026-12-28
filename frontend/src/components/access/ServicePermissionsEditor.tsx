@@ -188,7 +188,7 @@ function ChoiceRow<T extends string>({
         aria-labelledby={nameId}
         aria-describedby={describedBy}
         onKeyDown={moveFocus}
-        className="flex shrink-0 gap-1 rounded-lg bg-surface-tinted p-1"
+        className="flex shrink-0 flex-wrap gap-1 rounded-lg bg-surface-tinted p-1"
       >
         {choices.map((choice) => {
           const selected = choice.value === value
@@ -290,6 +290,10 @@ export function ServicePermissionsEditor({ access, catalog, templates, saving, o
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            // This editor sits inside the create-account form: searching must not submit it.
+            if (event.key === 'Enter') event.preventDefault()
+          }}
           placeholder={t('access.permissions.searchPlaceholder')}
           aria-label={t('access.permissions.searchPlaceholder')}
           className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
@@ -444,8 +448,8 @@ function GroupSection({
           />
         ) : null}
       </div>
-      {mainText && (!hasBody || expanded) ? (
-        <p id={`${baseId}-main`} className="-mt-1 pb-3 pe-4 ps-16 text-xs leading-relaxed text-muted-foreground">
+      {mainText ? (
+        <p id={`${baseId}-main`} hidden={hasBody && !expanded} className="-mt-1 pb-3 pe-4 ps-16 text-xs leading-relaxed text-muted-foreground">
           <bdi dir="auto">{mainText}</bdi>
         </p>
       ) : null}
@@ -457,118 +461,114 @@ function GroupSection({
               {t(`access.permissions.${missing}`)}
             </p>
           ) : null}
+          {group.services.length > 0 || group.fridayDuty ? (
+            <div>
+              <div className="divide-y divide-hairline">
+                {group.services.map((id) => {
+                  const artwork = artworkForTemplate(id)
+                  return (
+                    <ChoiceRow<ServiceState>
+                      key={id}
+                      label={serviceName(id)}
+                      hint={id === 'other' ? t('access.permissions.serviceOtherHint') : undefined}
+                      artwork={artwork ? <ServiceArtwork artwork={artwork} size="row" /> : undefined}
+                      choices={(['full', 'records', 'hidden'] as const).map((value) => ({
+                        value,
+                        label: t(`access.permissions.service.${value}`),
+                      }))}
+                      value={serviceState(id)}
+                      blocked={saving}
+                      describedBy={legendId}
+                      changed={changed(serviceCap(id)) || changed(serviceRecordsCap(id))}
+                      onSelect={(next) =>
+                        onChange([set(serviceCap(id), next === 'full'), set(serviceRecordsCap(id), next !== 'hidden')])
+                      }
+                    />
+                  )
+                })}
+                {group.fridayDuty ? (
+                  <ChoiceRow<FridayState>
+                    label={t('fridayDuty.title')}
+                    artwork={<ServiceArtwork artwork="friday-duty" size="row" />}
+                    choices={(['manage', 'view', 'hidden'] as const).map((value) => ({
+                      value,
+                      label: t(`access.permissions.friday.${value}`),
+                    }))}
+                    value={fridayState}
+                    blocked={saving}
+                    describedBy={legendId}
+                    changed={changed(FRIDAY_DUTY_VIEW_CAP) || changed(FRIDAY_DUTY_MANAGE_CAP)}
+                    onSelect={(next) =>
+                      onChange([set(FRIDAY_DUTY_VIEW_CAP, next === 'view'), set(FRIDAY_DUTY_MANAGE_CAP, next === 'manage')])
+                    }
+                  />
+                ) : null}
+              </div>
+              <p id={legendId} className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                {t(group.services.length > 0 ? 'access.permissions.service.legend' : 'access.permissions.friday.legend')}
+              </p>
+            </div>
+          ) : null}
+
+          {group.writeCategories.length > 0 ? (
+            <CategoryChoices
+              title={t('access.permissions.writeCategories')}
+              hint={t('access.permissions.writeCategoriesHint')}
+              codes={group.writeCategories}
+              capOf={writeCategoryCap}
+              labelOf={(code) => textOf(recordCategoryCap(code)).label}
+              has={has}
+              blockedBy={(code) =>
+                has(recordCategoryCap(code)) ? null : t('access.permissions.categoryHiddenInRecords')
+              }
+              saving={saving}
+              set={set}
+              onChange={onChange}
+            />
+          ) : null}
+          {group.recordCategories.length > 0 ? (
+            <CategoryChoices
+              title={t('access.permissions.recordCategories')}
+              hint={t('access.permissions.recordCategoriesHint')}
+              codes={group.recordCategories}
+              capOf={recordCategoryCap}
+              labelOf={(code) => textOf(recordCategoryCap(code)).label}
+              has={has}
+              blockedBy={() => null}
+              saving={saving}
+              set={set}
+              onChange={onChange}
+            />
+          ) : null}
+
           {closedOff ? (
             <p className="text-xs text-muted-foreground">{t('access.permissions.turnOnFirst', { name: title })}</p>
-          ) : (
-            <>
-              {group.services.length > 0 || group.fridayDuty ? (
-                <div>
-                  <div className="divide-y divide-hairline">
-                    {group.services.map((id) => {
-                      const artwork = artworkForTemplate(id)
-                      return (
-                        <ChoiceRow<ServiceState>
-                          key={id}
-                          label={serviceName(id)}
-                          hint={id === 'other' ? t('access.permissions.serviceOtherHint') : undefined}
-                          artwork={artwork ? <ServiceArtwork artwork={artwork} size="row" /> : undefined}
-                          choices={(['full', 'records', 'hidden'] as const).map((value) => ({
-                            value,
-                            label: t(`access.permissions.service.${value}`),
-                          }))}
-                          value={serviceState(id)}
-                          blocked={saving}
-                          describedBy={legendId}
-                          changed={changed(serviceCap(id)) || changed(serviceRecordsCap(id))}
-                          onSelect={(next) =>
-                            onChange([set(serviceCap(id), next === 'full'), set(serviceRecordsCap(id), next !== 'hidden')])
-                          }
-                        />
-                      )
-                    })}
-                    {group.fridayDuty ? (
-                      <ChoiceRow<FridayState>
-                        label={t('fridayDuty.title')}
-                        artwork={<ServiceArtwork artwork="friday-duty" size="row" />}
-                        choices={(['manage', 'view', 'hidden'] as const).map((value) => ({
-                          value,
-                          label: t(`access.permissions.friday.${value}`),
-                        }))}
-                        value={fridayState}
-                        blocked={saving}
-                        describedBy={legendId}
-                        changed={changed(FRIDAY_DUTY_VIEW_CAP) || changed(FRIDAY_DUTY_MANAGE_CAP)}
-                        onSelect={(next) =>
-                          onChange([set(FRIDAY_DUTY_VIEW_CAP, next === 'view'), set(FRIDAY_DUTY_MANAGE_CAP, next === 'manage')])
-                        }
-                      />
-                    ) : null}
-                  </div>
-                  <p id={legendId} className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                    {t(group.services.length > 0 ? 'access.permissions.service.legend' : 'access.permissions.friday.legend')}
-                  </p>
-                </div>
-              ) : null}
-
-              {group.writeCategories.length > 0 ? (
-                <CategoryChoices
-                  title={t('access.permissions.writeCategories')}
-                  hint={t('access.permissions.writeCategoriesHint')}
-                  codes={group.writeCategories}
-                  capOf={writeCategoryCap}
-                  labelOf={(code) => textOf(recordCategoryCap(code)).label}
-                  has={has}
-                  blockedBy={(code) =>
-                    has(recordCategoryCap(code)) ? null : t('access.permissions.categoryHiddenInRecords')
-                  }
-                  saving={saving}
-                  set={set}
-                  onChange={onChange}
-                />
-              ) : null}
-              {group.recordCategories.length > 0 ? (
-                <CategoryChoices
-                  title={t('access.permissions.recordCategories')}
-                  hint={t('access.permissions.recordCategoriesHint')}
-                  codes={group.recordCategories}
-                  capOf={recordCategoryCap}
-                  labelOf={(code) => textOf(recordCategoryCap(code)).label}
-                  has={has}
-                  blockedBy={() => null}
-                  saving={saving}
-                  set={set}
-                  onChange={onChange}
-                />
-              ) : null}
-
-              {group.actions.length > 0 ? (
-                <ul className="divide-y divide-hairline">
-                  {group.actions.map((id) => {
-                    const { label, description } = textOf(id)
-                    const descriptionId = `${baseId}-${id}`
-                    return (
-                      <li key={id} className="flex items-center gap-3 py-1.5">
-                        <span className="min-w-0 flex-1">
-                          <bdi dir="auto" className="block text-sm font-medium text-foreground">{label}</bdi>
-                          <bdi id={descriptionId} dir="auto" className="block text-xs leading-relaxed text-muted-foreground">
-                            {description}
-                          </bdi>
-                          {changed(id) ? <ChangedMark /> : null}
-                        </span>
-                        <PermissionSwitch
-                          checked={has(id)}
-                          label={label}
-                          describedBy={descriptionId}
-                          blocked={saving}
-                          onChange={(next) => onChange([set(id, next)])}
-                        />
-                      </li>
-                    )
-                  })}
-                </ul>
-              ) : null}
-            </>
-          )}
+          ) : group.actions.length > 0 ? (
+            <ul className="divide-y divide-hairline">
+              {group.actions.map((id) => {
+                const { label, description } = textOf(id)
+                const descriptionId = `${baseId}-${id}`
+                return (
+                  <li key={id} className="flex items-center gap-3 py-1.5">
+                    <span className="min-w-0 flex-1">
+                      <bdi dir="auto" className="block text-sm font-medium text-foreground">{label}</bdi>
+                      <bdi id={descriptionId} dir="auto" className="block text-xs leading-relaxed text-muted-foreground">
+                        {description}
+                      </bdi>
+                      {changed(id) ? <ChangedMark /> : null}
+                    </span>
+                    <PermissionSwitch
+                      checked={has(id)}
+                      label={label}
+                      describedBy={descriptionId}
+                      blocked={saving}
+                      onChange={(next) => onChange([set(id, next)])}
+                    />
+                  </li>
+                )
+              })}
+            </ul>
+          ) : null}
           {changedIds.length > 0 ? (
             <button
               type="button"

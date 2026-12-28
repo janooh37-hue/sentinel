@@ -75,12 +75,18 @@ def test_access_is_copied_and_removed_again(tmp_path: Path) -> None:
                 )
             )
 
+    def document_columns() -> set[str]:
+        with engine.connect() as db:
+            return {row.name for row in db.execute(text("PRAGMA table_info(documents)"))}
+
     before = rows("books.view")
     try:
         command.upgrade(config, REVISION)
         assert rows("books.ledger") == {"denied": ("deny", None), "temporary": ("grant", expiry)}
         assert roles("books.ledger") == roles("books.view") - {"fleet_reporter", "inmate_reporter"}
+        assert "created_by_user_id" in document_columns()
         command.downgrade(config, BASE)
+        assert "created_by_user_id" not in document_columns()
         assert rows("books.ledger") == {}
         assert roles("books.ledger") == set()
         assert rows("books.view") == before

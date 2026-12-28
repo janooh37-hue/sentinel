@@ -1,6 +1,6 @@
 import { ApiError, apiErrorMessage, request } from './api'
 import type { components } from './api.types'
-import { canOpenPapers } from './paperAccess'
+import { canOpenPapers, canWriteCategory } from './paperAccess'
 
 export const DUTY_COVER_MANAGE_CAP = 'workforce.duty_cover.manage'
 export const DUTY_COVER_RECEIVE_CAP = 'workforce.people.view'
@@ -25,6 +25,7 @@ export function canIssueDutyCoverLetter(has: (capability: string) => boolean): b
   return (
     has('documents.generate') &&
     has('books.service.General Book') &&
+    canWriteCategory(has, '12/1') &&
     canOpenDutyCoverLetter(has)
   )
 }

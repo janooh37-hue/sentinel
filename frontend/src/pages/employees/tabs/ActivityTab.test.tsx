@@ -523,7 +523,7 @@ describe('ActivityTab entries', () => {
   it('navigates correspondence to the ledger record', async () => {
     renderActivity([item('ledger', 44, { subject: 'Notice', direction: 'outgoing' })])
     const row = await expandEntry('activity-entry-ledger-44')
-    fireEvent.click(within(row).getByRole('button', { name: 'Open in Ledger' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'Open in Email' }))
     expect(screen.getByTestId('location')).toHaveTextContent('/email?mail=44')
   })
 

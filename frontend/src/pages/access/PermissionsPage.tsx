@@ -478,24 +478,17 @@ export function PermissionsPage(): React.JSX.Element {
     for (const template of templatesQuery.data?.items ?? []) {
       if (!template.feature_minted && !ids.includes(template.id)) ids.push(template.id)
     }
-    return [
-      ...ids.map((id) => {
-        const template = templatesById[id]
-        return {
-          id,
-          capability: `books.service.${id}`,
-          label: (isAr ? template?.name_ar : template?.name_en) || id,
-          glyph: emojiForTemplate(id),
-          artwork: artworkForTemplate(id),
-        }
-      }),
-      {
-        id: 'other',
-        capability: 'books.service.other',
-        label: t('access.permissions.mirror.serviceOther'),
-          },
-    ]
-  }, [isAr, t, templatesById, templatesQuery.data?.items])
+    return ids.map((id) => {
+      const template = templatesById[id]
+      return {
+        id,
+        capability: `books.service.${id}`,
+        label: (isAr ? template?.name_ar : template?.name_en) || id,
+        glyph: emojiForTemplate(id),
+        artwork: artworkForTemplate(id),
+      }
+    })
+  }, [isAr, templatesById, templatesQuery.data?.items])
   const dutyTransferItem: BlueprintItem = {
     id: 'duty-transfer',
     capability: 'documents.duty_transfer',
@@ -785,7 +778,7 @@ export function PermissionsPage(): React.JSX.Element {
               )
             ) : permissionsQuery.isError || capabilityCatalog.status === 'error' ? (
               <EmptyState message={t('access.permissions.loadError')} />
-            ) : permissionsQuery.isLoading || !permissions ? (
+            ) : permissionsQuery.isLoading || !permissions || capabilityCatalog.status === 'loading' ? (
               <Skeleton className="h-[520px] w-full rounded-2xl" />
             ) : (
               <>

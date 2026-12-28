@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -83,6 +85,13 @@ def test_approval_replaces_earlier_overrides(api_db, admin_client):
     )
     assert response.status_code == 200, response.text
     assert perm_service.get_user_overrides(api_db, pending.id) == {"books.view": "deny"}
+    logged = api_db.scalars(select(AuditLog).where(AuditLog.action == "set_permission")).all()
+    assert {
+        (item["capability"], item["effect"]) for item in (json.loads(row.payload) for row in logged)
+    } == {
+        ("books.approve", "default"),
+        ("books.view", "deny"),
+    }
 
 
 def test_role_starting_point_reports_the_scoped_ceiling(admin_client):

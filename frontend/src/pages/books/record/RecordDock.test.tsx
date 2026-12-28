@@ -405,7 +405,7 @@ describe('RecordDock', () => {
       )
       await userEvent.click(screen.getByRole('button', { name: 'More' }))
       const sheet = await screen.findByRole('dialog', { name: 'More' })
-      expect(within(sheet).getByRole('button', { name: 'Open in routing desk' })).toBeVisible()
+      expect(within(sheet).getByRole('button', { name: 'Open in Books Ledger' })).toBeVisible()
       expect(within(sheet).getByRole('button', { name: /Employee profile/ })).toBeVisible()
       expect(within(sheet).getByRole('button', { name: /Author profile/ })).toBeVisible()
       expect(within(sheet).getByRole('button', { name: 'Track delivery…' })).toBeVisible()

@@ -1043,9 +1043,9 @@ def list_single_vehicle_movements(
 def list_vehicle_maintenance_requests(
     vehicle_id: int,
     db: Annotated[Session, Depends(get_db)],
-    _user: Annotated[User, Depends(require_capability("vehicles.view"))],
+    user: Annotated[User, Depends(require_capability("vehicles.view"))],
 ) -> list[VehicleMaintenanceRequestRead]:
-    return vehicle_service.list_maintenance_requests(db, vehicle_id)
+    return vehicle_service.list_maintenance_requests(db, vehicle_id, user=user)
 
 
 @router.post(

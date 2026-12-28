@@ -782,7 +782,9 @@ def reopen_word_session(
         book_service.require_scoped_word_access(db, user, book_id)
     else:
         _require_word_capability(db, user, "books.edit")
-        _require_full_book(db, user, book_id, write=True)
+        book_service.require_write_category(
+            db, user, _require_full_book(db, user, book_id, write=True)
+        )
     info = word_book_service.reopen_word_session(db, user=user, book_id=book_id)
     return WordSessionRead(
         book_id=info.book_id,

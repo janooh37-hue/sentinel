@@ -427,6 +427,22 @@ describe('PermissionsPage', () => {
     expect(toast.error).toHaveBeenCalledWith("Couldn't update the permission.")
   })
 
+  it('keeps vehicle papers reachable while the Vehicles page is off', async () => {
+    renderPage(permissionFixture({ effective: ['books.view', 'books.servicerecords.Vehicle Fines'] }), {
+      requests: [],
+      capabilities: [
+        ...capabilities,
+        catalogEntry('vehicles.view', 'vehicles', 'View vehicles', 'See the fleet.'),
+        catalogEntry('vehicles.edit', 'vehicles', 'Manage vehicles', 'Edit the fleet.'),
+        catalogEntry('books.service.Vehicle Fines', 'services', 'Vehicle Fines', 'Create.'),
+        catalogEntry('books.servicerecords.Vehicle Fines', 'books', 'Records: Vehicle Fines', 'See.'),
+      ],
+    })
+    const group = await openGroup('Vehicles')
+    expect(choice(group, 'Vehicle Fines', 'See only')).toBeChecked()
+    expect(within(group).queryByRole('switch', { name: 'Manage vehicles' })).not.toBeInTheDocument()
+  })
+
   it('resets a service to the role', async () => {
     const base = permissionFixture()
     renderPage(permissionFixture({

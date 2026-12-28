@@ -280,6 +280,9 @@ def approve_user(
     _audit(db, actor, "approve", user)
     if permissions is not None:
         # The admin confirmed this exact set, so earlier overrides must not add to it.
+        kept = {capability for capability, _ in permissions}
+        for capability in sorted(perm_service.get_user_overrides(db, user.id).keys() - kept):
+            audit_permission_change(db, actor=actor, user=user, capability=capability, effect=None)
         db.execute(delete(UserPermission).where(UserPermission.user_id == user.id))
         _stage_permissions(db, user, permissions, actor=actor)
     if g is not None:

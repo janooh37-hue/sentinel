@@ -679,9 +679,30 @@ def user_visibility_clause(db: Session, user: User) -> ColumnElement[bool] | Non
     """SQL clause for the records ``user`` may open: denied services/categories,
     the inmate-reporter matrix, and the record level (``_confidentiality_clause``).
     ``None`` only for an admin with nothing denied."""
+    if own_papers_only(db, user):
+        return _confidentiality_clause(db, user, _paper_access_clause(db, user))
+    return record_policy_clause(db, user)
+
+
+def record_policy_clause(db: Session, user: User) -> ColumnElement[bool] | None:
+    """SQL: the record type and level rules alone, whatever page the user has.
+
+    For a surface with its own capability and its own claim to the row, such as a
+    person's own email. ``None`` only for an admin with nothing denied."""
+    type_ok = _record_type_clause(db, user)
     if user.role == ADMIN_ROLE:
-        return _record_type_clause(db, user)
-    return _confidentiality_clause(db, user, _paper_access_clause(db, user))
+        return type_ok
+    return _confidentiality_clause(db, user, type_ok if type_ok is not None else true())
+
+
+def own_papers_only(db: Session, user: User) -> bool:
+    """Books Ledger without Records: only papers written by, sent to or assigned
+    to the user. With neither, the routes are closed (``require_paper_access``)."""
+    return (
+        not is_scoped_role(user)
+        and not perm_service.has_capability(db, user, "books.view")
+        and perm_service.has_capability(db, user, "books.ledger")
+    )
 
 
 def _paper_access_clause(db: Session, user: User) -> ColumnElement[bool]:
@@ -802,11 +823,13 @@ def document_visibility_clause(db: Session, user: User) -> ColumnElement[bool] |
     type_ok = and_(*clauses) if clauses else None
     if user.role == ADMIN_ROLE:
         return type_ok
-    # The type rules above cover a register reader; anyone else is held to the
-    # papers they may open, whichever document leads there.
-    register = is_scoped_role(user) or perm_service.has_capability(db, user, "books.view")
-    level_ok = _confidentiality_clause(
-        db, user, true() if register else _paper_access_clause(db, user)
+    # The type rules above cover a register reader; Books Ledger alone is held to
+    # the papers it may open, whichever document leads there.
+    own_only = own_papers_only(db, user)
+    # A Record without a creator compares as NULL, which must read as "not theirs".
+    level_ok = func.coalesce(
+        _confidentiality_clause(db, user, _paper_access_clause(db, user) if own_only else true()),
+        false(),
     )
     owner_document = aliased(Document)
 
@@ -832,6 +855,10 @@ def document_visibility_clause(db: Session, user: User) -> ColumnElement[bool] |
 
     not_hidden = not_(owning_book_matches(not_(level_ok)))
     visible = not_hidden if type_ok is None else and_(type_ok, not_hidden)
+    if own_only:
+        visible = and_(
+            visible, or_(owning_book_matches(true()), Document.created_by_user_id == user.id)
+        )
     if is_scoped_role(user):
         return visible
     received = owning_book_matches(and_(active_recipient_clause(user.id), level_ok))
@@ -881,11 +908,23 @@ def require_record_type_access(
         )
 
 
-def assert_record_type_visible(db: Session, user: User, row: Book) -> None:
-    """Raise the stable 403 when ``row`` belongs to a denied record type."""
-    denied_services, denied_categories = perm_service.denied_record_types(db, user)
-    if not denied_services and not denied_categories:
+def require_write_category(db: Session, user: User, row: Book) -> None:
+    """Refuse rewriting a General Book in a category the user may not write in.
+
+    A revision keeps the Record's own classification, whatever the request says."""
+    code = row.classification_code
+    if (
+        code is None
+        or perm_service.has_capability(db, user, f"{WRITE_CATEGORY_CAP_PREFIX}{code}")
+        or _record_service(db, row) != "General Book"
+    ):
         return
+    raise AppError(
+        "RECORD_TYPE_FORBIDDEN", "You don't have access to this record type.", http_status=403
+    )
+
+
+def _record_service(db: Session, row: Book) -> str:
     newest = max(row.versions, key=lambda version: version.version_no, default=None)
     draft_service = (
         word_draft_service(row.category_id, row.ref_number, row.classification_code)
@@ -893,13 +932,20 @@ def assert_record_type_visible(db: Session, user: User, row: Book) -> None:
         else None
     )
     if draft_service is not None and has_active_edit_session(db, row.id):
-        service_id = draft_service
-    else:
-        service_id = resolve_service(
-            row.subject,
-            newest.template_id if newest is not None else None,
-            versioned=newest is not None,
-        )
+        return draft_service
+    return resolve_service(
+        row.subject,
+        newest.template_id if newest is not None else None,
+        versioned=newest is not None,
+    )
+
+
+def assert_record_type_visible(db: Session, user: User, row: Book) -> None:
+    """Raise the stable 403 when ``row`` belongs to a denied record type."""
+    denied_services, denied_categories = perm_service.denied_record_types(db, user)
+    if not denied_services and not denied_categories:
+        return
+    service_id = _record_service(db, row)
     gate_categories = record_gate_categories(
         service_id=service_id,
         classification_code=row.classification_code,
@@ -1342,6 +1388,7 @@ def require_revise_access(db: Session, user: User, book: Book | None) -> BookVer
         )
     if book is not None:
         require_full_book_access(db, user, book, write=True)
+        require_write_category(db, user, book)
     return None
 
 

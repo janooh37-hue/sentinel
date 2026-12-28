@@ -23,7 +23,7 @@ import { api, apiErrorMessage, type LeaveListItem } from '@/lib/api'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { UNASSIGNED, unitOptions } from '@/lib/dutyUnits'
 import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
-import { canOpenPapers } from '@/lib/paperAccess'
+import { canOpenPapers, canWriteCategory } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useFormPapers } from '@/lib/useStationery'
 import { emptyAttachmentsState, toGenerateSpecs } from '@/components/application/attachmentsState'
@@ -191,7 +191,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
   const { has } = useCapabilities()
   const canSend =
     isQuickActionAllowed('General Book', has) &&
-    has('books.category.6/1') &&
+    canWriteCategory(has, '6/1') &&
     has('books.submit') &&
     has('books.edit')
   const [sending, setSending] = useState(false)

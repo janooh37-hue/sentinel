@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { ServicePermissionsEditor } from '@/components/access/ServicePermissionsEditor'
@@ -30,6 +30,7 @@ export function useNewAccountAccess(role: UserRole, enabled = true): {
   section: React.JSX.Element
 } {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const startId = useId()
   const isAdmin = role === 'admin'
   const load = enabled && !isAdmin
@@ -121,6 +122,7 @@ export function useNewAccountAccess(role: UserRole, enabled = true): {
           actionLabel={t('common.retry')}
           onAction={() => {
             void roleQuery.refetch()
+            void queryClient.invalidateQueries({ queryKey: ['capability-catalog'] })
             if (sourceId !== null) void sourceQuery.refetch()
           }}
         />

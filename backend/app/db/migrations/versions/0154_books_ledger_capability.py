@@ -4,6 +4,9 @@
 role and every per-user override that carried ``books.view`` now carries
 ``books.ledger`` too, with the same effect and expiry, so nobody's access
 changes. Scoped roles never used Books Ledger and are left out.
+
+``documents.created_by_user_id`` lets a person without Records open the previews
+they generated and nobody else's. Earlier rows stay NULL.
 """
 
 from collections.abc import Sequence
@@ -21,6 +24,7 @@ _SCOPED_ROLES = "('inmate_reporter', 'fleet_reporter')"
 
 
 def upgrade() -> None:
+    op.add_column("documents", sa.Column("created_by_user_id", sa.Integer(), nullable=True))
     op.execute(
         sa.text(
             "INSERT OR IGNORE INTO role_permissions (role, capability) "
@@ -47,3 +51,5 @@ def downgrade() -> None:
                 "OR capability LIKE 'books.writecategory.%'"
             )
         )
+    with op.batch_alter_table("documents") as batch:
+        batch.drop_column("created_by_user_id")
