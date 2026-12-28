@@ -712,6 +712,8 @@ def test_read_grant_does_not_bypass_general_book_creation_permissions(
         )
     )
     perm_service.set_user_override(api.db, api.actor.id, capability, "deny")
+    if capability == "books.view":  # Books Ledger alone can also write.
+        perm_service.set_user_override(api.db, api.actor.id, "books.ledger", "deny")
     ids_before = set(api.db.scalars(select(Book.id)))
     _error(api.derive("directed"), 403, error_code)
     assert set(api.db.scalars(select(Book.id))) == ids_before

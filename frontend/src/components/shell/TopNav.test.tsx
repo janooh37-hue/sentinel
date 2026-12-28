@@ -97,6 +97,24 @@ describe('TopNav', () => {
     expect(screen.getByRole('link', { name: 'Services' })).toHaveAttribute('href', '/services')
   })
 
+  it('shows Services and Books Ledger without Records for a Books Ledger document creator', () => {
+    capabilityState.denied.add('books.view')
+    capabilityState.denied.add('ledger.view')
+    renderNav()
+
+    expect(screen.queryByRole('link', { name: 'Records' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Email' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Services' })).toHaveAttribute('href', '/services')
+    expect(screen.getByRole('link', { name: 'Books Ledger' })).toHaveAttribute('href', '/ledger')
+  })
+
+  it('shows both Books Ledger and Email with their own capabilities', () => {
+    renderNav()
+
+    expect(screen.getByRole('link', { name: 'Books Ledger' })).toHaveAttribute('href', '/ledger')
+    expect(screen.getByRole('link', { name: 'Email' })).toHaveAttribute('href', '/email')
+  })
+
   it('keeps utilities available alongside navigation', () => {
     renderNav()
     for (const name of ['intake', 'baskets', 'bell', 'account']) {

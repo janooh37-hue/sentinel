@@ -74,6 +74,17 @@ describe('useWaitingSignals permission matrix', () => {
     expect(api.listAwaitingScanBooks).toHaveBeenCalledWith('mine')
   })
 
+  it('requires books.ledger for the inbox signal', async () => {
+    const deniedClient = renderSignals(['books.view'])
+    await waitForCapabilities(deniedClient, ['books.view'])
+    expect(api.getInboxSummary).not.toHaveBeenCalled()
+
+    vi.clearAllMocks()
+    const allowedClient = renderSignals(['books.ledger'])
+    await waitForCapabilities(allowedClient, ['books.ledger'])
+    expect(api.getInboxSummary).toHaveBeenCalledOnce()
+  })
+
   it('requires ledger.view for the unread-ledger query', async () => {
     const deniedCapabilities = ['books.view']
     const deniedClient = renderSignals(deniedCapabilities)

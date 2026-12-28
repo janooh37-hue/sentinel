@@ -72,6 +72,7 @@ import { BookStatusChips } from '@/components/books/BookStatusChips'
 import { RecordActionDialogs, type RecordDialogKind } from '@/components/books/RecordActionDialogs'
 import { RecordRecipientsPanel } from '@/components/books/RecordRecipientsPanel'
 import { useEmailViaOutlook } from '@/components/books/useEmailViaOutlook'
+import { canSendEmail } from '@/lib/paperAccess'
 import { useReplyActions } from '@/components/books/useReplyActions'
 import { useInboxActions } from '@/components/books/useInboxActions'
 import { useVehicleLetterRebuild } from '@/components/books/useVehicleLetterRebuild'
@@ -474,7 +475,7 @@ export function RecordPane({
   const hasWordReopen = !isScopedRole || canEditScopedWord
   const showScanSignedInMenu = !scanSignedShown && canFileSignedCopy(state, { canEdit, canScan })
   const editPaper = selectedPaper?.kind === 'generated' || selectedPaper?.kind === 'signed'
-  const showBasket = !isScopedRole && ns.overflow.includes('email')
+  const showBasket = !isScopedRole && canSendEmail(has) && ns.overflow.includes('email')
   const emailReason = reasonOf('email')
   const canOverrideState = has('books.override_state') && !!actionBook.can_write
   const canManageRevisionAccess = has('users.manage')
@@ -519,7 +520,7 @@ export function RecordPane({
     signedDownloadShown: workflow.some((a) => a.id === 'downloadSigned'),
     wordReopenTrigger: wordTrigger,
     adjustSigTrigger,
-    emailViaOutlook,
+    emailViaOutlook: emailViaOutlook.available ? emailViaOutlook : undefined,
     basket: showBasket ? { reason: emailReason, onSelect: () => onAddToEmail(book) } : undefined,
     inboxActions,
     replyActions: reply.actions,

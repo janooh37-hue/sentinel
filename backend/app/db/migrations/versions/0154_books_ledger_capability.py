@@ -1,0 +1,49 @@
+"""Give Books Ledger its own capability.
+
+``books.view`` used to open the Records page and Books Ledger together. Every
+role and every per-user override that carried ``books.view`` now carries
+``books.ledger`` too, with the same effect and expiry, so nobody's access
+changes. Scoped roles never used Books Ledger and are left out.
+"""
+
+from collections.abc import Sequence
+
+import sqlalchemy as sa
+from alembic import op
+
+revision: str = "0154_books_ledger_capability"
+down_revision: str | Sequence[str] | None = "0153_durable_notifications"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+# Frozen: a later scoped role must not change what this revision did.
+_SCOPED_ROLES = "('inmate_reporter', 'fleet_reporter')"
+
+
+def upgrade() -> None:
+    op.execute(
+        sa.text(
+            "INSERT OR IGNORE INTO role_permissions (role, capability) "
+            "SELECT role, 'books.ledger' FROM role_permissions "
+            f"WHERE capability = 'books.view' AND role NOT IN {_SCOPED_ROLES}"
+        )
+    )
+    op.execute(
+        sa.text(
+            "INSERT OR IGNORE INTO user_permissions (user_id, capability, effect, expires_at) "
+            "SELECT p.user_id, 'books.ledger', p.effect, p.expires_at "
+            "FROM user_permissions p JOIN users u ON u.id = p.user_id "
+            f"WHERE p.capability = 'books.view' AND u.role NOT IN {_SCOPED_ROLES}"
+        )
+    )
+
+
+def downgrade() -> None:
+    # The earlier catalog knows neither id. Books Ledger follows books.view again.
+    for table in ("role_permissions", "user_permissions", "permission_requests"):
+        op.execute(
+            sa.text(
+                f"DELETE FROM {table} WHERE capability = 'books.ledger' "
+                "OR capability LIKE 'books.writecategory.%'"
+            )
+        )

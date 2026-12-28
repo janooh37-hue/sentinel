@@ -177,7 +177,7 @@ const press = (key: string, code: string): void => {
 
 describe('BookRecordPage — keys', () => {
   beforeEach(() => {
-    mockHas.mockImplementation((cap) => cap === 'books.approve')
+    mockHas.mockImplementation((cap) => cap === 'books.approve' || cap === 'books.view')
     vi.mocked(api.getBook).mockReset()
     vi.mocked(api.getBook).mockResolvedValue(fixture() as never)
     vi.mocked(api.signBook).mockReset()

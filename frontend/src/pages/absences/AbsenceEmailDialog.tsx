@@ -16,6 +16,8 @@ import { dmyPad } from '@/lib/basketEmail'
 import { todayIso } from '@/lib/leaveDateMath'
 import type { DraftOverrides } from '@/lib/draftTemplates'
 import { getRecentRecipientsForForm } from '@/lib/recentRecipients'
+import { useCapabilities } from '@/lib/useCapabilities'
+import { canSendEmail } from '@/lib/paperAccess'
 import {
   ABSENCE_BASKET_KEY,
   buildAbsenceEmail,
@@ -40,9 +42,11 @@ function caseSelectId(row: AbsenceRegisterRowRead): string {
   return `absence-email-case-${encodeURIComponent(rowKey(row))}`
 }
 
-export function AbsenceEmailDialog({ open, rows, onOpenChange, draftOverrides, confirmAccess }: Props): React.JSX.Element {
+export function AbsenceEmailDialog({ open, rows, onOpenChange, draftOverrides, confirmAccess }: Props): React.JSX.Element | null {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const { has } = useCapabilities()
+  const canEmail = canSendEmail(has)
   const today = todayIso()
   const [cases, setCases] = useState<Record<string, AbsenceCase>>(() =>
     Object.fromEntries(rows.map((row) => [rowKey(row), defaultCase(row, today)])),
@@ -66,10 +70,11 @@ export function AbsenceEmailDialog({ open, rows, onOpenChange, draftOverrides, c
   useLayoutEffect(() => () => { handoff.current = null }, [])
 
   const openInEmail = async (): Promise<void> => {
+    if (!canEmail) return
     const check = confirmAccess()
     handoff.current = check
     if (!await check || handoff.current !== check) return
-    navigate('/ledger?tab=email', {
+    navigate('/email', {
       state: {
         composePrefill: {
           subject,
@@ -80,6 +85,8 @@ export function AbsenceEmailDialog({ open, rows, onOpenChange, draftOverrides, c
       },
     })
   }
+
+  if (!canEmail) return null
 
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>

@@ -189,7 +189,7 @@ function renderRecord(): void {
         <RecordDeleteProvider>
           <Routes>
             <Route path="/books/:id" element={<BookRecordPage />} />
-            <Route path="/ledger" element={<LedgerProbe />} />
+            <Route path="/email" element={<LedgerProbe />} />
           </Routes>
         </RecordDeleteProvider>
       </MemoryRouter>
@@ -198,8 +198,11 @@ function renderRecord(): void {
 }
 
 describe('BookRecordPage — Email via Outlook', () => {
+  const allowEmail = (): void => {
+    mockHas.mockImplementation((cap) => cap === 'ledger.view' || cap === 'ledger.send')
+  }
   beforeEach(() => {
-    mockHas.mockImplementation(() => false)
+    allowEmail()
     vi.mocked(api.getBook).mockReset()
   })
 
@@ -253,6 +256,14 @@ describe('BookRecordPage — Email via Outlook', () => {
       'aria-disabled',
       'true',
     )
+  })
+
+  it.each(['ledger.send', 'ledger.view'])('does not offer the action without %s', async (missing) => {
+    mockHas.mockImplementation((cap) => cap !== missing && (cap === 'ledger.view' || cap === 'ledger.send'))
+    vi.mocked(api.getBook).mockResolvedValue(recordFixture() as never)
+    renderRecord()
+    await userEvent.click(await screen.findByRole('button', { name: 'Tools' }))
+    expect(screen.queryByRole('menuitem', { name: /^Email via Outlook/ })).not.toBeInTheDocument()
   })
 })
 

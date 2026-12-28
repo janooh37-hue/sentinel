@@ -124,8 +124,8 @@ function PaperCount({ count }: { count: number }): React.JSX.Element {
   )
 }
 
-export function BooksRoutingDesk({ switcher }: { switcher?: ReactNode } = {}): React.JSX.Element {
-  return <LedgerChannels switcher={switcher} records={<BookQueues />} />
+export function BooksRoutingDesk(): React.JSX.Element {
+  return <LedgerChannels records={<BookQueues />} />
 }
 
 function BookQueues() {
@@ -260,10 +260,11 @@ function BookQueues() {
   const asSent = !searching && !folderId && scope === 'outgoing'
   const activeFolder = !searching && folderId ? folders.data?.find((folder) => folder.id === folderId) : undefined
   const placeLabel = folderId ? folders.data?.find((folder) => folder.id === folderId)?.name ?? t('ledger.booksDesk.folders.folder') : scopeLabel(scope)
+  const backToInbox = <Link to="?tab=books" className="flex min-h-11 items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-rail-2">
+    <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />{t('ledger.desk.backToInbox')}
+  </Link>
   const rail = !open && <BooksRail scope={searching || folderId ? null : scope} folderId={searching ? null : folderId}
-    switcher={<Link to="?tab=books" className="flex min-h-11 items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-rail-2">
-      <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />{t('ledger.desk.backToInbox')}
-    </Link>} onSelectScope={selectPlace} onSelectFolder={selectPlace} />
+    header={backToInbox} onSelectScope={selectPlace} onSelectFolder={selectPlace} />
 
   return (
     <section ref={deskRef} dir={i18n.dir()} className="flex min-h-0 flex-1 flex-col bg-surface" aria-label={t('ledger.tabs.books')}>

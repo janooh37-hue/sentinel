@@ -35,7 +35,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.orm import Session
 
 from app.api._responses import content_disposition, maybe_base64
-from app.api.deps import get_current_user, require_capability
+from app.api.deps import get_current_user, require_capability, require_paper_access
 from app.api.errors import AppError, NotFoundError
 from app.config import get_settings
 from app.core.pdf_merge import merge_pdfs_to_bytes
@@ -530,7 +530,7 @@ def commit_approved_violation(
     payload: ApprovedViolationImportRequest,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("documents.generate"))],
-    _viewer: Annotated[User, Depends(require_capability("books.view"))],
+    _viewer: Annotated[User, Depends(require_paper_access)],
 ) -> ApprovedViolationImportRead:
     book_service.require_record_type_access(
         db,

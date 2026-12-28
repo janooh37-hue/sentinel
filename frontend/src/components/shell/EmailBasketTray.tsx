@@ -1,7 +1,7 @@
 /**
  * TopNav tray listing open per-kind email baskets. "Send as one email" builds
  * a compose prefill (summary table + all PDFs + learned recipient) and routes
- * to /ledger, where the compose seeds the references and attaches every PDF.
+ * to /email, where the compose seeds the references and attaches every PDF.
  *
  * Uses DropdownMenu (Radix, portals to body) instead of a hand-rolled popover
  * so the tray escapes overflow/transform stacking contexts. Per-item ✕ and
@@ -26,18 +26,22 @@ import { buildBasketPrefill } from '@/lib/basketEmail'
 import { useDraftTemplates } from '@/lib/messageTemplates'
 import { buildRecordBasketItem } from '@/pages/books/recordsBasket'
 import { getRecentRecipientsForForm } from '@/lib/recentRecipients'
+import { useCapabilities } from '@/lib/useCapabilities'
+import { canSendEmail } from '@/lib/paperAccess'
 
 export function EmailBasketTray(): React.JSX.Element | null {
   const { t: tRaw, i18n } = useTranslation()
   // basketLabel expects a simple (k, o?) => string; cast the i18next TFunction.
   const t = tRaw as (k: string, o?: object) => string
   const navigate = useNavigate()
+  const { has } = useCapabilities()
+  const canSend = canSendEmail(has)
   const { baskets, remove, clear, totalCount } = useEmailBasket()
   const draftOverrides = useDraftTemplates().data?.overrides
   // Controlled so "Send" can close it: the compose page opens underneath.
   const [open, setOpen] = useState(false)
 
-  if (totalCount === 0) return null
+  if (!canSend || totalCount === 0) return null
 
   const send = async (key: BasketKey, items: EmailBasketItem[]): Promise<void> => {
     // Re-enrich each item fresh at send time. A basket entry's employee/leave
@@ -62,7 +66,7 @@ export function EmailBasketTray(): React.JSX.Element | null {
     // basket is the one cleared on a successful send.
     prefill.basketKey = key
     setOpen(false)
-    navigate('/ledger?tab=email', { state: { composePrefill: prefill } })
+    navigate('/email', { state: { composePrefill: prefill } })
   }
 
   return (

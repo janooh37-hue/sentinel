@@ -27,7 +27,7 @@ from app.services.book_post_common import people
 router = APIRouter(
     prefix="/book-post/flow",
     tags=["Books Ledger"],
-    dependencies=[Depends(require_capability("books.view"))],
+    dependencies=[Depends(require_capability("books.ledger"))],
 )
 
 

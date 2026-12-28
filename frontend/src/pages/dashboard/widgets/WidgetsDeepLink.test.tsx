@@ -226,7 +226,7 @@ it.each(['en', 'ar'])('links empty record widgets directly to their destinations
     [MyDraftsWidget, 'drafts', '/services'],
     [InboxWidget, 'inbox', '/ledger?tab=books&scope=incoming'],
     [SentApprovalsWidget, 'sent_approvals', approvalQueueUrl({ tab: 'sent', status: 'pending', sort: 'newest', page: 1 })],
-    [UnreadMailWidget, 'ledger', '/ledger?tab=email'],
+    [UnreadMailWidget, 'ledger', '/email'],
   ] as const) {
     const { unmount } = mount(<Component tier="glance" rows={0} />)
     expect(await screen.findByRole('link', { name: i18n.t(`dashboard.widgets.${key}.emptyAction`) })).toHaveAttribute('href', to)
@@ -248,9 +248,9 @@ it('keeps empty-state actions in accessible Records scopes without document-gene
 
 it('uses unread summary count, email list and supported mail overlay, not incoming-today count', async () => {
   mount(<UnreadMailWidget tier="list" rows={2} />)
-  expect(await screen.findByRole('link', { name: '9 unread' })).toHaveAttribute('href', '/ledger?tab=email')
-  expect(screen.getByRole('link', { name: /Mail 0/ })).toHaveAttribute('href', '/ledger?mail=200')
-  expect(screen.getByRole('link', { name: '+7 more' })).toHaveAttribute('href', '/ledger?tab=email')
+  expect(await screen.findByRole('link', { name: '9 unread' })).toHaveAttribute('href', '/email')
+  expect(screen.getByRole('link', { name: /Mail 0/ })).toHaveAttribute('href', '/email?mail=200')
+  expect(screen.getByRole('link', { name: '+7 more' })).toHaveAttribute('href', '/email')
   expect(screen.queryByText('12')).not.toBeInTheDocument()
 })
 
@@ -276,6 +276,26 @@ it('never exposes Sync now without ledger.view, even if mounted directly', async
   mount(<UnreadMailWidget tier="list" rows={2} />)
   await screen.findByText('Mail 0')
   expect(screen.queryByRole('button', { name: 'Sync now' })).not.toBeInTheDocument()
+})
+
+it('never exposes mailbox sync or configuration without email.manage', async () => {
+  state.denied.add('email.manage')
+  vi.mocked(api.getDashboardSummary).mockResolvedValue({
+    ...SUMMARY,
+    email_sync: { ...SUMMARY.email_sync, enabled: true },
+  })
+  const view = mount(<UnreadMailWidget tier="list" rows={2} />)
+  await screen.findByText('Mail 0')
+  expect(screen.queryByRole('button', { name: 'Sync now' })).not.toBeInTheDocument()
+
+  vi.mocked(api.getDashboardSummary).mockResolvedValue({
+    ...SUMMARY,
+    email_sync: { ...SUMMARY.email_sync, enabled: false },
+  })
+  view.unmount()
+  mount(<UnreadMailWidget tier="summary" rows={2} />)
+  await screen.findByText('Email sync is off')
+  expect(screen.queryByRole('link', { name: 'Configure' })).not.toBeInTheDocument()
 })
 
 it('reports sync failure inside its frame with a retry', async () => {
@@ -311,6 +331,9 @@ it('decides widget availability in the registry before layout', () => {
   const noCaps = { has: () => false, approvalSummary: { ...APPROVALS, available_received_kinds: [] } }
   for (const id of ['pending', 'sent_approvals', 'inbox', 'drafts', 'ledger', 'waiting_approvals'] as const) expect(widgetRegistry[id].available(noCaps)).toBe(false)
   expect(widgetRegistry.waiting_approvals.available({ ...noCaps, approvalSummary: APPROVALS })).toBe(true)
+  expect(widgetRegistry.inbox.available({ has: (cap: string) => cap === 'books.ledger' })).toBe(true)
+  expect(widgetRegistry.inbox.available({ has: (cap: string) => cap === 'books.view' })).toBe(false)
+  expect(widgetRegistry.quick_actions.available({ has: (cap: string) => ['documents.generate', 'books.ledger'].includes(cap) })).toBe(true)
 })
 
 it.each(WIDGETS)('renders peer Arabic copy for $title without translation keys or Latin headings', async ({ Component }) => {

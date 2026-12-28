@@ -68,8 +68,13 @@ vi.mock('@/lib/messageTemplates', async (importOriginal) => {
 vi.mock('@/lib/authContext', () => ({
   AuthContext: createContext({ user: { id: 8, role: 'operator' } }),
 }))
+const capState = vi.hoisted(() => ({ denied: new Set<string>() }))
 vi.mock('@/lib/useCapabilities', () => ({
-  useCapabilities: () => ({ capabilities: new Set(), isLoading: false, has: () => true }),
+  useCapabilities: () => ({
+    capabilities: new Set(),
+    isLoading: false,
+    has: (cap: string) => !capState.denied.has(cap),
+  }),
 }))
 vi.mock('@/lib/applicationFormSchema', () => ({
   buildZodSchema: () => z.object({}).passthrough(),
@@ -197,6 +202,7 @@ async function startPendingSave(user: UserEvent) {
 
 beforeEach(async () => {
   mobile.value = false
+  capState.denied.clear()
   await i18n.addResourceBundle('en', 'translation', en, true, true)
   await i18n.changeLanguage('en')
   jobStatusState.handlers.clear()
@@ -655,6 +661,17 @@ describe('ApplicationPage generated handoff reset', () => {
 
     expect(await screen.findByText('Ready to save to Records')).toBeVisible()
     expect(screen.queryByTestId('saved-actions')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Add to email$/ })).not.toBeInTheDocument()
+  })
+
+  it.each(['ledger.send', 'ledger.view'])('hides Add to email after a save without %s', async (missing) => {
+    capState.denied.add(missing)
+    const user = userEvent.setup()
+    renderPage()
+    await user.type(await screen.findByRole('textbox', { name: 'Notes' }), missing)
+    await startPendingSave(user)
+    await act(async () => jobStatusState.handlers.get('job-2')?.(completedSavedJob('job-2')))
+    expect(await screen.findByTestId('saved-actions')).toHaveTextContent('saved:42')
     expect(screen.queryByRole('button', { name: /^Add to email$/ })).not.toBeInTheDocument()
   })
 

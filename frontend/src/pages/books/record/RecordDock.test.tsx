@@ -385,6 +385,14 @@ describe('RecordDock', () => {
       )
     })
 
+    it.each(['ledger.send', 'ledger.view'])('omits Email via Outlook from the phone More sheet without %s', async (missing) => {
+      const capList = [...ADMIN_CAPS, missing === 'ledger.send' ? 'ledger.view' : 'ledger.send']
+      mount(bookOf('none'), { caps: capList })
+      await userEvent.click(screen.getByRole('button', { name: 'More' }))
+      const sheet = await screen.findByRole('dialog', { name: 'More' })
+      expect(within(sheet).queryByRole('button', { name: /Email via Outlook/ })).toBeNull()
+    })
+
     it('exposes the new record options in the phone More sheet and respects capability gates', async () => {
       const { actions } = mount(
         bookOf('none', {
@@ -393,7 +401,7 @@ describe('RecordDock', () => {
           created_by_name: 'Fatima',
           created_by_g: 'G-20115',
         }),
-        { caps: [...ADMIN_CAPS, 'books.view', 'employees.view'] },
+        { caps: [...ADMIN_CAPS, 'books.view', 'books.ledger', 'employees.view'] },
       )
       await userEvent.click(screen.getByRole('button', { name: 'More' }))
       const sheet = await screen.findByRole('dialog', { name: 'More' })

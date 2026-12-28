@@ -1,9 +1,11 @@
-/** Cross-stack guard: every capability domain in the Python catalog must have
- * an EN/AR heading. Capability labels and descriptions come from the API. */
+/** Cross-stack guard: every permission in the Python catalog sits under a named
+ * service with an EN/AR title. Capability labels and descriptions come from the API. */
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+
+import { buildPermissionGroups, groupCapabilities } from '@/lib/permissionGroups'
 
 import ar from './ar.json'
 import en from './en.json'
@@ -52,11 +54,20 @@ const CATALOG_SRC = readFileSync(
 const IDS = [...CATALOG_SRC.matchAll(/Capability\(\s*"([a-z_]+(?:\.[a-z_]+)+)"/g)].map((m) => m[1])
 
 describe('permission catalog i18n completeness', () => {
-  it('labels every catalog domain in both languages', () => {
-    const domains = new Set(IDS.map(id => id.split('.')[0]))
-    expect(domains.size).toBeGreaterThan(0)
-    for (const domain of domains) {
-      const path = `access.permissions.domains.${domain}`
+  it('places every catalog permission under a titled service in both languages', () => {
+    expect(IDS.length).toBeGreaterThan(0)
+    const everything = new Set(IDS)
+    const groups = buildPermissionGroups(
+      IDS.map((id) => ({
+        id, domain: '', label_en: id, label_ar: null, description_en: '', description_ar: null,
+        sensitive: false, requestable: true, default_roles: [],
+      })),
+      { effective: everything, roleDefaults: everything, ceiling: null },
+    )
+    expect(groups.find((group) => group.id === 'more')?.actions ?? []).toEqual([])
+    expect(new Set(groups.flatMap(groupCapabilities))).toEqual(everything)
+    for (const group of groups) {
+      const path = `access.permissions.groups.${group.id}`
       expect(get(en, path), `en: ${path}`).toBeTruthy()
       expect(get(ar, path), `ar: ${path}`).toBeTruthy()
     }
@@ -77,27 +88,11 @@ describe('Mirror editor bilingual copy', () => {
       'access.permissions.mirror.pickUser',
       'access.permissions.mirror.nothingVisible',
       'access.permissions.mirror.userNotFound',
-      'access.permissions.mirror.blueprintLabel',
-      'access.permissions.mirror.viewPrereqWarning',
-      'access.permissions.mirror.consequenceRecords',
-      'access.permissions.mirror.serviceOther',
-      'access.permissions.mirror.otherManual',
-      'access.permissions.mirror.otherDrafts',
-      'access.permissions.mirror.otherRetired',
-      'access.permissions.mirror.viewOtherRecords',
       'access.permissions.mirror.dutyTransfer',
-      'access.permissions.mirror.categoryHint',
       'access.permissions.mirror.people',
       'access.permissions.mirror.searchPeople',
       'access.permissions.mirror.openPreview',
       'access.permissions.mirror.closePreview',
-      'access.permissions.mirror.svcFull',
-      'access.permissions.mirror.svcRecordsOnly',
-      'access.permissions.mirror.svcHidden',
-      'access.permissions.mirror.svcLegend',
-      'access.permissions.mirror.svcFullCaption',
-      'access.permissions.mirror.svcRecordsOnlyCaption',
-      'access.permissions.mirror.svcHiddenCaption',
       'requireCap.notRequestable',
     ]
     for (const [locale, tree] of [['en', en], ['ar', ar]] as const) {
@@ -128,49 +123,5 @@ describe('Mirror editor bilingual copy', () => {
       }
     }
     expect(missing).toEqual([])
-  })
-
-  // The Services tile is a card (بطاقة); أيقونة is the emoji inside it, so the
-  // legend and the Hidden caption must not promise the wrong thing.
-  it('calls the Services tile a card in Arabic, not an icon', () => {
-    const legend = String(get(ar as unknown as Rec, 'access.permissions.mirror.svcLegend'))
-    const hiddenCaption = String(
-      get(ar as unknown as Rec, 'access.permissions.mirror.svcHiddenCaption'),
-    )
-
-    expect(legend).toContain('بطاقة')
-    expect(legend).not.toContain('أيقونة')
-    expect(hiddenCaption).toContain('بطاقة')
-    expect(hiddenCaption).not.toContain('أيقونة')
-  })
-
-  it('describes the Records prerequisite and assignee exception truthfully in both languages', () => {
-    const enWarning = String(
-      get(en as unknown as Rec, 'access.permissions.mirror.viewPrereqWarning'),
-    )
-    const arWarning = String(
-      get(ar as unknown as Rec, 'access.permissions.mirror.viewPrereqWarning'),
-    )
-    const enConsequence = String(
-      get(en as unknown as Rec, 'access.permissions.mirror.consequenceRecords'),
-    )
-    const arConsequence = String(
-      get(ar as unknown as Rec, 'access.permissions.mirror.consequenceRecords'),
-    )
-
-    expect(enWarning).toContain('cannot create or browse records')
-    expect(enWarning).toContain('awaiting their approval')
-    expect(arWarning).toContain('صفحة المستندات مخفية')
-    expect(arWarning).toContain('المنتظرة اعتماده')
-    expect(enConsequence).toContain('Records hidden')
-    expect(enConsequence).toContain('creation blocked')
-    expect(arConsequence).toContain('صفحة المستندات مخفية')
-    expect(arConsequence).toContain('إنشاء السجلات محظور')
-  })
-
-  it('uses the Arabic verb for updating the device preview', () => {
-    const help = get(ar as unknown as Rec, 'access.permissions.mirror.help')
-    expect(help).toContain('تُحدَّث')
-    expect(help).not.toContain('تتحدّث')
   })
 })

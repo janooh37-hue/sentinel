@@ -1,5 +1,6 @@
 import { ApiError, apiErrorMessage, request } from './api'
 import type { components } from './api.types'
+import { canOpenPapers } from './paperAccess'
 
 export const DUTY_COVER_MANAGE_CAP = 'workforce.duty_cover.manage'
 export const DUTY_COVER_RECEIVE_CAP = 'workforce.people.view'
@@ -29,7 +30,7 @@ export function canIssueDutyCoverLetter(has: (capability: string) => boolean): b
 }
 
 export function canOpenDutyCoverLetter(has: (capability: string) => boolean): boolean {
-  return has('books.view') && has('books.servicerecords.General Book') && has('books.category.12/1')
+  return canOpenPapers(has) && has('books.servicerecords.General Book') && has('books.category.12/1')
 }
 
 type Schemas = components['schemas']

@@ -161,7 +161,7 @@ def get_summary(
         if can_view_leaves
         else [],
         my_records=_my_records(db, user=user, today=today)
-        if user is not None and perm_service.has_capability(db, user, "books.view")
+        if user is not None and perm_service.can_open_papers(db, user)
         else None,
         unread_mail=_unread_mail(db, user=user)
         if user is not None and perm_service.has_capability(db, user, "ledger.view")

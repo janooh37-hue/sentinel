@@ -1,11 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { QUICK_ACTION_IDS } from '@/lib/dashboardLayout'
 import type * as ApiModule from '@/lib/api'
-import i18n from '@/lib/i18n'
+import '@/lib/i18n'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
@@ -82,7 +81,9 @@ const admin: AdminUserRead = {
 
 const pageCaps = [
   'employees.view',
+  'books.ledger',
   'ledger.view',
+  'ledger.send',
   'leaves.view',
   'documents.generate',
   'books.view',
@@ -109,6 +110,7 @@ function permissionFixture(over: Partial<UserPermissionRead> = {}): UserPermissi
     'books.service.General Book',
     'books.servicerecords.General Book',
     'books.category.1/1',
+    'books.writecategory.1/1',
     'documents.duty_transfer',
   ]
   return {
@@ -117,35 +119,11 @@ function permissionFixture(over: Partial<UserPermissionRead> = {}): UserPermissi
     is_admin: false,
     effective: defaults,
     role_defaults: defaults,
-    // Report is fully hidden: creation and records are both denied.
-    overrides: {
-      'books.service.Report': 'deny',
-      'books.servicerecords.Report': 'deny',
-    },
+    overrides: {},
+    temporary: [],
+    ceiling: null,
     ...over,
   }
-}
-
-const allServiceCaps = [
-  ...QUICK_ACTION_IDS.flatMap((id) => [
-    `books.service.${id}`,
-    `books.servicerecords.${id}`,
-  ]),
-  'books.service.other',
-  'books.servicerecords.other',
-]
-
-/** Every service on Full — nothing hidden, every tri-state control canonical. */
-function allVisibleFixture(): UserPermissionRead {
-  const caps = [
-    ...pageCaps,
-    ...allServiceCaps,
-    'documents.duty_transfer',
-    'friday_duty.manage',
-    'workforce.duty_cover.manage',
-    ...categoryCapabilities.map((entry) => entry.id),
-  ]
-  return permissionFixture({ effective: caps, role_defaults: caps, overrides: {} })
 }
 
 const pendingRequest: PermissionRequestRead = {
@@ -190,8 +168,19 @@ const categoryCapabilities = [
 
 const capabilities: CapabilityRead[] = [
   catalogEntry('books.view', 'books', 'View records', 'Browse record books.'),
+  catalogEntry('books.ledger', 'books_ledger', 'Use Books Ledger', 'Send correspondence.'),
+  catalogEntry('ledger.view', 'ledger', 'Open Email', 'Read email.'),
+  catalogEntry('ledger.send', 'ledger', 'Hand off email', 'Send email.'),
   catalogEntry('employees.view', 'employees', 'View employees', 'Browse employee profiles.'),
-  catalogEntry('books.service.other', 'books', 'Records without a service', 'Create other records.'),
+  catalogEntry('leaves.view', 'leaves', 'View leaves', 'See absences.'),
+  catalogEntry('documents.generate', 'documents', 'Generate documents', 'Create documents.'),
+  catalogEntry('friday_duty.view', 'friday_duty', 'View Friday rosters', 'See rosters.'),
+  catalogEntry('friday_duty.manage', 'friday_duty', 'Manage Friday duty', 'Edit rosters.'),
+  ...['General Book', 'Report', 'other'].flatMap((id) => [
+    catalogEntry(`books.service.${id}`, 'services', id, `Create ${id}.`),
+    catalogEntry(`books.servicerecords.${id}`, 'books', `Records: ${id}`, `See ${id}.`),
+  ]),
+  catalogEntry('books.writecategory.1/1', 'write_categories', 'Write in Classification 1', 'Write there.'),
   catalogEntry('documents.duty_transfer', 'documents', 'Transfer duty locations', 'Move employees.'),
   ...categoryCapabilities,
 ]
@@ -300,60 +289,167 @@ function studioGrid(rail: HTMLElement): HTMLElement {
   return grid
 }
 
-const SERVICE_STATES = ['Full', 'Records only', 'Hidden'] as const
-type ServiceStateLabel = (typeof SERVICE_STATES)[number]
-
-function serviceRadio(name: string, state: ServiceStateLabel): HTMLElement {
-  return within(screen.getByRole('radiogroup', { name })).getByRole('radio', { name: state })
+async function openGroup(name: string): Promise<HTMLElement> {
+  const group = await screen.findByRole('region', { name })
+  const toggle = within(group).getByRole('button', { name: new RegExp(`^${name}`) })
+  if (toggle.getAttribute('aria-expanded') === 'false') await userEvent.click(toggle)
+  return group
 }
 
-/** The control's own row: the nearest ancestor that also renders the service
- *  name, whatever wrapper depth the layout uses. */
-function serviceRow(name: string): HTMLElement {
-  let node = screen.getByRole('radiogroup', { name }).parentElement
-  while (node != null && within(node).queryAllByText(name).length === 0) {
-    node = node.parentElement
-  }
-  if (node == null) throw new Error(`No row renders a visible name for ${name}`)
-  return node
+function choice(group: HTMLElement, service: string, state: string): HTMLElement {
+  return within(within(group).getByRole('radiogroup', { name: service })).getByRole('radio', { name: state })
 }
 
-/** The one checked segment of a service control — what the admin actually sees. */
-function serviceState(name: string): ServiceStateLabel {
-  const checked = SERVICE_STATES.filter(
-    (state) => serviceRadio(name, state).getAttribute('aria-checked') === 'true',
-  )
-  const [only] = checked
-  if (checked.length !== 1 || only === undefined) {
-    throw new Error(`${name} has ${checked.length} checked states: ${checked.join(', ')}`)
-  }
-  return only
-}
+const saved = () => vi.mocked(api.setUserPermissionsBulk).mock.calls
 
-/** Selection must carry a shape, not only a hue: the active segment renders a
- *  check glyph (WCAG 1.4.1 — never state by colour alone). */
-function checkGlyph(radio: HTMLElement): Element | null {
-  return radio.querySelector('svg.lucide-check')
-}
-
-function hiddenPill(): HTMLElement {
-  return screen.getByText(
-    (_, element) =>
-      element?.tagName === 'SPAN' &&
-      /^\d+ hidden$/.test(element.textContent?.trim() ?? '') &&
-      element.querySelector('strong') != null,
-  )
-}
-
-function hiddenTotal(): number {
-  return Number(hiddenPill().querySelector('strong')?.textContent ?? '')
-}
-
-describe('PermissionsPage Mirror editor', () => {
+describe('PermissionsPage', () => {
   beforeEach(() => vi.clearAllMocks())
   afterEach(() => vi.restoreAllMocks())
 
-  it.each([false, true])('shows attendance scope for the edited user on mobile=%s and hides it when people-view is denied', async (mobile) => {
+  it('puts Books Ledger, Records and Email under separate switches', async () => {
+    renderPage(permissionFixture(), { requests: [] })
+    const email = await screen.findByRole('region', { name: 'Email' })
+    await userEvent.click(within(email).getByRole('switch', { name: 'Open Email' }))
+    // Everything inside Email goes with it; the role still decides Books Ledger and Records.
+    await waitFor(() => expect(saved()).toEqual([[operator.id, [
+      { capability: 'ledger.view', effect: 'deny' },
+      { capability: 'ledger.send', effect: 'deny' },
+    ]]]))
+    expect(within(screen.getByRole('region', { name: 'Books Ledger' })).getByRole('switch')).toBeChecked()
+    expect(within(screen.getByRole('region', { name: 'Records' })).getByRole('switch', { name: 'View records' })).toBeChecked()
+  })
+
+  it('leaves the permissions inside a service alone when Records is turned off', async () => {
+    renderPage(permissionFixture(), { requests: [] })
+    const records = await screen.findByRole('region', { name: 'Records' })
+    await userEvent.click(within(records).getByRole('switch', { name: 'View records' }))
+    await waitFor(() => expect(saved()).toEqual([[operator.id, [{ capability: 'books.view', effect: 'deny' }]]]))
+  })
+
+  it('writes both halves of a service in one save and clears what the role already gives', async () => {
+    renderPage(permissionFixture(), { requests: [] })
+    const group = await openGroup('General Book & Reports')
+    expect(choice(group, 'General Book', 'Create & see')).toBeChecked()
+    await userEvent.click(choice(group, 'General Book', 'See only'))
+    await waitFor(() => expect(saved()[0]).toEqual([operator.id, [
+      { capability: 'books.service.General Book', effect: 'deny' },
+      { capability: 'books.servicerecords.General Book', effect: null },
+    ]]))
+    // Report is not in this role, so choosing it is an explicit grant.
+    await waitFor(() => expect(choice(group, 'Report', 'Create & see')).toHaveAttribute('aria-disabled', 'false'))
+    await userEvent.click(choice(group, 'Report', 'Create & see'))
+    await waitFor(() => expect(saved()[1]).toEqual([operator.id, [
+      { capability: 'books.service.Report', effect: 'grant' },
+      { capability: 'books.servicerecords.Report', effect: 'grant' },
+    ]]))
+  })
+
+  it('limits the categories a person can write without touching what they can see', async () => {
+    renderPage(permissionFixture(), { requests: [] })
+    const group = await openGroup('General Book & Reports')
+    const write = within(group).getByRole('group', { name: 'General Book categories this person can write' })
+    await userEvent.click(within(write).getByRole('checkbox', { name: '1/1 Classification 1' }))
+    await waitFor(() => expect(saved()).toEqual([[operator.id, [{ capability: 'books.writecategory.1/1', effect: 'deny' }]]]))
+  })
+
+  it('shows a category hidden in Records as not writable and says why', async () => {
+    const base = permissionFixture()
+    renderPage(permissionFixture({
+      effective: base.effective.filter((id) => id !== 'books.category.1/1'),
+      overrides: { 'books.category.1/1': 'deny' },
+    }), { requests: [] })
+    const group = await openGroup('General Book & Reports')
+    const box = within(group).getByRole('checkbox', { name: /^1\/1 Classification 1 ?Hidden under Records$/ })
+    expect(box).not.toBeChecked()
+    await userEvent.click(box)
+    expect(saved()).toEqual([])
+  })
+
+  it('says when General Book cannot work without Books Ledger or Records', async () => {
+    const base = permissionFixture()
+    const without = (...ids: string[]) => permissionFixture({ effective: base.effective.filter((id) => !ids.includes(id)) })
+    const first = renderPage(without('books.view'), { requests: [] })
+    await openGroup('General Book & Reports')
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    first.unmount()
+    renderPage(without('books.view', 'books.ledger'), { requests: [] })
+    await openGroup('General Book & Reports')
+    expect(screen.getByRole('note')).toHaveTextContent('Turn on Books Ledger or Records')
+  })
+
+  it('never offers a role-only permission the person does not hold', async () => {
+    const admins: CapabilityRead = { ...catalogEntry('users.manage', 'users', 'Manage users', 'Admin only.'), sensitive: true, requestable: false }
+    renderPage(permissionFixture(), { requests: [], capabilities: [...capabilities, admins] })
+    await screen.findByRole('region', { name: 'Records' })
+    expect(screen.queryByRole('region', { name: 'Application' })).not.toBeInTheDocument()
+  })
+
+  it('offers a fixed-scope account only what its role can hold', async () => {
+    renderPage(
+      permissionFixture({ role: 'fleet_reporter', ceiling: ['books.view', 'vehicles.view'] }),
+      { users: [{ ...operator, role: 'fleet_reporter' }], requests: [] },
+    )
+    expect(await screen.findByRole('region', { name: 'Records' })).toBeVisible()
+    for (const name of ['Books Ledger', 'Email', 'General Book & Reports', 'Duty & attendance']) {
+      expect(screen.queryByRole('region', { name })).not.toBeInTheDocument()
+    }
+  })
+
+  it('finds a permission by name inside a closed service and keeps unknown ones reachable', async () => {
+    renderPage(permissionFixture(), {
+      requests: [],
+      capabilities: [...capabilities, catalogEntry('custom.export', 'custom', 'Export case register', 'Download it.')],
+    })
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search permissions…' }), 'case reg')
+    expect(screen.getByRole('switch', { name: 'Export case register' })).toBeVisible()
+    expect(screen.queryByRole('region', { name: 'Records' })).not.toBeInTheDocument()
+  })
+
+  it('rolls back a failed save and blocks other changes until it settles', async () => {
+    const deferred = createDeferred<UserPermissionRead>()
+    renderPage(permissionFixture(), { requests: [] })
+    vi.mocked(api.setUserPermissionsBulk).mockReturnValue(deferred.promise)
+    const mirror = await openDesktopPreview()
+    const group = await openGroup('General Book & Reports')
+    const only = choice(group, 'General Book', 'See only')
+    await userEvent.click(only)
+    await waitFor(() => expect(only).toBeChecked())
+    expect(within(mirror).queryByText('General Book')).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(only)
+    const email = within(screen.getByRole('region', { name: 'Email' })).getByRole('switch', { name: 'Open Email' })
+    expect(email).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(email)
+    expect(saved()).toHaveLength(1)
+
+    deferred.reject(new Error('save failed'))
+    await waitFor(() => expect(choice(group, 'General Book', 'Create & see')).toBeChecked())
+    expect(email).toHaveAttribute('aria-disabled', 'false')
+    expect(toast.error).toHaveBeenCalledWith("Couldn't update the permission.")
+  })
+
+  it('resets a service to the role', async () => {
+    const base = permissionFixture()
+    renderPage(permissionFixture({
+      effective: base.effective.filter((id) => id !== 'ledger.send'),
+      overrides: { 'ledger.send': 'deny' },
+    }), { requests: [] })
+    const group = await openGroup('Email')
+    await userEvent.click(within(group).getByRole('button', { name: 'Reset to the role' }))
+    await waitFor(() => expect(saved()).toEqual([[operator.id, [{ capability: 'ledger.send', effect: null }]]]))
+  })
+
+  it('offers Friday duty as hidden, view or manage', async () => {
+    renderPage(permissionFixture(), { requests: [] })
+    const group = await openGroup('Duty & attendance')
+    expect(choice(group, 'Friday Duty', 'Hidden')).toBeChecked()
+    await userEvent.click(choice(group, 'Friday Duty', 'View'))
+    await waitFor(() => expect(saved()).toEqual([[operator.id, [
+      { capability: 'friday_duty.view', effect: 'grant' },
+      { capability: 'friday_duty.manage', effect: null },
+    ]]]))
+  })
+
+  it.each([false, true])('shows the attendance scope while the person can see absences on mobile=%s', async (mobile) => {
     vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
       matches: mobile && query === '(max-width: 759px)',
       media: query,
@@ -364,129 +460,14 @@ describe('PermissionsPage Mirror editor', () => {
       removeListener: vi.fn(),
       dispatchEvent: vi.fn(),
     }))
-    const everything = permissionFixture()
-    // The scope covers absences too, so those rights would keep it on the page.
-    const base = { ...everything, effective: everything.effective.filter((cap) => !cap.startsWith('leaves.')) }
-    const withPeople = { ...base, effective: [...base.effective, 'workforce.people.view'] }
-    renderPage(withPeople, {
-      capabilities: [...capabilities, catalogEntry('workforce.people.view', 'workforce', 'View workforce people', 'View other employees’ attendance.')],
-    })
-    expect(await screen.findByRole('heading', { name: 'Attendance and absence scope' })).toBeVisible()
-    const controls = await screen.findByRole('group', { name: 'View workforce people' })
-    vi.mocked(api.setUserPermission).mockResolvedValue({
-      ...base, overrides: { ...base.overrides, 'workforce.people.view': 'deny' },
-    })
-    await userEvent.click(within(controls).getByRole('button', { name: 'Deny' }))
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Attendance and absence scope' })).not.toBeInTheDocument())
-  })
-
-  it('announces truthful blueprint and chip state on the approved paper/device surfaces', async () => {
-    renderPage()
-
-    expect(await screen.findByRole('heading', { name: 'Permissions studio' })).toBeVisible()
-    expect(screen.getAllByRole('heading', { name: 'Permissions studio' })).toHaveLength(1)
-    expect(await findPeopleRail()).toBeVisible()
-    expect(screen.getByRole('button', { name: /Mariam Hassan/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    expect(screen.getByRole('button', { name: /System Admin/ })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    )
-
-    const blueprint = await screen.findByRole('region', { name: 'Permission blueprint' })
-    const dashboard = within(blueprint).getByRole('button', {
-      name: /Dashboard Always visible — cannot be denied/,
-    })
-    expect(dashboard).toHaveAttribute('aria-pressed', 'true')
-    expect(dashboard).toHaveAttribute('aria-disabled', 'true')
-    await userEvent.click(dashboard)
-    expect(api.setUserPermission).not.toHaveBeenCalled()
-
-    // Services are tri-state: the row keeps its artwork and every segment is
-    // labelled, so state is never communicated by colour alone.
-    const generalBook = within(blueprint).getByRole('radiogroup', { name: 'General Book' })
-    const generalBookRow = serviceRow('General Book')
-    expect(within(generalBookRow).getAllByText('General Book')[0]).toBeVisible()
-    expect(generalBookRow.querySelector('img[src*="service-icons"]')).toBeInTheDocument()
-    expect(within(generalBookRow).queryByText('📓')).not.toBeInTheDocument()
-    for (const state of SERVICE_STATES) {
-      expect(within(generalBook).getByText(state)).toBeVisible()
-    }
-    expect(serviceState('General Book')).toBe('Full')
-    const fullRadio = serviceRadio('General Book', 'Full')
-    expect(checkGlyph(fullRadio)).not.toBeNull()
-    for (const state of ['Records only', 'Hidden'] as const) {
-      expect(checkGlyph(serviceRadio('General Book', state))).toBeNull()
-    }
-    expect(serviceState('Report')).toBe('Hidden')
-    const hiddenRadio = serviceRadio('Report', 'Hidden')
-    expect(checkGlyph(hiddenRadio)).not.toBeNull()
-    expect(checkGlyph(serviceRadio('Report', 'Full'))).toBeNull()
-
-    // The legend is the only place the three states are explained, so every
-    // radiogroup has to point at it instead of leaving it visually adjacent.
-    const legend = within(blueprint).getByText(
-      /Full — can create it and sees its records · Records only — hidden under Services, records stay visible · Hidden — no tile, no records/,
-    )
-    expect(legend).toBeVisible()
-    expect(legend.id).toBeTruthy()
-    expect(generalBook).toHaveAttribute('aria-describedby', legend.id)
-    expect(within(blueprint).getByRole('radiogroup', { name: 'Report' })).toHaveAttribute(
-      'aria-describedby',
-      legend.id,
-    )
-
-    const mirror = await openDesktopPreview()
-    expect(within(mirror).getAllByText('General Book').length).toBeGreaterThan(0)
-    expect(mirror.querySelectorAll('img[src*="service-icons"]').length).toBeGreaterThan(0)
-    expect(within(mirror).queryByText('Report')).not.toBeInTheDocument()
-    expect(within(mirror).getByText('Classification 1')).toBeVisible()
-  })
-
-  it('lists every catalog category in catalog order, including all General Book classifications', async () => {
-    renderPage()
-    const blueprint = await screen.findByRole('region', { name: 'Permission blueprint' })
-    await within(blueprint).findByRole('button', { name: /Classification 15 Deny/ })
-    const categories = within(blueprint).getAllByRole('button').filter(
-      (button) => /Classification \d+ (Deny|Grant)/.test(button.textContent ?? ''),
-    )
-    expect(categories.map((button) => button.querySelector('bdi')?.textContent)).toEqual(
-      categoryCapabilities.map((entry) => entry.label_en),
-    )
-    for (const [index, button] of categories.entries()) {
-      expect(button).toHaveAccessibleDescription(categoryCapabilities[index]!.description_en!)
-    }
-  })
-
-  it('toggles duty transfer as one capability and updates its preview and hidden count', async () => {
-    const base = allVisibleFixture()
-    const deferred = createDeferred<UserPermissionRead>()
+    const base = permissionFixture()
     renderPage(base, { requests: [] })
-    vi.mocked(api.setUserPermission).mockReturnValue(deferred.promise)
-    const button = await screen.findByRole('button', { name: /Transfer duty locations Grant/ })
-    expect(button.querySelector('[data-service-artwork="duty-locations"]')).toBeInTheDocument()
-    const mirror = await openDesktopPreview()
-    expect(within(mirror).getByText('Transfer duty locations')).toBeVisible()
-    expect(hiddenTotal()).toBe(0)
-
-    await userEvent.click(button)
-    expect(api.setUserPermission).toHaveBeenCalledWith(
-      operator.id,
-      'documents.duty_transfer',
-      'deny',
+    expect(await screen.findByRole('heading', { name: 'Attendance and absence scope' })).toBeVisible()
+    vi.mocked(api.setUserPermissionsBulk).mockResolvedValue(
+      permissionFixture({ effective: base.effective.filter((id) => id !== 'leaves.view'), overrides: { 'leaves.view': 'deny' } }),
     )
-    expect(api.setUserPermissionsBulk).not.toHaveBeenCalled()
-    await waitFor(() => expect(hiddenTotal()).toBe(1))
-    expect(within(mirror).queryByText('Transfer duty locations')).not.toBeInTheDocument()
-    expect(button).toHaveAttribute('aria-pressed', 'false')
-    deferred.resolve({
-      ...base,
-      effective: base.effective.filter((cap) => cap !== 'documents.duty_transfer'),
-      overrides: { 'documents.duty_transfer': 'deny' },
-    })
-    await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'false'))
+    await userEvent.click(within(screen.getByRole('region', { name: 'Leaves' })).getByRole('switch'))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Attendance and absence scope' })).not.toBeInTheDocument())
   })
 
   it('shows the admin explanation without falling back to another user', async () => {
@@ -522,270 +503,6 @@ describe('PermissionsPage Mirror editor', () => {
     expect(screen.queryByText('Always full access')).not.toBeInTheDocument()
   })
 
-  it('denies a page with the single-capability write and hides it from the preview', async () => {
-    const base = permissionFixture()
-    const deferred = createDeferred<UserPermissionRead>()
-    renderPage()
-    vi.mocked(api.setUserPermission).mockReturnValue(deferred.promise)
-
-    const mirror = await openDesktopPreview()
-    expect(within(mirror).getByText('Employees')).toBeVisible()
-
-    await userEvent.click(screen.getByRole('button', { name: /Employees Grant/ }))
-
-    expect(api.setUserPermission).toHaveBeenCalledWith(operator.id, 'employees.view', 'deny')
-    expect(api.setUserPermissionsBulk).not.toHaveBeenCalled()
-    expect(within(mirror).queryByText('Employees')).not.toBeInTheDocument()
-
-    deferred.resolve(
-      permissionFixture({
-        effective: base.effective.filter((capability) => capability !== 'employees.view'),
-        overrides: { ...base.overrides, 'employees.view': 'deny' },
-      }),
-    )
-  })
-
-  it('maps Vehicles page visibility to vehicles.view', async () => {
-    const base = permissionFixture()
-    renderPage()
-    vi.mocked(api.setUserPermission).mockResolvedValue(
-      permissionFixture({
-        effective: base.effective.filter((capability) => capability !== 'vehicles.view'),
-        overrides: { ...base.overrides, 'vehicles.view': 'deny' },
-      }),
-    )
-
-    await userEvent.click(await screen.findByRole('button', { name: /Vehicles Grant/ }))
-
-    await waitFor(() =>
-      expect(api.setUserPermission).toHaveBeenCalledWith(operator.id, 'vehicles.view', 'deny'),
-    )
-    expect(api.setUserPermissionsBulk).not.toHaveBeenCalled()
-  })
-
-  it('clears an explicit deny when restoring a denied category', async () => {
-    const base = permissionFixture()
-    renderPage(
-      permissionFixture({
-        effective: base.effective.filter(
-          (capability) => capability !== 'books.category.1/1',
-        ),
-        overrides: { ...base.overrides, 'books.category.1/1': 'deny' },
-      }),
-    )
-    vi.mocked(api.setUserPermission).mockResolvedValue(base)
-
-    await userEvent.click(await screen.findByRole('button', { name: /Classification 1 Deny/ }))
-
-    await waitFor(() =>
-      expect(api.setUserPermission).toHaveBeenCalledWith(
-        operator.id,
-        'books.category.1/1',
-        null,
-      ),
-    )
-    expect(api.setUserPermissionsBulk).not.toHaveBeenCalled()
-  })
-
-  it('moves a service to Records only with one atomic creation-deny, records-reset write', async () => {
-    const base = permissionFixture()
-    const deferred = createDeferred<UserPermissionRead>()
-    renderPage()
-    vi.mocked(api.setUserPermissionsBulk).mockReturnValue(deferred.promise)
-
-    const mirror = await openDesktopPreview()
-    const before = hiddenTotal()
-    expect(within(mirror).getByText('Classification 1')).toBeVisible()
-    expect(within(mirror).getAllByText('General Book').length).toBeGreaterThan(0)
-
-    await userEvent.click(serviceRadio('General Book', 'Records only'))
-
-    // One atomic write, creation first, records second.
-    expect(api.setUserPermissionsBulk).toHaveBeenCalledTimes(1)
-    expect(api.setUserPermissionsBulk).toHaveBeenCalledWith(operator.id, [
-      { capability: 'books.service.General Book', effect: 'deny' },
-      { capability: 'books.servicerecords.General Book', effect: null },
-    ])
-    expect(api.setUserPermission).not.toHaveBeenCalled()
-
-    // Optimistically the tile leaves the Services preview and the hidden pill
-    // counts it, while its records stay granted.
-    await waitFor(() => expect(serviceState('General Book')).toBe('Records only'))
-    const recordsRadio = serviceRadio('General Book', 'Records only')
-    expect(checkGlyph(recordsRadio)).not.toBeNull()
-    expect(checkGlyph(serviceRadio('General Book', 'Full'))).toBeNull()
-    expect(within(mirror).queryByText('General Book')).not.toBeInTheDocument()
-    expect(within(mirror).getByText('Classification 1')).toBeVisible()
-    expect(hiddenTotal()).toBe(before + 1)
-
-    deferred.resolve(
-      permissionFixture({
-        effective: base.effective.filter(
-          (capability) => capability !== 'books.service.General Book',
-        ),
-        overrides: { ...base.overrides, 'books.service.General Book': 'deny' },
-      }),
-    )
-  })
-
-  it('hides a service by denying creation and records together', async () => {
-    const base = permissionFixture()
-    renderPage()
-    vi.mocked(api.setUserPermissionsBulk).mockResolvedValue(
-      permissionFixture({
-        effective: base.effective.filter(
-          (capability) =>
-            capability !== 'books.service.General Book' &&
-            capability !== 'books.servicerecords.General Book',
-        ),
-        overrides: {
-          ...base.overrides,
-          'books.service.General Book': 'deny',
-          'books.servicerecords.General Book': 'deny',
-        },
-      }),
-    )
-
-    const mirror = await openDesktopPreview()
-    const before = hiddenTotal()
-
-    await userEvent.click(serviceRadio('General Book', 'Hidden'))
-
-    expect(api.setUserPermissionsBulk).toHaveBeenCalledTimes(1)
-    expect(api.setUserPermissionsBulk).toHaveBeenCalledWith(operator.id, [
-      { capability: 'books.service.General Book', effect: 'deny' },
-      { capability: 'books.servicerecords.General Book', effect: 'deny' },
-    ])
-    await waitFor(() => expect(serviceState('General Book')).toBe('Hidden'))
-    expect(within(mirror).queryByText('General Book')).not.toBeInTheDocument()
-    expect(hiddenTotal()).toBe(before + 1)
-  })
-
-  it('restores a hidden service to Full by clearing both overrides', async () => {
-    const base = permissionFixture()
-    // Report is implicitly granted by role and hidden by stored overrides.
-    const roleDefaults = [
-      ...base.role_defaults,
-      'books.service.Report',
-      'books.servicerecords.Report',
-    ]
-    const deferred = createDeferred<UserPermissionRead>()
-    renderPage(permissionFixture({ role_defaults: roleDefaults }))
-    vi.mocked(api.setUserPermissionsBulk).mockReturnValue(deferred.promise)
-
-    const mirror = await openDesktopPreview()
-    expect(serviceState('Report')).toBe('Hidden')
-    const before = hiddenTotal()
-
-    await userEvent.click(serviceRadio('Report', 'Full'))
-
-    expect(api.setUserPermissionsBulk).toHaveBeenCalledWith(operator.id, [
-      { capability: 'books.service.Report', effect: null },
-      { capability: 'books.servicerecords.Report', effect: null },
-    ])
-    await waitFor(() => expect(serviceState('Report')).toBe('Full'))
-    expect(within(mirror).getAllByText('Report').length).toBeGreaterThan(0)
-    expect(hiddenTotal()).toBe(before - 1)
-
-    deferred.resolve(
-      permissionFixture({
-        effective: roleDefaults,
-        role_defaults: roleDefaults,
-        overrides: {},
-      }),
-    )
-  })
-
-  it('lists an opt-in service beyond the dashboard tiles and grants it explicitly', async () => {
-    const optIn: CapabilityRead = {
-      ...catalogEntry('books.service.Loan Request Form', 'services', 'Loan Request', ''),
-      default_roles: ['admin'],
-    }
-    renderPage(permissionFixture(), {
-      capabilities: [...capabilities, optIn],
-      extraTemplates: [{ id: 'Loan Request Form', name_en: 'Loan Request', name_ar: 'طلب قرض' }],
-    })
-
-    await screen.findByRole('region', { name: 'Permission blueprint' })
-    expect(await screen.findByRole('radiogroup', { name: 'Loan Request' })).toBeVisible()
-    expect(serviceState('Loan Request')).toBe('Hidden')
-
-    await userEvent.click(serviceRadio('Loan Request', 'Full'))
-
-    expect(api.setUserPermissionsBulk).toHaveBeenCalledWith(operator.id, [
-      { capability: 'books.service.Loan Request Form', effect: 'grant' },
-      { capability: 'books.servicerecords.Loan Request Form', effect: 'grant' },
-    ])
-  })
-
-  it('shows a create-allowed, records-denied pair as Hidden and heals it on the next choice', async () => {
-    const base = permissionFixture()
-    const deferred = createDeferred<UserPermissionRead>()
-    renderPage(
-      permissionFixture({
-        effective: base.effective.filter(
-          (capability) => capability !== 'books.servicerecords.General Book',
-        ),
-        overrides: { ...base.overrides, 'books.servicerecords.General Book': 'deny' },
-      }),
-    )
-    vi.mocked(api.setUserPermissionsBulk).mockReturnValue(deferred.promise)
-
-    await screen.findByRole('region', { name: 'Permission blueprint' })
-    expect(serviceState('General Book')).toBe('Hidden')
-
-    await userEvent.click(serviceRadio('General Book', 'Records only'))
-
-    // The next choice writes the canonical pair, whatever the stored mix was.
-    expect(api.setUserPermissionsBulk).toHaveBeenCalledWith(operator.id, [
-      { capability: 'books.service.General Book', effect: 'deny' },
-      { capability: 'books.servicerecords.General Book', effect: null },
-    ])
-    await waitFor(() => expect(serviceState('General Book')).toBe('Records only'))
-
-    deferred.resolve(
-      permissionFixture({
-        effective: base.effective.filter(
-          (capability) => capability !== 'books.service.General Book',
-        ),
-        overrides: { ...base.overrides, 'books.service.General Book': 'deny' },
-      }),
-    )
-  })
-
-  it('captions each service state from the pair the person actually has', async () => {
-    const base = permissionFixture()
-    renderPage()
-    vi.mocked(api.setUserPermissionsBulk).mockResolvedValue(
-      permissionFixture({
-        effective: base.effective.filter(
-          (capability) => capability !== 'books.service.General Book',
-        ),
-        overrides: { ...base.overrides, 'books.service.General Book': 'deny' },
-      }),
-    )
-
-    await screen.findByRole('region', { name: 'Permission blueprint' })
-    fireEvent.focus(serviceRadio('General Book', 'Full'))
-    expect(
-      await screen.findByText(
-        'General Book is available under Services and its records stay visible in Records.',
-      ),
-    ).toBeVisible()
-
-    fireEvent.focus(serviceRadio('Report', 'Hidden'))
-    expect(
-      await screen.findByText('Report is hidden everywhere — no Services tile and no records.'),
-    ).toBeVisible()
-
-    await userEvent.click(serviceRadio('General Book', 'Records only'))
-    expect(
-      await screen.findByText(
-        "General Book is hidden under Services and can't be created, but its records stay visible in Records.",
-      ),
-    ).toBeVisible()
-  })
-
   it('approves a selected user pending request permanently', async () => {
     renderPage()
 
@@ -798,71 +515,6 @@ describe('PermissionsPage Mirror editor', () => {
         decision: 'permanent',
       }),
     )
-  })
-
-  it('explains wholly denied mirror groups', async () => {
-    const emptyGroups = permissionFixture({
-      effective: [...pageCaps],
-      role_defaults: [...pageCaps],
-      overrides: {},
-    })
-    renderPage(emptyGroups, { requests: [] })
-    const emptyMirror = await openDesktopPreview()
-    expect(within(emptyMirror).getAllByText('Nothing here for this person')).toHaveLength(3)
-  })
-
-  it('rolls back a failed service write and blocks every other write until it settles', async () => {
-    const deferred = createDeferred<UserPermissionRead>()
-    renderPage()
-    vi.mocked(api.setUserPermissionsBulk).mockReturnValue(deferred.promise)
-    const mirror = await openDesktopPreview()
-    const advanced = (await screen.findByText('Advanced permissions')).closest('aside')
-    expect(advanced).not.toBeNull()
-
-    const before = hiddenTotal()
-    const recordsOnly = serviceRadio('General Book', 'Records only')
-    await userEvent.click(recordsOnly)
-
-    await waitFor(() => {
-      for (const name of ['General Book', 'Report', 'Records without a service']) {
-        for (const state of SERVICE_STATES) {
-          const radio = serviceRadio(name, state)
-          expect(radio).not.toBeDisabled()
-          expect(radio).toHaveAttribute('aria-disabled', 'true')
-          expect(radio).toHaveAttribute('aria-busy', 'true')
-        }
-      }
-      expect(screen.getByRole('button', { name: /Employees Grant/ })).toHaveAttribute(
-        'aria-disabled',
-        'true',
-      )
-      for (const button of within(
-        within(advanced!).getByRole('group', { name: 'View records' }),
-      ).getAllByRole('button')) {
-        expect(button).not.toBeDisabled()
-        expect(button).toHaveAttribute('aria-disabled', 'true')
-      }
-      expect(document.activeElement).toBe(recordsOnly)
-    })
-
-    await userEvent.click(serviceRadio('Report', 'Full'))
-    await userEvent.click(screen.getByRole('button', { name: /Employees Grant/ }))
-    expect(api.setUserPermissionsBulk).toHaveBeenCalledTimes(1)
-    expect(api.setUserPermission).not.toHaveBeenCalled()
-    expect(serviceState('General Book')).toBe('Records only')
-    expect(hiddenTotal()).toBe(before + 1)
-
-    deferred.reject(new Error('save failed'))
-
-    await waitFor(() => {
-      expect(serviceState('General Book')).toBe('Full')
-      expect(within(mirror).getAllByText('General Book').length).toBeGreaterThan(0)
-      expect(serviceRadio('General Book', 'Full')).toHaveAttribute('aria-disabled', 'false')
-      expect(serviceRadio('General Book', 'Full')).toHaveAttribute('aria-busy', 'false')
-      expect(hiddenTotal()).toBe(before)
-      expect(document.activeElement).toBe(recordsOnly)
-    })
-    expect(toast.error).toHaveBeenCalledWith("Couldn't update the permission.")
   })
 
   it('invalidates the request owner when another user is selected before the decision settles', async () => {
@@ -911,44 +563,6 @@ describe('PermissionsPage Mirror editor', () => {
     expect(within(mirror).getByText('Classification 1')).toBeVisible()
   })
 
-  it('warns when Records is denied and books.approve is the only warning trigger', async () => {
-    const base = permissionFixture()
-    const noRecordsView = permissionFixture({
-      effective: [
-        ...base.effective.filter(
-          (capability) => capability !== 'books.view' && capability !== 'documents.generate',
-        ),
-        'books.approve',
-      ],
-      overrides: { ...base.overrides, 'books.view': 'deny' },
-    })
-    renderPage(noRecordsView, { requests: [] })
-
-    const warning = await screen.findByRole('note')
-    expect(warning).toHaveTextContent('cannot create or browse records')
-    expect(warning).toHaveTextContent('records awaiting their approval')
-  })
-
-  it('removes creation and record previews when books.view is the only missing prerequisite', async () => {
-    const base = permissionFixture()
-    const noRecordsView = permissionFixture({
-      effective: base.effective.filter((capability) => capability !== 'books.view'),
-      overrides: { ...base.overrides, 'books.view': 'deny' },
-    })
-    renderPage(noRecordsView, { requests: [] })
-
-    const mirror = await openDesktopPreview()
-    expect(within(mirror).queryByRole('heading', { name: 'Services' })).not.toBeInTheDocument()
-    expect(within(mirror).queryByRole('heading', { name: 'Quick actions' })).not.toBeInTheDocument()
-    expect(
-      within(mirror).queryByRole('heading', { name: 'Record categories' }),
-    ).not.toBeInTheDocument()
-
-    const recordsTile = screen.getByRole('button', { name: /Records Deny/ })
-    fireEvent.focus(recordsTile)
-    expect(await screen.findByText(/Records hidden/)).toHaveTextContent('creation blocked')
-  })
-
   it('renders a pending request from its runtime catalog entry', async () => {
     const requested = catalogEntry(
       'custom.export',
@@ -972,48 +586,6 @@ describe('PermissionsPage Mirror editor', () => {
     expect(within(requestStrip!).getByText('Download the case register.')).toBeVisible()
   })
 
-  it('explains records without a service and keeps its tri-state capability pair', async () => {
-    const allVisible = allVisibleFixture()
-    renderPage(allVisible, { requests: [] })
-    vi.mocked(api.setUserPermissionsBulk).mockResolvedValue({
-      ...allVisible,
-      effective: allVisible.effective.filter(
-        (capability) =>
-          capability !== 'books.service.other' &&
-          capability !== 'books.servicerecords.other',
-      ),
-      overrides: {
-        'books.service.other': 'deny',
-        'books.servicerecords.other': 'deny',
-      },
-    })
-
-    const blueprint = await screen.findByRole('region', { name: 'Permission blueprint' })
-    expect(within(blueprint).getByRole('radiogroup', { name: 'Records without a service' })).toBeVisible()
-    expect(serviceState('Records without a service')).toBe('Full')
-    expect(within(blueprint).getByText('Manual register entries')).toBeVisible()
-    expect(within(blueprint).getByText('Unfinished Word drafts and legacy records with no matching service')).toBeVisible()
-    expect(within(blueprint).getByText('Records from retired forms')).toBeVisible()
-    expect(within(blueprint).getByRole('link', { name: 'View these records' })).toHaveAttribute(
-      'href',
-      '/books?service=other',
-    )
-    const mirror = await openDesktopPreview()
-    expect(within(mirror).queryByText('Records without a service')).not.toBeInTheDocument()
-    expect(hiddenTotal()).toBe(0)
-
-    await userEvent.click(serviceRadio('Records without a service', 'Hidden'))
-
-    expect(api.setUserPermissionsBulk).toHaveBeenCalledWith(operator.id, [
-      { capability: 'books.service.other', effect: 'deny' },
-      { capability: 'books.servicerecords.other', effect: 'deny' },
-    ])
-    await waitFor(() => expect(serviceState('Records without a service')).toBe('Hidden'))
-    expect(hiddenTotal()).toBe(1)
-    // This bucket has no Services tile, so the preview never lists it.
-    expect(within(mirror).queryByText('Records without a service')).not.toBeInTheDocument()
-  })
-
   it('treats a disabled admin deep-link as unavailable instead of full access', async () => {
     const disabledAdmin: AdminUserRead = { ...admin, status: 'disabled' }
     renderPage(permissionFixture(), {
@@ -1031,7 +603,7 @@ describe('PermissionsPage Mirror editor', () => {
   it('keeps the desktop mirror unmounted until the workspace preview strip is opened', async () => {
     renderPage()
 
-    await screen.findByRole('region', { name: 'Permission blueprint' })
+    await screen.findByRole('region', { name: 'Permissions by service' })
     expect(screen.queryByTestId('mirror-device')).not.toBeInTheDocument()
 
     const openToggle = screen.getByRole('button', { name: 'Open preview' })
@@ -1058,23 +630,6 @@ describe('PermissionsPage Mirror editor', () => {
 
     expect(screen.queryByTestId('mirror-device')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open preview' })).toBeVisible()
-  })
-
-  it('keeps Arabic headings from inheriting uppercase letter spacing', async () => {
-    renderPage()
-    const rail = await findPeopleRail()
-    // Arabic is cursive: letter-spacing on an uppercase micro-label breaks the
-    // joins, so every new uppercase heading opts out under dir=rtl.
-    expect(within(rail).getByRole('heading', { level: 2, name: 'People' })).toHaveClass(
-      'rtl:tracking-normal',
-    )
-
-    const blueprint = await screen.findByRole('region', { name: 'Permission blueprint' })
-    for (const name of ['Pages', 'Services', 'Record categories']) {
-      expect(within(blueprint).getByRole('heading', { level: 3, name })).toHaveClass(
-        'rtl:tracking-normal',
-      )
-    }
   })
 
   it('filters the People rail by name and keeps the active-account count truthful', async () => {
@@ -1107,267 +662,6 @@ describe('PermissionsPage Mirror editor', () => {
 
     renderPage(permissionFixture(), { users: [operator] })
     expect(within(await findPeopleRail()).getByText('1 active account')).toBeVisible()
-  })
-
-  it.each(['inmate_reporter', 'fleet_reporter'] as const)('does not offer duty grants to a fixed %s account', async (role) => {
-    renderPage(permissionFixture({ role }), { users: [{ ...operator, role }], requests: [] })
-    await screen.findByRole('heading', { name: i18n.t('access.permissions.mirror.blueprintServices') })
-    expect(screen.queryByRole('radiogroup', { name: i18n.t('fridayDuty.title') })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: new RegExp(i18n.t('access.permissions.mirror.coverManage')) })).not.toBeInTheDocument()
-  })
-
-  it('offers Friday hidden, view and manage without document permissions and previews the tile', async () => {
-    const noDocs = permissionFixture({
-      effective: ['employees.view', 'leaves.view'],
-      role_defaults: ['employees.view', 'leaves.view'],
-      overrides: {},
-    })
-    const viewPerms = permissionFixture({
-      effective: [...noDocs.effective, 'friday_duty.view'],
-      role_defaults: noDocs.role_defaults,
-      overrides: { 'friday_duty.view': 'grant' },
-    })
-    const managePerms = permissionFixture({
-      effective: [...noDocs.effective, 'friday_duty.manage'],
-      role_defaults: noDocs.role_defaults,
-      overrides: { 'friday_duty.manage': 'grant' },
-    })
-    vi.mocked(api.setUserPermissionsBulk)
-      .mockResolvedValueOnce(viewPerms)
-      .mockResolvedValueOnce(managePerms)
-      .mockResolvedValueOnce(noDocs)
-    renderPage(noDocs, { requests: [] })
-
-    const friday = await screen.findByRole('radiogroup', { name: i18n.t('fridayDuty.title') })
-    const hiddenRadio = within(friday).getByRole('radio', {
-      name: i18n.t('access.permissions.mirror.svcHidden'),
-    })
-    const viewRadio = within(friday).getByRole('radio', {
-      name: i18n.t('access.permissions.mirror.fridayView'),
-    })
-    const manageRadio = within(friday).getByRole('radio', {
-      name: i18n.t('access.permissions.mirror.fridayManage'),
-    })
-    expect(hiddenRadio).toHaveAttribute('aria-checked', 'true')
-    expect(friday).toHaveAttribute('aria-describedby', 'permissions-friday-duty-legend')
-    expect(screen.getByText(i18n.t('access.permissions.mirror.fridayLegend'))).toBeVisible()
-
-    const mirror = await openDesktopPreview()
-    expect(
-      within(mirror).queryByRole('heading', {
-        name: i18n.t('access.permissions.mirror.blueprintServices'),
-      }),
-    ).not.toBeInTheDocument()
-    expect(within(mirror).queryByText(i18n.t('fridayDuty.title'))).not.toBeInTheDocument()
-
-    await userEvent.click(viewRadio)
-    await waitFor(() =>
-      expect(api.setUserPermissionsBulk).toHaveBeenLastCalledWith(operator.id, [
-        { capability: 'friday_duty.view', effect: 'grant' },
-        { capability: 'friday_duty.manage', effect: null },
-      ]),
-    )
-    await waitFor(() => {
-      expect(viewRadio).toHaveAttribute('aria-checked', 'true')
-      expect(viewRadio).toHaveAttribute('aria-busy', 'false')
-    })
-    expect(
-      within(mirror).getByRole('heading', {
-        name: i18n.t('access.permissions.mirror.blueprintServices'),
-      }),
-    ).toBeVisible()
-    expect(within(mirror).getByText(i18n.t('fridayDuty.title'))).toBeVisible()
-
-    await userEvent.click(manageRadio)
-    await waitFor(() =>
-      expect(api.setUserPermissionsBulk).toHaveBeenLastCalledWith(operator.id, [
-        { capability: 'friday_duty.view', effect: null },
-        { capability: 'friday_duty.manage', effect: 'grant' },
-      ]),
-    )
-    await waitFor(() => {
-      expect(manageRadio).toHaveAttribute('aria-checked', 'true')
-      expect(manageRadio).toHaveAttribute('aria-busy', 'false')
-    })
-
-    await userEvent.click(hiddenRadio)
-    await waitFor(() =>
-      expect(api.setUserPermissionsBulk).toHaveBeenLastCalledWith(operator.id, [
-        { capability: 'friday_duty.view', effect: null },
-        { capability: 'friday_duty.manage', effect: null },
-      ]),
-    )
-    await waitFor(() => {
-      expect(hiddenRadio).toHaveAttribute('aria-checked', 'true')
-      expect(hiddenRadio).toHaveAttribute('aria-busy', 'false')
-    })
-    expect(api.setUserPermission).not.toHaveBeenCalled()
-    expect(within(mirror).queryByText(i18n.t('fridayDuty.title'))).not.toBeInTheDocument()
-  })
-
-  it('clears a Friday override when the selected state matches the role default', async () => {
-    const denied = permissionFixture({
-      effective: ['employees.view'],
-      role_defaults: ['employees.view', 'friday_duty.manage'],
-      overrides: { 'friday_duty.manage': 'deny' },
-    })
-    const restored = permissionFixture({
-      effective: ['employees.view', 'friday_duty.manage'],
-      role_defaults: denied.role_defaults,
-      overrides: {},
-    })
-    renderPage(denied, { requests: [] })
-    vi.mocked(api.setUserPermissionsBulk).mockResolvedValueOnce(restored)
-
-    const friday = await screen.findByRole('radiogroup', { name: i18n.t('fridayDuty.title') })
-    const hiddenRadio = within(friday).getByRole('radio', {
-      name: i18n.t('access.permissions.mirror.svcHidden'),
-    })
-    const manageRadio = within(friday).getByRole('radio', {
-      name: i18n.t('access.permissions.mirror.fridayManage'),
-    })
-    expect(hiddenRadio).toHaveAttribute('aria-checked', 'true')
-
-    await userEvent.click(manageRadio)
-
-    expect(api.setUserPermissionsBulk).toHaveBeenCalledWith(operator.id, [
-      { capability: 'friday_duty.view', effect: null },
-      { capability: 'friday_duty.manage', effect: null },
-    ])
-    await waitFor(() => expect(manageRadio).toHaveAttribute('aria-checked', 'true'))
-  })
-
-  it('controls only cover management and keeps wider people-view access separate', async () => {
-    const peopleOnly = permissionFixture({
-      effective: ['employees.view', 'leaves.view', 'workforce.people.view'],
-      role_defaults: ['employees.view', 'leaves.view'],
-      overrides: { 'workforce.people.view': 'grant' },
-    })
-    const coverGranted = permissionFixture({
-      effective: [...peopleOnly.effective, 'workforce.duty_cover.manage'],
-      role_defaults: peopleOnly.role_defaults,
-      overrides: {
-        'workforce.people.view': 'grant',
-        'workforce.duty_cover.manage': 'grant',
-      },
-    })
-    vi.mocked(api.setUserPermission)
-      .mockResolvedValueOnce(coverGranted)
-      .mockResolvedValueOnce(peopleOnly)
-    renderPage(peopleOnly, {
-      requests: [],
-      capabilities: [
-        ...capabilities,
-        catalogEntry(
-          'workforce.people.view',
-          'workforce',
-          'View workforce people',
-          'View roster and attendance details inside assigned scope.',
-        ),
-        catalogEntry(
-          'workforce.duty_cover.manage',
-          'workforce',
-          'Manage temporary duty cover',
-          'Create, extend, return or cancel temporary cover.',
-        ),
-        catalogEntry(
-          'friday_duty.view',
-          'friday_duty',
-          'View Friday duty',
-          'Open issued Friday rosters.',
-        ),
-        catalogEntry(
-          'friday_duty.manage',
-          'friday_duty',
-          'Manage Friday duty',
-          'Issue or revise Friday rosters.',
-        ),
-      ],
-    })
-
-    const coverButton = await screen.findByRole('button', {
-      name: new RegExp(i18n.t('access.permissions.mirror.coverManage')),
-    })
-    expect(coverButton).toHaveAttribute('aria-pressed', 'false')
-    expect(coverButton).toHaveAccessibleDescription(
-      i18n.t('access.permissions.mirror.coverPeopleViewOn'),
-    )
-    const mirror = await openDesktopPreview()
-    expect(within(mirror).getByText(i18n.t('dutyLocations.cover.title'))).toBeVisible()
-
-    await userEvent.click(coverButton)
-    await waitFor(() =>
-      expect(api.setUserPermission).toHaveBeenLastCalledWith(
-        operator.id,
-        'workforce.duty_cover.manage',
-        'grant',
-      ),
-    )
-    await waitFor(() => {
-      expect(coverButton).toHaveAttribute('aria-pressed', 'true')
-      expect(coverButton).toHaveAttribute('aria-busy', 'false')
-    })
-
-    await userEvent.click(coverButton)
-    await waitFor(() =>
-      expect(api.setUserPermission).toHaveBeenLastCalledWith(
-        operator.id,
-        'workforce.duty_cover.manage',
-        null,
-      ),
-    )
-    await waitFor(() => expect(coverButton).toHaveAttribute('aria-pressed', 'false'))
-    expect(vi.mocked(api.setUserPermission).mock.calls).toEqual([
-      [operator.id, 'workforce.duty_cover.manage', 'grant'],
-      [operator.id, 'workforce.duty_cover.manage', null],
-    ])
-    expect(api.setUserPermissionsBulk).not.toHaveBeenCalled()
-  })
-
-  it('shows the duty cover scope editor when cover management is granted and hides it when denied', async () => {
-    const base = permissionFixture({
-      effective: ['employees.view'],
-      role_defaults: ['employees.view'],
-      overrides: {},
-    })
-    const granted = permissionFixture({
-      effective: ['employees.view', 'workforce.duty_cover.manage'],
-      role_defaults: base.role_defaults,
-      overrides: { 'workforce.duty_cover.manage': 'grant' },
-    })
-    renderPage(base, { requests: [] })
-    vi.mocked(api.setUserPermission)
-      .mockResolvedValueOnce(granted)
-      .mockResolvedValueOnce(base)
-
-    expect(
-      screen.queryByRole('heading', { name: i18n.t('access.permissions.scope.coverTitle') }),
-    ).not.toBeInTheDocument()
-    const coverButton = await screen.findByRole('button', {
-      name: new RegExp(i18n.t('access.permissions.mirror.coverManage')),
-    })
-    expect(coverButton).toHaveAccessibleDescription(
-      i18n.t('access.permissions.mirror.coverWiderHint'),
-    )
-
-    await userEvent.click(coverButton)
-    await waitFor(() =>
-      expect(
-        screen.getByRole('heading', { name: i18n.t('access.permissions.scope.coverTitle') }),
-      ).toBeVisible(),
-    )
-    await waitFor(() => expect(coverButton).toHaveAttribute('aria-busy', 'false'))
-
-    await userEvent.click(coverButton)
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('heading', { name: i18n.t('access.permissions.scope.coverTitle') }),
-      ).not.toBeInTheDocument(),
-    )
-    expect(vi.mocked(api.setUserPermission).mock.calls).toEqual([
-      [operator.id, 'workforce.duty_cover.manage', 'grant'],
-      [operator.id, 'workforce.duty_cover.manage', null],
-    ])
   })
 
   it('toggles the People rail and announces its expanded state', async () => {

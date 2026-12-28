@@ -104,6 +104,13 @@ class AdminUserRead(ORMBase):
     line_manager_user_id: int | None = None
 
 
+class InitialPermission(BaseModel):
+    """One difference from the role's defaults, set with the account itself."""
+
+    capability: str = Field(min_length=1, max_length=64)
+    effect: Literal["grant", "deny"]
+
+
 class AdminUserCreateRequest(BaseModel):
     """Admin-issued account creation — a temporary password is generated."""
 
@@ -111,6 +118,7 @@ class AdminUserCreateRequest(BaseModel):
     employee_id: str | None = Field(max_length=16)
     display_name: str | None = Field(default=None, max_length=256)
     role: Literal["operator", "manager", "admin", "inmate_reporter", "fleet_reporter"] = "operator"
+    permissions: list[InitialPermission] = Field(default_factory=list, max_length=400)
 
 
 class AdminUserCreateResult(BaseModel):
@@ -131,6 +139,8 @@ class CompletePasswordSetupRequest(BaseModel):
 class ApproveRequest(BaseModel):
     role: str = "operator"
     employee_id: str | None = Field(max_length=16)
+    # Replaces every override the account has; omit to leave them untouched.
+    permissions: list[InitialPermission] | None = Field(default=None, max_length=400)
 
 
 class SetRoleRequest(BaseModel):
@@ -219,6 +229,18 @@ class UserPermissionRead(BaseModel):
     effective: list[str]
     role_defaults: list[str]
     overrides: dict[str, str]
+    # Held only until a set time, so never part of a copied set.
+    temporary: list[str]
+    # The most a scoped role can ever hold; null when the role has no ceiling.
+    ceiling: list[str] | None
+
+
+class RolePermissionRead(BaseModel):
+    """What a role starts with, for setting access before the account exists."""
+
+    role: str
+    role_defaults: list[str]
+    ceiling: list[str] | None
 
 
 class SetPermissionRequest(BaseModel):
@@ -239,7 +261,7 @@ class SetPermissionRequest(BaseModel):
 class SetPermissionBulkRequest(BaseModel):
     """Apply several override changes in one all-or-nothing call."""
 
-    items: list[SetPermissionRequest] = Field(min_length=1, max_length=200)
+    items: list[SetPermissionRequest] = Field(min_length=1, max_length=400)
 
 
 __all__ = [
@@ -247,11 +269,13 @@ __all__ = [
     "ApproveRequest",
     "AuditEntryRead",
     "CapabilityRead",
+    "InitialPermission",
     "LoginRequest",
     "RegisterRequest",
     "RegisterResult",
     "RejectRequest",
     "ResetPasswordRequest",
+    "RolePermissionRead",
     "SessionUser",
     "SetPermissionBulkRequest",
     "SetPermissionRequest",

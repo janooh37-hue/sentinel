@@ -48,6 +48,7 @@ import { BookStatusChips } from '@/components/books/BookStatusChips'
 import { WordSessionActions } from '@/components/books/BookWordActions'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { canSendEmail } from '@/lib/paperAccess'
 import { useAuth } from '@/lib/authContext'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useLocalStorage } from '@/lib/useLocalStorage'
@@ -146,6 +147,7 @@ function BooksRegister(): React.JSX.Element {
   const isInmateReporter = scopedRoleOf(user) === 'inmate_reporter'
   const canDelete = has('books.delete')
   const canSubmit = has('books.submit')
+  const canSendMail = !isScopedRole && canSendEmail(has)
   const navigate = useNavigate()
   const location = useLocation()
   const isMobile = useIsMobile()
@@ -579,6 +581,7 @@ function BooksRegister(): React.JSX.Element {
   }
 
   const handleAddToEmail = useCallback(async () => {
+    if (!canSendMail) return
     const results = await Promise.allSettled(selectedRows.map((row) => buildRecordBasketItem(row)))
     let added = 0
     for (const r of results) {
@@ -592,12 +595,13 @@ function BooksRegister(): React.JSX.Element {
     } else {
       toast(t('basket.tray.alreadyIn', { kind: t('basket.add') }))
     }
-  }, [selectedRows, t])
+  }, [selectedRows, t, canSendMail])
 
   // Single-record "Add to email" from the record pane (same enrichment as the
   // bulk multi-select; toasts added / already-in / not-found).
   const handleAddOneToEmail = useCallback(
     async (book: BookRead) => {
+      if (!canSendMail) return
       const item = await buildRecordBasketItem(book)
       if (!item) {
         toast.error(t('basket.addError'))
@@ -609,7 +613,7 @@ function BooksRegister(): React.JSX.Element {
         toast(t('basket.tray.alreadyIn', { kind: t('basket.add') }))
       }
     },
-    [t],
+    [t, canSendMail],
   )
 
   // ── Keyboard: J/K move the selection, Enter opens, Ctrl+Enter opens in a new
@@ -942,13 +946,15 @@ function BooksRegister(): React.JSX.Element {
                           </small>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleAddToEmail()}
-                        className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 motion-reduce:transition-none pointer-coarse:min-h-11"
-                      >
-                        {t('basket.addN', { count: selectedRows.length })}
-                      </button>
+                      {canSendMail && (
+                        <button
+                          type="button"
+                          onClick={() => void handleAddToEmail()}
+                          className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 motion-reduce:transition-none pointer-coarse:min-h-11"
+                        >
+                          {t('basket.addN', { count: selectedRows.length })}
+                        </button>
+                      )}
                       {canDelete && (
                         <button
                           type="button"

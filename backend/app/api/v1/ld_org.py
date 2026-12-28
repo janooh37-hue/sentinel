@@ -26,7 +26,7 @@ from .book_post import DB, Actor, WriteDB
 
 router = APIRouter(
     prefix="/book-post/org",
-    dependencies=[Depends(require_capability("books.view"))],
+    dependencies=[Depends(require_capability("books.ledger"))],
     tags=["Books Ledger"],
 )
 admin = APIRouter(dependencies=[Depends(require_capability("books.routing_admin"))])

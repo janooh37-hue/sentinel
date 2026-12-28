@@ -715,6 +715,8 @@ def test_letter_permission_is_independent_of_assignment(
     api_db.commit()
     home = _scoped_user(api_db, "letter-denied", unit="الموقع الأصلي", caps=(_MANAGE,))
     perm_service.set_user_override(api_db, home.id, denied_capability, "deny")
+    if denied_capability == "books.view":  # Books Ledger alone can also write.
+        perm_service.set_user_override(api_db, home.id, "books.ledger", "deny")
     client = _client(home)
     created = client.post(_BASE, json=_duty(employee.id))
     cover = _cover(created)

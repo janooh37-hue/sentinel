@@ -783,7 +783,7 @@ _KIND_META: dict[str, str] = {
     "review": "/books?status=pending",
     "decision": "/books/approvals?tab=sent",
     "scan": "/scan-inbox",
-    "email": "/ledger",
+    "email": "/email",
     "scanback": "/scan-back",
     "inbox": "/ledger?tab=books&scope=incoming",
     "monthly_review": notification_service.MONTHLY_TASKS_URL,

@@ -7,6 +7,8 @@ import { toast } from '@/lib/toast'
 import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { RECORDS_CAP } from '@/lib/paperAccess'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { WordSteps } from './WordSteps'
 
 const DocPdfCanvas = lazy(() => import('@/pages/application/DocPdfCanvas'))
@@ -18,9 +20,11 @@ export function WordTemplateSessionPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const locale = i18n.language.startsWith('ar') ? 'ar-AE' : 'en-GB'
   const qc = useQueryClient()
+  const { has } = useCapabilities()
+  const recordsHome = has(RECORDS_CAP) ? '/books' : '/ledger'
   const [discardOpen, setDiscardOpen] = useState(false)
   const [opened, setOpened] = useState(false)
-  const goBack = () => { if (window.history.state?.idx > 0) navigate(-1); else navigate('/books') }
+  const goBack = () => { if (window.history.state?.idx > 0) navigate(-1); else navigate(recordsHome) }
   const finishMutation = useMutation({
     mutationFn: () => api.finishTemplateSession(id),
     onMutate: () => toast.loading(t('books.word.savingTemplate')),
@@ -62,7 +66,7 @@ export function WordTemplateSessionPage(): React.JSX.Element {
   if (sessionQuery.error) return (
     <div className="space-y-3 p-3 sm:p-6">
       <p role="alert" className="text-destructive-text">{apiErrorMessage(sessionQuery.error)}</p>
-      <Button variant="secondary" className="min-h-11" onClick={() => navigate('/books', { replace: true })}>
+      <Button variant="secondary" className="min-h-11" onClick={() => navigate(recordsHome, { replace: true })}>
         {t('books.record.back')}
       </Button>
     </div>

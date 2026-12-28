@@ -63,7 +63,6 @@ from app.services.workforce_scope_service import (
 _LETTER_TEMPLATE = "General Book"
 _LETTER_CLASSIFICATION = "12/1"  # شؤون القوة, the same register as duty transfer letters
 _OPEN_LETTER_CAPS = {
-    "books.view",
     f"books.servicerecords.{_LETTER_TEMPLATE}",
     f"books.category.{_LETTER_CLASSIFICATION}",
 }
@@ -249,9 +248,11 @@ def _read_covers(
     book_join = and_(
         Book.id == DutyCover.letter_book_id, Book.deleted_at.is_(None), Book.voided_at.is_(None)
     )
-    can_open_letter = perm_service.effective_caps(db, user) >= _OPEN_LETTER_CAPS
+    can_open_letter = perm_service.can_open_papers(db, user) and perm_service.effective_caps(
+        db, user
+    ).issuperset(_OPEN_LETTER_CAPS)
     if can_open_letter:
-        # The three capabilities never override a particular book's confidentiality.
+        # These capabilities never override a particular book's confidentiality.
         visible_book = book_service.user_visibility_clause(db, user)
         if visible_book is not None:
             book_join = and_(book_join, visible_book)

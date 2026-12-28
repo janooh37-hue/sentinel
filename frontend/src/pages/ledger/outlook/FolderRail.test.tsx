@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -25,7 +24,7 @@ vi.mock('@/lib/useIdentity', () => ({
 
 vi.mock('./SmartFolders', () => ({ SmartFolders: () => null }))
 
-async function renderRail(language: 'en' | 'ar', header?: ReactNode): Promise<void> {
+async function renderRail(language: 'en' | 'ar'): Promise<void> {
   await i18n.changeLanguage(language)
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -34,7 +33,6 @@ async function renderRail(language: 'en' | 'ar', header?: ReactNode): Promise<vo
   render(
     <QueryClientProvider client={queryClient}>
       <FolderRail
-        header={header}
         activeView={{ kind: 'folder', folder: 'inbox' }}
         onSelectView={vi.fn()}
       />
@@ -84,23 +82,14 @@ describe('FolderRail personal folders after the Outlook cutover', () => {
     expect(screen.queryByRole('button', { name: 'المسودّات' })).not.toBeInTheDocument()
   })
 
-  it.each(['en', 'ar'] as const)('shows its header first only while expanded in %s', async (language) => {
-    await renderRail(language, <div data-testid="rail-header">Books | Email</div>)
+  it.each(['en', 'ar'] as const)('collapses and expands its folders in %s without a header', async (language) => {
+    await renderRail(language)
     const rail = screen.getByRole('navigation', { name: i18n.t('ledger.title') })
-    expect(within(rail).getByTestId('rail-header')).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: i18n.t('ledger.outlook.collapseFolders') }))
-    expect(screen.queryByTestId('rail-header')).not.toBeInTheDocument()
     expect(localStorage.getItem('ledger.railCollapsed')).toBe('1')
     await userEvent.click(screen.getByRole('button', { name: i18n.t('ledger.outlook.expandFolders') }))
-    expect(screen.getByTestId('rail-header')).toBeVisible()
     expect(localStorage.getItem('ledger.railCollapsed')).toBe('0')
-  })
-
-  it('keeps the header hidden for a persisted collapsed rail', async () => {
-    localStorage.setItem('ledger.railCollapsed', '1')
-    await renderRail('en', <div data-testid="rail-header">Books | Email</div>)
-    expect(screen.queryByTestId('rail-header')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Expand folders' })).toHaveAttribute('aria-expanded', 'false')
+    expect(rail).toBeVisible()
   })
 
   it('gives an active folder button an accessible zero count', async () => {

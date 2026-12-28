@@ -43,7 +43,7 @@ def _check_actor(db: Session, user: User) -> None:
     if (
         user.status != "active"
         or is_scoped_role(user)
-        or not perm_service.has_capability(db, user, "books.view")
+        or not perm_service.has_capability(db, user, "books.ledger")
     ):
         raise AppError("FORBIDDEN", "Direct chats are unavailable.", http_status=403)
 

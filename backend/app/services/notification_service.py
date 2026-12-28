@@ -211,7 +211,7 @@ def actionable_items(
             ActionableItem(
                 "email",
                 f"email:{e.id}",
-                f"/ledger?mail={e.id}",
+                f"/email?mail={e.id}",
                 f"#{e.id}",
                 subject=e.subject,
                 requester=_sender_name(e.counterparty),
@@ -328,7 +328,7 @@ def relevant_counts(
         inbox=book_send_service.unread_received_count(db, user),
         book_post=(
             book_post_activity.unseen_notice_count(db, user)
-            if not is_scoped_role(user) and perm_service.has_capability(db, user, "books.view")
+            if not is_scoped_role(user) and perm_service.has_capability(db, user, "books.ledger")
             else 0
         ),
         monthly_reviews=sum(item.kind == "monthly_review" for item in monthly),

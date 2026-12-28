@@ -62,6 +62,11 @@ describe('dynamic service capabilities', () => {
     allowed.add('books.view')
     allowed.delete('books.service.Report')
     expect(isQuickActionAllowed('Report', has)).toBe(false)
+
+    allowed.add('books.service.Report')
+    allowed.delete('books.view')
+    allowed.add('books.ledger')
+    expect(isQuickActionAllowed('Report', has)).toBe(true)
   })
 
   it('checks bare service visibility independently from creation capabilities', () => {

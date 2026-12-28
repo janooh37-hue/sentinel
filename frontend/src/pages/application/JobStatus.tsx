@@ -25,10 +25,11 @@ interface JobStatusProps {
   onPollingStopped?: () => void
   onExitPreview?: () => void
   canCheckRecords?: boolean
+  checkRecordsHref?: string
 }
 
 export function JobStatus({
-  jobId, onDone, onFailed, onPollingStopped, onExitPreview, canCheckRecords,
+  jobId, onDone, onFailed, onPollingStopped, onExitPreview, canCheckRecords, checkRecordsHref = '/books',
 }: JobStatusProps): React.JSX.Element {
   const { t } = useTranslation()
   const [job, setJob] = useState<JobStatusResponse | null>(null)
@@ -130,7 +131,7 @@ export function JobStatus({
         {onExitPreview ? (
           <Button type="button" variant="outline" onClick={onExitPreview}>{t('application.editFields')}</Button>
         ) : canCheckRecords ? (
-          <a href="/books" target="_blank" rel="noopener" className="text-sm underline underline-offset-4">
+          <a href={checkRecordsHref} target="_blank" rel="noopener" className="text-sm underline underline-offset-4">
             {t('application.jobStatus.checkRecords')}
           </a>
         ) : null}

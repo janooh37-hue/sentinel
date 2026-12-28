@@ -70,20 +70,20 @@ def test_titles_are_app_name_in_both_languages():
 def test_email_single_names_sender_subject_preview_attachments():
     it = _item(
         "email",
-        url="/ledger",
+        url="/email",
         subject="Q2 vehicle inspection schedule",
         requester="Ahmed Al Mansoori",
         preview="Please confirm the attached dates by Thursday.",
         attachments=2,
     )
-    messages, url = ss._build_push("email", [it], "/ledger")
+    messages, url = ss._build_push("email", [it], "/email")
     body_en = messages["en"][1]
     assert "Ahmed Al Mansoori" in body_en
     assert "Q2 vehicle inspection schedule" in body_en
     assert "Please confirm the attached dates" in body_en
     assert "2 attachments" in body_en
     assert "unread email" not in body_en.lower()
-    assert url == "/ledger"  # deep-links to the message, not the section
+    assert url == "/email"  # deep-links to the message, not the section
     # Arabic body carries the same specifics + localized attachment line.
     body_ar = messages["ar"][1]
     assert "Ahmed Al Mansoori" in body_ar
@@ -92,7 +92,7 @@ def test_email_single_names_sender_subject_preview_attachments():
 
 def test_email_single_no_attachments_omits_line():
     it = _item("email", subject="Hello", requester="Sam", preview="hi", attachments=0)
-    body_en = ss._build_push("email", [it], "/ledger")[0]["en"][1]
+    body_en = ss._build_push("email", [it], "/email")[0]["en"][1]
     assert "attachment" not in body_en
 
 
@@ -101,11 +101,11 @@ def test_email_multiple_summarizes_and_names_latest():
         _item("email", ref="email:9", subject="Newest", requester="Latest Sender"),
         _item("email", ref="email:8", subject="Older", requester="Other"),
     ]
-    messages, url = ss._build_push("email", items, "/ledger")
+    messages, url = ss._build_push("email", items, "/email")
     assert messages["en"][1].startswith("2 new emails")
     assert "Latest Sender" in messages["en"][1]
     assert "Newest" in messages["en"][1]
-    assert url == "/ledger"  # several → section link
+    assert url == "/email"  # several → section link
 
 
 # --- approval / review ------------------------------------------------------

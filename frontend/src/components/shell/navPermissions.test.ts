@@ -13,7 +13,8 @@ const expectedPrimaryCaps: Record<string, string | undefined> = {
   '/employees': 'employees.view',
   '/vehicles': 'vehicles.view',
   '/holdings': undefined,
-  '/ledger': undefined,
+  '/ledger': 'books.ledger',
+  '/email': 'ledger.view',
   '/leaves': 'leaves.view',
   '/services': undefined,
   '/books': 'books.view',
@@ -33,6 +34,7 @@ describe('permission-aware navigation', () => {
       expect(isNavEntryAllowed(services, cap => cap === 'documents.generate')).toBe(false)
       expect(isNavEntryAllowed(services, cap => cap === 'books.view')).toBe(false)
       expect(isNavEntryAllowed(services, cap => ['documents.generate', 'books.view'].includes(cap))).toBe(true)
+      expect(isNavEntryAllowed(services, cap => ['documents.generate', 'books.ledger'].includes(cap))).toBe(true)
       expect(isNavEntryAllowed(services, cap => cap === 'friday_duty.manage')).toBe(true)
     }
   })
@@ -48,12 +50,25 @@ describe('permission-aware navigation', () => {
 
   it.each([
     { caps: [], allowed: false },
-    { caps: ['ledger.view'], allowed: true },
-    { caps: ['books.view'], allowed: true },
-  ])('allows Ledger with either capability: $caps', ({ caps, allowed }) => {
+    { caps: ['books.ledger'], allowed: true },
+    { caps: ['books.view'], allowed: false },
+    { caps: ['ledger.view'], allowed: false },
+  ])('gates Books Ledger on books.ledger: $caps', ({ caps, allowed }) => {
     const entry = NAV_ITEMS.find((item) => item.to === '/ledger')!
     expect(isNavEntryAllowed(entry, (cap) => caps.includes(cap))).toBe(allowed)
     const dockEntry = SECTION_ENTRIES.find((item) => item.to === '/ledger')!
+    expect(isNavEntryAllowed(dockEntry, (cap) => caps.includes(cap))).toBe(allowed)
+  })
+
+  it.each([
+    { caps: [], allowed: false },
+    { caps: ['ledger.view'], allowed: true },
+    { caps: ['books.ledger'], allowed: false },
+    { caps: ['books.view'], allowed: false },
+  ])('gates Email on ledger.view: $caps', ({ caps, allowed }) => {
+    const entry = NAV_ITEMS.find((item) => item.to === '/email')!
+    expect(isNavEntryAllowed(entry, (cap) => caps.includes(cap))).toBe(allowed)
+    const dockEntry = SECTION_ENTRIES.find((item) => item.to === '/email')!
     expect(isNavEntryAllowed(dockEntry, (cap) => caps.includes(cap))).toBe(allowed)
   })
 
@@ -64,7 +79,9 @@ describe('permission-aware navigation', () => {
     { caps: ['friday_duty.view'], allowed: true },
     { caps: ['documents.generate'], allowed: false },
     { caps: ['books.view'], allowed: false },
+    { caps: ['books.ledger'], allowed: false },
     { caps: ['documents.generate', 'books.view'], allowed: true },
+    { caps: ['documents.generate', 'books.ledger'], allowed: true },
   ])('allows Services only when the catalog can be opened: $caps', ({ caps, allowed }) => {
     for (const entries of [NAV_ITEMS, SECTION_ENTRIES]) {
       const entry = entries.find((item) => item.to === '/services')!
@@ -83,6 +100,11 @@ describe('permission-aware navigation', () => {
         (cap) => ['documents.generate', 'books.view'].includes(cap),
         true,
       )).toBe(true)
+      expect(isNavEntryAllowed(
+        entry,
+        (cap) => ['documents.generate', 'books.ledger'].includes(cap),
+        true,
+      )).toBe(false)
     }
   })
 
@@ -121,7 +143,8 @@ describe('permission-aware navigation', () => {
         to: '/books/approvals',
       },
       'sig:scanback': { caps: ['books.view', 'books.edit'], to: '/scan-back' },
-      'sig:ledgerUnread': { cap: 'ledger.view' },
+      'sig:ledgerUnread': { cap: 'ledger.view', to: '/email' },
+      'sig:inbox': { cap: 'books.ledger', to: '/ledger?tab=books&scope=incoming' },
     })
   })
 

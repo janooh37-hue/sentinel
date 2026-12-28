@@ -1,7 +1,7 @@
 /**
  * Shared "Email via Outlook" handoff for a single record.
  * Builds the exact same one-item basket prefill the tray builds (subject/body
- * templates, reference PDF, book link) and routes to `/ledger?tab=email`.
+ * templates, reference PDF, book link) and routes to `/email`.
  * Used by BookRecordPage, RecordPane and useRecordRowMenu so there is one path.
  */
 import { useQueryClient } from '@tanstack/react-query'
@@ -15,6 +15,8 @@ import { basketKey } from '@/lib/emailBasket'
 import { DRAFT_TEMPLATES_KEY, messageTemplatesApi } from '@/lib/messageTemplates'
 import { getRecentRecipientsForForm } from '@/lib/recentRecipients'
 import { toast } from '@/lib/toast'
+import { useCapabilities } from '@/lib/useCapabilities'
+import { canSendEmail } from '@/lib/paperAccess'
 import { currentVersionOf } from '@/pages/books/recordPapers'
 import { buildRecordBasketItem } from '@/pages/books/recordsBasket'
 
@@ -23,6 +25,7 @@ export interface EmailViaOutlookHandle {
   pending: boolean
   disabledReason: string | undefined
   hasDocument: boolean
+  available: boolean
 }
 
 export function useEmailViaOutlook(
@@ -32,6 +35,8 @@ export function useEmailViaOutlook(
   const { t } = useTranslation()
   const navigate = useNavigate()
   const qc = useQueryClient()
+  const { has } = useCapabilities()
+  const available = canSendEmail(has)
   const [pending, setPending] = useState(false)
 
   const current = opts?.current !== undefined ? opts.current : (book ? currentVersionOf(book) : undefined)
@@ -41,7 +46,7 @@ export function useEmailViaOutlook(
   const run = useCallback(
     async (overrideBook?: BookRead): Promise<void> => {
       const target = overrideBook ?? book
-      if (!target || pending) return
+      if (!target || pending || !available) return
       const targetCurrent =
         overrideBook && overrideBook !== book
           ? currentVersionOf(overrideBook)
@@ -72,15 +77,15 @@ export function useEmailViaOutlook(
           getRecentRecipientsForForm(key),
           draftOverrides,
         )
-        navigate('/ledger?tab=email', { state: { composePrefill: prefill } })
+        navigate('/email', { state: { composePrefill: prefill } })
       } catch (err) {
         toast.error(apiErrorMessage(err))
       } finally {
         setPending(false)
       }
     },
-    [book, current, pending, navigate, qc, t],
+    [book, current, pending, navigate, qc, t, available],
   )
 
-  return { run, pending, disabledReason, hasDocument }
+  return { run, pending, disabledReason, hasDocument, available }
 }

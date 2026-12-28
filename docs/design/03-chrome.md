@@ -9,7 +9,7 @@ The signed-in shell switches navigation by viewport ([§6 Phone navigation](06-p
 
 The wordmark links to Dashboard. **All sections** opens the same searchable directory as the phone menu. Staff can jump straight to approvals, scan queues, attendance, timesheets and administration when they have access. Assignment determines access to approvals. Scoped reporters keep their short, fixed route list.
 
-Everyday destinations follow the order Dashboard, Employees, Services, Records, Ledger. Services requires both document generation and record viewing. Keep the destination labels visible. If links no longer fit, scroll only their strip, reveal the active link on navigation and keep keyboard focus in view. The section picker and utilities remain outside the strip.
+Everyday destinations follow the order Dashboard, Employees, Services, Records, Books Ledger, Email. Services requires document generation and either Records or Books Ledger. Keep the destination labels visible. If links no longer fit, scroll only their strip, reveal the active link on navigation and keep keyboard focus in view. The section picker and utilities remain outside the strip.
 
 The top padding is `max(0.875rem, --safe-top + 0.75rem)`; both sides clear the device insets. Text in the destination strip scales up to an 18px base. First remove decorative icons and the Aa range, then tighten gaps. The section picker and language switch retain their accessible names when only the icons fit. Mirror the layout, not the wordmark, in Arabic.
 
@@ -190,7 +190,7 @@ border-b border-hairline px-4 py-3
 **Footer:**
 
 - Optional `"+ N more unread"` line when `total_unread > items.length`.
-- `<Link to="/ledger?tab=email">` styled like the inline-button-link pattern, with
+- `<Link to="/email">` styled like the inline-button-link pattern, with
   an `ArrowRight` icon (`min-h-[44px]` on touch). The arrow rotates 180° in RTL.
 
 **Open/close:**

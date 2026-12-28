@@ -81,7 +81,7 @@ function activityHref(item: EmployeeActivityItemRead): string {
     case 'violation':
       return `/employees/${encodeURIComponent(item.employee_id)}?tab=violations&open=${item.source_id}`
     case 'ledger':
-      return `/ledger?mail=${item.source_id}`
+      return `/email?mail=${item.source_id}`
     case 'duty_location':
     case 'duty_cover':
     case 'id_change':

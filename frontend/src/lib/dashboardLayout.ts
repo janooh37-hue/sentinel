@@ -1,5 +1,6 @@
 import type { DashboardLayout, DashboardQuickActionConfig, DashboardWidgetConfig } from './api'
 import type { WidgetTier } from '@/pages/dashboard/widgets/types'
+import { canOpenPapers } from './paperAccess'
 
 export type CanvasWidth = 'compact' | 'wide'
 /** Normalized layouts always contain both collections, unlike partial API payloads. */
@@ -37,7 +38,7 @@ export function hasServiceRecordsCap(id: string, has: (capability: string) => bo
   return has(`books.servicerecords.${id}`)
 }
 export function isQuickActionAllowed(id: string, has: (capability: string) => boolean): boolean {
-  return has('documents.generate') && has('books.view') && hasServiceCap(id, has)
+  return has('documents.generate') && canOpenPapers(has) && hasServiceCap(id, has)
 }
 export function mergeQuickActionsPreservingDenied(
   original: readonly DashboardQuickActionConfig[],

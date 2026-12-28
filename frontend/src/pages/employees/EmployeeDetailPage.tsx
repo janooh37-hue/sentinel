@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 
+import { canOpenPapers } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useUrlOverlay } from '@/lib/urlState'
 import {
@@ -269,7 +270,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
   const name = pickEmployeeName(data.employee, i18n.language)
   const canEdit = has('employees.edit')
   const canChangeId = has('employees.change_id')
-  const canCreateDoc = has('documents.generate') && has('books.view')
+  const canCreateDoc = has('documents.generate') && canOpenPapers(has)
   const canAddLeave = isQuickActionAllowed('Leave Application Form', has)
   const hasMobileActions = canCreateDoc || canAddLeave || canEdit || canChangeId
   const statusText = statusDetailText(t, data.employee)

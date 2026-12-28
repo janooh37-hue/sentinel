@@ -119,6 +119,15 @@ beforeEach(() => {
   vi.mocked(api.getBook).mockResolvedValue(book(2))
 })
 
+describe('useRecordRowMenu email action', () => {
+  it.each(['ledger.send', 'ledger.view'])('is absent without %s', async (missing) => {
+    hasCapability.mockImplementation((cap: string) => cap !== missing)
+    setup(book(1, { versions: [{ id: 10, version_no: 1, status: 'none', document_id: 5, signed_pdf_url: null, approval_steps: [] }] } as never))
+    await openMenu()
+    expect(screen.queryByRole('menuitem', { name: /Email via Outlook/ })).not.toBeInTheDocument()
+  })
+})
+
 describe('Record row actions', () => {
   it('does not reuse fresh preview or record detail data for a menu peek', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })

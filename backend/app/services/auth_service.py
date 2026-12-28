@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import secrets
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -35,7 +36,7 @@ from app.core.roles import (
     OPERATOR_ROLE,
 )
 from app.core.scoped_roles import scoped_role
-from app.db.models import AuditLog, Employee, PushSubscription, User
+from app.db.models import AuditLog, Employee, PushSubscription, User, UserPermission
 from app.db.models import AuthSession as AuthSessionModel
 from app.schemas.auth import AdminUserRead, AuditEntryRead, LogoutRequest, SessionUser
 from app.services import identity_service, manager_service, perm_service, user_signature_service
@@ -156,6 +157,7 @@ def create_user(
     employee_id: str | None,
     role: str,
     display_name: str | None = None,
+    permissions: Sequence[tuple[str, str]] = (),
     actor: str | None = None,
 ) -> tuple[User, str]:
     """Admin-issued account. Active immediately, with a generated temporary
@@ -197,9 +199,28 @@ def create_user(
             ) from None
         raise
     _audit(db, actor, "create_user", user)
+    _stage_permissions(db, user, permissions, actor=actor)
     db.commit()
     db.refresh(user)
     return user, temporary_password
+
+
+def _stage_permissions(
+    db: Session, user: User, permissions: Sequence[tuple[str, str]], *, actor: str | None
+) -> None:
+    """Stage an account's first overrides with the account itself, so nobody can
+    sign in with the role's full defaults before they apply."""
+    if not permissions:
+        return
+    if user.role == ADMIN_ROLE:
+        raise AppError(
+            "ADMIN_PERMISSIONS_FIXED", "An administrator always has full access.", http_status=400
+        )
+    perm_service.set_user_overrides(
+        db, user.id, [(cap, effect, None) for cap, effect in permissions], commit=False
+    )
+    for capability, effect in dict(permissions).items():
+        audit_permission_change(db, actor=actor, user=user, capability=capability, effect=effect)
 
 
 def approve_user(
@@ -208,6 +229,7 @@ def approve_user(
     *,
     role: str,
     employee_id: str | None,
+    permissions: Sequence[tuple[str, str]] | None = None,
     actor: str | None = None,
 ) -> User:
     """Approve a pending request, setting role and the admin-confirmed link.
@@ -216,7 +238,8 @@ def approve_user(
     the requester self-claimed at register time; a value must resolve to an
     existing employee. Only a currently ``pending`` account can be approved;
     the transition is a conditional UPDATE so a concurrent approve/reject
-    can't silently clobber one another.
+    can't silently clobber one another. ``permissions`` replaces the account's
+    overrides; ``None`` leaves them.
     """
     user = _require_user(db, user_id)
     _validate_role(role)
@@ -255,6 +278,10 @@ def approve_user(
     user.failed_attempts = 0
     user.locked_at = None
     _audit(db, actor, "approve", user)
+    if permissions is not None:
+        # The admin confirmed this exact set, so earlier overrides must not add to it.
+        db.execute(delete(UserPermission).where(UserPermission.user_id == user.id))
+        _stage_permissions(db, user, permissions, actor=actor)
     if g is not None:
         db.flush()
         user_signature_service.consolidate_or_raise(db, g, data_dir=get_settings().data_dir)

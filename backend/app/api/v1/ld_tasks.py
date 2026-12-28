@@ -21,7 +21,7 @@ from app.services import ld_tasks, ld_tasks_bulk
 router = APIRouter(
     prefix="/book-post/tasks",
     tags=["Books Ledger"],
-    dependencies=[Depends(require_capability("books.view"))],
+    dependencies=[Depends(require_capability("books.ledger"))],
 )
 
 

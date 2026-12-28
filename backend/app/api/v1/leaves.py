@@ -23,7 +23,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.api._responses import maybe_base64
-from app.api.deps import require_capability
+from app.api.deps import require_capability, require_paper_access
 from app.core.record_lock import record_lock
 from app.db.models import Leave, User
 from app.db.session import get_db
@@ -138,7 +138,7 @@ def send_report(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("leaves.view"))],
     _generate: Annotated[User, Depends(require_capability("documents.generate"))],
-    _books: Annotated[User, Depends(require_capability("books.view"))],
+    _books: Annotated[User, Depends(require_paper_access)],
     _submit: Annotated[User, Depends(require_capability("books.submit"))],
 ) -> LeaveReportSendResult:
     """File the report as a General Book carrying the caller's saved signature

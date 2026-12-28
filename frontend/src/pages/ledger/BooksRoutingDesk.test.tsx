@@ -454,7 +454,7 @@ describe('Books routing desk', () => {
 })
 
 describe('New book from the Books desk', () => {
-  const NEW_BOOK_CAPS = ['books.view', 'documents.generate', 'books.service.General Book', 'books.create', 'books.edit']
+  const NEW_BOOK_CAPS = ['books.ledger', 'documents.generate', 'books.service.General Book', 'books.create', 'books.edit']
 
   it.each(NEW_BOOK_CAPS)('is not offered without %s', async (missing) => {
     session.caps = NEW_BOOK_CAPS.filter((capability) => capability !== missing)

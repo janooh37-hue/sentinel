@@ -168,8 +168,11 @@ def authorize_interactive_generation(
     """Authorize interactive publication before rendering or allocating references."""
     from app.services import book_service, perm_service
 
-    for capability in ("documents.generate", "books.view"):
-        if not perm_service.has_capability(db, user, capability):
+    for capability, held in (
+        ("documents.generate", perm_service.has_capability(db, user, "documents.generate")),
+        ("books.view", perm_service.can_open_papers(db, user)),
+    ):
+        if not held:
             raise AppError(
                 "FORBIDDEN",
                 f"Missing capability: {capability}",

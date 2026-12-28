@@ -23,6 +23,7 @@ import { api, apiErrorMessage, type LeaveListItem } from '@/lib/api'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { UNASSIGNED, unitOptions } from '@/lib/dutyUnits'
 import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
+import { canOpenPapers } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useFormPapers } from '@/lib/useStationery'
 import { emptyAttachmentsState, toGenerateSpecs } from '@/components/application/attachmentsState'
@@ -194,7 +195,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
     has('books.submit') &&
     has('books.edit')
   const [sending, setSending] = useState(false)
-  const canAdd = has('documents.generate') && has('books.view')
+  const canAdd = has('documents.generate') && canOpenPapers(has)
   const papers = useMemo(() => periodLeaves(picked, periodWindow(period))
     .filter((row) => employeeId || row.days > 0 || isPermit(row))
     .flatMap((row) => (row.report_papers ?? []).filter((p) => p.has_pdf).map((p) => ({

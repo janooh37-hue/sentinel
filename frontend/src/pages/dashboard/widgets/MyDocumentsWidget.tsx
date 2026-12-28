@@ -5,6 +5,7 @@ import { WidgetEmpty, WidgetFrame } from '@/components/dashboard/WidgetFrame'
 import { useFitCount } from '@/components/dashboard/useFitCount'
 import { api } from '@/lib/api'
 import { formatDmy } from '@/lib/formatDmy'
+import { canOpenPapers } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useRecordDelete } from '@/pages/books/RecordDeleteProvider'
 import { BIG_NUMBER, INLINE_LINK, MoreRecords, RECORD_ROW, WidgetFeedback } from './recordWidgetParts'
@@ -45,7 +46,7 @@ export function MyDocumentsWidget({ tier, rows }: WidgetProps): React.JSX.Elemen
             {' '}
             <span className="min-w-0 text-[0.75em] text-muted-foreground" title={t('dashboard.widgets.pending.approved')}>{t('dashboard.widgets.pending.approved')}</span>
           </Link>}
-          {total === 0 ? <WidgetEmpty message={t('dashboard.widgets.pending.empty')} to={has('documents.generate') ? '/services' : '/books?mine=1'} action={t(has('documents.generate') ? 'dashboard.widgets.pending.emptyAction' : 'dashboard.widgets.recordsAction')} /> : tier === 'glance' ? (
+          {total === 0 ? <WidgetEmpty message={t('dashboard.widgets.pending.empty')} to={has('documents.generate') && canOpenPapers(has) ? '/services' : '/books?mine=1'} action={t(has('documents.generate') && canOpenPapers(has) ? 'dashboard.widgets.pending.emptyAction' : 'dashboard.widgets.recordsAction')} /> : tier === 'glance' ? (
             <div className="flex min-w-0 shrink-0 gap-x-2 pt-2 text-[0.75em] text-muted-foreground">
               {shownParts.map(([state]) => <Link key={state} to={stateUrl(state)} title={`${records[state]} ${t(`dashboard.widgets.pending.${state}`)}`} className={`${INLINE_LINK} min-w-0 flex-1 truncate`}>{records[state]} {t(`dashboard.widgets.pending.${state}`)}</Link>)}
               {hiddenParts > 0 && <Link to={breakdownTo} className={`${INLINE_LINK} shrink-0`} aria-label={t('dashboard.widgets.pending.more', { count: hiddenParts })}>+{hiddenParts}</Link>}

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { AuthContext } from '@/lib/authContext'
+import { canOpenPapers } from '@/lib/paperAccess'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useCapabilities } from '@/lib/useCapabilities'
 
@@ -16,7 +17,7 @@ export function VehicleRecordLink({ bookId, children, className, fallback }: {
 }): React.JSX.Element {
   const scoped = scopedRoleOf(useContext(AuthContext)?.user) !== null
   const { has } = useCapabilities()
-  const canView = has('books.view')
+  const canView = canOpenPapers(has)
   const book = useQuery({
     queryKey: ['books', 'detail', bookId],
     queryFn: () => api.getBook(bookId),

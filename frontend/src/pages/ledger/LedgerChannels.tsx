@@ -36,7 +36,7 @@ function Administration({ oversight }: { oversight: boolean }) {
 }
 
 /** Old folder, recipient and message links remain unambiguous without a workspace key. */
-export function LedgerChannels({ switcher, records }: { switcher?: ReactNode; records: ReactNode }) {
+export function LedgerChannels({ records }: { records: ReactNode }) {
   const { t } = useTranslation()
   const { has } = useCapabilities()
   const [params] = useSearchParams()
@@ -59,12 +59,11 @@ export function LedgerChannels({ switcher, records }: { switcher?: ReactNode; re
   </Link>
   if (!inAdmin && !inRecords) {
     return <Suspense fallback={<div role="status" className="p-5">{t('common.loading')}</div>}>
-      <PostDesk key={inDirect ? 'direct' : 'mail'} direct={inDirect} switcher={switcher} settings={settings} />
+      <PostDesk key={inDirect ? 'direct' : 'mail'} direct={inDirect} settings={settings} />
     </Suspense>
   }
   return <>
-    {!bookOpen && (switcher || settings) && <div className="flex shrink-0 items-center gap-2 bg-surface pe-3 text-muted-foreground shadow-[inset_0_-1px_var(--hairline)] sm:pe-5">
-      {switcher && <div className="min-w-0 flex-1 py-1 ps-3 sm:max-w-[236px] xl:self-stretch xl:border-e xl:border-hairline xl:bg-rail xl:px-3 xl:py-2">{switcher}</div>}
+    {!bookOpen && settings && <div className="flex shrink-0 items-center gap-2 bg-surface pe-3 text-muted-foreground shadow-[inset_0_-1px_var(--hairline)] sm:pe-5">
       <div className="ms-auto">{settings}</div>
     </div>}
     {inAdmin ? <Administration oversight={directory.isSuccess && directory.data.direct_oversight} /> : records}

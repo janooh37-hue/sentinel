@@ -102,7 +102,16 @@ vi.mock('@/pages/books/WordTemplateSessionPage', () => ({ WordTemplateSessionPag
 vi.mock('@/pages/assets/uniform/UniformPage', () => ({
   UniformPage: () => <div>uniform-page</div>,
 }))
-vi.mock('@/lib/routeLoaders', () => ({
+vi.mock('@/lib/routeLoaders', async () => {
+  const { useLocation } = await import('react-router-dom')
+  function EmailPageProbe(): React.JSX.Element {
+    const location = useLocation()
+    return <>
+      <div>email-page</div>
+      <output data-testid="email-state">{JSON.stringify(location.state ?? null)}</output>
+    </>
+  }
+  return {
   loadAbsencesPage: () => Promise.resolve({ default: () => <div>absences-page</div> }),
   // The Armory route cases below render the real page.
   loadArmoryPage: () =>
@@ -132,6 +141,7 @@ vi.mock('@/lib/routeLoaders', () => ({
   loadIntakePage: () => Promise.resolve({ default: () => <div>intake-page</div> }),
   loadLeavesPage: () => Promise.resolve({ default: () => <div>leaves-page</div> }),
   loadLedgerPage: () => Promise.resolve({ default: () => <div>ledger-page</div> }),
+  loadEmailPage: () => Promise.resolve({ default: EmailPageProbe }),
   loadPermissionsPage: () => Promise.resolve({ default: () => <div>permissions-page</div> }),
   loadFeedbackInboxPage: () => Promise.resolve({ default: () => <div>feedback-inbox-page</div> }),
   loadPermitsPage: () => Promise.resolve({ default: () => <div>permits-page</div> }),
@@ -163,7 +173,8 @@ vi.mock('@/lib/routeLoaders', () => ({
   loadSettingsPage: () => Promise.resolve({ default: () => <div>settings-page</div> }),
   loadTimesheetPage: () => Promise.resolve({ default: () => <div>timesheet-page</div> }),
   loadTemporaryDutyServicePage: () => Promise.resolve({ default: () => <div>temporary-duty-service-page</div> }),
-}))
+  }
+})
 
 import App from './App'
 import { api } from '@/lib/api'
@@ -179,6 +190,7 @@ const routes = [
   ['/employees/G100/edit', ['employees.edit'], 'employee-edit-page'],
   ['/employees/G100/edit', ['employees.change_id'], 'employee-edit-page'],
   ['/services', ['documents.generate', 'books.view'], 'application-page'],
+  ['/services', ['documents.generate', 'books.ledger'], 'application-page'],
   ['/services/general_book', ['documents.generate', 'books.view'], 'application-page'],
   ['/friday-duty?day=2026-12-18', ['friday_duty.manage'], 'friday-duty-page'],
   ['/friday-duty?day=2026-12-18', ['friday_duty.view'], 'friday-duty-page'],
@@ -188,8 +200,8 @@ const routes = [
   ['/books/word-templates/17', ['books.templates'], 'word-template-session-page'],
   ['/scan-back', ['books.view', 'books.edit'], 'scanback-page'],
   ['/leaves', ['leaves.view'], 'leaves-page'],
-  ['/ledger', ['ledger.view'], 'ledger-page'],
-  ['/ledger', ['books.view'], 'ledger-page'],
+  ['/ledger', ['books.ledger'], 'ledger-page'],
+  ['/email', ['ledger.view'], 'email-page'],
   ['/settings', ['settings.view'], 'settings-page'],
   ['/expiry', ['expiry.view'], 'expiry-page'],
   ['/permissions', ['users.manage'], 'permissions-page'],
@@ -458,6 +470,48 @@ describe('App route capability gates', () => {
 
     expect(await screen.findByText('signature-placement-page')).toBeVisible()
     expect(screen.queryByText("You don't have access to this page")).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['/ledger?mail=42', '/email', '?mail=42'],
+    ['/ledger?tab=email&view=followups', '/email', '?view=followups'],
+  ] as const)('redirects legacy email link %s to %s keeping other params and navigation state', async (legacy, pathname, search) => {
+    capabilityState.allowed = new Set(['ledger.view', 'books.ledger'])
+    const state = { composePrefill: { subject: 'Private draft' } }
+    window.history.pushState({ usr: state, key: 'legacy', idx: 0 }, '', legacy)
+    render(<App />)
+
+    expect(await screen.findByText('email-page')).toBeVisible()
+    expect(window.location.pathname).toBe(pathname)
+    expect(window.location.search).toBe(search)
+    expect(JSON.parse(screen.getByTestId('email-state').textContent ?? 'null')).toEqual(state)
+  })
+
+  it('sends an email-only user from /ledger to /email', async () => {
+    capabilityState.allowed = new Set(['ledger.view'])
+    window.history.pushState({}, '', '/ledger')
+    render(<App />)
+
+    expect(await screen.findByText('email-page')).toBeVisible()
+    expect(window.location.pathname).toBe('/email')
+  })
+
+  it('keeps a Books link on /ledger for a user with both capabilities', async () => {
+    capabilityState.allowed = new Set(['ledger.view', 'books.ledger'])
+    window.history.pushState({}, '', '/ledger?tab=books&scope=incoming')
+    render(<App />)
+
+    expect(await screen.findByText('ledger-page')).toBeVisible()
+    expect(window.location.pathname).toBe('/ledger')
+  })
+
+  it('denies /email to a Books Ledger user without ledger.view', async () => {
+    capabilityState.allowed = new Set(['books.ledger'])
+    window.history.pushState({}, '', '/email')
+    render(<App />)
+
+    expect(await screen.findByText("You don't have access to this page")).toBeVisible()
+    expect(screen.queryByText('email-page')).not.toBeInTheDocument()
   })
 
   it('keeps the global books register denied with books.approve alone', async () => {

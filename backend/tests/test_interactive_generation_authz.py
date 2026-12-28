@@ -76,8 +76,11 @@ def test_publication_denial_is_atomic_and_authorized_actor_succeeds(
         "service": f"books.service.{service}",
         "classification": "books.category.11/1",
     }.get(denied, denied)
-    override = UserPermission(user_id=env.user.id, capability=capability, effect="deny")
-    db.add(override)
+    # Books Ledger alone also authorizes publication.
+    denials = [capability, "books.ledger"] if denied == "books.view" else [capability]
+    db.add_all(
+        UserPermission(user_id=env.user.id, capability=item, effect="deny") for item in denials
+    )
     db.commit()
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db

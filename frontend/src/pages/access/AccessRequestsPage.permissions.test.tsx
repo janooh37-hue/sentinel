@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/authContext', () => ({
-  useAuth: () => ({ user: { id: 999 } }),
+  useAuth: () => ({ status: 'authed', user: { id: 999 } }),
 }))
 
 const permissionState = vi.hoisted(() => ({ canManageUsers: true, mobile: false }))
@@ -17,6 +17,13 @@ vi.mock('@/lib/useCapabilities', () => ({
 }))
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('@/pages/application/EmployeePicker', () => ({ EmployeePicker: () => null }))
+
+/** The role's own defaults in these tests. */
+const ROLE_DEFAULTS = [
+  'books.view', 'books.ledger', 'ledger.view', 'documents.generate', 'employees.view',
+  'books.service.General Book', 'books.servicerecords.General Book',
+  'books.category.13/1', 'books.writecategory.13/1', 'books.category.12/1', 'books.writecategory.12/1',
+]
 
 import i18n from '@/lib/i18n'
 import { api, ApiError, type AdminUserRead } from '@/lib/api'
@@ -92,6 +99,16 @@ beforeEach(async () => {
   ])
   vi.spyOn(api, 'setLineManager').mockResolvedValue(user({ role: 'fleet_reporter', line_manager_user_id: 7 }))
   vi.spyOn(api, 'listAuthUsers').mockResolvedValue([])
+  vi.spyOn(api, 'listTemplates').mockResolvedValue({ items: [] })
+  vi.spyOn(api, 'getRolePermissions').mockImplementation(async (role) => ({
+    role, role_defaults: ROLE_DEFAULTS, ceiling: role === 'fleet_reporter' ? ROLE_DEFAULTS : null,
+  }))
+  vi.spyOn(api, 'listCapabilities').mockResolvedValue(
+    [...ROLE_DEFAULTS, 'books.create', 'books.secret'].map((id) => ({
+      id, domain: 'test', label_en: `cap ${id}`, label_ar: null, description_en: '', description_ar: null,
+      sensitive: false, requestable: true, default_roles: ['admin'],
+    })),
+  )
   await i18n.changeLanguage('en')
 })
 
@@ -297,5 +314,76 @@ describe('Fleet reporter role choices', () => {
     await userEvent.click(screen.getByRole('button', { name: i18n.t('access.roleModal.confirm') }))
     await waitFor(() => expect(api.setAuthUserRole).toHaveBeenCalledWith(42, 'fleet_reporter'))
     expect(await screen.findByRole('combobox', { name: 'Line manager' })).toHaveTextContent('Not set')
+  })
+})
+
+describe('Access chosen with the account', () => {
+  async function startCreating(): Promise<void> {
+    vi.spyOn(api, 'createAuthUser').mockResolvedValue({ user: user(), temporary_password: 'temp-pass' })
+    renderPage()
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    await userEvent.type(screen.getByRole('textbox', { name: i18n.t('auth.email') }), 'new@example.com')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'No employee link' }))
+  }
+  const submit = async (): Promise<void> => {
+    const button = screen.getAllByRole('button', { name: 'Create account' }).at(-1)!
+    await waitFor(() => expect(button).toBeEnabled())
+    await userEvent.click(button)
+    await waitFor(() => expect(api.createAuthUser).toHaveBeenCalled())
+  }
+  const sent = () => Object.fromEntries(
+    vi.mocked(api.createAuthUser).mock.calls[0]![0].permissions.map((item) => [item.capability, item.effect]),
+  )
+
+  it('creates a Books Ledger and General Book account without Records or Email', async () => {
+    await startCreating()
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Start from' }), 'Books Ledger and General Book only')
+    const write = await screen.findByRole('group', { name: 'General Book categories this person can write' })
+    await userEvent.click(within(write).getByRole('checkbox', { name: '12/1 cap books.category.12/1' }))
+    await submit()
+    expect(sent()).toEqual({
+      'books.create': 'grant',
+      'books.view': 'deny',
+      'ledger.view': 'deny',
+      'employees.view': 'deny',
+      'books.writecategory.12/1': 'deny',
+    })
+  })
+
+  it('copies another person without temporary access or Secret clearance', async () => {
+    vi.mocked(api.listAuthUsers).mockResolvedValue([user()])
+    vi.spyOn(api, 'getUserPermissions').mockResolvedValue({
+      user_id: 42, role: 'operator', is_admin: false, role_defaults: ROLE_DEFAULTS, overrides: {}, ceiling: null,
+      effective: ['books.ledger', 'documents.generate', 'books.create', 'books.secret', 'employees.view'],
+      temporary: ['employees.view'],
+    })
+    await startCreating()
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Start from' }), 'Test User')
+    await submit()
+    const permissions = sent()
+    expect(permissions['books.create']).toBe('grant')
+    expect(permissions['employees.view']).toBe('deny')
+    expect(permissions).not.toHaveProperty('books.secret')
+  })
+
+  it('does not create an account before its access is known', async () => {
+    vi.mocked(api.getRolePermissions).mockRejectedValue(new Error('offline'))
+    await startCreating()
+    expect(await screen.findByText("Couldn't load permissions.")).toBeVisible()
+    expect(screen.getAllByRole('button', { name: 'Create account' }).at(-1)).toBeDisabled()
+  })
+
+  it('approves a request with the chosen access', async () => {
+    vi.mocked(api.listAuthUsers).mockResolvedValue([user({ status: 'pending' })])
+    vi.spyOn(api, 'approveAuthUser').mockResolvedValue(user())
+    renderPage()
+    await screen.findByText('Test User')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Show details' })[0]!)
+    await userEvent.click(screen.getByRole('checkbox', { name: 'No employee link' }))
+    await userEvent.click(within(await screen.findByRole('region', { name: 'Email' })).getByRole('switch'))
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(api.approveAuthUser).toHaveBeenCalledWith(42, 'operator', null, [
+      { capability: 'ledger.view', effect: 'deny' },
+    ]))
   })
 })
