@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 from io import BytesIO
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -12,6 +13,7 @@ from openpyxl import load_workbook
 from sqlalchemy.orm import Session
 
 from app.core import clock
+from app.core.attendance_register_xlsx import RegisterFilters, build_attendance_register_workbook
 from app.db.models import User
 from app.services import attendance_period_service, perm_service, sheet_pdf_service
 from tests.factories.attendance import AttendanceDayFixture, build_attendance_day, local, utc_naive
@@ -155,6 +157,23 @@ def test_the_workbook_groups_rows_by_status(api_db: Session) -> None:
         ("Absent", "G-9004"),
         ("Single punch", "G-9001"),
     ]
+
+
+def test_the_workbook_names_temporary_duty_and_the_exact_leave(client: TestClient) -> None:
+    row = {**_get(client)["items"][0], "operational_date": DAY, "first_in_at": None}
+    row |= {"final_out_at": None, "shift_code": "duty_cover", "leave_kind": "other"}
+    row["leave_label"] = "Emergency Leave"
+    content = build_attendance_register_workbook(
+        [(row, "leave", 0)],
+        from_date=DAY,
+        to_date=DAY,
+        filters=RegisterFilters(shift_code="duty_cover"),
+        language="ar",
+        created_at=clock.utcnow(),
+        logo=Path("missing.png"),
+    )
+    sheet = load_workbook(BytesIO(content)).worksheets[0]
+    assert (sheet["D5"].value, sheet["L5"].value) == ("التكليف المؤقت", "إجازة طارئة")
 
 
 def test_the_workbook_is_locked_and_says_when_it_was_created(client: TestClient) -> None:

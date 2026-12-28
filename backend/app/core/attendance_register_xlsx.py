@@ -63,6 +63,7 @@ _SHIFTS = {
     "night": ("Night", "الليلية"),
     "office_day": ("Office", "الدوام الرسمي"),
     "friday_duty": ("Friday duty", "دوام الجمعة"),
+    "duty_cover": ("Temporary duty", "التكليف المؤقت"),
 }
 _STATES: dict[RowState, tuple[str, str]] = {
     "verified": ("Present", "حاضر"),
@@ -78,6 +79,15 @@ _LEAVES = {
     "sick": ("Sick leave", "إجازة مرضية"),
     "duty": ("Official mission", "مهمة رسمية"),
     "training": ("Course", "دورة"),
+}
+# Leave the evaluation files under "other", by the English stored label without "Leave".
+_OTHER_LEAVES = {
+    "administrative": ("Administrative leave", "إجازة إدارية"),
+    "compassionate": ("Compassionate leave", "إجازة تعزية"),
+    "emergency": ("Emergency leave", "إجازة طارئة"),
+    "hajj": ("Hajj leave", "إجازة حج"),
+    "maternity": ("Maternity leave", "إجازة أمومة"),
+    "unpaid": ("Unpaid leave", "إجازة بدون راتب"),
 }
 _WEEKDAYS = (
     ("Monday", "الاثنين"),
@@ -107,6 +117,8 @@ _INSTANT_FORMAT = f"{_DATE_FORMAT} hh:mm"
 
 # The printed register's title, rule and status colours (frontend/src/styles/print.css).
 _CENTER = Alignment(horizontal="center", vertical="center")
+# The reader cannot widen a locked column, so a long value shrinks instead of being cut.
+_FIT = Alignment(horizontal="center", vertical="center", shrink_to_fit=True)
 _RULE = Border(bottom=Side(style="thick", color="B92027"))
 # Tahoma ships with Office and draws small Arabic more openly than Arial at the same size.
 _FONT = "Tahoma"
@@ -250,8 +262,10 @@ def build_attendance_register_workbook(
         day: date = row["operational_date"]
         first, last = _site_time(row["first_in_at"]), _site_time(row["final_out_at"])
         status = _STATES[state][at]
-        if state == "leave" and row["leave_kind"] in _LEAVES:
-            status = _LEAVES[row["leave_kind"]][at]
+        if state == "leave":
+            other = (row["leave_label"] or "").strip().lower().removesuffix(" leave")
+            leave = _LEAVES.get(row["leave_kind"]) or _OTHER_LEAVES.get(other)
+            status = leave[at] if leave else status
         if row["corrected"]:
             status = f"{status} · {label('corrected')}"
         names = (row["name_ar"], row["name_en"]) if at else (row["name_en"], row["name_ar"])
@@ -329,7 +343,7 @@ def build_attendance_register_workbook(
             if number > first_row:
                 table.row_dimensions[number].height = _ROW_HEIGHT
             for cell in cells:
-                cell.alignment = _CENTER
+                cell.alignment = _FIT
                 if cell.font.name != _FONT:
                     cell.font = _HEADER_FONT if number == first_row else _BODY_FONT
     make_view_only(workbook)

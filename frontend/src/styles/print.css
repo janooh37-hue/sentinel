@@ -355,8 +355,9 @@
   .company-register .company-band { break-after: avoid; }
   #root .company-register .company-band td { padding: 1.2mm 0 0; border: 0; text-align: start; }
   .company-register tbody tr:nth-child(5n) td { border-bottom: .36mm solid #90a4b4; }
-  .company-register tbody .status-start td { border-top: .5mm solid var(--primary); }
+  .company-register tbody .status-start td { border-top: 1mm solid var(--primary) !important; }
   /* The Excel register's shift colours (_SHIFT_FILLS in attendance_register_xlsx.py). */
+  #root .company-register td[data-shift] { color: #000; }
   #root .company-register td[data-shift='morning'] { background: #bdd9f5 !important; }
   #root .company-register td[data-shift='noon'] { background: #ffe66d !important; }
   #root .company-register td[data-shift='night'] { background: #d9c6f5 !important; }
