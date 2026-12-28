@@ -102,6 +102,20 @@ it('prints every company of a period in one continuous list', async () => {
   ])
 })
 
+it('prints late before absent inside a company, whatever the dates', async () => {
+  const items = [row(1, '2026-12-01', 'Alpha', 'Absent First', true), row(2, '2026-12-05', 'Alpha', 'Late Second'), row(3, '2026-12-02', 'Bravo', 'Other Company')]
+  getAttendancePeriod.mockResolvedValue(register({ items }))
+  open(`${DECEMBER}&state=late,absent`)
+  await screen.findAllByTestId('attendance-register-unit')
+
+  const people = within(document.querySelector<HTMLElement>('.print-attendance')!).getAllByTestId('attendance-print-person')
+  expect(people.map((line) => line.textContent)).toEqual([
+    expect.stringMatching(/^1.*Late Second/),
+    expect.stringMatching(/^2.*Absent First/),
+    expect.stringMatching(/^3.*Other Company/),
+  ])
+})
+
 it('keeps both statuses when they are chosen in quick succession', async () => {
   const router = open(DECEMBER)
   await screen.findAllByTestId('attendance-register-unit')

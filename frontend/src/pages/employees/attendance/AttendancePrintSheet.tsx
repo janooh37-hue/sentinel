@@ -15,7 +15,7 @@ import { StatsPeriodLabel } from '@/pages/employees/companyStats/PeriodSummary'
 import { classifyLeaveType } from '@/pages/leaves/report/kinds'
 import type { CompanyStats } from '@/lib/api'
 
-import type { AttendanceFilter, AttendanceRow, StateInput } from './attendanceModel'
+import type { AttendanceFilter, AttendanceRow, RowState, StateInput } from './attendanceModel'
 import {
   durationText,
   graceFor,
@@ -76,12 +76,18 @@ function sections(rows: readonly AttendanceRow[], input: StateInput, decisionIds
   return groups
 }
 
-/** A period keeps each company together, in day order, with one continuous line count. */
+/** The Excel register's order (_STATE_ORDER in attendance_register_xlsx.py). */
+const PERIOD_STATE_ORDER: readonly RowState[] = [
+  'late', 'absent', 'unpaired', 'pending', 'verified', 'leave', 'national_service',
+]
+
+/** A period keeps each company together, by status then day, with one continuous line count. */
 function periodSections(rows: readonly AttendanceRow[], input: StateInput): ReturnType<typeof sections> {
   let line = 0
   return [...groupByUnitAndPost(rows)].map(([unit, posts]) => {
+    const rank = (row: AttendanceRow): number => PERIOD_STATE_ORDER.indexOf(rowState(row, input))
     const people = [...posts.values()].flat().sort((a, b) =>
-      dayOf(a).localeCompare(dayOf(b)) || (a.scheduled_start_at ?? '').localeCompare(b.scheduled_start_at ?? ''))
+      rank(a) - rank(b) || dayOf(a).localeCompare(dayOf(b)) || (a.scheduled_start_at ?? '').localeCompare(b.scheduled_start_at ?? ''))
     return {
       unit,
       code: '',
@@ -330,8 +336,16 @@ export function AttendancePrintSheet({
                   </div>
                 </td>
               </tr>
-              {entries.map(({ row, post, line }) => (
-                <RosterRow key={line} line={line} row={row} post={post} input={input} dated />
+              {entries.map(({ row, post, line }, index) => (
+                <RosterRow
+                  key={line}
+                  line={line}
+                  row={row}
+                  post={post}
+                  input={input}
+                  dated
+                  startsGroup={index > 0 && rowState(row, input) !== rowState(entries[index - 1]!.row, input)}
+                />
               ))}
             </tbody>
           ))}
@@ -443,12 +457,14 @@ function printLeave(row: AttendanceRow) {
   }
 }
 
-function RosterRow({ line, row, post, input, dated }: {
+function RosterRow({ line, row, post, input, dated, startsGroup = false }: {
   line: number
   row: AttendanceRow
   post: string
   input: StateInput
   dated: boolean
+  /** The first row of a new status inside its company. */
+  startsGroup?: boolean
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const state = rowState(row, input)
@@ -482,10 +498,10 @@ function RosterRow({ line, row, post, input, dated }: {
   }
   const Icon = statusIcons[mark]
   return (
-    <tr data-testid="attendance-print-person" data-mark={mark}>
+    <tr data-testid="attendance-print-person" data-mark={mark} className={startsGroup ? 'status-start' : undefined}>
       <td data-col="colLine">{line}</td>
       {dated && <td data-col="colDate">{registerDate(dayOf(row), i18n.language)}</td>}
-      {dated && <td data-col="colShift">{t(`attendance.shift.${row.shift_code}`, row.shift_code ?? '—')}</td>}
+      {dated && <td data-col="colShift" data-shift={row.shift_code ?? undefined}>{t(`attendance.shift.${row.shift_code}`, row.shift_code ?? '—')}</td>}
       <td data-col="colName"><bdi dir="auto">{name}</bdi></td>
       <td data-col="colId"><bdi dir="ltr">{row.employee_id}</bdi></td>
       <td data-col="colPost" className="isolate-bidi">{post}</td>
