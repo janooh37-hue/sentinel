@@ -131,6 +131,30 @@ def test_workbook_holds_real_times_and_declares_its_filters(client: TestClient) 
     assert summary["To"] == datetime(2026, 8, 19)
 
 
+def test_the_workbook_groups_rows_by_status(api_db: Session) -> None:
+    build_attendance_day(
+        api_db,
+        operational_date=DAY,
+        unit=UNIT,
+        posts=[("ليوان", 5)],
+        punches={
+            "G-9001": [time(4, 50)],
+            "G-9003": [time(5, 47), time(13, 2)],
+            "G-9005": [time(5, 50), time(13, 2)],
+        },
+    )
+    client = _client(api_db, _user(api_db, role="admin", email="period-admin@test.ae"))
+    rows, _ = _sheet(client, shift_code="morning", state="absent,late,unpaired")
+
+    assert [(row[11], row[5]) for row in rows] == [
+        ("Late", "G-9003"),
+        ("Late", "G-9005"),
+        ("Absent", "G-9002"),
+        ("Absent", "G-9004"),
+        ("Single punch", "G-9001"),
+    ]
+
+
 def test_the_workbook_is_locked_and_says_when_it_was_created(client: TestClient) -> None:
     query = {"from_date": str(DAY), "to_date": str(DAY), "state": "late"}
     response = client.get(f"{PATH}/export", params=query)

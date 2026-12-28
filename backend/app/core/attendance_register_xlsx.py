@@ -1,4 +1,4 @@
-"""The BioTime register for a period as a sortable workbook, one row per duty."""
+"""The BioTime register for a period as a workbook, one row per duty, grouped by status."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
 from openpyxl.drawing.xdr import XDRPositiveSize2D
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils.units import pixels_to_EMU
+from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.worksheet import Worksheet
 
 from app.core.attendance_verdict import RowState, parse_instant
@@ -107,23 +108,42 @@ _INSTANT_FORMAT = f"{_DATE_FORMAT} hh:mm"
 # The printed register's title, rule and status colours (frontend/src/styles/print.css).
 _CENTER = Alignment(horizontal="center", vertical="center")
 _RULE = Border(bottom=Side(style="thick", color="B92027"))
+# Tahoma ships with Office and draws small Arabic more openly than Arial at the same size.
+_FONT = "Tahoma"
+_HEADER_FONT = Font(name=_FONT, size=11, bold=True, color="FFFFFF")
+_BODY_FONT = Font(name=_FONT, size=11, color="000000")
+_ROW_HEIGHT = 21
+_LINE = Side(style="thin", color="C5CED9")
+_ROW_LINE = Border(bottom=_LINE)
+_GROUP_LINE = Border(top=Side(style="medium", color="0D2845"), bottom=_LINE)
 _MAST = (
-    (36, Font(name="Arial", size=18, bold=True, color="0D2845")),
-    (27, Font(name="Arial", size=13, color="0D2845")),
-    (24, Font(name="Arial", size=10, color="425773")),
+    (36, Font(name=_FONT, size=18, bold=True, color="0D2845")),
+    (27, Font(name=_FONT, size=13, color="0D2845")),
+    (24, Font(name=_FONT, size=10, color="425773")),
 )
 _HEADER_ROW = len(_MAST) + 1
 _LOGO_SIZE = (82, 107)  # pixels, in the artwork's 556:726 ratio
 
 
 def _mark(ink: str, wash: str) -> tuple[Font, PatternFill]:
-    return Font(name="Arial", size=11, bold=True, color=ink), PatternFill("solid", fgColor=wash)
+    return Font(name=_FONT, size=11, bold=True, color=ink), PatternFill("solid", fgColor=wash)
 
 
 _MARKS: dict[RowState, tuple[Font, PatternFill]] = {
     "absent": _mark("9F2937", "FDF0F1"),
     "late": _mark("875200", "FFF6E4"),
     "unpaired": _mark("984536", "FDF3EF"),
+}
+
+# What needs review comes first; the locked sheet cannot be sorted by its reader.
+_STATE_ORDER: dict[RowState, int] = {
+    "late": 0,
+    "absent": 1,
+    "unpaired": 2,
+    "pending": 3,
+    "verified": 4,
+    "leave": 5,
+    "national_service": 6,
 }
 
 
@@ -217,7 +237,9 @@ def build_attendance_register_workbook(
         rtl=language == "ar",
     )
     count = 0
-    for row, state, late in rows:
+    previous: RowState | None = None
+    # A stable sort keeps the company, day and shift order inside each status.
+    for row, state, late in sorted(rows, key=lambda entry: _STATE_ORDER[entry[1]]):
         count += 1
         day: date = row["operational_date"]
         first, last = _site_time(row["first_in_at"]), _site_time(row["final_out_at"])
@@ -245,6 +267,10 @@ def build_attendance_register_workbook(
             ),
         )
         sheet.cell(number, 1).number_format = _DATE_FORMAT
+        line = _GROUP_LINE if previous not in (None, state) else _ROW_LINE
+        previous = state
+        for column in range(1, len(_COLUMNS) + 1):
+            sheet.cell(number, column).border = line
         worked = last - first if first and last and last > first else None
         for column, value, number_format in (
             (8, first, _INSTANT_FORMAT),
@@ -262,6 +288,8 @@ def build_attendance_register_workbook(
     sheet.auto_filter.ref = f"A{_HEADER_ROW}:L{sheet.max_row}"
     sheet.print_title_rows = f"1:{_HEADER_ROW}"
     sheet.print_options.horizontalCentered = True
+    # The page scales to its width, so narrow margins print larger text.
+    sheet.page_margins = PageMargins(left=0.25, right=0.25, top=0.4, bottom=0.4)
     sheet.page_setup.orientation = "landscape"
     sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
     sheet.page_setup.fitToWidth = 1
@@ -289,9 +317,13 @@ def build_attendance_register_workbook(
     created_row = append_row(summary, (label("created"), None))
     summary.cell(created_row, 2, created).number_format = _INSTANT_FORMAT
     for table, first_row in ((sheet, _HEADER_ROW), (summary, 1)):
-        for cells in table.iter_rows(min_row=first_row):
+        for number, cells in enumerate(table.iter_rows(min_row=first_row), start=first_row):
+            if number > first_row:
+                table.row_dimensions[number].height = _ROW_HEIGHT
             for cell in cells:
                 cell.alignment = _CENTER
+                if cell.font.name != _FONT:
+                    cell.font = _HEADER_FONT if number == first_row else _BODY_FONT
     make_view_only(workbook)
     with BytesIO() as buffer:
         workbook.save(buffer)
