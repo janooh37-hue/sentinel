@@ -1020,11 +1020,13 @@ def _listed(
     mistake to correct, not an edit of whoever has it. ``number`` starts with the number
     itself; without one nothing can be told apart."""
 
-    def key(get: Callable[[str], Any]) -> list[str]:
-        return [re.sub(r"[\W_]", "", str(get(name) or "")) for name in number]
+    def key(values: dict[str, Any]) -> list[str]:
+        return [re.sub(r"[\W_]", "", str(values.get(name) or "")) for name in number]
 
-    wanted = key(values.get)
-    entry = next((e for e in entries if key(lambda name, e=e: getattr(e, name)) == wanted), None)
+    wanted = key(values)
+    entry = next(
+        (e for e in entries if key({name: getattr(e, name) for name in number}) == wanted), None
+    )
     if not wanted[0] or entry is None:
         return False
     if any((getattr(entry, name) or None) != value for name, value in values.items()):
