@@ -23,6 +23,8 @@ from app.services.workforce_scope_service import WorkforceScope
 
 #: One printed register of this many rows is about 200 pages and 3 MB of HTML.
 MAX_ROWS = 3000
+#: The register reviews recent punches; longer reports belong to Company Stats.
+MAX_DAYS = 31
 
 
 @dataclass
@@ -100,7 +102,7 @@ def attendance_period(
     to_date: date,
     filters: RegisterFilters,
 ) -> dict[str, Any]:
-    end, days = period_end(from_date, to_date, _last_day(from_date, to_date))
+    end, days = period_end(from_date, to_date, _last_day(from_date, to_date), MAX_DAYS)
     register = _read(db, scope, from_date, end, filters, None, clock.utcnow())
     limited = len(register.rows) > MAX_ROWS
     return {
@@ -127,7 +129,7 @@ def export_workbook(
     language: WorkbookLanguage,
 ) -> bytes:
     """Every matching row, without the page's limit."""
-    end, _ = period_end(from_date, to_date, _last_day(from_date, to_date))
+    end, _ = period_end(from_date, to_date, _last_day(from_date, to_date), MAX_DAYS)
     register = _read(db, scope, from_date, end, filters, case_ids, clock.utcnow())
     return build_attendance_register_workbook(
         register.rows, from_date=from_date, to_date=end, filters=filters, language=language

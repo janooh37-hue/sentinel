@@ -99,7 +99,9 @@ def _selected(unit: str | None, duty_unit: str | None) -> bool:
     )
 
 
-def period_end(from_date: date, to_date: date, last_day: date) -> tuple[date, int]:
+def period_end(
+    from_date: date, to_date: date, last_day: date, max_days: int = _MAX_DAYS
+) -> tuple[date, int]:
     """Clamp a requested period to its last reportable day; return that day and the length."""
     end = min(to_date, last_day)
     days = (end - from_date).days + 1
@@ -107,9 +109,9 @@ def period_end(from_date: date, to_date: date, last_day: date) -> tuple[date, in
         raise ValidationFailedError(
             "ATTENDANCE_RANGE_INVALID", "The period contains no closed day."
         )
-    if days > _MAX_DAYS:
+    if days > max_days:
         raise ValidationFailedError(
-            "ATTENDANCE_RANGE_TOO_WIDE", f"The period may not exceed {_MAX_DAYS} days."
+            "ATTENDANCE_RANGE_TOO_WIDE", f"The period may not exceed {max_days} days."
         )
     return end, days
 

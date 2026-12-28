@@ -1,25 +1,37 @@
-/** The register's period: the same presets, limits and closed-day rule as Company Stats. */
-import {
-  addDays, PERIOD_PRESETS, presetRange, type PeriodPreset,
-} from '@/pages/employees/companyStats/companyStatsModel'
+/** The register's period: up to one month of closed days, for reviewing punches. */
+import { addDays, presetRange } from '@/pages/employees/companyStats/companyStatsModel'
 import { customRangeError } from '@/pages/employees/companyStats/useCompanyStatsParams'
 
+export const REGISTER_PRESETS = ['1w', '2w', '3w', '1m', 'custom'] as const
+export type RegisterPreset = (typeof REGISTER_PRESETS)[number]
+
+/** The server refuses a longer register. */
+export const REGISTER_MAX_DAYS = 31
+
+const PRESET_DAYS = { '1w': 7, '2w': 14, '3w': 21 } as const
+
 export interface AttendancePeriod {
-  preset: PeriodPreset
+  preset: RegisterPreset
   range: { from: string; to: string }
 }
 
-export const DEFAULT_PERIOD_PRESET = '1m'
+export const DEFAULT_PERIOD_PRESET = '1w'
+
+/** Every preset ends yesterday, the last closed day. */
+function registerRange(preset: Exclude<RegisterPreset, 'custom'>, today: string): AttendancePeriod['range'] {
+  if (preset === '1m') return presetRange(preset, today)
+  return { from: addDays(today, -PRESET_DAYS[preset]), to: addDays(today, -1) }
+}
 
 /** Null on the day register. A broken custom range falls back to the default period. */
 export function parsePeriod(params: URLSearchParams, today: string): AttendancePeriod | null {
-  const preset = PERIOD_PRESETS.find((candidate) => candidate === params.get('period'))
+  const preset = REGISTER_PRESETS.find((candidate) => candidate === params.get('period'))
   if (!preset) return null
-  if (preset !== 'custom') return { preset, range: presetRange(preset, today) }
+  if (preset !== 'custom') return { preset, range: registerRange(preset, today) }
   const range = { from: params.get('from') ?? '', to: params.get('to') ?? '' }
-  return customRangeError(range, addDays(today, -1)) === null
+  return customRangeError(range, addDays(today, -1), REGISTER_MAX_DAYS) === null
     ? { preset, range }
-    : { preset: DEFAULT_PERIOD_PRESET, range: presetRange(DEFAULT_PERIOD_PRESET, today) }
+    : { preset: DEFAULT_PERIOD_PRESET, range: registerRange(DEFAULT_PERIOD_PRESET, today) }
 }
 
 export function writePeriod(base: URLSearchParams, period: AttendancePeriod | null): URLSearchParams {

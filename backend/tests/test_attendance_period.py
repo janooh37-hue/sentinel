@@ -152,12 +152,17 @@ def test_today_is_open_only_as_a_single_day(client: TestClient) -> None:
     [
         {"state": "absent,unknown"},
         {"from_date": "2026-08-19", "to_date": "2026-08-18"},
-        {"from_date": "2025-08-01"},
+        {"from_date": "2026-07-19"},
     ],
 )
 def test_invalid_requests_are_refused(client: TestClient, params: dict[str, str]) -> None:
     query = {"from_date": str(DAY), "to_date": str(DAY), **params}
     assert client.get(PATH, params=query).status_code == 422
+
+
+def test_the_longest_period_is_a_31_day_month(client: TestClient) -> None:
+    body = _get(client, DAY - timedelta(days=30), DAY)
+    assert body["period"]["days"] == 31
 
 
 def test_scope_and_both_capabilities_are_enforced(

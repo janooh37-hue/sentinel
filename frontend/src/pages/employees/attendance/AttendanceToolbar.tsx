@@ -16,14 +16,13 @@ import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
-import { PERIOD_PRESETS } from '@/pages/employees/companyStats/companyStatsModel'
 import { CustomDates } from '@/pages/employees/companyStats/CustomDates'
 import { SegmentedFilter } from '@/pages/employees/companyStats/SegmentedFilter'
 
 import { HolidayCalendarManager } from './HolidayCalendarManager'
 import type { ShiftCount } from './attendanceModel'
 import { shiftIsoDate } from './attendanceModel'
-import type { AttendancePeriod } from './attendancePeriod'
+import { REGISTER_MAX_DAYS, REGISTER_PRESETS, type AttendancePeriod } from './attendancePeriod'
 
 export type AttendanceView = 'register' | 'board' | 'timeline'
 
@@ -124,7 +123,7 @@ export function AttendanceToolbar({
     <SegmentedFilter
       compact
       label={t('companyStats.filters.period')}
-      choices={PERIOD_PRESETS}
+      choices={REGISTER_PRESETS}
       value={period.preset}
       onChange={(preset) => onPeriodChange({ preset })}
       optionLabel={(preset) => t(`companyStats.period.${preset}`)}
@@ -385,7 +384,7 @@ export function AttendanceToolbar({
         {has('workforce.policy.manage') && <HolidayCalendarManager currentYear={Number(today.slice(0, 4))} />}
         {period?.preset === 'custom' && (
           <div className="w-full">
-            <CustomDates range={period.range} closedThrough={closedThrough} update={(range) => onPeriodChange({ range })} />
+            <CustomDates maxDays={REGISTER_MAX_DAYS} range={period.range} closedThrough={closedThrough} update={(range) => onPeriodChange({ range })} />
           </div>
         )}
       </div>

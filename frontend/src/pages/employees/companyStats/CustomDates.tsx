@@ -3,14 +3,15 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { formatStatsDate } from './companyStatsFormat'
-import { customRangeError, type CompanyStatsFilters } from './useCompanyStatsParams'
+import { customRangeError, MAX_PERIOD_DAYS, type CompanyStatsFilters } from './useCompanyStatsParams'
 
 const FILTER_FOCUS = 'focus-visible:outline-none! focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
 export const PERIOD_CONTROL = `min-h-[44px] w-full min-w-0 rounded-sm border bg-surface px-2.5 text-sm ${FILTER_FOCUS} lg:min-h-9`
 
-export function CustomDates({ range, closedThrough, update }: {
+export function CustomDates({ range, closedThrough, maxDays = MAX_PERIOD_DAYS, update }: {
   range: CompanyStatsFilters['range']
   closedThrough: string
+  maxDays?: number
   update(range: CompanyStatsFilters['range']): void
 }) {
   const { t, i18n } = useTranslation()
@@ -19,7 +20,7 @@ export function CustomDates({ range, closedThrough, update }: {
   const base = `${range.from}/${range.to}`
   const [draft, setDraft] = useState<{ base: string; dates: CompanyStatsFilters['range'] } | null>(null)
   const dates = draft?.base === base ? draft.dates : range
-  const error = customRangeError(dates, closedThrough)
+  const error = customRangeError(dates, closedThrough, maxDays)
 
   const changeDate = (edge: 'from' | 'to', value: string): void => {
     if (value > closedThrough) return
@@ -28,7 +29,7 @@ export function CustomDates({ range, closedThrough, update }: {
     if (next.to > closedThrough) next.to = closedThrough
     setDraft({ base, dates: next })
     // Keep partial or reversed edits local until both native date fields are valid.
-    if (customRangeError(next, closedThrough) === null) update(next)
+    if (customRangeError(next, closedThrough, maxDays) === null) update(next)
   }
 
   return (
@@ -53,7 +54,7 @@ export function CustomDates({ range, closedThrough, update }: {
       <p id={description} className="col-span-2 text-xs text-muted-foreground">
         {t('companyStats.filters.closedThrough', { date: formatStatsDate(closedThrough, i18n.language) })}
       </p>
-      {error && <p id={errorId} role="alert" className="col-span-2 text-xs font-semibold text-destructive-text">{t(`companyStats.filters.${error}`)}</p>}
+      {error && <p id={errorId} role="alert" className="col-span-2 text-xs font-semibold text-destructive-text">{t(`companyStats.filters.${error}`, { days: maxDays })}</p>}
     </div>
   )
 }

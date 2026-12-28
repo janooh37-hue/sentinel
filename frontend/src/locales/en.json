@@ -10264,6 +10264,9 @@
       "pendingDuties": "{{duties}} pending judgment"
     },
     "period": {
+      "1w": "1 week",
+      "2w": "2 weeks",
+      "3w": "3 weeks",
       "1m": "1 month",
       "3m": "3 months",
       "6m": "6 months",
@@ -10279,7 +10282,7 @@
       "closedThrough": "Only closed days are reported (through {{date}}).",
       "missingDates": "Enter both dates.",
       "reversedDates": "Choose a start date on or before the end date and within the closed days.",
-      "longRange": "Choose a period of 366 days or fewer."
+      "longRange": "Choose a period of {{days}} days or fewer."
     },
     "unit": {
       "label": "Count by",
