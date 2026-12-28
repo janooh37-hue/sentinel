@@ -229,12 +229,13 @@ export function PermitsPage(): React.JSX.Element {
     // Every print needs current approvals and rosters, including a repeat of the same selection.
     staleTime: 0,
   })
-  const paperReady = printing && printQuery.isSuccess && printQuery.fetchStatus === 'idle'
+  // A retry can still carry the last print's data or error until the new read settles.
+  const printSettled = printing && printQuery.fetchStatus === 'idle'
 
   // Once the detailed data has loaded (and the print view has committed to the
   // DOM), hand it to the browser to print.
   useEffect(() => {
-    if (!printing) return
+    if (!printSettled) return
     if (printQuery.isError) {
       const overLimit = printQuery.error instanceof ApiError && printQuery.error.code === 'PERMIT_PRINT_LIMIT'
       toast.error(overLimit ? t('permits.printLimit') : t('permits.loadError'))
@@ -242,10 +243,10 @@ export function PermitsPage(): React.JSX.Element {
       setPrinting(false)
       return
     }
-    if (!paperReady) return
+    if (!printQuery.isSuccess) return
     window.print()
     setPrinting(false)
-  }, [printing, paperReady, printQuery.isError, printQuery.error, t])
+  }, [printSettled, printQuery.isSuccess, printQuery.isError, printQuery.error, t])
 
   const openNew = (): void => {
     setEditing(null)
@@ -590,7 +591,7 @@ export function PermitsPage(): React.JSX.Element {
 
       {/* Print-only view — mounted once the detailed records load, hidden on
           screen. The selected rows, or the whole filtered set when none ticked. */}
-      {paperReady && (
+      {printSettled && printQuery.isSuccess && (
         <PermitPrintView permits={printQuery.data} scope={selected.size ? 'selected' : 'all'} />
       )}
 
