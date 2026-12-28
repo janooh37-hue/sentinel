@@ -7448,6 +7448,7 @@
     "expand": "Show details",
     "collapse": "Hide details",
     "linkedDocuments": "Linked documents",
+    "absencesWithheld": "Absences are not shown because this employee is outside your scope.",
     "truncated": "This period has more entries than can be shown. Choose a shorter period to see them all.",
     "kind": {
       "duty_cover": "Temporary duty",

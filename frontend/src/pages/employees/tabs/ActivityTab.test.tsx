@@ -305,11 +305,11 @@ describe('ActivityTab summary and filter', () => {
     expect(screen.getByTestId('activity-entry-leave-1')).toBeInTheDocument()
   })
 
-  it('does not offer absences that were withheld as if there were none', async () => {
-    getActivityStatement.mockResolvedValue({ ...statement([item('violation', 1)]), absences_withheld: true })
+  it.each([0, 1])('says that absences are withheld beside %s other entries', async (others) => {
+    const items = others ? [item('violation', 1)] : []
+    getActivityStatement.mockResolvedValue({ ...statement(items), absences_withheld: true })
     renderActivity([], undefined, { mock: false })
-    await screen.findByTestId('activity-entry-violation-1')
-    expect(screen.getByRole('button', { name: /^Leave/ })).toBeInTheDocument()
+    expect(await screen.findByText('Absences are not shown because this employee is outside your scope.')).toBeVisible()
     expect(screen.queryByRole('button', { name: /^Absence/ })).not.toBeInTheDocument()
   })
 

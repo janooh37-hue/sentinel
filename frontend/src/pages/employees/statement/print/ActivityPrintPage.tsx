@@ -115,6 +115,7 @@ export function ActivityPrintPage(): React.JSX.Element {
       const fresh = await statement.refetch({ throwOnError: true })
       const freshData = fresh.data
       if (!fresh.isSuccess || !freshData || freshData.truncated) return false
+      if (freshData.absences_withheld !== statement.data?.absences_withheld) return false
       for (const item of freshData.items) {
         if (item.kind === 'duty_cover' && !coverIds.delete(item.source_id)) return false
       }

@@ -100,9 +100,10 @@ describe('AbsencesTab', () => {
   })
 
   it('says the absences are not available instead of claiming there are none', async () => {
-    listEmployeeAbsenceEpisodes.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Outside scope.'))
+    listEmployeeAbsenceEpisodes.mockRejectedValue(new ApiError(403, 'ABSENCE_OUTSIDE_SCOPE', 'Outside scope.'))
     renderTab()
-    expect(await screen.findByText("You don't have permission for this")).toBeInTheDocument()
+    expect(await screen.findByText('This employee is outside your scope. Ask an administrator to add them to it.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
     expect(screen.queryByText('No absences recorded yet.')).not.toBeInTheDocument()
   })
 

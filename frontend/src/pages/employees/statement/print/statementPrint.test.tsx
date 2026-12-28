@@ -305,6 +305,17 @@ describe('activity print setup', () => {
     expect(getActivityStatement).toHaveBeenCalledTimes(2)
   })
 
+  it('does not print when absences became withheld after the preview', async () => {
+    getActivityStatement.mockResolvedValueOnce({ ...withCovers, absences_withheld: false })
+      .mockResolvedValue({ ...withCovers, absences_withheld: true })
+    createStatementPrint.mockResolvedValue({ reference: 'G3190/1/12/4', printed_at: '2026-10-27T11:20:00' })
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=duty_cover,absence')
+    await waitFor(() => expect(sheet()).toHaveTextContent('Restricted receiving post'))
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Review the current preview')
+    expect(window.print).not.toHaveBeenCalled()
+  })
+
   it('prints employee number corrections with the original numbers, reason and actor', async () => {
     getActivityStatement.mockResolvedValue({
       employee_id: 'G3190',

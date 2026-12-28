@@ -232,6 +232,9 @@ export function ActivityTab({
             <p className="text-base leading-relaxed text-foreground" data-testid="activity-summary">
               {summary}
             </p>
+            {canViewLeaves && absencesWithheld ? (
+              <p className="text-sm text-muted-foreground">{t('activityStatement.absencesWithheld')}</p>
+            ) : null}
             {statement.data?.truncated ? (
               <p role="status" className="text-sm text-muted-foreground">
                 {t('activityStatement.truncated')}
