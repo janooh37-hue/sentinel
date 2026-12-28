@@ -39984,7 +39984,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CursorPage_AttendanceDayRowRead_"
+                  "$ref": "#/components/schemas/AttendanceDayPage"
                 }
               }
             }
@@ -48244,6 +48244,47 @@
         ],
         "title": "AttendanceCaseRead"
       },
+      "AttendanceDayPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AttendanceDayRowRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "punches_fresh_through": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Punches Fresh Through"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "AttendanceDayPage",
+        "description": "One day of the register, and how far its punches can be trusted."
+      },
       "AttendanceDayRowRead": {
         "properties": {
           "employee_id": {
@@ -55734,34 +55775,6 @@
           "pending_or_error_excluded_count"
         ],
         "title": "CurrentShiftRead"
-      },
-      "CursorPage_AttendanceDayRowRead_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/AttendanceDayRowRead"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "title": "CursorPage[AttendanceDayRowRead]"
       },
       "CursorPage_AttendanceExceptionRead_": {
         "properties": {

@@ -10494,6 +10494,10 @@
     "title": "Attendance",
     "titleAr": "الحضور",
     "subtitle": "{{date}} · duty register by unit and post",
+    "source": {
+      "through": "Source: BioTime mirror · read-only · fresh through {{through}}",
+      "unknown": "Source: BioTime mirror · read-only · freshness unknown"
+    },
     "holidays": {
       "title": "Holiday calendar",
       "year": "Calendar year",
@@ -10714,8 +10718,6 @@
       "leave": "leave",
       "posts_one": "{{count}} post",
       "posts_other": "{{count}} posts",
-      "source": "Source: BioTime mirror · read-only · fresh through {{through}}",
-      "sourceUnknown": "Source: BioTime mirror · read-only · freshness unknown",
       "absent": "absent",
       "in": "In",
       "out": "Out",

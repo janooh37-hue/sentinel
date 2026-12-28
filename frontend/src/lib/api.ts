@@ -39,7 +39,7 @@ export type CompletenessSummaryOut = components['schemas']['CompletenessSummaryO
 // `api.types.ts` exports only `paths` and `components`, so every named type here
 // is a local re-export, matching the convention above.
 export type AttendanceDayRow = components['schemas']['AttendanceDayRowRead']
-export type AttendanceDayPage = components['schemas']['CursorPage_AttendanceDayRowRead_']
+export type AttendanceDayPage = components['schemas']['AttendanceDayPage']
 export type EmployeeAttendanceRange = components['schemas']['EmployeeAttendanceRangeRead']
 export type OfficeHolidayCalendarRead = components['schemas']['OfficeHolidayCalendarRead']
 export type OfficeHolidayCalendarWrite = components['schemas']['OfficeHolidayCalendarWrite']
@@ -60,7 +60,6 @@ export interface CompanyStatsParams {
 export type EmployeeAttendanceHistory = components['schemas']['EmployeeAttendanceHistoryRead']
 export type EmployeeAttendanceHistoryDay =
   components['schemas']['EmployeeAttendanceHistoryDayRead']
-export type WorkforceIntegrationStatus = components['schemas']['IntegrationStatusRead']
 export type WorkforceAccess = components['schemas']['WorkforceAccessRead']
 export type WorkforceScopeWrite = components['schemas']['WorkforceScopeWrite']
 export type WorkforceScopeReplace = components['schemas']['WorkforceScopeReplace']
@@ -1632,8 +1631,8 @@ export const api = {
   listEmployeeActivity: (params: ListEmployeeActivityParams = {}) =>
     request<EmployeeActivityListRead>('GET', `/employees/activity${qs({ ...params })}`),
   getEmployee: (id: string) => request<EmployeeRead>('GET', `/employees/${encodeURIComponent(id)}`),
-  listAttendanceDay: (params: ListAttendanceDayParams) =>
-    request<AttendanceDayPage>('GET', `/workforce/attendance/day${qs({ ...params })}`),
+  listAttendanceDay: (params: ListAttendanceDayParams, signal: AbortSignal) =>
+    request<AttendanceDayPage>('GET', `/workforce/attendance/day${qs({ ...params })}`, undefined, signal),
   getCompanyStats: (params: CompanyStatsParams) =>
     request<CompanyStats>('GET', `/workforce/attendance/company-stats${qs({ ...params })}`),
   fetchCompanyStatsExport: (
@@ -1684,8 +1683,6 @@ export const api = {
       payload,
       requireEtag(etag),
     ),
-  getWorkforceIntegrationStatus: () =>
-    request<WorkforceIntegrationStatus>('GET', '/workforce/integration/status'),
   getWorkforceAccess: () => request<WorkforceAccess>('GET', '/workforce/access/me'),
   getUserWorkforceScopes: (userId: number) =>
     requestVersioned<WorkforceScopeReplace>('GET', `/workforce/access/users/${userId}/scopes`),

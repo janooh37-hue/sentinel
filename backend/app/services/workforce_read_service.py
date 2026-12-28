@@ -2878,6 +2878,16 @@ def list_failed_queue(db: Session, *, scope: WorkforceScope) -> list[AttendanceE
     )
 
 
+def punches_fresh_through(db: Session) -> datetime | None:
+    """How far the punch mirror has been read. With several providers, the one furthest
+    behind decides; one that never finished a read leaves the answer unknown."""
+    read = db.scalars(
+        select(AttendanceSyncState.fresh_through).where(AttendanceSyncState.stream == "punches")
+    ).all()
+    known = [at for at in read if at is not None]
+    return min(known) if known and len(known) == len(read) else None
+
+
 def integration_status(db: Session) -> dict[str, Any]:
     rows = db.scalars(
         select(AttendanceSyncState).where(AttendanceSyncState.stream.in_(("people", "punches")))

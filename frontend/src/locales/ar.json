@@ -11308,6 +11308,10 @@
     "title": "الحضور",
     "titleAr": "الحضور",
     "subtitle": "{{date}} · سجل الحضور حسب السرية والموقع",
+    "source": {
+      "through": "المصدر: مرآة BioTime · قراءة فقط · محدث حتى {{through}}",
+      "unknown": "المصدر: مرآة BioTime · قراءة فقط · التحديث غير معروف"
+    },
     "holidays": {
       "title": "تقويم العطلات",
       "year": "السنة الميلادية",
@@ -11544,8 +11548,6 @@
       "posts_few": "المواقع: {{count}}",
       "posts_many": "المواقع: {{count}}",
       "posts_other": "المواقع: {{count}}",
-      "source": "المصدر: مرآة BioTime · قراءة فقط · محدث حتى {{through}}",
-      "sourceUnknown": "المصدر: مرآة BioTime · قراءة فقط · التحديث غير معروف",
       "absent": "غائب",
       "in": "دخول",
       "out": "خروج",
