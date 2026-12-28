@@ -335,12 +335,15 @@ function AttendancePageBody(): React.JSX.Element | null {
     )
   }
 
-  // The mirror is the same whichever day is open, so the last answer stays while another
-  // day loads and the header does not jump.
-  const [lastSource, setLastSource] = useState<string | null | undefined>(undefined)
-  const readThrough = dayQuery.isError ? null : dayQuery.data?.punches_fresh_through
-  const freshThrough = dayQuery.isPending ? lastSource : readThrough ?? null
-  if (freshThrough !== lastSource) setLastSource(freshThrough)
+  // One mirror feeds every day, so the line keeps its newest answer: while another day loads,
+  // and when a day comes back from the cache with an older one.
+  const [source, setSource] = useState<{ at: number; through: string | null } | null>(null)
+  const answer = dayQuery.isPending ? null : dayQuery.isError
+    ? { at: dayQuery.errorUpdatedAt, through: null }
+    : { at: dayQuery.dataUpdatedAt, through: dayQuery.data.punches_fresh_through ?? null }
+  if (answer && (!source || answer.at > source.at || (answer.at === source.at && answer.through !== source.through))) {
+    setSource(answer)
+  }
 
   if (!canReview) return null
 
@@ -378,12 +381,12 @@ function AttendancePageBody(): React.JSX.Element | null {
           </p>
           {/* Blank until the first answer: "unknown" is an answer. */}
           <p className="mt-1 flex min-h-[1.5em] items-center gap-1.5 text-[0.7em] opacity-[.76]">
-            {freshThrough !== undefined && (
+            {source && (
               <>
                 <Clock3 aria-hidden className="h-3.5 w-3.5 shrink-0" />
                 <span className="isolate-bidi">
-                  {freshThrough
-                    ? t('attendance.source.through', { through: siteTimeWithDay(freshThrough, today, i18n.language) })
+                  {source.through
+                    ? t('attendance.source.through', { through: siteTimeWithDay(source.through, today, i18n.language) })
                     : t('attendance.source.unknown')}
                 </span>
               </>

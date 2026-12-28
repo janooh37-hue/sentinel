@@ -263,6 +263,11 @@ describe('AttendancePage', () => {
     fireEvent.change(screen.getByLabelText('Choose day'), { target: { value: '2026-08-12' } })
     expect(screen.getByText(/BioTime mirror/)).toHaveTextContent(/fresh through 15:40$/)
     await waitFor(() => expect(screen.getByText(/BioTime mirror/)).toHaveTextContent(/fresh through 15:50$/))
+    // Back to the first day, still cached with its older answer.
+    fireEvent.change(screen.getByLabelText('Choose day'), { target: { value: '2026-08-19' } })
+    await screen.findAllByTestId('attendance-register-unit')
+    expect(listAttendanceDay).toHaveBeenCalledTimes(2)
+    expect(screen.getByText(/BioTime mirror/)).toHaveTextContent(/fresh through 15:50$/)
     await act(() => vi.advanceTimersByTimeAsync(60_000))
     await waitFor(() => expect(screen.getByText(/BioTime mirror/)).toHaveTextContent(/freshness unknown$/))
   })
