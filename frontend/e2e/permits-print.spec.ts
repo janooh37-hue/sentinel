@@ -30,8 +30,8 @@ const permit = (id: number, company: string, access: object, people: number, veh
   vehicles: Array.from({ length: vehicles }, (_, i) => vehicle(i + 1)),
 })
 const PERMITS = [
-  permit(1, 'شركة تجريبية للمقاولات', { al_wathba_1: ['green'], al_wathba_2: ['red'], work_residence: false }, 5, 5),
-  permit(2, 'Sample Contracting', { al_wathba_1: ['red'], al_wathba_2: [], work_residence: true }, 2, 1),
+  { ...permit(1, 'شركة تجريبية للمقاولات', { al_wathba_1: ['green'], al_wathba_2: ['red'], work_residence: false }, 5, 5), approval_state: 'pending' },
+  { ...permit(2, 'Sample Contracting', { al_wathba_1: ['red'], al_wathba_2: [], work_residence: true }, 2, 1), letter_missing: true },
 ]
 
 const ANSWERS: Record<string, unknown> = {
@@ -88,6 +88,9 @@ for (const theme of ['light', 'dark'] as const) {
   for (const lang of ['en', 'ar'] as const) {
     test(`the register keeps its zone colours on one sheet (${theme}, ${lang})`, async ({ page }) => {
       await printRegister(page, theme, lang)
+      await expect(page.locator('.print-register section')).toContainText(
+        Array(2).fill(lang === 'ar' ? 'غير معتمد بعد' : 'Not approved yet'),
+      )
       const inks = await page.locator('.print-register section').evaluateAll((permits) =>
         permits.map((one) =>
           [...one.querySelectorAll('.text-success, .text-destructive, .text-info')].map((badge) => getComputedStyle(badge).color)),

@@ -226,7 +226,10 @@ export function PermitsPage(): React.JSX.Element {
     queryKey: ['permits-detailed', printParams],
     queryFn: () => api.listPermitsDetailed(printParams),
     enabled: printing,
+    // Every print needs current approvals and rosters, including a repeat of the same selection.
+    staleTime: 0,
   })
+  const paperReady = printing && printQuery.isSuccess && printQuery.fetchStatus === 'idle'
 
   // Once the detailed data has loaded (and the print view has committed to the
   // DOM), hand it to the browser to print.
@@ -239,10 +242,10 @@ export function PermitsPage(): React.JSX.Element {
       setPrinting(false)
       return
     }
-    if (!printQuery.isSuccess) return
+    if (!paperReady) return
     window.print()
     setPrinting(false)
-  }, [printing, printQuery.isSuccess, printQuery.isError, printQuery.error, t])
+  }, [printing, paperReady, printQuery.isError, printQuery.error, t])
 
   const openNew = (): void => {
     setEditing(null)
@@ -587,7 +590,7 @@ export function PermitsPage(): React.JSX.Element {
 
       {/* Print-only view — mounted once the detailed records load, hidden on
           screen. The selected rows, or the whole filtered set when none ticked. */}
-      {printing && printQuery.isSuccess && (
+      {paperReady && (
         <PermitPrintView permits={printQuery.data} scope={selected.size ? 'selected' : 'all'} />
       )}
 
@@ -938,7 +941,7 @@ function PermitPrintCard({ permit }: { permit: PermitRead }): React.JSX.Element 
       <div className="flex break-after-avoid items-baseline gap-3 pt-2">
         <bdi dir="ltr" className="font-mono font-bold">{permit.permit_no ?? `#${permit.id}`}</bdi>
         <h2 className="min-w-0 flex-1 text-[14px] font-bold"><bdi>{permit.company}</bdi></h2>
-        <span className="font-semibold">{t(`permits.status.${permit.derived_status}`)}</span>
+        <span className="font-semibold">{rowStatus(t, permit).label}</span>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
         <span>

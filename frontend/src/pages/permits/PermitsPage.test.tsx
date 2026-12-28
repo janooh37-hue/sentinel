@@ -294,6 +294,34 @@ describe('PermitsPage', () => {
     }
   })
 
+  it('prints the latest approval, not the dates or a previous print of the same permit', async () => {
+    const permit = await api.getPermit(1)
+    const detailed = vi.mocked(api.listPermitsDetailed)
+    detailed.mockResolvedValueOnce([{ ...permit, approval_state: 'approved' }])
+      .mockResolvedValueOnce([{ ...permit, approval_state: 'returned', derived_status: 'expiring' }])
+      .mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', ''))
+    const papers: string[] = []
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {
+      papers.push(document.querySelector('.print-register')?.textContent ?? '')
+    })
+    const error = vi.spyOn(toast, 'error').mockImplementation(() => 'toast-1')
+    try {
+      renderPage()
+      await screen.findByText('Acme Contracting')
+      const button = screen.getByRole('button', { name: /^print$/i })
+      fireEvent.click(button)
+      await waitFor(() => expect(papers[0]).toContain('Active'))
+      fireEvent.click(button)
+      await waitFor(() => expect(papers[1]).toContain('Not approved yet'))
+      fireEvent.click(button)
+      await waitFor(() => expect(error).toHaveBeenCalled())
+      expect(papers).toHaveLength(2)
+    } finally {
+      print.mockRestore()
+      error.mockRestore()
+    }
+  })
+
   it('prints start and validity without printing the visible end date', async () => {
     let printed = ''
     const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {
