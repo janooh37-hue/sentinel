@@ -1441,6 +1441,10 @@
     },
     "form": {
       "newTitle": "Issue a permit",
+      "editScansOnly": "Only scans were added. The letter and its approval stay as they are.",
+      "savedWithoutLetter": "The permit was saved, but its letter was not made again: {{reason}}",
+      "rosterChanged": "The permit was changed or saved meanwhile. Reopen it to see how it is now.",
+      "numberTaken": "This ID or plate number is already on the permit. Correct one of them.",
       "editTitle": "Edit permit",
       "help": "Fill in the company, zones and people. The summary shows what is still missing.",
       "company": "Company",
@@ -1562,16 +1566,37 @@
     },
     "scan": {
       "reading": "Reading the scan…",
+      "offered": "On the scan, but not on the permit:",
+      "accept": "Fill in",
       "missing": "{{document}} missing",
       "attached": "{{document}} attached",
       "read": "{{document}} attached and read. Check the details.",
       "partial": "{{document}} attached, but some details could not be read. Fill in the rest.",
       "failed": "{{document}} attached, but it could not be read. Type the details."
     },
+    "letterChanges": {
+      "title": "The letter was edited in Word and differs from this permit",
+      "people_added": "People only in the letter",
+      "people_removed": "People not in the letter",
+      "vehicles_added": "Vehicles only in the letter",
+      "vehicles_removed": "Vehicles not in the letter",
+      "changed": "Other details in the letter: <old>{{old}}</old> becomes <new>{{new}}</new>",
+      "moved": "The letter or the permit changed meanwhile. Check the list again.",
+      "unread": "Not taken from the letter, check it and use Edit",
+      "update": "Update permit from letter",
+      "keepsLetter": "The letter and its approval stay as they are. Attached scans stay with their entries.",
+      "done": "Permit updated from its letter"
+    },
     "roster": {
       "scanMany": "Scan several IDs",
+      "scanManyLicences": "Scan several licences",
+      "dropHint": "Or drop the scans here.",
+      "pasteVehicles": "Paste vehicles from Excel",
+      "pasteVehiclesHelp": "Copy the rows in Excel and paste them here: plate no., emirate, category, traffic no., make / model, colour, reg. expiry.",
+      "pasteVehiclesAdd": "Add these vehicles",
       "paste": "Paste from Excel",
       "pasteHelp": "Copy the rows in Excel and paste them here: name, UAE ID, nationality, job.",
+      "pasteUnread": "Not understood in the pasted list, so left empty:",
       "pasteAdd": "Add these people",
       "removeRow": "Remove this row"
     }
@@ -10469,6 +10494,10 @@
     "title": "Attendance",
     "titleAr": "الحضور",
     "subtitle": "{{date}} · duty register by unit and post",
+    "source": {
+      "through": "Source: BioTime mirror · read-only · fresh through {{through}}",
+      "unknown": "Source: BioTime mirror · read-only · freshness unknown"
+    },
     "holidays": {
       "title": "Holiday calendar",
       "year": "Calendar year",
@@ -10689,8 +10718,6 @@
       "leave": "leave",
       "posts_one": "{{count}} post",
       "posts_other": "{{count}} posts",
-      "source": "Source: BioTime mirror · read-only · fresh through {{through}}",
-      "sourceUnknown": "Source: BioTime mirror · read-only · freshness unknown",
       "absent": "absent",
       "in": "In",
       "out": "Out",

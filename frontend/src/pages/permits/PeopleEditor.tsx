@@ -3,32 +3,50 @@
  * or read from several ID cards at once. Each row says which fields and which ID scan
  * it still needs. Used by the permit form and by "add people" in the detail dialog.
  */
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ClipboardPaste, Plus, ScanLine, Trash2 } from 'lucide-react'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { Trash2 } from 'lucide-react'
 
 import { api } from '@/lib/api'
-import { Button } from '@/components/ui/button'
-import { buttonVariants } from '@/components/ui/button-variants'
 import { cn } from '@/lib/utils'
-import { ScanSlot, scanInputCls } from './ScanSlot'
+import { accessGuard } from './lostAccess'
+import { RosterSuggestions, RosterTools } from './RosterTools'
+import { ScanSlot } from './ScanSlot'
 import {
   PERSON_SCAN_FIELDS,
+  acceptOffered,
   finishScan,
   isBlankPerson,
   missingFields,
   newPerson,
+  offeredBy,
   parsePastedPeople,
   startScan,
   type PersonField,
   type PersonRow,
+  type RowsUpdate,
 } from './rosterRows'
+import { useScanQueue } from './useScanQueue'
 
 export const rosterInputCls =
   'h-11 w-full min-w-0 rounded-md border border-input bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-9'
-const actionCls = 'h-11 md:h-9'
 
-export type RowsUpdate<T> = (update: (rows: T[]) => T[]) => void
+const SUGGESTED = ['nationality', 'role'] as const
+
+async function readId(qc: QueryClient, file: File): Promise<(row: PersonRow) => PersonRow> {
+  const refused = accessGuard(qc)
+  try {
+    const result = await api.scanEmiratesId(file)
+    const found = [result.name, result.uae_id].filter(Boolean).length
+    const state = found === 2 ? 'read' : found === 1 ? 'partial' : 'failed'
+    return (row) => finishScan(row, file, state, PERSON_SCAN_FIELDS, result)
+  } catch (err) {
+    if (refused(err)) throw err
+    // The scan is still attached; only the reading failed.
+    return (row) => finishScan(row, file, 'failed', PERSON_SCAN_FIELDS)
+  }
+}
 
 /** The columns of the letter's people table, in its order. */
 const FIELDS: { field: 'name' | 'uae_id' | 'role' | 'nationality'; label: string; required?: PersonField }[] = [
@@ -54,124 +72,37 @@ export function PeopleEditor({
   locked?: readonly PersonRow[]
 }): React.JSX.Element {
   const { t } = useTranslation()
-  const [pasteOpen, setPasteOpen] = useState(false)
-  const pasting = pasteOpen || pasted !== ''
-  const pasteId = useId()
-  /** The scan each row holds now: a queued one that was replaced or removed is not read. */
-  const picked = useRef(new Map<string, File>())
-  useEffect(() => {
-    const waiting = picked.current
-    // Closed: do not take the reader's time for scans nobody will see.
-    return () => waiting.clear()
-  }, [])
-
-  const patch = (key: string, change: (row: PersonRow) => PersonRow): void =>
-    onRows((current) => current.map((row) => (row.key === key ? change(row) : row)))
-
-  const read = async (key: string, file: File): Promise<void> => {
-    if (picked.current.get(key) !== file) return
-    try {
-      const result = await api.scanEmiratesId(file)
-      const found = [result.name, result.uae_id].filter(Boolean).length
-      const state = found === 2 ? 'read' : found === 1 ? 'partial' : 'failed'
-      patch(key, (row) => finishScan(row, file, state, PERSON_SCAN_FIELDS, result))
-    } catch {
-      // The scan is still attached; only the reading failed.
-      patch(key, (row) => finishScan(row, file, 'failed', PERSON_SCAN_FIELDS))
-    }
-  }
-
-  const pick = (key: string, file: File): void => {
-    picked.current.set(key, file)
-    patch(key, (row) => startScan(row, file, PERSON_SCAN_FIELDS))
-    void read(key, file)
-  }
-
-  const readMany = (files: File[]): void => {
-    // Each row holds its scan from the start, so a waiting row is never taken for a blank one.
-    const added = files.map((file) => startScan(newPerson(), file, PERSON_SCAN_FIELDS))
-    added.forEach((row, index) => picked.current.set(row.key, files[index]))
-    onRows((current) => [...current.filter((row) => !isBlankPerson(row)), ...added])
-    // One at a time: the server reads two scans at once for everyone.
-    void added.reduce((queue, row, index) => queue.then(() => read(row.key, files[index])), Promise.resolve())
-  }
-
-  const applyPaste = (): void => {
-    const people = parsePastedPeople(pasted)
-    if (people.length) onRows((current) => [...current.filter((row) => !isBlankPerson(row)), ...people])
-    onPasted('')
-    setPasteOpen(false)
-  }
+  const qc = useQueryClient()
+  const suggestId = useId()
+  const queue = useScanQueue<PersonRow>({
+    onRows,
+    blank: newPerson,
+    isBlank: isBlankPerson,
+    start: (row, file) => startScan(row, file, PERSON_SCAN_FIELDS),
+    read: (file) => readId(qc, file),
+  })
+  const patch = (key: string, field: 'name' | 'uae_id' | 'role' | 'nationality', value: string): void =>
+    onRows((current) => current.map((row) => (row.key === key ? { ...row, [field]: value } : row)))
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap gap-2">
-        <label
-          className={cn(
-            buttonVariants({ variant: 'outline', size: 'sm' }),
-            actionCls,
-            'relative cursor-pointer focus-within:ring-2 focus-within:ring-ring',
-          )}
-        >
-          <ScanLine className="me-1.5 h-4 w-4" aria-hidden />
-          {t('permits.roster.scanMany')}
-          <input
-            type="file"
-            multiple
-            accept="image/*,application/pdf"
-            className={scanInputCls}
-            onChange={(e) => {
-              readMany(Array.from(e.target.files ?? []))
-              e.target.value = ''
-            }}
-          />
-        </label>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className={actionCls}
-          aria-expanded={pasting}
-          onClick={() => setPasteOpen(!pasting)}
-        >
-          <ClipboardPaste className="me-1.5 h-4 w-4" aria-hidden />
-          {t('permits.roster.paste')}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className={actionCls}
-          onClick={() => onRows((current) => [...current, newPerson()])}
-        >
-          <Plus className="me-1.5 h-4 w-4" aria-hidden />
-          {t('permits.form.addRow')}
-        </Button>
-      </div>
-
-      {pasting && (
-        <div className="flex flex-col gap-2 rounded-lg bg-surface-tinted p-3">
-          <label htmlFor={pasteId} className="text-xs text-muted-foreground">
-            {t('permits.roster.pasteHelp')}
-          </label>
-          <textarea
-            id={pasteId}
-            dir="auto"
-            rows={4}
-            autoFocus
-            value={pasted}
-            onChange={(e) => {
-              setPasteOpen(true)
-              onPasted(e.target.value)
-            }}
-            className="w-full rounded-md border border-input bg-surface px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-          <Button type="button" size="sm" className={cn(actionCls, 'self-end')} disabled={!pasted.trim()} onClick={applyPaste}>
-            {t('permits.roster.pasteAdd')}
-          </Button>
-        </div>
-      )}
-
+    <RosterTools
+      labels={{
+        scan: t('permits.roster.scanMany'),
+        paste: t('permits.roster.paste'),
+        pasteHelp: t('permits.roster.pasteHelp'),
+        pasteAdd: t('permits.roster.pasteAdd'),
+        add: t('permits.form.addRow'),
+      }}
+      pasted={pasted}
+      onPasted={onPasted}
+      onPaste={() => {
+        const people = parsePastedPeople(pasted)
+        if (people.length) onRows((current) => [...current.filter((row) => !isBlankPerson(row)), ...people])
+      }}
+      onFiles={queue.readMany}
+      onAdd={() => onRows((current) => [...current, newPerson()])}
+    >
+      <RosterSuggestions id={suggestId} fields={SUGGESTED} />
       <ul className="flex flex-col gap-2.5">
         {rows.map((row) => {
           const missing = missingFields(row)
@@ -192,7 +123,8 @@ export function PeopleEditor({
                           dir={field === 'uae_id' ? 'ltr' : 'auto'}
                           inputMode={field === 'uae_id' ? 'numeric' : undefined}
                           value={row[field]}
-                          onChange={(e) => patch(row.key, (current) => ({ ...current, [field]: e.target.value }))}
+                          list={field === 'role' || field === 'nationality' ? `${suggestId}-${field}` : undefined}
+                          onChange={(e) => patch(row.key, field, e.target.value)}
                         />
                       </label>
                     )
@@ -202,7 +134,7 @@ export function PeopleEditor({
                     aria-label={t('permits.roster.removeRow')}
                     className="inline-flex h-11 w-11 items-center justify-center self-end rounded-md text-muted-foreground hover:bg-surface-tinted hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-9 md:w-9"
                     onClick={() => {
-                      picked.current.delete(row.key)
+                      queue.drop(row.key)
                       onRows((current) => current.filter((other) => other.key !== row.key))
                     }}
                   >
@@ -211,17 +143,20 @@ export function PeopleEditor({
                 </div>
                 <ScanSlot
                   file={row.file}
+                  attached={Boolean(row.docName)}
                   state={row.scan}
                   document={t('permits.person.idDoc')}
                   action={t('permits.person.scanId')}
                   needed={!isBlankPerson(row)}
-                  onFile={(file) => pick(row.key, file)}
+                  offered={offeredBy(row).map(([, value]) => value)}
+                  onAccept={() => onRows((current) => current.map((other) => (other.key === row.key ? acceptOffered(other) : other)))}
+                  onFile={(file) => queue.pick(row.key, file)}
                 />
               </fieldset>
             </li>
           )
         })}
       </ul>
-    </div>
+    </RosterTools>
   )
 }

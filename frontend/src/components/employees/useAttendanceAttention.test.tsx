@@ -36,6 +36,6 @@ describe('useAttendanceAttention', () => {
     const { result } = renderHook(() => useAttendanceAttention('2026-11-18'), { wrapper })
     await waitFor(() => expect(result.current.attention).toBe(0))
     expect(result.current.allowed).toBe(true)
-    expect(listAttendanceDay).toHaveBeenCalledWith({ operational_date: '2026-11-18', limit: 500 })
+    expect(listAttendanceDay).toHaveBeenCalledWith({ operational_date: '2026-11-18', limit: 500 }, expect.any(AbortSignal))
   })
 })

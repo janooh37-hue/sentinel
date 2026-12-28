@@ -447,6 +447,17 @@ class AttendanceDayRowRead(RosterRowRead):
     corrected: bool = False
 
 
+class AttendanceDayPage(ORMBase):
+    """One day of the register, and how far its punches can be trusted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[AttendanceDayRowRead]
+    next_cursor: str | None = None
+    #: Punches are complete up to this instant; None when that is not known.
+    punches_fresh_through: datetime | None = None
+
+
 COMPANY_STATS_UNASSIGNED = "__unassigned__"
 
 
