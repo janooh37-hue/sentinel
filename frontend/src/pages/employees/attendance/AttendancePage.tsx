@@ -216,8 +216,10 @@ function AttendancePageBody(): React.JSX.Element | null {
     from_date: period?.range.from ?? operationalDate, to_date: period?.range.to ?? operationalDate, ...scopeParams,
   }
   const client = useQueryClient()
+  // Scope can change between visits: reopening the page never starts from the last one's rows.
+  const [visit] = useState(() => performance.now())
   const periodQuery = useQuery({
-    queryKey: ['attendance-period', periodParams] as const,
+    queryKey: ['attendance-period', visit, periodParams] as const,
     queryFn: async (): Promise<(AttendancePeriodRegister & { judgedAt: number }) | ApiError> => {
       try {
         // Rows kept while the next filter loads are still judged by their own time.
@@ -233,7 +235,6 @@ function AttendancePageBody(): React.JSX.Element | null {
     },
     enabled: canReview && period !== null,
     placeholderData: keepPreviousData,
-    // Scope can change between visits: reopening the page waits for a new answer.
     gcTime: 0,
     refetchInterval: ({ state }) => state.data instanceof ApiError ? false : refresh,
   })
@@ -244,8 +245,11 @@ function AttendancePageBody(): React.JSX.Element | null {
   const query = period ? periodQuery : dayQuery
   const printable = query.isSuccess && !query.isPlaceholderData && !refused
 
-  const allRows = useMemo<AttendanceRow[]>(() => dayQuery.data?.items.filter(isAttendanceAssignment) ?? [], [dayQuery.data])
-  const exceptions = useMemo(() => exceptionsQuery.data?.items.filter(isAttendanceAssignment), [exceptionsQuery.data])
+  // The cached day has nothing to say about a period, even while the period has no answer.
+  const dayData = period ? undefined : dayQuery.data
+  const exceptionData = period ? undefined : exceptionsQuery.data
+  const allRows = useMemo<AttendanceRow[]>(() => dayData?.items.filter(isAttendanceAssignment) ?? [], [dayData])
+  const exceptions = useMemo(() => exceptionData?.items.filter(isAttendanceAssignment), [exceptionData])
   // Judge against the instant the payload was produced: counts and rows must
   // never disagree about whether a window had opened.
   // `dataUpdatedAt` is 0 until the first payload arrives, and the page renders
@@ -334,26 +338,27 @@ function AttendancePageBody(): React.JSX.Element | null {
     [navigate],
   )
 
-  // ← / → change the day, 1–4 pick a shift, `/` searches, Esc clears attendance filters.
+  // ← / → change the day, 1–4 pick a shift (day only), `/` searches, Esc clears attendance filters.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || !canReview || overlayOpen || period ||
+      if (event.defaultPrevented || !canReview || overlayOpen ||
         document.querySelector('[role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden])')) return
       const target = event.target as HTMLElement | null
       if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable ||
         target.closest('[contenteditable]:not([contenteditable="false"])'))) return
-      if (event.key === 'ArrowLeft') onDateChange(shiftIsoDate(operationalDate, -1))
-      else if (event.key === 'ArrowRight') {
-        if (operationalDate < today) onDateChange(shiftIsoDate(operationalDate, 1))
-      } else if (['1', '2', '3', '4', '5'].includes(event.key)) {
-        const code = SHIFT_KEYS[Number(event.key) - 1]
-        setParam('shift', shiftCode === code ? null : code)
-      } else if (event.key === '/') {
+      if (event.key === '/') {
         event.preventDefault()
         document.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
       } else if (event.key === 'Escape' && filterActive) {
         event.preventDefault()
         clearFilters()
+      } else if (period) return
+      else if (event.key === 'ArrowLeft') onDateChange(shiftIsoDate(operationalDate, -1))
+      else if (event.key === 'ArrowRight') {
+        if (operationalDate < today) onDateChange(shiftIsoDate(operationalDate, 1))
+      } else if (['1', '2', '3', '4', '5'].includes(event.key)) {
+        const code = SHIFT_KEYS[Number(event.key) - 1]
+        setParam('shift', shiftCode === code ? null : code)
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -542,7 +547,7 @@ function AttendancePageBody(): React.JSX.Element | null {
             )}
           </h1>
           <p className="mt-1 text-[0.8em] opacity-[.76]">
-            {periodData ? <StatsPeriodLabel period={periodData.period} /> : t('attendance.subtitle', { date: operationalDate })}
+            {periodData ? <StatsPeriodLabel period={periodData.period} /> : !period && t('attendance.subtitle', { date: operationalDate })}
           </p>
           {/* Blank until the first answer: "unknown" is an answer. */}
           <p className="mt-1 flex min-h-[1.5em] items-center gap-1.5 text-[0.7em] opacity-[.76]">

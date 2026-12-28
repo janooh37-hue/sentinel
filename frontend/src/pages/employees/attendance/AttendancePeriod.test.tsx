@@ -238,6 +238,41 @@ it('shows no earlier rows when the page is opened again', async () => {
   expect(document.querySelector('.print-attendance')).toBeNull()
 })
 
+it('shows no earlier rows when the page is opened again during a refresh', async () => {
+  const router = open(DECEMBER)
+  await screen.findAllByTestId('attendance-register-unit')
+  getAttendancePeriod.mockReturnValue(new Promise(() => {}))
+  act(() => { void client.refetchQueries({ queryKey: ['attendance-period'] }) })
+  await act(() => router.navigate('/elsewhere'))
+  await act(() => router.navigate(`/employees/attendance${DECEMBER}`))
+
+  expect(await screen.findByText('Loading…')).toBeInTheDocument()
+  expect(document.body).not.toHaveTextContent('Ahmed Ali')
+})
+
+it('does not show the counts of a day beside a period that failed', async () => {
+  const router = open('?date=2026-12-01')
+  await screen.findAllByTestId('attendance-register-unit')
+  expect(button(/^Absent [1-9]/)).toBeInTheDocument()
+  getAttendancePeriod.mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'no'))
+  await act(() => router.navigate(`/employees/attendance${DECEMBER}`))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Attendance could not be loaded.')
+  expect(button(/^Absent 0$/)).toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'Alpha' })).toBeNull()
+})
+
+it('keeps the search and clear shortcuts, and leaves the day alone', async () => {
+  const router = open(`${DECEMBER}&state=absent`)
+  await screen.findAllByTestId('attendance-register-unit')
+  await userEvent.keyboard('{ArrowLeft}')
+  expect(router.state.location.search).toContain('period=custom')
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(router.state.location.search).not.toContain('state='))
+  await userEvent.keyboard('/')
+  expect(screen.getByRole('searchbox')).toHaveFocus()
+})
+
 it.each(['Excel', 'PDF'])('does not save the %s of an account that has signed out', async (file) => {
   open(DECEMBER)
   client.setQueryData(AUTH_KEY, { id: 1 })
