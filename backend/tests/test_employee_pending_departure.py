@@ -7,6 +7,8 @@ Pending departure requires a working status, pending_status and end_date.
 from datetime import date, timedelta
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from app.api.errors import ValidationFailedError
 from app.db.models import Employee
@@ -346,6 +348,44 @@ def test_stale_seen_at_is_refused_before_any_write(db_session):
     assert exc.value.code == "EMPLOYEE_CHANGED"
     db_session.refresh(row)
     assert row.contact == "0502222222"
+
+
+def test_only_one_of_two_simultaneous_saves_of_the_same_version_wins(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from app.api.errors import ConflictError
+    from app.db.models import Base
+    from app.db.session import attach_sqlite_pragmas
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'race.db'}")
+    attach_sqlite_pragmas(engine)
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        seen = _make(db, "G9143", contact="0501111111").updated_at
+    both_have_read = Barrier(2)
+
+    def save(contact: str) -> str:
+        with Session(engine) as db:
+            # Each request already holds the version both people saw.
+            held = employee_service.get_employee(db, "G9143")
+            both_have_read.wait(timeout=10)
+            try:
+                employee_service.update_employee(
+                    db, "G9143", EmployeeUpdate(contact=contact, seen_at=seen)
+                )
+            except ConflictError as error:
+                return error.code
+            return held.contact or ""
+
+    with ThreadPoolExecutor(2) as pool:
+        results = set(pool.map(save, ["0502222222", "0503333333"]))
+
+    assert "EMPLOYEE_CHANGED" in results
+    (saved,) = results - {"EMPLOYEE_CHANGED"}
+    with Session(engine) as db:
+        assert employee_service.get_employee(db, "G9143").contact == saved
+    engine.dispose()
 
 
 def test_matching_seen_at_is_accepted_and_not_stored(db_session):

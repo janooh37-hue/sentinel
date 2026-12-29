@@ -1016,16 +1016,22 @@ def update_employee(
     ``effective_date`` is write-only: it never reaches the row.
     """
     row = get_employee(db, employee_id)
-    if "seen_at" in payload.model_fields_set:
-        seen = payload.seen_at
-        if seen is not None:
-            seen = seen.astimezone(UTC).replace(tzinfo=None) if seen.tzinfo else seen
-            if seen != row.updated_at:
-                raise ConflictError(
-                    "EMPLOYEE_CHANGED",
-                    "This employee was changed meanwhile. Load the latest values and try again.",
-                    id=row.id,
-                )
+    if payload.seen_at is not None:
+        # The write lock first: of two saves of the same version, the second
+        # must read what the first one wrote.
+        owns_transaction = begin_immediate_if_idle(db)
+        db.refresh(row)
+        seen_at = payload.seen_at
+        if seen_at.tzinfo is not None:
+            seen_at = seen_at.astimezone(UTC).replace(tzinfo=None)
+        if seen_at != row.updated_at:
+            if owns_transaction:
+                db.rollback()
+            raise ConflictError(
+                "EMPLOYEE_CHANGED",
+                "This employee was changed meanwhile. Load the latest values and try again.",
+                id=employee_id,
+            )
     data: dict[str, Any] = payload.model_dump(exclude_unset=True)
     data.pop("seen_at", None)
     effective_date_in: date | None = data.pop("effective_date", None)
