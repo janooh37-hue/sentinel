@@ -373,7 +373,7 @@ function BooksRegister(): React.JSX.Element {
     [listRaw, pendingIds],
   )
 
-  // ── Debounced server search (>= 2 chars, both layouts) ─────────────────────
+  // ── Debounced server search (both layouts) ─────────────────────────────────
   const [debouncedSearch, setDebouncedSearch] = useState(search)
   const handleSearchChange = useCallback((val: string) => {
     setSearchParam(val || null)
@@ -383,7 +383,8 @@ function BooksRegister(): React.JSX.Element {
     return () => window.clearTimeout(handle)
   }, [search])
   const serverSearch = debouncedSearch
-  const serverSearchActive = serverSearch.trim().length >= 2 && search.trim().length >= 2
+  const searching = search.trim() !== ''
+  const serverSearchActive = searching && serverSearch.trim() !== ''
   const searchFilterParams = useMemo<Parameters<typeof api.listBooks>[0]>(
     () => ({ ...serverFilterParams, q: serverSearch }),
     [serverFilterParams, serverSearch],
@@ -465,11 +466,12 @@ function BooksRegister(): React.JSX.Element {
     return () => window.clearTimeout(handle)
   }, [highlightedId])
 
-  // One character, or a server search that has not answered yet, narrows the
-  // rows already loaded.
+  // Until the first answer of a search, it narrows the rows already loaded.
   const searchReady = serverSearchActive && searchQuery.data !== undefined
   const searchFailed = serverSearchActive && !searchReady && searchQuery.isError
-  const searchPending = search.trim().length >= 2 && !searchReady && !searchFailed
+  // Answered for exactly what is typed, not for the search before it.
+  const searchSettled = searchReady && search === debouncedSearch && !searchQuery.isPlaceholderData
+  const searchPending = searching && !searchSettled && !searchFailed
   const localQuery = searchReady ? '' : search.trim()
   const displayedRows: BookRead[] = useMemo(() => {
     const source = searchReady ? searchItems : allRows
@@ -529,9 +531,12 @@ function BooksRegister(): React.JSX.Element {
   const activeQuery = searchReady ? searchQuery : listQuery
   const isRefreshing = activeQuery.isPlaceholderData || searchPending
   // "No match" is only said once the server has answered.
-  const listPending = listQuery.isPending || (searchPending && displayedRows.length === 0)
+  const listPending =
+    (!searching && listQuery.isPending) || (isRefreshing && displayedRows.length === 0)
   // A page that would not load says so in the footer; the rows already here stay.
-  const listFailed = (listQuery.isError && !listQuery.isFetchNextPageError) || searchFailed
+  const listFailed = searching
+    ? searchFailed
+    : listQuery.isError && !listQuery.isFetchNextPageError
   const retryList = (): void => {
     void (searchFailed ? searchQuery : listQuery).refetch()
   }
@@ -734,7 +739,7 @@ function BooksRegister(): React.JSX.Element {
     !returnPending &&
     selectionGone &&
     firstRowId !== null &&
-    (search.trim().length < 2 || (search === debouncedSearch && !searchQuery.isFetching)) &&
+    (!searching || (searchSettled && !searchQuery.isFetching)) &&
     (selectedId === null || !desktopRows.some((r) => r.id === selectedId))
   useEffect(() => {
     // A deep link that is bouncing to the record page (declared above, so it has

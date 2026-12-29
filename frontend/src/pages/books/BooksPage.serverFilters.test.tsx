@@ -42,12 +42,15 @@ vi.mock('./FormRail', () => ({ FormRail: () => null, MineChip: () => null }))
 vi.mock('./RecordsList', () => ({
   RecordsList: ({
     rows,
+    empty,
     footer,
   }: {
     rows: BookRead[]
+    empty?: React.ReactNode
     footer?: React.ReactNode
   }) => (
     <div data-testid="records-list">
+      {rows.length === 0 && empty}
       {rows.map((row) => (
         <div key={row.id} data-book-id={row.id}>
           {row.ref_number}
@@ -357,11 +360,41 @@ describe('Books server-side filters', () => {
     expect(screen.getByRole('button', { name: 'common.retry' })).toBeVisible()
   })
 
-  it('does not count a one-letter search as missing records', async () => {
-    mockList([OLD_RECORD, NEWEST[0]])
+  it('searches every record for a single letter too', async () => {
+    mockList([OLD_RECORD, ...NEWEST])
     renderPage('/books?q=O')
     expect(await screen.findByText('OLD-900')).toBeVisible()
-    expect(screen.queryByTestId('books-list-footer')).not.toBeInTheDocument()
+    expect(api.listBooks).toHaveBeenCalledWith({ q: 'O', limit: 500 })
+  })
+
+  it.each([false, true])('does not reuse the empty answer of the search before (phone: %s)', async (mobile) => {
+    viewport.mobile = mobile
+    let answer!: (value: BookListResponse) => void
+    vi.mocked(api.listBooks).mockImplementation((params: ListBooksParams = {}) => {
+      if (params.q === 'needle') return new Promise<BookListResponse>((resolve) => { answer = resolve })
+      return Promise.resolve(applyServerFilters(params.q ? [] : [NEWEST[0]], params))
+    })
+    renderPage('/books?q=zzzz')
+    expect(await screen.findAllByText('books.list.noMatch')).not.toHaveLength(0)
+    const box = mobile ? screen.getByTestId('search-input') : screen.getByRole('searchbox')
+    fireEvent.change(box, { target: { value: 'needle' } })
+    expect(screen.queryByText('books.list.noMatch')).not.toBeInTheDocument()
+    await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ q: 'needle', limit: 500 }))
+    expect(screen.queryByText('books.list.noMatch')).not.toBeInTheDocument()
+    answer(applyServerFilters([OLD_RECORD], {}))
+    expect(await screen.findByText('OLD-900')).toBeVisible()
+  })
+
+  it.each([false, true])('shows the matches even when the unsearched list fails (phone: %s)', async (mobile) => {
+    viewport.mobile = mobile
+    vi.mocked(api.getBookFacets).mockResolvedValue({ total: 1, states: {}, services: [] } as never)
+    vi.mocked(api.listBooks).mockImplementation(async (params: ListBooksParams = {}) => {
+      if (!params.q) throw new Error('offline')
+      return applyServerFilters([OLD_RECORD], {})
+    })
+    renderPage('/books?q=needle')
+    expect(await screen.findByText('OLD-900')).toBeVisible()
+    expect(screen.queryByText('common.loadError')).not.toBeInTheDocument()
   })
 
   it('omits the notice when everything is already loaded', async () => {

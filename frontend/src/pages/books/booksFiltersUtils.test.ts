@@ -60,7 +60,7 @@ function makeBook(overrides: Partial<BookRead>): BookRead {
 }
 
 describe('matchesLocalSearch', () => {
-  it('matches the ref, subject and linked employee for one-character search', () => {
+  it('matches the ref, subject and linked employee', () => {
     const book = makeBook({
       ref_number: 'HR-0042',
       subject: 'Leave Application Form — Salem',

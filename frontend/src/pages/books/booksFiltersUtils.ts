@@ -48,10 +48,7 @@ export function hasActiveFilters(
   )
 }
 
-/**
- * One-character local search only. Every other filter (and a debounced
- * server search from two characters up) is applied by GET /books.
- */
+/** Narrows the rows already loaded while the server search is on its way. */
 export function matchesLocalSearch(row: BookRead, q: string): boolean {
   const needle = q.trim().toLowerCase()
   if (!needle) return true
