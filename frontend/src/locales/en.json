@@ -4767,6 +4767,7 @@
       "myRecords": "My records",
       "noMatch": "No records match these filters.",
       "refreshFailed": "Couldn't refresh. Showing the last loaded data.",
+      "draftsFailed": "Couldn't load the latest drafts.",
       "showingNewest": "Showing the newest {{shown}} of {{total}}",
       "loadMore": "Load more",
       "filters": "Filters",

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '@/lib/api'
 import type { BookListResponse, BookRead } from '@/lib/api'
 import { BooksPage } from './BooksPage'
-import { RecordDeleteProvider } from './RecordDeleteProvider'
+import { RecordDeleteProvider, useRecordDelete } from './RecordDeleteProvider'
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -191,12 +191,18 @@ function applyServerFilters(
   return page(matched, offset, limit, matched.length)
 }
 
+function DeleteFirst(): React.JSX.Element {
+  const { scheduleDelete } = useRecordDelete()
+  return <button type="button" onClick={() => scheduleDelete([{ id: 1, ref: 'GS-0001' }])}>delete first</button>
+}
+
 function renderPage(entry = '/books'): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
         <RecordDeleteProvider>
+          <DeleteFirst />
           <Routes>
             <Route path="/books" element={<BooksPage />} />
             <Route path="/books/:id" element={<div data-testid="record-page" />} />
@@ -411,6 +417,41 @@ describe('Books server-side filters', () => {
     fireEvent.click(screen.getByRole('button', { name: 'common.retry' }))
     expect(await screen.findByText('NEW-902')).toBeVisible()
     expect(screen.queryByText(/books\.list\.refreshFailed/)).not.toBeInTheDocument()
+  })
+
+  it.each([false, true])('shows the refusal, not endless loading, when it cancels a search (phone: %s)', async (mobile) => {
+    viewport.mobile = mobile
+    vi.mocked(api.getBookFacets).mockResolvedValue({ total: 1, states: {}, services: [] } as never)
+    vi.mocked(api.listBooks).mockImplementation((params: ListBooksParams = {}) =>
+      params.q ? new Promise(() => {}) : Promise.reject(new ApiError(403, 'FORBIDDEN', 'No')))
+    renderPage('/books?status=approved&q=needle')
+    expect(await screen.findByText('common.loadError')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'common.retry' })).toBeVisible()
+  })
+
+  it('does not count a record waiting out its Undo', async () => {
+    mockList([OLD_RECORD, ...NEWEST])
+    renderPage('/books')
+    expect(await screen.findByText('books.list.showingNewest:500/501')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'delete first' }))
+    expect(await screen.findByText('books.list.showingNewest:499/500')).toBeVisible()
+    expect(screen.queryByText('GS-0001')).not.toBeInTheDocument()
+  })
+
+  it('says when drafts could not load and offers another try', async () => {
+    const draft = makeBook(777, { ref_number: 'DRAFT-777', is_draft: true, approval_state: 'none' })
+    let down = true
+    vi.mocked(api.getBookFacets).mockResolvedValue({ total: 2, states: {}, services: [] } as never)
+    vi.mocked(api.listBooks).mockImplementation(async (params: ListBooksParams = {}) => {
+      if (params.drafts && down) throw new ApiError(503, 'DOWN', 'Down')
+      return applyServerFilters([draft, OLD_RECORD], params)
+    })
+    renderPage('/books?status=approved')
+    expect(await screen.findByText(/books\.list\.draftsFailed/)).toBeVisible()
+    expect(screen.getByText('OLD-900')).toBeVisible()
+    down = false
+    fireEvent.click(screen.getByRole('button', { name: 'common.retry' }))
+    await waitFor(() => expect(screen.queryByText(/books\.list\.draftsFailed/)).not.toBeInTheDocument())
   })
 
   it('searches every record for a single letter too', async () => {

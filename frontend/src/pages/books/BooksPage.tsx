@@ -408,15 +408,8 @@ function BooksRegister(): React.JSX.Element {
     [searchQuery.data, pendingIds],
   )
 
-  // Drafts card: independent of unrelated filters exactly like the old
-  // unfiltered-500 window. Only fetched separately when a filter would hide
-  // drafts from the main list.
-  const draftsHidden =
-    filters.categoryIds.length > 0 ||
-    filters.direction !== 'all' ||
-    !!filters.fromDate ||
-    !!filters.toDate ||
-    (!filters.drafts && filters.status !== 'all')
+  // Drafts card (desktop): its own request, so that no filter, and no failure of
+  // the list, changes which drafts it knows.
   const draftsParams = useMemo<Parameters<typeof api.listBooks>[0]>(
     () => ({
       ...(mine ? { created_by_me: true } : {}),
@@ -428,7 +421,7 @@ function BooksRegister(): React.JSX.Element {
   const draftsQuery = useQuery({
     queryKey: ['books', 'drafts', draftsParams],
     queryFn: () => api.listBooks({ ...draftsParams, limit: BOOKS_PAGE_SIZE }),
-    enabled: draftsHidden,
+    enabled: isDesktop,
     placeholderData: keepPreviousData,
   })
 
@@ -535,9 +528,9 @@ function BooksRegister(): React.JSX.Element {
   // Draft books (is_draft && !voided_at) — shown in the group card above the list
   const draftBooks: BookRead[] = useMemo(() => {
     if (refused) return []
-    const source = draftsHidden ? (draftsQuery.data?.items ?? []) : allRows
+    const source = draftsQuery.data?.items ?? []
     return source.filter((r) => r.is_draft && !r.voided_at && !pendingIds.has(r.id))
-  }, [allRows, draftsHidden, draftsQuery.data, pendingIds, refused])
+  }, [draftsQuery.data, pendingIds, refused])
 
   const desktopRows = displayedRows
   const desktopRowIds = useMemo(() => desktopRows.map((row) => row.id), [desktopRows])
@@ -555,7 +548,8 @@ function BooksRegister(): React.JSX.Element {
   const isRefreshing = activeQuery.isPlaceholderData || searchPending
   // "No match" is only said once the server has answered.
   const listPending =
-    (!searching && listQuery.isPending) || (isRefreshing && displayedRows.length === 0)
+    !refused &&
+    ((!searching && listQuery.isPending) || (isRefreshing && displayedRows.length === 0))
   const listFailed =
     refused || (searching ? searchFailed : listQuery.isError && listQuery.data === undefined)
   // The rows stay when only refreshing them failed; a further page that would
@@ -810,6 +804,9 @@ function BooksRegister(): React.JSX.Element {
   const refreshNotice = refreshFailed && (
     <DashboardAlert className="m-2 shrink-0" message={t('books.list.refreshFailed')} onRetry={retryList} />
   )
+  // Rows waiting out their Undo are already gone from the list and its numbers.
+  const loadedRows = mergeBookPages(activeQuery.data?.pages)
+  const hiddenRows = loadedRows.filter((row) => pendingIds.has(row.id)).length
   const listFooter =
     activeQuery.hasNextPage && !activeQuery.isPlaceholderData ? (
       <div
@@ -820,8 +817,8 @@ function BooksRegister(): React.JSX.Element {
           {activeQuery.isFetchNextPageError
             ? t('common.loadError')
             : t('books.list.showingNewest', {
-                shown: mergeBookPages(activeQuery.data?.pages).length,
-                total: activeQuery.data?.pages.at(-1)?.total,
+                shown: loadedRows.length - hiddenRows,
+                total: (activeQuery.data?.pages.at(-1)?.total ?? 0) - hiddenRows,
               })}
         </span>
         <button
@@ -1001,6 +998,13 @@ function BooksRegister(): React.JSX.Element {
                       <span className="sr-only">{t('common.loading')}</span>
                       <SkeletonRow cols={4} />
                     </div>
+                  )}
+                  {draftsQuery.isError && !refused && (
+                    <DashboardAlert
+                      className="m-2 shrink-0"
+                      message={t('books.list.draftsFailed')}
+                      onRetry={draftsQuery.refetch}
+                    />
                   )}
                   {/* Drafts group card — dashed border, raised bg, above the list */}
                   {draftBooks.length > 0 && !showDrafts && (
