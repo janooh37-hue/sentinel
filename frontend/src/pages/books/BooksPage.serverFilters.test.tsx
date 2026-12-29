@@ -453,6 +453,20 @@ describe('Books server-side filters', () => {
     expect(screen.queryByText('common.loadError')).not.toBeInTheDocument()
   })
 
+  it('clears the records when only the counts are refused, and recovers with Retry', async () => {
+    mockList([OLD_RECORD])
+    const client = renderPage('/books')
+    expect(await screen.findByText('OLD-900')).toBeVisible()
+    vi.mocked(api.getBookFacets).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No'))
+    void client.refetchQueries({ queryKey: ['books', 'facets'] })
+    await waitFor(() => expect(screen.queryByText('OLD-900')).not.toBeInTheDocument())
+    expect(client.getQueryCache().findAll({ queryKey: ['books', 'all'] }).map((query) => query.state.data)).toEqual([undefined])
+
+    mockList([OLD_RECORD])
+    for (const retry of screen.getAllByRole('button', { name: 'common.retry' }).slice(-1)) fireEvent.click(retry)
+    expect(await screen.findByText('OLD-900')).toBeVisible()
+  })
+
   it('says when drafts could not load and offers another try', async () => {
     const draft = makeBook(777, { ref_number: 'DRAFT-777', is_draft: true, approval_state: 'none' })
     let down = true

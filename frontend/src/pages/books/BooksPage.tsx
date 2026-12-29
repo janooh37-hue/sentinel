@@ -311,7 +311,7 @@ function BooksRegister(): React.JSX.Element {
     queryKey: booksFacetsKey(mine),
     queryFn: () => api.getBookFacets(serverScope),
   })
-  const { count: myRecordsCount } = useMyRecordsCount({ enabled: !isInmateReporter })
+  const { count: myRecordsCount, query: myRecordsQuery } = useMyRecordsCount({ enabled: !isInmateReporter })
 
   // Every list and search request carries the full filter set: filtering here
   // would only ever see the rows already loaded.
@@ -463,8 +463,9 @@ function BooksRegister(): React.JSX.Element {
 
   // Access ended while the page was open: nothing read before may stay, here or
   // in the cache. Asking for the capabilities again lets the route close itself.
-  const refused = [listQuery.error, searchQuery.error, draftsQuery.error].some(
-    (error) => error instanceof ApiError && (error.status === 401 || error.status === 403),
+  const pageQueries = [listQuery, searchQuery, draftsQuery, facetsQuery, myRecordsQuery]
+  const refused = pageQueries.some(
+    ({ error }) => error instanceof ApiError && (error.status === 401 || error.status === 403),
   )
   useEffect(() => {
     if (!refused) return
@@ -561,10 +562,11 @@ function BooksRegister(): React.JSX.Element {
       void (searchFailed ? searchQuery : activeQuery).refetch()
       return
     }
-    // Any of them may be the one refused; the page opens once none is.
-    void listQuery.refetch()
-    if (searchQuery.isError || serverSearchActive) void searchQuery.refetch()
-    if (draftsQuery.isError || isDesktop) void draftsQuery.refetch()
+    // Any of them may be the one refused, and all were emptied; the page opens
+    // once none is refused. A query not in use now matters only if it failed.
+    for (const query of pageQueries) {
+      if (query.isError || query.isEnabled) void query.refetch()
+    }
   }
   // Selection alone (auto-select, deep link, Back) never opens the preview.
   const drawerOpen = drawerTier && paneOpen && selectedBook !== null
