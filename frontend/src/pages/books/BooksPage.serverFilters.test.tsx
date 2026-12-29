@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -191,6 +191,13 @@ function applyServerFilters(
   return page(matched, offset, limit, matched.length)
 }
 
+/** Stands for the shell's approval badge: it reads the data of a loaded query. */
+const approvalSummary = vi.fn(async () => ({ actionable_count: 4 }))
+function ShellBadge(): React.JSX.Element {
+  const query = useQuery({ queryKey: ['books', 'approval-summary', 1], queryFn: approvalSummary })
+  return <span>badge {query.isSuccess ? query.data.actionable_count : 'none'}</span>
+}
+
 function DeleteFirst(): React.JSX.Element {
   const { scheduleDelete } = useRecordDelete()
   return <button type="button" onClick={() => scheduleDelete([{ id: 1, ref: 'GS-0001' }])}>delete first</button>
@@ -203,6 +210,7 @@ function renderPage(entry = '/books'): QueryClient {
       <MemoryRouter initialEntries={[entry]}>
         <RecordDeleteProvider>
           <DeleteFirst />
+          <ShellBadge />
           <Routes>
             <Route path="/books" element={<BooksPage />} />
             <Route path="/books/:id" element={<div data-testid="record-page" />} />
@@ -227,6 +235,7 @@ function mockList(rows: BookRead[]): void {
 
 beforeEach(() => {
   viewport.mobile = false
+  approvalSummary.mockClear()
   vi.mocked(api.listBooks).mockReset()
   vi.mocked(api.getBookFacets).mockReset()
 })
@@ -346,7 +355,7 @@ describe('Books server-side filters', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'books.list.loadMore' }))
     expect(await screen.findByText('common.loadError')).toBeVisible()
     expect(screen.getByText('GS-0001')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'books.list.loadMore' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'common.retry' })).toBeEnabled()
   })
 
   it.each([false, true])('says no match only once the search has answered (phone: %s)', async (mobile) => {
@@ -394,8 +403,11 @@ describe('Books server-side filters', () => {
     expect(screen.queryByText('GS-0001')).not.toBeInTheDocument()
     await waitFor(() => {
       const kept = client.getQueryCache().findAll({ queryKey: ['books'] })
-      expect(kept.filter((query) => query.state.data !== undefined)).toEqual([])
+      expect(kept.filter((query) => query.state.data !== undefined).map((query) => query.queryKey[1])).toEqual(['approval-summary'])
     })
+    // The shell is still standing and has asked again.
+    expect(screen.getByText('badge 4')).toBeVisible()
+    expect(approvalSummary).toHaveBeenCalledTimes(2)
     late({ subject: 'answered late' })
     await Promise.resolve()
     expect(client.getQueryData(['books', 'detail', 7, null])).toBeUndefined()
@@ -427,6 +439,15 @@ describe('Books server-side filters', () => {
     renderPage('/books?status=approved&q=needle')
     expect(await screen.findByText('common.loadError')).toBeVisible()
     expect(screen.getByRole('button', { name: 'common.retry' })).toBeVisible()
+  })
+
+  it('does not offer more of the unsearched list while a search is on its way', async () => {
+    vi.mocked(api.getBookFacets).mockResolvedValue({ total: 501, states: {}, services: [] } as never)
+    vi.mocked(api.listBooks).mockImplementation((params: ListBooksParams = {}) =>
+      params.q ? new Promise(() => {}) : Promise.resolve(applyServerFilters([OLD_RECORD, ...NEWEST], params)))
+    renderPage('/books?q=GS-0001')
+    expect(await screen.findByText('GS-0001')).toBeVisible()
+    expect(screen.queryByTestId('books-list-footer')).not.toBeInTheDocument()
   })
 
   it('does not count a record waiting out its Undo', async () => {

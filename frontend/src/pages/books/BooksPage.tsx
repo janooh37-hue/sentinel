@@ -474,8 +474,17 @@ function BooksRegister(): React.JSX.Element {
     void queryClient.cancelQueries(records).then(() => {
       queryClient.removeQueries({ ...records, type: 'inactive' })
       for (const query of queryClient.getQueryCache().findAll(records)) {
-        query.setState({ ...query.state, data: undefined, dataUpdatedAt: 0 })
+        // A refused query keeps its error, which keeps the page closed. Any other
+        // goes back to "not loaded": "loaded, without data" breaks its readers.
+        if (query.state.status === 'error') query.setState({ ...query.state, data: undefined, dataUpdatedAt: 0 })
+        else query.reset()
       }
+      // The shell reads some of them too (approval counts) and may still do so.
+      void queryClient.refetchQueries({
+        ...records,
+        type: 'active',
+        predicate: ({ queryKey }) => !['all', 'search', 'drafts', 'facets'].includes(String(queryKey[1])),
+      })
     })
     void queryClient.invalidateQueries({ queryKey: ['my-capabilities'] })
   }, [refused, queryClient])
@@ -817,26 +826,30 @@ function BooksRegister(): React.JSX.Element {
   const loadedRows = mergeBookPages(activeQuery.data?.pages)
   const hiddenRows = loadedRows.filter((row) => pendingIds.has(row.id)).length
   const listFooter =
-    activeQuery.hasNextPage && !activeQuery.isPlaceholderData ? (
+    localQuery === '' && activeQuery.hasNextPage && !activeQuery.isPlaceholderData ? (
       <div
         data-testid="books-list-footer"
         className="flex flex-wrap items-center justify-center gap-2 border-t border-hairline px-3.5 py-2.5 text-[0.75em] text-muted-foreground"
       >
-        <span>
-          {activeQuery.isFetchNextPageError
-            ? t('common.loadError')
-            : t('books.list.showingNewest', {
-                shown: loadedRows.length - hiddenRows,
-                total: (activeQuery.data?.pages.at(-1)?.total ?? 0) - hiddenRows,
-              })}
-        </span>
+        {activeQuery.isFetchNextPageError ? (
+          <span role="alert">{t('common.loadError')}</span>
+        ) : (
+          <span>
+            {t('books.list.showingNewest', {
+              shown: loadedRows.length - hiddenRows,
+              total: (activeQuery.data?.pages.at(-1)?.total ?? 0) - hiddenRows,
+            })}
+          </span>
+        )}
         <button
           type="button"
           disabled={activeQuery.isFetchingNextPage}
           onClick={() => void activeQuery.fetchNextPage()}
           className="inline-flex min-h-8 items-center rounded-full border border-hairline bg-surface-tinted px-3 text-[0.95em] font-semibold text-foreground transition-colors hover:border-primary hover:text-primary disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
         >
-          {activeQuery.isFetchingNextPage ? t('common.loading') : t('books.list.loadMore')}
+          {activeQuery.isFetchingNextPage
+            ? t('common.loading')
+            : t(activeQuery.isFetchNextPageError ? 'common.retry' : 'books.list.loadMore')}
         </button>
       </div>
     ) : null

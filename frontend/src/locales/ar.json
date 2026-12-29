@@ -5168,7 +5168,7 @@
       "noMatch": "لا توجد سجلات تطابق هذه المرشحات.",
       "refreshFailed": "تعذّر التحديث. تُعرض آخر البيانات التي تم تحميلها.",
       "draftsFailed": "تعذّر تحميل أحدث المسودات.",
-      "showingNewest": "عرض أحدث {{shown}} من {{total}}",
+      "showingNewest": "عرض أحدث {{shown}} من أصل {{total}}",
       "loadMore": "تحميل المزيد",
       "filters": "المرشحات",
       "selected_zero": "لا سجلات محددة",
