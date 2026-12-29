@@ -1016,13 +1016,26 @@ def update_employee(
     ``effective_date`` is write-only: it never reaches the row.
     """
     row = get_employee(db, employee_id)
+    if "seen_at" in payload.model_fields_set:
+        seen = payload.seen_at
+        if seen is not None:
+            seen = seen.astimezone(UTC).replace(tzinfo=None) if seen.tzinfo else seen
+            if seen != row.updated_at:
+                raise ConflictError(
+                    "EMPLOYEE_CHANGED",
+                    "This employee was changed meanwhile. Load the latest values and try again.",
+                    id=row.id,
+                )
     data: dict[str, Any] = payload.model_dump(exclude_unset=True)
+    data.pop("seen_at", None)
     effective_date_in: date | None = data.pop("effective_date", None)
 
     if data.get("site", "") is None:
         del data["site"]
 
-    # A human-entered/confirmed passport number is provenance 'manual'.
+    # A human-entered/confirmed passport number is provenance 'manual'. Confirming
+    # a scanned number sends the same value, so a form that did not touch the
+    # number must leave it out.
     if "passport_no" in data:
         data["passport_no_source"] = "manual"
 

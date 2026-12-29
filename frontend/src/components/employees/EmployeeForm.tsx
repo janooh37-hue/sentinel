@@ -47,6 +47,17 @@ import {
   type EmployeeFormValues,
 } from './schema'
 
+export type EmployeeFormPatch = Partial<EmployeeFormOutput> & { seen_at?: string }
+export type EmployeeFormSubmitValues = EmployeeFormOutput | EmployeeFormPatch
+
+const COUPLED_EDIT_FIELDS = [
+  'status',
+  'end_date',
+  'transfer_site',
+  'transfer_return_date',
+  'effective_date',
+] as const
+
 export function DuplicateGuardBanner({
   result,
   language,
@@ -87,17 +98,21 @@ export function DuplicateGuardBanner({
   )
 }
 
-interface Props {
-  mode: 'create' | 'edit'
+interface BaseProps {
   initial?: Partial<EmployeeRead>
   /** Pre-seed the scan panel from an injected extraction (intake flow). */
   initialExtraction?: ExtractionResponse
-  onSubmit: (values: EmployeeFormOutput) => Promise<void> | void
   onCancel?: () => void
   submitting?: boolean
   /** Notified whenever the form starts or stops differing from `initial`. */
   onChangesChange?: (hasChanges: boolean) => void
 }
+
+type Props = BaseProps &
+  (
+    | { mode: 'create'; onSubmit: (values: EmployeeFormOutput) => Promise<void> | void }
+    | { mode: 'edit'; onSubmit: (values: EmployeeFormSubmitValues) => Promise<void> | void }
+  )
 
 function todayIso(): string {
   const d = new Date()
@@ -173,17 +188,14 @@ function normalized(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-export function EmployeeForm({
-  mode,
-  initial,
-  initialExtraction,
-  onSubmit,
-  onCancel,
-  submitting = false,
-  onChangesChange,
-}: Props): React.JSX.Element {
+export function EmployeeForm(props: Props): React.JSX.Element {
+  const { mode, initial, initialExtraction, onCancel, submitting = false, onChangesChange } = props
+  const onSubmit = props.onSubmit as (values: EmployeeFormSubmitValues) => Promise<void> | void
   const { t, i18n } = useTranslation()
   const [defaults] = useState(() => initial ? fromInitial(initial) : blankDefaults())
+  // The record this form was mounted with; a background refetch may replace
+  // `initial`, but a save must still name the version the person actually saw.
+  const [seenAt] = useState(() => (mode === 'edit' ? initial?.updated_at : undefined))
   const [review, setReview] = useState<EmployeeFormOutput | null>(null)
   const reviewHeading = useRef<HTMLHeadingElement>(null)
   const saveButton = useRef<HTMLButtonElement>(null)
@@ -231,6 +243,23 @@ export function EmployeeForm({
         !isWorkingStatus(initial.status) && isWorkingStatus(vals.status)
         ? vals.effective_date : null,
     }
+  }
+
+  function buildEditPatch(vals: EmployeeFormOutput, shaped: EmployeeFormOutput): EmployeeFormPatch {
+    const changed = (Object.keys(defaults) as FieldName[]).filter((key) =>
+      (key !== 'effective_date' || isReactivation) &&
+      (key !== 'transfer_site' && key !== 'transfer_return_date' || isTransferred) &&
+      normalized(vals[key]) !== normalized(defaults[key]),
+    )
+    const keys = new Set<FieldName>(changed)
+    // A status/departure change is saved as one unit with its linked fields.
+    if (COUPLED_EDIT_FIELDS.some((key) => keys.has(key))) {
+      for (const key of COUPLED_EDIT_FIELDS) keys.add(key)
+    }
+    const patch: Record<string, unknown> = {}
+    for (const key of keys) patch[key] = shaped[key]
+    if (seenAt !== undefined) patch.seen_at = seenAt
+    return patch as EmployeeFormPatch
   }
 
   function shown(key: string, value: unknown): string {
@@ -281,7 +310,7 @@ export function EmployeeForm({
       setReview(submitted)
       return
     }
-    await onSubmit(submitted)
+    await onSubmit(mode === 'edit' ? buildEditPatch(vals, submitted) : submitted)
   }, () => setReview(null))
   // Seed the extraction panel from an injected extraction (intake flow).
   const [extractionResult, setExtractionResult] = useState<ExtractionResponse | null>(

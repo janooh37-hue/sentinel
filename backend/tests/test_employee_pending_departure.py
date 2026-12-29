@@ -326,3 +326,71 @@ def test_pending_false_does_not_filter(db_session):
     rows, total = employee_service.list_employees(db_session)
     assert total >= 1
     assert any(r.id == "G9520" for r in rows)
+
+
+def test_stale_seen_at_is_refused_before_any_write(db_session):
+    from app.api.errors import ConflictError
+
+    row = _make(db_session, "G9140", contact="0501111111")
+    stale = row.updated_at
+    changed = employee_service.update_employee(
+        db_session, "G9140", EmployeeUpdate(contact="0502222222")
+    )
+    assert changed.updated_at > stale
+    with pytest.raises(ConflictError) as exc:
+        employee_service.update_employee(
+            db_session,
+            "G9140",
+            EmployeeUpdate(contact="0503333333", seen_at=stale),
+        )
+    assert exc.value.code == "EMPLOYEE_CHANGED"
+    db_session.refresh(row)
+    assert row.contact == "0502222222"
+
+
+def test_matching_seen_at_is_accepted_and_not_stored(db_session):
+    row = _make(db_session, "G9141", contact="0501111111")
+    out = employee_service.update_employee(
+        db_session,
+        "G9141",
+        EmployeeUpdate(contact="0502222222", seen_at=row.updated_at),
+    )
+    assert out.contact == "0502222222"
+    assert "seen_at" not in out.__dict__
+
+
+def test_contact_only_patch_preserves_departed_scheduled_and_mrz_state(db_session):
+    future = date.today() + timedelta(days=10)
+    _make(
+        db_session,
+        "G9142",
+        contact="0501111111",
+        end_date=future,
+        pending_status="Resigned",
+        passport_no="P1234567",
+        passport_no_source="mrz",
+    )
+    out = employee_service.update_employee(
+        db_session, "G9142", EmployeeUpdate(contact="0502222222")
+    )
+    assert out.status == "Active"
+    assert out.end_date == future
+    assert out.pending_status == "Resigned"
+    assert out.passport_no == "P1234567"
+    assert out.passport_no_source == "mrz"
+
+    _make(
+        db_session,
+        "G9143",
+        status="Resigned",
+        end_date=date.today() - timedelta(days=1),
+        contact="0501111111",
+        passport_no="P7654321",
+        passport_no_source="mrz",
+    )
+    out = employee_service.update_employee(
+        db_session, "G9143", EmployeeUpdate(contact="0502222222")
+    )
+    assert out.status == "Resigned"
+    assert out.pending_status is None
+    assert out.passport_no_source == "mrz"
