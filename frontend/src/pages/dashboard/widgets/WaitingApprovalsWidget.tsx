@@ -8,7 +8,7 @@ import { apiKindOf, approvalQueueUrl, approvalRecordUrl, defaultApprovalContext,
 import type { ApprovalContext } from '@/lib/approvals'
 import { useApprovalSummary } from '@/lib/useApprovalSummary'
 import { useAuth } from '@/lib/authContext'
-import { failedWithoutData } from '@/lib/queryFailure'
+import { hasResult } from '@/lib/queryFailure'
 import { useRecordDelete } from '@/pages/books/RecordDeleteProvider'
 import { BIG_NUMBER, INLINE_LINK, MoreRecords, RECORD_ROW, WidgetFeedback } from './recordWidgetParts'
 import { recordAge } from './recordWidgetTime'
@@ -40,8 +40,8 @@ export function WaitingApprovalsWidget({ tier, rows }: WidgetProps): React.JSX.E
   const age = oldest?.submitted_at ? recordAge(oldest.submitted_at, isAr) : null
   const reviewCount = kind === 'sign' ? summary?.review.count ?? 0 : 0
   return (
-    <WidgetFrame title={t(kind === 'review' ? 'dashboard.widgets.waiting_approvals.reviewTitle' : 'dashboard.widgets.waiting_approvals.title')} count={list && query.isSuccess ? bucket?.count : undefined} viewAllTo={to} compact={tier === 'glance'}>
-      {query.isPending || failedWithoutData(query) || !bucket ? <WidgetFeedback pending={query.isPending} retry={query.refetch} /> : <>
+    <WidgetFrame query={query} title={t(kind === 'review' ? 'dashboard.widgets.waiting_approvals.reviewTitle' : 'dashboard.widgets.waiting_approvals.title')} count={list && hasResult(query) ? bucket?.count : undefined} viewAllTo={to} compact={tier === 'glance'}>
+      {!hasResult(query) || !bucket ? <WidgetFeedback pending={query.isPending} retry={query.refetch} /> : <>
         {!list && bucket.count > 0 && <Link to={to} className={`${INLINE_LINK} flex min-w-0 shrink-0 flex-wrap items-baseline gap-x-2 gap-y-0.5`}><bdi dir="ltr" className={BIG_NUMBER}>{bucket.count}</bdi>{' '}<span className="min-w-0 text-[0.75em] text-muted-foreground">{t(kind === 'review' ? 'dashboard.widgets.waiting_approvals.toReview' : 'dashboard.widgets.waiting_approvals.toSign')}</span></Link>}
         {!list && oldest && <p className="line-clamp-2 pt-2 text-[0.75em] text-muted-foreground" dir="auto">{t('dashboard.widgets.waiting_approvals.oldest', { detail: tier === 'summary' && oldest.subject ? `${oldest.subject}${age ? ` · ${age}` : ''}` : age || oldest.subject || oldest.ref_number })}</p>}
         {reviewCount > 0 && <Link to={approvalQueueUrl({ tab: 'received', kind: 'review', status: 'pending', sort: 'newest', page: 1 })} className={`${INLINE_LINK} shrink-0 py-1 text-[0.75em] text-info`}>{t('dashboard.widgets.waiting_approvals.reviewMore', { count: reviewCount })}</Link>}

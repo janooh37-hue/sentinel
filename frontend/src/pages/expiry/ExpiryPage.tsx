@@ -29,7 +29,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { failedWithoutData } from '@/lib/queryFailure'
+import { hasResult } from '@/lib/queryFailure'
 import { cn } from '@/lib/utils'
 import { courseName, TRAINING_VIEW_CAP, trainingHref } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -210,15 +210,15 @@ export function ExpiryPage(): React.JSX.Element {
           </Select>
 
           {/* Result count */}
-          {query.isSuccess && (
+          {hasResult(query) && (
             <span role="status" className="ms-auto px-1 text-sm tabular-nums text-muted-foreground">
               {t('expiry.filters.results', { total: rows.length })}
             </span>
           )}
         </div>
 
-        {query.isError && !failedWithoutData(query) && (
-          <DashboardAlert message={t('expiry.refreshFailed')} onRetry={query.refetch} />
+        {query.isError && hasResult(query) && (
+          <DashboardAlert message={t('common.refreshFailed')} onRetry={query.refetch} />
         )}
 
         {/* ───── List ───── */}
@@ -237,7 +237,7 @@ export function ExpiryPage(): React.JSX.Element {
                 </div>
               ))}
             </div>
-          ) : failedWithoutData(query) ? (
+          ) : !hasResult(query) ? (
             <EmptyState
               icon={CalendarClock}
               message={t('common.loadError')}

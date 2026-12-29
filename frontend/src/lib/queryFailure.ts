@@ -5,10 +5,16 @@ export function isRefusal(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 401 || error.status === 403)
 }
 
+export interface QueryResult {
+  isError: boolean
+  data: unknown
+  error: unknown
+}
+
 /**
- * Whether a failed query has nothing it may show. A refresh that fails keeps
- * the last result on screen; a refusal does not.
+ * Whether a query has a result it may show. A refresh that fails keeps the last
+ * one on screen, marked as such; a refusal does not.
  */
-export function failedWithoutData(query: { isError: boolean; data: unknown; error: unknown }): boolean {
-  return query.isError && (query.data === undefined || isRefusal(query.error))
+export function hasResult({ isError, data, error }: QueryResult): boolean {
+  return data !== undefined && !(isError && isRefusal(error))
 }

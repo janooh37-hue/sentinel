@@ -95,6 +95,7 @@ import {
 } from '@/lib/routeLoaders'
 import { useNotificationStream } from '@/hooks/useNotificationStream'
 import { useReportClientErrors } from '@/lib/reportClientErrors'
+import { createQueryCache } from '@/lib/deviceCache'
 import { TopProgressBar } from './components/refresh/TopProgressBar'
 import { useRefreshHotkeys } from './hooks/useRefreshHotkeys'
 import { ScanBackDock } from './pages/scanBack/ScanBackDock'
@@ -177,6 +178,7 @@ const MyFeedbackDetailPage = lazy(() => import('@/pages/feedback/MyFeedbackDetai
 export const DEFAULT_QUERY_STALE_TIME = 60_000
 
 const queryClient = new QueryClient({
+  queryCache: createQueryCache(),
   defaultOptions: {
     queries: {
       retry: 1,

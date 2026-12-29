@@ -6,7 +6,7 @@ import { useFitCount } from '@/components/dashboard/useFitCount'
 import { api } from '@/lib/api'
 import { formatDmy } from '@/lib/formatDmy'
 import { useCapabilities } from '@/lib/useCapabilities'
-import { failedWithoutData } from '@/lib/queryFailure'
+import { hasResult } from '@/lib/queryFailure'
 import { useRecordDelete } from '@/pages/books/RecordDeleteProvider'
 import { BIG_NUMBER, INLINE_LINK, MoreRecords, RECORD_ROW, WidgetFeedback } from './recordWidgetParts'
 import type { WidgetProps } from './types'
@@ -38,8 +38,8 @@ export function MyDocumentsWidget({ tier, rows }: WidgetProps): React.JSX.Elemen
   const hiddenParts = legendParts.length - shownParts.length
   const breakdownTo = records ? `/books?${new URLSearchParams({ mine: '1', from: records.from_date, to: records.to_date })}` : '/books?mine=1'
   return (
-    <WidgetFrame title={title} viewAllTo={to} compact={tier === 'glance'}>
-      {query.isPending || failedWithoutData(query) || !records ? <WidgetFeedback pending={query.isPending} retry={query.refetch} /> : (
+    <WidgetFrame query={query} title={title} viewAllTo={to} compact={tier === 'glance'}>
+      {!hasResult(query) || !records ? <WidgetFeedback pending={query.isPending} retry={query.refetch} /> : (
         <>
           {total > 0 && <Link to={to!} className={`${INLINE_LINK} flex min-w-0 shrink-0 flex-wrap items-baseline gap-x-2 gap-y-0.5`}>
             <bdi dir="ltr" className={BIG_NUMBER}>{records.approved}</bdi>

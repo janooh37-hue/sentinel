@@ -6,7 +6,7 @@ import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { bidi } from '@/lib/bidi'
 import { formatDmy } from '@/lib/formatDmy'
 import { computeEndDate } from '@/lib/leaveDateMath'
-import { failedWithoutData } from '@/lib/queryFailure'
+import { hasResult } from '@/lib/queryFailure'
 import type { WidgetProps } from './types'
 import { LeaveItemLink, LeaveWidgetRow, MorePeople, PEOPLE_BIG, PEOPLE_LINK, PeopleFeedback } from './peopleWidgetParts'
 import { approvedLeaveEnding, summaryEmployeeName, usePeopleSummary } from './peopleWidgetData'
@@ -24,11 +24,11 @@ export function ReturningWidget({ tier, rows }: WidgetProps): React.JSX.Element 
   const tomorrow = all.filter((item) => item.days_remaining === 1)
   const more = all.length - visible.length
   return (
-    <WidgetFrame title={t('dashboard.widgets.upcoming_leave.title')} count={list && query.isSuccess ? all.length : undefined} viewAllTo={to} compact={tier === 'glance'}>
-      {query.isSuccess && all.length > 0 && (
+    <WidgetFrame query={query} title={t('dashboard.widgets.upcoming_leave.title')} count={list && hasResult(query) ? all.length : undefined} viewAllTo={to} compact={tier === 'glance'}>
+      {hasResult(query) && all.length > 0 && (
         <p className="text-[0.8125em] text-muted-foreground">{t('dashboard.widgets.upcoming_leave.through', { date: bidi(formatDmy(through)) })}</p>
       )}
-      {query.isPending || failedWithoutData(query) ? <PeopleFeedback pending={query.isPending} retry={query.refetch} /> : all.length === 0 ? (
+      {!hasResult(query) ? <PeopleFeedback pending={query.isPending} retry={query.refetch} /> : all.length === 0 ? (
         <WidgetEmpty message={t('dashboard.widgets.upcoming_leave.empty')} to={to} action={t('dashboard.widgets.upcoming_leave.emptyAction')} />
       ) : list ? (
         <>

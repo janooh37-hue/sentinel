@@ -465,6 +465,7 @@
     }
   },
   "common": {
+    "refreshFailed": "Couldn't refresh. Showing the last loaded data.",
     "forbidden": "You do not have permission to view or perform this action.",
     "save": "Save",
     "cancel": "Cancel",
@@ -7033,7 +7034,6 @@
   },
   "expiry": {
     "title": "Document Expiry",
-    "refreshFailed": "Couldn't refresh. Showing the last loaded data.",
     "subtitle": "Emirates ID, passport and training certificate expiry across active employees",
     "bulk": {
       "title": "Bulk update",

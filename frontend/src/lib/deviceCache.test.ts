@@ -4,7 +4,7 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/lib/api'
-import { closeDeviceCache, DEVICE_CACHE_TTL_MS, openDeviceCache } from '@/lib/deviceCache'
+import { closeDeviceCache, createQueryCache, DEVICE_CACHE_TTL_MS, openDeviceCache } from '@/lib/deviceCache'
 
 const KEY = 'ab'.repeat(32)
 const OTHER_KEY = 'cd'.repeat(32)
@@ -31,7 +31,7 @@ function fakeIndexedDb(): unknown {
   return { open: () => settle({ result: db }, 'onsuccess') }
 }
 
-const newClient = (): QueryClient => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+const newClient = (): QueryClient => new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
 const stored = (): { data: ArrayBuffer } | undefined => disk.get('current') as { data: ArrayBuffer } | undefined
 
 /** Work a session, let it save, and leave as a closed tab does. */
@@ -151,6 +151,19 @@ describe('deviceCache', () => {
     expect(observer.getCurrentResult().data).toBeUndefined()
     expect(queryFn).toHaveBeenCalledTimes(1)
     stop()
+  })
+
+  it('does not bring a refused result back after another failure, without any storage', async () => {
+    const client = newClient()
+    client.setQueryData(EXPIRY, 'refused')
+    client.setQueryData(['permits-list'], 'other')
+    const fail = (status: number, queryKey: readonly unknown[]) =>
+      client.fetchQuery({ queryKey, queryFn: () => Promise.reject(new ApiError(status, 'FAILED', 'failed')) }).catch(() => {})
+    await fail(401, EXPIRY)
+    await fail(503, EXPIRY)
+    await fail(503, ['permits-list'])
+    expect(client.getQueryData(EXPIRY)).toBeUndefined()
+    expect(client.getQueryData(['permits-list'])).toBe('other')
   })
 
   it('keeps a restored result, on screen and stored, when the server only fails', async () => {

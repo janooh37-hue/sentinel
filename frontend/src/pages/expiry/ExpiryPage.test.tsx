@@ -55,7 +55,7 @@ it.each([
     </QueryClientProvider>,
   )
   if (kept) {
-    expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('expiry.refreshFailed'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('common.refreshFailed'))
     expect(screen.getByText('Test Employee')).toBeVisible()
   } else {
     expect(await screen.findByText(i18n.t('common.loadError'))).toBeVisible()

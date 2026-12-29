@@ -17,7 +17,7 @@
  * means "nothing stored": the app then loads as it does without this file.
  */
 
-import { dehydrate, hydrate, type DehydratedState, type QueryClient, type QueryKey } from '@tanstack/react-query'
+import { dehydrate, hydrate, QueryCache, type DehydratedState, type QueryClient, type QueryKey } from '@tanstack/react-query'
 
 import type { ApprovalSummaryResponse, DashboardSummary } from '@/lib/api'
 import { isRefusal } from '@/lib/queryFailure'
@@ -84,6 +84,19 @@ const KEPT: readonly { matches: (key: QueryKey) => boolean; keep: Keep }[] = [
 const keptRule = (key: QueryKey): (typeof KEPT)[number] | undefined => KEPT.find((rule) => rule.matches(key))
 
 const organizationDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' })
+
+/**
+ * The app's query cache. It drops a kept result the moment the server refuses
+ * it, on every device, so that a later failure of another kind cannot bring it
+ * back on screen.
+ */
+export function createQueryCache(): QueryCache {
+  return new QueryCache({
+    onError: (error, query) => {
+      if (isRefusal(error) && keptRule(query.queryKey)) query.setState({ ...query.state, data: undefined, dataUpdatedAt: 0 })
+    },
+  })
+}
 
 function isLive(updatedAt: number): boolean {
   const now = Date.now()
@@ -211,14 +224,9 @@ function follow(client: QueryClient, key: CryptoKey): () => void {
 
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== 'updated' || !keptRule(event.query.queryKey)) return
-    const { action, query } = event
-    if (action.type === 'success') {
-      saveSoon()
-    } else if (action.type === 'error' && isRefusal(action.error)) {
-      // Access ended: take the result off the screen and the device.
-      query.setState({ ...query.state, data: undefined, dataUpdatedAt: 0 })
-      saveSoon()
-    }
+    const { action } = event
+    // A refused result is gone from the cache by then, so it leaves the copy too.
+    if (action.type === 'success' || (action.type === 'error' && isRefusal(action.error))) saveSoon()
   })
   saveSoon()
   return () => {
