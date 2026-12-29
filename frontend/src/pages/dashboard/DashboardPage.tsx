@@ -52,6 +52,7 @@ import { useIsMobile } from '@/lib/useIsMobile'
 import { QUICK_ACTION_META } from '@/lib/quickActions'
 import { useIdentity } from '@/lib/useIdentity'
 import { useWorkforceGlance } from '@/lib/workforceGlance'
+import { failedWithoutData } from '@/lib/queryFailure'
 import { PullToRefresh } from '@/components/refresh/PullToRefresh'
 import { RefreshButton } from '@/components/refresh/RefreshButton'
 import { DashboardHeroBadges } from './DashboardHeroBadges'
@@ -196,7 +197,7 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
   const showReceived = visibleWidgets.some(({ id }) => id === 'waiting_approvals')
   const showSent = visibleWidgets.some(({ id }) => id === 'sent_approvals')
   const queues: { to: string; label: string; count: number }[] = []
-  if (!editing && !approvals.isError && approvalSummary) {
+  if (!editing && !failedWithoutData(approvals) && approvalSummary) {
     if (showReceived && approvalSummary.available_received_kinds?.includes('approver') && approvalSummary.signature.count > 0) {
       queues.push({ to: approvalQueueUrl({ tab: 'received', kind: 'sign', status: 'pending', sort: 'newest', page: 1 }), label: t('dashboard.hero.sign'), count: approvalSummary.signature.count })
     }
@@ -207,7 +208,7 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
       queues.push({ to: approvalQueueUrl({ tab: 'sent', status: 'returned', sort: 'newest', page: 1 }), label: t('dashboard.hero.revise'), count: approvalSummary.returned_count })
     }
   }
-  const queuesClear = !editing && !approvals.isError && approvalSummary !== undefined && (showReceived || showSent) && queues.length === 0
+  const queuesClear = !editing && !failedWithoutData(approvals) && approvalSummary !== undefined && (showReceived || showSent) && queues.length === 0
   const assignmentsError = approvals.isError && !approvalSummary && !showSent && activeLayout.widgets.some(({ id, visible }) => visible && id === 'waiting_approvals')
   const leaveSummary = has('leaves.view') && !summaryQuery.isError && summaryQuery.data?.totals.on_leave_today != null ? summaryQuery.data : null
   const leaveError = has('leaves.view') && summaryQuery.isError

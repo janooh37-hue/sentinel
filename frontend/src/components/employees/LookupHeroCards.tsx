@@ -17,6 +17,7 @@ import { courseName, trainingHref } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { getRecentEmployees } from '@/lib/employeeRecents'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { failedWithoutData } from '@/lib/queryFailure'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -193,7 +194,7 @@ export function LookupHeroCards({ onSelectRecent, onOpenProfile, extraCard }: Pr
     staleTime: 60_000,
   })
 
-  const allExpiry = expiryQuery.isError ? [] : expiryQuery.data ?? []
+  const allExpiry = failedWithoutData(expiryQuery) ? [] : expiryQuery.data ?? []
   const sortedExpiry = [...allExpiry].sort((a, b) => a.days_remaining - b.days_remaining)
   const topExpiry = sortedExpiry.slice(0, 2)
   const expiryCount = allExpiry.length
@@ -273,8 +274,8 @@ export function LookupHeroCards({ onSelectRecent, onOpenProfile, extraCard }: Pr
               })}
             </div>
           ) : (
-            <p className="text-sm text-white/85" role={expiryQuery.isError ? 'alert' : 'status'}>
-              {t(expiryQuery.isError ? 'common.loadError' : expiryQuery.isPending ? 'common.loading' : 'employees.lookup.expiryNone')}
+            <p className="text-sm text-white/85" role={failedWithoutData(expiryQuery) ? 'alert' : 'status'}>
+              {t(failedWithoutData(expiryQuery) ? 'common.loadError' : expiryQuery.isPending ? 'common.loading' : 'employees.lookup.expiryNone')}
             </p>
           )}
 

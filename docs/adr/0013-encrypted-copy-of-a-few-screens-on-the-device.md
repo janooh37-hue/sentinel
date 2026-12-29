@@ -21,12 +21,15 @@ behind. The service worker still caches no API answer.
   type and date). Mail, violation and record rows are removed from the summaries
   first. Records, employees, permits and mail lists are not kept.
 - A result is painted for at most eight hours after the server gave it and only
-  on the same day, and is asked for again at once. A refusal removes it.
+  on the same day in Dubai, and is asked for again at once. A refusal removes it.
 
 ## Consequences
 
 - Signing out or losing the session deletes the copy. A password, role or
-  capability change makes the old one unreadable even if it was not deleted.
+  capability change makes the old one unreadable even if it was not deleted, and
+  the new one takes only what was read after the change.
+- When the server fails for a moment, the last result stays on screen, marked as
+  not refreshed, and stays stored.
 - The eight hours are enforced when the copy is read. A device that is never
   opened again keeps the encrypted bytes, without a key.
 - A change of workforce scope does not change the key: the old names can show

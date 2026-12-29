@@ -19,7 +19,8 @@
 
 import { dehydrate, hydrate, type DehydratedState, type QueryClient, type QueryKey } from '@tanstack/react-query'
 
-import { ApiError, type ApprovalSummaryResponse, type DashboardSummary } from '@/lib/api'
+import type { ApprovalSummaryResponse, DashboardSummary } from '@/lib/api'
+import { isRefusal } from '@/lib/queryFailure'
 
 const DB_NAME = 'gssg-device-cache'
 const STORE = 'snapshot'
@@ -82,11 +83,14 @@ const KEPT: readonly { matches: (key: QueryKey) => boolean; keep: Keep }[] = [
 
 const keptRule = (key: QueryKey): (typeof KEPT)[number] | undefined => KEPT.find((rule) => rule.matches(key))
 
+const organizationDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' })
+
 function isLive(updatedAt: number): boolean {
   const now = Date.now()
-  // "On leave today" and "days left" are wrong after midnight, however recent.
+  // "On leave today" and "days left" are wrong after the server's midnight,
+  // however recent, wherever this device is.
   return updatedAt <= now && now - updatedAt < DEVICE_CACHE_TTL_MS &&
-    new Date(updatedAt).toDateString() === new Date(now).toDateString()
+    organizationDay.format(updatedAt) === organizationDay.format(now)
 }
 
 // ─── Storage ─────────────────────────────────────────────────────────────────
@@ -148,16 +152,19 @@ interface Session {
 let session: Session | null = null
 /** Bumped whenever the session changes, so that slower work can tell it is late. */
 let generation = 0
+/** Only results newer than this may be stored: the last permission change. */
+let cutoff = 0
 
 /** Forget the key and remove what is stored: signed out, or another account. */
 export function closeDeviceCache(): void {
   generation += 1
+  cutoff = 0
   session?.stop()
   session = null
   void removeSnapshot()
 }
 
-function follow(client: QueryClient, key: CryptoKey, restored: Set<string>): () => void {
+function follow(client: QueryClient, key: CryptoKey): () => void {
   const mine = generation
   let timer: number | undefined
 
@@ -165,8 +172,8 @@ function follow(client: QueryClient, key: CryptoKey, restored: Set<string>): () 
     try {
       const state = dehydrate(client, {
         shouldDehydrateMutation: () => false,
-        shouldDehydrateQuery: (query) =>
-          query.state.status === 'success' && isLive(query.state.dataUpdatedAt) && keptRule(query.queryKey) !== undefined,
+        shouldDehydrateQuery: ({ queryKey, state: { data, dataUpdatedAt } }) =>
+          data !== undefined && dataUpdatedAt > cutoff && isLive(dataUpdatedAt) && keptRule(queryKey) !== undefined,
       })
       const snapshot: Snapshot = {
         build: BUILD,
@@ -174,7 +181,15 @@ function follow(client: QueryClient, key: CryptoKey, restored: Set<string>): () 
           ...state,
           queries: state.queries.map((query) => ({
             ...query,
-            state: { ...query.state, data: keptRule(query.queryKey)?.keep(query.state.data) },
+            state: {
+              ...query.state,
+              data: keptRule(query.queryKey)?.keep(query.state.data),
+              // A refresh that failed says nothing about the result before it.
+              status: 'success',
+              error: null,
+              fetchFailureCount: 0,
+              fetchFailureReason: null,
+            },
           })),
         },
       }
@@ -198,11 +213,10 @@ function follow(client: QueryClient, key: CryptoKey, restored: Set<string>): () 
     if (event.type !== 'updated' || !keptRule(event.query.queryKey)) return
     const { action, query } = event
     if (action.type === 'success') {
-      restored.delete(query.queryHash)
       saveSoon()
-    } else if (action.type === 'error' && action.error instanceof ApiError && [401, 403].includes(action.error.status)) {
-      // Access ended since it was stored: take it off the screen and the device.
-      if (restored.delete(query.queryHash)) query.setState({ ...query.state, data: undefined, dataUpdatedAt: 0 })
+    } else if (action.type === 'error' && isRefusal(action.error)) {
+      // Access ended: take the result off the screen and the device.
+      query.setState({ ...query.state, data: undefined, dataUpdatedAt: 0 })
       saveSoon()
     }
   })
@@ -233,6 +247,9 @@ export async function openDeviceCache(
 ): Promise<void> {
   if (!hex || session?.hex === hex) return
   if (typeof indexedDB === 'undefined' || !globalThis.crypto?.subtle) return
+  // Another key in the same session: the password, role or permissions changed.
+  // What was read before must not go into the new copy.
+  if (session) cutoff = Date.now()
   session?.stop()
   session = null
   generation += 1
@@ -257,7 +274,8 @@ export async function openDeviceCache(
       // Invalidated, so that whoever shows it also asks for it again.
       .map((query) => ({ ...query, state: { ...query.state, isInvalidated: true } }))
     hydrate(client, { mutations: [], queries })
-    session = { hex, key, stop: follow(client, key, new Set(queries.map((query) => query.queryHash))) }
+    session = { hex, key, stop: follow(client, key) }
+    if (cutoff) void client.invalidateQueries({ predicate: (query) => keptRule(query.queryKey) !== undefined })
   } catch {
     // No copy this time.
   }

@@ -5,6 +5,7 @@ import { useFitCount } from '@/components/dashboard/useFitCount'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { bidi } from '@/lib/bidi'
 import { formatDmy } from '@/lib/formatDmy'
+import { failedWithoutData } from '@/lib/queryFailure'
 import type { WidgetProps } from './types'
 import { MorePeople, PEOPLE_BIG, PEOPLE_LINK, PEOPLE_META, PEOPLE_NAME, PEOPLE_ROW, PeopleFeedback } from './peopleWidgetParts'
 import { summaryEmployeeName, usePeopleSummary } from './peopleWidgetData'
@@ -23,7 +24,7 @@ export function OpenViolationsWidget({ tier, rows }: WidgetProps): React.JSX.Ele
   const more = (data?.count ?? 0) - visible.length
   return (
     <WidgetFrame title={t('dashboard.widgets.violations.title')} count={list && query.isSuccess ? data?.count : undefined} viewAllTo={canViewEmployees ? TO : undefined} compact={tier === 'glance'}>
-      {query.isPending || query.isError || !data ? <PeopleFeedback pending={query.isPending} retry={query.refetch} /> : data.count === 0 ? (
+      {query.isPending || failedWithoutData(query) || !data ? <PeopleFeedback pending={query.isPending} retry={query.refetch} /> : data.count === 0 ? (
         <WidgetEmpty message={t('dashboard.widgets.violations.empty')} to={canViewEmployees ? TO : undefined} action={t('dashboard.widgets.violations.emptyAction')} />
       ) : list ? (
         <>

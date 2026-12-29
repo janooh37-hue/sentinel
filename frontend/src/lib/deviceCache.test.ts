@@ -9,7 +9,7 @@ import { closeDeviceCache, DEVICE_CACHE_TTL_MS, openDeviceCache } from '@/lib/de
 const KEY = 'ab'.repeat(32)
 const OTHER_KEY = 'cd'.repeat(32)
 const EXPIRY = ['expiry', 30, 'all'] as const
-const NOW = new Date(2026, 9, 5, 9, 0, 0).getTime()
+const NOW = Date.UTC(2026, 9, 5, 5)
 
 /** The one object store the module uses, over a Map. */
 const disk = new Map<string, unknown>()
@@ -134,10 +134,10 @@ describe('deviceCache', () => {
     expect((await reopen()).getQueryData(EXPIRY)).toBeUndefined()
   })
 
-  it('is not painted on a later day', async () => {
-    vi.setSystemTime(new Date(2026, 9, 5, 23, 50))
+  it('is not painted after midnight in Dubai, wherever the device is', async () => {
+    vi.setSystemTime(Date.UTC(2026, 9, 5, 19, 50))
     await saveWith((client) => client.setQueryData(EXPIRY, 'yesterday'))
-    vi.setSystemTime(new Date(2026, 9, 6, 0, 10))
+    vi.setSystemTime(Date.UTC(2026, 9, 5, 20, 10))
     expect((await reopen()).getQueryData(EXPIRY)).toBeUndefined()
   })
 
@@ -153,11 +153,39 @@ describe('deviceCache', () => {
     stop()
   })
 
-  it('keeps a restored result on screen when the server only fails', async () => {
+  it('keeps a restored result, on screen and stored, when the server only fails', async () => {
     await saveWith((client) => client.setQueryData(EXPIRY, 'kept'))
+    const before = stored()
     const client = await reopen()
     await client.fetchQuery({ queryKey: EXPIRY, queryFn: () => Promise.reject(new ApiError(503, 'DOWN', 'Down')) }).catch(() => {})
     expect(client.getQueryData(EXPIRY)).toBe('kept')
+
+    await vi.advanceTimersByTimeAsync(2_000)
+    await vi.waitFor(() => expect(stored()).not.toBe(before))
+    const again = await reopen()
+    expect(again.getQueryState(EXPIRY)).toMatchObject({ data: 'kept', status: 'success', error: null })
+  })
+
+  it.each([
+    ['nothing read before', undefined],
+    ['what was read after', 'without training rows'],
+  ])('after a permission change stores %s', async (_label, readAfter) => {
+    const client = newClient()
+    await openDeviceCache(client, KEY, { restore: true })
+    client.setQueryData(EXPIRY, 'with training rows')
+    client.setQueryData(['permits-list'], 'not kept')
+
+    vi.setSystemTime(NOW + 60_000)
+    await openDeviceCache(client, OTHER_KEY, { restore: false })
+    // What is on screen is asked for again; other lists are left alone.
+    expect(client.getQueryState(EXPIRY)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(['permits-list'])?.isInvalidated).toBe(false)
+
+    vi.setSystemTime(NOW + 61_000)
+    if (readAfter) client.setQueryData(EXPIRY, readAfter)
+    await vi.advanceTimersByTimeAsync(2_000)
+    await vi.waitFor(() => expect(stored()).toBeDefined())
+    expect((await reopen(OTHER_KEY)).getQueryData(EXPIRY)).toBe(readAfter)
   })
 
   it('deletes the copy on close, and a save still under way cannot bring it back', async () => {

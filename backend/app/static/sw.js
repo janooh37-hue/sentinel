@@ -11,7 +11,9 @@ self.addEventListener('install', (event) => {
 
 // Hashed build assets (/assets/*) are content-addressed and immutable, so
 // they are cached cache-first under a versioned name. Everything else —
-// /api/ and HR data — is never cached. Navigations get a static offline fallback.
+// /api/ and HR data — is never cached here. (The page itself keeps a short,
+// encrypted copy of a few screens: src/lib/deviceCache.ts, ADR 0013.)
+// Navigations get a static offline fallback.
 const ASSETS_CACHE = 'gssg-assets-v1'
 
 self.addEventListener('activate', (e) =>

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { WIDGET_SUPPORT, WidgetEmpty, WidgetFrame } from '@/components/dashboard/WidgetFrame'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { failedWithoutData } from '@/lib/queryFailure'
 import type { WidgetProps } from './types'
 import { PEOPLE_BIG, PEOPLE_LINK, PeopleFeedback } from './peopleWidgetParts'
 import { usePeopleSummary } from './peopleWidgetData'
@@ -45,7 +46,7 @@ export function WorkforceWidget({ tier }: WidgetProps): React.JSX.Element {
 
   return (
     <WidgetFrame title={t('dashboard.widgets.workspace.title')} viewAllTo="/employees?working=true" compact={tier === 'glance'}>
-      {query.isPending || query.isError || !totals ? <PeopleFeedback pending={query.isPending} retry={query.refetch} /> : totals.employees_active === 0 ? (
+      {query.isPending || failedWithoutData(query) || !totals ? <PeopleFeedback pending={query.isPending} retry={query.refetch} /> : totals.employees_active === 0 ? (
         <WidgetEmpty message={t('dashboard.widgets.workspace.empty')} to="/employees?working=true" action={t('dashboard.widgets.workspace.emptyAction')} />
       ) : (
         <>

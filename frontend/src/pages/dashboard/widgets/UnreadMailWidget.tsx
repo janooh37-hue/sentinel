@@ -9,6 +9,7 @@ import { api, apiErrorMessage } from '@/lib/api'
 import { ledgerUnreadCountKey } from '@/lib/useLedgerUnreadCount'
 import { formatDmy } from '@/lib/formatDmy'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { failedWithoutData } from '@/lib/queryFailure'
 import { BIG_NUMBER, INLINE_LINK, MoreRecords, RECORD_ROW, WidgetFeedback } from './recordWidgetParts'
 import { recordAge } from './recordWidgetTime'
 import type { WidgetProps } from './types'
@@ -42,7 +43,7 @@ export function UnreadMailWidget({ tier, rows }: WidgetProps): React.JSX.Element
   const list = tier === 'list' || tier === 'tall'
   return (
     <WidgetFrame title={t('dashboard.widgets.ledger.title')} viewAllTo={MAIL_URL} compact={tier === 'glance'}>
-      {query.isPending || query.isError || !mail || !emailSync ? <WidgetFeedback pending={query.isPending} retry={query.refetch} /> : <>
+      {query.isPending || failedWithoutData(query) || !mail || !emailSync ? <WidgetFeedback pending={query.isPending} retry={query.refetch} /> : <>
         {mail.count > 0 && <Link to={MAIL_URL} className={`${INLINE_LINK} flex min-w-0 shrink-0 flex-wrap items-baseline gap-x-2 gap-y-0.5`}><bdi dir="ltr" className={BIG_NUMBER}>{mail.count}</bdi>{' '}<span className="min-w-0 text-[0.75em] text-muted-foreground">{t('dashboard.widgets.ledger.unread')}</span></Link>}
         {tier === 'summary' && mail.count > 0 && <p className="pt-1 text-[0.75em] text-muted-foreground">{t('dashboard.widgets.ledger.receivedToday', { count: emailSync.incoming_today })}</p>}
         {mail.count === 0 ? <WidgetEmpty message={t('dashboard.widgets.ledger.empty')} to={MAIL_URL} action={t('dashboard.widgets.ledger.emptyAction')} /> : list && <>

@@ -6,6 +6,7 @@ import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { computeEndDate } from '@/lib/leaveDateMath'
 import { bidi } from '@/lib/bidi'
 import { formatDmy } from '@/lib/formatDmy'
+import { failedWithoutData } from '@/lib/queryFailure'
 import type { WidgetProps } from './types'
 import { LeaveItemLink, LeaveWidgetRow, MorePeople, PEOPLE_BIG, PEOPLE_LINK, PeopleFeedback } from './peopleWidgetParts'
 import { approvedLeaveOn, summaryEmployeeName, usePeopleSummary } from './peopleWidgetData'
@@ -24,7 +25,7 @@ export function OnLeaveTodayWidget({ tier, rows }: WidgetProps): React.JSX.Eleme
   const more = all.length - visible.length
   return (
     <WidgetFrame title={t('dashboard.widgets.on_leave_today.title')} count={list && query.isSuccess ? all.length : undefined} viewAllTo={to} compact={tier === 'glance'}>
-      {query.isPending || query.isError ? <PeopleFeedback pending={query.isPending} retry={query.refetch} /> : all.length === 0 ? (
+      {query.isPending || failedWithoutData(query) ? <PeopleFeedback pending={query.isPending} retry={query.refetch} /> : all.length === 0 ? (
         <WidgetEmpty message={t('dashboard.widgets.on_leave_today.empty')} to={to} action={t('dashboard.widgets.on_leave_today.emptyAction')} />
       ) : list ? (
         <>

@@ -8,6 +8,7 @@ import { approvalQueueUrl, approvalRecordUrl } from '@/lib/approvals'
 import type { ApprovalContext } from '@/lib/approvals'
 import { useApprovalSummary } from '@/lib/useApprovalSummary'
 import { useAuth } from '@/lib/authContext'
+import { failedWithoutData } from '@/lib/queryFailure'
 import { useRecordDelete } from '@/pages/books/RecordDeleteProvider'
 import { BIG_NUMBER, INLINE_LINK, MoreRecords, RECORD_ROW, WidgetFeedback } from './recordWidgetParts'
 import { recordAge } from './recordWidgetTime'
@@ -36,7 +37,7 @@ export function SentApprovalsWidget({ tier, rows }: WidgetProps): React.JSX.Elem
   const oldest = summary?.sent.oldest
   return (
     <WidgetFrame title={t('dashboard.widgets.sent_approvals.title')} count={list && query.isSuccess ? summary?.sent.count : undefined} viewAllTo={PENDING_URL} compact={tier === 'glance'}>
-      {query.isPending || query.isError || !summary ? <WidgetFeedback pending={query.isPending} retry={query.refetch} /> : <>
+      {query.isPending || failedWithoutData(query) || !summary ? <WidgetFeedback pending={query.isPending} retry={query.refetch} /> : <>
         {!list && summary.sent.count > 0 && <Link to={PENDING_URL} className={`${INLINE_LINK} flex min-w-0 shrink-0 flex-wrap items-baseline gap-x-2 gap-y-0.5`}><bdi dir="ltr" className={BIG_NUMBER}>{summary.sent.count}</bdi>{' '}<span className="min-w-0 text-[0.75em] text-muted-foreground">{t('dashboard.widgets.sent_approvals.pending')}</span></Link>}
         {summary.returned_count > 0 && <Link to={RETURNED_URL} className={`${INLINE_LINK} mt-1 max-w-full w-fit shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[0.75em] text-accent`}>{t('dashboard.widgets.sent_approvals.needsChanges', { count: summary.returned_count })}</Link>}
         {summary.sent.count === 0 ? <WidgetEmpty message={t('dashboard.widgets.sent_approvals.empty')} to={PENDING_URL} action={t('dashboard.widgets.sent_approvals.emptyAction')} /> : list ? preview.isPending || preview.isError ? <WidgetFeedback pending={preview.isPending} retry={preview.refetch} /> : <>
