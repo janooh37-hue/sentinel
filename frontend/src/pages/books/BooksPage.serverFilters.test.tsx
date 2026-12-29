@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import type { BookListResponse, BookRead } from '@/lib/api'
 import { BooksPage } from './BooksPage'
 import { RecordDeleteProvider } from './RecordDeleteProvider'
@@ -17,7 +17,15 @@ vi.mock('@/lib/api', () => ({
     listTemplates: vi.fn().mockResolvedValue({ items: [] }),
   },
   apiErrorMessage: (error: unknown) => String(error),
-  ApiError: class ApiError extends Error {},
+  ApiError: class ApiError extends Error {
+    status: number
+    code: string
+    constructor(status: number, code: string, message: string) {
+      super(message)
+      this.status = status
+      this.code = code
+    }
+  },
 }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => true }) }))
 const viewport = vi.hoisted(() => ({ mobile: false }))
@@ -183,7 +191,7 @@ function applyServerFilters(
   return page(matched, offset, limit, matched.length)
 }
 
-function renderPage(entry = '/books'): void {
+function renderPage(entry = '/books'): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
@@ -197,6 +205,7 @@ function renderPage(entry = '/books'): void {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return client
 }
 
 function mockList(rows: BookRead[]): void {
@@ -360,6 +369,40 @@ describe('Books server-side filters', () => {
     expect(screen.getByRole('button', { name: 'common.retry' })).toBeVisible()
   })
 
+  it.each([false, true])('clears everything read before when Load more is refused (phone: %s)', async (mobile) => {
+    viewport.mobile = mobile
+    vi.mocked(api.getBookFacets).mockResolvedValue({ total: 501, states: {}, services: [] } as never)
+    vi.mocked(api.listBooks).mockImplementation(async (params: ListBooksParams = {}) => {
+      if (params.offset) throw new ApiError(403, 'FORBIDDEN', 'No')
+      return applyServerFilters([OLD_RECORD, ...NEWEST], params)
+    })
+    const client = renderPage('/books')
+    await userEvent.click(await screen.findByRole('button', { name: 'books.list.loadMore' }))
+    expect(await screen.findByText('common.loadError')).toBeVisible()
+    expect(screen.queryByText('GS-0001')).not.toBeInTheDocument()
+    await waitFor(() => {
+      const kept = client.getQueryCache().findAll({ queryKey: ['books', 'all'] })
+      expect(kept.map((query) => query.state.data)).toEqual([undefined])
+    })
+  })
+
+  it.each([false, true])('keeps a repeated search on screen, marked, when it fails (phone: %s)', async (mobile) => {
+    viewport.mobile = mobile
+    vi.mocked(api.getBookFacets).mockResolvedValue({ total: 1, states: {}, services: [] } as never)
+    mockList([OLD_RECORD])
+    const client = renderPage('/books?q=needle')
+    expect(await screen.findByText('OLD-900')).toBeVisible()
+    vi.mocked(api.listBooks).mockRejectedValue(new ApiError(503, 'DOWN', 'Down'))
+    void client.refetchQueries({ queryKey: ['books', 'search'] })
+    expect(await screen.findByText(/books\.list\.refreshFailed/)).toBeVisible()
+    expect(screen.getByText('OLD-900')).toBeVisible()
+
+    mockList([makeBook(902, { ref_number: 'NEW-902', subject: 'needle' })])
+    fireEvent.click(screen.getByRole('button', { name: 'common.retry' }))
+    expect(await screen.findByText('NEW-902')).toBeVisible()
+    expect(screen.queryByText(/books\.list\.refreshFailed/)).not.toBeInTheDocument()
+  })
+
   it('searches every record for a single letter too', async () => {
     mockList([OLD_RECORD, ...NEWEST])
     renderPage('/books?q=O')
@@ -376,7 +419,7 @@ describe('Books server-side filters', () => {
     })
     renderPage('/books?q=zzzz')
     expect(await screen.findAllByText('books.list.noMatch')).not.toHaveLength(0)
-    const box = mobile ? screen.getByTestId('search-input') : screen.getByRole('searchbox')
+    const box = mobile ? screen.getByTestId('search-input') : screen.getByPlaceholderText('books.pane.searchPlaceholder')
     fireEvent.change(box, { target: { value: 'needle' } })
     expect(screen.queryByText('books.list.noMatch')).not.toBeInTheDocument()
     await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ q: 'needle', limit: 500 }))

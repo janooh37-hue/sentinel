@@ -26,12 +26,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, ChevronRight, Stamp, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import type { BookListResponse, BookRead } from '@/lib/api'
 import { copyToClipboard } from '@/lib/clipboard'
 import { addToBasket } from '@/lib/emailBasket'
@@ -54,6 +54,7 @@ import { useLocalStorage } from '@/lib/useLocalStorage'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { useFocusTrap } from '@/lib/useFocusTrap'
 import { cn } from '@/lib/utils'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { RefreshButton } from '@/components/refresh/RefreshButton'
 import {
   DEFAULT_BOOKS_FILTERS,
@@ -298,6 +299,7 @@ function BooksRegister(): React.JSX.Element {
   // Multi-select for the bulk actions (Add to email / Delete), book ids.
   const [selectedForBasket, setSelectedForBasket] = useState<Set<number>>(new Set())
   const [highlightedId, setHighlightedId] = useState<number | null>(null)
+  const queryClient = useQueryClient()
   const serverScope = {
     ...(mine ? { created_by_me: true } : {}),
   }
@@ -466,6 +468,21 @@ function BooksRegister(): React.JSX.Element {
     return () => window.clearTimeout(handle)
   }, [highlightedId])
 
+  // Access ended while the page was open: nothing read before may stay, here or
+  // in the cache. Asking for the capabilities again lets the route close itself.
+  const refused = [listQuery.error, searchQuery.error, draftsQuery.error].some(
+    (error) => error instanceof ApiError && (error.status === 401 || error.status === 403),
+  )
+  useEffect(() => {
+    if (!refused) return
+    for (const scope of ['all', 'search', 'drafts']) {
+      for (const query of queryClient.getQueryCache().findAll({ queryKey: ['books', scope] })) {
+        query.setState({ ...query.state, data: undefined, dataUpdatedAt: 0 })
+      }
+    }
+    void queryClient.invalidateQueries({ queryKey: ['my-capabilities'] })
+  }, [refused, queryClient])
+
   // Until the first answer of a search, it narrows the rows already loaded.
   const searchReady = serverSearchActive && searchQuery.data !== undefined
   const searchFailed = serverSearchActive && !searchReady && searchQuery.isError
@@ -474,13 +491,14 @@ function BooksRegister(): React.JSX.Element {
   const searchPending = searching && !searchSettled && !searchFailed
   const localQuery = searchReady ? '' : search.trim()
   const displayedRows: BookRead[] = useMemo(() => {
+    if (refused) return []
     const source = searchReady ? searchItems : allRows
     const rows = localQuery
       ? source.filter((row) => matchesLocalSearch(row, localQuery))
       : source
     // Newest first, always: RecordsList groups *adjacent* dates.
     return [...rows].sort((a, b) => b.created_at.localeCompare(a.created_at))
-  }, [allRows, searchItems, searchReady, localQuery])
+  }, [allRows, searchItems, searchReady, localQuery, refused])
   const mobileRows = displayedRows
 
   const hasFilters = hasActiveFilters(filters)
@@ -513,32 +531,36 @@ function BooksRegister(): React.JSX.Element {
 
   // Draft books (is_draft && !voided_at) — shown in the group card above the list
   const draftBooks: BookRead[] = useMemo(() => {
+    if (refused) return []
     const source = draftsHidden ? (draftsQuery.data?.items ?? []) : allRows
     return source.filter((r) => r.is_draft && !r.voided_at && !pendingIds.has(r.id))
-  }, [allRows, draftsHidden, draftsQuery.data, pendingIds])
+  }, [allRows, draftsHidden, draftsQuery.data, pendingIds, refused])
 
   const desktopRows = displayedRows
   const desktopRowIds = useMemo(() => desktopRows.map((row) => row.id), [desktopRows])
 
   const selectedBook = useMemo(() => {
+    if (refused) return null
     return (
       displayedRows.find((r) => r.id === selectedId) ??
       allRows.find((r) => r.id === selectedId) ??
       null
     )
-  }, [allRows, displayedRows, selectedId])
+  }, [allRows, displayedRows, refused, selectedId])
 
   const activeQuery = searchReady ? searchQuery : listQuery
   const isRefreshing = activeQuery.isPlaceholderData || searchPending
   // "No match" is only said once the server has answered.
   const listPending =
     (!searching && listQuery.isPending) || (isRefreshing && displayedRows.length === 0)
-  // A page that would not load says so in the footer; the rows already here stay.
-  const listFailed = searching
-    ? searchFailed
-    : listQuery.isError && !listQuery.isFetchNextPageError
+  const listFailed =
+    refused || (searching ? searchFailed : listQuery.isError && listQuery.data === undefined)
+  // The rows stay when only refreshing them failed; a further page that would
+  // not load is reported in the footer instead.
+  const refreshFailed =
+    !listFailed && !isRefreshing && activeQuery.isError && !activeQuery.isFetchNextPageError
   const retryList = (): void => {
-    void (searchFailed ? searchQuery : listQuery).refetch()
+    void (searchFailed ? searchQuery : activeQuery).refetch()
   }
   // Selection alone (auto-select, deep link, Back) never opens the preview.
   const drawerOpen = drawerTier && paneOpen && selectedBook !== null
@@ -782,6 +804,9 @@ function BooksRegister(): React.JSX.Element {
     />
   )
 
+  const refreshNotice = refreshFailed && (
+    <DashboardAlert className="m-2 shrink-0" message={t('books.list.refreshFailed')} onRetry={retryList} />
+  )
   const listFooter =
     activeQuery.hasNextPage && !activeQuery.isPlaceholderData ? (
       <div
@@ -962,6 +987,7 @@ function BooksRegister(): React.JSX.Element {
                 </div>
               ) : (
                 <>
+                  {refreshNotice}
                   {isRefreshing && (
                     <div
                       role="status"
@@ -1191,6 +1217,7 @@ function BooksRegister(): React.JSX.Element {
             )}
           </div>
 
+          {refreshNotice}
           <BooksMobileList
             isPending={listPending}
             isError={listFailed}
