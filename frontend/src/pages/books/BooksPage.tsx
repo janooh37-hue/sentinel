@@ -475,11 +475,14 @@ function BooksRegister(): React.JSX.Element {
   )
   useEffect(() => {
     if (!refused) return
-    for (const scope of ['all', 'search', 'drafts']) {
-      for (const query of queryClient.getQueryCache().findAll({ queryKey: ['books', scope] })) {
+    const records = { queryKey: ['books'] }
+    // Requests under way first: their answers must not put anything back.
+    void queryClient.cancelQueries(records).then(() => {
+      queryClient.removeQueries({ ...records, type: 'inactive' })
+      for (const query of queryClient.getQueryCache().findAll(records)) {
         query.setState({ ...query.state, data: undefined, dataUpdatedAt: 0 })
       }
-    }
+    })
     void queryClient.invalidateQueries({ queryKey: ['my-capabilities'] })
   }, [refused, queryClient])
 

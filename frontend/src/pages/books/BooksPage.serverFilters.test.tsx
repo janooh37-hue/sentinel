@@ -377,13 +377,23 @@ describe('Books server-side filters', () => {
       return applyServerFilters([OLD_RECORD, ...NEWEST], params)
     })
     const client = renderPage('/books')
-    await userEvent.click(await screen.findByRole('button', { name: 'books.list.loadMore' }))
+    await screen.findByRole('button', { name: 'books.list.loadMore' })
+    client.setQueryData(['books', 'detail', 7, null], { subject: 'read before' })
+    let late!: (value: unknown) => void
+    void client
+      .fetchQuery({ queryKey: ['books', 'detail', 8, null], queryFn: () => new Promise((resolve) => { late = resolve }) })
+      .catch(() => {})
+    await userEvent.click(screen.getByRole('button', { name: 'books.list.loadMore' }))
     expect(await screen.findByText('common.loadError')).toBeVisible()
     expect(screen.queryByText('GS-0001')).not.toBeInTheDocument()
     await waitFor(() => {
-      const kept = client.getQueryCache().findAll({ queryKey: ['books', 'all'] })
-      expect(kept.map((query) => query.state.data)).toEqual([undefined])
+      const kept = client.getQueryCache().findAll({ queryKey: ['books'] })
+      expect(kept.filter((query) => query.state.data !== undefined)).toEqual([])
     })
+    late({ subject: 'answered late' })
+    await Promise.resolve()
+    expect(client.getQueryData(['books', 'detail', 7, null])).toBeUndefined()
+    expect(client.getQueryData(['books', 'detail', 8, null])).toBeUndefined()
   })
 
   it.each([false, true])('keeps a repeated search on screen, marked, when it fails (phone: %s)', async (mobile) => {
