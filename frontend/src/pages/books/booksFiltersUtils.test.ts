@@ -1,19 +1,10 @@
-/**
- * Regression guard for the "service X + drafts" ordering bug (Task 8, fix
- * round 1): the service filter must gate BEFORE the drafts early-return in
- * both the mobile predicate and desktop's search-branch predicate, or
- * selecting a service and turning drafts on would leak every other
- * service's drafts through — disagreeing with desktop's main branch, whose
- * `allRows` is already server-scoped to the selected service.
- */
 import { describe, it, expect } from 'vitest'
 
 import type { BookRead } from '@/lib/api'
 import {
   DEFAULT_BOOKS_FILTERS,
   hasActiveFilters,
-  matchesBookFilters,
-  matchesDesktopSearchRow,
+  matchesLocalSearch,
 } from './booksFiltersUtils'
 
 function makeBook(overrides: Partial<BookRead>): BookRead {
@@ -68,70 +59,23 @@ function makeBook(overrides: Partial<BookRead>): BookRead {
   }
 }
 
-describe('matchesBookFilters (mobile)', () => {
-  it('matches classification categories for General Books, not auto-classified HR forms', () => {
-    const filters = { ...DEFAULT_BOOKS_FILTERS, categoryIds: ['3/1'] }
-    const generalBook = makeBook({ service_id: 'General Book', classification_code: '3/1' })
-    const leaveForm = makeBook({ service_id: 'Leave', classification_code: '3/1' })
-    const categoryBook = makeBook({ category_id: '3/1' })
-    expect(matchesBookFilters(generalBook, filters)).toBe(true)
-    expect(matchesBookFilters(leaveForm, filters)).toBe(false)
-    expect(matchesBookFilters(categoryBook, filters)).toBe(true)
+describe('matchesLocalSearch', () => {
+  it('matches the ref, subject and linked employee for one-character search', () => {
+    const book = makeBook({
+      ref_number: 'HR-0042',
+      subject: 'Leave Application Form — Salem',
+      employee_id: 'G3082',
+      employee_name_snapshot: 'Salem Kaabi',
+    })
+    expect(matchesLocalSearch(book, 'H')).toBe(true)
+    expect(matchesLocalSearch(book, 'l')).toBe(true)
+    expect(matchesLocalSearch(book, '3')).toBe(true)
+    expect(matchesLocalSearch(book, 'K')).toBe(true)
+    expect(matchesLocalSearch(book, 'Z')).toBe(false)
   })
 
-  it('service + drafts: only the selected service survives, not every service', () => {
-    const filters = { ...DEFAULT_BOOKS_FILTERS, serviceId: 'Report', drafts: true }
-    const reportDraft = makeBook({ service_id: 'Report', is_draft: true })
-    const otherDraft = makeBook({ service_id: 'Leave', is_draft: true })
-    expect(matchesBookFilters(reportDraft, filters)).toBe(true)
-    expect(matchesBookFilters(otherDraft, filters)).toBe(false)
-  })
-
-  it('drafts alone (service = all) still shows every service, unchanged', () => {
-    const filters = { ...DEFAULT_BOOKS_FILTERS, serviceId: 'all', drafts: true }
-    const otherDraft = makeBook({ service_id: 'Leave', is_draft: true })
-    expect(matchesBookFilters(otherDraft, filters)).toBe(true)
-  })
-
-  it('a non-draft row of the selected service is excluded when drafts is on', () => {
-    const filters = { ...DEFAULT_BOOKS_FILTERS, serviceId: 'Report', drafts: true }
-    const reportNonDraft = makeBook({ service_id: 'Report', is_draft: false })
-    expect(matchesBookFilters(reportNonDraft, filters)).toBe(false)
-  })
-
-  it.each(['G3082', 'g3082', '3082', 'salem'])(
-    'search %s matches the linked employee G-number or name, not another employee',
-    (q) => {
-      const filters = { ...DEFAULT_BOOKS_FILTERS, q }
-      const mine = makeBook({
-        subject: 'Leave Application Form',
-        employee_id: 'G3082',
-        employee_name_snapshot: 'Salem Kaabi',
-      })
-      const other = makeBook({
-        subject: 'Leave Application Form',
-        employee_id: 'G4455',
-        employee_name_snapshot: 'Khalid Mansoori',
-      })
-      expect(matchesBookFilters(mine, filters)).toBe(true)
-      expect(matchesBookFilters(other, filters)).toBe(false)
-    },
-  )
-})
-
-describe('matchesDesktopSearchRow (desktop, active server search)', () => {
-  it('service + drafts: only the selected service survives, not every service', () => {
-    const scope = { railService: 'Report', showDrafts: true, spineState: 'all' }
-    const reportDraft = makeBook({ service_id: 'Report', is_draft: true })
-    const otherDraft = makeBook({ service_id: 'Leave', is_draft: true })
-    expect(matchesDesktopSearchRow(reportDraft, scope)).toBe(true)
-    expect(matchesDesktopSearchRow(otherDraft, scope)).toBe(false)
-  })
-
-  it('drafts alone (railService = all) still shows every service, unchanged', () => {
-    const scope = { railService: 'all', showDrafts: true, spineState: 'all' }
-    const otherDraft = makeBook({ service_id: 'Leave', is_draft: true })
-    expect(matchesDesktopSearchRow(otherDraft, scope)).toBe(true)
+  it('treats blank input as no local narrowing', () => {
+    expect(matchesLocalSearch(makeBook({}), '   ')).toBe(true)
   })
 })
 

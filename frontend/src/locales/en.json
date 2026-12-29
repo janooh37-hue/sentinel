@@ -4766,6 +4766,8 @@
       "createdByMe": "Created by me",
       "myRecords": "My records",
       "noMatch": "No records match these filters.",
+      "showingNewest": "Showing the newest {{shown}} of {{total}}",
+      "loadMore": "Load more",
       "filters": "Filters",
       "selected_one": "{{count}} selected",
       "selected_other": "{{count}} selected",
