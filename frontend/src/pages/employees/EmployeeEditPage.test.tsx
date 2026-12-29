@@ -136,7 +136,8 @@ describe('dedicated employee edit page', () => {
     fireEvent.change(contact, { target: { value: '0509999999' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm and save' }))
-    expect(await screen.findByText(/changed meanwhile/i)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+    expect(screen.getByRole('alert')).toHaveTextContent(/changes were not saved/i)
     expect(screen.getByRole('textbox', { name: 'Contact' })).toHaveValue('0509999999')
     expect(api.updateEmployee).toHaveBeenCalledWith(
       'G100',
@@ -147,7 +148,7 @@ describe('dedicated employee edit page', () => {
     await waitFor(() =>
       expect(screen.getByRole('textbox', { name: 'Contact' })).toHaveValue('0507777777'),
     )
-    expect(screen.queryByText(/changed meanwhile/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/changes were not saved/i)).not.toBeInTheDocument()
   })
 
   it('requires the reason and matching number, then replaces the edit URL and shows confirmation', async () => {

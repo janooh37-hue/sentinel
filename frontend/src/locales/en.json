@@ -556,7 +556,7 @@
     "editPage": {
       "back": "Back to employee file",
       "title": "Edit employee information",
-      "changedMeanwhile": "This profile was changed meanwhile. Load the latest values to see the current state; your draft will be discarded.",
+      "changedMeanwhile": "Your changes were not saved. This employee's information changed after you opened this page. Press “Load latest values” to see the current information. This will discard what you typed here.",
       "loadLatest": "Load latest values"
     },
     "editForm": {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Hash, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -38,6 +38,7 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
   const [correctingNumber, setCorrectingNumber] = useState(!canEdit)
   const [profileChanged, setProfileChanged] = useState(false)
   const [saveConflict, setSaveConflict] = useState(false)
+  const conflictNotice = useRef<HTMLDivElement>(null)
   // Bumping the key remounts the form at the stored values: an explicit discard.
   const [formGeneration, setFormGeneration] = useState(0)
   useEffect(() => {
@@ -64,8 +65,15 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
       navigate(`/employees/${encodeURIComponent(id)}`)
     },
     onError: (error) => {
-      // The notice with its button is at the top; the toast is seen beside Save.
-      if (error instanceof ApiError && error.code === 'EMPLOYEE_CHANGED') setSaveConflict(true)
+      if (error instanceof ApiError && error.code === 'EMPLOYEE_CHANGED') {
+        setSaveConflict(true)
+        // Save is at the foot of a long form; the notice and its button are above it.
+        requestAnimationFrame(() => {
+          conflictNotice.current?.scrollIntoView({ block: 'center' })
+          conflictNotice.current?.focus({ preventScroll: true })
+        })
+        return
+      }
       toast.error(apiErrorMessage(error))
     },
   })
@@ -121,8 +129,8 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
         {!canEdit && correctionPanel}
         {canEdit && injectedState?.injectedExtraction && <p className="mb-4 text-sm text-muted-foreground">{t('employees.intake.reviewAndApply')}</p>}
         {canEdit && saveConflict && (
-          <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-foreground">
-            <p className="min-w-0 flex-1">{t('employees.editPage.changedMeanwhile')}</p>
+          <div ref={conflictNotice} tabIndex={-1} role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-foreground">
+            <p className="min-w-0 flex-1 basis-48">{t('employees.editPage.changedMeanwhile')}</p>
             <Button type="button" variant="secondary" className="min-h-11 whitespace-normal" disabled={detail.isFetching} onClick={() => void reloadLatestValues()}>
               {t('employees.editPage.loadLatest')}
             </Button>
