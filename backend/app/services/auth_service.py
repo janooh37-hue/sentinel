@@ -799,7 +799,9 @@ def revoke_session(db: Session, raw_token: str, device: LogoutRequest | None = N
 # ─── Projection ─────────────────────────────────────────────────────────────────
 
 
-def to_session_user(db: Session, user: User) -> SessionUser:
+def to_session_user(db: Session, user: User, *, raw_token: str | None = None) -> SessionUser:
+    """``raw_token`` is the caller's own session cookie; with it the answer
+    carries the key of that session's on-device copy."""
     employee = db.get(Employee, user.employee_id) if user.employee_id else None
     return SessionUser(
         id=user.id,
@@ -818,6 +820,15 @@ def to_session_user(db: Session, user: User) -> SessionUser:
         has_signature=user_signature_service.resolve_signature(user) is not None,
         idle_lock_seconds=user.idle_lock_seconds,
         lock_layout=user.lock_layout,
+        device_cache_key=security.derive_device_cache_key(
+            raw_token,
+            user_id=user.id,
+            password_hash=user.password_hash,
+            role=user.role,
+            capabilities=perm_service.effective_caps(db, user),
+        )
+        if raw_token
+        else None,
     )
 
 
