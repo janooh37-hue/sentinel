@@ -218,7 +218,7 @@ export function ExpiryPage(): React.JSX.Element {
         </div>
 
         {query.isError && hasResult(query) && (
-          <DashboardAlert message={t('common.refreshFailed')} onRetry={query.refetch} />
+          <DashboardAlert className="mb-3" message={t('common.refreshFailed')} onRetry={query.refetch} />
         )}
 
         {/* ───── List ───── */}
