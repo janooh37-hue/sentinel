@@ -9,12 +9,12 @@ import {
   ApiError,
   apiErrorMessage,
   type AdminUserRead,
-  type EmployeeLookupItem,
   type Versioned,
   type WorkforceScopeReplace,
   type WorkforceScopeWrite,
 } from '@/lib/api'
 import { DUTY_COVER_MANAGE_CAP } from '@/lib/dutyCover'
+import { dutyRosterQuery } from '@/lib/dutyRoster'
 import { postsForUnit, unitOptions } from '@/lib/dutyUnits'
 import { toast } from '@/lib/toast'
 
@@ -33,17 +33,6 @@ function scopeKey(entry: WorkforceScopeWrite): string {
 
 function scopeSetKey(entries: WorkforceScopeWrite[]): string {
   return entries.map(scopeKey).sort().join('\n')
-}
-
-async function loadLocations(): Promise<EmployeeLookupItem[]> {
-  const employees: EmployeeLookupItem[] = []
-  let offset = 0
-  for (;;) {
-    const page = await api.lookupEmployees({ limit: 500, offset })
-    employees.push(...page.items)
-    offset = page.offset + page.items.length
-    if (page.items.length === 0 || offset >= page.total) return employees
-  }
 }
 
 export function WorkforceScopeSection({ user, effective }: Props): React.JSX.Element | null {
@@ -78,8 +67,7 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover }: {
   const organization = scopes.some((entry) => entry.scope_kind === 'organization')
   const dirty = scopeSetKey(scopes) !== scopeSetKey(scopesQuery.data?.data.scopes ?? [])
   const locationsQuery = useQuery({
-    queryKey: ['employees', 'lookup', 'workforce-scope-locations'],
-    queryFn: loadLocations,
+    ...dutyRosterQuery,
     staleTime: 60_000,
     enabled: !organization,
   })
