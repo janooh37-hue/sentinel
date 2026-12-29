@@ -557,7 +557,14 @@ function BooksRegister(): React.JSX.Element {
   const refreshFailed =
     !listFailed && !isRefreshing && activeQuery.isError && !activeQuery.isFetchNextPageError
   const retryList = (): void => {
-    void (searchFailed ? searchQuery : activeQuery).refetch()
+    if (!refused) {
+      void (searchFailed ? searchQuery : activeQuery).refetch()
+      return
+    }
+    // Any of them may be the one refused; the page opens once none is.
+    void listQuery.refetch()
+    if (searchQuery.isError || serverSearchActive) void searchQuery.refetch()
+    if (draftsQuery.isError || isDesktop) void draftsQuery.refetch()
   }
   // Selection alone (auto-select, deep link, Back) never opens the preview.
   const drawerOpen = drawerTier && paneOpen && selectedBook !== null

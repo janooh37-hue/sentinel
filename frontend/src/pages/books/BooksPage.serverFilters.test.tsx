@@ -438,6 +438,21 @@ describe('Books server-side filters', () => {
     expect(screen.queryByText('GS-0001')).not.toBeInTheDocument()
   })
 
+  it.each(['drafts', 'q'] as const)('recovers with Retry once access is back, when %s was refused', async (which) => {
+    let refuse = true
+    vi.mocked(api.getBookFacets).mockResolvedValue({ total: 1, states: {}, services: [] } as never)
+    vi.mocked(api.listBooks).mockImplementation(async (params: ListBooksParams = {}) => {
+      if (refuse && params[which]) throw new ApiError(403, 'FORBIDDEN', 'No')
+      return applyServerFilters(params.drafts ? [] : [OLD_RECORD], {})
+    })
+    renderPage('/books?status=approved&q=needle')
+    expect(await screen.findByText('common.loadError')).toBeVisible()
+    refuse = false
+    fireEvent.click(screen.getByRole('button', { name: 'common.retry' }))
+    expect(await screen.findByText('OLD-900')).toBeVisible()
+    expect(screen.queryByText('common.loadError')).not.toBeInTheDocument()
+  })
+
   it('says when drafts could not load and offers another try', async () => {
     const draft = makeBook(777, { ref_number: 'DRAFT-777', is_draft: true, approval_state: 'none' })
     let down = true
