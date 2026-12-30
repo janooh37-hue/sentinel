@@ -32,12 +32,12 @@ vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ has: (cap: string) => caps.allowed.has(cap), capabilities: caps.allowed, isLoading: false }),
 }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-const viewer = vi.hoisted(() => ({ fails: false }))
+const viewer = vi.hoisted(() => ({ fails: false, slow: false }))
 vi.mock('@/pages/books/RecordPaperViewer', () => ({
   default: function Viewer({ papers, onPaperShown }: { papers: { url: string }[]; onPaperShown?: (url: string, shown: boolean) => void }) {
     const url = papers[0]!.url
     const tell = useEffectEvent((shown: boolean) => onPaperShown?.(url, shown))
-    useEffect(() => { tell(!viewer.fails) }, [url])
+    useEffect(() => { if (!viewer.slow) tell(!viewer.fails) }, [url])
     return <div data-testid="record-paper-viewer" data-url={url} />
   },
 }))
@@ -228,6 +228,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   account.switchTo(7)
   viewer.fails = false
+  viewer.slow = false
   caps.allowed = new Set(['books.approve'])
   await i18n.changeLanguage('en')
   vi.mocked(api.listApprovalLog).mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0 })
@@ -533,6 +534,17 @@ describe('SignRunPage', () => {
     fireEvent.keyDown(document.body, { code: 'KeyS', key: 's' })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Return for changes/ })).toBeEnabled()
+  })
+
+  it('waits for the pages again when a skipped paper comes back', async () => {
+    useItems([items[0]!])
+    const user = userEvent.setup()
+    renderRun()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: /Later/ }))
+    viewer.slow = true
+    await user.click(await screen.findByRole('button', { name: 'Go through them again' }))
+    expect(await screen.findByRole('button', { name: 'Sign & approve' })).toBeDisabled()
   })
 
   it('keeps a branch note after a failed signature and asks before it is lost', async () => {

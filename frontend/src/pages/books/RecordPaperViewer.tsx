@@ -100,14 +100,16 @@ function PdfPaper({ url, width, onNaturalWidth, onPageCount, onCurrentPage, onSh
         onPageCount?.(l.doc.numPages)
       },
       (error: unknown) => {
-        if (!controller.signal.aborted) setState({ kind: 'error', error })
+        if (controller.signal.aborted) return
+        setState({ kind: 'error', error })
+        onShown?.(false)
       },
     )
     return () => {
       controller.abort()
       lease?.release()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- onPageCount is a stable setter; a new one must not refetch
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the callbacks only report; a new one must not refetch
   }, [url, nonce])
 
   if (state.kind === 'loading') {

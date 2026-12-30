@@ -15,7 +15,8 @@ vi.mock('@/components/books/PdfPages', () => ({
 beforeEach(() => {
   pages.current = null
   vi.stubGlobal('ResizeObserver', class {
-    constructor(private readonly tell: (entries: unknown[]) => void) {}
+    private readonly tell: (entries: unknown[]) => void
+    constructor(tell: (entries: unknown[]) => void) { this.tell = tell }
     observe(): void { this.tell([{ contentRect: { width: 600 } }]) }
     unobserve(): void {}
     disconnect(): void {}
@@ -34,4 +35,12 @@ it('calls a PDF shown once its pages are drawn, not when the file has only opene
   expect(onPaperShown).toHaveBeenLastCalledWith('/paper.pdf', true)
   act(() => pages.current!.onError!(new Error('canvas')))
   expect(onPaperShown).toHaveBeenLastCalledWith('/paper.pdf', false)
+})
+
+it('says so when the file cannot be opened', async () => {
+  leasePdfUrl.mockRejectedValue(new Error('503'))
+  const onPaperShown = vi.fn()
+  render(<RecordPaperViewer mode="dialog" selectedKey="generated" onSelectKey={() => undefined} onPaperShown={onPaperShown}
+    papers={[{ kind: 'generated', url: '/paper.pdf', downloadUrl: '/paper.pdf', filename: 'paper.pdf', isPdf: true }]} />)
+  await waitFor(() => expect(onPaperShown).toHaveBeenCalledExactlyOnceWith('/paper.pdf', false))
 })

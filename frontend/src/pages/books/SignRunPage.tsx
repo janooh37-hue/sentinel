@@ -123,7 +123,9 @@ function SignRun(): React.JSX.Element {
   if (pickedFor !== (currentKey ?? null)) {
     setPickedFor(currentKey ?? null)
     setPicked(null)
+    setShownUrl(null)
   }
+  if (accessLost && shownUrl !== null) setShownUrl(null)
   const selectedKey =
     picked !== null && papers.some((paper) => paperKey(paper) === picked)
       ? picked
