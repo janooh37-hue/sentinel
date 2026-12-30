@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import AppError, ConflictError, ValidationFailedError
 from app.config import Settings, get_settings
+from app.core import form_policy
 from app.core.docx_engine import DocxEngine
 from app.db.models import (
     Book,
@@ -42,6 +43,7 @@ from app.services import (
     duty_service,
     item_permit_service,
     manager_service,
+    notify_dispatch,
     permit_service,
     settings_service,
     user_signature_service,
@@ -673,47 +675,97 @@ def test_a_signer_without_a_manager_row_prints_their_own_name(office, title):
 # ── Resignation letters ──────────────────────────────────────────────────────
 
 
-def test_a_resignation_letter_waits_for_its_manager(office):
+def _resign(
+    db: Session, author: User, manager: Manager | None = None, *, revise: Book | None = None
+) -> Book:
+    result = document_service.generate_document(
+        db,
+        employee_id="G1001",
+        template_id="Resignation Letter",
+        fields={"reason": "<p>Family</p>", "resignation_date": "2027-03-01"},
+        manager_id=manager.id if manager is not None else None,
+        current_user=author,
+        revise_of_book_id=revise.id if revise is not None else None,
+    )
+    return db.get_one(Book, result.book_id)
+
+
+def _file_scan(db: Session, book: Book, author: User) -> None:
+    with pymupdf.open() as scan:
+        scan.new_page()
+        data = scan.tobytes()
+    book_service.add_attachment(db, book.id, "signed.pdf", data, user=author, as_signed=True)
+    _, version = _current(db, book.id)
+    assert book.approval_state == version.status == "approved"
+    assert version.signed_pdf_path is not None
+
+
+def _earlier_letter(db: Session, monkeypatch, author: User) -> Book:
+    """A letter saved before the form awaited a signed scan: an unsigned draft."""
+    with monkeypatch.context() as before:
+        before.delitem(form_policy.SIGNING_PATHS, "Resignation Letter")
+        book = _resign(db, author)
+    assert book.approval_state == "none"
+    return book
+
+
+def test_a_resignation_letter_waits_for_its_signed_scan(office):
     author = make_user(office, role="admin", email="op@x.ae")
-    manager, account = _signer(office, "chosen")
+    manager, _ = _signer(office, "chosen")
     saved = manager_service.signature_path(office, manager)
     saved.parent.mkdir(parents=True)
     Image.new("RGBA", (100, 40), (0, 0, 0, 255)).save(saved)
 
-    def resign(**extra) -> tuple[Book, BookVersion]:
-        result = document_service.generate_document(
-            office,
-            employee_id="G1001",
-            template_id="Resignation Letter",
-            fields={"reason": "<p>Family</p>", "resignation_date": "2027-03-01"},
-            manager_id=manager.id,
-            current_user=author,
-            **extra,
-        )
-        return _current(office, result.book_id)
+    book = _resign(office, author, manager)
+    _, version = _current(office, book.id)
+    assert (book.approval_state, version.manager_sig_embedded) == ("awaiting_scan", False)
+    assert notify_dispatch.send_timing("Resignation Letter") == "on_save"
 
-    book, version = resign()
-    assert (book.approval_state, version.manager_sig_embedded) == ("none", False)
+    book = _resign(office, author, manager, revise=book)
+    assert book.approval_state == "awaiting_scan"
+    _file_scan(office, book, author)
 
-    book, version = resign(revise_of_book_id=book.id)
-    assert book.approval_state == "none"
+
+@pytest.mark.parametrize("revised", [False, True])
+def test_an_earlier_resignation_draft_can_be_revised_and_filed(office, monkeypatch, revised):
+    author = make_user(office, role="admin", email="op@x.ae")
+    manager, _ = _signer(office, "chosen")
+    book = _earlier_letter(office, monkeypatch, author)
+    if revised:
+        assert _resign(office, author, manager, revise=book).id == book.id
+        assert book.approval_state == "awaiting_scan"
+    _file_scan(office, book, author)
+
+
+@pytest.mark.parametrize("decision", ["approved", "returned", "rejected"])
+def test_a_resignation_already_sent_for_approval_can_be_decided(office, monkeypatch, decision):
+    author = make_user(office, role="admin", email="op@x.ae")
+    manager, _ = _signer(office, "chosen")
+    signer = make_user(office, role="admin", email="signer@x.ae")
+    book = _earlier_letter(office, monkeypatch, author)
     book_service.submit_for_approval(
         office,
         book.id,
         priority="Normal",
-        approver_user_id=None,
+        approver_user_id=signer.id,
         reviewer_user_ids=[],
         submitted_by_user_id=author.id,
     )
+    _, version = _current(office, book.id)
     assert book.approval_state == "pending"
-    assert [s.assignee_user_id for s in version.approval_steps] == [account.id]
 
-    filed, version = resign()
-    with pymupdf.open() as scan:
-        scan.new_page()
-        data = scan.tobytes()
-    filed = book_service.add_attachment(
-        office, filed.id, "signed.pdf", data, user=author, as_signed=True
-    )
-    assert filed.approval_state == "approved"
-    assert version.signed_pdf_path is not None
+    if decision == "approved":
+        book_service.sign_book(office, book.id, user_id=signer.id, version_id=version.id)
+    else:
+        book_service.decide_step(
+            office,
+            book.id,
+            user_id=signer.id,
+            version_id=version.id,
+            decision=decision,
+            note="fix",
+        )
+    assert book.approval_state == decision
+    if decision != "approved":
+        assert _resign(office, author, manager, revise=book).approval_state == "awaiting_scan"
+        _file_scan(office, book, author)
