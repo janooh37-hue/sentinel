@@ -51,7 +51,7 @@ export function ForwardToBranchDialog({ bookId, versionId, onClose, onForwarded,
   if (!canApprove || !currentTarget) return null
 
   return (
-    <DialogRoot open onOpenChange={(open) => { if (!open) onClose() }}>
+    <DialogRoot open onOpenChange={(open) => { if (!open && !forwardMutation.isPending) onClose() }}>
       <DialogContent dir={i18n.language.startsWith('ar') ? 'rtl' : 'ltr'} className="w-[calc(100%-2rem)]">
         <DialogHeader className="pe-12">
           <DialogTitle>{t('books.fleetReporter.forward')}</DialogTitle>
@@ -108,7 +108,7 @@ export function ForwardToBranchDialog({ bookId, versionId, onClose, onForwarded,
             </div>
           </div>
           <footer className="flex flex-wrap justify-end gap-2 border-t border-hairline p-4">
-            <Button type="button" variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="button" variant="outline" disabled={forwardMutation.isPending} onClick={onClose}>{t('common.cancel')}</Button>
             <Button type="submit" disabled={!selected || forwardMutation.isPending} aria-busy={forwardMutation.isPending || undefined}>
               {t('books.fleetReporter.forward')}
             </Button>

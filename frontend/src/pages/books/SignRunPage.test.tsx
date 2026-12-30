@@ -182,7 +182,7 @@ function renderRun(initialEntry = '/books/approvals/run', state?: unknown) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(
+  render(
     <QueryClientProvider client={qc}>
       <I18nextProvider i18n={i18n}>
         <KeyboardShortcutsProvider>
@@ -197,6 +197,7 @@ function renderRun(initialEntry = '/books/approvals/run', state?: unknown) {
       </I18nextProvider>
     </QueryClientProvider>,
   )
+  return qc
 }
 
 async function openSignConfirm(): Promise<HTMLElement> {
@@ -274,7 +275,7 @@ describe('SignRunPage', () => {
     const second = await screen.findByRole('heading', { name: 'Second paper' })
     expect(screen.getByText('Paper 2 of 2')).toBeInTheDocument()
     await waitFor(() => expect(second).toHaveFocus())
-    await waitFor(() => expect(api.getBook).toHaveBeenCalledWith(2, 12))
+    expect(api.getBook).toHaveBeenCalledWith(2, 12)
   })
 
   it('stays on the paper and shows the existing error when the signature fails', async () => {
@@ -306,6 +307,76 @@ describe('SignRunPage', () => {
     expect(await screen.findByText('This paper has already been decided.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Next paper' })).toBeInTheDocument()
+  })
+
+  it('does not open, and so mark as read, a paper the signer has not reached', async () => {
+    useItems(items)
+    renderRun()
+    await screen.findByRole('button', { name: 'Sign & approve' })
+    expect(vi.mocked(api.getBook).mock.calls.map(([id]) => id)).not.toContain(2)
+  })
+
+  it('hides a paper once the signer may no longer read it', async () => {
+    const returned = version(10, 1, {
+      retained_decisions: [{ assignee_user_id: 7, state: 'returned', note: 'Private reason', decided_at: '2026-11-01T22:30:00Z' }],
+    } as Partial<BookVersionRead>)
+    useItems([row({ version_no: 2 })], { 1: { versions: [returned, version(11, 2)] } })
+    const qc = renderRun()
+    // 22:30 UTC is already the next day in the office.
+    expect(await screen.findByText(/2 Nov 2026/)).toBeInTheDocument()
+
+    vi.mocked(api.getBook).mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'Gone'))
+    await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }).catch(() => undefined) })
+
+    expect(await screen.findByText('You no longer have access to this paper.')).toBeInTheDocument()
+    expect(screen.queryByTestId('record-paper-viewer')).not.toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('First paper')
+    expect(document.body).not.toHaveTextContent('HR-0001')
+    expect(document.body).not.toHaveTextContent('Private reason')
+    expect(JSON.stringify(qc.getQueryData(['approval-run', 7]))).not.toContain('First paper')
+  })
+
+  it('keeps a typed reason and the list through a failed "refresh everything"', async () => {
+    useItems(items)
+    const qc = renderRun()
+    await userEvent.click(await screen.findByRole('button', { name: /Return for changes/ }))
+    await userEvent.type(await screen.findByRole('textbox'), 'Wrong dates')
+    vi.mocked(api.listApprovalLog).mockRejectedValue(new ApiError(503, 'BUSY', 'Busy'))
+    vi.mocked(api.getBook).mockRejectedValue(new ApiError(503, 'BUSY', 'Busy'))
+    await act(async () => { await qc.refetchQueries({ type: 'active' }).catch(() => undefined) })
+    expect(screen.getByText('Paper 1 of 2')).toBeInTheDocument()
+
+    vi.mocked(api.getBook).mockResolvedValue(bookFor(items[0]!))
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByDisplayValue('Wrong dates')).toBeInTheDocument()
+  })
+
+  it('does not open a form behind the refresh notice', async () => {
+    useItems(items)
+    const qc = renderRun()
+    await screen.findByRole('button', { name: 'Sign & approve' })
+    vi.mocked(api.getBook).mockRejectedValue(new ApiError(503, 'BUSY', 'Busy'))
+    await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }).catch(() => undefined) })
+    await screen.findByRole('button', { name: 'Retry' })
+    fireEvent.keyDown(document.body, { code: 'KeyS', key: 's' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Later/ })).toBeEnabled()
+  })
+
+  it('offers nothing while it checks whether a lost reply was recorded', async () => {
+    useItems(items)
+    const user = userEvent.setup()
+    renderRun()
+    const dialog = await openSignConfirm()
+    vi.mocked(api.signBook).mockRejectedValue(new TypeError('Failed to fetch'))
+    const checking = deferred<BookRead>()
+    vi.mocked(api.getBook).mockReturnValue(checking.promise)
+    await user.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Later/ })).toBeDisabled()
+    await act(async () => { checking.resolve(bookFor(items[0]!)); await checking.promise })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeEnabled())
   })
 
   it('sends one request when the confirmation is activated twice', async () => {
@@ -461,6 +532,10 @@ describe('SignRunPage', () => {
 
     await waitFor(() => expect(api.forwardToBranch).toHaveBeenCalledWith(1, 11, 9, undefined))
     expect(screen.getByRole('heading', { name: 'First paper', hidden: true })).toBeInTheDocument()
+    // Leaving now would offer the paper again while the server still moves it.
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
     await act(async () => {
       pending.resolve({ ref_number: 'HR-0001' } as BookRead)
     })

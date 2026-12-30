@@ -4680,6 +4680,7 @@
       "signing": "Signing…",
       "returning": "Returning…",
       "rejecting": "Rejecting…",
+      "runHiddenPaper": "Paper hidden",
       "runTitle": "Signing",
       "runPaperOf": "Paper {{current}} of {{total}}",
       "runProgress": "Progress",

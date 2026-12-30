@@ -9,8 +9,6 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { format, parseISO } from 'date-fns'
-import { ar as arLocale } from 'date-fns/locale'
 import { CheckCheck, SkipForward } from 'lucide-react'
 
 import { DocumentState } from '@/components/books/DocumentState'
@@ -25,9 +23,11 @@ import {
   previousReturnFor,
 } from '@/lib/approvals'
 import { useAuth } from '@/lib/authContext'
+import { purgePdfCaches } from '@/lib/pdfCachePurge'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { cn } from '@/lib/utils'
+import { lostAccess } from '@/pages/employees/useScopedRead'
 import {
   ApprovalPreviewActions,
   type ApprovalActionOutcome,
@@ -40,13 +40,11 @@ type Outcome = ApprovalActionOutcome | 'unavailable'
 
 const EMPTY_ITEMS: ApprovalLogItem[] = []
 
-function formatReturnDate(iso: string | null | undefined, locale?: typeof arLocale): string {
-  if (!iso) return ''
-  try {
-    return format(parseISO(iso), 'd MMM yyyy', { locale: locale ?? undefined })
-  } catch {
-    return iso.slice(0, 10)
-  }
+/** The office's calendar day, wherever this device is. */
+function formatReturnDate(iso: string, lang: string): string {
+  return new Intl.DateTimeFormat(lang.startsWith('ar') ? 'ar' : 'en-GB', {
+    dateStyle: 'medium', timeZone: 'Asia/Dubai', numberingSystem: 'latn',
+  }).format(new Date(iso))
 }
 
 export function SignRunPage(): React.JSX.Element {
@@ -56,19 +54,14 @@ export function SignRunPage(): React.JSX.Element {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const isScoped = scopedRoleOf(user) !== null
-  const isAr = i18n.language.startsWith('ar')
-  const dfLocale = isAr ? arLocale : undefined
 
   const snapshotQuery = useQuery<ApprovalLogItem[]>({
     queryKey: ['approval-run', user?.id ?? 0],
     queryFn: fetchPendingSignatureRun,
-    enabled: Boolean(user),
-    // One snapshot per visit: decisions invalidate ['books'], never this query.
-    staleTime: Infinity,
+    // One snapshot per visit. Once it is here nothing may read it again, not even
+    // "refresh everything": that would renumber the run or drop a typed reason.
+    enabled: (query) => Boolean(user) && query.state.data === undefined,
     gcTime: 0,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
   })
   const items = snapshotQuery.data ?? EMPTY_ITEMS
 
@@ -87,7 +80,6 @@ export function SignRunPage(): React.JSX.Element {
     return outcomes[key] === undefined && !skipped.has(key)
   })
   const current = queue[0]
-  const nextItem = queue[1]
   const currentKey = current ? approvalItemKey(current) : undefined
   const processed = items.length - queue.length
   const position = current
@@ -98,20 +90,23 @@ export function SignRunPage(): React.JSX.Element {
     queryKey: ['books', 'detail', current?.book_id, current?.version_id ?? null],
     queryFn: () => api.getBook(current!.book_id, current!.version_id ?? undefined),
     enabled: current != null,
+    meta: { dropOnRefusal: true },
   })
-  const previousReturn = previousReturnFor(detailQuery.data, current?.version_id, user?.id)
+  // The next paper is not read ahead: opening a record marks its delivery as read.
+  const accessLost = current != null && lostAccess(detailQuery.error)
+  const previousReturn = accessLost ? null : previousReturnFor(detailQuery.data, current?.version_id, user?.id)
 
-  const nextBookId = nextItem?.book_id
-  const nextVersionId = nextItem?.version_id
+  // Closed to this person now: forget what the list and the viewer kept about it.
   useEffect(() => {
-    if (nextBookId == null) return
-    void queryClient.prefetchQuery({
-      queryKey: ['books', 'detail', nextBookId, nextVersionId ?? null],
-      queryFn: () => api.getBook(nextBookId, nextVersionId ?? undefined),
-    })
-  }, [queryClient, nextBookId, nextVersionId])
+    if (!accessLost || !currentKey) return
+    queryClient.setQueryData<ApprovalLogItem[]>(['approval-run', user?.id ?? 0], (list) =>
+      list?.map((item) => approvalItemKey(item) === currentKey
+        ? { ...item, subject: null, ref_number: '', document_id: null }
+        : item))
+    purgePdfCaches()
+  }, [accessLost, currentKey, queryClient, user?.id])
 
-  const papers = current ? approvalItemPapers(current, { isScopedRole: isScoped }) : []
+  const papers = current && !accessLost ? approvalItemPapers(current, { isScopedRole: isScoped }) : []
   if (pickedFor !== (currentKey ?? null)) {
     setPickedFor(currentKey ?? null)
     setPicked(null)
@@ -275,7 +270,7 @@ export function SignRunPage(): React.JSX.Element {
     )
   }
 
-  const paperHeading = current.subject || current.ref_number
+  const paperHeading = accessLost ? t('books.approval.runHiddenPaper') : current.subject || current.ref_number
   return (
     <div className="flex h-full w-full flex-col overflow-hidden px-3 pb-2 pt-3 sm:px-6 sm:pt-5">
       <header className="mb-3 flex shrink-0 flex-wrap items-start justify-between gap-3">
@@ -328,7 +323,7 @@ export function SignRunPage(): React.JSX.Element {
               >
                 {paperHeading}
               </h2>
-              {current.subject && (
+              {!accessLost && current.subject && (
                 <span className="shrink-0 font-mono text-xs font-semibold text-primary">
                   <bdi dir="ltr">{current.ref_number}</bdi>
                 </span>
@@ -337,7 +332,7 @@ export function SignRunPage(): React.JSX.Element {
           </div>
           {/* The viewer's toolbar is drawn for this dark ground, as in the preview dialog. */}
           <div className="flex min-h-0 flex-1 flex-col bg-[#0f131b] p-2 md:p-4">
-            {papers.length > 0 ? (
+            {accessLost ? null : papers.length > 0 ? (
               <RecordPaperViewer
                 key={currentKey}
                 papers={papers}
@@ -379,7 +374,7 @@ export function SignRunPage(): React.JSX.Element {
               {previousReturn.decidedAt && (
                 <p className="mt-1 text-muted-foreground">
                   {t('books.approval.runReturnedOn', {
-                    date: formatReturnDate(previousReturn.decidedAt, dfLocale),
+                    date: formatReturnDate(previousReturn.decidedAt, i18n.language),
                   })}
                 </p>
               )}

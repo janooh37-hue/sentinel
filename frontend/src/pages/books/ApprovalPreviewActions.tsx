@@ -73,6 +73,7 @@ function ApprovalPreviewActions(
     queryKey: ['books', 'detail', item.book_id, item.version_id ?? null],
     queryFn: () => api.getBook(item.book_id, item.version_id ?? undefined),
     enabled: canApprove || canEdit,
+    meta: { dropOnRefusal: true },
   })
   const book = detail.data
   const live = book?.versions?.at(-1)
@@ -98,6 +99,7 @@ function ApprovalPreviewActions(
   const [signNote, setSignNote] = useState('')
   const [forwardOpen, setForwardOpen] = useState(false)
   const [forwardBusy, setForwardBusy] = useState(false)
+  const [verifying, setVerifying] = useState(false)
   const reasonRef = useRef<HTMLTextAreaElement>(null)
   const signRef = useRef<HTMLButtonElement>(null)
   const submittingRef = useRef(false)
@@ -116,7 +118,7 @@ function ApprovalPreviewActions(
       onClose()
     },
   })
-  const busy = decideMutation.isPending || signMutation.isPending || forwardBusy
+  const busy = decideMutation.isPending || signMutation.isPending || forwardBusy || verifying
   const isOpenFor = current != null && openFor === current.id
   const formOpen = decision !== null || signOpen || forwardOpen
 
@@ -145,28 +147,34 @@ function ApprovalPreviewActions(
     requestAnimationFrame(() => reasonRef.current?.focus())
   }
 
+  // While the refresh notice replaces the forms, a shortcut would open one unseen.
+  const readable = !detail.isError && !detail.isPending
   useImperativeHandle(ref, () => ({
     openSign: () => {
-      if (!current || !canDecide || busy || signOpen || decision !== null || forwardOpen) return false
+      if (!readable || !current || !canDecide || busy || signOpen || decision !== null || forwardOpen) return false
       setSignNote('')
       setOpenFor(current.id)
       setSignOpen(true)
       return true
     },
     openReturn: () => {
-      if (!current || !canDecide || busy || signOpen || decision !== null || forwardOpen) return false
+      if (!readable || !current || !canDecide || busy || signOpen || decision !== null || forwardOpen) return false
       openDecision('return')
       return true
     },
     openReject: () => {
-      if (!current || !canDecide || busy || signOpen || decision !== null || forwardOpen) return false
+      if (!readable || !current || !canDecide || busy || signOpen || decision !== null || forwardOpen) return false
       openDecision('reject')
       return true
     },
   }))
 
   // A lost reply can hide a decision the server did record. Ask before offering it again.
-  const checkOutcome = (): void => { if (onNextPaper) void detail.refetch() }
+  const checkOutcome = (): void => {
+    if (!onNextPaper) return
+    setVerifying(true)
+    void detail.refetch().finally(() => setVerifying(false))
+  }
 
   const submitDecision = (act: 'return' | 'reject'): void => {
     if (!isOpenFor || submittingRef.current || busy) return

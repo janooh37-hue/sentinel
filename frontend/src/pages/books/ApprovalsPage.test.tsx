@@ -193,6 +193,8 @@ it('does not show a submitter outcome marker on Received rows', async () => {
     })
     renderPage('/books/approvals?tab=received&kind=sign&status=pending')
     const start = await screen.findByRole('button', { name: 'Start signing' })
+    // The page writes its full address first; the run returns to whatever it was opened from.
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('page=1'))
     await userEvent.click(start)
     await waitFor(() =>
       expect(screen.getByTestId('location')).toHaveTextContent('/books/approvals/run'),

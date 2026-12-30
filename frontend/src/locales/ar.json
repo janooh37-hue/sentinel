@@ -5068,6 +5068,7 @@
       "signing": "جارٍ التوقيع…",
       "returning": "جارٍ الإعادة…",
       "rejecting": "جارٍ الرفض…",
+      "runHiddenPaper": "الورقة محجوبة",
       "runTitle": "التوقيع",
       "runPaperOf": "الكتاب {{current}} من {{total}}",
       "runProgress": "التقدم",
