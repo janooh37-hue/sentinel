@@ -623,6 +623,8 @@ export interface SessionUser {
   has_signature: boolean
   idle_lock_seconds: number
   lock_layout: string
+  /** Key for `lib/deviceCache`; only `/auth/me` and `/auth/login` send it. */
+  device_cache_key?: string | null
 }
 
 export interface RegisterResult {

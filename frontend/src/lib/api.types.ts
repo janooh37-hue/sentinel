@@ -23480,6 +23480,8 @@ export interface components {
              * @default band
              */
             lock_layout: string;
+            /** Device Cache Key */
+            device_cache_key?: string | null;
         };
         /**
          * SetLineManagerRequest
