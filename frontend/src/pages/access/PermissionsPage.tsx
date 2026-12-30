@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, Eye, Search, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -10,7 +10,7 @@ import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { canLimitEmployees, EmployeePlacesSection } from '@/components/access/EmployeePlacesField'
 import { ServicePermissionsEditor } from '@/components/access/ServicePermissionsEditor'
 import { useDrafts } from '@/components/access/useDrafts'
-import { WorkforceScopeSection, type ScopeDraft } from '@/components/access/WorkforceScopeSection'
+import { hasWorkforceScope, scopeChanged, WorkforceScopeSection, type ScopeDraft } from '@/components/access/WorkforceScopeSection'
 import { ServiceArtwork, type ServiceArtworkId } from '@/components/ui/service-artwork'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -24,7 +24,7 @@ import {
   type TemplateMeta,
   type UserPermissionRead,
 } from '@/lib/api'
-import { authUsersQuery, permissionRequestsQuery } from '@/lib/accessQueries'
+import { authUsersQuery, permissionRequestsQuery, userPermissionsQuery, workforceScopesQuery } from '@/lib/accessQueries'
 import { useAuth } from '@/lib/authContext'
 import { QUICK_ACTION_IDS } from '@/lib/dashboardLayout'
 import { DUTY_COVER_READ_CAPS } from '@/lib/dutyCover'
@@ -450,8 +450,7 @@ function PermissionsWorkspace(): React.JSX.Element {
     useIsMutating({ mutationKey: ['user-permission-write', selectedId] }) > 0
 
   const permissionsRead = useKeptRead({
-    queryKey: ['user-permissions', selectedUser?.id],
-    queryFn: () => api.getUserPermissions(selectedUser!.id),
+    ...userPermissionsQuery(selectedUser?.id ?? 0),
     enabled: selectedUser != null,
   })
   const permissions = permissionsRead.data
@@ -460,16 +459,23 @@ function PermissionsWorkspace(): React.JSX.Element {
   // An outage keeps unsaved edits. A refusal ends them all; a person who no longer exists, theirs.
   const personGone = permissionsRead.query.error instanceof ApiError && permissionsRead.query.error.status === 404
   if (usersRead.refused || capabilityCatalog.refused || (permissionsRead.refused && !personGone)) {
-    if (placeDrafts.size > 0) placeDrafts.clear()
-    if (scopeDrafts.size > 0) scopeDrafts.clear()
+    if (placeDrafts.ids.length > 0) placeDrafts.clear()
+    if (scopeDrafts.ids.length > 0) scopeDrafts.clear()
   } else if (personGone && selectedId !== null) {
     if (placeDrafts.of(selectedId).value !== undefined) placeDrafts.of(selectedId).set(undefined)
     if (scopeDrafts.of(selectedId).value !== undefined) scopeDrafts.of(selectedId).set(undefined)
   }
+  // What is saved for everyone with a scope draft, as last read; the open editor asks.
+  const scopedIds = scopeDrafts.ids
+  const savedScopes = useQueries({ queries: scopedIds.map((id) => ({ ...workforceScopesQuery(id), enabled: false })) })
+  const scopedAccess = useQueries({ queries: scopedIds.map((id) => ({ ...userPermissionsQuery(id), enabled: false })) })
+  /** Marked exactly when their editor offers Save. */
   const unsaved = (user: AdminUserRead): boolean => {
     const places = placeDrafts.of(user.id).value
-    return scopeDrafts.of(user.id).value !== undefined ||
-      (places !== undefined && canLimitEmployees(user.role) && !samePlaces(places, user.employee_places))
+    if (places !== undefined && canLimitEmployees(user.role) && !samePlaces(places, user.employee_places)) return true
+    const at = scopedIds.indexOf(user.id)
+    return at !== -1 && scopeChanged(scopeDrafts.of(user.id).value, savedScopes[at]?.data) &&
+      hasWorkforceScope(user, new Set(scopedAccess[at]?.data?.effective))
   }
   const effective = useMemo(() => new Set(permissions?.effective ?? []), [permissions?.effective])
   const access = useMemo<AccessState | null>(

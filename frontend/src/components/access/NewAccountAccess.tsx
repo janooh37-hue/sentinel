@@ -8,7 +8,7 @@ import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { EmptyState } from '@/components/ui/empty-state'
 import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { authUsersQuery } from '@/lib/accessQueries'
+import { authUsersQuery, userPermissionsQuery } from '@/lib/accessQueries'
 import { api, type EmployeePlace, type InitialPermission, type UserRole } from '@/lib/api'
 import { useKeptRead } from '@/lib/keptRead'
 import {
@@ -65,8 +65,7 @@ export function useNewAccountAccess(role: UserRole, employeeId: string | null, e
   const usersRead = useKeptRead({ ...authUsersQuery, enabled: load })
   const sourceId = start === START_ROLE || start === START_LEDGER ? null : Number(start)
   const sourceRead = useKeptRead({
-    queryKey: ['user-permissions', sourceId],
-    queryFn: () => api.getUserPermissions(sourceId!),
+    ...userPermissionsQuery(sourceId ?? 0),
     enabled: load && sourceId !== null,
   })
   // Not an outage: access ended, so nothing chosen with it stays. A copied limit without

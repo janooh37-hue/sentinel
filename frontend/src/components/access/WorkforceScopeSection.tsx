@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { workforceScopesQuery } from '@/lib/accessQueries'
 import {
   api,
   ApiError,
@@ -47,11 +48,30 @@ function scopeSetKey(entries: WorkforceScopeWrite[]): string {
   return entries.map(scopeKey).sort().join('\n')
 }
 
+/** Whether a draft would change the saved scope: what Save offers, and the list marks. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function scopeChanged(draft: ScopeDraft | undefined, saved: Versioned<WorkforceScopeReplace> | undefined): boolean {
+  return draft !== undefined && scopeSetKey(draft.data.scopes ?? []) !== scopeSetKey(saved?.data.scopes ?? [])
+}
+
+/** What a scope is for: seeing people, whose absences follow it too, and managing cover. */
+function scopeUses(user: AdminUserRead, effective: ReadonlySet<string>): { viewPeople: boolean; manageCover: boolean } {
+  const applies = user.role !== 'admin'
+  return {
+    viewPeople: applies && ['workforce.people.view', 'leaves.view', 'leaves.edit'].some((cap) => effective.has(cap)),
+    manageCover: applies && effective.has(DUTY_COVER_MANAGE_CAP),
+  }
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function hasWorkforceScope(user: AdminUserRead, effective: ReadonlySet<string>): boolean {
+  const { viewPeople, manageCover } = scopeUses(user, effective)
+  return viewPeople || manageCover
+}
+
 export function WorkforceScopeSection({ user, effective, draft }: Props): React.JSX.Element | null {
-  // Absences follow this scope too, whether they are read or recorded.
-  const viewPeople = ['workforce.people.view', 'leaves.view', 'leaves.edit'].some((cap) => effective.has(cap))
-  const manageCover = effective.has(DUTY_COVER_MANAGE_CAP)
-  if (user.role === 'admin' || !(viewPeople || manageCover)) return null
+  const { viewPeople, manageCover } = scopeUses(user, effective)
+  if (!(viewPeople || manageCover)) return null
   return <WorkforceScopeEditor key={user.id} userId={user.id} viewPeople={viewPeople} manageCover={manageCover} draft={draft} />
 }
 
@@ -64,26 +84,24 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover, draft: { value:
   const { t } = useTranslation()
   const headingId = useId()
   const queryClient = useQueryClient()
-  const queryKey = ['user-workforce-scopes', userId] as const
+  const { queryKey } = workforceScopesQuery(userId)
   const [kind, setKind] = useState<LocationScopeKind>('department')
   const [department, setDepartment] = useState('')
   const [unit, setUnit] = useState('')
   const [post, setPost] = useState('')
-  const scopesRead = useKeptRead({
-    queryKey,
-    queryFn: () => api.getUserWorkforceScopes(userId),
-  })
+  const scopesRead = useKeptRead(workforceScopesQuery(userId))
   const { query: scopesQuery, refused } = scopesRead
   // Refused, not merely unavailable: the unsaved choices go with the saved ones.
   const dropDraft = useEffectEvent(() => setDraft(undefined))
   useEffect(() => {
     if (refused) dropDraft()
   }, [refused])
-  const snapshot: ScopeDraft | undefined = refused ? undefined : draft ?? scopesRead.data
+  const dirty = !refused && scopeChanged(draft, scopesRead.data)
+  // A draft already saved, though its answer was lost, gives way to the newer version.
+  const snapshot: ScopeDraft | undefined = refused ? undefined : dirty || draft?.conflict ? draft : scopesRead.data
   const conflict = snapshot?.conflict === true
   const scopes = snapshot?.data.scopes ?? []
   const organization = scopes.some((entry) => entry.scope_kind === 'organization')
-  const dirty = scopeSetKey(scopes) !== scopeSetKey(scopesRead.data?.data.scopes ?? [])
   const locationsQuery = useQuery({
     ...dutyRosterQuery,
     staleTime: 60_000,
@@ -143,8 +161,8 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover, draft: { value:
 
   const changeScopes = (next: WorkforceScopeWrite[]): void => {
     if (!snapshot) return
-    const unchanged = !conflict && scopeSetKey(next) === scopeSetKey(scopesRead.data?.data.scopes ?? [])
-    setDraft(unchanged ? undefined : { ...snapshot, data: { scopes: next } })
+    const changed: ScopeDraft = { ...snapshot, data: { scopes: next } }
+    setDraft(conflict || scopeChanged(changed, scopesRead.data) ? changed : undefined)
   }
   const chooseOrganization = (wholeOrganization: boolean): void => {
     changeScopes(wholeOrganization

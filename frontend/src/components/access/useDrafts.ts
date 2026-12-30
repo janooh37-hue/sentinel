@@ -8,7 +8,8 @@ export interface Draft<T> {
 
 export interface Drafts<T> {
   of: (id: number) => Draft<T>
-  size: number
+  /** Everyone with an unsaved edit. */
+  ids: number[]
   clear: () => void
 }
 
@@ -16,7 +17,7 @@ export interface Drafts<T> {
 export function useDrafts<T>(): Drafts<T> {
   const [drafts, setDrafts] = useState<ReadonlyMap<number, T>>(new Map())
   return {
-    size: drafts.size,
+    ids: [...drafts.keys()],
     clear: () => setDrafts(new Map()),
     of: (id) => ({
       value: drafts.get(id),

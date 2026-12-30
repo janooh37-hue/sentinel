@@ -604,6 +604,62 @@ describe('PermissionsPage', () => {
       expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
     })
 
+    it.each([
+      ['places', 'Save places', () => vi.mocked(api.setEmployeePlaces)],
+      ['scope', 'Save scope', () => vi.mocked(api.replaceUserWorkforceScopes)],
+    ] as const)('are no longer marked once the %s turn out to be saved, though the answer was lost', async (kind, button, save) => {
+      const gate = { duty_unit: 'السرية الأولى', duty_post: null }
+      const chosen = [{ site: 'al_wathba_1', ...gate }, { site: 'al_wathba_2', ...gate }] as const
+      const entries = ['Operations', 'Administration'].map((department) => (
+        { scope_kind: 'department' as const, department, duty_unit: null, duty_post: null }))
+      vi.mocked(api.listPlacesOfWork).mockResolvedValue(chosen.map((place) => ({ ...place, employee_ids: [] })))
+      const { client } = renderPage(permissionFixture(), { users: [operator, other], requests: [] })
+      vi.mocked(api.lookupEmployees).mockResolvedValue({
+        items: entries.map(({ department }, index) => ({ id: `G${index}`, name_en: 'x', name_ar: null, status: 'Active', department })),
+        total: 2, limit: 500, offset: 0,
+      })
+      if (kind === 'places') {
+        await userEvent.click(within(await places()).getByRole('radio', { name: limited }))
+        for (const box of await within(await places()).findAllByRole('checkbox', { name: /السرية الأولى/ })) await userEvent.click(box)
+      } else {
+        for (const { department } of entries) {
+          await userEvent.selectOptions(await within(await scope()).findByRole('combobox', { name: 'Department' }), department)
+          await userEvent.click(within(await scope()).getByRole('button', { name: 'Add scope' }))
+        }
+      }
+      expect(screen.getByText('Unsaved changes')).toBeVisible()
+      save().mockRejectedValue(new ApiError(502, 'x', 'x'))
+      await userEvent.click(screen.getByRole('button', { name: button }))
+      await waitFor(() => expect(toast.error).toHaveBeenCalled())
+      expect(screen.getByText('Unsaved changes')).toBeVisible()
+
+      // It was saved, and comes back in another order.
+      vi.mocked(api.listAuthUsers).mockResolvedValue([{ ...operator, employee_places: kind === 'places' ? [...chosen].reverse() : null }, other])
+      vi.mocked(api.getUserWorkforceScopes).mockResolvedValue({ data: { scopes: kind === 'scope' ? [...entries].reverse() : [] }, etag: '"scope-2"' })
+      await act(() => client.invalidateQueries({ queryKey: [kind === 'places' ? 'auth-users' : 'user-workforce-scopes'] }))
+      await waitFor(() => expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument())
+      if (kind === 'places') expect(screen.queryByRole('button', { name: button })).not.toBeInTheDocument()
+      else {
+        expect(screen.getByRole('button', { name: button })).toBeDisabled()
+        // The next change is made against what is saved now.
+        await userEvent.click(within(await scope()).getByRole('button', { name: 'Remove Department · Operations' }))
+        await userEvent.click(screen.getByRole('button', { name: button }))
+        await waitFor(() => expect(save()).toHaveBeenLastCalledWith(operator.id, '"scope-2"', { scopes: [entries[1]] }))
+      }
+    })
+
+    it('are not marked while the person has no use for a scope', async () => {
+      const base = permissionFixture()
+      const { client } = renderPage(base, { users: [operator, other], requests: [] })
+      await userEvent.click(await within(await scope()).findByRole('radio', { name: 'Whole organization' }))
+      expect(screen.getByText('Unsaved changes')).toBeVisible()
+      const uses = ['workforce.people.view', 'workforce.duty_cover.manage', 'leaves.view', 'leaves.edit']
+      vi.mocked(api.getUserPermissions).mockResolvedValue({ ...base, effective: base.effective.filter((id) => !uses.includes(id)) })
+      await act(() => client.invalidateQueries({ queryKey: ['user-permissions'] }))
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Save scope' })).not.toBeInTheDocument())
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    })
+
     it('finish saving after another person is opened', async () => {
       const answer = createDeferred<AdminUserRead>()
       vi.mocked(api.setEmployeePlaces).mockReturnValue(answer.promise)
