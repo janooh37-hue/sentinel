@@ -157,6 +157,8 @@ class PushOutcome:
     unreachable: int = 0
     # No answer in time: it may have been accepted.
     uncertain: int = 0
+    # A push has been handed to the network: a later error no longer means nobody got it.
+    started: bool = False
 
 
 def send_to_user(
@@ -182,6 +184,7 @@ def deliver_to_user(
     url: str = "/",
     *,
     feedback: bool = False,
+    outcome: PushOutcome | None = None,
 ) -> PushOutcome:
     """Send a localized push to every registered endpoint for ``user_id``.
 
@@ -190,6 +193,7 @@ def deliver_to_user(
     to 'en', then any). The click payload includes ``url`` so the service
     worker can deep-link to the item. Dead endpoints (404/410) are pruned.
     Inmate reporters register only for App feedback, not other notifications.
+    A caller that passes ``outcome`` can still read it when this raises.
     """
     # Snapshot values, not ORM instances: a commit after one send can expire
     # the next instance and reload a different device under a reused row id.
@@ -205,7 +209,7 @@ def deliver_to_user(
             User.role != INMATE_REPORTER_ROLE
         )
     subs = db.execute(query).all()
-    outcome = PushOutcome()
+    outcome = PushOutcome() if outcome is None else outcome
     for index, s in enumerate(subs):
         # Logout and re-registration can replace this row during delivery.
         # SQLite can reuse its integer id; only touch the subscription we sent.
@@ -228,6 +232,7 @@ def deliver_to_user(
         data = json.dumps({"title": title, "body": body, "url": url})
         try:
             with _PushSession() as http:
+                outcome.started = True
                 webpush(
                     subscription_info={
                         "endpoint": s.endpoint,

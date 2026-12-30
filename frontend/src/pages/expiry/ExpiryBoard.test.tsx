@@ -183,6 +183,27 @@ describe('ExpiryBoard', () => {
     expect(api.setExpiryStage).not.toHaveBeenCalled()
   })
 
+  it('finishes a sent message without sending it again when the card did not move', async () => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(board())
+    vi.mocked(api.sendAnnouncement).mockResolvedValue({
+      announcement_id: null, sent: 1, failed: 0, results: [],
+      direct_results: [{ employee_id: 'G1', employee_name: 'Ali Hassan', ok: true, fell_back: false, error: null }],
+    })
+    vi.mocked(api.setExpiryStage).mockRejectedValueOnce(new ApiError(503, 'BUSY', 'Busy'))
+    const user = userEvent.setup()
+    renderBoard()
+    await user.click(await screen.findByRole('button', { name: 'Tell employee' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send' }))
+
+    const finish = await screen.findByRole('button', { name: 'Message sent. Mark as told' })
+    await waitFor(() => expect(finish).toBeEnabled())
+    expect(screen.queryByRole('button', { name: 'Tell employee' })).not.toBeInTheDocument()
+    await user.click(finish)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Message sent. Mark as told' })).not.toBeInTheDocument())
+    expect(api.setExpiryStage).toHaveBeenCalledTimes(2)
+    expect(api.sendAnnouncement).toHaveBeenCalledOnce()
+  })
+
   it('shows names as plain text to a viewer who cannot open employees', async () => {
     vi.mocked(api.getExpiryBoard).mockResolvedValue(
       board({ missing: [{ employee_id: 'G5', name_en: 'Missing Person', name_ar: null, doc_type: 'passport' }] }),

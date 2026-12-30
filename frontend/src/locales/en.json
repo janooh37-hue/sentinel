@@ -7152,6 +7152,7 @@
       "noNews_one": "No news for {{count}} day",
       "noNews_other": "No news for {{count}} days",
       "tell": "Tell employee",
+      "markTold": "Message sent. Mark as told",
       "remind": "Remind",
       "move": "Move",
       "update": "Scan renewed documents",

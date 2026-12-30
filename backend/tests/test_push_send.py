@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 from py_vapid import Vapid
 from sqlalchemy import delete, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.api.deps import COOKIE_NAME
@@ -113,6 +114,29 @@ def test_push_reaches_edge_wns_subscription(
     assert chrome.last_used_at is not None
     # A positive TTL also lets FCM/Apple hold the push for a device that is offline.
     assert all(int(h["ttl"]) > 0 for h in sent)
+
+
+@pytest.mark.parametrize(("broken", "pushes"), [("execute", 0), ("commit", 1)])
+def test_a_caller_can_tell_whether_a_push_left_before_the_database_failed(
+    db_session: Session,
+    vapid_key: None,
+    monkeypatch: pytest.MonkeyPatch,
+    broken: str,
+    pushes: int,
+) -> None:
+    user_id = make_user(db_session).id
+    _subscribe(db_session, user_id, _FCM)
+    sent = _push_services(monkeypatch)
+    outcome = push_service.PushOutcome()
+
+    def busy(*_args: object, **_kwargs: object) -> None:
+        raise OperationalError("write", {}, Exception("database is locked"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db_session, broken, busy)
+        with pytest.raises(OperationalError):
+            push_service.deliver_to_user(db_session, user_id, _MESSAGES, outcome=outcome)
+    assert (len(sent), outcome.started) == (pushes, pushes > 0)
 
 
 def test_rejected_push_logs_service_reason_without_channel_token(

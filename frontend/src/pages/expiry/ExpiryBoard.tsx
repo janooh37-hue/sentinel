@@ -70,6 +70,8 @@ export function ExpiryBoard({
     has('documents.scan')
   const [messageKey, setMessageKey] = useState<string | null>(null)
   const [messageClosed, setMessageClosed] = useState(false)
+  // Told, but the card did not move: finishing that must not send the message again.
+  const [toldKeys, setToldKeys] = useState<ReadonlySet<string>>(new Set())
   const [updateOpen, setUpdateOpen] = useState(false)
   const [dragOver, setDragOver] = useState<ExpiryBoardCard['stage'] | null>(null)
 
@@ -106,6 +108,7 @@ export function ExpiryBoard({
         stage: input.stage,
       }),
     onSuccess: (_data, input) => {
+      setToldKeys((now) => new Set([...now].filter((key) => key !== renewalKey(input.card))))
       void queryClient.invalidateQueries({ queryKey: ['expiry', 'board'] })
       if (input.silent) return
       toast.success(
@@ -192,6 +195,7 @@ export function ExpiryBoard({
       }
       toast.success(t('expiry.board.sent'))
       if (card.stage === 'needs_action' || card.stage === 'told') {
+        setToldKeys((now) => new Set(now).add(renewalKey(card)))
         moveCard(card, 'told', true)
       }
     },
@@ -372,7 +376,18 @@ export function ExpiryBoard({
                         )}
 
                         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                          {tellable && tellReason === null && (
+                          {toldKeys.has(key) && tellable && (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="secondary"
+                              onClick={() => moveCard(card, 'told', true)}
+                              disabled={stageMutation.isPending}
+                            >
+                              {t('expiry.board.markTold')}
+                            </Button>
+                          )}
+                          {!toldKeys.has(key) && tellable && tellReason === null && (
                             <Button
                               type="button"
                               size="xs"

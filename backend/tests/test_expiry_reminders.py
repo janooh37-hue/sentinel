@@ -61,6 +61,7 @@ def _capture_pushes(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         user_id: int,
         messages: dict[str, tuple[str, str]],
         url: str,
+        **_kwargs: Any,
     ) -> PushOutcome:
         pushes.append({"user_id": user_id, "messages": messages, "url": url})
         return PushOutcome(delivered=1)
@@ -153,12 +154,21 @@ def test_days_without_a_threshold_or_14_day_followup_send_nothing(
 def test_failures_are_reported_and_a_second_run_reaches_only_those_missed(
     db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    names = ("reached", "raised", "refused", "offline", "unanswered", "no_device")
+    names = (
+        "reached",
+        "broke_before",
+        "broke_midway",
+        "refused",
+        "offline",
+        "unanswered",
+        "no_device",
+    )
     users = {name: _viewer(db_session, f"{name}@x.ae").id for name in names}
     _employee(db_session, "G1", uae=_TODAY + timedelta(days=7))
     answers: dict[int, PushOutcome | Exception] = {
         users["reached"]: PushOutcome(delivered=1, rejected=1),
-        users["raised"]: RuntimeError("boom"),
+        users["broke_before"]: RuntimeError("boom"),
+        users["broke_midway"]: RuntimeError("boom"),
         users["refused"]: PushOutcome(rejected=1),
         users["offline"]: PushOutcome(unreachable=2),
         users["unanswered"]: PushOutcome(uncertain=1),
@@ -166,30 +176,33 @@ def test_failures_are_reported_and_a_second_run_reaches_only_those_missed(
     }
     attempted: list[int] = []
 
-    def fake_deliver(_db: Session, user_id: int, _messages: Any, _url: str) -> PushOutcome:
+    def fake_deliver(
+        _db: Session, user_id: int, _messages: Any, _url: str, *, outcome: PushOutcome
+    ) -> PushOutcome:
         attempted.append(user_id)
         answer = answers[user_id]
         if isinstance(answer, Exception):
+            outcome.started = user_id == users["broke_midway"]
             raise answer
         return answer
 
     monkeypatch.setattr(expiry_reminder_service.push_service, "deliver_to_user", fake_deliver)
 
     first = expiry_reminder_service.send_due_reminders(db_session, today=_TODAY)
-    assert (first.sent, first.failed) == (1, 3)
+    assert (first.sent, first.failed) == (1, 4)
     assert attempted == list(users.values())
 
     attempted.clear()
     answers = dict.fromkeys(users.values(), PushOutcome(delivered=1))
     second = expiry_reminder_service.send_due_reminders(db_session, today=_TODAY)
     # The unanswered one, and the one that broke midway, may have arrived: not sent twice.
-    assert attempted == [users[n] for n in ("refused", "offline", "no_device")]
-    assert (second.sent, second.failed) == (3, 0)
+    assert attempted == [users[n] for n in ("broke_before", "refused", "offline", "no_device")]
+    assert (second.sent, second.failed) == (4, 0)
 
     attempted.clear()
     _employee(db_session, "G2", uae=_TODAY + timedelta(days=8))
     expiry_reminder_service.send_due_reminders(db_session, today=_TODAY + timedelta(days=1))
-    assert len(attempted) == 6
+    assert len(attempted) == 7
 
 
 def test_nothing_is_sent_when_it_cannot_be_recorded(
@@ -220,7 +233,7 @@ def test_a_busy_database_does_not_cost_an_undelivered_person_the_day(
     _employee(db_session, "G1", uae=_TODAY + timedelta(days=7))
     attempts: list[int] = []
 
-    def offline(_db: Session, user_id: int, *_args: Any) -> PushOutcome:
+    def offline(_db: Session, user_id: int, *_args: Any, **_kwargs: Any) -> PushOutcome:
         attempts.append(user_id)
         return PushOutcome(unreachable=1)
 
