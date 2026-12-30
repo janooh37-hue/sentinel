@@ -7,11 +7,13 @@
 # Usage:
 #   .\scripts\backup-db.ps1                       # dest data\backups\auto, keep 14
 #   .\scripts\backup-db.ps1 -Keep 30
+#   .\scripts\backup-db.ps1 -DatabaseOnly -Keep 7   # database alone, dest data\backups\nightly
 #   .\scripts\backup-db.ps1 -Dest 'D:\gssg-backups'   # recommended: second disk
 [CmdletBinding()]
 param(
     [int]    $Keep = 14,
-    [string] $Dest = ''
+    [string] $Dest = '',
+    [switch] $DatabaseOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,6 +26,7 @@ if (-not (Test-Path $venvPy)) {
 
 $pyArgs = @('-X', 'utf8', '-m', 'app.services.backup_service', '--keep', "$Keep")
 if ($Dest -ne '') { $pyArgs += @('--dest', $Dest) }
+if ($DatabaseOnly) { $pyArgs += '--database-only' }
 
 # Run from backend/ so `-m app.services.backup_service` resolves on the
 # pyproject pythonpath; AppDirectory is set by the service/task too.

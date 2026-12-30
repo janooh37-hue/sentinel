@@ -420,6 +420,26 @@ function Get-MngRecentIssues([string] $AppLogDir) {
     }
 }
 
+# The nightly task fails silently, so its last copy is the evidence that it runs.
+# The folder name carries the UTC time; opening a copy changes the folder's own time.
+function Get-MngBackup([string] $DataDir) {
+    $result = [pscustomobject][ordered]@{ state = 'missing'; name = $null; age_hours = $null }
+    if (-not $DataDir) { $result.state = 'unknown'; return $result }
+    $folder = Join-Path $DataDir 'backups/nightly'
+    try {
+        if (-not (Test-Path -LiteralPath $folder -PathType Container -ErrorAction Stop)) { return $result }
+        $newest = Get-ChildItem -LiteralPath $folder -Directory -ErrorAction Stop |
+            Where-Object { $_.Name -match '^gssg-backup-\d{8}-\d{6}-' } | Sort-Object Name | Select-Object -Last 1
+        if (-not $newest) { return $result }
+        $written = [datetime]::ParseExact($newest.Name.Substring(12, 15), 'yyyyMMdd-HHmmss',
+            [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal')
+        $result.name = $newest.Name
+        $result.age_hours = [math]::Round(([datetime]::UtcNow - $written).TotalHours, 1)
+        $result.state = if ($result.age_hours -le 36) { 'current' } else { 'late' }
+    } catch { $result.state = 'unknown' }
+    return $result
+}
+
 function Get-MngHealthSnapshot($Config, $Probe) {
     [pscustomobject][ordered]@{
         ok = $Probe.Ok; kind = $Probe.Kind; detail = $Probe.Detail; http_status = $Probe.HttpStatus
@@ -588,6 +608,7 @@ function Show-MngStatus {
     $identity = Get-MngServiceIdentity -Service $Service -Port $config.Port
     $release = Get-MngRelease $Root $identity $probe
     $issues = Get-MngRecentIssues $config.AppLogDir
+    $backup = Get-MngBackup $config.DataDir
     $next = 'mng health -Json'
     $status = 'READY'
     $serviceAction = $false
@@ -633,6 +654,10 @@ function Show-MngStatus {
         if ($status -eq 'READY') { $status = 'DEGRADED'; $next = 'mng logs -Stderr -Tail 40' }
         $reasons.Add('app_log_' + $issues.state)
     }
+    if ($backup.state -ne 'current') {
+        if ($status -eq 'READY') { $status = 'DEGRADED'; $next = 'Check the GSSGManagerBackup task: see Backups in docs/mng.md' }
+        $reasons.Add('backup_' + $backup.state)
+    }
     if ($config.Problems.Count -gt 0) {
         if ($status -eq 'READY') { $status = 'DEGRADED' }
         if ($probe.Ok -and -not $serviceAction -and $release.result -notin @('failed', 'running')) {
@@ -652,7 +677,7 @@ function Show-MngStatus {
             listener = [ordered]@{ state = $identity.ListenerState; address = $identity.ListenerAddress; port = $config.Port
                 pid = $identity.ListenerPid; started_utc = $identity.ListenerStartedUtc; owned = $identity.Owned
                 working_set_bytes = $identity.WorkingSetBytes; private_bytes = $identity.PrivateBytes }
-            release = $release; issues = $issues; config_problems = @($config.Problems)
+            release = $release; issues = $issues; backup = $backup; config_problems = @($config.Problems)
         }
         if ($Metrics) { $snapshot.host = $hostSnapshot }
         Write-MngJson $snapshot
@@ -693,6 +718,8 @@ function Show-MngStatus {
             $release.target_sha, (Format-MngValue $release.updated_utc)))
     } else { [Console]::Out.WriteLine(('  Deploy        : record {0}' -f $release.record)) }
     [Console]::Out.WriteLine("  App issues    : $issueNote")
+    $backupNote = if ($null -ne $backup.age_hours) { '{0}; database copied {1:N1} h ago' -f $backup.state, $backup.age_hours } else { $backup.state }
+    [Console]::Out.WriteLine("  Backup        : $backupNote")
     [Console]::Out.WriteLine("  Next          : $next")
 }
 

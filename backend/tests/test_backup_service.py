@@ -112,6 +112,10 @@ def test_backup_restores_referenced_durable_files_without_keys(tmp_path):
         "vehicle_files/evidence.jpg": b"synthetic vehicle attachment",
         "armory_files/signed.pdf": b"synthetic signed paper",
         "training_certificates/certificate.pdf": b"synthetic training certificate",
+        "vehicle_photos/car.jpg": b"synthetic vehicle photo",
+        "permit_documents/id.jpg": b"synthetic permit identity copy",
+        "approval_signatures/signature.png": b"synthetic approval signature",
+        "editing/draft.docx": b"synthetic unfiled draft",
     }
     for name, payload in payloads.items():
         file = data / name
@@ -241,3 +245,57 @@ def test_migration_state_fails_closed_on_unrecognized_schema(tmp_path, capsys):
     db.close()
     assert backup_service.run_cli(["--migration-state", "--data-dir", str(tmp_path)]) == 1
     assert "state unknown" in capsys.readouterr().err
+
+
+def _seed_database(data: Path, revision: str = "a_newer_version") -> None:
+    data.mkdir(exist_ok=True)
+    with sqlite3.connect(data / "gssg.db") as db:
+        db.execute("CREATE TABLE alembic_version (version_num TEXT NOT NULL)")
+        db.execute("INSERT INTO alembic_version VALUES (?)", (revision,))
+    db.close()
+
+
+def test_nightly_copies_only_the_database_and_keeps_a_week(tmp_path):
+    # The revision is unknown to this code: the night after a rollback still counts.
+    _seed_database(tmp_path)
+    (tmp_path / "vault").mkdir()
+    (tmp_path / "vault" / "passport.pdf").write_bytes(b"synthetic")
+    nightly = tmp_path / "backups" / "nightly"
+    for day in range(1, 9):
+        _completed_backup(nightly, f"202609{day:02d}-020000-000000-x")
+    snapshots = tmp_path / "backups" / "pre-switch"
+    _completed_backup(snapshots, "20260901-020000-000000-x")
+
+    assert backup_service.run_cli(["--database-only", "--data-dir", str(tmp_path)]) == 0
+
+    names = sorted(_backup_names(nightly))
+    assert len(names) == 7
+    assert "gssg-backup-20260902-020000-000000-x" not in names
+    newest = nightly / names[-1]
+    assert not (newest / "vault").exists()
+    with sqlite3.connect(newest / "gssg.db") as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [
+            ("a_newer_version",)
+        ]
+    db.close()
+    assert len(_backup_names(snapshots)) == 1
+
+
+@pytest.mark.parametrize("options", [["--database-only"], ["--keep", "2"]])
+def test_a_scheduled_copy_never_fills_the_disk(tmp_path, monkeypatch, capsys, options):
+    _seed_database(tmp_path)
+    history = tmp_path / "backups" / ("nightly" if "--database-only" in options else "auto")
+    for day in (1, 2):
+        _completed_backup(history, f"2026090{day}-020000")
+    before = _backup_names(history)
+    usage = shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(
+        backup_service.shutil,
+        "disk_usage",
+        lambda _path: usage._replace(free=backup_service._RESERVED_BYTES),
+    )
+
+    assert backup_service.run_cli([*options, "--data-dir", str(tmp_path)]) == 1
+
+    assert _backup_names(history) == before
+    assert "not enough disk space" in capsys.readouterr().err
