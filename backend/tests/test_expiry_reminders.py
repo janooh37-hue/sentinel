@@ -7,6 +7,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 
 import pytest
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.db.models import Employee, ExpiryFollowup, UserPermission
@@ -181,14 +182,35 @@ def test_failures_are_reported_and_a_second_run_reaches_only_those_missed(
     attempted.clear()
     answers = dict.fromkeys(users.values(), PushOutcome(delivered=1))
     second = expiry_reminder_service.send_due_reminders(db_session, today=_TODAY)
-    # The unanswered one may have arrived, so it is not sent twice.
-    assert attempted == [users[n] for n in ("raised", "refused", "offline", "no_device")]
-    assert (second.sent, second.failed) == (4, 0)
+    # The unanswered one, and the one that broke midway, may have arrived: not sent twice.
+    assert attempted == [users[n] for n in ("refused", "offline", "no_device")]
+    assert (second.sent, second.failed) == (3, 0)
 
     attempted.clear()
     _employee(db_session, "G2", uae=_TODAY + timedelta(days=8))
     expiry_reminder_service.send_due_reminders(db_session, today=_TODAY + timedelta(days=1))
     assert len(attempted) == 6
+
+
+def test_nothing_is_sent_when_it_cannot_be_recorded(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _viewer(db_session, "viewer@x.ae")
+    _employee(db_session, "G1", uae=_TODAY + timedelta(days=7))
+    pushes = _capture_pushes(monkeypatch)
+
+    def busy(*_args: Any) -> None:
+        raise OperationalError("insert", {}, Exception("database is locked"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(expiry_reminder_service.push_service, "mark_sent", busy)
+        result = expiry_reminder_service.send_due_reminders(db_session, today=_TODAY)
+    assert (result.sent, result.failed, pushes) == (0, 1, [])
+
+    # The next hour reaches them, once.
+    for expected in (1, 0):
+        assert expiry_reminder_service.send_due_reminders(db_session, today=_TODAY).sent == expected
+    assert len(pushes) == 1
 
 
 def test_scheduler_reports_failure_and_registers_at_0920_dubai(

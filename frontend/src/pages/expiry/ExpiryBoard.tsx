@@ -62,6 +62,7 @@ export function ExpiryBoard({
   const queryClient = useQueryClient()
   const canMoveStages = has('employees.edit')
   const canBroadcast = has('messages.broadcast')
+  const canOpenEmployee = has('employees.view')
   const canScanRenewal =
     has('expiry.view') &&
     has('employees.edit') &&
@@ -75,6 +76,8 @@ export function ExpiryBoard({
   const query = useQuery({
     queryKey: ['expiry', 'board', within],
     queryFn: () => api.getExpiryBoard(within),
+    // A date typed on the employee's page moves the card: do not come back to an old board.
+    refetchOnMount: 'always',
   })
 
   const cards = useMemo(() => {
@@ -319,12 +322,16 @@ export function ExpiryBoard({
                       >
                         <div className="flex items-start gap-2">
                           <div className="min-w-0 flex-1">
-                            <Link
-                              to={`/employees/${encodeURIComponent(card.employee_id)}`}
-                              className="inline-flex min-w-0 max-w-full items-center rounded-sm break-words text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-[44px]"
-                            >
-                              <bdi>{employeeName}</bdi>
-                            </Link>
+                            {canOpenEmployee ? (
+                              <Link
+                                to={`/employees/${encodeURIComponent(card.employee_id)}`}
+                                className="inline-flex min-w-0 max-w-full items-center rounded-sm break-words text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-[44px]"
+                              >
+                                <bdi>{employeeName}</bdi>
+                              </Link>
+                            ) : (
+                              <bdi className="block break-words text-sm font-medium">{employeeName}</bdi>
+                            )}
                             <p className="text-xs text-muted-foreground">
                               {t(`expiry.docType.${card.doc_type}`)} ·{' '}
                               <bdi dir="ltr" className="font-mono">
@@ -448,6 +455,24 @@ export function ExpiryBoard({
               const href = canMoveStages
                 ? `/employees/${encodeURIComponent(item.employee_id)}/edit`
                 : `/employees/${encodeURIComponent(item.employee_id)}`
+              const person = (
+                <span className="min-w-0">
+                  <bdi className="block break-words font-medium">{name}</bdi>
+                  <span className="block text-xs text-muted-foreground">
+                    {doc} ·{' '}
+                    <bdi dir="ltr" className="font-mono">
+                      {item.employee_id}
+                    </bdi>
+                  </span>
+                </span>
+              )
+              if (!canMoveStages && !canOpenEmployee) {
+                return (
+                  <li key={`${item.employee_id}:${item.doc_type}`} className="px-2.5 py-1.5 text-sm">
+                    {person}
+                  </li>
+                )
+              }
               return (
                 <li key={`${item.employee_id}:${item.doc_type}`}>
                   <Link
@@ -455,15 +480,7 @@ export function ExpiryBoard({
                     aria-label={canMoveStages ? `${t('expiry.board.addDateFor', { doc, name: bidi(name) })} · ${item.employee_id}` : undefined}
                     className="flex min-h-10 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm text-foreground transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-[44px]"
                   >
-                    <span className="min-w-0">
-                      <bdi className="block break-words font-medium">{name}</bdi>
-                      <span className="block text-xs text-muted-foreground">
-                        {doc} ·{' '}
-                        <bdi dir="ltr" className="font-mono">
-                          {item.employee_id}
-                        </bdi>
-                      </span>
-                    </span>
+                    {person}
                     {canMoveStages && (
                       <span className="shrink-0 text-xs font-medium text-primary">
                         {t('expiry.board.addDate')}

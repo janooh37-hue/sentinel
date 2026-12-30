@@ -14,6 +14,7 @@ import { ExpiryBoard } from './ExpiryBoard'
 const caps = vi.hoisted(() => ({
   allowed: new Set<string>([
     'expiry.view',
+    'employees.view',
     'employees.edit',
     'employees.vault.manage',
     'documents.scan',
@@ -85,6 +86,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   caps.allowed = new Set([
     'expiry.view',
+    'employees.view',
     'employees.edit',
     'employees.vault.manage',
     'documents.scan',
@@ -164,6 +166,44 @@ describe('ExpiryBoard', () => {
     expect(screen.getByText('No date recorded: 1')).toBeInTheDocument()
     const add = screen.getByRole('link', { name: /^Add Passport expiry for .?Missing Person.? · G5$/ })
     expect(add).toHaveAttribute('href', '/employees/G5/edit')
+  })
+
+  it('shows names as plain text to a viewer who cannot open employees', async () => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(
+      board({ missing: [{ employee_id: 'G5', name_en: 'Missing Person', name_ar: null, doc_type: 'passport' }] }),
+    )
+    caps.allowed = new Set(['expiry.view'])
+    const viewer = renderBoard()
+    expect(await screen.findByText('Ali Hassan')).toBeInTheDocument()
+    expect(screen.getByText('Missing Person')).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    viewer.unmount()
+
+    caps.allowed = new Set(['expiry.view', 'employees.view'])
+    renderBoard()
+    expect(await screen.findByRole('link', { name: 'Ali Hassan' })).toHaveAttribute('href', '/employees/G1')
+    expect(screen.getByRole('link', { name: /Missing Person/ })).toHaveAttribute('href', '/employees/G5')
+  })
+
+  it('asks the server again when someone comes back to a recent board', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+    const page = (
+      <QueryClientProvider client={qc}>
+        <I18nextProvider i18n={i18n}>
+          <MemoryRouter><ExpiryBoard within={90} expiredOnly={false} search="" /></MemoryRouter>
+        </I18nextProvider>
+      </QueryClientProvider>
+    )
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(board())
+    const first = render(page)
+    expect(await screen.findByText('10 days left')).toBeInTheDocument()
+    first.unmount()
+
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(
+      board({ items: [card({ stage: 'renewed', days_remaining: 365 })] }),
+    )
+    render(page)
+    expect(await screen.findByText('365 days left')).toBeInTheDocument()
   })
 
   it('hides Tell employee with its reason and hides Update without scan permission', async () => {
@@ -369,7 +409,7 @@ describe('ExpiryBoard', () => {
   })
 
   it('does not offer to add a date without permission to edit', async () => {
-    caps.allowed = new Set(['expiry.view'])
+    caps.allowed = new Set(['expiry.view', 'employees.view'])
     vi.mocked(api.getExpiryBoard).mockResolvedValue(board({ items: [], missing: [{ employee_id: 'G1', name_en: 'Ali Hassan', name_ar: null, doc_type: 'passport' }] }))
     renderBoard()
     const link = await screen.findByRole('link', { name: /Ali Hassan/ })

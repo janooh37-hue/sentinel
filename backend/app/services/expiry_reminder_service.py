@@ -102,10 +102,11 @@ def send_due_reminders(db: Session, *, today: date) -> ExpiryReminderResult:
         try:
             if ref in push_service.sent_refs_by_kind(db, user_id).get(_SENT_KIND, set()):
                 continue
+            # Written first: whatever goes wrong after the push is out, it is not sent twice.
+            push_service.mark_sent(db, user_id, _SENT_KIND, [ref])
             outcome = push_service.deliver_to_user(db, user_id, messages, _URL)
-            # An unanswered push may have arrived, so a second run leaves it alone.
-            if outcome.delivered or outcome.uncertain:
-                push_service.mark_sent(db, user_id, _SENT_KIND, [ref])
+            if not outcome.delivered and not outcome.uncertain:
+                push_service.prune_sent(db, user_id, _SENT_KIND, set())
         except Exception:
             db.rollback()
             log.exception("expiry reminders: push failed for user %s", user_id)
