@@ -17371,6 +17371,8 @@ export interface components {
             site: "al_wathba_1" | "al_wathba_2";
             /** Status */
             status: string;
+            /** Unit Left */
+            unit_left?: string | null;
         };
         /**
          * EmployeeLookupRead
@@ -17402,6 +17404,8 @@ export interface components {
             site: "al_wathba_1" | "al_wathba_2";
             /** Status */
             status: string;
+            /** Unit Left */
+            unit_left?: string | null;
             /** Nationality */
             nationality: string | null;
             /** Passport No */

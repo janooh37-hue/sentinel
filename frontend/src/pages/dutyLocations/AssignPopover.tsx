@@ -57,7 +57,7 @@ export function AssignPopover({
   const units = unitOptions(allEmployees)
   // Both sites hold the same units, so posts are suggested from the chosen site only.
   const posts = postsForUnit(
-    allEmployees.filter((e) => isFemaleStaff(unit) || e.site === site),
+    allEmployees.filter((e) => e.site === site),
     unit.trim(),
   )
 

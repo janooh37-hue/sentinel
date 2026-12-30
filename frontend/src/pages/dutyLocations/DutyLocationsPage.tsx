@@ -379,7 +379,6 @@ export function DutyLocationsPage(): React.JSX.Element {
                       </p>
                     )}
                     <SupervisorDesignations
-                      key={`supervisors:${settingsSite}:${settingsUnit}`}
                       unit={settingsUnit}
                       site={settingsSite}
                       posts={postsForUnit(

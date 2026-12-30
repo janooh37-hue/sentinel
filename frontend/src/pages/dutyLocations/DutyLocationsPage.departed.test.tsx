@@ -181,6 +181,16 @@ test('departed staff get their own groups after Unassigned and leave the tallies
   expect(screen.getByText('Unassigned: 1')).toBeInTheDocument()
 })
 
+test('female staff who leave stay in their own section', async () => {
+  const left = { id: 'T9', name_en: 'Left Nine', name_ar: null, site: 'al_wathba_2', duty_unit: null, unit_left: 'العنصر النسائي', duty_post: null, status: 'Resigned' }
+  vi.mocked(api.lookupEmployees).mockResolvedValue({ items: [...ROSTER, left], total: ROSTER.length + 1 } as never)
+  renderPage()
+  await userEvent.click(await screen.findByRole('button', { name: /Ended service/ }))
+  expect(screen.queryByText('Left Nine')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('tab', { name: /Female Staff/ }))
+  expect(await screen.findByText('Left Nine')).toBeInTheDocument()
+})
+
 test('a duty operator without settings access sees the roster but not supervisor settings', async () => {
   grants.clear()
   renderPage()

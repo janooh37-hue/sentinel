@@ -142,6 +142,30 @@ test('one site for everyone moves only those who are elsewhere', async () => {
   ])
 })
 
+test('posts for everyone come only from the sites they will be at', async () => {
+  const user = userEvent.setup()
+  const at = (id: string, site: string, duty_post: string): object => ({ ...A, id, name_en: id, site, duty_unit: 'السرية الأولى', duty_post })
+  const roster = [at('W1', 'al_wathba_1', 'One only'), at('W2', 'al_wathba_2', 'Two only'), at('S1', 'al_wathba_1', 'Shared'), at('S2', 'al_wathba_2', 'Shared')]
+  const show = (moving: object[]): (() => string[]) => {
+    cleanup()
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TransferDialog open employees={moving as never} allEmployees={roster as never} onOpenChange={() => {}} onTransferred={() => {}} />
+      </QueryClientProvider>,
+    )
+    return () => [...document.getElementById(screen.getByLabelText('Destination post').getAttribute('list')!)!.children]
+      .map((option) => option.getAttribute('value')!)
+  }
+  const alone = show([roster[0]!])
+  await user.type(screen.getByLabelText('Destination unit'), 'السرية الأولى')
+  expect(alone()).toEqual(['One only', 'Shared'])
+  await user.selectOptions(screen.getByLabelText('Destination work site'), 'Al Wathba 2')
+  expect(alone()).toEqual(['Two only', 'Shared'])
+  const mixed = show([roster[0]!, roster[1]!])
+  await user.type(screen.getByLabelText('Destination unit'), 'السرية الأولى')
+  expect(mixed()).toEqual(['Shared'])
+})
+
 test('changing a row unit clears that row post', async () => {
   const user = userEvent.setup()
   renderDialog()

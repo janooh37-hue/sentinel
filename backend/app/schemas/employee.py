@@ -257,6 +257,8 @@ class EmployeeLookupItem(ORMBase):
     # The duty roster groups departed (Resigned/Terminated/Transferred) staff
     # apart from the units.
     status: str
+    #: The unit a departed employee left: leaving clears ``duty_unit``.
+    unit_left: str | None = None
 
 
 class EmployeeLookupRead(EmployeeLookupItem):

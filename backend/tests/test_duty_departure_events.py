@@ -229,6 +229,33 @@ def test_direct_assignment_edit_changes_only_duties_that_have_not_started(
     assert (event.actor_user_id, event.effective_at) == (fixture.admin.id, instant)
 
 
+def test_editing_only_the_site_is_kept_in_the_history_as_a_transfer(db_session):
+    user = _user(db_session)
+    emp = _emp(db_session)
+    here = (emp.department, emp.duty_unit, emp.duty_post)
+    for _ in range(2):
+        employee_service.update_employee(
+            db_session, emp.id, EmployeeUpdate(site="al_wathba_1"), actor_user_id=user.id
+        )
+    (event,) = _events(db_session, emp.id)
+    assert event.event_type == "transfer"
+    assert _location(event) == (*here, *here)
+    assert (event.from_site, event.to_site) == ("al_wathba_2", "al_wathba_1")
+
+
+def test_a_departed_employee_still_names_the_unit_they_left(db_session):
+    user = _user(db_session)
+    emp = _emp(db_session, duty_unit="العنصر النسائي")
+    employee_service.update_employee(
+        db_session,
+        emp.id,
+        EmployeeUpdate(status="Resigned", end_date=date.today()),
+        actor_user_id=user.id,
+    )
+    assert db_session.get(Employee, emp.id).duty_unit is None
+    assert duty_service.units_left(db_session, [emp.id]) == {emp.id: "العنصر النسائي"}
+
+
 def test_department_only_assignment_has_a_department_on_both_sides(db_session):
     user = _user(db_session)
     _emp(db_session, duty_unit=None, duty_post=None)

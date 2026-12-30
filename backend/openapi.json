@@ -62270,6 +62270,17 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "unit_left": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Left"
           }
         },
         "type": "object",
@@ -62389,6 +62400,17 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "unit_left": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Left"
           },
           "nationality": {
             "anyOf": [

@@ -19,7 +19,7 @@ import { useNavigate } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage, type DutyTransferResult, type EmployeeLookupItem } from '@/lib/api'
-import { isFemaleStaff, unitLabel, unitOptions, postsForUnit } from '@/lib/dutyUnits'
+import { unitLabel, unitOptions, postsForUnit } from '@/lib/dutyUnits'
 import { EMPLOYEE_SITES, type EmployeeSite } from '@/lib/employeeSite'
 import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { buildTransferRequest } from './transferRequest'
@@ -84,11 +84,14 @@ export function TransferDialog({
 
   const units = unitOptions(allEmployees)
   // Both sites hold the same units, so posts are suggested from the chosen site only.
-  const postsAt = (site: EmployeeSite | '', unit: string): string[] =>
-    postsForUnit(
-      allEmployees.filter((e) => !site || isFemaleStaff(unit) || e.site === site),
-      unit.trim(),
-    )
+  const postsAt = (site: EmployeeSite, unit: string): string[] =>
+    postsForUnit(allEmployees.filter((e) => e.site === site), unit.trim())
+  // Without a chosen site everyone stays at theirs, so only posts that all of those have.
+  const [bulkSite, otherSite] = bulk.site ? [bulk.site] : [...new Set(employees.map((e) => e.site))]
+  const otherPosts = otherSite && postsAt(otherSite, bulk.unit)
+  const bulkPosts = bulkSite
+    ? postsAt(bulkSite, bulk.unit).filter((post) => !otherPosts || otherPosts.includes(post))
+    : []
 
   function setRow(id: string, patch: Partial<Destination>): void {
     setDest((prev) => ({ ...prev, [id]: { ...(prev[id] ?? EMPTY), ...patch } }))
@@ -208,7 +211,7 @@ export function TransferDialog({
                 </Button>
               </div>
               <datalist id={`${postListId}-bulk`}>
-                {postsAt(bulk.site, bulk.unit).map((p) => (
+                {bulkPosts.map((p) => (
                   <option key={p} value={p} />
                 ))}
               </datalist>

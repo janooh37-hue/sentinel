@@ -178,8 +178,11 @@ def record_manual_assignment_change(
     to_post: str | None,
     actor_user_id: int,
     effective_at: datetime,
+    new_site: EmployeeSite | None = None,
 ) -> None:
-    """Journal a direct edit before its working employee's hierarchy is mutated."""
+    """Journal a direct edit before its working employee's hierarchy is mutated.
+
+    A change of site is a transfer, which the employee's history shows."""
     recorded = _record_assignment_event(
         db,
         employee=employee,
@@ -188,11 +191,29 @@ def record_manual_assignment_change(
         to_post=to_post,
         actor_user_id=actor_user_id,
         effective_at=effective_at,
-        event_type="manual_change",
+        event_type="transfer" if new_site else "manual_change",
         reason=None,
+        new_site=new_site,
     )
     if recorded and (is_attendance_unit(employee.duty_unit) or is_attendance_unit(to_unit)):
         _enqueue_assignment_reevaluation(db, employee_id=employee.id, effective_at=effective_at)
+
+
+def units_left(db: Session, employee_ids: Sequence[str]) -> dict[str, str]:
+    """The unit each departed employee left, which their record no longer holds."""
+    if not employee_ids:
+        return {}
+    rows = db.execute(
+        select(DutyAssignmentEvent.employee_id, DutyAssignmentEvent.from_unit)
+        .where(
+            DutyAssignmentEvent.employee_id.in_(employee_ids),
+            DutyAssignmentEvent.event_type.in_(DUTY_DEPARTURE_EVENT_TYPES),
+        )
+        .order_by(DutyAssignmentEvent.id)
+    )
+    # The latest departure wins, even one from no unit.
+    latest = {employee_id: unit for employee_id, unit in rows}
+    return {employee_id: unit for employee_id, unit in latest.items() if unit}
 
 
 def apply_status_change(

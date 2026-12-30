@@ -59,6 +59,18 @@ describe('SupervisorDesignations', () => {
     expect(screen.queryByText('وكيل سرية')).not.toBeInTheDocument()
   })
 
+  it('keeps typed text with its own site, and never offers it to the other', async () => {
+    const { rerender, qc } = renderSection()
+    const at = (site: 'al_wathba_1' | 'al_wathba_2') => rerender(
+      <QueryClientProvider client={qc}><SupervisorDesignations site={site} unit="السرية الأولى" posts={[]} /></QueryClientProvider>,
+    )
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'Gate' } })
+    at('al_wathba_2')
+    expect(screen.getByRole('combobox')).toHaveValue('')
+    at('al_wathba_1')
+    expect(screen.getByRole('combobox')).toHaveValue('Gate')
+  })
+
   it('retries a transient gateway failure only once and offers manual recovery', async () => {
     const unavailable = new ApiError(503, 'HTTP_503', 'Unavailable')
     const load = vi.mocked(api.listDutySupervisors)

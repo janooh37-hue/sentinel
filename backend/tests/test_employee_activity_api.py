@@ -534,6 +534,7 @@ def test_service_employee_lookup_does_not_grant_profile_access(
         "works_with",
         "site",
         "status",
+        "unit_left",
     }
     assert body["items"][0]["id"] == "G100"
 

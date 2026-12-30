@@ -48,10 +48,12 @@ interface SectionEmployee {
   site: EmployeeSite
   duty_unit?: string | null
   works_with?: string | null
+  unit_left?: string | null
 }
 
+/** Someone who left stays in the section they left. */
 export function rosterSection(emp: SectionEmployee): RosterSection {
-  return isFemaleStaff(emp.duty_unit) ? 'female_staff' : emp.site
+  return isFemaleStaff(emp.duty_unit || emp.unit_left) ? 'female_staff' : emp.site
 }
 
 /** The unit someone is listed under in their section: for female staff, whose schedule they follow. */
