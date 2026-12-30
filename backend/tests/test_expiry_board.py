@@ -209,6 +209,9 @@ def test_a_corrected_date_is_not_a_renewal_and_a_short_one_shows_once(db_session
         ("G11", "needs_action"),
         ("G12", "needs_action"),
     ]
+    # Outside the chosen window only a real renewal is left to show.
+    near = expiry_board_service.board(db_session, today=_TODAY, within=1)
+    assert [(c.employee_id, c.stage) for c in near.items] == [("G12", "renewed")]
 
 
 def test_missing_dates_returns_every_working_employee_without_cutting(
