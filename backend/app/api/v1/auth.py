@@ -156,7 +156,8 @@ def login(
     user = auth_service.authenticate(db, payload.email, payload.password)
     token = auth_service.start_session(db, user, user_agent=request.headers.get("user-agent"))
     _set_session_cookie(response, token)
-    return auth_service.to_session_user(db, user)
+    response.headers["Cache-Control"] = "no-store"
+    return auth_service.to_session_user(db, user, raw_token=token)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -175,10 +176,13 @@ def logout(
 
 @router.get("/me", response_model=SessionUser)
 def me(
+    request: Request,
+    response: Response,
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> SessionUser:
-    return auth_service.to_session_user(db, user)
+    response.headers["Cache-Control"] = "no-store"
+    return auth_service.to_session_user(db, user, raw_token=request.cookies.get(COOKIE_NAME))
 
 
 @router.post("/verify-password", status_code=status.HTTP_204_NO_CONTENT)

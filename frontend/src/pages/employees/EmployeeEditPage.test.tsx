@@ -11,7 +11,7 @@ const { has } = vi.hoisted(() => ({ has: vi.fn<(cap: string) => boolean>(() => t
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has }) }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
-const employee = { id: 'G100', name_en: 'John Doe', name_ar: 'جون دو', status: 'Active', former_ids: ['G099'], contact: '0501234567' }
+const employee = { id: 'G100', name_en: 'John Doe', name_ar: 'جون دو', status: 'Active', former_ids: ['G099'], contact: '0501234567', updated_at: '2026-12-01T10:00:00' }
 const detail = { employee, recent_documents: [], recent_leaves: [], recent_violations: [], recent_sms: [], recent_activity: [], missing_fields: [], completeness: { filled: 10, tracked: 14 }, stats: { documents: 0, leaves_taken_days: 0, violations: 0, ledger_count: 0 } }
 function LocationProbe() {
   const location = useLocation()
@@ -121,6 +121,34 @@ describe('dedicated employee edit page', () => {
     await waitFor(() => expect(api.updateEmployee).toHaveBeenCalledWith('G100', expect.objectContaining({ name_en: 'John Smith' })))
     expect(await screen.findByText('Employee file')).toBeInTheDocument()
     expect(screen.getByTestId('edit-location')).toHaveTextContent('/employees/G100')
+  })
+
+  it('keeps the draft on a 409 and reloads fresh values only on request', async () => {
+    const fresh = { ...employee, contact: '0507777777', updated_at: '2026-12-02T10:00:00' }
+    vi.mocked(api.getEmployeeDetail)
+      .mockResolvedValueOnce(detail as never)
+      .mockResolvedValueOnce({ ...detail, employee: fresh } as never)
+    vi.mocked(api.updateEmployee).mockRejectedValueOnce(
+      new ApiError(409, 'EMPLOYEE_CHANGED', 'Changed meanwhile'),
+    )
+    renderPage()
+    const contact = await screen.findByRole('textbox', { name: 'Contact' })
+    fireEvent.change(contact, { target: { value: '0509999999' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm and save' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+    expect(screen.getByRole('alert')).toHaveTextContent(/changes were not saved/i)
+    expect(screen.getByRole('textbox', { name: 'Contact' })).toHaveValue('0509999999')
+    expect(api.updateEmployee).toHaveBeenCalledWith(
+      'G100',
+      expect.objectContaining({ contact: '0509999999', seen_at: '2026-12-01T10:00:00' }),
+    )
+    expect(api.updateEmployee).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Load latest values' }))
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Contact' })).toHaveValue('0507777777'),
+    )
+    expect(screen.queryByText(/changes were not saved/i)).not.toBeInTheDocument()
   })
 
   it('requires the reason and matching number, then replaces the edit URL and shows confirmation', async () => {

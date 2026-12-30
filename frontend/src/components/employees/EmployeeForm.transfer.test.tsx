@@ -107,9 +107,9 @@ describe('EmployeeForm transfer fields', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm and save' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalled())
     const payload = onSubmit.mock.calls[0][0]
-    expect(payload.transfer_site).toBeNull()
-    expect(payload.transfer_return_date).toBeNull()
-    expect(payload.effective_date).toBeNull()
+    expect(payload).not.toHaveProperty('transfer_site')
+    expect(payload).not.toHaveProperty('transfer_return_date')
+    expect(payload).not.toHaveProperty('effective_date')
   })
 
   it.each(['Active', 'Loaned'] as const)('includes effective_date when reactivating Transferred to %s', async (status) => {
@@ -138,9 +138,9 @@ describe('EmployeeForm transfer fields', () => {
     expect(payload.transfer_site).toBeNull()
   })
 
-  it.each(['Active', 'Loaned'] as const)('keeps a pending transfer\'s site and return date on a full %s save', async (status) => {
+  it.each(['Active', 'Loaned'] as const)('leaves a pending transfer\'s site and return date alone on a name-only %s save', async (status) => {
     // Regression: a still-working employee with pending_status=Transferred must
-    // not send nulls, or the flip lands a site-less transfer.
+    // not be sent null transfer fields, or the flip lands a site-less transfer.
     const onSubmit = vi.fn()
     render(
       <EmployeeForm
@@ -161,9 +161,35 @@ describe('EmployeeForm transfer fields', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm and save' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalled())
     const payload = onSubmit.mock.calls[0][0]
-    expect(payload.status).toBe(status)
-    expect(payload.transfer_site).toBe('Abu Dhabi')
-    expect(payload.transfer_return_date).toBe('2099-11-15')
-    expect(payload.effective_date).toBeNull()
+    expect(payload).not.toHaveProperty('status')
+    expect(payload).not.toHaveProperty('transfer_site')
+    expect(payload).not.toHaveProperty('transfer_return_date')
+    expect(payload).not.toHaveProperty('effective_date')
+  })
+})
+
+describe('EmployeeForm status patch coupling', () => {
+  it('submits the coupled status/departure fields with seen_at', async () => {
+    const onSubmit = vi.fn()
+    render(
+      <EmployeeForm
+        mode="edit"
+        initial={{ ...BASE, updated_at: '2026-12-01T10:00:00' }}
+        onSubmit={onSubmit}
+      />,
+    )
+    await chooseStatus('Resigned')
+    await setDate('end_date', '2099-08-15')
+    await userEvent.click(screen.getByRole('button', { name: /save/i }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm and save' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).toEqual({
+      status: 'Resigned',
+      end_date: '2099-08-15',
+      transfer_site: null,
+      transfer_return_date: null,
+      effective_date: null,
+      seen_at: '2026-12-01T10:00:00',
+    })
   })
 })

@@ -70,7 +70,7 @@ function installApi(initial: DutyCover[] = [], permanent = [
     if (url === `${API}?employee_id=${PERSON.employee_id}`) {
       return respond(initial.filter((cover) => cover.employee_id === PERSON.employee_id))
     }
-    if (url === '/api/v1/employees/lookup?limit=500') {
+    if (url === '/api/v1/employees/lookup?limit=500&offset=0') {
       return respond({ items: permanent, total: permanent.length, limit: 500, offset: 0 })
     }
     if (url === `/api/v1/employees/${PERSON.employee_id}/vault`) return respond({ folders: {} })

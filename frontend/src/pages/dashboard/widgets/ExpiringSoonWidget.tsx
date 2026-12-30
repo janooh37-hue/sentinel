@@ -7,6 +7,7 @@ import { api } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { courseName, trainingHref } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { hasResult } from '@/lib/queryFailure'
 import type { WidgetProps } from './types'
 import { MorePeople, PEOPLE_BIG, PEOPLE_LINK, PEOPLE_META, PEOPLE_NAME, PEOPLE_ROW, PeopleAvatar, PeopleFeedback } from './peopleWidgetParts'
 
@@ -22,8 +23,8 @@ export function ExpiringSoonWidget({ tier, rows }: WidgetProps): React.JSX.Eleme
   const critical = all.filter((item) => item.days_remaining >= 0 && item.days_remaining <= 30).length
   const more = all.length - visible.length
   return (
-    <WidgetFrame title={t('dashboard.widgets.expiring_soon.title')} count={list && query.isSuccess ? all.length : undefined} viewAllTo="/expiry" compact={tier === 'glance'}>
-      {query.isPending || query.isError ? <PeopleFeedback pending={query.isPending} retry={query.refetch} /> : all.length === 0 ? (
+    <WidgetFrame query={query} title={t('dashboard.widgets.expiring_soon.title')} count={list && hasResult(query) ? all.length : undefined} viewAllTo="/expiry" compact={tier === 'glance'}>
+      {!hasResult(query) ? <PeopleFeedback pending={query.isPending} retry={query.refetch} /> : all.length === 0 ? (
         <WidgetEmpty message={t('dashboard.widgets.expiring_soon.empty')} to="/expiry" action={t('dashboard.widgets.expiring_soon.emptyAction')} />
       ) : list ? (
         <>

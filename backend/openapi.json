@@ -62653,6 +62653,18 @@
             ],
             "title": "Effective Date"
           },
+          "seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen At"
+          },
           "site": {
             "anyOf": [
               {
@@ -80875,6 +80887,17 @@
             "type": "string",
             "title": "Lock Layout",
             "default": "band"
+          },
+          "device_cache_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Cache Key"
           }
         },
         "type": "object",

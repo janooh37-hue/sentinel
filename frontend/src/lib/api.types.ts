@@ -17476,6 +17476,8 @@ export interface components {
             transfer_return_date?: string | null;
             /** Effective Date */
             effective_date?: string | null;
+            /** Seen At */
+            seen_at?: string | null;
             /** Site */
             site?: ("al_wathba_1" | "al_wathba_2") | null;
             /** Department */
@@ -23432,6 +23434,8 @@ export interface components {
              * @default band
              */
             lock_layout: string;
+            /** Device Cache Key */
+            device_cache_key?: string | null;
         };
         /**
          * SetLineManagerRequest

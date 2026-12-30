@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 
-import { api, type ExpiryItem } from '@/lib/api'
+import { api, ApiError, type ExpiryItem } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { ExpiryPage } from './ExpiryPage'
 
@@ -40,4 +40,25 @@ it.each(['en', 'ar'])('keeps overdue documents and their dates in both expiry wi
   await screen.findByText('2026-10-31')
   expect(screen.getByText(expired.expiry_date)).toHaveAttribute('dir', 'ltr')
   expect(screen.queryByText('2026-12-30')).toBeNull()
+})
+
+it.each([
+  ['a busy server keeps the last list and says so', 503, true],
+  ['a refusal takes the list away', 403, false],
+])('when a refresh fails, %s', async (_label, status, kept) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['expiry', 90, 'all'], [expired], { updatedAt: 1 })
+  vi.spyOn(api, 'getExpiry').mockRejectedValue(new ApiError(status, 'FAILED', 'failed'))
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter><ExpiryPage /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+  if (kept) {
+    expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('common.refreshFailed'))
+    expect(screen.getByText('Test Employee')).toBeVisible()
+  } else {
+    expect(await screen.findByText(i18n.t('common.loadError'))).toBeVisible()
+    expect(screen.queryByText('Test Employee')).toBeNull()
+  }
 })
