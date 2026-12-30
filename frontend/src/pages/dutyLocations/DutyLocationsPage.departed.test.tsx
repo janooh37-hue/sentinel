@@ -151,6 +151,26 @@ test('female staff are listed by position, highest first, with their post', asyn
   expect(railLabels()).toContain('العنصر النسائي6')
 })
 
+test('female staff keep their saved English position, beside others of the same rank', async () => {
+  const woman = (id: string, position_ar: string, position: string | null): object =>
+    ({ id, name_en: id, name_ar: null, position, position_ar, duty_unit: 'العنصر النسائي', duty_post: null, status: 'Active' })
+  vi.mocked(api.lookupEmployees).mockResolvedValue({
+    items: [
+      woman('T1', 'حارس أمن', 'Security Guard'), woman('T2', 'مشرف', 'Shift Supervisor'), woman('T3', 'مشرف', null),
+      woman('T4', 'مشرف', 'shift  supervisor'), woman('T5', 'مشرف', 'Supervisor'),
+    ],
+    total: 5,
+  } as never)
+  renderPage()
+  await screen.findByLabelText('Select T1')
+  const order = (): string[] => screen.getAllByRole('checkbox').map((box) => box.getAttribute('aria-label')!.slice(-2))
+  expect(order()).toEqual(['T2', 'T4', 'T3', 'T5', 'T1'])
+  for (const title of ['Shift Supervisor', 'Supervisor', 'Security Guard']) expect(screen.getAllByText(title)).toHaveLength(1)
+  await act(async () => { await i18n.changeLanguage('ar') })
+  expect(order()).toEqual(['T2', 'T3', 'T4', 'T5', 'T1'])
+  expect(screen.getAllByText('مشرف')).toHaveLength(1)
+})
+
 test('departed staff get their own groups after Unassigned and leave the tallies', async () => {
   renderPage()
 

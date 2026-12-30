@@ -4,7 +4,9 @@ import { KeyboardShortcutsProvider } from '@/lib/keyboardShortcuts'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { MemoryRouter, parsePath, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
-import { api, type DashboardSummary, type EmployeeActivityItemRead, type EmployeeListItem, type EmployeeSuggestion } from '@/lib/api'
+import { api, ApiError, type DashboardSummary, type EmployeeActivityItemRead, type EmployeeListItem, type EmployeeSuggestion } from '@/lib/api'
+import { createQueryCache } from '@/lib/deviceCache'
+import { employeeSuggestionsQuery } from '@/lib/employeeSuggestions'
 import { getRecentEmployees, recordRecentEmployee } from '@/lib/employeeRecents'
 import { toast } from '@/lib/toast'
 import en from '@/locales/en.json'
@@ -88,7 +90,7 @@ vi.mock('@/lib/useCapabilities', () => ({
 vi.mock('@/components/employees/EmployeeForm', () => ({
   EmployeeForm: ({ mode, onCancel, suggestions = [] }: { mode: string; onCancel: () => void; suggestions?: EmployeeSuggestion[] }) => (
     <form data-testid="employee-form" data-mode={mode}>
-      {suggestions.map((place) => <p key={place.duty_unit}>{place.duty_unit}</p>)}
+      <output data-testid="suggestions">{suggestions.map((place) => place.duty_post).join()}</output>
       <label htmlFor="first-create-field">First create field</label>
       <input id="first-create-field" />
       <button type="button" onClick={onCancel}>cancel-create</button>
@@ -105,8 +107,8 @@ vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info:
 function setup(
   initialPath = '/employees',
   initialState?: Record<string, unknown>,
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[{ ...parsePath(initialPath), state: initialState ?? null }]}>
@@ -172,6 +174,20 @@ describe('EmployeeLookupPage', () => {
       first_incomplete_id: 'G4400',
     })
     Element.prototype.scrollIntoView = scrollIntoView
+  })
+
+  it.each([[403, ''], [401, ''], [500, 'North gate']])('after a %s, suggests "%s" from the cached places', async (status, suggested) => {
+    canCreate = true
+    const qc = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
+    qc.setQueryData(employeeSuggestionsQuery.queryKey, [{ department: null, duty_unit: 'North', duty_post: 'North gate', position: null, position_ar: null }])
+    let answer!: (error: ApiError) => void
+    vi.mocked(api.listEmployeeSuggestions).mockReturnValueOnce(new Promise((_, reject) => { answer = reject }))
+    setup('/employees?create=1', undefined, qc)
+    expect(await screen.findByTestId('suggestions')).toHaveTextContent('North gate')
+    answer(new ApiError(status, 'REFUSED', 'Refused'))
+    await waitFor(() => expect(qc.getQueryState(employeeSuggestionsQuery.queryKey)?.status).toBe('error'))
+    await waitFor(() => expect(screen.getByTestId('suggestions').textContent).toBe(suggested))
+    expect(qc.getQueryData(employeeSuggestionsQuery.queryKey) === undefined).toBe(suggested === '')
   })
 
   it('opens a search result in the activity view, records it, and restores the directory from the search clear button', async () => {
@@ -400,10 +416,10 @@ describe('EmployeeLookupPage', () => {
   it('suggests every place in use, not only those of the staff its reader may choose', async () => {
     canCreate = true
     vi.mocked(api.listEmployeeSuggestions).mockResolvedValueOnce([
-      { department: null, duty_unit: 'Unit X', duty_post: null, position: null, position_ar: null },
+      { department: null, duty_unit: 'Unit X', duty_post: 'Post X', position: null, position_ar: null },
     ])
     setup('/employees?create=1')
-    expect(await screen.findByText('Unit X')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('suggestions')).toHaveTextContent('Post X'))
   })
 
   it('opens from ?create=1 and cancelling removes create from the URL', async () => {

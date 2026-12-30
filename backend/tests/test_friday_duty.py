@@ -6,7 +6,7 @@ from io import BytesIO
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from app.api.deps import get_current_user
 from app.db import models as m
@@ -140,6 +140,69 @@ def test_female_staff_join_fridays_unless_they_work_a_company_shift(client, api_
         api_db.execute(select(WorkShiftOverride.employee_id, WorkShiftOverride.duty_unit)).all()
     )
     assert (units["T0901"], units["G9100"]) == (women, "الدوام الرسمي")
+
+
+def test_planned_crew_change_leaves_the_fridays_before_it_alone(client, api_db):
+    seed_workforce_roster(api_db, scope=organization_scope(), actor_user_id=1)
+    crews = dict(api_db.execute(select(WorkCrew.code, WorkCrew.id)).all())
+    change = datetime(2026, 12, 23)
+    for eid, first, then, works_with in (
+        ("T0901", "office", "crew_1", "السرية الأولى"),
+        ("T0902", "crew_1", "office", None),
+    ):
+        api_db.add(
+            m.Employee(
+                id=eid,
+                name_en=eid,
+                duty_unit="العنصر النسائي",
+                works_with=works_with,
+                status="Active",
+            )
+        )
+        api_db.flush()
+        for code, starts, ends in (
+            (first, datetime(2026, 12, 1), change),
+            (then, change, None),
+        ):
+            api_db.add(
+                WorkCrewMembership(
+                    employee_id=eid,
+                    crew_id=crews[code],
+                    effective_from=starts,
+                    effective_to=ends,
+                    created_by_user_id=1,
+                    updated_by_user_id=1,
+                )
+            )
+    api_db.commit()
+
+    statements = []
+    engine = api_db.get_bind()
+    event.listen(engine, "before_cursor_execute", lambda *args: statements.append(args[2]))
+
+    def listed(weeks):
+        statements.clear()
+        api_db.expire_all()
+        response = client.get(
+            f"{ROOT}/overview", params={"start": FIRST, "end": FIRST + weeks * WEEK}
+        )
+        assert response.status_code == 200, response.text
+        found = {
+            (row["employee_id"], row["day"])
+            for row in response.json()["assignments"]
+            if row["employee_id"].startswith("T")
+        }
+        return found, len(statements)
+
+    days = [str(FIRST + n * WEEK) for n in range(5)]
+    listed(4)  # the first request also caches each year's holiday settings
+    _, short_count = listed(0)
+    found, long_count = listed(4)
+    assert found == {*(("T0901", day) for day in days[:2]), *(("T0902", day) for day in days[2:])}
+    assert long_count == short_count  # one batch, however many Fridays
+    for day in days:
+        shown = {row["employee_id"] for row in _week(client, day)["rows"]}
+        assert {eid for eid in shown if eid.startswith("T")} == {e for e, d in found if d == day}
 
 
 def test_rotation_with_cover_compensation_and_annual_leave(client, api_db):
