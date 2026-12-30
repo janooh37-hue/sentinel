@@ -64,20 +64,22 @@ interface PaperCanvasCallbacks {
   onPageCount?: (count: number) => void
   /** the page nearest the top of the viewport (1-based) */
   onCurrentPage?: (page: number) => void
+  /** The pages in view are drawn (true), or the paper failed (false). */
+  onShown?: (shown: boolean) => void
 }
 
 /** Renders one paper (PDF pages stacked, or an image) at `width` px. */
-function PaperCanvas({ paper, width, onNaturalWidth, onPageCount, onCurrentPage }: { paper: Paper; width: number } & PaperCanvasCallbacks): React.JSX.Element {
+function PaperCanvas({ paper, width, onNaturalWidth, onPageCount, onCurrentPage, onShown }: { paper: Paper; width: number } & PaperCanvasCallbacks): React.JSX.Element {
   useEffect(() => {
     if (!paper.isPdf) onPageCount?.(1)
   }, [paper.isPdf, onPageCount])
   if (!paper.isPdf) {
-    return <img src={paper.url} alt={paper.filename} style={{ width }} onLoad={(event) => onNaturalWidth?.(event.currentTarget.naturalWidth)} className="block shadow-md" draggable={false} />
+    return <img src={paper.url} alt={paper.filename} style={{ width }} onLoad={(event) => { onNaturalWidth?.(event.currentTarget.naturalWidth); onShown?.(true) }} onError={() => onShown?.(false)} className="block shadow-md" draggable={false} />
   }
-  return <PdfPaper key={paper.url} url={paper.url} width={width} onNaturalWidth={onNaturalWidth} onPageCount={onPageCount} onCurrentPage={onCurrentPage} />
+  return <PdfPaper key={paper.url} url={paper.url} width={width} onNaturalWidth={onNaturalWidth} onPageCount={onPageCount} onCurrentPage={onCurrentPage} onShown={onShown} />
 }
 
-function PdfPaper({ url, width, onNaturalWidth, onPageCount, onCurrentPage }: { url: string; width: number } & PaperCanvasCallbacks): React.JSX.Element {
+function PdfPaper({ url, width, onNaturalWidth, onPageCount, onCurrentPage, onShown }: { url: string; width: number } & PaperCanvasCallbacks): React.JSX.Element {
   const [state, setState] = useState<DocState>({ kind: 'loading' })
   // Retry bumps this; a failed load is never cached, so the effect refetches.
   const [nonce, setNonce] = useState(0)
@@ -136,7 +138,8 @@ function PdfPaper({ url, width, onNaturalWidth, onPageCount, onCurrentPage }: { 
       pageClassName="shadow-[0_2px_8px_rgba(13,40,69,.18)]"
       onLayout={onNaturalWidth}
       onCurrentPage={onCurrentPage}
-      onError={(error) => setState({ kind: 'error', error })}
+      onPainted={() => onShown?.(true)}
+      onError={(error) => { setState({ kind: 'error', error }); onShown?.(false) }}
     />
   )
 }
@@ -254,7 +257,7 @@ export function RecordPaperViewer({
   onAddPages,
   onDeletePage,
   pagesBusy = false,
-  onPaperLoaded,
+  onPaperShown,
 }: {
   papers: Paper[]
   /** key of the selected paper; falls back to the first paper when absent */
@@ -284,8 +287,8 @@ export function RecordPaperViewer({
   /** remove one 0-based page of an uploaded version (parent confirms) */
   onDeletePage?: (paper: Paper, page: number) => void
   pagesBusy?: boolean
-  /** The paper at this URL has loaded. */
-  onPaperLoaded?: (url: string) => void
+  /** The paper at this URL is drawn on screen, or no longer is because it failed. */
+  onPaperShown?: (url: string, shown: boolean) => void
 }): React.JSX.Element {
   const { t } = useTranslation()
   const addToPdfHintId = useId()
@@ -316,8 +319,7 @@ export function RecordPaperViewer({
   const onPageCount = useCallback((count: number): void => {
     if (!url) return
     setPageInfo({ url, count })
-    onPaperLoaded?.(url)
-  }, [url, onPaperLoaded])
+  }, [url])
   const pageCount = pageInfo && pageInfo.url === url ? pageInfo.count : 0
   const [currentPage, setCurrentPage] = useState(1)
   const [prevUrl, setPrevUrl] = useState(url)
@@ -658,7 +660,7 @@ export function RecordPaperViewer({
         <div className={cn('m-auto shrink-0', initialFit === 'width' ? 'p-[16px]' : 'p-4')}>
           {paper ? (
             fitWidth > 0 ? (
-              <PaperCanvas paper={paper} width={Math.round(paperWidth)} onNaturalWidth={initialFit === 'width' ? onNaturalWidth : undefined} onPageCount={onPageCount} onCurrentPage={setCurrentPage} />
+              <PaperCanvas paper={paper} width={Math.round(paperWidth)} onNaturalWidth={initialFit === 'width' ? onNaturalWidth : undefined} onPageCount={onPageCount} onCurrentPage={setCurrentPage} onShown={(shown) => onPaperShown?.(paper.url, shown)} />
             ) : null
           ) : (
             (emptySlot ?? null)

@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useEffectEvent, useSyncExternalStore } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -34,9 +34,10 @@ vi.mock('@/lib/useCapabilities', () => ({
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 const viewer = vi.hoisted(() => ({ fails: false }))
 vi.mock('@/pages/books/RecordPaperViewer', () => ({
-  default: function Viewer({ papers, onPaperLoaded }: { papers: { url: string }[]; onPaperLoaded?: (url: string) => void }) {
+  default: function Viewer({ papers, onPaperShown }: { papers: { url: string }[]; onPaperShown?: (url: string, shown: boolean) => void }) {
     const url = papers[0]!.url
-    useEffect(() => { if (!viewer.fails) onPaperLoaded?.(url) }, [url, onPaperLoaded])
+    const tell = useEffectEvent((shown: boolean) => onPaperShown?.(url, shown))
+    useEffect(() => { tell(!viewer.fails) }, [url])
     return <div data-testid="record-paper-viewer" data-url={url} />
   },
 }))
