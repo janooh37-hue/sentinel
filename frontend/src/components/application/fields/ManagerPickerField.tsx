@@ -1,7 +1,7 @@
 /**
  * ManagerPickerField — searchable combobox for manager selection.
  *
- * Fetches GET /api/v1/managers via TanStack Query. An empty-string value
+ * The list and what may be chosen from it come from `useSigningManager`. An empty value
  * means "no manager" (cell left blank in the generated form). This is
  * intentional: it is NOT the same as "use the default manager".
  */
@@ -9,12 +9,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Controller, useFormContext, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
-import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
-import { api } from '@/lib/api'
+import { SignerListError } from '@/components/books/SignerListError'
+import { useSigningManager } from '@/components/books/useSigner'
 import type { ManagerRead } from '@/lib/api'
 import type { FieldProps } from '../types'
 
@@ -41,21 +41,13 @@ export function ManagerPickerField({
     formState: { errors },
   } = useFormContext()
 
-  const { data: managers = [], isLoading, isSuccess, isFetching, isError: isPickerError } = useQuery<ManagerRead[]>({
-    queryKey: ['managers'],
-    queryFn: () => api.listManagers(),
-    staleTime: 5 * 60 * 1000,
-  })
-
-  // A manager filled in from an earlier record or letter may no longer sign. The field
-  // would look empty while their id still passed as an answer, so it is emptied.
   const value: unknown = useWatch({ control, name })
-  const gone = isSuccess && !isFetching && Boolean(value) && !managers.some((m) => m.id === value)
-  useEffect(() => {
-    if (gone) setValue(name, null)
-  }, [gone, name, setValue])
-
-  const offered = branchManagersOnly ? managers.filter((m) => m.is_branch_manager) : managers
+  const signer = useSigningManager({
+    value: typeof value === 'number' ? value : null,
+    onChange: (id) => setValue(name, id),
+    branchOnly: branchManagersOnly,
+  })
+  const offered = signer.options
   const hint = required ? undefined : t('application.managerPickerHint')
   const q = query.toLowerCase()
   const filtered = query.trim()
@@ -91,10 +83,10 @@ export function ManagerPickerField({
         control={control}
         name={name}
         render={({ field }) => {
-          const selectedManager = managers.find((m) => m.id === field.value) ?? null
+          const selectedManager = offered.find((m) => m.id === field.value) ?? null
 
           const commit = (m: ManagerRead): void => {
-            field.onChange(m.id)
+            signer.choose(m.id)
             setOpen(false)
             setQuery('')
             setActiveIndex(-1)
@@ -165,7 +157,7 @@ export function ManagerPickerField({
                     variant="secondary"
                     size="sm"
                     onClick={() => {
-                      field.onChange(null)
+                      signer.choose(null)
                       setQuery('')
                     }}
                     aria-label={t('application.clearManager')}
@@ -181,7 +173,7 @@ export function ManagerPickerField({
                   role="listbox"
                   className="absolute z-50 mt-1 max-h-56 w-full overflow-auto rounded-md border border-border bg-surface py-1 shadow-md"
                 >
-                  {isLoading ? (
+                  {signer.loading ? (
                     <div className="px-3 py-2 text-sm text-muted-foreground">
                       {t('common.loading')}
                     </div>
@@ -223,9 +215,10 @@ export function ManagerPickerField({
           )
         }}
       />
-      {isPickerError && (
+      <SignerListError list={signer} />
+      {signer.dropped && !error && (
         <span role="alert" className="text-xs text-destructive">
-          {t('application.pickerLoadError')}
+          {t('application.signerDropped')}
         </span>
       )}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}

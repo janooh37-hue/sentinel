@@ -24,7 +24,7 @@ import {
 import { DialogRoot, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { SigningManagerSelect } from '@/components/books/SigningManagerSelect'
-import { useSigningManagers } from '@/components/books/useSigningManagers'
+import { useSigningManager } from '@/components/books/useSigner'
 // Generic labelled switch — same control the notify surfaces use.
 import { NotifyEmployeeToggle as ToggleRow } from '@/components/notify/NotifyEmployeeToggle'
 import { cn } from '@/lib/utils'
@@ -198,12 +198,12 @@ function PermitForm({
     }
   }
 
-  const { loaded: managersLoaded, managers, canRoute } = useSigningManagers()
-  const startManager = permit ? permit.manager_id : lastManager
-  const managerId = pickedManager !== undefined
-    ? pickedManager
-    : (managers.find((manager) => manager.id === startManager)?.id ?? null)
-  const managerChanged = permit !== null && pickedManager !== undefined && pickedManager !== (permit.manager_id ?? null)
+  const startManager = permit ? permit.manager_id ?? null : lastManager
+  const managerId = pickedManager === undefined ? startManager : pickedManager
+  const signer = useSigningManager({ value: managerId, onChange: setPickedManager })
+  // A manager who no longer signs was not taken off by the person editing: a scan alone
+  // makes no new letter, so it can still be saved.
+  const managerChanged = permit !== null && managerId !== startManager && !signer.dropped
 
   const { companies, previous } = usePreviousPermit(company, !isEdit)
 
@@ -259,6 +259,10 @@ function PermitForm({
         }),
       })),
     ),
+    // The new letter names somebody: an emptied signer has to be chosen again.
+    ...(permit && startManager !== null && managerId === null && !onlyScans
+      ? [{ step: 'details' as const, text: t('books.word.managerRequired') }]
+      : []),
     // A vehicle of which nothing at all was understood would be saved empty.
     ...listedVehicles
       .filter((row) => row.id === undefined && !row.file && Object.values(vehiclePayload(row)).every((value) => !value))
@@ -408,8 +412,7 @@ function PermitForm({
         else reportPermitEdit(t, permit, data)
       } else {
         // The page owns the "issued" toast (it knows the new permit_no).
-        // Without the list there was no choice to remember.
-        if (managersLoaded) setLastManager(managerId)
+        setLastManager(managerId)
       }
       onDone(data)
     },
@@ -635,8 +638,8 @@ function PermitForm({
                 {/* Without a login account the letter silently stays a draft: say so first. */}
                 <SigningManagerSelect
                   label={t('permits.form.signingManager')}
-                  value={managerId}
-                  onChange={setPickedManager}
+                  signer={signer}
+                  missing={permit !== null && startManager !== null && managerId === null}
                   unroutableHint={!isEdit && sendForApproval ? t('permits.form.sendForApprovalUnroutable') : undefined}
                 />
                 {!isEdit && (
@@ -701,7 +704,7 @@ function PermitForm({
               </dl>
               {stillNeeded ?? (!isEdit && (
                 <p className="text-muted-foreground">
-                  {t(sendForApproval && canRoute(managerId) ? 'permits.form.readySend' : 'permits.form.readyDraft')}
+                  {t(sendForApproval && signer.canRoute ? 'permits.form.readySend' : 'permits.form.readyDraft')}
                 </p>
               ))}
             </aside>

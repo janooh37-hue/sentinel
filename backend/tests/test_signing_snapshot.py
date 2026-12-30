@@ -325,7 +325,7 @@ def test_title_edit_of_the_assigned_manager_reaches_the_signed_paper(fleet_env):
 
 
 def test_inmate_paper_names_the_manager_assigned_at_submit(env, monkeypatch):
-    default = Manager(name_en="Default", name_ar="المدير الافتراضي")
+    default = Manager(name_en="Default", name_ar="المدير الافتراضي", title="مدير فرع آخر")
     env.db.add_all([default, BookCategory(id="INV", prefix="INV")])
     env.db.add(Employee(id="G-REP", name_en="Reporter"))
     reporter = User(

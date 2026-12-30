@@ -126,6 +126,37 @@ describe('SubmitForApprovalDialog — submit reason', () => {
     await waitFor(() => expect(api.submitBook).toHaveBeenCalledWith(48, expect.objectContaining({ approver_user_id: 3 })))
   })
 
+  it.each([
+    ['Inmate Conduct Violations', 3],
+    ['Administrative Leave Form', 2],
+  ])('says that the managers did not load for %s, keeps the linked one, and recovers', async (template, linked) => {
+    vi.mocked(api.getBook).mockResolvedValue({
+      id: 48, can_write: true, doc_manager_user_id: linked, doc_manager_name: 'Linked', versions: [{ template_id: template }],
+    } as never)
+    vi.mocked(api.listApprovers).mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', 'no'))
+    renderDialog()
+    const retry = (await screen.findAllByRole('button', { name: 'Retry' }))[0]!
+    expect(screen.getByTestId('linked-manager-chip')).toBeVisible()
+    expect(screen.queryByText(/eligible branch managers|Only branch managers who can approve/)).not.toBeInTheDocument()
+
+    await userEvent.click(retry)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument())
+    expect(screen.getByTestId('linked-manager-chip')).toBeVisible()
+  })
+
+  it('asks for another manager when the linked one can no longer sign', async () => {
+    vi.mocked(api.getBook).mockResolvedValue({
+      id: 48, can_write: true, doc_manager_user_id: 9, doc_manager_name: 'Gone', versions: [{ template_id: 'General Book' }],
+    } as never)
+    renderDialog()
+    expect(await screen.findByText('The manager filled in here can no longer sign this paper. Choose another manager.')).toBeVisible()
+    const submit = screen.getByRole('button', { name: 'Send for approval' })
+    expect(submit).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.selectOptions(screen.getByRole('combobox'), '2')
+    await userEvent.click(submit)
+    await waitFor(() => expect(api.submitBook).toHaveBeenCalledWith(48, expect.objectContaining({ approver_user_id: 2 })))
+  })
+
   it.each(['General Book', 'Leave Permit Form'])('does not ask for a branch manager for %s', async (template) => {
     vi.mocked(api.getBook).mockResolvedValue({ id: 48, can_write: true, versions: [{ template_id: template }] } as never)
     renderDialog()

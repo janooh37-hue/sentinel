@@ -8017,6 +8017,7 @@
     "recipientNamePlaceholder": "Recipient name",
     "recipientNameArPlaceholder": "Name (Arabic, optional)",
     "pickerLoadError": "Could not load list",
+    "signerDropped": "The manager filled in here can no longer sign this paper. Choose another manager.",
     "groups": {
       "Applicant": "Applicant",
       "Manager": "Manager",

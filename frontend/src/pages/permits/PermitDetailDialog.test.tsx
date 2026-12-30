@@ -699,12 +699,36 @@ describe('PermitDetailDialog', () => {
     const another = await screen.findByRole('option', { name: 'Second Manager' })
     const issue = screen.getByRole('button', { name: /issue the renewal/i })
     expect(issue).toBeDisabled()
-    expect(screen.getByText('Choose a signing manager who has a login account.')).toBeVisible()
+    expect(screen.getByText('The manager filled in here can no longer sign this paper. Choose another manager.')).toBeVisible()
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Signing manager' }), another)
     await userEvent.click(issue)
 
     await waitFor(() => expect(renewSpy).toHaveBeenCalledWith(99, expect.objectContaining({ manager_id: 5 })))
+  })
+
+  it('does not bring the permit\u2019s manager back after the renewal\u2019s signer is cleared', async () => {
+    const renewSpy = vi.spyOn(api, 'renewPermit').mockClear()
+    renderDetail({ manager_id: 4 })
+    await userEvent.click(await screen.findByRole('button', { name: /^renew$/i }))
+    await screen.findByRole('option', { name: 'Second Manager' })
+    const signer = screen.getByRole('combobox', { name: 'Signing manager' })
+    expect(signer).toHaveValue('4')
+    await userEvent.selectOptions(signer, '5')
+    await userEvent.selectOptions(signer, '')
+
+    expect(signer).toHaveValue('')
+    expect(signer).toBeInvalid()
+    expect(screen.getByText('Choose the signing manager.')).toBeVisible()
+    expect(screen.getByRole('button', { name: /issue the renewal/i })).toBeDisabled()
+    expect(renewSpy).not.toHaveBeenCalled()
+  })
+
+  it('cannot send a letter to a manager who no longer signs', async () => {
+    renderDetail({ book_id: 7, book_ref: '1/5/GSSG/0042', approval_state: 'none', manager_id: 77 })
+    await userEvent.click(await screen.findByRole('button', { name: 'Send for approval' }))
+    expect(await screen.findByText('The manager filled in here can no longer sign this paper. Choose another manager.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Send to manager' })).toBeDisabled()
   })
 
   it('renews with a duration validity payload and exposes the approved presets', async () => {

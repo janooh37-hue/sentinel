@@ -82,6 +82,20 @@ it('changes the signing manager of a saved item permit', async () => {
   await waitFor(() => expect(api.updateItemPermit).toHaveBeenCalledWith(1, expect.objectContaining({ manager_id: 5 })))
 })
 
+it('asks for another manager before saving when the item permit\u2019s own no longer signs', async () => {
+  render(<QueryClientProvider client={new QueryClient()}>
+    <ItemPermitFormDialog open permit={{ ...permit, manager_id: 4 }} onOpenChange={vi.fn()} />
+  </QueryClientProvider>)
+  const save = screen.getByRole('button', { name: 'Save changes' })
+  const signer = screen.getByRole('combobox', { name: /signing manager/i })
+  await waitFor(() => expect(signer).toBeInvalid())
+  expect(save).toBeDisabled()
+
+  await userEvent.selectOptions(signer, '5')
+  await userEvent.click(save)
+  await waitFor(() => expect(api.updateItemPermit).toHaveBeenCalledWith(1, expect.objectContaining({ manager_id: 5 })))
+})
+
 it.each(['create', 'edit', 'submit', 'delete'] as const)('%s invalidates every cached item-permit summary zone', async (action) => {
   const user = userEvent.setup()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })

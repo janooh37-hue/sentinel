@@ -49,7 +49,6 @@ from app.db.models import (
     BookVersion,
     Document,
     Employee,
-    Manager,
     User,
 )
 from app.db.repos import classified_refs_repo
@@ -145,6 +144,7 @@ def create_word_book(
             http_status=409,
             details={"file": template_file},
         )
+    signer = manager_service.effective_signer(db, manager_id, template_id=_TEMPLATE_ID)
     attachment_specs = list(attachments or [])
     slots = document_service._validate_attachment_slots(
         _TEMPLATE_ID, attachment_specs, require_slots=True
@@ -217,20 +217,18 @@ def create_word_book(
     # The signature is placed by the printed name, so a caller that names no
     # manager (the forms require one) still gets the default name to sign over.
     data["manager_name"] = DEFAULT_MANAGER_NAME
-    if manager_id is not None:
-        mgr = db.get(Manager, manager_id)
-        if mgr is not None:
-            manager_override.apply(
-                data,
-                {
-                    "name_en": mgr.name_en,
-                    "name_ar": mgr.name_ar,
-                    "title": mgr.title,
-                    "sig_path": manager_service.signature_str(db, mgr),
-                },
-                embed=False,
-                prefer_arabic=True,
-            )
+    if signer is not None:
+        manager_override.apply(
+            data,
+            {
+                "name_en": signer.name_en,
+                "name_ar": signer.name_ar,
+                "title": signer.title,
+                "sig_path": manager_service.signature_str(db, signer),
+            },
+            embed=False,
+            prefer_arabic=True,
+        )
 
     # ------------------------------------------------------------------
     # 5. Render the working docx. General Book's reference and Code 39 symbol

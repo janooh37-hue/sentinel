@@ -551,46 +551,6 @@ def test_a_letter_open_in_word_is_not_replaced(office, tmp_path, kind):
 # ── A manager who was deactivated ────────────────────────────────────────────
 
 
-def test_a_new_paper_refuses_a_deactivated_manager(docs):
-    author = make_user(docs, role="admin", email="op@x.ae")
-    gone, _ = _signer(docs, "gone")
-    gone.active = False
-    docs.commit()
-    with pytest.raises(ValidationFailedError) as refused:
-        document_service.generate_document(
-            docs,
-            employee_id=None,
-            template_id="Material Request Form",
-            fields={"items": [{"description": "Cable", "qty": "1"}]},
-            manager_id=gone.id,
-            current_user=author,
-        )
-    assert refused.value.code == "MANAGER_INACTIVE"
-    assert docs.query(Book).count() == 0
-
-
-@pytest.mark.parametrize("chosen", [True, False], ids=["chosen", "from the old permit"])
-def test_a_renewal_refuses_a_deactivated_manager(docs, chosen):
-    author = make_user(docs, role="admin", email="op@x.ae")
-    gone, _ = _signer(docs, "gone")
-    permit = _issue(docs, "security", author, gone)
-    gone.active = False
-    docs.commit()
-
-    with pytest.raises(ValidationFailedError) as refused:
-        permit_service.renew_permit(
-            docs,
-            permit.id,
-            validity=PermitValidityPeriod(value=1, unit="month"),
-            manager_id=gone.id if chosen else None,
-            actor=author.email,
-        )
-
-    docs.rollback()
-    assert refused.value.code == "MANAGER_INACTIVE"
-    assert docs.query(Permit).count() == 1
-
-
 @KINDS
 def test_a_permit_change_refuses_a_deactivated_manager_before_saving(office, kind):
     author = make_user(office, role="admin", email="op@x.ae")

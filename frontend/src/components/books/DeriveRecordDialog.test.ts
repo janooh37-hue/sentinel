@@ -29,8 +29,7 @@ vi.mock('@/lib/toast', () => ({ toast: { loading: vi.fn(() => 'loading-toast'), 
 vi.mock('@/components/application/fields/ClassificationField', () => ({ ClassificationField: () => null }))
 
 const book = { id: 42, ref_number: 'GS-0410', confidentiality: 'general', classification_code: '1/5', access_scope: 'full' } as BookRead
-function renderDerive() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+function renderDerive(qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })) {
   return render(createElement(DeriveRecordDialog, { book, kind: 'reply', open: true, onOpenChange: vi.fn() }), {
     wrapper: ({ children }: { children: ReactNode }) =>
       createElement(MemoryRouter, null, createElement(QueryClientProvider, { client: qc }, children)),
@@ -49,6 +48,20 @@ async function chooseManager(): Promise<void> {
 }
 
 describe('signing manager list', () => {
+  it('cannot reply for a manager deactivated after they were chosen', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderDerive(qc)
+    await chooseManager()
+    const reply = screen.getByRole('button', { name: 'books.thread.reply' })
+    expect(reply).toBeEnabled()
+
+    vi.mocked(api.listManagers).mockResolvedValue([] as never)
+    await qc.invalidateQueries({ queryKey: ['managers'] })
+
+    await waitFor(() => expect(reply).toBeDisabled())
+    expect(screen.getByText('application.signerDropped')).toBeVisible()
+  })
+
   it('says that it did not load and loads it on retry', async () => {
     vi.mocked(api.listManagers).mockRejectedValueOnce(new Error('offline'))
     renderDerive()

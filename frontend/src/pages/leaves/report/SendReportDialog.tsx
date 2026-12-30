@@ -11,6 +11,8 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
+import { SignerListError } from '@/components/books/SignerListError'
+import { useApproverList, useSignerChoice } from '@/components/books/useSigner'
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage, type GenerateAttachmentSpec } from '@/lib/api'
@@ -52,21 +54,20 @@ function Body({
   const { t } = useTranslation()
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const [picked, setPicked] = useState<string | null>(null)
+  const [picked, setPicked] = useState<number | null | undefined>(undefined)
 
   const signature = useQuery({ queryKey: ['signatures', 'me'], queryFn: () => api.getSavedSignature() })
-  const approvers = useQuery({
-    queryKey: ['books', 'approvers'],
-    queryFn: () => api.listApprovers(),
-    staleTime: 5 * 60_000,
-  })
+  const approverList = useApproverList()
   // The admin-designated default manager preselects until the sender picks.
-  const approverId = picked ?? String(approvers.data?.find((a) => a.is_default)?.id ?? '')
+  const approver = useSignerChoice(approverList, {
+    value: picked === undefined ? approverList.options.find((a) => a.is_default)?.id ?? null : picked,
+    onChange: setPicked,
+  })
 
   const send = useMutation({
-    mutationFn: () =>
+    mutationFn: (approverId: number) =>
       api.sendLeaveReport({
-        subject, body_html: buildBody(), approver_user_id: Number(approverId),
+        subject, body_html: buildBody(), approver_user_id: approverId,
         document_ids: documentIds, attachments,
       }),
     onSuccess: (res) => {
@@ -79,7 +80,7 @@ function Body({
     onError: (err) => toast.error(apiErrorMessage(err)),
   })
 
-  const ready = !!signature.data && approverId !== '' && !send.isPending
+  const ready = !!signature.data && approver.value !== null && !send.isPending
 
   return (
     <DialogContent>
@@ -136,19 +137,21 @@ function Body({
           <label htmlFor="send-report-manager" className={FIELD_LABEL}>
             {t('books.approval.signingManager')}
           </label>
-          {approvers.isPending ? (
+          {approver.loading ? (
             <div className="h-9 w-full animate-pulse rounded-lg bg-surface-tinted" />
-          ) : (approvers.data ?? []).length === 0 ? (
+          ) : approver.failed ? (
+            <SignerListError list={approver} />
+          ) : approver.options.length === 0 ? (
             <p className="text-[0.84em] text-muted-foreground">{t('books.approval.noApproversBody')}</p>
           ) : (
             <select
               id="send-report-manager"
-              value={approverId}
-              onChange={(e) => setPicked(e.target.value)}
+              value={approver.value ?? ''}
+              onChange={(e) => approver.choose(e.target.value ? Number(e.target.value) : null)}
               className={`${NATIVE_SELECT} w-full`}
             >
               <option value="">{t('books.approval.selectApprover')}</option>
-              {(approvers.data ?? []).map((a) => (
+              {approver.options.map((a) => (
                 <option key={a.id} value={a.id}>{a.name}</option>
               ))}
             </select>
@@ -169,7 +172,7 @@ function Body({
           aria-disabled={!ready ? true : undefined}
           aria-busy={send.isPending ? true : undefined}
           onClick={() => {
-            if (ready) send.mutate()
+            if (ready && approver.value !== null) send.mutate(approver.value)
           }}
           className="min-h-10 rounded-lg bg-primary px-4 py-2 text-[0.84em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:opacity-40"
         >

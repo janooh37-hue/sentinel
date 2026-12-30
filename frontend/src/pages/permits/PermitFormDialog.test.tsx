@@ -405,6 +405,22 @@ describe('PermitFormDialog', () => {
     await waitFor(() => expect(updateSpy).toHaveBeenLastCalledWith(7, expect.objectContaining({ manager_id: 5 })))
   })
 
+  it('asks for another manager before saving when the permit\u2019s own no longer signs', async () => {
+    vi.spyOn(api, 'listManagers').mockResolvedValue([{ id: 5, name_en: 'Second Manager', active: true, user_id: 50 }] as never)
+    const updateSpy = vi.spyOn(api, 'updatePermit').mockClear().mockResolvedValue({ id: 7 } as never)
+    renderForm({ ...editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false }), manager_id: 4 })
+    const save = screen.getByRole('button', { name: /save permit/i })
+    const signer = screen.getByRole('combobox', { name: /signing manager/i })
+    await waitFor(() => expect(signer).toBeInvalid())
+    expect(screen.getByText('The manager filled in here can no longer sign this paper. Choose another manager.')).toBeVisible()
+    expect(save).toBeDisabled()
+
+    await userEvent.selectOptions(signer, '5')
+    expect(signer).toBeValid()
+    await userEvent.click(save)
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledWith(7, expect.objectContaining({ manager_id: 5 })))
+  })
+
   it('hydrates and round-trips a stored custom validity period in edit mode', async () => {
     const updateSpy = vi.spyOn(api, 'updatePermit').mockResolvedValue({ id: 7 } as never)
     const permit = editPermit({ al_wathba_1: ['green'], al_wathba_2: [], work_residence: false })

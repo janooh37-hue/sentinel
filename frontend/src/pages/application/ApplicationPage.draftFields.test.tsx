@@ -376,6 +376,28 @@ describe('ApplicationPage drafts with the real fields', () => {
     expect(vi.mocked(api.createWordBook).mock.calls[0]![0]).toMatchObject({ manager_id: 5 })
   })
 
+  it.each([
+    ['still signs', 5, 5],
+    ['no longer signs', 4, null],
+  ])('revises for the record\u2019s manager only while they sign: %s', async (_, stored, sent) => {
+    vi.mocked(api.getTemplateFields).mockResolvedValue({
+      meta: {}, needs_manager: true, needs_submitter: false, attachment_slots: [],
+      fields: [...FIELDS[SALARY]!, field('manager_id', 'manager_picker')],
+    } as never)
+    vi.mocked(api.getBook).mockResolvedValue({ id: 12, versions: [{ id: 1 }], approval_state: 'none' } as never)
+    vi.mocked(api.getBookVersionFields).mockResolvedValue({ fields: { iban: 'FILED' }, manager_id: stored })
+    const user = userEvent.setup()
+    open(SALARY, '?employee_id=G1&revise=12')
+    await waitFor(async () => expect(await textbox('iban')).toHaveValue('FILED'))
+    if (sent === null) await screen.findByText(en.application.signerDropped)
+    else await screen.findByDisplayValue('Chosen Manager')
+
+    await user.click(previewButton())
+
+    // Null, not left out: the server would keep the record's own manager.
+    await waitFor(() => expect(vi.mocked(api.generateDocument).mock.calls.at(-1)![0]).toHaveProperty('manager_id', sent))
+  })
+
   it('does not submit on another template when the chosen one is gone', async () => {
     saveDraft(BOOK, { subject: 'Old letter', table_rows: [{ c0: 'Radio' }], __template: 'Gone.docx', __classification: '1/2' })
     const user = userEvent.setup()

@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { SigningManagerSelect } from '@/components/books/SigningManagerSelect'
+import { useSigningManager } from '@/components/books/useSigner'
 import { NotifyEmployeeToggle as ToggleRow } from '@/components/notify/NotifyEmployeeToggle'
 import { EmployeePicker } from '@/pages/application/EmployeePicker'
 import { permitEditNotice, reportPermitEdit } from './permitEdit'
@@ -104,6 +105,7 @@ export function ItemPermitFormDialog({
     register,
     handleSubmit,
     reset,
+    setValue,
     formState: { errors },
   } = useForm<FormInput, unknown, Values>({
     resolver: zodResolver(schema),
@@ -111,6 +113,14 @@ export function ItemPermitFormDialog({
   })
   const { fields, append, remove } = useFieldArray({ control, name: 'items' })
   const sendForApproval = useWatch({ control, name: 'send_for_approval' })
+  const managerId = useWatch({ control, name: 'manager_id' })
+  const signer = useSigningManager({
+    value: managerId,
+    onChange: (id) => setValue('manager_id', id),
+    enabled: open,
+  })
+  // The new letter names somebody: an emptied signer has to be chosen again.
+  const signerMissing = permit?.manager_id != null && managerId === null
 
   // Re-seed each time the dialog opens so a reopen starts clean (create) or
   // from the record's current values (edit).
@@ -295,17 +305,11 @@ export function ItemPermitFormDialog({
 
             {/* The chain routes via the manager's login account. Without one
                 the letter silently stays a draft — say so before it happens. */}
-            <Controller
-              control={control}
-              name="manager_id"
-              render={({ field }) => (
-                <SigningManagerSelect
-                  label={t('permits.form.signingManager')}
-                  value={field.value}
-                  onChange={field.onChange}
-                  unroutableHint={!isEdit && sendForApproval ? t('permits.form.sendForApprovalUnroutable') : undefined}
-                />
-              )}
+            <SigningManagerSelect
+              label={t('permits.form.signingManager')}
+              signer={signer}
+              missing={signerMissing}
+              unroutableHint={!isEdit && sendForApproval ? t('permits.form.sendForApprovalUnroutable') : undefined}
             />
 
             {/* Send for approval — on by default; off holds the letter as a draft */}
@@ -336,7 +340,7 @@ export function ItemPermitFormDialog({
             <Button type="button" variant="ghost" className={footerButtonCls} onClick={() => onOpenChange(false)}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" className={footerButtonCls} disabled={mutation.isPending}>
+            <Button type="submit" className={footerButtonCls} disabled={mutation.isPending || signerMissing}>
               {isEdit ? t('permits.items.form.save') : t('permits.items.form.create')}
             </Button>
           </div>

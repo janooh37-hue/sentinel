@@ -68,7 +68,9 @@ def gen_env(db_session, tmp_path, monkeypatch):
 
 
 def _manager(db, tmp_path: Path) -> Manager:
-    mgr = Manager(name_en="Nasser", name_ar="ناصر فاضل الساعدي", title="مدير", active=True)
+    mgr = Manager(
+        name_en="Nasser", name_ar="ناصر فاضل الساعدي", title="مدير فرع شؤون النزلاء", active=True
+    )
     db.add(mgr)
     db.commit()
     return mgr

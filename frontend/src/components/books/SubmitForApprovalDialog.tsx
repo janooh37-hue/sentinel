@@ -29,6 +29,8 @@ import { CheckCircle2, X } from 'lucide-react'
 import { api, ApiError, type ApproverOptionRead, apiErrorMessage } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
+import { SignerListError } from './SignerListError'
+import { useApproverList, useSignerChoice } from './useSigner'
 import { pickEmployeeName } from '@/lib/employeeName'
 
 interface Props {
@@ -46,9 +48,9 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
   const canApprove = has('books.approve')
 
   const [priority, setPriority] = useState<'Normal' | 'High'>('Normal')
-  // null = untouched linked/default project approver; '' = explicitly reset.
-  const [pickedUserId, setPickedUserId] = useState<string | null>(null)
-  const [branchUserId, setBranchUserId] = useState('')
+  // undefined = untouched linked/default project approver; null = has to be chosen.
+  const [pickedUserId, setPickedUserId] = useState<number | null | undefined>(undefined)
+  const [branchUserId, setBranchUserId] = useState<number | null>(null)
 
   // Reviewer ids selected in the checkbox list.
   const [reviewerIds, setReviewerIds] = useState<number[]>([])
@@ -83,39 +85,26 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
   )
 
   // --- approver candidates (for the <select> fallback) ---
-  const approversQuery = useQuery({
-    queryKey: ['books', 'approvers'],
-    queryFn: () => api.listApprovers(),
-    enabled: canManage,
-    staleTime: 5 * 60_000,
+  const approverList = useApproverList(canManage)
+  // The linked manager, else the admin-designated default manager (forms signing
+  // paths, 2026-06-11 §5), until the picker is touched.
+  const preselectedId =
+    docManagerUserId ??
+    approverList.options.find((a) => a.is_default && (!branchSigns || a.is_branch_manager))?.id ??
+    null
+  const approver = useSignerChoice(approverList, {
+    value: pickedUserId === undefined ? preselectedId : pickedUserId,
+    onChange: setPickedUserId,
+    offers: (a) => !branchSigns || a.is_branch_manager,
+  })
+  const branchApprover = useSignerChoice(approverList, {
+    value: branchUserId,
+    onChange: setBranchUserId,
+    offers: (a) => a.is_branch_manager,
   })
 
-  const allApprovers: ApproverOptionRead[] = approversQuery.data ?? []
-  const branchManagers = allApprovers.filter((a) => a.is_branch_manager)
-  const approvers = branchSigns ? branchManagers : allApprovers
-
-  // Preselect the admin-designated default manager (forms signing paths,
-  // 2026-06-11 §5) while the picker is untouched — derived, not synced
-  // via an effect, so the options can land after the first render without reset.
-  const defaultApproverId = approvers.find((a) => a.is_default)?.id
-
-  // Effective selected user id:
-  //  1. pickedUserId (explicit user choice via <select> or "Change")
-  //  2. linked doc manager id
-  //  3. default approver from the list
-  //  4. ''
-  const linkedAllowed =
-    docManagerUserId != null && (!branchSigns || branchManagers.some((a) => a.id === docManagerUserId))
-  const selectedUserId =
-    pickedUserId ??
-    (linkedAllowed
-      ? String(docManagerUserId)
-      : defaultApproverId != null
-        ? String(defaultApproverId)
-        : '')
-
   // Whether we're showing the linked-manager chip (not manually overridden).
-  const showLinkedChip = linkedAllowed && pickedUserId === null
+  const showLinkedChip = docManagerUserId !== null && pickedUserId === undefined
 
   // --- reviewer candidates ---
   const reviewerQuery = useQuery({
@@ -126,9 +115,8 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
   })
 
   // Exclude the currently selected approver from reviewer list.
-  const selectedApproverIdNum = Number.parseInt(selectedUserId, 10)
   const reviewerCandidates: ApproverOptionRead[] = (reviewerQuery.data ?? []).filter(
-    (r) => r.id !== selectedApproverIdNum && (!requiresBranch || r.id !== Number(branchUserId)),
+    (r) => r.id !== approver.value && (!requiresBranch || r.id !== branchUserId),
   )
 
   function toggleReviewer(id: number) {
@@ -141,9 +129,9 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
     mutationFn: () =>
       api.submitBook(bookId, {
         priority,
-        approver_user_id: Number.parseInt(selectedUserId, 10),
-        ...(requiresBranch ? { branch_approver_user_id: Number(branchUserId) } : {}),
-        reviewer_user_ids: reviewerIds.filter((id) => id !== selectedApproverIdNum && (!requiresBranch || id !== Number(branchUserId))),
+        approver_user_id: approver.value,
+        ...(requiresBranch ? { branch_approver_user_id: branchUserId } : {}),
+        reviewer_user_ids: reviewerIds.filter((id) => id !== approver.value && (!requiresBranch || id !== branchUserId)),
       }),
     onSuccess: (submitted) => {
       void qc.invalidateQueries({ queryKey: ['books'] })
@@ -178,9 +166,9 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
 
   // submit is enabled as soon as a valid approver id is chosen or the linked
   // manager is in place. No-signature warning does NOT disable submit (lenient).
-  const branchMissing = requiresBranch && !branchUserId
-  const branchSame = requiresBranch && branchUserId === selectedUserId
-  const canSubmit = canManage && Number.isFinite(Number.parseInt(selectedUserId, 10)) && !branchMissing && !branchSame
+  const branchMissing = requiresBranch && branchUserId === null
+  const branchSame = requiresBranch && branchUserId !== null && branchUserId === approver.value
+  const canSubmit = canManage && approver.value !== null && !branchMissing && !branchSame
 
   if (!canSubmitCap || (book != null && !book.can_write)) return <></>
 
@@ -188,11 +176,11 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
   const showApproverSelect = !showLinkedChip
 
   // Loading: both book + approvers need to be ready before we show anything.
-  const isLoading = bookQuery.isPending || (showApproverSelect && approversQuery.isPending)
+  const isLoading = bookQuery.isPending || (showApproverSelect && approverList.loading)
 
   // The "pick an approver" reason explains a visible-but-disabled Submit — not
   // the loading skeleton, and not the no-approvers state (which has no button).
-  const showSubmitReason = !isLoading && (showLinkedChip || approvers.length > 0) && !canSubmit
+  const showSubmitReason = !isLoading && (showLinkedChip || approver.options.length > 0) && !canSubmit
 
   return (
     <RadixDialog.Root open onOpenChange={(open) => { if (!open) onClose() }}>
@@ -287,7 +275,7 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
                     </span>
                     <button
                       type="button"
-                      onClick={() => setPickedUserId('')}
+                      onClick={() => setPickedUserId(null)}
                       className="ms-3 shrink-0 rounded text-[0.76em] font-medium text-primary hover:underline pointer-coarse:min-h-[44px] pointer-coarse:px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {t('books.approval.changeManager')}
@@ -312,7 +300,7 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
                     </div>
                   )}
                 </div>
-              ) : approvers.length === 0 ? (
+              ) : approver.failed ? null : approver.options.length === 0 ? (
                 /* Empty state: no approvers configured at all */
                 <div className="rounded-lg border border-warning/40 bg-warning-soft/50 p-4">
                   <p className="text-[0.84em] font-semibold text-foreground">{t(branchSigns ? 'books.fleetReporter.noCandidatesTitle' : 'books.approval.noApproversTitle')}</p>
@@ -332,19 +320,24 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
                 /* Approver <select> — shown when no linked manager, or after "Change" */
                 <>
                   <select
-                    value={selectedUserId}
-                    onChange={(e) => setPickedUserId(e.target.value)}
+                    value={approver.value ?? ''}
+                    onChange={(e) => approver.choose(e.target.value ? Number(e.target.value) : null)}
+                    aria-invalid={approver.dropped || undefined}
                     className="w-full rounded-lg border border-hairline bg-background px-3 py-2 text-[0.84em] text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30"
                     aria-label={managerLabel}
                   >
                     <option value="">{t(isReport ? 'books.approval.selectReviewManager' : branchSigns ? 'books.approval.selectBranchManager' : 'books.approval.selectApprover')}</option>
-                    {approvers.map((a) => (
+                    {approver.options.map((a) => (
                       <option key={a.id} value={a.id}>{pickEmployeeName({ name_en: a.name ?? '', name_ar: a.name_ar }, i18n.language)}</option>
                     ))}
                   </select>
                   <p className="mt-2 text-[0.76em] text-muted-foreground">{t(isReport ? 'books.approval.reviewHint' : requiresBranch ? 'books.approval.sequentialSignerHint' : 'books.approval.singleSignerHint')}</p>
                 </>
               )}
+              {approver.dropped && !approver.failed && (
+                <p role="alert" className="mt-2 text-xs text-destructive">{t('application.signerDropped')}</p>
+              )}
+              <SignerListError list={approver} />
             </div>
 
             {requiresBranch && (
@@ -355,17 +348,17 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
                 <select
                   id={`${submitReasonId}-branch`}
                   required
-                  value={branchUserId}
-                  onChange={(e) => setBranchUserId(e.target.value)}
+                  value={branchUserId ?? ''}
+                  onChange={(e) => branchApprover.choose(e.target.value ? Number(e.target.value) : null)}
                   aria-invalid={branchSame || undefined}
                   className="w-full rounded-lg border border-hairline bg-background px-3 py-2 text-[0.84em] text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30"
                 >
                   <option value="">{t('books.approval.selectBranchManager')}</option>
-                  {branchManagers.map((a) => (
+                  {branchApprover.options.map((a) => (
                     <option key={a.id} value={a.id}>{pickEmployeeName({ name_en: a.name ?? '', name_ar: a.name_ar }, i18n.language)}</option>
                   ))}
                 </select>
-                {approversQuery.isSuccess && branchManagers.length === 0 && (
+                {!branchApprover.loading && !branchApprover.failed && branchApprover.options.length === 0 && (
                   <p className="mt-2 text-[0.76em] text-warning">{t('books.fleetReporter.noCandidatesBody')}</p>
                 )}
               </div>
@@ -421,7 +414,7 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
               >
                 {t('common.cancel')}
               </button>
-              {(showLinkedChip || approvers.length > 0) && (
+              {(showLinkedChip || approver.options.length > 0) && (
                 <button
                   type="button"
                   aria-disabled={!canSubmit || submitMutation.isPending ? true : undefined}

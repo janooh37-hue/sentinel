@@ -179,9 +179,11 @@ def _adapt_warning(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _adapt_inmate_violations(data: dict[str, Any]) -> dict[str, Any]:
-    """The paper's rank line: the signer's own title, else the branch it is for."""
+    """The paper's rank line: the signer's own title, or with no signer yet the branch
+    it is for."""
     out = _adapt_common(data)
-    out["manager_title"] = data.get("manager_title") or INMATE_AFFAIRS_MANAGER_TITLE
+    if not str(out.get("manager_name") or "").strip():
+        out["manager_title"] = INMATE_AFFAIRS_MANAGER_TITLE
     return out
 
 
@@ -621,11 +623,13 @@ def _find_manager_closing_block(
     return hits
 
 
-def count_closing_blocks(docx_path: Path | str, names: Sequence[str], title: str | None) -> int:
-    """How many closings in an already-rendered paper are one of *names* with *title*
-    (any title when None) on the next line."""
-    wanted = [_norm_name(name) for name in names if _norm_name(name)]
-    title_norm = _norm_name(title) if title else None
+def closes_only_with(
+    docx_path: Path | str, names: Sequence[str], title: str | None, *, not_names: Sequence[str]
+) -> bool:
+    """Whether an already-rendered paper has exactly one closing in *names*, with *title*
+    on the next line (nothing there when the signer has no title), and none in *not_names*."""
+    wanted = {_norm_name(name) for name in names} - {""}
+    unwanted = {_norm_name(name) for name in not_names} - {""}
     doc = Document(str(docx_path))
     # A merged cell is listed once for every column it spans.
     in_tables = {
@@ -635,10 +639,15 @@ def count_closing_blocks(docx_path: Path | str, names: Sequence[str], title: str
         for cell in row.cells
         for p in cell.paragraphs
     }
-    return sum(
-        len(_find_manager_closing_block(pool, wanted, title_norm))
-        for pool in (list(doc.paragraphs), list(in_tables.values()))
-    )
+    titles: list[str] = []
+    for pool in (list(doc.paragraphs), list(in_tables.values())):
+        lines = [_norm_name(p.text) for p in pool]
+        if unwanted.intersection(lines):
+            return False
+        for line, below in pairwise([*lines, ""]):
+            if line in wanted:
+                titles.append("" if below.startswith(_CC_LABEL_NORM) else below)
+    return titles == [_norm_name(title or "")]
 
 
 def _find_name_anchor(pool: list[Any], wanted: list[str], *, exact: bool) -> int | None:

@@ -2441,9 +2441,11 @@ def submit_for_approval(
 
     # Resolve the approver: explicit arg wins, else the doc's linked manager.
     resolved_id = approver_user_id
-    if resolved_id is None and book.doc_manager_id is not None:
-        mgr = db.get(Manager, book.doc_manager_id)
-        resolved_id = mgr.user_id if mgr is not None else None
+    if resolved_id is None:
+        signer = manager_service.effective_signer(
+            db, None, stored=book.doc_manager_id, template_id=version.template_id
+        )
+        resolved_id = signer.user_id if signer is not None else None
     if resolved_id is None:
         raise ValidationFailedError(
             "APPROVER_REQUIRED",
@@ -2464,6 +2466,7 @@ def submit_for_approval(
             "APPROVER_NOT_ELIGIBLE",
             "The chosen signing manager is not an active user account.",
         )
+    manager_service.require_signing_account(db, approver_id, named=book.doc_manager_id)
     # An inmate reporter's manager is set by the administrator, not picked.
     if (
         version.template_id in BRANCH_SIGNED_FORMS
@@ -2490,6 +2493,7 @@ def submit_for_approval(
                 "BRANCH_APPROVER_NOT_ELIGIBLE",
                 "Choose an active branch manager who is allowed to approve.",
             )
+        manager_service.require_signing_account(db, branch_approver.id, named=None)
 
     # Reviewers: active accounts, deduped, never the approver.
     seen: set[int] = set()
@@ -2909,7 +2913,7 @@ def _override_approver_id(db: Session, book: Book, actor: User) -> int:
     """
     if book.doc_manager_id is not None:
         mgr = db.get(Manager, book.doc_manager_id)
-        if mgr is not None and mgr.user_id is not None:
+        if mgr is not None and mgr.active and mgr.user_id is not None:
             candidate = db.get(User, mgr.user_id)
             if candidate is not None and candidate.status == "active":
                 return candidate.id
@@ -4351,9 +4355,11 @@ def list_approver_candidates(db: Session) -> list[ApproverOptionRead]:
     names_ar = resolve_names_ar_by_ids(db, {user.id for user in users})
     branch_user_ids = manager_service.branch_manager_user_ids(db)
 
+    deactivated = manager_service.deactivated_account_ids(db)
+
     out: list[ApproverOptionRead] = []
     for user in users:
-        if not perm_service.has_capability(db, user, "books.approve"):
+        if user.id in deactivated or not perm_service.has_capability(db, user, "books.approve"):
             continue
         # Lenient by design: a signature-less approver is still eligible to be
         # picked here — the signature is enforced later, at sign-time, and the

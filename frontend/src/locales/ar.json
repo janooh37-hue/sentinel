@@ -8607,6 +8607,7 @@
     "recipientNamePlaceholder": "اسم المستلم",
     "recipientNameArPlaceholder": "الاسم بالعربية (اختياري)",
     "pickerLoadError": "تعذّر تحميل القائمة",
+    "signerDropped": "المدير المسجّل هنا لم يعد بإمكانه توقيع هذه الورقة. اختر مديراً آخر.",
     "groups": {
       "Applicant": "مقدم الطلب",
       "Manager": "المدير",

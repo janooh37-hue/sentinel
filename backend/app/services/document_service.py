@@ -1657,8 +1657,6 @@ def _build_template_data(
         }
     elif signed_by_user_id is not None:
         manager_record = _signer_record(db, signed_by_user_id, prefer_arabic=prefer_arabic)
-        # An unknown title stays blank rather than the default designation.
-        data["manager_title"] = manager_record["title"] or ""
     if manager_record is not None:
         from app.core import manager_override
 
@@ -2288,8 +2286,7 @@ def generate_document(
                 http_status=409,
             )
     is_scoped_author = is_inmate_reporter or is_chain_author
-    if manager_id is not None:
-        manager_service.require_active(db, manager_id)
+    signer = manager_service.effective_signer(db, manager_id, template_id=template_id)
 
     is_personnel = form_meta.get("category", "personnel") == "personnel"
 
@@ -2801,8 +2798,7 @@ def generate_document(
         _logged_book.doc_manager_id = None
         db.flush()
     if commit and _logged_book is not None and _state_version is not None and not is_scoped_author:
-        _doc_mgr = db.get(Manager, manager_id) if manager_id is not None else None
-        _logged_book.doc_manager_id = _doc_mgr.id if _doc_mgr is not None else None
+        _logged_book.doc_manager_id = signer.id if signer is not None else None
         if signing_path == "auto" and embed_mgr:
             _logged_book.approval_state = "approved"
             _state_version.status = "approved"
@@ -2811,7 +2807,6 @@ def generate_document(
             # at generation with no per-document sign action. Leave a trail of
             # consent-by-policy — attribute the embed to the generating user AND
             # the signing manager so an auto-signed record is auditable.
-            _auto_mgr = _doc_mgr
             db.add(
                 AuditLog(
                     actor=(current_user.employee_id if current_user is not None else None),
@@ -2826,11 +2821,9 @@ def generate_document(
                             "generated_by_user_id": (
                                 current_user.id if current_user is not None else None
                             ),
-                            "signing_manager_id": (_auto_mgr.id if _auto_mgr is not None else None),
+                            "signing_manager_id": (signer.id if signer is not None else None),
                             "signing_manager_name": (
-                                (_auto_mgr.name_en or _auto_mgr.name_ar)
-                                if _auto_mgr is not None
-                                else None
+                                (signer.name_en or signer.name_ar) if signer is not None else None
                             ),
                         }
                     ),
@@ -2858,8 +2851,8 @@ def generate_document(
             _state_version.status = "awaiting_scan"
         elif signing_path == "in_app":
             assignee_id: int | None = None
-            if _doc_mgr is not None and _doc_mgr.user_id is not None:
-                linked = db.get(User, _doc_mgr.user_id)
+            if signer is not None and signer.user_id is not None:
+                linked = db.get(User, signer.user_id)
                 if linked is not None and linked.status == "active":
                     assignee_id = linked.id
             if assignee_id is not None:
@@ -3282,8 +3275,8 @@ def _sign_authored_docx(
     keep_together = template_id in _KEEP_MANAGER_BLOCK_TOGETHER_TEMPLATES
     manager_title = None
     if keep_together:
-        manager_title = (linked_manager.title if linked_manager is not None else None) or (
-            DEFAULT_MANAGER_TITLE
+        manager_title = (
+            linked_manager.title if linked_manager is not None else DEFAULT_MANAGER_TITLE
         )
 
     _appearance = settings_service.get_settings(db)

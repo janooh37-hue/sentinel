@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-from datetime import date
 
 from fastapi import HTTPException
 from sqlalchemy import and_, exists, func, select
 from sqlalchemy.orm import Session, aliased
 
+from app.core.clock import organization_today
 from app.db.models import (
     AuditLog,
     Employee,
@@ -21,7 +21,7 @@ from app.db.models import (
 def employees_holding(db: Session, system_key: str) -> set[str]:
     """Employees whose current designation is the built-in ``system_key``."""
     later = aliased(TimesheetRosterAssignment)
-    month_start = date.today().replace(day=1)
+    month_start = organization_today().replace(day=1)
     return set(
         db.scalars(
             select(TimesheetRosterAssignment.employee_id)
@@ -43,7 +43,7 @@ def employees_holding(db: Session, system_key: str) -> set[str]:
 
 
 def list_nodes(db: Session) -> list[tuple[Employee, TimesheetDesignation | None]]:
-    month_start = date.today().replace(day=1)
+    month_start = organization_today().replace(day=1)
     latest = (
         select(
             TimesheetRosterAssignment.employee_id,
@@ -73,7 +73,7 @@ def list_nodes(db: Session) -> list[tuple[Employee, TimesheetDesignation | None]
 
 
 def get_current_designation(db: Session, employee_id: str) -> TimesheetDesignation | None:
-    month_start = date.today().replace(day=1)
+    month_start = organization_today().replace(day=1)
     return db.scalar(
         select(TimesheetDesignation)
         .select_from(TimesheetRosterAssignment)

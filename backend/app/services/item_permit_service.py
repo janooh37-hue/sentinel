@@ -29,7 +29,7 @@ from app.schemas.item_permit import (
     ItemPermitUpdate,
     ItemPermitZone,
 )
-from app.services import book_service, permit_service
+from app.services import book_service, manager_service, permit_service
 
 log = logging.getLogger(__name__)
 
@@ -278,7 +278,7 @@ def _authorize_live_letter(db: Session, row: ItemPermit, user: User) -> bool:
 def create_item_permit(db: Session, payload: ItemPermitCreate, *, user: User) -> ItemPermit:
     actor = user.email
     _require_employee(db, payload.employee_id)
-    permit_service.require_active_manager(db, payload.manager_id)
+    manager_service.effective_signer(db, payload.manager_id)
     row = ItemPermit(
         employee_id=payload.employee_id,
         recipient=payload.recipient,
@@ -311,7 +311,7 @@ def update_item_permit(
     manager_id = data.get("manager_id", row.manager_id)
     if regenerate:
         letter = db.get(Book, row.book_id) if row.book_id is not None else None
-        permit_service.require_active_manager(db, manager_id)
+        manager_service.effective_signer(db, manager_id)
         permit_service.refuse_word_manager_change(db, letter, old=row.manager_id, new=manager_id)
         if letter is not None:
             data.pop("manager_id", None)  # saved below, with the letter that names them
@@ -339,7 +339,9 @@ def submit_item_permit_book(
         raise ValidationFailedError(
             "ITEM_PERMIT_NO_BOOK", "This permit has no generated letter to submit.", id=permit_id
         )
-    if manager_id is not None:
+    if manager_id is None:
+        manager_id = row.manager_id
+    else:
         row.manager_id = manager_id  # saved with the submission; a refusal rolls it back
     permit_service.submit_letter_book(
         db,

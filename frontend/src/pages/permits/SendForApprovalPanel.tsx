@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Send } from 'lucide-react'
 
 import { SigningManagerSelect } from '@/components/books/SigningManagerSelect'
-import { useSigningManagers } from '@/components/books/useSigningManagers'
+import { useSigningManager } from '@/components/books/useSigner'
 import { Button } from '@/components/ui/button'
 
 interface Props {
@@ -17,14 +17,14 @@ interface Props {
 /** Choose who signs a permit's letter, then send it to them. */
 export function SendForApprovalPanel({ managerId, pending, onSend, onCancel }: Props): React.JSX.Element {
   const { t } = useTranslation()
-  const { canRoute } = useSigningManagers()
   const [picked, setPicked] = useState(managerId)
+  const signer = useSigningManager({ value: picked, onChange: setPicked })
   const panel = useRef<HTMLElement>(null)
   useEffect(() => {
     // The button that opens the panel is in the footer; the panel is at the top.
     panel.current?.scrollIntoView?.({ block: 'nearest' })
   }, [])
-  const ready = picked !== null && canRoute(picked)
+  const ready = picked !== null && signer.canRoute
   return (
     <section
       ref={panel}
@@ -33,8 +33,7 @@ export function SendForApprovalPanel({ managerId, pending, onSend, onCancel }: P
     >
       <SigningManagerSelect
         label={t('books.approval.signingManager')}
-        value={picked}
-        onChange={setPicked}
+        signer={signer}
         disabled={pending}
         unroutableHint={t('permits.detail.chooseSigner')}
       />

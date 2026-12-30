@@ -7,13 +7,14 @@ import re
 from pathlib import Path
 from typing import Final
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import AppError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core import signature as signature_core
 from app.core.book_text import normalize_ar
+from app.core.form_policy import BRANCH_SIGNED_FORMS
 from app.db.models import Manager, User
 from app.schemas.manager import ManagerCreate, ManagerUpdate
 from app.services import org_tree_service, perm_service, user_signature_service
@@ -66,26 +67,72 @@ def is_branch_manager(manager: Manager, branch_user_ids: set[int]) -> bool:
     return manager.user_id in branch_user_ids or _is_branch_title(manager.title)
 
 
-def signing_user_id(db: Session, manager_id: int) -> int:
-    """The login account that signs as ``manager_id``; refuses one without any."""
-    manager = db.get(Manager, manager_id)
-    if manager is None or not manager.active or manager.user_id is None:
+def effective_signer(
+    db: Session,
+    manager_id: int | None,
+    *,
+    stored: int | None = None,
+    template_id: str | None = None,
+) -> Manager | None:
+    """The one rule for who a new or resent paper names: the manager chosen for it, else
+    the ``stored`` one of the paper or permit it comes from, else nobody.
+
+    They must still sign, and as a branch manager where the form is signed by one. Call
+    it before anything is saved."""
+    chosen = manager_id if manager_id is not None else stored
+    if chosen is None:
+        return None
+    manager = _get_or_404(db, chosen)
+    if not manager.active:
+        raise _inactive(chosen)
+    if template_id in BRANCH_SIGNED_FORMS and not is_branch_manager(
+        manager, branch_manager_user_ids(db)
+    ):
+        raise ValidationFailedError(
+            "BRANCH_APPROVER_NOT_ELIGIBLE", "This form is signed by a branch manager."
+        )
+    return manager
+
+
+def _inactive(manager_id: int | None) -> ValidationFailedError:
+    return ValidationFailedError(
+        "MANAGER_INACTIVE",
+        "The chosen signing manager is no longer active. Choose another manager.",
+        id=manager_id,
+    )
+
+
+def deactivated_account_ids(db: Session) -> set[int]:
+    """Accounts whose signing managers were all deactivated, so they no longer sign."""
+    return set(
+        db.scalars(
+            select(Manager.user_id)
+            .where(Manager.user_id.is_not(None))
+            .group_by(Manager.user_id)
+            .having(~func.max(Manager.active))
+        )
+    )
+
+
+def require_signing_account(db: Session, user_id: int, *, named: int | None) -> None:
+    """``effective_signer`` for a paper sent to an account: refuse one that no longer
+    signs, or that would sign as the deactivated manager the paper is ``named`` for."""
+    manager = db.get(Manager, named) if named is not None else None
+    if user_id in deactivated_account_ids(db) or (
+        manager is not None and manager.user_id == user_id and not manager.active
+    ):
+        raise _inactive(named)
+
+
+def signing_user_id(manager: Manager) -> int:
+    """The login account that signs as ``manager``; refuses one without any."""
+    if manager.user_id is None:
         raise ValidationFailedError(
             "APPROVER_REQUIRED",
             "The chosen signing manager has no login account. Link the manager to an "
             "account in Settings → Managers, or pick another one.",
         )
     return manager.user_id
-
-
-def require_active(db: Session, manager_id: int) -> None:
-    """Refuse naming a manager who no longer signs on a new paper."""
-    if not _get_or_404(db, manager_id).active:
-        raise ValidationFailedError(
-            "MANAGER_INACTIVE",
-            "The chosen signing manager is no longer active. Choose another manager.",
-            id=manager_id,
-        )
 
 
 def _get_or_404(db: Session, manager_id: int) -> Manager:

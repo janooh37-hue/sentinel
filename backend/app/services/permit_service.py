@@ -502,7 +502,7 @@ def create_permit(db: Session, payload: PermitCreate, *, actor: str | None = Non
         raise ValidationFailedError(
             "PERMIT_NO_PEOPLE", "A permit must authorize at least one person."
         )
-    require_active_manager(db, payload.manager_id)
+    manager_service.effective_signer(db, payload.manager_id)
     row = Permit(
         company=payload.company,
         access_areas=payload.access_areas.model_dump(mode="json"),
@@ -563,13 +563,6 @@ def _letter_dicts(row: Permit) -> tuple[list[dict[str, Any]], list[dict[str, Any
     return people, vehicles
 
 
-def require_active_manager(db: Session, manager_id: int | None) -> None:
-    """Refuse a change whose letter would name a manager who no longer signs, before
-    anything is saved (shared with item permits)."""
-    if manager_id is not None:
-        manager_service.require_active(db, manager_id)
-
-
 def _written_in_word(db: Session, book: Book) -> bool:
     """Whether the letter's text is somebody's Word edit, saved or still open."""
     from app.services import book_service
@@ -595,16 +588,15 @@ def refuse_word_manager_change(
         raise _word_letter_error()
 
 
-def _word_letter_names(db: Session, book: Book, manager_id: int) -> bool:
+def _word_letter_names(db: Session, book: Book, manager: Manager) -> bool:
     """Whether the Word letter already closes with this manager, and no longer with the
     one it was made for."""
-    from app.core.docx_engine import count_closing_blocks
+    from app.core.docx_engine import closes_only_with
     from app.services import document_service
 
     paper = document_service._authored_docx_of(db, book.versions[-1])
     if paper is None:
         return False
-    manager = db.get_one(Manager, manager_id)
     names = [name for name in (manager.name_ar, manager.name_en) if name]
     earlier = db.get(Manager, book.doc_manager_id) if book.doc_manager_id is not None else None
     others = [
@@ -612,10 +604,7 @@ def _word_letter_names(db: Session, book: Book, manager_id: int) -> bool:
         for name in ((earlier.name_ar, earlier.name_en) if earlier is not None else ())
         if name and name not in names
     ]
-    return (
-        count_closing_blocks(paper, names, manager.title) == 1
-        and count_closing_blocks(paper, others, None) == 0
-    )
+    return closes_only_with(paper, names, manager.title, not_names=others)
 
 
 def submit_letter_book(
@@ -656,10 +645,11 @@ def submit_letter_book(
                 "SUBMITTER_UNRESOLVED", "Could not resolve the submitting user account."
             )
         submitter_id = submitter.id
-        approver_id = (
-            manager_service.signing_user_id(db, manager_id) if manager_id is not None else None
-        )
         book = db.get(Book, book_id)
+        signer = manager_service.effective_signer(
+            db, manager_id, stored=book.doc_manager_id if book is not None else None
+        )
+        approver_id = manager_service.signing_user_id(signer) if signer is not None else None
 
         def send(_book_id: int) -> None:
             # Sessions run expire_on_commit=False. Refresh the collection defensively so
@@ -680,16 +670,16 @@ def submit_letter_book(
             db.expire(book, ["versions"])
         if (
             reissue is None
-            or manager_id is None
+            or signer is None
             or book is None
-            or book.doc_manager_id == manager_id
+            or book.doc_manager_id == signer.id
             or book.approval_state == "approved"  # Refused below: a signed letter stands.
         ):
             send(book_id)
         elif _written_in_word(db, book):
-            if not _word_letter_names(db, book, manager_id):
+            if not _word_letter_names(db, book, signer):
                 raise _word_letter_error()
-            book.doc_manager_id = manager_id
+            book.doc_manager_id = signer.id
             send(book_id)
         else:
             reissue(send)
@@ -1004,7 +994,9 @@ def submit_permit_book(
         raise ValidationFailedError(
             "PERMIT_NO_BOOK", "This permit has no generated letter to submit.", id=permit_id
         )
-    if manager_id is not None:
+    if manager_id is None:
+        manager_id = row.manager_id
+    else:
         row.manager_id = manager_id  # saved with the submission; a refusal rolls it back
     submit_letter_book(
         db,
@@ -1058,7 +1050,7 @@ def update_permit(
         exclude={"people", "vehicles", "remove_people", "remove_vehicles", "seen_at"},
     )
     manager_id = data.pop("manager_id", row.manager_id)
-    require_active_manager(db, manager_id)
+    manager_service.effective_signer(db, manager_id)
     letter = db.get(Book, row.book_id) if row.book_id is not None else None
     refuse_word_manager_change(db, letter, old=row.manager_id, new=manager_id)
     fields = sorted(payload.model_fields_set - {"seen_at"})
@@ -1255,16 +1247,14 @@ def renew_permit(
         raise ValidationFailedError(
             "PERMIT_NO_PEOPLE", "A permit must authorize at least one person."
         )
-    if manager_id is None:
-        manager_id = old.manager_id
-    require_active_manager(db, manager_id)
+    signer = manager_service.effective_signer(db, manager_id, stored=old.manager_id)
     row = unfinished or Permit(status="active", renewed_from_id=old.id)
     row.company = old.company
     row.access_areas = old.access_areas
     row.zones = list(old.zones)
     row.purpose = old.purpose
     row.notes = old.notes
-    row.manager_id = manager_id
+    row.manager_id = signer.id if signer is not None else None
     row.renewal_reason = (reason or "").strip() or None
     _set_validity(row, start=max(_today(), old.end_date + timedelta(days=1)), validity=validity)
     _copy_roster(db, old, row)
@@ -1416,7 +1406,7 @@ def add_people(
         raise ValidationFailedError(
             "PERMIT_REVOKED", "Cannot add people to a revoked permit.", id=permit_id
         )
-    require_active_manager(db, row.manager_id)
+    manager_service.effective_signer(db, row.manager_id)
     row.people.extend(_new_person(payload) for payload in payloads)
     row.updated_at = _utcnow()
     for payload in payloads:
@@ -1444,7 +1434,7 @@ def remove_person(
             "This person has already been removed from the permit.",
             person_id=person_id,
         )
-    require_active_manager(db, row.manager_id)
+    manager_service.effective_signer(db, row.manager_id)
     person.removed_at = _utcnow()
     row.updated_at = _utcnow()
     _audit(db, "permit.person_removed", permit_id, actor, {"person_id": person_id})
@@ -1478,7 +1468,7 @@ def add_vehicle(
         raise ValidationFailedError(
             "PERMIT_REVOKED", "Cannot add vehicles to a revoked permit.", id=permit_id
         )
-    require_active_manager(db, row.manager_id)
+    manager_service.effective_signer(db, row.manager_id)
     row.vehicles.append(_new_vehicle(payload))
     row.updated_at = _utcnow()
     _audit(db, "permit.vehicle_added", permit_id, actor, {"plate_no": payload.plate_no})
@@ -1514,7 +1504,7 @@ def update_vehicle(
             "This vehicle has already been removed from the permit.",
             vehicle_id=vehicle_id,
         )
-    require_active_manager(db, row.manager_id)
+    manager_service.effective_signer(db, row.manager_id)
     before = _numbers(row)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(vehicle, field, value)
@@ -1544,7 +1534,7 @@ def remove_vehicle(
             "This vehicle has already been removed from the permit.",
             vehicle_id=vehicle_id,
         )
-    require_active_manager(db, row.manager_id)
+    manager_service.effective_signer(db, row.manager_id)
     vehicle.removed_at = _utcnow()
     row.updated_at = _utcnow()
     _audit(db, "permit.vehicle_removed", permit_id, actor, {"vehicle_id": vehicle_id})
@@ -1930,14 +1920,9 @@ def _save_vehicle_document(
 ) -> Permit:
     row = get_permit(db, permit_id)
     vehicle = _find_vehicle(row, vehicle_id)
-    vehicle.license_doc_path = _store_entity_file(
-        permit_id, f"vehicle_{vehicle_id}", filename, data
-    )
-    extracted = None if vehicle.plate_no else filled.plate_no
-    if extracted:
-        vehicle.plate_no = extracted
-    changed = bool(extracted)
+    found: dict[str, Any] = {}
     for attr in (
+        "plate_no",
         "plate_emirate",
         "plate_category",
         "traffic_no",
@@ -1946,20 +1931,27 @@ def _save_vehicle_document(
         "reg_expiry",
     ):
         if getattr(vehicle, attr) in (None, "") and getattr(filled, attr):
-            setattr(vehicle, attr, getattr(filled, attr))
-            changed = True
+            found[attr] = getattr(filled, attr)
+    # A scan is an attachment: it must not replace a letter somebody wrote in Word, or
+    # take its approval away. The details it filled stay on the permit.
+    remake = bool(found and row.book_id) and not edited_in_word(db.get(Book, row.book_id))
+    if remake:
+        manager_service.effective_signer(db, row.manager_id)
+    vehicle.license_doc_path = _store_entity_file(
+        permit_id, f"vehicle_{vehicle_id}", filename, data
+    )
+    for attr, value in found.items():
+        setattr(vehicle, attr, value)
     row.updated_at = _utcnow()
     _audit(
         db,
         "permit.vehicle_license_attached",
         permit_id,
         actor,
-        {"vehicle_id": vehicle_id, "ocr_plate": bool(extracted)},
+        {"vehicle_id": vehicle_id, "ocr_plate": "plate_no" in found},
     )
     db.commit()
-    # A scan is an attachment: it must not replace a letter somebody wrote in Word, or
-    # take its approval away. The details it filled stay on the permit.
-    if changed and row.book_id and not edited_in_word(db.get(Book, row.book_id)):
+    if remake:
         regenerate_permit_book(db, get_permit(db, permit_id), actor=actor)
     return get_permit(db, permit_id)
 

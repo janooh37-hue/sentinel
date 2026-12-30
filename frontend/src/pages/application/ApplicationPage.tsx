@@ -913,7 +913,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       employee_id: isAdminCategory ? null : selectedEmployee,
       template_id: selectedTemplate,
       fields: templateFields,
-      manager_id: scoped ? undefined : managerId ?? undefined,
+      // Null says that nobody is named; left out, a revision would keep its manager.
+      manager_id: scoped ? undefined : managerId,
       submitter_id: scoped ? undefined : submitterId ?? undefined,
       embed_signature:
         Object.keys(embedSignature).length > 0 ? embedSignature : undefined,

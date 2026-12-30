@@ -19,7 +19,7 @@ import { PermitDocumentVersions } from './PermitDocumentVersions'
 import { PermitSendButton } from './PermitSendButton'
 import { SendForApprovalPanel } from './SendForApprovalPanel'
 import { SigningManagerSelect } from '@/components/books/SigningManagerSelect'
-import { useSigningManagers } from '@/components/books/useSigningManagers'
+import { useSigningManager } from '@/components/books/useSigner'
 import { RowDocButton } from './RowDocButton'
 import {
   DialogRoot,
@@ -121,13 +121,15 @@ export function PermitDetailDialog({
   >(null)
   const [renewValidity, setRenewValidity] = useState<PermitValidityPeriod>({ value: 1, unit: 'month' })
   const [renewReason, setRenewReason] = useState('')
-  // undefined: not chosen here, so the renewal keeps this permit's manager.
+  // undefined: not touched here, so the renewal keeps this permit's manager.
   const [renewManager, setRenewManager] = useState<number | null | undefined>(undefined)
-  const { loaded: managersLoaded, managers } = useSigningManagers()
-  const renewSigner = renewManager ?? permit?.manager_id ?? null
-  // The permit's manager no longer signs, so its renewal needs another one.
-  const renewSignerGone =
-    managersLoaded && renewSigner !== null && !managers.some((manager) => manager.id === renewSigner)
+  const renewSigner = useSigningManager({
+    value: renewManager === undefined ? permit?.manager_id ?? null : renewManager,
+    onChange: setRenewManager,
+    enabled: renewOpen,
+  })
+  // Emptied, by hand or because they no longer sign: the old manager does not come back.
+  const renewSignerMissing = renewManager === null && permit?.manager_id != null
   const [sendOpen, setSendOpen] = useState(false)
   const [revokeReason, setRevokeReason] = useState('')
   // On by default: the renewal lets the same people in for the next period.
@@ -213,7 +215,7 @@ export function PermitDetailDialog({
     mutationFn: () => forThisAccount(qc, () => api.renewPermit(permitId, {
       validity: renewValidity,
       reason: renewReason.trim() || undefined,
-      manager_id: renewManager ?? undefined,
+      manager_id: renewSigner.value ?? undefined,
     })),
     onSuccess: (renewal) => {
       invalidate()
@@ -526,10 +528,10 @@ export function PermitDetailDialog({
                   </label>
                   <SigningManagerSelect
                     label={t('books.approval.signingManager')}
-                    value={renewSigner}
-                    onChange={setRenewManager}
+                    signer={renewSigner}
+                    missing={renewSignerMissing}
                     disabled={renew.isPending}
-                    unroutableHint={t(renewSignerGone ? 'permits.detail.chooseSigner' : 'permits.form.sendForApprovalUnroutable')}
+                    unroutableHint={t('permits.form.sendForApprovalUnroutable')}
                   />
                   <div className="flex justify-end gap-2">
                     <Button type="button" variant="ghost" onClick={() => setRenewOpen(false)}>
@@ -537,7 +539,7 @@ export function PermitDetailDialog({
                     </Button>
                     <Button
                       type="button"
-                      disabled={!renewEnd || renewSignerGone || renew.isPending}
+                      disabled={!renewEnd || renewSignerMissing || renew.isPending}
                       onClick={() => renew.mutate()}
                     >
                       {t('permits.renew.save')}

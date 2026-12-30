@@ -13,6 +13,7 @@ import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle
 import { ClassificationField } from '@/components/application/fields/ClassificationField'
 import { ConfidentialitySelect } from './ConfidentialitySelect'
 import { SigningManagerSelect } from './SigningManagerSelect'
+import { useSigningManager } from './useSigner'
 import { deriveLevels } from './derive-levels'
 
 interface Props {
@@ -49,6 +50,7 @@ function Body({ book, kind, close }: Pick<Props, 'book' | 'kind'> & { close: () 
   const [attached, setAttached] = useState(true)
   const [classification, setClassification] = useState<string | null>(book.classification_code ?? null)
   const [managerId, setManagerId] = useState<number | null>(null)
+  const signer = useSigningManager({ value: managerId, onChange: setManagerId })
   const allowedLevels = deriveLevels(book.confidentiality, attached)
   const selectedLevel = allowedLevels.includes(level) ? level : book.confidentiality
   const title = t(kind === 'reply' ? 'books.thread.reply' : 'books.thread.createFrom')
@@ -88,7 +90,7 @@ function Body({ book, kind, close }: Pick<Props, 'book' | 'kind'> & { close: () 
           }} />
           {t('books.thread.attachOriginal')}
         </label>
-        <SigningManagerSelect label={t('books.approval.signingManager')} value={managerId} onChange={setManagerId} disabled={mutation.isPending} />
+        <SigningManagerSelect label={t('books.approval.signingManager')} signer={signer} disabled={mutation.isPending} />
         {!book.classification_code && (
           <fieldset disabled={mutation.isPending}>
             <ClassificationField name="derive-classification" label_en={t('books.thread.classification')} label_ar={t('books.thread.classification')} required value={classification} onChange={setClassification} isAllowed={(code) => canWriteCategory(has, code)} />
