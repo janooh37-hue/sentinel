@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DialogRoot, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { api, apiErrorMessage } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -13,17 +14,19 @@ interface Props {
   bookId: number
   versionId: number
   onClose: () => void
-  onForwarded?: () => void
-  onBusyChange?: (busy: boolean) => void
+  /** Given, the caller owns the request, which then outlives this dialog, and closes it. */
+  mutation?: ReturnType<typeof useBookApprovalActions>['forwardMutation']
+  onTypedChange?: (typed: boolean) => void
 }
 
 /** Only the live line-manager assignee is offered this revision-scoped handoff. */
-export function ForwardToBranchDialog({ bookId, versionId, onClose, onForwarded, onBusyChange }: Props): React.JSX.Element | null {
+export function ForwardToBranchDialog({ bookId, versionId, onClose, mutation, onTypedChange }: Props): React.JSX.Element | null {
   const { t, i18n } = useTranslation()
   const { has } = useCapabilities()
   const fieldId = useId()
   const [candidateId, setCandidateId] = useState('')
   const [note, setNote] = useState('')
+  const [asking, setAsking] = useState(false)
   const [target] = useState({ bookId, versionId })
   const currentTarget = target.bookId === bookId && target.versionId === versionId
   useEffect(() => {
@@ -35,23 +38,29 @@ export function ForwardToBranchDialog({ bookId, versionId, onClose, onForwarded,
     queryFn: () => api.listBranchCandidates(bookId),
     enabled: canApprove && currentTarget,
   })
-  const { forwardMutation } = useBookApprovalActions({
+  const own = useBookApprovalActions({
     bookId: target.bookId,
     versionId: target.versionId,
-    onForwarded: () => {
-      onForwarded?.()
-      onClose()
-    },
+    onForwarded: onClose,
   })
+  const forwardMutation = mutation ?? own.forwardMutation
+  const typed = note.trim() !== ''
   useEffect(() => {
-    onBusyChange?.(forwardMutation.isPending)
-  }, [forwardMutation.isPending, onBusyChange])
+    onTypedChange?.(typed)
+    return () => onTypedChange?.(false)
+  }, [typed, onTypedChange])
+  /** Leaving during a request would offer the paper again while the server still moves it. */
+  const requestClose = (): void => {
+    if (forwardMutation.isPending) return
+    if (typed) setAsking(true)
+    else onClose()
+  }
   const selected = candidates.data?.find((candidate) => String(candidate.id) === candidateId)
 
   if (!canApprove || !currentTarget) return null
 
   return (
-    <DialogRoot open onOpenChange={(open) => { if (!open && !forwardMutation.isPending) onClose() }}>
+    <DialogRoot open onOpenChange={(open) => { if (!open) requestClose() }}>
       <DialogContent dir={i18n.language.startsWith('ar') ? 'rtl' : 'ltr'} className="w-[calc(100%-2rem)]">
         <DialogHeader className="pe-12">
           <DialogTitle>{t('books.fleetReporter.forward')}</DialogTitle>
@@ -108,12 +117,21 @@ export function ForwardToBranchDialog({ bookId, versionId, onClose, onForwarded,
             </div>
           </div>
           <footer className="flex flex-wrap justify-end gap-2 border-t border-hairline p-4">
-            <Button type="button" variant="outline" disabled={forwardMutation.isPending} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="button" variant="outline" disabled={forwardMutation.isPending} onClick={requestClose}>{t('common.cancel')}</Button>
             <Button type="submit" disabled={!selected || forwardMutation.isPending} aria-busy={forwardMutation.isPending || undefined}>
               {t('books.fleetReporter.forward')}
             </Button>
           </footer>
         </form>
+        <ConfirmDialog
+          open={asking}
+          onOpenChange={setAsking}
+          title={t('permits.form.discardTitle')}
+          description={t('permits.form.discardHelp')}
+          confirmLabel={t('permits.form.discard')}
+          destructive
+          onConfirm={onClose}
+        />
       </DialogContent>
     </DialogRoot>
   )

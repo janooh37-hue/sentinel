@@ -117,6 +117,9 @@ function SignRun(): React.JSX.Element {
   const papers = current && !accessLost && revision !== undefined
     ? approvalItemPapers(current, { isScopedRole: isScoped, revision })
     : []
+  // Signing waits for the pages themselves: a revision number alone says nothing was read.
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null)
+  const pagesShown = revision !== undefined && (papers.length === 0 || papers.some((paper) => paper.url === loadedUrl))
   if (pickedFor !== (currentKey ?? null)) {
     setPickedFor(currentKey ?? null)
     setPicked(null)
@@ -352,6 +355,7 @@ function SignRun(): React.JSX.Element {
                 selectedKey={selectedKey}
                 onSelectKey={setPicked}
                 mode="dialog"
+                onPaperLoaded={setLoadedUrl}
               />
             ) : (
               <DocumentState
@@ -402,6 +406,7 @@ function SignRun(): React.JSX.Element {
             onResolved={(outcome) => resolveCurrent(outcome)}
             onNextPaper={() => resolveCurrent('unavailable')}
             onInteractionChange={handleInteraction}
+            pagesShown={pagesShown}
             className="max-h-none overflow-visible border-0 p-0"
           />
 

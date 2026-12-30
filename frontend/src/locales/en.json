@@ -4682,6 +4682,7 @@
       "rejecting": "Rejecting…",
       "runHiddenPaper": "Paper hidden",
       "runRecorded": "The server had already recorded your decision",
+      "runLoadingPages": "You can sign once the pages have loaded.",
       "runTitle": "Signing",
       "runPaperOf": "Paper {{current}} of {{total}}",
       "runProgress": "Progress",

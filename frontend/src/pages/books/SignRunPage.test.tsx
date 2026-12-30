@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -32,8 +32,13 @@ vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ has: (cap: string) => caps.allowed.has(cap), capabilities: caps.allowed, isLoading: false }),
 }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+const viewer = vi.hoisted(() => ({ fails: false }))
 vi.mock('@/pages/books/RecordPaperViewer', () => ({
-  default: ({ papers }: { papers: { url: string }[] }) => <div data-testid="record-paper-viewer" data-url={papers[0]?.url} />,
+  default: function Viewer({ papers, onPaperLoaded }: { papers: { url: string }[]; onPaperLoaded?: (url: string) => void }) {
+    const url = papers[0]!.url
+    useEffect(() => { if (!viewer.fails) onPaperLoaded?.(url) }, [url, onPaperLoaded])
+    return <div data-testid="record-paper-viewer" data-url={url} />
+  },
 }))
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof ApiModule>()
@@ -221,6 +226,7 @@ async function openSignConfirm(): Promise<HTMLElement> {
 beforeEach(async () => {
   vi.clearAllMocks()
   account.switchTo(7)
+  viewer.fails = false
   caps.allowed = new Set(['books.approve'])
   await i18n.changeLanguage('en')
   vi.mocked(api.listApprovalLog).mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0 })
@@ -514,6 +520,80 @@ describe('SignRunPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: /Later/ })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Stop here' })).toBeEnabled()
+  })
+
+  it('does not sign pages that never loaded', async () => {
+    viewer.fails = true
+    useItems(items)
+    renderRun()
+    const sign = await screen.findByRole('button', { name: 'Sign & approve' })
+    expect(sign).toBeDisabled()
+    expect(screen.getByText('You can sign once the pages have loaded.')).toBeInTheDocument()
+    fireEvent.keyDown(document.body, { code: 'KeyS', key: 's' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Return for changes/ })).toBeEnabled()
+  })
+
+  it('keeps a branch note after a failed signature and asks before it is lost', async () => {
+    const branch = version(11, 1)
+    branch.approval_steps![0]!.stage_label = 'branch_manager'
+    useItems(items, { 1: { versions: [branch] } })
+    const user = userEvent.setup()
+    renderRun()
+    let dialog = await openSignConfirm()
+    await user.type(within(dialog).getByRole('textbox'), 'Approved with a remark')
+    vi.mocked(api.signBook).mockRejectedValue(new ApiError(503, 'BUSY', 'Busy'))
+    await user.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop here' })).toBeEnabled())
+
+    await user.click(screen.getByRole('button', { name: 'Stop here' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/books/approvals/run')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    dialog = await openSignConfirm()
+    expect(within(dialog).getByRole('textbox')).toHaveValue('Approved with a remark')
+  })
+
+  it('keeps a typed reason when the pages change', async () => {
+    useItems(items)
+    const user = userEvent.setup()
+    const qc = renderRun()
+    await user.click(await screen.findByRole('button', { name: /Return for changes/ }))
+    await user.type(await screen.findByRole('textbox'), 'Wrong dates')
+    vi.mocked(api.getBook).mockResolvedValue(bookFor(items[0]!, { included_papers_revision: 1 }))
+    await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }) })
+    expect(screen.getByDisplayValue('Wrong dates')).toBeInTheDocument()
+  })
+
+  it('removes the forwarding form at once when access is lost, but waits for its answer', async () => {
+    useItems(items, { 1: { can_forward_to_branch: true } })
+    const user = userEvent.setup()
+    const qc = renderRun()
+    await user.click(await screen.findByRole('button', { name: 'Forward to branch manager' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Branch Manager' }), '9')
+    await user.type(within(dialog).getByRole('textbox'), 'Private note')
+    const pending = deferred<BookRead>()
+    vi.mocked(api.forwardToBranch).mockReturnValue(pending.promise)
+    await user.click(within(dialog).getByRole('button', { name: 'Forward to branch manager' }))
+    vi.mocked(api.getBook).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No'))
+    await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }).catch(() => undefined) })
+    await waitFor(() => expect(screen.queryByDisplayValue('Private note')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Next paper' })).toBeDisabled()
+    await act(async () => { pending.reject(new ApiError(403, 'FORBIDDEN', 'No')); await pending.promise.catch(() => undefined) })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next paper' })).toBeEnabled())
+  })
+
+  it('asks before closing a forwarding with a typed note', async () => {
+    useItems(items, { 1: { can_forward_to_branch: true } })
+    const user = userEvent.setup()
+    renderRun()
+    await user.click(await screen.findByRole('button', { name: 'Forward to branch manager' }))
+    await user.type(within(await screen.findByRole('dialog')).getByRole('textbox'), 'Please check')
+    await user.keyboard('{Escape}')
+    const ask = await screen.findByRole('dialog', { name: 'Close without saving?' })
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByDisplayValue('Please check')).toBeInTheDocument()
   })
 
   it('sends one request when the confirmation is activated twice', async () => {

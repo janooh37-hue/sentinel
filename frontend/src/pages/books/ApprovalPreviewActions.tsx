@@ -39,6 +39,8 @@ export interface ApprovalPreviewActionsProps {
   /** Run mode: an unavailable paper says why and offers the next paper. */
   onNextPaper?: () => void
   onInteractionChange?: (busy: boolean, formOpen: boolean) => void
+  /** False until the pages to be signed are on screen. */
+  pagesShown?: boolean
   className?: string
 }
 
@@ -69,7 +71,7 @@ const UNAVAILABLE_KEYS: Record<UnavailableReason, string> = {
 /** The log item is not an authorization snapshot: fetch its exact revision. */
 export const ApprovalPreviewActions = forwardRef<ApprovalPreviewActionsHandle, ApprovalPreviewActionsProps>(
 function ApprovalPreviewActions(
-  { item, onClose, reviewOnly = false, onResolved, onNextPaper, onInteractionChange, className }: ApprovalPreviewActionsProps,
+  { item, onClose, reviewOnly = false, onResolved, onNextPaper, onInteractionChange, pagesShown = true, className }: ApprovalPreviewActionsProps,
   ref,
 ): React.JSX.Element | null {
   const { t } = useTranslation()
@@ -100,24 +102,26 @@ function ApprovalPreviewActions(
   const signingBranch = approverStep(steps)?.stage_label === 'branch_manager'
   const [decision, setDecision] = useState<'return' | 'reject' | null>(null)
   const [reason, setReason] = useState('')
-  const [signOpen, setSignOpen] = useState(false)
   // The version and its pages, as shown.
   const shown = `${current?.id}:${book?.included_papers_revision}`
   // The revision the open reason form or sign confirmation is for. A refetch
   // that lands another revision, or withdraws the decision, closes both and
   // drops the reason instead of acting on a target it was not opened for.
-  const [openFor, setOpenFor] = useState<string | null>(null)
+  const [openFor, setOpenFor] = useState<number | null>(null)
+  // A signature is for these pages: other pages close the question, not the typed note.
+  const [signFor, setSignFor] = useState<string | null>(null)
+  const signOpen = signFor !== null
   const [signNote, setSignNote] = useState('')
   // Where the open forwarding goes. It outlives a refresh that no longer offers it.
   const [forwardFor, setForwardFor] = useState<{ bookId: number; versionId: number } | null>(null)
   const forwardOpen = forwardFor !== null
-  const [forwardBusy, setForwardBusy] = useState(false)
+  const [forwardTyped, setForwardTyped] = useState(false)
   const [verifying, setVerifying] = useState(false)
   const reasonRef = useRef<HTMLTextAreaElement>(null)
   const signRef = useRef<HTMLButtonElement>(null)
   const submittingRef = useRef(false)
   const interactionRef = useRef(onInteractionChange)
-  const { decideMutation, signMutation } = useBookApprovalActions({
+  const { decideMutation, signMutation, forwardMutation } = useBookApprovalActions({
     bookId: item.book_id,
     versionId: current?.id,
     isReport,
@@ -131,11 +135,16 @@ function ApprovalPreviewActions(
       onResolved?.('signed')
       onClose()
     },
+    onForwarded: () => {
+      setForwardFor(null)
+      onResolved?.('forwarded')
+      onClose()
+    },
   })
-  const busy = decideMutation.isPending || signMutation.isPending || forwardBusy || verifying
-  const isOpenFor = current != null && openFor === shown
+  const busy = decideMutation.isPending || signMutation.isPending || forwardMutation.isPending || verifying
+  const isOpenFor = current != null && openFor === current.id
   const formOpen = decision !== null || signOpen || forwardOpen
-  const typed = (decision !== null && reason.trim() !== '') || (signOpen && signNote.trim() !== '') || forwardOpen
+  const typed = reason.trim() !== '' || signNote.trim() !== '' || (forwardOpen && forwardTyped)
   // The run is a page of its own, so Back and every link can leave it. The preview dialog is not.
   const running = onNextPaper !== undefined
   const guard = useLeaveGuard(running && typed, running && busy)
@@ -150,33 +159,36 @@ function ApprovalPreviewActions(
   // Hide actions on any refresh failure, but a transient error does not
   // revoke the cached revision. Never restore a draft after access is lost.
   const accessLost = detail.error instanceof ApiError && [401, 403, 404].includes(detail.error.status)
-  if (openFor !== null && (accessLost || !canDecide || openFor !== shown)) {
+  if (openFor !== null && (accessLost || !canDecide || openFor !== current?.id)) {
     setOpenFor(null)
     setDecision(null)
     setReason('')
-    setSignOpen(false)
+    setSignFor(null)
     setSignNote('')
   }
-
-  // No longer theirs to forward. A request already sent is waited for first.
-  if (forwardFor && !forwardBusy && (accessLost || !canForward)) setForwardFor(null)
+  if (signFor !== null && signFor !== shown) setSignFor(null)
+  // No longer theirs to forward. A request already sent keeps its form unless access is gone.
+  if (forwardFor && (accessLost || (!canForward && !forwardMutation.isPending))) setForwardFor(null)
 
   const openDecision = (act: 'return' | 'reject'): void => {
     if (!current) return
-    setReason('')
-    setOpenFor(shown)
+    setOpenFor(current.id)
     setDecision(act)
     requestAnimationFrame(() => reasonRef.current?.focus())
+  }
+
+  const openSign = (): void => {
+    if (!current) return
+    setOpenFor(current.id)
+    setSignFor(shown)
   }
 
   // While the refresh notice replaces the forms, a shortcut would open one unseen.
   const readable = !detail.isError && !detail.isPending
   useImperativeHandle(ref, () => ({
     openSign: () => {
-      if (!readable || !current || !canDecide || busy || signOpen || decision !== null || forwardOpen) return false
-      setSignNote('')
-      setOpenFor(shown)
-      setSignOpen(true)
+      if (!pagesShown || !readable || !current || !canDecide || busy || signOpen || decision !== null || forwardOpen) return false
+      openSign()
       return true
     },
     openReturn: () => {
@@ -217,7 +229,7 @@ function ApprovalPreviewActions(
   }
 
   const submitSign = (note: string | undefined): void => {
-    if (!isOpenFor || submittingRef.current || busy) return
+    if (!isOpenFor || signFor !== shown || !pagesShown || submittingRef.current || busy) return
     submittingRef.current = true
     signMutation.mutate(note, { onSettled: () => { submittingRef.current = false }, onError: checkOutcome })
   }
@@ -295,9 +307,11 @@ function ApprovalPreviewActions(
           onForward={() => setForwardFor({ bookId: book.id, versionId: current.id })}
           onReturn={() => openDecision('return')}
           onReject={() => openDecision('reject')}
-          onSign={() => { setSignNote(''); setOpenFor(shown); setSignOpen(true) }}
+          onSign={openSign}
+          signDisabled={!pagesShown}
           signButtonRef={signRef}
         />
+        {!pagesShown && <p role="status" className="text-xs text-muted-foreground">{t('books.approval.runLoadingPages')}</p>}
         {decision && (
           <DecisionReasonForm
             act={decision}
@@ -307,13 +321,13 @@ function ApprovalPreviewActions(
             allowMarks={false}
             inputRef={reasonRef}
             onReasonChange={setReason}
-            onCancel={() => setDecision(null)}
+            onCancel={() => { setDecision(null); setReason('') }}
             onConfirm={(act) => { submitDecision(act) }}
           />
         )}
         <ConfirmDialog
-          open={signOpen && isOpenFor}
-          onOpenChange={setSignOpen}
+          open={signOpen && isOpenFor && pagesShown}
+          onOpenChange={(open) => { if (!open) setSignFor(null) }}
           title={t(isReport ? 'books.approval.reviewConfirmTitle' : 'books.approval.signConfirmTitle')}
           description={
             <div className="space-y-3">
@@ -344,14 +358,9 @@ function ApprovalPreviewActions(
         <ForwardToBranchDialog
           bookId={forwardFor.bookId}
           versionId={forwardFor.versionId}
-          onClose={() => { setForwardFor(null); setForwardBusy(false) }}
-          onForwarded={() => {
-            setForwardFor(null)
-            setForwardBusy(false)
-            onResolved?.('forwarded')
-            onClose()
-          }}
-          onBusyChange={setForwardBusy}
+          onClose={() => setForwardFor(null)}
+          onTypedChange={setForwardTyped}
+          mutation={forwardMutation}
         />
       )}
       {guard.element}

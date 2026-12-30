@@ -15,6 +15,8 @@ export interface RecordDecisionActionsProps {
   onReturn: () => void
   onReject: () => void
   onSign: () => void
+  /** The pages are not on screen yet. */
+  signDisabled?: boolean
   returnButtonRef?: React.Ref<HTMLButtonElement>
   rejectButtonRef?: React.Ref<HTMLButtonElement>
   signButtonRef?: React.Ref<HTMLButtonElement>
@@ -29,6 +31,7 @@ export function RecordDecisionActions({
   onReturn,
   onReject,
   onSign,
+  signDisabled = false,
   returnButtonRef,
   rejectButtonRef,
   signButtonRef,
@@ -77,7 +80,7 @@ export function RecordDecisionActions({
       <button
         ref={signButtonRef}
         type="button"
-        disabled={busy}
+        disabled={busy || signDisabled}
         aria-busy={pending === 'sign' ? true : undefined}
         onClick={onSign}
         className={`${buttonClass} border-success bg-success text-background hover:bg-success/90`}

@@ -13,7 +13,7 @@ from unittest.mock import Mock
 import docx
 import pytest
 from PIL import Image
-from sqlalchemy import create_engine, select, update
+from sqlalchemy import create_engine, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -290,6 +290,39 @@ def decide(env, book, decision):
 def _issued_on(excinfo):
     assert excinfo.value.code == "LEAVE_ALREADY_ISSUED"
     return excinfo.value.details["ref_number"]
+
+
+def test_pages_cannot_change_between_the_last_check_and_the_approval(wal_gate_env, monkeypatch):
+    env = wal_gate_env
+    book, _ = generate(env)
+    submit(env, book)
+    refused = []
+    checked = book_service._require_shown_package
+    calls = []
+
+    def another_person_adds_a_page():
+        with session_mod.SessionLocal() as other:
+            other.execute(text("PRAGMA busy_timeout = 0"))
+            with pytest.raises(OperationalError, match="locked"):
+                other.execute(update(Book).values(included_papers_revision=99))
+            refused.append(True)
+
+    def check(*args):
+        checked(*args)
+        calls.append(True)
+        if len(calls) == 2:
+            another_person_adds_a_page()
+
+    monkeypatch.setattr(book_service, "_require_shown_package", check)
+    book_service.sign_book(
+        env.db,
+        book.id,
+        user_id=env.signer.id,
+        version_id=book.versions[-1].id,
+        package_revision=book.included_papers_revision,
+    )
+    assert refused == [True]
+    assert book.approval_state == "approved"
 
 
 @pytest.mark.parametrize("when", ["before", "while signing"])

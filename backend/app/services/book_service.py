@@ -3161,6 +3161,8 @@ def sign_book(
         signing_snapshot=signing_snapshot,
         approval_stage=stage,
     )
+    # From this last look until the approval is saved, nobody else may change the paper.
+    begin_immediate_if_idle(db)
     _require_current_revision(db, book, version_id)
     db.refresh(
         book,

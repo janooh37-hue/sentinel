@@ -254,6 +254,7 @@ export function RecordPaperViewer({
   onAddPages,
   onDeletePage,
   pagesBusy = false,
+  onPaperLoaded,
 }: {
   papers: Paper[]
   /** key of the selected paper; falls back to the first paper when absent */
@@ -283,6 +284,8 @@ export function RecordPaperViewer({
   /** remove one 0-based page of an uploaded version (parent confirms) */
   onDeletePage?: (paper: Paper, page: number) => void
   pagesBusy?: boolean
+  /** The paper at this URL has loaded. */
+  onPaperLoaded?: (url: string) => void
 }): React.JSX.Element {
   const { t } = useTranslation()
   const addToPdfHintId = useId()
@@ -311,8 +314,10 @@ export function RecordPaperViewer({
   const naturalWidth = naturalSize?.url === url ? naturalSize?.width ?? 0 : 0
   const [pageInfo, setPageInfo] = useState<{ url: string; count: number } | null>(null)
   const onPageCount = useCallback((count: number): void => {
-    if (url) setPageInfo({ url, count })
-  }, [url])
+    if (!url) return
+    setPageInfo({ url, count })
+    onPaperLoaded?.(url)
+  }, [url, onPaperLoaded])
   const pageCount = pageInfo && pageInfo.url === url ? pageInfo.count : 0
   const [currentPage, setCurrentPage] = useState(1)
   const [prevUrl, setPrevUrl] = useState(url)
