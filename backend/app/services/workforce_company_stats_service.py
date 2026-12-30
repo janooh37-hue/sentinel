@@ -27,10 +27,10 @@ from app.core.attendance_verdict import (
 from app.core.company_stats_xlsx import (
     LEAVE_KINDS,
     RATIO_METRICS,
-    WorkbookLanguage,
     build_company_stats_workbook,
     company_stats_filename,
 )
+from app.core.report_xlsx import WorkbookLanguage
 from app.db.models import Book, BookVersion, Document, Employee, Leave
 from app.db.workforce_models import AttendanceCase, DutyAssignmentEvent
 from app.schemas.employee import EMPLOYEE_STATUS_RESIGNED, EMPLOYEE_STATUS_TERMINATED
@@ -81,7 +81,7 @@ def _unit(value: str | None) -> str | None:
     return value if value and value.strip() else None
 
 
-def _company_sort_key(unit: str | None) -> tuple[int, tuple[int, ...], str, str]:
+def company_sort_key(unit: str | None) -> tuple[int, tuple[int, ...], str, str]:
     """Order ordinal, numbered, named, then unassigned companies."""
     if unit is None:
         return (3, (), "", "")
@@ -99,7 +99,24 @@ def _selected(unit: str | None, duty_unit: str | None) -> bool:
     )
 
 
-def _period(start: date, end: date, requested_end: date, days: int) -> dict[str, Any]:
+def period_end(
+    from_date: date, to_date: date, last_day: date, max_days: int = _MAX_DAYS
+) -> tuple[date, int]:
+    """Clamp a requested period to its last reportable day; return that day and the length."""
+    end = min(to_date, last_day)
+    days = (end - from_date).days + 1
+    if days <= 0:
+        raise ValidationFailedError(
+            "ATTENDANCE_RANGE_INVALID", "The period contains no closed day."
+        )
+    if days > max_days:
+        raise ValidationFailedError(
+            "ATTENDANCE_RANGE_TOO_WIDE", f"The period may not exceed {max_days} days."
+        )
+    return end, days
+
+
+def period_payload(start: date, end: date, requested_end: date, days: int) -> dict[str, Any]:
     return {
         "from_date": start,
         "to_date": end,
@@ -724,7 +741,7 @@ def _ratios(current: _Current) -> list[dict[str, Any]]:
     overall = current.overall.discipline
     baselines = (overall.absence_days, overall.single_punch, overall.late_count)
     rows = []
-    for unit in sorted(current.companies, key=_company_sort_key):
+    for unit in sorted(current.companies, key=company_sort_key):
         company = current.companies[unit]
         people = len(company.totals.people)
         d = company.totals.discipline
@@ -839,16 +856,7 @@ def company_attendance_stats(
     """Build the report. A null limit returns the full score ranking for Excel only."""
     today = clock.organization_today()
     closed_through = today - _DAY
-    end = min(to_date, closed_through)
-    days = (end - from_date).days + 1
-    if days <= 0:
-        raise ValidationFailedError(
-            "ATTENDANCE_RANGE_INVALID", "The period contains no closed day."
-        )
-    if days > _MAX_DAYS:
-        raise ValidationFailedError(
-            "ATTENDANCE_RANGE_TOO_WIDE", f"The period may not exceed {_MAX_DAYS} days."
-        )
+    end, days = period_end(from_date, to_date, closed_through)
     if from_date.toordinal() <= days:
         raise ValidationFailedError(
             "ATTENDANCE_RANGE_INVALID", "The comparison period is outside the supported calendar."
@@ -896,8 +904,8 @@ def company_attendance_stats(
     overall = current.overall.payload()
     selected = current.filtered.payload() if duty_unit is not None else overall
     return {
-        "period": _period(from_date, end, to_date, days),
-        "previous_period": _period(previous_start, previous_end, previous_end, days),
+        "period": period_payload(from_date, end, to_date, days),
+        "previous_period": period_payload(previous_start, previous_end, previous_end, days),
         "closed_through": closed_through,
         "coverage_from": coverage_from,
         "previous_comparable": coverage_from is not None and previous_start >= coverage_from,

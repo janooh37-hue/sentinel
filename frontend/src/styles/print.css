@@ -351,14 +351,23 @@
     overflow-wrap: anywhere;
     border-bottom: .2mm solid #d2dae1;
   }
+  /* A company heading never ends a page on its own. */
+  .company-register .company-band { break-after: avoid; }
+  #root .company-register .company-band td { padding: 1.2mm 0 0; border: 0; text-align: start; }
   .company-register tbody tr:nth-child(5n) td { border-bottom: .36mm solid #90a4b4; }
-  .company-register :is(th, tbody td):is(:nth-child(2), :nth-child(4)) { text-align: start !important; }
-  .company-register tbody td:first-child { color: var(--text-muted); font-size: 9pt; }
-  .company-register tbody td:nth-child(2) { font-size: 11pt; font-weight: 700; }
-  .company-register tbody td:nth-child(3) { font-weight: 700; }
-  .company-register tbody td:nth-child(4) { font-size: 10pt; color: #354860; }
-  .company-register tbody td:is(:nth-child(5), :nth-child(7), :last-child) { border-inline-start: .25mm solid var(--rule); }
-  .company-register tbody td:is(:nth-child(5), :nth-child(6), :nth-child(7)) { font-size: 11pt; font-weight: 700; }
+  .company-register tbody .status-start td { border-top: 1mm solid var(--primary) !important; }
+  /* The Excel register's shift colours (_SHIFT_FILLS in attendance_register_xlsx.py). */
+  #root .company-register td[data-shift] { color: #000; }
+  #root .company-register td[data-shift='morning'] { background: #bdd9f5 !important; }
+  #root .company-register td[data-shift='noon'] { background: #ffe66d !important; }
+  #root .company-register td[data-shift='night'] { background: #d9c6f5 !important; }
+  .company-register :is(th, tbody td):is([data-col='colName'], [data-col='colPost']) { text-align: start !important; }
+  .company-register tbody td[data-col='colLine'] { color: var(--text-muted); font-size: 9pt; }
+  .company-register tbody td[data-col='colName'] { font-size: 11pt; font-weight: 700; }
+  .company-register tbody td[data-col='colId'] { font-weight: 700; }
+  .company-register tbody td[data-col='colPost'] { font-size: 10pt; color: #354860; }
+  .company-register tbody td:is([data-col='colIn'], [data-col='colTotal'], :last-child) { border-inline-start: .25mm solid var(--rule); }
+  .company-register tbody td:is([data-col='colIn'], [data-col='colOut'], [data-col='colTotal']) { font-size: 11pt; font-weight: 700; }
   .company-register bdi { font-family: inherit; font-variant-numeric: tabular-nums; }
   .company-register small { font-size: 9pt; font-weight: 500; }
   .company-register .checkout-date { color: #425773; margin-inline-start: 2mm; white-space: nowrap; word-spacing: .6mm; }
