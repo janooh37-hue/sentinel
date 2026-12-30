@@ -202,6 +202,10 @@ describe('Books Ledger desk', () => {
     await qc.invalidateQueries({ queryKey: ['book-post', 'source'] })
     await waitFor(() => expect(qc.getQueryCache().find({ queryKey: ['book-post', 'source'], exact: false })?.state.status).toBe('error'))
     expect(screen.getByRole('article', { name: 'Staff instruction' })).toBeInTheDocument()
+    // Losing access is not an outage.
+    vi.mocked(postApi.sourceOf).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Forbidden'))
+    await qc.invalidateQueries({ queryKey: ['book-post', 'source'] })
+    await waitFor(() => expect(screen.queryByRole('article', { name: 'Staff instruction' })).not.toBeInTheDocument())
   })
 
   it.each([['its correspondence', 'post=42'], ['its dossier', 'book=7']])('removes a deleted Record from %s but keeps it through an outage', async (_place, open) => {
@@ -223,6 +227,13 @@ describe('Books Ledger desk', () => {
     mount('/ledger?tab=books&box=sent&post=42')
     expect(await screen.findByRole('button', { name: 'File in folders' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'File in department folders' })).toBeInTheDocument()
+  })
+
+  it('dates a filing by the day in Dubai', async () => {
+    vi.mocked(api.listBookFolders).mockResolvedValue([FOLDER])
+    vi.mocked(api.listBooks).mockResolvedValue({ items: [{ ...BOOK, filed_by_name: 'Khalid', filed_at: '2026-10-15T21:00:00Z' }], total: 1, limit: 40, offset: 0 })
+    mount('/ledger?tab=books&folder=3')
+    expect(await screen.findByRole('button', { name: /GS-7/ })).toHaveTextContent('16/10/2026')
   })
 
   it('marks an urgent Record in its folder', async () => {
@@ -266,7 +277,7 @@ describe('Books Ledger desk', () => {
     await userEvent.click(screen.getByRole('button', { name: i18n.t('ledger.post.writeWithBook') }))
     expect(screen.getByLabelText('URL').textContent).toBe('?tab=books&folder=3&post=book%3A7')
     await userEvent.click(screen.getByRole('button', { name: 'Browser Back' }))
-    expect(screen.getByLabelText('URL').textContent).toBe('?tab=books&folder=3&book=7')
+    expect(screen.getByLabelText('URL').textContent).toBe('?tab=books&folder=3')
   })
 
   it('selects a Record folder in place of the box', async () => {

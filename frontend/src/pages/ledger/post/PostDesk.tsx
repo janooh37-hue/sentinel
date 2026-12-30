@@ -233,8 +233,6 @@ export function PostDesk({ direct, settings }: {
   const { has } = useCapabilities()
   const page = useUrlOverlay('post', [], ['book'])
   const bookPage = useUrlOverlay('book', [], ['post'])
-  // Writing about an open Record steps forward from it, so Back returns to the Record.
-  const writer = useUrlOverlay('post')
   const bookId = !page.value && /^[1-9]\d*$/.test(bookPage.value ?? '') ? Number(bookPage.value) : null
   const reading = !!page.value || bookId !== null
   const box = LEDGER_BOXES.find(key => key === params.get('box')) ?? 'inbox'
@@ -474,7 +472,7 @@ export function PostDesk({ direct, settings }: {
       </div>}
     </div>
     {page.value ? <div className="flex min-h-0 min-w-0 flex-1 flex-col"><PostPage key={page.value} value={page.value} close={page.close} show={show} initial={sent?.id === Number(page.value) ? sent : undefined} expand={() => setExpanded(!expanded)} expanded={expanded} department={department} /></div>
-      : bookId !== null ? <div className="flex min-h-0 min-w-0 flex-1 flex-col"><RecordPage key={bookId} bookId={bookId} close={bookPage.close} expand={() => setExpanded(!expanded)} expanded={expanded} onWrite={() => { setExpanded(false); writer.open(`book:${bookId}`, { book: null }) }} /></div>
+      : bookId !== null ? <div className="flex min-h-0 min-w-0 flex-1 flex-col"><RecordPage key={bookId} bookId={bookId} close={bookPage.close} expand={() => setExpanded(!expanded)} expanded={expanded} onWrite={() => show(`book:${bookId}`)} /></div>
       : <div className="hidden min-w-0 flex-1 place-content-center justify-items-center gap-4 px-6 text-center text-muted-foreground xl:grid"><MailOpen strokeWidth={1.25} className="size-10" aria-hidden /><p>{t(desk + 'choose')}</p></div>}
   </section>
 }

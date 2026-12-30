@@ -20,7 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { api, apiErrorMessage } from '@/lib/api'
 import type { BookRead } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
-import { formatDmy } from '@/lib/formatDmy'
+import { formatInstantDmy } from '@/lib/formatDmy'
 import { defaultPaperKey, paperKey, papersOf } from '@/pages/books/recordPapers'
 import type { PaperKey } from '@/pages/books/recordPapers'
 
@@ -107,7 +107,7 @@ function Dossier({ book, expanded, onExpand, onClose, onWrite }: Omit<DossierPro
   const reply = useReplyActions(book)
   const facts: { label: string; value: ReactNode }[] = [
     { label: t('ledger.booksDesk.columns.createdBy'), value: <bdi>{pickEmployeeName({ name_en: book.created_by_name ?? '', name_ar: book.created_by_name_ar }, i18n.language)}</bdi> },
-    { label: t('ledger.booksDesk.created'), value: <time dateTime={book.created_at} dir="ltr" className="font-mono tabular-nums">{formatDmy(book.created_at.slice(0, 10))}</time> },
+    { label: t('ledger.booksDesk.created'), value: <time dateTime={book.created_at} dir="ltr" className="font-mono tabular-nums">{formatInstantDmy(book.created_at)}</time> },
   ]
   const titleId = `book-title-${book.id}`
   const Expand = expanded ? Minimize2 : Maximize2

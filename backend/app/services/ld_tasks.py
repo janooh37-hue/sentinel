@@ -34,6 +34,7 @@ from app.services.ld_tasks_visibility import (
     personal_read_times,
     post_read_at_expr,
     queue_ids,
+    receipt_done,
     record_read_at_expr,
     record_read_times,
 )
@@ -60,6 +61,7 @@ __all__ = [
     "personal_read_times",
     "post_read_at_expr",
     "queue_ids",
+    "receipt_done",
     "reconcile_departures",
     "record_read_at_expr",
     "record_read_times",

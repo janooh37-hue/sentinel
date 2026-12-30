@@ -12,6 +12,7 @@ from app.api.errors import NotFoundError
 from app.core.clock import ORGANIZATION_TIMEZONE
 from app.db.ld_flow import LedgerFlow, LedgerFlowSharedFile, LedgerPostReference
 from app.db.ld_record_route import RecordRoute
+from app.db.ld_tasks import LedgerTaskRecipient
 from app.db.models import (
     Book,
     BookPost,
@@ -179,10 +180,18 @@ def _records(
         for book in db.execute(
             select(Book.id, Book.ref_number, Book.confidentiality, Book.priority).where(
                 Book.id.in_(set(book_ids.values())),
-                Book.id.in_(access.visible_book_ids(db, user)),
+                Book.id.in_(access.sent_book_ids(db, user)),
             )
         )
     }
+    # One recipient's Record never completes work shared by a department.
+    shared = set(
+        db.scalars(
+            select(LedgerTaskRecipient.delivery_id)
+            .join(PostDelivery, PostDelivery.id == LedgerTaskRecipient.delivery_id)
+            .where(PostDelivery.post_id.in_(book_ids))
+        )
+    )
     records: dict[int, PostRecord] = {}
     for post in posts:
         book_id = book_ids.get(post.id)
@@ -216,7 +225,8 @@ def _records(
                 for d, send in active
             ),
             done=sum(
-                d.done_at is not None or (send is not None and send.done_at is not None)
+                d.done_at is not None
+                or (send is not None and send.done_at is not None and d.id not in shared)
                 for d, send in active
             ),
         )

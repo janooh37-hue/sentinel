@@ -406,6 +406,53 @@ def test_bulk_read_is_not_a_post_opening_and_does_not_allow_completion(db_sessio
     assert ld_tasks.filter_ids(db, colleague, "archived", None) == set()
 
 
+def test_earlier_completion_agrees_for_individual_but_not_shared_work(db_session: Session) -> None:
+    db = db_session
+    sender = _user(db, "G8510", "Operations")
+    user = _user(db, "G8511", "Finance")
+    db.add(BookCategory(id="GEN", prefix="GEN", name_en="General", name_ar="عام"))
+    db.flush()
+
+    def receipt(post: BookPost, ref: str, done_at: datetime | None) -> BookRecipient:
+        book = Book(category_id="GEN", ref_number=ref)
+        db.add(book)
+        db.flush()
+        row = BookRecipient(
+            book_id=book.id,
+            user_id=user.id,
+            sent_by_user_id=sender.id,
+            purpose="action",
+            done_at=done_at,
+        )
+        db.add(row)
+        db.flush()
+        delivery = db.scalars(select(PostDelivery).where(PostDelivery.post_id == post.id)).one()
+        delivery.legacy_id = row.id
+        db.commit()
+        return row
+
+    shared = _deliver(db, sender, ["Finance"], named=(user,))
+    receipt(shared, "GEN-8510", utcnow())
+    single = _deliver(db, sender, [], named=(user,))
+    receipt(single, "GEN-8511", utcnow())
+    assert ld_tasks.filter_ids(db, user, "department", "Finance", scope="inbox") == {shared.id}
+    assert [track.done_at for track in activity.tracking(db, sender, shared)] == [None]
+    assert activity.tracking(db, sender, single)[0].done_at is not None
+    again = LedgerBulkRequest(kind="post", ids=[single.id], action="complete")
+    assert [item.reason for item in ld_tasks_bulk.bulk(db, user, again).skipped] == ["no_change"]
+
+    # Completed here only: opening it settles its Record receipt.
+    earlier = _deliver(db, sender, [], named=(user,))
+    pending = receipt(earlier, "GEN-8512", None)
+    db.scalars(
+        select(PostDelivery).where(PostDelivery.post_id == earlier.id)
+    ).one().done_at = utcnow()
+    db.commit()
+    activity.opened(db, user, earlier)
+    db.commit()
+    assert pending.done_at is not None and pending.read_at is not None
+
+
 def test_bulk_record_completion_requires_a_real_open_of_that_receipt(db_session: Session) -> None:
     db = db_session
     sender = _user(db, "G8500", "Operations")

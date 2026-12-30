@@ -161,10 +161,10 @@ def _flow_exists(*clauses: ColumnElement[bool]) -> ColumnElement[bool]:
 
 
 def source_visible(db: Session, user: User) -> ColumnElement[bool]:
-    from app.services.book_post_access import visible_book_ids
+    from app.services.book_post_access import sent_book_ids
 
     return or_(
-        BookPost.source_book_id.is_(None), BookPost.source_book_id.in_(visible_book_ids(db, user))
+        BookPost.source_book_id.is_(None), BookPost.source_book_id.in_(sent_book_ids(db, user))
     )
 
 

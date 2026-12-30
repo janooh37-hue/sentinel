@@ -4,7 +4,7 @@ import { ConfidentialityMark } from '@/components/books/ConfidentialityChip'
 import type { BookRead } from '@/lib/api'
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
-import { formatDmy } from '@/lib/formatDmy'
+import { formatInstantDmy } from '@/lib/formatDmy'
 import { cn } from '@/lib/utils'
 import { startBookDrag } from './bookDrag'
 
@@ -19,13 +19,13 @@ export function RecordRow({ book, selected, onOpen }: { book: BookRead; selected
     className={cn('grid min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-s-[3px] py-3 pe-3 ps-7 text-start text-sm hover:bg-surface-tinted focus-visible:-outline-offset-2',
       selected ? 'border-primary! bg-primary/[0.08]' : 'border-transparent!')}>
     <span dir="auto" className={cn('truncate font-semibold', i18n.dir() === 'rtl' ? 'text-right' : 'text-left')}>{subject}</span>
-    <time dateTime={book.created_at} dir="ltr" className="text-xs tabular-nums text-muted-foreground">{formatDmy(book.created_at.slice(0, 10))}</time>
+    <time dateTime={book.created_at} dir="ltr" className="text-xs tabular-nums text-muted-foreground">{formatInstantDmy(book.created_at)}</time>
     <span className="col-span-2 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
       <bdi dir="ltr" className="shrink-0 font-mono">{book.ref_number}</bdi>
       {book.priority === 'High' && <span className="shrink-0 font-semibold text-destructive-text">{t('ledger.desk.high')}</span>}
       <ConfidentialityMark level={book.confidentiality} />
       {filedBy && <span className="truncate">{t('ledger.booksDesk.folders.filedBy', { name: bidi(filedBy) })}
-        {book.filed_at && <> · <time dateTime={book.filed_at} dir="ltr">{formatDmy(book.filed_at.slice(0, 10))}</time></>}</span>}
+        {book.filed_at && <> · <time dateTime={book.filed_at} dir="ltr">{formatInstantDmy(book.filed_at)}</time></>}</span>}
     </span>
   </button>
 }

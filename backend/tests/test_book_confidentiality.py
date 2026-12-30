@@ -517,6 +517,19 @@ def test_direct_send_overrides_general_record_type_denial(confidentiality_api: A
     for suffix in ("", "/download?format=pdf"):
         response = api.client.get(f"{API}/documents/{api.documents['general'].id}{suffix}")
         assert response.status_code == 200, response.text
+    # The Ledger lists the send under the same grant, and drops it with the grant.
+    inbox = f"{API}/book-post?workspace=department&scope=inbox"
+    lookup = f"{API}/book-post/source/{api.records['general'].id}"
+    [row] = api.client.get(inbox).json()["items"]
+    assert row["record"]["ref"] == api.records["general"].ref_number
+    assert api.client.get(lookup).json() == {"post_id": row["id"]}
+    api.as_user("A")
+    [sent] = api.client.get(f"{API}/books/{api.records['general'].id}/recipients").json()
+    recalled = api.client.delete(f"{API}/books/{api.records['general'].id}/recipients/{sent['id']}")
+    assert recalled.status_code in {200, 204}, recalled.text
+    api.as_user("C")
+    assert api.client.get(inbox).json()["items"] == []
+    assert api.client.get(lookup).json() == {"post_id": None}
 
 
 @pytest.mark.parametrize("actor,status", (("A", 200), ("C", 403), ("M", 200)))

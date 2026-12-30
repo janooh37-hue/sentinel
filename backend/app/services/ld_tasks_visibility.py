@@ -218,7 +218,7 @@ def personal_archive_clause(
     )
 
 
-def _receipt_done() -> ColumnElement[bool]:
+def receipt_done() -> ColumnElement[bool]:
     """Done on the Record alone: reviewed sends once kept the two apart.
 
     Shared work is completed by its handler, never by one recipient's Record.
@@ -253,7 +253,7 @@ def personal_done_times(
                 .where(
                     PostDelivery.id.in_(pending),
                     PostDelivery.user_id == user.id,
-                    _receipt_done(),
+                    receipt_done(),
                 )
             )
             .tuples()
@@ -320,10 +320,10 @@ def queue_ids(
         shared = _audience(selected, "completed")
         if workspace == "team":
             return query.where(shared)
-        independent = or_(PostDelivery.done_at.is_not(None), _receipt_done())
+        independent = or_(PostDelivery.done_at.is_not(None), receipt_done())
     else:
         shared = _audience(selected, "active")
-        independent = and_(PostDelivery.done_at.is_(None), ~_receipt_done())
+        independent = and_(PostDelivery.done_at.is_(None), ~receipt_done())
     return query.where(or_(shared, and_(~matching_department, independent)))
 
 
