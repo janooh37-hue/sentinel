@@ -830,7 +830,7 @@ describe('ApplicationPage drafts with the real fields', () => {
 
   it('opens a revision afresh after its earlier save and a visit to another employee', async () => {
     vi.mocked(api.getBook).mockResolvedValue({ id: 12, versions: [{ id: 1 }], approval_state: 'none' } as never)
-    vi.mocked(api.getBookVersionFields).mockResolvedValue({ fields: { iban: 'FILED' } })
+    vi.mocked(api.getBookVersionFields).mockResolvedValue({ fields: { iban: 'FILED' }, employees: [] })
     const user = userEvent.setup()
     open(SALARY, '?employee_id=G1&revise=12')
     await waitFor(async () => expect(await textbox('iban')).toHaveValue('FILED'))

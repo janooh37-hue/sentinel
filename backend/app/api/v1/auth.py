@@ -53,12 +53,14 @@ from app.schemas.auth import (
     LockTimerRequest,
     LoginRequest,
     LogoutRequest,
+    PlaceOfWorkRead,
     RegisterRequest,
     RegisterResult,
     RejectRequest,
     ResetPasswordRequest,
     RolePermissionRead,
     SessionUser,
+    SetEmployeePlacesRequest,
     SetLineManagerRequest,
     SetPermissionBulkRequest,
     SetPermissionRequest,
@@ -71,6 +73,7 @@ from app.services import (
     auth_service,
     book_send_service,
     capability_catalog_service,
+    employee_place_service,
     perm_service,
     user_signature_service,
 )
@@ -310,6 +313,7 @@ def create_user(
         role=body.role,
         display_name=body.display_name,
         permissions=[(item.capability, item.effect) for item in body.permissions],
+        employee_places=body.employee_places,
         actor=_actor(admin),
     )
     response.headers["Cache-Control"] = "no-store"
@@ -344,6 +348,7 @@ def approve_user(
             if body.permissions is None
             else [(item.capability, item.effect) for item in body.permissions]
         ),
+        employee_places=body.employee_places,
         actor=_actor(admin),
     )
     return auth_service.admin_read(db, user)
@@ -578,6 +583,30 @@ def set_user_permission(
     )
     perm_service.commit_overrides(db, user.id)
     return _permission_read(db, user)
+
+
+@router.get("/employee-places", response_model=list[PlaceOfWorkRead])
+def list_places_of_work(
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[PlaceOfWorkRead]:
+    """The places an account's employee lists can be limited to."""
+    return [
+        PlaceOfWorkRead(**place._asdict(), employee_ids=employee_ids)
+        for place, employee_ids in employee_place_service.places_of_work(db).items()
+    ]
+
+
+@router.put("/users/{user_id}/employee-places", response_model=AdminUserRead)
+def set_employee_places(
+    user_id: int,
+    body: SetEmployeePlacesRequest,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> AdminUserRead:
+    """Limit the employees an account may choose to these places of work."""
+    user = auth_service.set_employee_places(db, user_id, body.places, actor=_actor(admin))
+    return auth_service.admin_read(db, user)
 
 
 @router.put("/users/{user_id}/permissions/bulk", response_model=UserPermissionRead)

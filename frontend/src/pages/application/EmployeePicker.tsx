@@ -23,6 +23,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { User } from 'lucide-react'
 
+import { useRecordEmployee } from '@/components/application/recordEmployees'
 import { api } from '@/lib/api'
 import { Skeleton } from '@/components/ui/skeleton'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -118,6 +119,9 @@ export function EmployeePicker({
     staleTime: 30_000,
   })
 
+  const recorded = useRecordEmployee(selectedId)
+  const selected = selectedError ? recorded : selectedData ?? recorded
+
   const found = isLoading || isError ? NO_ROWS : data?.items ?? NO_ROWS
   const rows = excludeIds?.size ? found.filter((row) => !excludeIds.has(row.id)) : found
   const activeIndex = activeId === null ? -1 : rows.findIndex((row) => row.id === activeId)
@@ -174,10 +178,10 @@ export function EmployeePicker({
     setActiveId(null)
   }
 
-  const selectedLabel = selectedError
-    ? `${selectedId} — ${t('application.employeePicker.selectedLoadError')}`
-    : selectedData
-      ? `${pickEmployeeName(selectedData, i18n.language)} — ${selectedData.id}`
+  const selectedLabel = selected
+    ? `${pickEmployeeName(selected, i18n.language)} — ${selected.id}`
+    : selectedError
+      ? `${selectedId} — ${t('application.employeePicker.selectedLoadError')}`
       : ''
 
   return (

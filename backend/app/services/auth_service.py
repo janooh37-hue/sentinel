@@ -38,7 +38,13 @@ from app.core.roles import (
 from app.core.scoped_roles import scoped_role
 from app.db.models import AuditLog, Employee, PushSubscription, User, UserPermission
 from app.db.models import AuthSession as AuthSessionModel
-from app.schemas.auth import AdminUserRead, AuditEntryRead, LogoutRequest, SessionUser
+from app.schemas.auth import (
+    AdminUserRead,
+    AuditEntryRead,
+    EmployeePlace,
+    LogoutRequest,
+    SessionUser,
+)
 from app.services import identity_service, manager_service, perm_service, user_signature_service
 
 log = logging.getLogger(__name__)
@@ -158,6 +164,7 @@ def create_user(
     role: str,
     display_name: str | None = None,
     permissions: Sequence[tuple[str, str]] = (),
+    employee_places: Sequence[EmployeePlace] | None = None,
     actor: str | None = None,
 ) -> tuple[User, str]:
     """Admin-issued account. Active immediately, with a generated temporary
@@ -200,6 +207,7 @@ def create_user(
         raise
     _audit(db, actor, "create_user", user)
     _stage_permissions(db, user, permissions, actor=actor)
+    _stage_employee_places(db, user, employee_places, actor=actor)
     db.commit()
     db.refresh(user)
     return user, temporary_password
@@ -223,6 +231,42 @@ def _stage_permissions(
         audit_permission_change(db, actor=actor, user=user, capability=capability, effect=effect)
 
 
+def _stage_employee_places(
+    db: Session, user: User, places: Sequence[EmployeePlace] | None, *, actor: str | None
+) -> None:
+    if places is not None and user.role == ADMIN_ROLE:
+        raise AppError(
+            "ADMIN_PERMISSIONS_FIXED", "An administrator always has full access.", http_status=400
+        )
+    # Repeats collapse; the order chosen is kept.
+    chosen = (
+        None
+        if places is None
+        else list({tuple(p.model_dump().items()): p for p in places}.values())
+    )
+    value = None if chosen is None else [place.model_dump() for place in chosen]
+    if value == user.employee_places:
+        return
+    user.employee_places = value
+    summary = (
+        None
+        if chosen is None
+        else "; ".join(" / ".join(filter(None, (p.site, p.duty_unit, p.duty_post))) for p in chosen)
+    )
+    _audit(db, actor, "set_employee_places", user, extra={"places": summary})
+
+
+def set_employee_places(
+    db: Session, user_id: int, places: Sequence[EmployeePlace] | None, *, actor: str | None
+) -> User:
+    """Admin-only: choose whose names an account may pick; ``None`` is everyone."""
+    user = _require_user(db, user_id)
+    _stage_employee_places(db, user, places, actor=actor)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
 def approve_user(
     db: Session,
     user_id: int,
@@ -230,6 +274,7 @@ def approve_user(
     role: str,
     employee_id: str | None,
     permissions: Sequence[tuple[str, str]] | None = None,
+    employee_places: Sequence[EmployeePlace] | None = None,
     actor: str | None = None,
 ) -> User:
     """Approve a pending request, setting role and the admin-confirmed link.
@@ -239,7 +284,7 @@ def approve_user(
     existing employee. Only a currently ``pending`` account can be approved;
     the transition is a conditional UPDATE so a concurrent approve/reject
     can't silently clobber one another. ``permissions`` replaces the account's
-    overrides; ``None`` leaves them.
+    overrides; ``None`` leaves them. ``employee_places`` always applies.
     """
     user = _require_user(db, user_id)
     _validate_role(role)
@@ -285,6 +330,7 @@ def approve_user(
             audit_permission_change(db, actor=actor, user=user, capability=capability, effect=None)
         db.execute(delete(UserPermission).where(UserPermission.user_id == user.id))
         _stage_permissions(db, user, permissions, actor=actor)
+    _stage_employee_places(db, user, employee_places, actor=actor)
     if g is not None:
         db.flush()
         user_signature_service.consolidate_or_raise(db, g, data_dir=get_settings().data_dir)
@@ -942,6 +988,7 @@ def admin_read(db: Session, user: User) -> AdminUserRead:
         is_default_manager=user.is_default_manager,
         password_change_required=user.password_change_required,
         line_manager_user_id=user.line_manager_user_id,
+        employee_places=user.employee_places,
     )
 
 

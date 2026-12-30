@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { Pencil, User } from 'lucide-react'
 
+import { useRecordEmployee } from '@/components/application/recordEmployees'
 import { api } from '@/lib/api'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -51,8 +52,10 @@ export function EmployeeHeader({ selectedId, onSelect }: EmployeeHeaderProps): R
     if (id) setEditing(false)
   }
 
+  const recorded = useRecordEmployee(selectedId)
   const detail = detailQuery.data
-  const name = detail ? pickEmployeeName(detail, i18n.language) : ''
+  const person = detail ?? recorded
+  const name = person ? pickEmployeeName(person, i18n.language) : ''
 
   if (onSelect && (editing || !selectedId)) {
     return (
@@ -89,7 +92,7 @@ export function EmployeeHeader({ selectedId, onSelect }: EmployeeHeaderProps): R
             />
           )}
           <AvatarFallback className="text-[0.7em] font-semibold">
-            {detail ? initials(detail.name_en) : <User className="h-3.5 w-3.5" />}
+            {person ? initials(person.name_en) : <User className="h-3.5 w-3.5" />}
           </AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-1 flex-col">

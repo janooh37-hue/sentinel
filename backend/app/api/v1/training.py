@@ -26,7 +26,7 @@ from app.schemas.training import (
     TrainingListItem,
     TrainingMissedDays,
 )
-from app.services import perm_service, training_service
+from app.services import employee_place_service, perm_service, training_service
 
 router = APIRouter(prefix="/training", tags=["training"])
 
@@ -48,6 +48,7 @@ def create_course(
     db: Db,
     user: Annotated[User, Depends(require_capability("training.manage"))],
 ) -> TrainingCreated:
+    employee_place_service.require_selectable(db, user, *payload.employee_ids)
     # National Service is a leave record, so it also needs the right to add one.
     if payload.kind == "national_service" and not perm_service.has_capability(
         db, user, "leaves.create"
@@ -92,6 +93,7 @@ def add_employees(
     db: Db,
     user: Annotated[User, Depends(require_capability("training.manage"))],
 ) -> TrainingCourseRead:
+    employee_place_service.require_selectable(db, user, *payload.employee_ids)
     return training_service.add_employees(db, user, course_id, payload.employee_ids)
 
 

@@ -4,21 +4,21 @@ import { unitLabel } from '@/lib/dutyUnits'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import type { EmployeeBulkRow, EmployeeLookupItem } from '@/lib/api'
+import type { EmployeeBulkRow, EmployeeSuggestion } from '@/lib/api'
 import { PLACE_FIELDS, placeOptions } from './bulkModel'
 import { SitePicker } from './SitePicker'
 
 export type BulkPlace = Partial<Pick<EmployeeBulkRow, 'site' | (typeof PLACE_FIELDS)[number]>>
 
 /** Sets the site and home duty location for many people at once. Blank boxes change nothing. */
-export function BulkPlacePanel({ place, onPlace, selected, total, roster, disabled, onApply, onClear }: {
+export function BulkPlacePanel({ place, onPlace, selected, total, suggestions, disabled, onApply, onClear }: {
   /** What is chosen and not applied yet; the page waits for it before adding. */
   place: BulkPlace
   onPlace: (place: BulkPlace) => void
   /** 0 when nobody is ticked: the change is then for everyone. */
   selected: number
   total: number
-  roster: readonly EmployeeLookupItem[]
+  suggestions: readonly EmployeeSuggestion[]
   disabled: boolean
   onApply: () => void
   /** Unticks everyone, also someone who moved to the people to fix, where there is no tick box. */
@@ -26,7 +26,7 @@ export function BulkPlacePanel({ place, onPlace, selected, total, roster, disabl
 }): React.JSX.Element {
   const { t } = useTranslation()
   const id = useId()
-  const options = placeOptions(roster, place.duty_unit ?? '')
+  const options = placeOptions(suggestions, place.duty_unit ?? '')
   return (
     <form
       aria-labelledby={`${id}-title`}

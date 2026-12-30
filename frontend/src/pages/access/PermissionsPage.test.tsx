@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,6 +20,8 @@ vi.mock('@/lib/api', async (importOriginal) => ({
     getUserWorkforceScopes: vi.fn(),
     replaceUserWorkforceScopes: vi.fn(),
     lookupEmployees: vi.fn(),
+    listPlacesOfWork: vi.fn(),
+    setEmployeePlaces: vi.fn(),
   },
 }))
 
@@ -38,6 +40,7 @@ import { toast } from '@/lib/toast'
 import { PermissionsPage } from './PermissionsPage'
 import {
   api,
+  ApiError,
   type AdminUserRead,
   type CapabilityRead,
   type PermissionRequestRead,
@@ -68,6 +71,7 @@ const operator: AdminUserRead = {
   is_default_manager: false,
   password_change_required: false,
   line_manager_user_id: null,
+  employee_places: null,
 }
 
 const admin: AdminUserRead = {
@@ -502,6 +506,59 @@ describe('PermissionsPage', () => {
       { capability: 'friday_duty.view', effect: 'grant' },
       { capability: 'friday_duty.manage', effect: null },
     ]]]))
+  })
+
+  it('limits an existing person to places of work and saves it on its own', async () => {
+    const messengers = { site: 'al_wathba_2', duty_unit: 'الدوام الرسمي', duty_post: 'فرع الأمن والحراسة - إرساليات' } as const
+    vi.mocked(api.listPlacesOfWork).mockResolvedValue([{ ...messengers, employee_ids: ['G-1', 'G-2'] }])
+    vi.mocked(api.setEmployeePlaces).mockResolvedValue({ ...operator, employee_places: [messengers] })
+    const user = userEvent.setup()
+    renderPage()
+    const section = await screen.findByRole('region', { name: 'Employees this person can choose' })
+    expect(within(section).queryByRole('button', { name: 'Save places' })).not.toBeInTheDocument()
+    await user.click(within(section).getByRole('radio', { name: 'Only employees from chosen places of work' }))
+    await user.type(await within(section).findByRole('searchbox'), 'ارساليات')
+    await user.click(within(section).getByRole('checkbox', { name: /إرساليات/ }))
+    // The two of them, and the person the account belongs to.
+    expect(within(section).getByRole('status')).toHaveTextContent('3 employees will be listed')
+    await user.click(screen.getByRole('button', { name: 'Save places' }))
+    await waitFor(() => expect(api.setEmployeePlaces).toHaveBeenCalledWith(operator.id, [messengers]))
+    expect(api.setUserPermissionsBulk).not.toHaveBeenCalled()
+  })
+
+  describe.each([
+    ['accounts', ['auth-users'], () => vi.mocked(api.listAuthUsers)],
+    ['permissions', ['user-permissions'], () => vi.mocked(api.getUserPermissions)],
+    ['permission catalog', ['capability-catalog'], () => vi.mocked(api.listCapabilities)],
+  ] as const)('when the %s cannot be refreshed', (_name, queryKey, read) => {
+    const places = () => screen.findByRole('region', { name: 'Employees this person can choose' })
+    const limited = 'Only employees from chosen places of work'
+
+    it('keeps the unsaved choices of an outage, and removes the editors on a refusal', async () => {
+      vi.mocked(api.listPlacesOfWork).mockResolvedValue([])
+      const user = userEvent.setup()
+      const { client } = renderPage()
+      const refresh = (status: number) => {
+        read().mockRejectedValue(new ApiError(status, 'x', 'x'))
+        return act(() => client.invalidateQueries({ queryKey }))
+      }
+      await user.click(within(await places()).getByRole('radio', { name: limited }))
+      const scope = await screen.findByRole('region', { name: 'Attendance and absence scope' })
+      const organization = await within(scope).findByRole('radio', { name: /organization/i })
+      await user.click(organization)
+
+      await refresh(503)
+      expect(await screen.findByText("Couldn't refresh. Showing the last loaded data.")).toBeVisible()
+      expect(within(await places()).getByRole('radio', { name: limited })).toBeChecked()
+      expect(organization).toBeChecked()
+      expect(organization).toBeInTheDocument()
+
+      await refresh(403)
+      expect(await screen.findByText("Couldn't load permissions.")).toBeVisible()
+      expect(screen.queryByRole('radio', { name: limited })).not.toBeInTheDocument()
+      await refresh(503)
+      expect(screen.queryByRole('radio', { name: limited })).not.toBeInTheDocument()
+    })
   })
 
   it.each([false, true])('shows the attendance scope while the person can see absences on mobile=%s', async (mobile) => {

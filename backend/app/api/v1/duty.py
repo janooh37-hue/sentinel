@@ -24,7 +24,12 @@ from app.schemas.duty import (
     DutyTransferRequest,
     DutyTransferResult,
 )
-from app.services import duty_cover_service, duty_service, perm_service
+from app.services import (
+    duty_cover_service,
+    duty_service,
+    employee_place_service,
+    perm_service,
+)
 
 router = APIRouter(prefix="/duty", tags=["duty"])
 
@@ -36,6 +41,11 @@ def transfer(
     user: Annotated[User, Depends(require_capability("documents.generate"))],
     _transfer: Annotated[User, Depends(require_capability("documents.duty_transfer"))],
 ) -> DutyTransferResult:
+    # Whoever edits employees may move anyone from the Employees page, letter or not.
+    if not perm_service.has_capability(db, user, "employees.edit"):
+        employee_place_service.require_selectable(
+            db, user, *(move.employee_id for move in payload.moves)
+        )
     return duty_service.transfer(
         db,
         moves=payload.moves,

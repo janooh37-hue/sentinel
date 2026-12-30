@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -16,7 +16,11 @@ vi.mock('@/lib/useCapabilities', () => ({
   }),
 }))
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
-vi.mock('@/pages/application/EmployeePicker', () => ({ EmployeePicker: () => null }))
+vi.mock('@/pages/application/EmployeePicker', () => ({
+  EmployeePicker: ({ onSelect }: { onSelect: (id: string) => void }) => (
+    <button type="button" onClick={() => onSelect('G7')}>pick G7</button>
+  ),
+}))
 
 /** The role's own defaults in these tests. */
 const ROLE_DEFAULTS = [
@@ -45,6 +49,7 @@ function user(over: Partial<AdminUserRead> = {}): AdminUserRead {
     is_default_manager: false,
     password_change_required: false,
     line_manager_user_id: null,
+    employee_places: null,
     ...over,
   }
 }
@@ -75,9 +80,9 @@ function queryClient(): QueryClient {
   })
 }
 
-function renderPage(path = '/') {
+function renderPage(path = '/', client = queryClient()) {
   render(
-    <QueryClientProvider client={queryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <AccessRequestsPage />
       </MemoryRouter>
@@ -366,6 +371,36 @@ describe('Access chosen with the account', () => {
     expect(permissions).not.toHaveProperty('books.secret')
   })
 
+  it('limits a new person to the staff of their own duty location in one step', async () => {
+    const own = { site: 'al_wathba_2', duty_unit: 'الدوام الرسمي', duty_post: 'إرساليات' } as const
+    vi.spyOn(api, 'listPlacesOfWork').mockResolvedValue([
+      { ...own, employee_ids: ['G7', 'G8'] },
+      { site: 'al_wathba_1', duty_unit: 'السرية الأولى', duty_post: 'ليوان', employee_ids: ['G9'] },
+    ])
+    await startCreating()
+    await userEvent.click(screen.getByRole('button', { name: 'pick G7' }))
+    await userEvent.click(await screen.findByRole('radio', { name: 'Only employees from chosen places of work' }))
+    await userEvent.click(await screen.findByRole('button', { name: /Add their own place:.*إرساليات/ }))
+    expect(screen.getByText('2 employees will be listed')).toBeVisible()
+    await submit()
+    expect(vi.mocked(api.createAuthUser).mock.calls[0]![0]).toMatchObject({ employee_id: 'G7', employee_places: [own] })
+  })
+
+  it('copies the places of the person it starts from', async () => {
+    const places = [{ site: 'al_wathba_1', duty_unit: null, duty_post: null }] as const
+    vi.mocked(api.listAuthUsers).mockResolvedValue([user({ employee_places: [...places] })])
+    vi.spyOn(api, 'listPlacesOfWork').mockResolvedValue([])
+    vi.spyOn(api, 'getUserPermissions').mockResolvedValue({
+      user_id: 42, role: 'operator', is_admin: false, role_defaults: ROLE_DEFAULTS, overrides: {}, ceiling: null,
+      effective: ROLE_DEFAULTS, temporary: [],
+    })
+    await startCreating()
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Start from' }), 'Test User')
+    expect(await screen.findByRole('radio', { name: 'Only employees from chosen places of work' })).toBeChecked()
+    await submit()
+    expect(vi.mocked(api.createAuthUser).mock.calls[0]![0].employee_places).toEqual(places)
+  })
+
   it('searches permissions with Enter without creating the account', async () => {
     await startCreating()
     await userEvent.type(await screen.findByRole('searchbox', { name: 'Search permissions…' }), 'email{Enter}')
@@ -379,6 +414,27 @@ describe('Access chosen with the account', () => {
     expect(screen.getAllByRole('button', { name: 'Create account' }).at(-1)).toBeDisabled()
   })
 
+  it.each(['auth-users', 'role-permissions', 'capability-catalog'])('keeps the choices on a request through an outage of %s', async (key) => {
+    vi.mocked(api.listAuthUsers).mockResolvedValue([user({ status: 'pending' })])
+    vi.spyOn(api, 'listPlacesOfWork').mockResolvedValue([])
+    const client = queryClient()
+    renderPage('/', client)
+    await screen.findByText('Test User')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Show details' })[0]!)
+    await userEvent.click(screen.getByRole('checkbox', { name: 'No employee link' }))
+    const limited = await screen.findByRole('radio', { name: 'Only employees from chosen places of work' })
+    await userEvent.click(limited)
+    for (const read of [api.listAuthUsers, api.getRolePermissions, api.listCapabilities]) {
+      vi.mocked(read).mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'x'))
+    }
+    await act(() => client.invalidateQueries({ queryKey: [key] }))
+    expect(await screen.findByText("Couldn't refresh. Showing the last loaded data.")).toBeVisible()
+    expect(limited).toBeInTheDocument()
+    expect(limited).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'No employee link' })).toBeChecked()
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled()
+  })
+
   it('approves a request with the chosen access', async () => {
     vi.mocked(api.listAuthUsers).mockResolvedValue([user({ status: 'pending' })])
     vi.spyOn(api, 'approveAuthUser').mockResolvedValue(user())
@@ -388,8 +444,11 @@ describe('Access chosen with the account', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'No employee link' }))
     await userEvent.click(within(await screen.findByRole('region', { name: 'Email tab' })).getByRole('switch'))
     await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
-    await waitFor(() => expect(api.approveAuthUser).toHaveBeenCalledWith(42, 'operator', null, [
-      { capability: 'ledger.view', effect: 'deny' },
-    ]))
+    await waitFor(() => expect(api.approveAuthUser).toHaveBeenCalledWith(42, {
+      role: 'operator',
+      employee_id: null,
+      permissions: [{ capability: 'ledger.view', effect: 'deny' }],
+      employee_places: null,
+    }))
   })
 })

@@ -6,6 +6,8 @@ import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
+import { EmployeePlacesSection } from '@/components/access/EmployeePlacesField'
 import { ServicePermissionsEditor } from '@/components/access/ServicePermissionsEditor'
 import { WorkforceScopeSection } from '@/components/access/WorkforceScopeSection'
 import { ServiceArtwork, type ServiceArtworkId } from '@/components/ui/service-artwork'
@@ -22,6 +24,7 @@ import {
 import { QUICK_ACTION_IDS } from '@/lib/dashboardLayout'
 import { DUTY_COVER_READ_CAPS } from '@/lib/dutyCover'
 import { FRIDAY_DUTY_READ_CAPS } from '@/lib/fridayDutyAccess'
+import { useKeptRead } from '@/lib/keptRead'
 import { BOOKS_LEDGER_CAP, canOpenPapers, EMAIL_CAP, RECORDS_CAP } from '@/lib/paperAccess'
 import { applyPermissionChanges, type AccessState, type PermissionChange } from '@/lib/permissionGroups'
 import {
@@ -398,6 +401,7 @@ export function PermissionsPage(): React.JSX.Element {
   const capabilityCatalog = useCapabilityCatalog()
 
   const usersQuery = useQuery({ queryKey: ['auth-users'], queryFn: api.listAuthUsers })
+  const usersRead = useKeptRead(usersQuery)
   const templatesQuery = useQuery({
     queryKey: ['templates'],
     queryFn: api.listTemplates,
@@ -409,8 +413,8 @@ export function PermissionsPage(): React.JSX.Element {
   })
 
   const users = useMemo(
-    () => (usersQuery.data ?? []).filter((user) => user.status === 'active'),
-    [usersQuery.data],
+    () => (usersRead.data ?? []).filter((user) => user.status === 'active'),
+    [usersRead.data],
   )
   // The rail filter narrows who is listed, never who is being edited: the
   // selection lives in `?user=` so a filtered-out person keeps their workspace.
@@ -430,7 +434,7 @@ export function PermissionsPage(): React.JSX.Element {
     users.some((user) => user.id === requestedUserId && user.role === 'admin')
   const requestedUserMissing =
     requestedUserParam !== null &&
-    (usersQuery.data ?? []).length > 0 &&
+    (usersRead.data ?? []).length > 0 &&
     selectedUser == null &&
     !requestedAdmin
   const selectedId = selectedUser?.id ?? null
@@ -442,7 +446,8 @@ export function PermissionsPage(): React.JSX.Element {
     queryFn: () => api.getUserPermissions(selectedUser!.id),
     enabled: selectedUser != null,
   })
-  const permissions = permissionsQuery.data
+  const permissionsRead = useKeptRead(permissionsQuery)
+  const permissions = permissionsRead.data
   const effective = useMemo(() => new Set(permissions?.effective ?? []), [permissions?.effective])
   const access = useMemo<AccessState | null>(
     () =>
@@ -608,6 +613,12 @@ export function PermissionsPage(): React.JSX.Element {
     },
   })
 
+  const stale = [
+    ...(usersRead.refreshFailed ? [usersQuery] : []),
+    ...(permissionsRead.refreshFailed ? [permissionsQuery] : []),
+    ...(capabilityCatalog.refreshFailed ? [capabilityCatalog] : []),
+  ]
+
   const selectUser = (user: AdminUserRead): void => {
     if (user.role === 'admin') return
     setSearchParams({ user: String(user.id) }, { replace: true })
@@ -622,7 +633,7 @@ export function PermissionsPage(): React.JSX.Element {
     )
   }
 
-  if (usersQuery.isError) {
+  if (usersRead.failed) {
     return (
       <div className="flex flex-1 items-center justify-center bg-background p-8">
         <EmptyState message={t('access.permissions.loadError')} />
@@ -641,6 +652,13 @@ export function PermissionsPage(): React.JSX.Element {
             {t('access.permissions.mirror.help')}
           </p>
         </header>
+        {stale.length > 0 ? (
+          <DashboardAlert
+            className="mb-4"
+            message={t('common.refreshFailed')}
+            onRetry={() => stale.forEach((read) => void read.refetch())}
+          />
+        ) : null}
         <div className="grid grid-cols-1 gap-4 min-[1100px]:gap-6 min-[1100px]:[grid-template-columns:280px_minmax(0,1fr)]">
           <aside
             aria-label={t('access.permissions.mirror.people')}
@@ -776,7 +794,7 @@ export function PermissionsPage(): React.JSX.Element {
               ) : (
                 <EmptyState icon={ShieldCheck} message={t('access.permissions.empty')} />
               )
-            ) : permissionsQuery.isError || capabilityCatalog.status === 'error' ? (
+            ) : permissionsRead.failed || (capabilityCatalog.status === 'error' && !capabilityCatalog.refreshFailed) ? (
               <EmptyState message={t('access.permissions.loadError')} />
             ) : permissionsQuery.isLoading || !permissions || capabilityCatalog.status === 'loading' ? (
               <Skeleton className="h-[520px] w-full rounded-2xl" />
@@ -821,6 +839,11 @@ export function PermissionsPage(): React.JSX.Element {
                   </div>
 
                   <div className="p-5 sm:p-6">
+                    <EmployeePlacesSection
+                      key={`places-${selectedUser.id}`}
+                      user={selectedUser}
+                      seesEmployeesPage={effective.has('employees.view')}
+                    />
                     <WorkforceScopeSection user={selectedUser} effective={effective} />
                     {access ? (
                       <ServicePermissionsEditor

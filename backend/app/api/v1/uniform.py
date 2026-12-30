@@ -9,6 +9,7 @@ from app.api.deps import require_capability
 from app.db.models import UniformAdjustment, UniformReceipt, User
 from app.db.session import get_db
 from app.schemas import uniform as s
+from app.services import employee_place_service
 from app.services import uniform_service as service
 
 router = APIRouter(prefix="/uniform", tags=["uniform"])
@@ -98,6 +99,7 @@ def issues(db: _Db, user: _View, employee_id: str | None = None) -> list[s.Unifo
 
 @router.post("/issues", response_model=s.UniformIssueRead, status_code=201)
 def create_issue(payload: s.UniformIssueCreate, db: _Db, user: _Edit) -> s.UniformIssueRead:
+    employee_place_service.require_selectable(db, user, payload.employee_id)
     data = payload.model_dump()
     data["lines"] = [service.IssueLineIn(**line) for line in data["lines"]]
     row = service.create_issue(db, **data, actor=user.email, actor_user_id=user.id)
@@ -111,6 +113,7 @@ def returns(db: _Db, user: _View, employee_id: str | None = None) -> list[s.Unif
 
 @router.post("/returns", response_model=s.UniformReturnRead, status_code=201)
 def create_return(payload: s.UniformReturnCreate, db: _Db, user: _Edit) -> s.UniformReturnRead:
+    # Not limited by place: it only takes back what the person already holds.
     data = payload.model_dump()
     data["lines"] = [service.ReturnLineIn(**line) for line in data["lines"]]
     row = service.create_return(db, **data, actor=user.email, actor_user_id=user.id)

@@ -21,6 +21,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { RecordEmployeesContext } from '@/components/application/recordEmployees'
 import { SigningManagerSelect } from '@/components/books/SigningManagerSelect'
 import { useSigningManager } from '@/components/books/useSigner'
 import { NotifyEmployeeToggle as ToggleRow } from '@/components/notify/NotifyEmployeeToggle'
@@ -186,11 +187,15 @@ export function ItemPermitFormDialog({
                 control={control}
                 name="employee_id"
                 render={({ field }) => (
-                  <EmployeePicker
-                    selectedId={field.value || null}
-                    onSelect={(id) => field.onChange(id ?? '')}
-                    ariaLabel={t('permits.items.form.employee')}
-                  />
+                  <RecordEmployeesContext.Provider value={permit
+                    ? [{ id: permit.employee_id, name_en: permit.employee_name_en, name_ar: permit.employee_name }]
+                    : []}>
+                    <EmployeePicker
+                      selectedId={field.value || null}
+                      onSelect={(id) => field.onChange(id ?? '')}
+                      ariaLabel={t('permits.items.form.employee')}
+                    />
+                  </RecordEmployeesContext.Provider>
                 )}
               />
               {err(errors.employee_id?.message)}

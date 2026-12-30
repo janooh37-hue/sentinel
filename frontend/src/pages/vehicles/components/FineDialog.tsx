@@ -60,6 +60,7 @@ import {
   FieldGrid,
   FormAlert,
 } from '@/components/forms/DialogShell'
+import { RecordEmployeesContext } from '@/components/application/recordEmployees'
 import { VehicleEmployeeField } from './VehicleEmployeeField'
 import { RequestBody, RequestFooter, RequestNote, RequestSection, RequestShell } from './RequestShell'
 import { FineAmount } from './FineAmount'
@@ -382,11 +383,15 @@ function FineForm({
             control={control}
             name="employee_id"
             render={({ field }) => (
-              <VehicleEmployeeField
-                employeeId={field.value || null}
-                onChange={(employeeId) => field.onChange(employeeId ?? '')}
-                hint={t('vehicles.unassigned')}
-              />
+              <RecordEmployeesContext.Provider value={fine?.employee_id
+                ? [{ id: fine.employee_id, name_en: fine.employee_name_en ?? fine.employee_id, name_ar: fine.employee_name_ar }]
+                : []}>
+                <VehicleEmployeeField
+                  employeeId={field.value || null}
+                  onChange={(employeeId) => field.onChange(employeeId ?? '')}
+                  hint={t('vehicles.unassigned')}
+                />
+              </RecordEmployeesContext.Provider>
             )}
           />
           <Field id={`${fieldId}-location`} label={t('vehicles.location')} full>

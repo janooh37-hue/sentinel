@@ -28,10 +28,10 @@ import type { EmployeeFormOutput } from '@/components/employees/schema'
 import { EMPLOYEE_STATUSES } from '@/components/employees/schema'
 import { Button } from '@/components/ui/button'
 import { canViewDutyCover } from '@/lib/dutyCover'
-import { dutyRosterQuery } from '@/lib/dutyRoster'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { EMPLOYEE_SITES } from '@/lib/employeeSite'
 import { recordRecentEmployee } from '@/lib/employeeRecents'
+import { employeeSuggestionsQuery } from '@/lib/employeeSuggestions'
 import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import type { EmployeeCreate, ListEmployeesParams } from '@/lib/api'
 import type { ExtractionResponse } from '@/lib/extraction'
@@ -169,8 +169,7 @@ export function EmployeeLookupPage(): React.JSX.Element {
   }, [canCreate, capabilitiesLoading, overlay.value, updateParams])
   const [createError, setCreateError] = useState<string | null>(null)
   const [holder, setHolder] = useState<NumberHolder | null>(null)
-  // The duty roster's own query: it only feeds the unit and post suggestions.
-  const rosterQuery = useQuery({ ...dutyRosterQuery, enabled: creating })
+  const suggestionsQuery = useQuery({ ...employeeSuggestionsQuery, enabled: creating })
   const [createInjection, setCreateInjection] = useState<
     ExtractionResponse | undefined
   >(() => intakeState?.injectedExtraction)
@@ -279,7 +278,7 @@ export function EmployeeLookupPage(): React.JSX.Element {
           )}
           <EmployeeForm
             mode="create"
-            roster={rosterQuery.data}
+            suggestions={suggestionsQuery.data}
             numberHolder={holder}
             initialExtraction={createInjection}
             onSubmit={submitCreate}

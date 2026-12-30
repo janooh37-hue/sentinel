@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import type { EmployeeBulkRow, EmployeeLookupItem } from '@/lib/api'
+import type { EmployeeBulkRow, EmployeeSuggestion } from '@/lib/api'
 import { unitLabel } from '@/lib/dutyUnits'
 import { positionOptions } from '@/lib/positions'
 import { BULK_FIELDS, DATE_FIELDS, correction, isolate, placeInSiteBox, placeOptions, postAfter, shownValue, type BulkDraft, type BulkField } from './bulkModel'
@@ -16,14 +16,14 @@ function issueText({ field, code }: EmployeeBulkRow['issues'][number]): string {
 }
 
 /** Edits one person of the list. Problem rows show only the fields to fix. */
-export function BulkRowEditor({ row, fields = BULK_FIELDS, typed, unchecked, roster, disabled, focusFirst = false, onType, onSave, onCancel }: {
+export function BulkRowEditor({ row, fields = BULK_FIELDS, typed, unchecked, suggestions, disabled, focusFirst = false, onType, onSave, onCancel }: {
   row: EmployeeBulkRow
   fields?: readonly BulkField[]
   /** Only what was typed here: a check may change the other fields meanwhile. */
   typed: BulkDraft
   /** Changed since the last answer: its problems describe the old values. */
   unchecked: boolean
-  roster: readonly EmployeeLookupItem[]
+  suggestions: readonly EmployeeSuggestion[]
   disabled: boolean
   /** Opened by its button, so typing starts here. */
   focusFirst?: boolean
@@ -33,8 +33,8 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, typed, unchecked, ros
 }): React.JSX.Element {
   const { t } = useTranslation()
   const options: Partial<Record<BulkField, string[]>> = {
-    ...placeOptions(roster, typed.duty_unit ?? row.duty_unit),
-    position: positionOptions(roster, 'ar'),
+    ...placeOptions(suggestions, typed.duty_unit ?? row.duty_unit),
+    position: positionOptions(suggestions, 'ar'),
   }
   const carried = unchecked ? {} : placeInSiteBox(row)
   // Editing a whole person may move them; a problem row shows too little to clear a box.

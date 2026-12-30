@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 
+import type * as ApiModule from '@/lib/api'
+
 const capabilityState = vi.hoisted(() => ({ granted: new Set<string>() }))
 const apiMocks = vi.hoisted(() => ({
   listCapabilities: vi.fn(),
@@ -20,7 +22,10 @@ vi.mock('@/lib/authContext', () => ({
   useAuth: () => ({ status: 'authed', user: { id: 23 } }),
 }))
 
-vi.mock('@/lib/api', () => ({ api: apiMocks }))
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
+  api: apiMocks,
+}))
 
 import i18n from '@/lib/i18n'
 import type { CapabilityRead } from '@/lib/api'

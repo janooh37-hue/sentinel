@@ -2423,6 +2423,11 @@ class User(Base):
     lock_layout: Mapped[str] = mapped_column(
         String(16), nullable=False, default="band", server_default="band"
     )
+    # Places of work whose employees this account may choose in services; null is
+    # everyone (services/employee_place_service.py).
+    employee_places: Mapped[list[dict[str, str | None]] | None] = mapped_column(
+        JSON(none_as_null=True), nullable=True
+    )
     # operator | manager | admin | inmate_reporter | fleet_reporter — stored
     # (admin-assigned), authoritative for auth. inmate_reporter and
     # fleet_reporter are scoped roles with a fixed capability ceiling (see
@@ -2598,7 +2603,7 @@ class ScanInbox(Base):
     confidence_tier: Mapped[str | None] = mapped_column(String(8), nullable=True)
     model_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    candidates: Mapped[list[object] | None] = mapped_column(JSON, default=list)
+    candidates: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, default=list)
     undo_token: Mapped[str | None] = mapped_column(String(256), nullable=True)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     resolved_by: Mapped[int | None] = mapped_column(Integer, nullable=True)

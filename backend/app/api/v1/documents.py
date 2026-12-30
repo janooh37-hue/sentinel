@@ -61,6 +61,7 @@ from app.services import (
     approved_import_service,
     book_service,
     document_service,
+    employee_place_service,
     manager_service,
     notify_dispatch,
     perm_service,
@@ -393,6 +394,7 @@ def generate_document(
             http_status=403,
         )
     revise_book: Book | None = None
+    already_named: set[str] = set()
     if is_scoped_role(user):
         # These roles are shown no choice of company form, so none is taken from them.
         payload = payload.model_copy(update={"stationery": None})
@@ -416,6 +418,8 @@ def generate_document(
                 "This role revises only its own General Books here.",
                 http_status=403,
             )
+        if revise_book is not None:
+            already_named = employee_place_service.named_by(revise_book)
         if is_scoped_role(user) and previous_version is not None:
             # A correction keeps what the operator picked, in its preview too.
             kept = (previous_version.fields or {}).get(STATIONERY_KEY)
@@ -427,6 +431,13 @@ def generate_document(
             revise_book = None
     else:
         book_service.require_confidentiality_clearance(db, user, payload.confidentiality)
+    # A correction may keep the employees it already names, even one who has since moved.
+    employee_place_service.require_selectable(
+        db,
+        user,
+        *employee_place_service.chosen_employees(payload.employee_id, payload.fields),
+        keeping=already_named,
+    )
     if not is_scoped_role(user):
         # Refused now, not as a failed job (which re-checks it). A revision that leaves
         # the manager out keeps the paper's; an explicit null names nobody.
