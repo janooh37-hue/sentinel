@@ -8,7 +8,10 @@ See ``docs/superpowers/plans/2026-05-24-multi-user-login.md``.
 from __future__ import annotations
 
 import hashlib
+import hmac
+import json
 import secrets
+from collections.abc import Iterable
 
 import bcrypt
 
@@ -40,4 +43,26 @@ def hash_token(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-__all__ = ["hash_password", "hash_token", "new_session_token", "verify_password"]
+def derive_device_cache_key(
+    raw_token: str, *, user_id: int, password_hash: str, role: str, capabilities: Iterable[str]
+) -> str:
+    """AES-256 key (hex) for the encrypted copy a browser keeps of a few screens.
+
+    Keyed by the session token, which the server stores only as a hash and the
+    page cannot read, so the key exists only while the session does. The other
+    parts change it when the password, the role or a capability changes: what
+    was stored before can then no longer be read.
+    """
+    context = json.dumps(
+        ["gssg-device-cache-v1", user_id, password_hash, role, sorted(capabilities)]
+    )
+    return hmac.new(raw_token.encode("utf-8"), context.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+__all__ = [
+    "derive_device_cache_key",
+    "hash_password",
+    "hash_token",
+    "new_session_token",
+    "verify_password",
+]

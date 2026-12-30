@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 import { Link } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
@@ -697,10 +698,10 @@ export function DutyCoverManagement({
     unit: string | null | undefined,
     post: string | null | undefined,
   ): string {
-    const unitLabel = unit?.trim() || t('dutyLocations.unassigned')
+    const unitName = unitLabel(unit?.trim(), t) || t('dutyLocations.unassigned')
     const deptLabel = department?.trim()
     const postLabel = post?.trim()
-    const parts = [deptLabel, unitLabel, postLabel].filter(Boolean)
+    const parts = [deptLabel, unitName, postLabel].filter(Boolean)
     return parts.join(' · ')
   }
 

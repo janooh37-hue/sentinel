@@ -623,6 +623,8 @@ export interface SessionUser {
   has_signature: boolean
   idle_lock_seconds: number
   lock_layout: string
+  /** Key for `lib/deviceCache`; only `/auth/me` and `/auth/login` send it. */
+  device_cache_key?: string | null
 }
 
 export interface RegisterResult {
@@ -1280,6 +1282,7 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   PERMIT_ROSTER_CHANGED: 'permits.form.rosterChanged',
   PERMIT_LETTER_MOVED: 'permits.letterChanges.moved',
   PERMIT_NUMBER_TAKEN: 'permits.form.numberTaken',
+  EMPLOYEE_CHANGED: 'employees.editPage.changedMeanwhile',
   TEMPLATE_SESSION_NOT_FOUND: 'books.word.templateSessionNotFound',
   STAGED_ATTACHMENT_MISSING: 'application.attachments.stagedMissing',
   WORD_EXTERNAL_CONTENT: 'books.word.externalContent',
@@ -1316,6 +1319,8 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   EMPLOYEE_ID_INVALID: 'employees.idChange.invalid',
   EMPLOYEE_ID_SAME: 'employees.idChange.same',
   EMPLOYEE_ID_TAKEN: 'employees.idChange.takenError',
+  WORKFORCE_DUTY_RECONCILIATION_CONFLICT: 'dutyLocations.scheduleConflict',
+  EMPLOYEE_EXISTS: 'employees.idChange.takenError',
   EMPLOYEE_ID_REASON_INVALID: 'employees.idChange.reasonInvalid',
   EMPLOYEE_ID_VAULT_CONFLICT: 'employees.idChange.vaultConflict',
   VAULT_EMPTY_FILE: 'employee.docs.errors.emptyFile',
@@ -1626,7 +1631,12 @@ export interface ListEmployeeActivityParams {
 function qs(params: Record<string, unknown>): string {
   const usp = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== '') usp.set(k, String(v))
+    if (v === undefined || v === '') continue
+    if (Array.isArray(v)) {
+      for (const item of v) {
+        if (item !== undefined && item !== '') usp.append(k, String(item))
+      }
+    } else usp.set(k, String(v))
   }
   const s = usp.toString()
   return s ? `?${s}` : ''
@@ -2657,7 +2667,7 @@ export const api = {
 
   // --- books (Phase 05) ---
   listBooks: (params: {
-    category_id?: string
+    category_id?: string | string[]
     service_id?: string
     direction?: 'incoming' | 'outgoing'
     approval_state?: 'none' | 'pending' | 'awaiting_scan' | 'approved' | 'returned' | 'rejected'

@@ -37,11 +37,17 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ValidationFailedError
 from app.core.attendance_verdict import is_attendance_unit
+from app.core.duty import works_with_after
 from app.db.models import Employee, User
 from app.db.workforce_models import DUTY_DEPARTURE_EVENT_TYPES, DutyAssignmentEvent
 from app.schemas.duty import DutyTransferMove, DutyTransferResult
-from app.schemas.employee import EMPLOYEE_STATUS_TRANSFERRED, WORKING_STATUSES
-from app.services import book_service, document_service, workforce_schedule_service
+from app.schemas.employee import (
+    EMPLOYEE_STATUS_RESIGNED,
+    EMPLOYEE_STATUS_TERMINATED,
+    EMPLOYEE_STATUS_TRANSFERRED,
+    WORKING_STATUSES,
+)
+from app.services import auth_service, book_service, document_service, workforce_schedule_service
 
 # Event types written when an employee's status crosses the working boundary.
 # They carry no actor when the scheduler or the 0121 backfill writes them.
@@ -211,6 +217,18 @@ def apply_status_change(
     by the same edit is dropped. Stages the rows on ``db``; the caller commits.
     """
 
+    departed_now = from_status not in (
+        EMPLOYEE_STATUS_RESIGNED,
+        EMPLOYEE_STATUS_TERMINATED,
+    ) and employee.status in (EMPLOYEE_STATUS_RESIGNED, EMPLOYEE_STATUS_TERMINATED)
+    if departed_now:
+        actor = None
+        if actor_user_id is not None:
+            actor_user = db.get(User, actor_user_id)
+            if actor_user is not None:
+                actor = actor_user.display_name or actor_user.email
+        auth_service.disable_departed_employee_users(db, employee.id, actor=actor)
+
     was_working = from_status in WORKING_STATUSES
     is_working = employee.status in WORKING_STATUSES
     if was_working == is_working:
@@ -266,6 +284,7 @@ def apply_status_change(
             reason=None,
             previous_duty=previous_duty,
         )
+        employee.works_with = works_with_after(employee.duty_unit, unit, employee.works_with)
         employee.duty_unit = unit
         employee.duty_post = post
         db.flush()
@@ -414,6 +433,7 @@ def transfer(
                 effective_at=effective_at,
             )
             _enqueue_assignment_reevaluation(db, employee_id=emp.id, effective_at=effective_at)
+            emp.works_with = works_with_after(emp.duty_unit, to_unit, emp.works_with)
             emp.duty_unit = to_unit
             emp.duty_post = to_post
             workforce_schedule_service.reconcile_duty_crew_membership(
@@ -451,6 +471,7 @@ def transfer(
             effective_at=effective_at,
         )
         _enqueue_assignment_reevaluation(db, employee_id=emp.id, effective_at=effective_at)
+        emp.works_with = works_with_after(emp.duty_unit, to_unit, emp.works_with)
         emp.duty_unit = to_unit
         emp.duty_post = to_post
         workforce_schedule_service.reconcile_duty_crew_membership(

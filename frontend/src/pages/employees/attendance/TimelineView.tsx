@@ -6,6 +6,7 @@
 
 import { useContext } from 'react'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -103,7 +104,7 @@ export function TimelineView({
           >
             <header className="flex flex-wrap items-center gap-2.5 border-b border-hairline px-4 py-2.5">
               <h3 className="text-[0.82em] font-bold">{t(`attendance.shift.${shiftCode}`, shiftCode)}</h3>
-              <span dir="auto" className="isolate-bidi text-[0.76em] text-muted-foreground">{unit}</span>
+              <span dir="auto" className="isolate-bidi text-[0.76em] text-muted-foreground">{unitLabel(unit, t)}</span>
               <span className="text-[0.72em] text-muted-foreground">
                 {t('attendance.timeline.schedule')}{' '}
                 <bdi dir="ltr">{siteTime(first?.scheduled_start_at)} – {siteTime(first?.scheduled_end_at)}</bdi>

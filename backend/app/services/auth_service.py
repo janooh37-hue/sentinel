@@ -452,11 +452,8 @@ def set_status(db: Session, user_id: int, status: str, *, actor: str | None = No
                 "Cannot disable the last active admin. Promote another admin first.",
                 http_status=409,
             )
-        user.status = "disabled"
-        user.locked_at = None
-        _audit(db, actor, "disable", user)
-        # Same commit as the session revocation below (it commits staged work).
-        revoke_user_sessions(db, user.id)
+        _stage_disable(db, user, actor=actor)
+        db.commit()
         db.refresh(user)
         return user
 
@@ -770,6 +767,55 @@ def resolve_session_hash(db: Session, token_hash: str, *, touch: bool = True) ->
     return user
 
 
+def _stage_disable(db: Session, user: User, *, actor: str | None = None) -> None:
+    """Stage disabling ``user`` without committing.
+
+    Clears any timed lock, revokes live sessions, drops push subscriptions and
+    records the audit entry. Callers own the transaction so the disable commits
+    or rolls back together with the change that triggered it.
+    """
+    user.status = "disabled"
+    user.locked_at = None
+    db.execute(
+        update(AuthSessionModel)
+        .where(AuthSessionModel.user_id == user.id, AuthSessionModel.revoked.is_(False))
+        .values(revoked=True)
+    )
+    db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id))
+    _audit(db, actor, "disable", user)
+
+
+def disable_departed_employee_users(
+    db: Session, employee_id: str, *, actor: str | None = None
+) -> list[User]:
+    """Stage disabling every active/locked login linked to a departed employee.
+
+    Pending/rejected requests cannot sign in and are left untouched rather than
+    inventing a disable state for them. The last active admin is kept active so
+    a departure can never lock everyone out; the skip is logged and audited.
+    Caller commits.
+    """
+    users = list(db.scalars(select(User).where(User.employee_id == employee_id).order_by(User.id)))
+    changed: list[User] = []
+    for user in users:
+        if user.status not in ("active", "locked"):
+            continue
+        # Flush earlier loop iterations so a job flipping several employees sees
+        # admins it already disabled, not just committed rows.
+        db.flush()
+        if _is_last_active_admin(db, user):
+            log.warning(
+                "Keeping login %s active: employee %s departed but this is the last active admin",
+                user.id,
+                employee_id,
+            )
+            _audit(db, actor, "disable_skipped", user, {"reason": "last_active_admin"})
+            continue
+        _stage_disable(db, user, actor=actor)
+        changed.append(user)
+    return changed
+
+
 def revoke_user_sessions(db: Session, user_id: int) -> int:
     """Mark every one of a user's sessions revoked. Returns the count.
 
@@ -875,7 +921,9 @@ def revoke_session(db: Session, raw_token: str, device: LogoutRequest | None = N
 # ─── Projection ─────────────────────────────────────────────────────────────────
 
 
-def to_session_user(db: Session, user: User) -> SessionUser:
+def to_session_user(db: Session, user: User, *, raw_token: str | None = None) -> SessionUser:
+    """``raw_token`` is the caller's own session cookie; with it the answer
+    carries the key of that session's on-device copy."""
     employee = db.get(Employee, user.employee_id) if user.employee_id else None
     return SessionUser(
         id=user.id,
@@ -894,6 +942,15 @@ def to_session_user(db: Session, user: User) -> SessionUser:
         has_signature=user_signature_service.resolve_signature(user) is not None,
         idle_lock_seconds=user.idle_lock_seconds,
         lock_layout=user.lock_layout,
+        device_cache_key=security.derive_device_cache_key(
+            raw_token,
+            user_id=user.id,
+            password_hash=user.password_hash,
+            role=user.role,
+            capabilities=perm_service.effective_caps(db, user),
+        )
+        if raw_token
+        else None,
     )
 
 
@@ -1052,6 +1109,7 @@ __all__ = [
     "count_active_admins",
     "count_users",
     "create_user",
+    "disable_departed_employee_users",
     "get_by_email",
     "list_audit",
     "list_users",

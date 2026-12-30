@@ -6,7 +6,7 @@
  * Uses the real English and Arabic bundles.
  */
 import type { ReactNode } from 'react'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -80,6 +80,76 @@ function railLabels(): string[] {
     .getAllByRole('button')
     .map((button) => button.textContent ?? '')
 }
+
+test('people on the second page of the roster are listed too', async () => {
+  const firstPage = Array.from({ length: 500 }, (_, index) => ({
+    id: `G4${index}`, name_en: `First Page ${index}`, name_ar: null,
+    duty_unit: 'السرية الثانية', duty_post: null, status: 'Active',
+  }))
+  const secondPage = [
+    ...Array.from({ length: 41 }, (_, index) => ({
+      id: `G5${index}`, name_en: `Second Page ${index}`, name_ar: null,
+      duty_unit: UNIT, duty_post: null, status: 'Active',
+    })),
+    { id: 'G599', name_en: 'Late Forty Two', name_ar: null, duty_unit: UNIT, duty_post: 'Gate', status: 'Active' },
+  ]
+  vi.mocked(api.lookupEmployees).mockImplementation(async ({ offset = 0 } = {}) =>
+    ({ items: offset === 0 ? firstPage : secondPage, total: 542, limit: 500, offset }) as never)
+  renderPage()
+
+  const unitButton = await screen.findByRole('button', { name: new RegExp(`${UNIT}42`) })
+  await userEvent.click(unitButton)
+  expect(await screen.findByLabelText('Select Late Forty Two')).toBeInTheDocument()
+  expect(railLabels()).toContain('السرية الثانية500')
+  expect(api.lookupEmployees).toHaveBeenCalledWith({ limit: 500, offset: 500 })
+})
+
+test('a failed later roster page shows the load error and no partial roster', async () => {
+  const firstPage = Array.from({ length: 500 }, (_, index) => ({
+    id: `G4${index}`, name_en: `First Page ${index}`, name_ar: null,
+    duty_unit: UNIT, duty_post: null, status: 'Active',
+  }))
+  vi.mocked(api.lookupEmployees)
+    .mockResolvedValueOnce({ items: firstPage, total: 542, limit: 500, offset: 0 } as never)
+    .mockRejectedValueOnce(new Error('page 2 failed'))
+  renderPage()
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Couldn't load the roster/)
+  expect(screen.queryByLabelText('Select First Page 0')).not.toBeInTheDocument()
+  expect(api.lookupEmployees).toHaveBeenCalledWith({ limit: 500, offset: 500 })
+})
+test('people past the first page of the roster are listed too', async () => {
+  const late = { id: 'T0012', name_en: 'Late Seven', name_ar: null, duty_unit: 'العنصر النسائي', duty_post: null, status: 'Active' }
+  vi.mocked(api.lookupEmployees).mockImplementation(async ({ offset = 0 } = {}) =>
+    ({ items: offset === 0 ? ROSTER : [late], total: ROSTER.length + 1 }) as never)
+  renderPage()
+  await userEvent.click(await screen.findByRole('button', { name: /Female Staff/ }))
+  expect(await screen.findByLabelText('Select Late Seven')).toBeInTheDocument()
+  expect(railLabels()).toContain('Female Staff1')
+})
+
+test('female staff are listed by position, highest first, with their post', async () => {
+  const woman = (id: string, position_ar: string | null, duty_post: string | null, position: string | null = null): object =>
+    ({ id, name_en: id, name_ar: null, position, position_ar, duty_unit: 'العنصر النسائي', duty_post, status: 'Active' })
+  vi.mocked(api.lookupEmployees).mockResolvedValue({
+    items: [
+      woman('T1', null, 'Gate'), woman('T2', 'حارس امن', 'Gate'), woman('T3', 'كاتبة', null),
+      woman('T4', 'مشرفة', 'Desk'), woman('T5', null, null, 'Security Guard'), woman('T6', 'رئيس قسم النزيلات', 'Desk'),
+    ],
+    total: 6,
+  } as never)
+  renderPage()
+  await screen.findByLabelText('Select T6')
+  const order = (): string[] => screen.getAllByRole('checkbox').map((box) => box.getAttribute('aria-label')!.slice(-2))
+  expect(order()).toEqual(['T6', 'T4', 'T2', 'T5', 'T3', 'T1'])
+  expect(screen.getByText('Head of the Female Inmates Section')).toBeInTheDocument()
+  expect(screen.getByText('No position set')).toBeInTheDocument()
+  expect(screen.getAllByText('Security Guard')).toHaveLength(1)
+  expect(screen.getAllByText('Desk')).toHaveLength(2)
+  await act(async () => { await i18n.changeLanguage('ar') })
+  expect(screen.getByText('رئيس قسم النزيلات')).toBeInTheDocument()
+  expect(railLabels()).toContain('العنصر النسائي6')
+})
 
 test('departed staff get their own groups after Unassigned and leave the tallies', async () => {
   renderPage()

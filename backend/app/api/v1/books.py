@@ -881,7 +881,7 @@ def _fill_draft_fields(
 def list_books(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_paper_access)],
-    category_id: str | None = None,
+    category_id: Annotated[list[str] | None, Query()] = None,
     service_id: str | None = None,
     direction: str | None = None,
     approval_state: str | None = None,

@@ -17105,6 +17105,8 @@ export interface components {
             duty_unit?: string | null;
             /** Duty Post */
             duty_post?: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Notes */
             notes?: string | null;
             /** Passport No */
@@ -17295,6 +17297,8 @@ export interface components {
             duty_unit?: string | null;
             /** Duty Post */
             duty_post?: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Status */
             status: string;
         };
@@ -17319,6 +17323,8 @@ export interface components {
             duty_unit?: string | null;
             /** Duty Post */
             duty_post?: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Status */
             status: string;
             /** Nationality */
@@ -17421,6 +17427,8 @@ export interface components {
             duty_unit: string | null;
             /** Duty Post */
             duty_post: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Notes */
             notes: string | null;
             /** Passport No */
@@ -17560,6 +17568,8 @@ export interface components {
             transfer_return_date?: string | null;
             /** Effective Date */
             effective_date?: string | null;
+            /** Seen At */
+            seen_at?: string | null;
             /** Site */
             site?: ("al_wathba_1" | "al_wathba_2") | null;
             /** Department */
@@ -17574,6 +17584,8 @@ export interface components {
             duty_unit?: string | null;
             /** Duty Post */
             duty_post?: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Notes */
             notes?: string | null;
             /** Passport No */
@@ -18786,6 +18798,11 @@ export interface components {
             rank?: number | null;
             /** Department */
             department: string;
+            /**
+             * Duty Unit
+             * @default الدوام الرسمي
+             */
+            duty_unit: string;
             /** Duty Post */
             duty_post: string;
             /** Group */
@@ -23558,6 +23575,8 @@ export interface components {
              * @default band
              */
             lock_layout: string;
+            /** Device Cache Key */
+            device_cache_key?: string | null;
         };
         /** SetEmployeePlacesRequest */
         SetEmployeePlacesRequest: {
@@ -39148,7 +39167,7 @@ export interface operations {
     list_books_api_v1_books_get: {
         parameters: {
             query?: {
-                category_id?: string | null;
+                category_id?: string[] | null;
                 service_id?: string | null;
                 direction?: string | null;
                 approval_state?: string | null;

@@ -3,18 +3,27 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 from datetime import UTC, date, timedelta
 from typing import cast
 
 from sqlalchemy import ColumnElement, delete, func, select
+from sqlalchemy import case as sql_case
 from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.clock import organization_today, utcnow
+from app.core.duty import FEMALE_STAFF_UNIT, OFFICE_UNIT
 from app.db import models as m
 from app.db.repos._locking import begin_immediate_if_idle
-from app.db.workforce_models import AttendanceCase, DutyAssignmentEvent, WorkShiftOverride
+from app.db.workforce_models import (
+    AttendanceCase,
+    DutyAssignmentEvent,
+    WorkCrew,
+    WorkCrewMembership,
+    WorkShiftOverride,
+)
 from app.schemas.employee import WORKING_STATUSES
 from app.schemas.friday_duty import (
     FridayAttendance,
@@ -44,9 +53,8 @@ from app.services.office_holidays import confirmed_office_holidays
 from app.services.workforce_etag import etag_for, require_if_match
 from app.services.workforce_leave import excusing_span
 from app.services.workforce_schedule_service import FRIDAY_ROSTER_CORRELATION_PREFIX
-from app.services.workforce_seed_service import DUTY_UNIT_TO_CREW, OFFICE_CREW_CODE
+from app.services.workforce_seed_service import OFFICE_CREW_CODE
 
-_OFFICE = next(unit for unit, code in DUTY_UNIT_TO_CREW.items() if code == OFFICE_CREW_CODE)
 _ANCHOR = date(2026, 12, 11)
 _WEEK = timedelta(weeks=1)
 #: The first Friday with regular scans from both groups. Older ones cannot be recorded.
@@ -56,7 +64,12 @@ _LIVE = {"attendance", "group_history", "rank"}
 _PLAIN_ALEF = str.maketrans("أإآ", "ااا")
 #: Job titles from the employee profile, highest first, written with plain alef. Timesheet
 #: designations are client-facing labels, not real grades, so they must not order people.
-_TITLE_ORDER = ("مدير المشروع", "مدير فرع", "مناوب عام", "مشرف", "مساعد مشرف", "حارس امن")
+#: The staff list sorts by the same order (``frontend/src/lib/positions.ts``).
+_TITLE_ORDER = (
+    "مدير المشروع", "مدير فرع", "رئيس قسم", "مناوب عام", "مشرف", "مساعد مشرف", "حارس امن",
+)  # fmt: skip
+#: "مشرفة" ranks with "مشرف".
+_FEMININE = re.compile(r"ة\b")
 
 
 def upcoming(today: date | None = None) -> date:
@@ -211,7 +224,8 @@ def issued(
 
 def _title_rank(title: str) -> int | None:
     """Where a profile job title sorts on the roster; 1 is highest, None is not listed."""
-    plain = " ".join(title.translate(_PLAIN_ALEF).split()).removeprefix("قائم باعمال ")
+    plain = _FEMININE.sub("", " ".join(title.translate(_PLAIN_ALEF).split()))
+    plain = plain.removeprefix("قائم باعمال ")
     for rank, listed in enumerate(_TITLE_ORDER, 1):
         if plain == listed or plain.startswith(f"{listed} "):
             return rank
@@ -290,6 +304,7 @@ class _Rotation:
         }
         #: Where people who have moved since worked on a finished Friday.
         self.posts: dict[str, tuple[str, str]] = {}
+        self.units: dict[str, str] = {}
         eligible = self._eligible(start, end)
         staff = db.execute(
             select(m.Employee, m.FridayMember, eligible.label("eligible"))
@@ -323,12 +338,33 @@ class _Rotation:
         serving = (employee.doj.is_(None) | (employee.doj <= end)) & (
             employee.end_date.is_(None) | (employee.end_date >= start)
         )
-        office = func.trim(employee.duty_unit) == _OFFICE
+        home_unit = func.trim(employee.duty_unit)
+        opens = friday_window(end)[0]
+        # Female staff on a company's shifts follow that rotation, not the office groups.
+        # Their crew on that day decides; without one yet, whom they are to work with.
+        crew_then = (
+            select(WorkCrew.code)
+            .join(WorkCrewMembership, WorkCrew.id == WorkCrewMembership.crew_id)
+            .where(
+                WorkCrewMembership.employee_id == employee.id,
+                WorkCrewMembership.effective_from <= opens,
+                WorkCrewMembership.effective_to.is_(None)
+                | (WorkCrewMembership.effective_to > opens),
+            )
+            .limit(1)
+            .scalar_subquery()
+        )
+        planned = sql_case(
+            (func.coalesce(employee.works_with, OFFICE_UNIT) == OFFICE_UNIT, OFFICE_CREW_CODE),
+            else_="",
+        )
+        office_crew = func.coalesce(crew_then, planned) == OFFICE_CREW_CODE
+        office = (home_unit == OFFICE_UNIT) | ((home_unit == FEMALE_STAFF_UNIT) & office_crew)
         working = employee.status.in_(WORKING_STATUSES)
         if not _recording(end):
             return serving & office & working
         # A finished Friday belongs to whoever was in the office then, not today.
-        units: dict[str, str] = {}
+        units = self.units
         # A return can be entered days later; the status history has its real date.
         returned = {
             employee_id
@@ -365,7 +401,10 @@ class _Rotation:
         grouped = employee.id.in_(select(m.FridayMember.employee_id)) | employee.id.in_(
             self.changes
         )
-        then_office = employee.id.in_([key for key, unit in units.items() if unit == _OFFICE])
+        then_office = employee.id.in_([key for key, was in units.items() if was == OFFICE_UNIT]) | (
+            employee.id.in_([key for key, was in units.items() if was == FEMALE_STAFF_UNIT])
+            & office_crew
+        )
         still_office = office & (employee.id.not_in(units) | then_office)
         served = working | employee.end_date.is_not(None) | then_office
         return serving & (
@@ -425,9 +464,13 @@ class _Rotation:
             if member is None and assigned and changes:
                 branch = changes[-1].previous_branch
             department, duty_post = self.posts.get(eid, (emp.department or "", emp.duty_post or ""))
+            unit = self.units.get(eid, (emp.duty_unit or "").strip())
+            if unit != FEMALE_STAFF_UNIT:
+                unit = OFFICE_UNIT
             if eid in confirmed:
                 # A later transfer must not move a duty already recorded.
                 department = confirmed[eid].snapshot["department"]
+                unit = confirmed[eid].snapshot.get("duty_unit", OFFICE_UNIT)
                 duty_post = confirmed[eid].snapshot["duty_post"]
                 branch = confirmed[eid].snapshot["group_branch"]
             leave = self.leave.get((day, eid))
@@ -458,10 +501,11 @@ class _Rotation:
                 position_en=emp.position or "",
                 rank=None if calendar else _title_rank(title),
                 department=department,
+                duty_unit=unit,
                 duty_post=duty_post,
                 group=assigned,
                 group_branch=branch,
-                branch=branch or department or _OFFICE,
+                branch=branch or department or unit,
                 post=duty_post,
                 status=status,
                 cover=False,
@@ -549,7 +593,7 @@ def _apply(row: FridayPerson, edit: FridayEdit, group: Group) -> None:
             edit.reason = None
         row.cover = edit.reason == "cover"
     row.post = edit.post or row.duty_post
-    row.branch = edit.branch or row.group_branch or row.department or _OFFICE
+    row.branch = edit.branch or row.group_branch or row.department or row.duty_unit
     row.edit = edit
     if "override" in row.changes:
         row.changes.remove("override")

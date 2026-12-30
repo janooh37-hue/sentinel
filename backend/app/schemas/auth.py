@@ -73,6 +73,9 @@ class SessionUser(BaseModel):
     has_signature: bool = False
     idle_lock_seconds: int = 1800
     lock_layout: str = "band"
+    # Key for the encrypted on-device copy (frontend lib/deviceCache). Only
+    # ``/auth/me`` and ``/auth/login`` fill it, and neither may be cached.
+    device_cache_key: str | None = None
 
 
 class RegisterResult(BaseModel):
