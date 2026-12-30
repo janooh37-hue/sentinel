@@ -77047,7 +77047,7 @@
           "employee_ids"
         ],
         "title": "PlaceOfWorkRead",
-        "description": "A place of work in use and who works exactly there."
+        "description": "A place of work and the employees recorded exactly there."
       },
       "PostDetail": {
         "properties": {

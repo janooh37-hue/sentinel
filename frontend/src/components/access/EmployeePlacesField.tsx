@@ -3,12 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, MapPin, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, apiErrorMessage, type AdminUserRead, type EmployeePlace } from '@/lib/api'
 import { chosenEmployees, covers, placeKey, placeOf, placeTree, togglePlace, type PlaceNode } from '@/lib/employeePlaces'
 import { unitLabel } from '@/lib/dutyUnits'
+import { useKeptRead } from '@/lib/keptRead'
 import { searchKey } from '@/lib/searchKey'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
@@ -78,7 +80,7 @@ function PlaceChooser({ value, onChange, employeeId, disabled }: {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const placesQuery = useQuery({ queryKey: ['employee-places'], queryFn: api.listPlacesOfWork, staleTime: 60_000 })
-  const offered = placesQuery.data
+  const { data: offered, failed, refreshFailed } = useKeptRead(placesQuery)
   const tree = useMemo(() => placeTree(offered ?? []), [offered])
   const own = useMemo(() => placeOf(offered ?? [], employeeId), [employeeId, offered])
   const needle = searchKey(query)
@@ -89,24 +91,25 @@ function PlaceChooser({ value, onChange, employeeId, disabled }: {
     [t(`employees.site.${place.site}`), unitLabel(place.duty_unit, t), place.duty_post].filter(Boolean).join(' · ')
   const toggle = (place: EmployeePlace): void => onChange(togglePlace(value, place))
 
-  if (placesQuery.isError) {
+  if (failed) {
     return <EmptyState message={t('access.places.loadError')} actionLabel={t('common.retry')} onAction={() => void placesQuery.refetch()} />
   }
   if (!offered) return <Skeleton className="h-48 w-full rounded-xl" />
 
   const total = chosenEmployees(offered, value, employeeId).size
 
-  const row = (node: PlaceNode, level: number): React.JSX.Element | null => {
+  // `found`: the search already named a larger place around this one.
+  const row = (node: PlaceNode, level: number, found: boolean): React.JSX.Element | null => {
     const { place, count, children } = node
     const key = placeKey(place)
-    const hit = needle === '' || searchKey(nameOf(place)).includes(needle)
+    const hit = found || needle === '' || searchKey(nameOf(place)).includes(needle)
     // A match shows with everything under it; otherwise only its matching parts.
     const inside = children.filter((child) => hit || matches(child, needle, nameOf))
     if (!hit && inside.length === 0) return null
     const chosen = value.some((item) => placeKey(item) === key)
     const included = !chosen && value.some((item) => covers(item, place))
     const expandable = level === 1 && children.length > 0
-    const expanded = level === 0 || (needle !== '' && !hit) || open.has(key)
+    const expanded = level === 0 || open.has(key) || (needle !== '' && children.some((child) => matches(child, needle, nameOf)))
     return (
       <li key={key}>
         <div className={cn('flex items-center gap-1', level === 1 && 'ps-5', level === 2 && 'ps-11')}>
@@ -137,14 +140,15 @@ function PlaceChooser({ value, onChange, employeeId, disabled }: {
             </button>
           ) : level === 1 ? <span aria-hidden className="w-11 shrink-0" /> : null}
         </div>
-        {expanded && inside.length > 0 ? <ul>{inside.map((child) => row(child, level + 1))}</ul> : null}
+        {expanded && inside.length > 0 ? <ul>{inside.map((child) => row(child, level + 1, hit))}</ul> : null}
       </li>
     )
   }
-  const rows = tree.map((node) => row(node, 0)).filter(Boolean)
+  const rows = tree.map((node) => row(node, 0, false)).filter(Boolean)
 
   return (
     <div className="flex flex-col gap-3">
+      {refreshFailed ? <DashboardAlert message={t('common.refreshFailed')} onRetry={placesQuery.refetch} /> : null}
       {own !== null && !value.some((place) => covers(place, own)) ? (
         <button
           type="button"

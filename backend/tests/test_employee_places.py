@@ -256,14 +256,18 @@ def test_unusable_places_create_no_account(world, role, places, status):
     assert db.scalar(select(User).where(User.email == "bad@example.test")) is None
 
 
-def test_places_offered_are_the_ones_in_use(world):
-    db, _user, admin = world
-    for g, unit, post in (("G10", OFFICE, MESSENGERS), ("G11", None, "ليوان")):
+def test_each_place_counts_exactly_the_employees_it_lets_an_account_choose(world):
+    db, user, admin = world
+    for g, status, unit, post in (
+        ("G10", "Resigned", None, None),
+        ("G11", "Active", None, "ليوان"),
+        ("G12", "Transferred", OFFICE, MESSENGERS),
+    ):
         db.add(
             Employee(
                 id=g,
                 name_en=g,
-                status="Resigned" if g == "G10" else "Active",
+                status=status,
                 site="al_wathba_2",
                 duty_unit=unit,
                 duty_post=post,
@@ -272,11 +276,22 @@ def test_places_offered_are_the_ones_in_use(world):
     db.commit()
     rows = _client(db, admin).get("/api/v1/auth/employee-places").json()
     offered = {(r["site"], r["duty_unit"], r["duty_post"]): r["employee_ids"] for r in rows}
-    # The stray space is gone, departed staff are left out, and a location without
-    # its unit counts under the site.
-    assert offered["al_wathba_2", OFFICE, MESSENGERS] == ["G1"]
-    assert offered["al_wathba_2", None, None] == ["G11", "G5"]
+    # The stray space is gone, and a location without its unit counts under the site.
+    assert offered["al_wathba_2", OFFICE, MESSENGERS] == ["G1", "G12"]
+    assert offered["al_wathba_2", None, None] == ["G10", "G11", "G5"]
     assert offered["al_wathba_1", COMPANY, "ليوان"] == ["G4"]
+
+    # What the administrator is told is what the person's lists then hold.
+    for place in ({"site": "al_wathba_2"}, MESSENGERS_PLACE):
+        user.employee_places = [place]
+        db.commit()
+        counted = {
+            g
+            for r in rows
+            if all(r[key] == value for key, value in place.items())
+            for g in r["employee_ids"]
+        }
+        assert _names(_client(db, user)) == counted | {"G9"}
 
 
 def test_only_an_admin_sets_places(world):

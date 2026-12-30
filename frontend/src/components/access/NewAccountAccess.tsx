@@ -4,10 +4,12 @@ import { useTranslation } from 'react-i18next'
 
 import { canLimitEmployees, EmployeePlacesField } from '@/components/access/EmployeePlacesField'
 import { ServicePermissionsEditor } from '@/components/access/ServicePermissionsEditor'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { EmptyState } from '@/components/ui/empty-state'
 import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, type EmployeePlace, type InitialPermission, type UserRole } from '@/lib/api'
+import { useKeptRead } from '@/lib/keptRead'
 import {
   applyPermissionChanges,
   copiedAccess,
@@ -55,6 +57,7 @@ export function useNewAccountAccess(role: UserRole, employeeId: string | null, e
     queryFn: () => api.getRolePermissions(role),
     enabled: load,
   })
+  const roleRead = useKeptRead(roleQuery)
   const templatesQuery = useQuery({ queryKey: ['templates'], queryFn: api.listTemplates, staleTime: Infinity, enabled: load })
   const usersQuery = useQuery({ queryKey: ['auth-users'], queryFn: api.listAuthUsers, enabled: load })
   const sourceId = start === START_ROLE || start === START_LEDGER ? null : Number(start)
@@ -63,26 +66,34 @@ export function useNewAccountAccess(role: UserRole, employeeId: string | null, e
     queryFn: () => api.getUserPermissions(sourceId!),
     enabled: load && sourceId !== null,
   })
+  const sourceRead = useKeptRead(sourceQuery)
+  const catalogReady = catalog.status === 'ready' || catalog.refreshFailed
   const people = (usersQuery.data ?? []).filter(
     (user) => user.status === 'active' && (user.role === 'operator' || user.role === 'manager'),
   )
 
   const access = useMemo<AccessState | null>(() => {
-    if (!roleQuery.data || catalog.status !== 'ready') return null
-    const roleDefaults = new Set(roleQuery.data.role_defaults)
+    if (!roleRead.data || !catalogReady) return null
+    const roleDefaults = new Set(roleRead.data.role_defaults)
     let base: Set<string>
     if (sourceId !== null) {
-      if (!sourceQuery.data) return null
-      base = copiedAccess(sourceQuery.data, catalog.entries, roleDefaults)
+      if (!sourceRead.data) return null
+      base = copiedAccess(sourceRead.data, catalog.entries, roleDefaults)
     } else base = start === START_LEDGER ? ledgerWriterAccess(catalog.entries) : roleDefaults
     return {
       effective: applyPermissionChanges(base, edits, roleDefaults),
       roleDefaults,
-      ceiling: roleQuery.data.ceiling === null ? null : new Set(roleQuery.data.ceiling),
+      ceiling: roleRead.data.ceiling === null ? null : new Set(roleRead.data.ceiling),
     }
-  }, [catalog.entries, catalog.status, edits, roleQuery.data, sourceId, sourceQuery.data, start])
+  }, [catalog.entries, catalogReady, edits, roleRead.data, sourceId, sourceRead.data, start])
 
-  const failed = roleQuery.isError || catalog.status === 'error' || (sourceId !== null && sourceQuery.isError)
+  const failed = roleRead.failed || (catalog.status === 'error' && !catalog.refreshFailed) || (sourceId !== null && sourceRead.failed)
+  const stale = roleRead.refreshFailed || catalog.refreshFailed || (sourceId !== null && sourceRead.refreshFailed)
+  const reload = (): void => {
+    void roleQuery.refetch()
+    void queryClient.invalidateQueries({ queryKey: ['capability-catalog'] })
+    if (sourceId !== null) void sourceQuery.refetch()
+  }
 
   const section = isAdmin ? (
     <p className="text-[0.85em] text-muted-foreground">{t('access.create.adminAccess')}</p>
@@ -92,7 +103,7 @@ export function useNewAccountAccess(role: UserRole, employeeId: string | null, e
         <h3 className="text-[0.95em] font-semibold text-foreground">{t('access.create.accessTitle')}</h3>
         <p className="mt-0.5 text-[0.8em] text-muted-foreground">{t('access.create.accessHint')}</p>
       </div>
-      {roleQuery.data?.ceiling === null ? (
+      {roleRead.data?.ceiling === null ? (
         <div className="flex flex-col gap-1.5">
           <label htmlFor={startId} className="text-[0.8em] font-medium text-foreground">{t('access.create.startFrom')}</label>
           <select
@@ -126,16 +137,13 @@ export function useNewAccountAccess(role: UserRole, employeeId: string | null, e
         <EmptyState
           message={t('access.permissions.loadError')}
           actionLabel={t('common.retry')}
-          onAction={() => {
-            void roleQuery.refetch()
-            void queryClient.invalidateQueries({ queryKey: ['capability-catalog'] })
-            if (sourceId !== null) void sourceQuery.refetch()
-          }}
+          onAction={reload}
         />
       ) : access === null ? (
         <Skeleton className="h-64 w-full rounded-xl" />
       ) : (
         <>
+        {stale ? <DashboardAlert message={t('common.refreshFailed')} onRetry={reload} /> : null}
         {canLimitEmployees(role) ? (
           <EmployeePlacesField
             key={`${role}:${start}`}

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { api, type CapabilityRead } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
+import { useKeptRead } from '@/lib/keptRead'
 import { scopedRoleOf } from '@/lib/scopedRole'
 
 const ROLES = new Set(['operator', 'manager', 'admin', 'inmate_reporter', 'fleet_reporter'])
@@ -83,6 +84,9 @@ export function isolateBidi(value: string): string {
 
 export interface CapabilityCatalog {
   status: 'loading' | 'error' | 'ready'
+  /** With `status: 'error'`: `entries` still holds the last loaded catalog. */
+  refreshFailed: boolean
+  refetch: () => Promise<unknown>
   entries: readonly CapabilityRead[]
   byId: ReadonlyMap<string, CapabilityRead>
   requestState: (id: string) => CapabilityRequestState
@@ -98,7 +102,8 @@ export function useCapabilityCatalog(): CapabilityCatalog {
     enabled: authStatus === 'authed' && user != null && !scoped,
     staleTime: 5 * 60_000,
   })
-  const entries = query.data ?? EMPTY_CATALOG
+  const { data, refreshFailed } = useKeptRead(query)
+  const entries = data ?? EMPTY_CATALOG
   const byId = useMemo(
     () => new Map(entries.map((entry) => [entry.id, entry])),
     [entries],
@@ -107,6 +112,8 @@ export function useCapabilityCatalog(): CapabilityCatalog {
 
   return {
     status,
+    refreshFailed,
+    refetch: query.refetch,
     entries,
     byId,
     requestState: (id: string): CapabilityRequestState => {

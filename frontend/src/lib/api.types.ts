@@ -22104,7 +22104,7 @@ export interface components {
         };
         /**
          * PlaceOfWorkRead
-         * @description A place of work in use and who works exactly there.
+         * @description A place of work and the employees recorded exactly there.
          */
         PlaceOfWorkRead: {
             /**

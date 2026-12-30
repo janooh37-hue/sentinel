@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api, type AdminUserRead, type EmployeePlace } from '@/lib/api'
+import { api, ApiError, type AdminUserRead, type EmployeePlace } from '@/lib/api'
 import i18n from '@/lib/i18n'
 
 import { EmployeePlacesSection } from './EmployeePlacesField'
@@ -19,9 +19,10 @@ function section(places: EmployeePlace[] | null): React.JSX.Element {
 
 function open(places: EmployeePlace[] | null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(section(places), {
+  const view = render(section(places), {
     wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   })
+  return { client, ...view }
 }
 
 beforeEach(async () => {
@@ -48,4 +49,60 @@ it('keeps a choice being edited when another admin saves one', async () => {
   expect(screen.getByRole('button', { name: 'Save places' })).toBeEnabled()
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(screen.getByRole('radio', { name: limited })).toBeChecked()
+})
+
+describe('searching the places', () => {
+  const unit = 'الدوام الرسمي'
+  beforeEach(() => {
+    vi.mocked(api.listPlacesOfWork).mockResolvedValue([
+      { site: 'al_wathba_2', duty_unit: unit, duty_post: 'messengers', employee_ids: ['G1'] },
+      { site: 'al_wathba_2', duty_unit: unit, duty_post: 'archive', employee_ids: ['G2'] },
+      { site: 'al_wathba_1', duty_unit: 'السرية الأولى', duty_post: 'gate', employee_ids: ['G3'] },
+    ])
+  })
+  const search = async (text: string) => userEvent.type(await screen.findByRole('searchbox'), text)
+  const place = (name: string) => within(screen.getByRole('list', { name: 'Places of work' })).queryByRole('checkbox', { name: new RegExp(name) })
+
+  it('keeps every location under a unit it finds', async () => {
+    open([])
+    await search(unit)
+    expect(place('السرية الأولى')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: `Duty locations in ${unit}` }))
+    expect(place('messengers')).toBeVisible()
+    expect(place('archive')).toBeVisible()
+  })
+
+  it('keeps every unit and location under a site it finds', async () => {
+    open([])
+    await search(i18n.t('employees.site.al_wathba_2'))
+    await userEvent.click(screen.getByRole('button', { name: `Duty locations in ${unit}` }))
+    expect(place('messengers')).toBeVisible()
+    expect(place('gate')).not.toBeInTheDocument()
+  })
+
+  it('opens a unit to the one location it finds', async () => {
+    open([])
+    await search('archive')
+    expect(place('archive')).toBeVisible()
+    expect(place('messengers')).not.toBeInTheDocument()
+  })
+})
+
+it('keeps the list and the search through a failed refresh, and drops them when access is refused', async () => {
+  const { client } = open([])
+  await userEvent.type(await screen.findByRole('searchbox'), 'wathba')
+  const refresh = () => act(() => client.invalidateQueries({ queryKey: ['employee-places'] }))
+
+  vi.mocked(api.listPlacesOfWork).mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'x'))
+  await refresh()
+  expect(await screen.findByText("Couldn't refresh. Showing the last loaded data.")).toBeVisible()
+  expect(screen.getByRole('searchbox')).toHaveValue('wathba')
+
+  vi.mocked(api.listPlacesOfWork).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'x'))
+  await refresh()
+  await waitFor(() => expect(screen.queryByRole('searchbox')).not.toBeInTheDocument())
+  // A later outage does not bring back what was refused.
+  vi.mocked(api.listPlacesOfWork).mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'x'))
+  await refresh()
+  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
 })

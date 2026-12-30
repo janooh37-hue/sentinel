@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -80,9 +80,9 @@ function queryClient(): QueryClient {
   })
 }
 
-function renderPage(path = '/') {
+function renderPage(path = '/', client = queryClient()) {
   render(
-    <QueryClientProvider client={queryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <AccessRequestsPage />
       </MemoryRouter>
@@ -412,6 +412,27 @@ describe('Access chosen with the account', () => {
     await startCreating()
     expect(await screen.findByText("Couldn't load permissions.")).toBeVisible()
     expect(screen.getAllByRole('button', { name: 'Create account' }).at(-1)).toBeDisabled()
+  })
+
+  it.each(['auth-users', 'role-permissions', 'capability-catalog'])('keeps the choices on a request through an outage of %s', async (key) => {
+    vi.mocked(api.listAuthUsers).mockResolvedValue([user({ status: 'pending' })])
+    vi.spyOn(api, 'listPlacesOfWork').mockResolvedValue([])
+    const client = queryClient()
+    renderPage('/', client)
+    await screen.findByText('Test User')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Show details' })[0]!)
+    await userEvent.click(screen.getByRole('checkbox', { name: 'No employee link' }))
+    const limited = await screen.findByRole('radio', { name: 'Only employees from chosen places of work' })
+    await userEvent.click(limited)
+    for (const read of [api.listAuthUsers, api.getRolePermissions, api.listCapabilities]) {
+      vi.mocked(read).mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'x'))
+    }
+    await act(() => client.invalidateQueries({ queryKey: [key] }))
+    expect(await screen.findByText("Couldn't refresh. Showing the last loaded data.")).toBeVisible()
+    expect(limited).toBeInTheDocument()
+    expect(limited).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'No employee link' })).toBeChecked()
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled()
   })
 
   it('approves a request with the chosen access', async () => {

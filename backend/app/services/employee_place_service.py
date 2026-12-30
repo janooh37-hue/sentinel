@@ -17,7 +17,6 @@ from sqlalchemy.orm import Session
 from app.api.errors import NotFoundError
 from app.core.roles import ADMIN_ROLE
 from app.db.models import Book, Employee, User
-from app.schemas.employee import WORKING_STATUSES
 from app.services.workforce_scope_service import STRIP_CHARS, normalize_scope_value
 
 
@@ -100,12 +99,14 @@ class PlaceOfWork(NamedTuple):
 
 
 def places_of_work(db: Session) -> dict[PlaceOfWork, list[str]]:
-    """Every place of work in use, with the numbers of the working staff there."""
+    """Every place of work, with the numbers a limit to it lets an account choose.
+
+    Departed staff count too, under their site: the lookups list them as well."""
     places: dict[PlaceOfWork, list[str]] = {}
     for employee_id, site, unit, post in db.execute(
-        select(Employee.id, Employee.site, Employee.duty_unit, Employee.duty_post)
-        .where(Employee.status.in_(WORKING_STATUSES))
-        .order_by(Employee.id)
+        select(Employee.id, Employee.site, Employee.duty_unit, Employee.duty_post).order_by(
+            Employee.id
+        )
     ):
         duty_unit = normalize_scope_value(unit)
         # A location without its unit cannot be chosen; its people count under the site.

@@ -55,9 +55,11 @@ import {
 } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { copyToClipboard } from '@/lib/clipboard'
+import { useKeptRead } from '@/lib/keptRead'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { useNewAccountAccess } from '@/components/access/NewAccountAccess'
 import { PermissionRequestsTab } from '@/components/access/PermissionRequestsTab'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -1207,7 +1209,8 @@ export function AccessRequestsPage(): React.JSX.Element {
     enabled: tab === 'history',
   })
 
-  const users = useMemo(() => usersQuery.data ?? [], [usersQuery.data])
+  const usersRead = useKeptRead(usersQuery)
+  const users = useMemo(() => usersRead.data ?? [], [usersRead.data])
   const { pending, active, suspended } = useMemo(
     () => ({
       pending: users.filter((u) => u.status === 'pending'),
@@ -1396,13 +1399,17 @@ export function AccessRequestsPage(): React.JSX.Element {
           <TabButton active={tab === 'permission-requests'} count={null} label={t(isMobile ? 'access.permReq.tabShort' : 'access.permReq.tab')} onClick={() => setTab('permission-requests')} />
         </div>
 
+        {usersRead.refreshFailed && (
+          <DashboardAlert className="mb-4" message={t('common.refreshFailed')} onRetry={usersQuery.refetch} />
+        )}
+
         {usersQuery.isPending && tab !== 'history' && tab !== 'permission-requests' ? (
           <div className="space-y-3">
             {[1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-20 w-full rounded-2xl" />
             ))}
           </div>
-        ) : usersQuery.isError && tab !== 'history' && tab !== 'permission-requests' ? (
+        ) : usersRead.failed && tab !== 'history' && tab !== 'permission-requests' ? (
           <EmptyState icon={Inbox} message={t('access.loadError')} className="py-12"
             actionLabel={t('common.retry')} onAction={() => void usersQuery.refetch()} />
         ) : (

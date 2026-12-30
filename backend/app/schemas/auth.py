@@ -112,7 +112,7 @@ EmployeePlaces = Annotated[list[EmployeePlace], Field(max_length=200)] | None
 
 
 class PlaceOfWorkRead(EmployeePlace):
-    """A place of work in use and who works exactly there."""
+    """A place of work and the employees recorded exactly there."""
 
     employee_ids: list[str]
 
