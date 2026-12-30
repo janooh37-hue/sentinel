@@ -138,6 +138,13 @@ describe('temporary duty cover in Duty Locations and Profile', () => {
     },
   )
 
+  it('names the female staff unit in a cover note', async () => {
+    for (const cap of [READ, ...PERMANENT_CAPS]) auth.caps.add(cap)
+    installApi([{ ...ACTIVE, employee_id: 'G4825', to_unit: 'العنصر النسائي', to_post: null }])
+    show()
+    expect(await screen.findByRole('link', { name: /Covering.*Female Staff.*until/ })).toBeVisible()
+  })
+
   it('does not inject incoming-cover-only units into the Duty Locations rail', async () => {
     for (const cap of [READ, ...PERMANENT_CAPS]) auth.caps.add(cap)
     installApi([{ ...ACTIVE, in_home_scope: false, in_receiving_scope: true, can_manage: false }])

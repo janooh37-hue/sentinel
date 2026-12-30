@@ -10,6 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { unitLabel } from '@/lib/dutyUnits'
 import { formatRegisterDate } from './registerModel'
 
 interface RegisterIndexProps {
@@ -88,7 +89,7 @@ export function RegisterIndex({
                     </span>
                   ) : null}
                   {entry.duty_unit ? (
-                    <span dir="auto">{entry.duty_unit}</span>
+                    <span dir="auto">{unitLabel(entry.duty_unit, t)}</span>
                   ) : null}
                 </div>
                 {expanded && entry.details_text ? (
@@ -171,7 +172,7 @@ export function RegisterIndex({
                   <TableCell className="whitespace-nowrap font-mono text-xs" dir="ltr">
                     {formatRegisterDate(entry.violation_date, i18n.language)}
                   </TableCell>
-                  <TableCell dir="auto">{entry.duty_unit}</TableCell>
+                  <TableCell dir="auto">{unitLabel(entry.duty_unit, t)}</TableCell>
                   {expanded ? (
                     <TableCell className="max-w-[28rem]">
                       <span className="block max-w-[28rem] truncate text-muted-foreground" dir="auto">

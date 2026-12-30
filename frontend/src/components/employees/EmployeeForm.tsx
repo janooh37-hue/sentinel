@@ -213,6 +213,8 @@ export function EmployeeForm(props: Props): React.JSX.Element {
   // The record this form was mounted with; a background refetch may replace
   // `initial`, but a save must still name the version the person actually saw.
   const [seenAt] = useState(() => (mode === 'edit' ? initial?.updated_at : undefined))
+  /** The English position that came from the Arabic one. */
+  const [filledPosition, setFilledPosition] = useState(() => englishPosition(normalized(defaults.position_ar)))
   const [review, setReview] = useState<EmployeeFormOutput | null>(null)
   const reviewHeading = useRef<HTMLHeadingElement>(null)
   const saveButton = useRef<HTMLButtonElement>(null)
@@ -531,9 +533,13 @@ export function EmployeeForm(props: Props): React.JSX.Element {
               autoComplete="off"
               {...register('position_ar', {
                 // The English name follows a listed position, unless another one was entered.
+                // An unlisted position takes back a filled name, but never a saved one.
                 onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
-                  if (normalized(values.position) === englishPosition(normalized(values.position_ar))) {
-                    setValue('position', englishPosition(event.target.value), { shouldDirty: true })
+                  const english = englishPosition(event.target.value)
+                  const current = normalized(values.position)
+                  if ((!current || current === filledPosition) && (english || !defaults.position)) {
+                    setValue('position', english, { shouldDirty: true })
+                    setFilledPosition(english)
                   }
                 },
               })}

@@ -554,13 +554,19 @@ def test_a_wrong_choice_is_corrected_before_the_next_shift(db_session, corrected
 def test_only_female_staff_keep_a_works_with_choice(db_session):
     actor = _user(db_session)
     company, women = "السرية الأولى", "العنصر النسائي"
-    for number, unit, kept in (("T0701", women, company), ("T0702", UNIT, None)):
+    for number, unit, stored, kept in (
+        ("T0701", women, women, company),
+        ("T0702", UNIT, UNIT, None),
+        ("T0703", " العنصر  النسائي ", women, company),
+        ("T0704", "female  STAFF", women, company),
+        ("T0705", "North  Gate", "North  Gate", None),
+    ):
         row = employee_service.create_employee(
             db_session,
             EmployeeCreate(id=number, name_en=number, duty_unit=unit, works_with=company),
             actor_user_id=actor.id,
         )
-        assert row.works_with == kept
+        assert (row.duty_unit, row.works_with) == (stored, kept)
     row = employee_service.update_employee(
         db_session, "T0701", EmployeeUpdate(duty_unit=UNIT), actor_user_id=actor.id
     )

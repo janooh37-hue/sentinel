@@ -150,7 +150,7 @@ function WorkforceCoverageContent({
             {selection.dutyUnit != null ? (
               <li className="flex items-center gap-1" key={selection.dutyUnit}>
                 <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden />
-                <span className="px-1.5 py-1 font-medium text-foreground" aria-current="page">{selection.dutyUnit}</span>
+                <span className="px-1.5 py-1 font-medium text-foreground" aria-current="page">{unitLabel(selection.dutyUnit, t)}</span>
               </li>
             ) : null}
           </ol>

@@ -135,6 +135,12 @@ describe('AttendanceCorrectionDrawer', () => {
     expect(screen.getByText(/Public holiday · Site closure/)).toBeInTheDocument()
   })
 
+  it('names the female staff unit in the screen language', async () => {
+    getAttendanceCase.mockResolvedValue({ data: { ...CASE, duty_unit_snapshot: 'العنصر النسائي' }, etag: 'case-v1' })
+    renderDrawer()
+    expect(await screen.findByText('Female Staff / Gate 1')).toBeInTheDocument()
+  })
+
   it('shows the selected case as separated source, automatic, and human evidence', async () => {
     getAttendanceCase.mockResolvedValue({ data: CASE, etag: 'case-v1' })
     renderDrawer()

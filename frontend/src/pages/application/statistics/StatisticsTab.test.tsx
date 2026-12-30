@@ -151,6 +151,14 @@ describe('StatisticsTab', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('stats_month=2026-09')
   })
 
+  it('names the female staff unit in the list and the open entry', async () => {
+    currentMonth = month([entry('citizen', 'citizens', { duty_unit: 'العنصر النسائي' })])
+    renderTab()
+    await userEvent.click(screen.getAllByRole('button', { name: /citizen-name/ })[0])
+    expect(screen.getByRole('cell', { name: 'Female Staff' })).toBeInTheDocument()
+    expect(within(screen.getByRole('complementary')).getByText('Female Staff')).toBeInTheDocument()
+  })
+
   it('summarizes pending entries and all leading and missing wings', () => {
     currentMonth = month([entry('pending', 'pending')])
     currentMonth.wing_summary = {

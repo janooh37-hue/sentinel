@@ -149,7 +149,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
     // when it spans more than one month.
     const periodLabel = periodMode === 'year' ? String(year) : periodMode === 'range' && (from || to) ? range : null
     const employeeName = employeeRow ? leaveEmployeeName(employeeRow, lang) : employeeId
-    const companyName = company === UNASSIGNED ? tt('dutyLocations.unassigned') : company
+    const companyName = company === UNASSIGNED ? tt('dutyLocations.unassigned') : unitLabel(company, tt)
     return {
       periodLabel,
       // The saved PDF's name: period, then company or employee when scoped.

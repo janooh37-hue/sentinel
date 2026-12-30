@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.constants import ARABIC_MONTHS
+from app.core.duty import unit_label
 from app.db.models import DutySupervisor, Employee, Leave, OutboundMessage
 from app.services import duty_supervisor_service, leave_service, notify_dispatch
 from app.services import notify_format as nf
@@ -44,7 +45,7 @@ def render_leave_digest(
         # matching the digest UI panel title "ملخص الإجازات السنوية".
         heading = f"الإجازات السنوية لوحدة «{unit}» لشهر {_month_name(month, 'ar')}:"
     else:
-        heading = f'Annual leave for unit "{unit}" — {_month_name(month, "en")}:'
+        heading = f'Annual leave for unit "{unit_label(unit, "en")}" — {_month_name(month, "en")}:'
     lines = [heading]
     for emp, lv in employees_leaves:
         name = nf.employee_name(emp, lang)

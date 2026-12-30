@@ -159,7 +159,7 @@ export function DutyLocationsPage(): React.JSX.Element {
       notes.set(cover.employee_id, {
         coverId: cover.id,
         text: t('dutyLocations.cover.homeRowActive', {
-          destination: bidi(cover.to_post?.trim() || cover.to_unit),
+          destination: bidi(cover.to_post?.trim() || unitLabel(cover.to_unit, t)),
           time: bidi(formatter.format(parseUtcMs(cover.ends_at))),
         }),
       })

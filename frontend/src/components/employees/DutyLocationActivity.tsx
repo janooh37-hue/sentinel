@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 
 import type { components } from '@/lib/api.types'
+import { unitLabel } from '@/lib/dutyUnits'
 
 type DutyLocationEventType = NonNullable<components['schemas']['ActivityItemRead']['event_type']>
 
@@ -32,8 +33,8 @@ function Arrow(): React.JSX.Element {
 export function DutyLocationActivity({ item }: { item: DutyLocationActivityValue }): React.JSX.Element {
   const { t } = useTranslation()
   const eventType = item.event_type ?? 'transfer'
-  const from = [item.from_unit, item.from_post].filter(Boolean).join(' / ')
-  const to = [item.to_unit, item.to_post].filter(Boolean).join(' / ') || t('employees.activity.dutyLocation.unassigned')
+  const from = [unitLabel(item.from_unit, t), item.from_post].filter(Boolean).join(' / ')
+  const to = [unitLabel(item.to_unit, t), item.to_post].filter(Boolean).join(' / ') || t('employees.activity.dutyLocation.unassigned')
   const departureTarget = DEPARTURE_TARGET[eventType]
 
   let movement: React.JSX.Element
