@@ -2219,6 +2219,7 @@ def sign_book(
         user_id=user.id,
         version_id=payload.version_id,
         note=payload.note,
+        package_revision=payload.package_revision,
     )
     return _build_book_response(
         db,

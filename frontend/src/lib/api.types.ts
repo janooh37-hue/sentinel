@@ -14545,6 +14545,8 @@ export interface components {
         BookSignRequest: {
             /** Version Id */
             version_id: number;
+            /** Package Revision */
+            package_revision?: number | null;
             /** Note */
             note?: string | null;
         };

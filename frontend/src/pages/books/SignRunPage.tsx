@@ -112,7 +112,11 @@ function SignRun(): React.JSX.Element {
     purgePdfCaches()
   }, [accessLost, currentKey, queryClient, user?.id])
 
-  const papers = current && !accessLost ? approvalItemPapers(current, { isScopedRole: isScoped }) : []
+  // The pages on screen are the package that will be signed, so wait to learn which one it is.
+  const revision = detailQuery.data?.included_papers_revision
+  const papers = current && !accessLost && revision !== undefined
+    ? approvalItemPapers(current, { isScopedRole: isScoped, revision })
+    : []
   if (pickedFor !== (currentKey ?? null)) {
     setPickedFor(currentKey ?? null)
     setPicked(null)
@@ -339,7 +343,9 @@ function SignRun(): React.JSX.Element {
           </div>
           {/* The viewer's toolbar is drawn for this dark ground, as in the preview dialog. */}
           <div className="flex min-h-0 flex-1 flex-col bg-[#0f131b] p-2 md:p-4">
-            {accessLost ? null : papers.length > 0 ? (
+            {accessLost ? null : detailQuery.isPending ? (
+              <DocumentState kind="loading" className="min-h-[200px] text-white/80" />
+            ) : papers.length > 0 ? (
               <RecordPaperViewer
                 key={currentKey}
                 papers={papers}

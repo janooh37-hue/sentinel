@@ -1160,7 +1160,9 @@ def test_sign_api_accepts_note_and_rejects_over_limit_before_signing(api_db, mon
     for note in (None, "x" * 1000):
         result = client.post(endpoint, json={"version_id": 1, "note": note})
         assert result.status_code == 200, result.text
-        sign.assert_called_with(api_db, book.id, user_id=signer.id, version_id=1, note=note)
+        sign.assert_called_with(
+            api_db, book.id, user_id=signer.id, version_id=1, note=note, package_revision=None
+        )
 
 
 def _chain_book(

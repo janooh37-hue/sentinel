@@ -2581,6 +2581,15 @@ def _require_current_revision(
     return version
 
 
+def _require_shown_package(book: Book, package_revision: int | None) -> None:
+    if package_revision is not None and book.included_papers_revision != package_revision:
+        raise AppError(
+            "REVISION_CHANGED",
+            "The pages of this paper changed. Read it again before signing.",
+            http_status=409,
+        )
+
+
 def _require_assignment_action(
     db: Session,
     book: Book,
@@ -3061,7 +3070,13 @@ def override_state(
 
 
 def sign_book(
-    db: Session, book_id: int, *, user_id: int, version_id: int, note: str | None = None
+    db: Session,
+    book_id: int,
+    *,
+    user_id: int,
+    version_id: int,
+    note: str | None = None,
+    package_revision: int | None = None,
 ) -> Book:
     """Approve by signing: verify the caller is the pending signer, embed their
     signature into the current version's document, store the signed PDF, mark
@@ -3073,11 +3088,15 @@ def sign_book(
 
     A Report carries its author's signature, so its manager only records the
     review: the step is approved and the paper is left untouched.
+
+    ``package_revision`` is the included-papers revision the signer was shown;
+    pages added or removed since then are never signed unseen.
     """
     from app.services import document_service, included_papers_service, signature_placement_service
 
     book = _get_book_with_versions(db, book_id)
     _require_current_revision(db, book, version_id)
+    _require_shown_package(book, package_revision)
     _require_assignment_action(db, book, user_id)
     current = _current_pending_step(book)
     if current is None:
@@ -3143,7 +3162,11 @@ def sign_book(
         approval_stage=stage,
     )
     _require_current_revision(db, book, version_id)
-    db.refresh(book, attribute_names=["approval_state", "voided_at", "deleted_at"])
+    db.refresh(
+        book,
+        attribute_names=["approval_state", "voided_at", "deleted_at", "included_papers_revision"],
+    )
+    _require_shown_package(book, package_revision)
     refreshed_step = db.scalar(
         select(BookApprovalStep)
         .where(BookApprovalStep.id == current.id)

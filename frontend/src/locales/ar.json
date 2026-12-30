@@ -5069,6 +5069,7 @@
       "returning": "جارٍ الإعادة…",
       "rejecting": "جارٍ الرفض…",
       "runHiddenPaper": "الورقة محجوبة",
+      "runRecorded": "كان الخادم قد سجّل قرارك",
       "runTitle": "التوقيع",
       "runPaperOf": "الكتاب {{current}} من {{total}}",
       "runProgress": "التقدم",

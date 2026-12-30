@@ -2868,8 +2868,12 @@ export const api = {
    * signature and marks the book approved. `versionId` must be the record's
    * current revision; a stale target raises REVISION_CHANGED (409). Error
    * codes: NO_SIGNATURE, SIGNATURE_MISSING, NOT_YOUR_STEP. */
-  signBook: (id: number, versionId: number, note?: string) =>
-    request<BookRead>('POST', `/books/${id}/sign`, { version_id: versionId, ...(note !== undefined ? { note } : {}) }),
+  signBook: (id: number, versionId: number, note?: string, packageRevision?: number) =>
+    request<BookRead>('POST', `/books/${id}/sign`, {
+      version_id: versionId,
+      ...(note !== undefined ? { note } : {}),
+      ...(packageRevision !== undefined ? { package_revision: packageRevision } : {}),
+    }),
   /** POST /books/{id}/review — submit a reviewer decision (`reviewed` or
    * `changes_requested`) with an optional note. `versionId` must be the
    * assigned revision; a stale target raises REVISION_CHANGED (409). */

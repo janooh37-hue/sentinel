@@ -53987,6 +53987,18 @@
             "exclusiveMinimum": 0.0,
             "title": "Version Id"
           },
+          "package_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Revision"
+          },
           "note": {
             "anyOf": [
               {

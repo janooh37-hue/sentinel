@@ -4681,6 +4681,7 @@
       "returning": "Returning…",
       "rejecting": "Rejecting…",
       "runHiddenPaper": "Paper hidden",
+      "runRecorded": "The server had already recorded your decision",
       "runTitle": "Signing",
       "runPaperOf": "Paper {{current}} of {{total}}",
       "runProgress": "Progress",

@@ -14,6 +14,7 @@ import { api, ApiError, type ApprovalLogItem } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { bidi } from '@/lib/bidi'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { useLeaveGuard } from '@/pages/permits/useLeaveGuard'
 import { DecisionReasonForm } from './DecisionReasonForm'
@@ -39,6 +40,11 @@ export interface ApprovalPreviewActionsProps {
   onNextPaper?: () => void
   onInteractionChange?: (busy: boolean, formOpen: boolean) => void
   className?: string
+}
+
+/** What the server holds for a step that this signer decided. */
+const RECORDED: Partial<Record<string, ApprovalActionOutcome>> = {
+  approved: 'signed', returned: 'returned', rejected: 'rejected',
 }
 
 type UnavailableReason =
@@ -95,12 +101,16 @@ function ApprovalPreviewActions(
   const [decision, setDecision] = useState<'return' | 'reject' | null>(null)
   const [reason, setReason] = useState('')
   const [signOpen, setSignOpen] = useState(false)
+  // The version and its pages, as shown.
+  const shown = `${current?.id}:${book?.included_papers_revision}`
   // The revision the open reason form or sign confirmation is for. A refetch
   // that lands another revision, or withdraws the decision, closes both and
   // drops the reason instead of acting on a target it was not opened for.
-  const [openFor, setOpenFor] = useState<number | null>(null)
+  const [openFor, setOpenFor] = useState<string | null>(null)
   const [signNote, setSignNote] = useState('')
-  const [forwardOpen, setForwardOpen] = useState(false)
+  // Where the open forwarding goes. It outlives a refresh that no longer offers it.
+  const [forwardFor, setForwardFor] = useState<{ bookId: number; versionId: number } | null>(null)
+  const forwardOpen = forwardFor !== null
   const [forwardBusy, setForwardBusy] = useState(false)
   const [verifying, setVerifying] = useState(false)
   const reasonRef = useRef<HTMLTextAreaElement>(null)
@@ -111,6 +121,7 @@ function ApprovalPreviewActions(
     bookId: item.book_id,
     versionId: current?.id,
     isReport,
+    packageRevision: onNextPaper ? book?.included_papers_revision : undefined,
     onDecided: (act) => {
       if (act === 'reject') onResolved?.('rejected')
       else if (act === 'return') onResolved?.('returned')
@@ -122,7 +133,7 @@ function ApprovalPreviewActions(
     },
   })
   const busy = decideMutation.isPending || signMutation.isPending || forwardBusy || verifying
-  const isOpenFor = current != null && openFor === current.id
+  const isOpenFor = current != null && openFor === shown
   const formOpen = decision !== null || signOpen || forwardOpen
   const typed = (decision !== null && reason.trim() !== '') || (signOpen && signNote.trim() !== '') || forwardOpen
   // The run is a page of its own, so Back and every link can leave it. The preview dialog is not.
@@ -139,7 +150,7 @@ function ApprovalPreviewActions(
   // Hide actions on any refresh failure, but a transient error does not
   // revoke the cached revision. Never restore a draft after access is lost.
   const accessLost = detail.error instanceof ApiError && [401, 403, 404].includes(detail.error.status)
-  if (openFor !== null && (accessLost || !canDecide || openFor !== current?.id)) {
+  if (openFor !== null && (accessLost || !canDecide || openFor !== shown)) {
     setOpenFor(null)
     setDecision(null)
     setReason('')
@@ -147,10 +158,13 @@ function ApprovalPreviewActions(
     setSignNote('')
   }
 
+  // No longer theirs to forward. A request already sent is waited for first.
+  if (forwardFor && !forwardBusy && (accessLost || !canForward)) setForwardFor(null)
+
   const openDecision = (act: 'return' | 'reject'): void => {
     if (!current) return
     setReason('')
-    setOpenFor(current.id)
+    setOpenFor(shown)
     setDecision(act)
     requestAnimationFrame(() => reasonRef.current?.focus())
   }
@@ -161,7 +175,7 @@ function ApprovalPreviewActions(
     openSign: () => {
       if (!readable || !current || !canDecide || busy || signOpen || decision !== null || forwardOpen) return false
       setSignNote('')
-      setOpenFor(current.id)
+      setOpenFor(shown)
       setSignOpen(true)
       return true
     },
@@ -182,7 +196,15 @@ function ApprovalPreviewActions(
   const checkOutcome = (): void => {
     if (!onNextPaper) return
     setVerifying(true)
-    void detail.refetch().finally(() => setVerifying(false))
+    void detail.refetch().then(({ data }) => {
+      setVerifying(false)
+      const version = data?.versions?.find(({ id }) => id === current?.id)
+      const mine = (version?.approval_steps ?? []).findLast((step) => step.assignee_user_id === user?.id && step.kind !== 'reviewer')
+      const recorded = mine && RECORDED[mine.state]
+      if (!recorded) return
+      toast.success(t('books.approval.runRecorded'), { reference: data?.ref_number })
+      onResolved?.(recorded)
+    })
   }
 
   const submitDecision = (act: 'return' | 'reject'): void => {
@@ -270,10 +292,10 @@ function ApprovalPreviewActions(
           pending={signMutation.isPending ? 'sign' : decideMutation.isPending && decideMutation.variables?.act !== 'note' ? decideMutation.variables?.act : null}
           review={isReport}
           canForwardToBranch={canForward}
-          onForward={() => setForwardOpen(true)}
+          onForward={() => setForwardFor({ bookId: book.id, versionId: current.id })}
           onReturn={() => openDecision('return')}
           onReject={() => openDecision('reject')}
-          onSign={() => { setSignNote(''); setOpenFor(current.id); setSignOpen(true) }}
+          onSign={() => { setSignNote(''); setOpenFor(shown); setSignOpen(true) }}
           signButtonRef={signRef}
         />
         {decision && (
@@ -318,13 +340,13 @@ function ApprovalPreviewActions(
     <>
       {renderActions()}
       {/* Outside the actions, so that a failed refresh in between does not empty it. */}
-      {forwardOpen && canForward && !accessLost && (
+      {forwardFor && (
         <ForwardToBranchDialog
-          bookId={book.id}
-          versionId={current.id}
-          onClose={() => { setForwardOpen(false); setForwardBusy(false) }}
+          bookId={forwardFor.bookId}
+          versionId={forwardFor.versionId}
+          onClose={() => { setForwardFor(null); setForwardBusy(false) }}
           onForwarded={() => {
-            setForwardOpen(false)
+            setForwardFor(null)
             setForwardBusy(false)
             onResolved?.('forwarded')
             onClose()

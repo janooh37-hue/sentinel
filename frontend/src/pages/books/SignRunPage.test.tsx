@@ -33,7 +33,7 @@ vi.mock('@/lib/useCapabilities', () => ({
 }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/pages/books/RecordPaperViewer', () => ({
-  default: () => <div data-testid="record-paper-viewer" />,
+  default: ({ papers }: { papers: { url: string }[] }) => <div data-testid="record-paper-viewer" data-url={papers[0]?.url} />,
 }))
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof ApiModule>()
@@ -276,7 +276,7 @@ describe('SignRunPage', () => {
     const dialog = await openSignConfirm()
     await user.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
 
-    await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(1, 11))
+    await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(1, 11, undefined, 0))
     expect(screen.getByRole('heading', { name: 'First paper' })).toBeInTheDocument()
     expect(screen.getByText('Paper 1 of 2')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: /Later/ })).toBeDisabled())
@@ -463,6 +463,59 @@ describe('SignRunPage', () => {
     expect(screen.getByText('Paper 1 of 1')).toBeInTheDocument()
   })
 
+  it('counts a signature the server recorded although its reply was lost', async () => {
+    useItems(items)
+    const user = userEvent.setup()
+    renderRun()
+    const dialog = await openSignConfirm()
+    vi.mocked(api.signBook).mockRejectedValue(new TypeError('Failed to fetch'))
+    const done = version(11, 1, { status: 'approved' })
+    done.approval_steps![0]!.state = 'approved'
+    vi.mocked(api.getBook).mockImplementation(async (id) =>
+      id === 1 ? bookFor(items[0]!, { approval_state: 'approved', can_sign: false, versions: [done] }) : bookFor(items[1]!))
+    await user.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
+
+    expect(await screen.findByText('Paper 2 of 2')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: /Later/ }))
+    expect(await screen.findByText('Signed: 1')).toBeInTheDocument()
+  })
+
+  it('shows changed pages again before they can be signed', async () => {
+    useItems(items)
+    const user = userEvent.setup()
+    const qc = renderRun()
+    await openSignConfirm()
+    const before = screen.getByTestId('record-paper-viewer').dataset.url
+    // A page is added to the same version while the confirmation is open.
+    vi.mocked(api.getBook).mockResolvedValue(bookFor(items[0]!, { included_papers_revision: 1 }))
+    await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }) })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByTestId('record-paper-viewer').dataset.url).not.toBe(before)
+
+    const dialog = await openSignConfirm()
+    await user.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
+    expect(api.signBook).toHaveBeenCalledExactlyOnceWith(1, 11, undefined, 1)
+  })
+
+  it('frees the run when a forwarding fails after it was withdrawn', async () => {
+    useItems(items, { 1: { can_forward_to_branch: true } })
+    const user = userEvent.setup()
+    const qc = renderRun()
+    await user.click(await screen.findByRole('button', { name: 'Forward to branch manager' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Branch Manager' }), '9')
+    const pending = deferred<BookRead>()
+    vi.mocked(api.forwardToBranch).mockReturnValue(pending.promise)
+    await user.click(within(dialog).getByRole('button', { name: 'Forward to branch manager' }))
+    vi.mocked(api.getBook).mockResolvedValue(bookFor(items[0]!, { can_forward_to_branch: false }))
+    await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }) })
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await act(async () => { pending.reject(new ApiError(409, 'REVISION_CHANGED', 'Changed')); await pending.promise.catch(() => undefined) })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /Later/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Stop here' })).toBeEnabled()
+  })
+
   it('sends one request when the confirmation is activated twice', async () => {
     useItems(items)
     const pending = deferred<BookRead>()
@@ -595,7 +648,7 @@ describe('SignRunPage', () => {
     await user.type(within(dialog).getByRole('textbox'), 'Branch note')
     await user.click(within(dialog).getByRole('button', { name: 'Approve and finish' }))
 
-    await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(1, 11, 'Branch note'))
+    await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(1, 11, 'Branch note', 0))
     await act(async () => {
       pending.resolve({ ref_number: 'HR-0001' } as BookRead)
     })
@@ -636,7 +689,7 @@ describe('SignRunPage', () => {
     expect(within(dialog).getByText('Mark this report as reviewed?')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Mark as reviewed' }))
 
-    await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(1, 11))
+    await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(1, 11, undefined, 0))
     expect(await screen.findByRole('heading', { name: 'Second paper' })).toBeInTheDocument()
   })
 

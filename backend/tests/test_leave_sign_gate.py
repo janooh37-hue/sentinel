@@ -13,10 +13,11 @@ from unittest.mock import Mock
 import docx
 import pytest
 from PIL import Image
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.errors import AppError
 from app.config import Settings
 from app.core import docx_engine, form_policy, leave_lifecycle, signature_layout
 from app.db import session as session_mod
@@ -289,6 +290,59 @@ def decide(env, book, decision):
 def _issued_on(excinfo):
     assert excinfo.value.code == "LEAVE_ALREADY_ISSUED"
     return excinfo.value.details["ref_number"]
+
+
+@pytest.mark.parametrize("when", ["before", "while signing"])
+def test_pages_the_signer_was_not_shown_are_not_signed(gate_env, monkeypatch, when):
+    env = gate_env
+    book, _ = generate(env)
+    submit(env, book)
+    version = book.versions[-1]
+    shown = book.included_papers_revision
+
+    def add_a_page() -> None:
+        env.db.execute(
+            update(Book)
+            .where(Book.id == book.id)
+            .values(included_papers_revision=Book.included_papers_revision + 1)
+        )
+        env.db.commit()
+
+    render = document_service.render_signed_artifact
+    if when == "before":
+        add_a_page()
+    else:
+
+        def render_slowly(*args, **kwargs):
+            artifact = render(*args, **kwargs)
+            add_a_page()
+            return artifact
+
+        monkeypatch.setattr(document_service, "render_signed_artifact", render_slowly)
+
+    with pytest.raises(AppError) as refused:
+        book_service.sign_book(
+            env.db,
+            book.id,
+            user_id=env.signer.id,
+            version_id=version.id,
+            package_revision=shown,
+        )
+    assert (refused.value.code, refused.value.http_status) == ("REVISION_CHANGED", 409)
+    env.db.rollback()
+    env.db.expire_all()
+    assert book.approval_state == "pending"
+    assert env.send.call_count == 0
+
+    monkeypatch.setattr(document_service, "render_signed_artifact", render)
+    book_service.sign_book(
+        env.db,
+        book.id,
+        user_id=env.signer.id,
+        version_id=version.id,
+        package_revision=book.included_papers_revision,
+    )
+    assert book.approval_state == "approved"
 
 
 @pytest.mark.parametrize("template", ["Leave Permit Form", "Administrative Leave Form"])
