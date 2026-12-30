@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { apiErrorMessage } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
+import { BOOKS_LEDGER_CAP } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { departmentLabel, ROUTING_ADMIN_CAP, useLedgerDirectory } from '../org/directory'
 import { PostReader } from './PostReader'
@@ -16,7 +17,7 @@ import { RouteDecisionDialog } from './RouteDecisionDialog'
 export function RouteOversight(): React.JSX.Element | null {
   const { has } = useCapabilities()
   const { user } = useAuth()
-  if (!user || !has('books.view') || !has(ROUTING_ADMIN_CAP)) return null
+  if (!user || !has(BOOKS_LEDGER_CAP) || !has(ROUTING_ADMIN_CAP)) return null
   return <Oversight key={user.id} userId={user.id} />
 }
 

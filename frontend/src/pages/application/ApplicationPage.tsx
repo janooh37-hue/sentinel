@@ -104,6 +104,7 @@ import { canViewDutyCover, DUTY_COVER_SERVICE_PATH } from '@/lib/dutyCover'
 import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { canViewFridayDuty, fridayDutyHref } from '@/lib/fridayDutyAccess'
+import { RECORDS_CAP, canOpenPapers, canSendEmail, canWriteCategory } from '@/lib/paperAccess'
 import { canUseDocumentServices } from '@/lib/servicePermissions'
 import { useIsMobile } from '@/lib/useIsMobile'
 
@@ -139,6 +140,7 @@ import {
 } from './resignationDate'
 import { differs, held, paperValues, snapshot, type FormSnapshot } from './draftChange'
 import { FieldDefaultContext, FieldLoadingContext } from '@/components/application/fieldDefaults'
+import { RecordEmployeesContext, type RecordEmployee } from '@/components/application/recordEmployees'
 
 type InmateEntryMode = 'create' | 'upload' | 'stats'
 
@@ -270,6 +272,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   const isAr = i18n.language.startsWith('ar')
   const { has, isLoading: capabilitiesLoading } = useCapabilities()
   const canUseDocumentCatalog = canUseDocumentServices(has)
+  const canSendMail = canSendEmail(has)
   const operator = useContext(AuthContext)?.user
   const scoped = scopedRoleOf(operator) !== null
 
@@ -363,6 +366,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   // The company form picked by hand; undefined until touched, so a revision
   // starts from the choice made on the version it corrects.
   const [pickedStationery, setPickedStationery] = useState<StationeryId | null>()
+  // Whom the revision just filed names; the form stays open about them.
+  const [filedEmployees, setFiledEmployees] = useState<readonly RecordEmployee[]>([])
   // General Book plain-path body-mode toggle (M5-1: editor hidden, word-only).
   // 'word' = body written in Word; kept typed so revert is one char change.
   const [chosenBodyMode, setBodyMode] = useState<'editor' | 'word'>('word')
@@ -431,7 +436,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   const isAdminCategory = selectedMeta?.category === 'admin'
   const isInmateService = selectedTemplate === 'Inmate Conduct Violations'
   const mode = searchParams.get('mode')
-  const inmateEntryMode: InmateEntryMode = isInmateService && mode === 'stats' && has('books.view')
+  const inmateEntryMode: InmateEntryMode = isInmateService && mode === 'stats' && has(RECORDS_CAP)
     ? 'stats'
     : isInmateService && mode === 'upload' ? 'upload' : 'create'
   const statsMonth = searchParams.get('stats_month') ?? ''
@@ -715,16 +720,27 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     queryKey: ['books', reviseBookId, 'revise-fields'],
     enabled: reviseBookId !== null && !!reviseBookQuery.data,
     staleTime: Infinity,
-    queryFn: async (): Promise<{ fields: Record<string, unknown>; stationery: StationeryId | null } | null> => {
+    queryFn: async (): Promise<{
+      fields: Record<string, unknown>
+      stationery: StationeryId | null
+      employees: RecordEmployee[]
+    } | null> => {
       const versions = reviseBookQuery.data?.versions ?? []
       const latest = versions[versions.length - 1]
       if (!latest) return null
-      const { fields } = await api.getBookVersionFields(reviseBookId!, latest.id)
+      const { fields, employees, manager_id } = await api.getBookVersionFields(reviseBookId!, latest.id)
       const { _stationery, ...rest } = fields as Record<string, unknown>
-      return { fields: rest, stationery: (_stationery as StationeryId | undefined) ?? null }
+      return {
+        // A revision starts from the manager already chosen for the record.
+        fields: manager_id != null ? { ...rest, manager_id } : rest,
+        stationery: (_stationery as StationeryId | undefined) ?? null,
+        employees,
+      }
     },
   })
   const reviseFields = reviseFieldsQuery.data?.fields ?? null
+  const recordEmployees = reviseFieldsQuery.data?.employees ?? filedEmployees
+  const employeeOnForm = employeeQuery.data ?? recordEmployees.find((employee) => employee.id === selectedEmployee)
   const stationery = pickedStationery === undefined ? reviseFieldsQuery.data?.stationery ?? null : pickedStationery
   const { data: paperRules } = useFormPapers({ enabled: !scoped }) // A scoped role may not read them and gets no choice.
   // Left to the numbers, a release list follows the people on it: its form is
@@ -907,7 +923,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       employee_id: isAdminCategory ? null : selectedEmployee,
       template_id: selectedTemplate,
       fields: templateFields,
-      manager_id: scoped ? undefined : managerId ?? undefined,
+      // Null says that nobody is named; left out, a revision would keep its manager.
+      manager_id: scoped ? undefined : managerId,
       submitter_id: scoped ? undefined : submitterId ?? undefined,
       embed_signature:
         Object.keys(embedSignature).length > 0 ? embedSignature : undefined,
@@ -977,6 +994,13 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
           setSubmitError(t('books.word.subjectRequired'))
           return
         }
+        const managerField = schema?.fields.find((f) => f.type === 'manager_picker')
+        if (managerField?.required && !values[managerField.id]) {
+          form.setError(managerField.id, { message: t('books.word.managerRequired') })
+          document.getElementById(`${managerField.id}-input`)?.focus()
+          setSubmitError(t('books.word.managerRequired'))
+          return
+        }
         if (missingSlotKeys.length > 0) {
           toast.error(t('application.attachments.requiredHint', { slot: firstMissingSlotLabel }))
           return
@@ -993,7 +1017,6 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
           return
         }
         const attachmentSpecs = toGenerateSpecs(filterStateToSlots(attachmentsState, visibleSlots))
-        const managerField = schema?.fields.find((f) => f.type === 'manager_picker')
         const recipientField = schema?.fields.find((f) => f.type === 'recipient_picker')
         const ccField = schema?.fields.find((f) => f.type === 'recipient_multi_picker')
         const tableRowsValue = form.getValues('table_rows') as Record<string, string>[] | undefined
@@ -1196,10 +1219,11 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
           setReviseParam(null)
           // Its fields go with it; the form still on screen keeps the choice.
           setPickedStationery(stationery)
+          setFiledEmployees(recordEmployees)
         }
       }
     },
-    [qc, selectedTemplate, t, i18n.language, setReviseParam, onRevisionFiled, reviseBookId, stationery, ledgerReturn, navigate,
+    [qc, selectedTemplate, t, i18n.language, setReviseParam, onRevisionFiled, reviseBookId, stationery, recordEmployees, ledgerReturn, navigate,
       removeSentDraft, settleDraft, retireOutdatedPreview],
   )
 
@@ -1515,7 +1539,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       category: t(`application.formList.${tpl.category}`),
       emoji: emojiForTemplate(tpl.id),
       artwork: artworkForTemplate(tpl.id),
-      basketCount: basketCounts[tpl.id] ?? 0,
+      basketCount: canSendMail ? (basketCounts[tpl.id] ?? 0) : 0,
       hasCode: tpl.has_code,
       onSelect: () => openService(tpl.id),
     })
@@ -1532,7 +1556,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
         artwork: 'inmate-approved-upload',
         onSelect: () => navigate(`${inmateHref}?mode=upload`),
       })
-      if (has('books.view')) {
+      if (has(RECORDS_CAP)) {
         const statsTitle = t('application.approvedViolation.monthlyStatistics')
         tileMap.set(INMATE_MONTHLY_STATS_ID, {
           id: INMATE_MONTHLY_STATS_ID,
@@ -1736,7 +1760,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                 >
                   {t('application.approvedViolation.uploadApproved')}
                 </Button>
-                {has('books.view') && (
+                {has(RECORDS_CAP) && (
                   <Button
                     type="button"
                     size="sm"
@@ -1770,7 +1794,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                       detail={t('application.approvedViolation.approvedCopyFiled')}
                     />
                     <div className="flex flex-wrap justify-end gap-2">
-                      {has('books.view') && (
+                      {has(RECORDS_CAP) && (
                         <Button
                           type="button"
                           variant="link"
@@ -1796,7 +1820,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                 )}
               </section>
             )}
-            {isInmateService && inmateEntryMode === 'stats' && has('books.view') && (
+            {isInmateService && inmateEntryMode === 'stats' && has(RECORDS_CAP) && (
               <section className="rounded-2xl bg-surface px-3 py-4 sm:px-7 sm:py-6">
                 <StatisticsTab />
               </section>
@@ -1866,6 +1890,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
               </div>
 
               {/* Tab content */}
+              <RecordEmployeesContext.Provider value={recordEmployees}>
               {activeTab === 'notification' && selectedTemplate && (
                 <ServiceNotificationTab service={selectedTemplate} />
               )}
@@ -1947,7 +1972,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                             }
                             setClassificationCode(code)
                           }}
-                          isClassificationAllowed={scoped ? (code) => has(`books.category.${code}`) : undefined}
+                          isClassificationAllowed={(code) => canWriteCategory(has, code)}
                           bodyMode={bodyMode}
                           onBodyModeChange={(mode) => {
                             invalidateReview()
@@ -2043,7 +2068,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                         onDone={handleJobDone}
                         onFailed={handleJobDone}
                         onExitPreview={generateMutation.variables?.commit === false ? exitPreview : undefined}
-                        canCheckRecords={has('books.view')}
+                        canCheckRecords={canOpenPapers(has)}
+                        checkRecordsHref={has(RECORDS_CAP) ? '/books' : '/ledger'}
                         onPollingStopped={() => {
                           if (pendingCommitToastRef.current !== undefined) {
                             toast.warning(t('application.jobStatus.unknown'), { id: pendingCommitToastRef.current })
@@ -2096,7 +2122,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                     />
                   )}
 
-                  {lastSaved && !isAdminCategory && selectedEmployee && employeeQuery.data && (
+                  {lastSaved && canSendMail && !isAdminCategory && selectedEmployee && employeeOnForm && (
                     <div className="mt-4 flex justify-end">
                       <Button
                         type="button"
@@ -2120,8 +2146,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                             docId: lastSaved.docId,
                             ref: lastSaved.ref,
                             employeeId: selectedEmployee,
-                            nameEn: employeeQuery.data.name_en ?? '',
-                            nameAr: employeeQuery.data.name_ar ?? null,
+                            nameEn: employeeOnForm.name_en,
+                            nameAr: employeeOnForm.name_ar ?? null,
                             formKind: selectedTemplate,
                             classificationCode: isGeneralBookForm
                               ? classificationCode
@@ -2149,6 +2175,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                   )}
                 </div>
               )}
+              </RecordEmployeesContext.Provider>
             </section>
           </div>
         )}

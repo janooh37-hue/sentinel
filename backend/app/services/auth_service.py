@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import secrets
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -35,9 +36,15 @@ from app.core.roles import (
     OPERATOR_ROLE,
 )
 from app.core.scoped_roles import scoped_role
-from app.db.models import AuditLog, Employee, PushSubscription, User
+from app.db.models import AuditLog, Employee, PushSubscription, User, UserPermission
 from app.db.models import AuthSession as AuthSessionModel
-from app.schemas.auth import AdminUserRead, AuditEntryRead, LogoutRequest, SessionUser
+from app.schemas.auth import (
+    AdminUserRead,
+    AuditEntryRead,
+    EmployeePlace,
+    LogoutRequest,
+    SessionUser,
+)
 from app.services import identity_service, manager_service, perm_service, user_signature_service
 
 log = logging.getLogger(__name__)
@@ -156,6 +163,8 @@ def create_user(
     employee_id: str | None,
     role: str,
     display_name: str | None = None,
+    permissions: Sequence[tuple[str, str]] = (),
+    employee_places: Sequence[EmployeePlace] | None = None,
     actor: str | None = None,
 ) -> tuple[User, str]:
     """Admin-issued account. Active immediately, with a generated temporary
@@ -197,9 +206,65 @@ def create_user(
             ) from None
         raise
     _audit(db, actor, "create_user", user)
+    _stage_permissions(db, user, permissions, actor=actor)
+    _stage_employee_places(db, user, employee_places, actor=actor)
     db.commit()
     db.refresh(user)
     return user, temporary_password
+
+
+def _stage_permissions(
+    db: Session, user: User, permissions: Sequence[tuple[str, str]], *, actor: str | None
+) -> None:
+    """Stage an account's first overrides with the account itself, so nobody can
+    sign in with the role's full defaults before they apply."""
+    if not permissions:
+        return
+    if user.role == ADMIN_ROLE:
+        raise AppError(
+            "ADMIN_PERMISSIONS_FIXED", "An administrator always has full access.", http_status=400
+        )
+    perm_service.set_user_overrides(
+        db, user.id, [(cap, effect, None) for cap, effect in permissions], commit=False
+    )
+    for capability, effect in dict(permissions).items():
+        audit_permission_change(db, actor=actor, user=user, capability=capability, effect=effect)
+
+
+def _stage_employee_places(
+    db: Session, user: User, places: Sequence[EmployeePlace] | None, *, actor: str | None
+) -> None:
+    if places is not None and user.role == ADMIN_ROLE:
+        raise AppError(
+            "ADMIN_PERMISSIONS_FIXED", "An administrator always has full access.", http_status=400
+        )
+    # Repeats collapse; the order chosen is kept.
+    chosen = (
+        None
+        if places is None
+        else list({tuple(p.model_dump().items()): p for p in places}.values())
+    )
+    value = None if chosen is None else [place.model_dump() for place in chosen]
+    if value == user.employee_places:
+        return
+    user.employee_places = value
+    summary = (
+        None
+        if chosen is None
+        else "; ".join(" / ".join(filter(None, (p.site, p.duty_unit, p.duty_post))) for p in chosen)
+    )
+    _audit(db, actor, "set_employee_places", user, extra={"places": summary})
+
+
+def set_employee_places(
+    db: Session, user_id: int, places: Sequence[EmployeePlace] | None, *, actor: str | None
+) -> User:
+    """Admin-only: choose whose names an account may pick; ``None`` is everyone."""
+    user = _require_user(db, user_id)
+    _stage_employee_places(db, user, places, actor=actor)
+    db.commit()
+    db.refresh(user)
+    return user
 
 
 def approve_user(
@@ -208,6 +273,8 @@ def approve_user(
     *,
     role: str,
     employee_id: str | None,
+    permissions: Sequence[tuple[str, str]] | None = None,
+    employee_places: Sequence[EmployeePlace] | None = None,
     actor: str | None = None,
 ) -> User:
     """Approve a pending request, setting role and the admin-confirmed link.
@@ -216,7 +283,8 @@ def approve_user(
     the requester self-claimed at register time; a value must resolve to an
     existing employee. Only a currently ``pending`` account can be approved;
     the transition is a conditional UPDATE so a concurrent approve/reject
-    can't silently clobber one another.
+    can't silently clobber one another. ``permissions`` replaces the account's
+    overrides; ``None`` leaves them. ``employee_places`` always applies.
     """
     user = _require_user(db, user_id)
     _validate_role(role)
@@ -255,6 +323,14 @@ def approve_user(
     user.failed_attempts = 0
     user.locked_at = None
     _audit(db, actor, "approve", user)
+    if permissions is not None:
+        # The admin confirmed this exact set, so earlier overrides must not add to it.
+        kept = {capability for capability, _ in permissions}
+        for capability in sorted(perm_service.get_user_overrides(db, user.id).keys() - kept):
+            audit_permission_change(db, actor=actor, user=user, capability=capability, effect=None)
+        db.execute(delete(UserPermission).where(UserPermission.user_id == user.id))
+        _stage_permissions(db, user, permissions, actor=actor)
+    _stage_employee_places(db, user, employee_places, actor=actor)
     if g is not None:
         db.flush()
         user_signature_service.consolidate_or_raise(db, g, data_dir=get_settings().data_dir)
@@ -376,11 +452,8 @@ def set_status(db: Session, user_id: int, status: str, *, actor: str | None = No
                 "Cannot disable the last active admin. Promote another admin first.",
                 http_status=409,
             )
-        user.status = "disabled"
-        user.locked_at = None
-        _audit(db, actor, "disable", user)
-        # Same commit as the session revocation below (it commits staged work).
-        revoke_user_sessions(db, user.id)
+        _stage_disable(db, user, actor=actor)
+        db.commit()
         db.refresh(user)
         return user
 
@@ -405,7 +478,7 @@ def set_default_manager(
     """Set or clear the single-holder default-manager flag (spec 2026-06-11 §5).
 
     Enabling requires an active account that holds ``books.approve`` and has an
-    uploaded signature (the in_app auto-submit assigns this user as signer);
+    uploaded signature (the approval dialogs preselect this user as signer);
     any previous holder is cleared in the same transaction.
     """
     user = _require_user(db, user_id)
@@ -694,6 +767,55 @@ def resolve_session_hash(db: Session, token_hash: str, *, touch: bool = True) ->
     return user
 
 
+def _stage_disable(db: Session, user: User, *, actor: str | None = None) -> None:
+    """Stage disabling ``user`` without committing.
+
+    Clears any timed lock, revokes live sessions, drops push subscriptions and
+    records the audit entry. Callers own the transaction so the disable commits
+    or rolls back together with the change that triggered it.
+    """
+    user.status = "disabled"
+    user.locked_at = None
+    db.execute(
+        update(AuthSessionModel)
+        .where(AuthSessionModel.user_id == user.id, AuthSessionModel.revoked.is_(False))
+        .values(revoked=True)
+    )
+    db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id))
+    _audit(db, actor, "disable", user)
+
+
+def disable_departed_employee_users(
+    db: Session, employee_id: str, *, actor: str | None = None
+) -> list[User]:
+    """Stage disabling every active/locked login linked to a departed employee.
+
+    Pending/rejected requests cannot sign in and are left untouched rather than
+    inventing a disable state for them. The last active admin is kept active so
+    a departure can never lock everyone out; the skip is logged and audited.
+    Caller commits.
+    """
+    users = list(db.scalars(select(User).where(User.employee_id == employee_id).order_by(User.id)))
+    changed: list[User] = []
+    for user in users:
+        if user.status not in ("active", "locked"):
+            continue
+        # Flush earlier loop iterations so a job flipping several employees sees
+        # admins it already disabled, not just committed rows.
+        db.flush()
+        if _is_last_active_admin(db, user):
+            log.warning(
+                "Keeping login %s active: employee %s departed but this is the last active admin",
+                user.id,
+                employee_id,
+            )
+            _audit(db, actor, "disable_skipped", user, {"reason": "last_active_admin"})
+            continue
+        _stage_disable(db, user, actor=actor)
+        changed.append(user)
+    return changed
+
+
 def revoke_user_sessions(db: Session, user_id: int) -> int:
     """Mark every one of a user's sessions revoked. Returns the count.
 
@@ -799,7 +921,9 @@ def revoke_session(db: Session, raw_token: str, device: LogoutRequest | None = N
 # ─── Projection ─────────────────────────────────────────────────────────────────
 
 
-def to_session_user(db: Session, user: User) -> SessionUser:
+def to_session_user(db: Session, user: User, *, raw_token: str | None = None) -> SessionUser:
+    """``raw_token`` is the caller's own session cookie; with it the answer
+    carries the key of that session's on-device copy."""
     employee = db.get(Employee, user.employee_id) if user.employee_id else None
     return SessionUser(
         id=user.id,
@@ -818,6 +942,15 @@ def to_session_user(db: Session, user: User) -> SessionUser:
         has_signature=user_signature_service.resolve_signature(user) is not None,
         idle_lock_seconds=user.idle_lock_seconds,
         lock_layout=user.lock_layout,
+        device_cache_key=security.derive_device_cache_key(
+            raw_token,
+            user_id=user.id,
+            password_hash=user.password_hash,
+            role=user.role,
+            capabilities=perm_service.effective_caps(db, user),
+        )
+        if raw_token
+        else None,
     )
 
 
@@ -855,6 +988,7 @@ def admin_read(db: Session, user: User) -> AdminUserRead:
         is_default_manager=user.is_default_manager,
         password_change_required=user.password_change_required,
         line_manager_user_id=user.line_manager_user_id,
+        employee_places=user.employee_places,
     )
 
 
@@ -975,6 +1109,7 @@ __all__ = [
     "count_active_admins",
     "count_users",
     "create_user",
+    "disable_departed_employee_users",
     "get_by_email",
     "list_audit",
     "list_users",

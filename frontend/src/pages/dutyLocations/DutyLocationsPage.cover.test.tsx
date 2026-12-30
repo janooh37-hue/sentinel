@@ -70,7 +70,7 @@ function installApi(initial: DutyCover[] = [], permanent = [
     if (url === `${API}?employee_id=${PERSON.employee_id}`) {
       return respond(initial.filter((cover) => cover.employee_id === PERSON.employee_id))
     }
-    if (url === '/api/v1/employees/lookup?limit=500') {
+    if (url === '/api/v1/employees/lookup?limit=500&offset=0') {
       return respond({ items: permanent, total: permanent.length, limit: 500, offset: 0 })
     }
     if (url === `/api/v1/employees/${PERSON.employee_id}/vault`) return respond({ folders: {} })
@@ -137,6 +137,13 @@ describe('temporary duty cover in Duty Locations and Profile', () => {
       expect(screen.queryByRole('button', { name: /Cover actions/i })).not.toBeInTheDocument()
     },
   )
+
+  it('names the female staff unit in a cover note', async () => {
+    for (const cap of [READ, ...PERMANENT_CAPS]) auth.caps.add(cap)
+    installApi([{ ...ACTIVE, employee_id: 'G4825', to_unit: 'العنصر النسائي', to_post: null }])
+    show()
+    expect(await screen.findByRole('link', { name: /Covering.*Female Staff.*until/ })).toBeVisible()
+  })
 
   it('does not inject incoming-cover-only units into the Duty Locations rail', async () => {
     for (const cap of [READ, ...PERMANENT_CAPS]) auth.caps.add(cap)

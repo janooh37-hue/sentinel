@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 
+import { unitLabel } from '@/lib/dutyUnits'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { DEFAULT_GRACE_MINUTES, siteTime } from '@/pages/employees/attendance/attendanceModel'
 import { holidayLabel, leaveSubtypeLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
@@ -16,7 +17,7 @@ export function BiometricHead({ frame, t }: { frame: PaperFrame; t: TFunction })
   const job = lang === 'ar' ? e.position_ar || e.position : e.position || e.position_ar
   const identity = [
     ['jobTitle', job], ['departmentField', e.department],
-    ['unitPost', [e.duty_unit, e.duty_post].filter(Boolean).join(' / ')],
+    ['unitPost', [unitLabel(e.duty_unit, t), e.duty_post].filter(Boolean).join(' / ')],
     ['joined', e.doj && formatStatementDate(e.doj, lang)],
   ]
   return (

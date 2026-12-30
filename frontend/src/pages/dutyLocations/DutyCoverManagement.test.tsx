@@ -24,7 +24,7 @@ const API = '/api/v1/duty/covers'
 const CAPABILITIES = '/api/v1/auth/me/capabilities'
 const NOW = Date.parse('2026-12-09T06:30:00Z') // 10:30 Dubai time
 
-const BOOKS_OPEN_CAPS = ['books.view', 'books.servicerecords.General Book', 'books.category.12/1']
+const BOOKS_OPEN_CAPS = ['books.view', 'books.servicerecords.General Book', 'books.category.12/1', 'books.writecategory.12/1']
 const BOOKS_ISSUE_CAPS = ['documents.generate', 'books.service.General Book']
 const FULL_MANAGER_CAPS = [
   DUTY_COVER_MANAGE_CAP,
@@ -515,6 +515,15 @@ describe('DutyCoverManagement permissions and workflows', () => {
     expect(screen.queryByRole('group', { name: 'Direction' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Assign cover' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Cover actions for Khalid Nasser' })).toBeVisible()
+  })
+
+  it('names the female staff unit in the list', async () => {
+    const unit = 'العنصر النسائي'
+    installApi({ open: [{ ...CURRENT_OUTGOING, home_unit: unit, to_unit: unit }] })
+    renderPage()
+    // Home and assignment, in the desktop columns and on the phone line.
+    expect(await screen.findAllByText('Female Staff')).toHaveLength(4)
+    expect(screen.queryByText(unit)).not.toBeInTheDocument()
   })
 
   it('fetches Ended covers only when Ended tab is opened and displays localized crew names across surfaces', async () => {

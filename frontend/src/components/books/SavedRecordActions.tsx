@@ -12,6 +12,7 @@ import { api } from '@/lib/api'
 import { bidi } from '@/lib/bidi'
 import { canSendForApproval, scopedReporterActionFor } from './book-detail-drawer-utils'
 import { useScopedReporterSubmit } from './useScopedReporterSubmit'
+import { canOpenPapers } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
@@ -39,6 +40,7 @@ export function SavedRecordActions({
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { has } = useCapabilities()
+  const canOpen = canOpenPapers(has)
   const user = useContext(AuthContext)?.user ?? null
   const isScopedRole = scopedRoleOf(user) !== null
   const isMobile = useIsMobile()
@@ -170,16 +172,16 @@ export function SavedRecordActions({
         {isMobile ? (
           <>
             {approvalAction}
-            {printButton}
+            {canOpen && printButton}
             {sendButton}
-            {openRecord}
+            {canOpen && openRecord}
           </>
         ) : (
           <>
-            {printButton}
+            {canOpen && printButton}
             {approvalAction}
             {sendButton}
-            {openRecord}
+            {canOpen && openRecord}
           </>
         )}
       </div>

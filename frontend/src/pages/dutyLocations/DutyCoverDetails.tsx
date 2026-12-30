@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 
 import { bidi } from '@/lib/bidi'
 import type { DutyCover } from '@/lib/dutyCover'
@@ -14,7 +15,7 @@ export function DutyCoverLocation({ department, unit, post }: {
   return (
     <span className="break-words">
       {department && <><bdi>{department}</bdi>{' · '}</>}
-      {unit ? <bdi>{unit}</bdi> : t('dutyLocations.unassigned')}
+      {unit ? <bdi>{unitLabel(unit, t)}</bdi> : t('dutyLocations.unassigned')}
       {post && <>{' · '}<bdi>{post}</bdi></>}
     </span>
   )

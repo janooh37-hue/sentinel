@@ -13,6 +13,7 @@ from app.db.models import Book, BookCategory, Document, Employee, Leave, Manager
 from app.db.workforce_models import AttendanceEvaluationQueue
 from app.schemas.leave import LeaveUpdate
 from app.services import artifact_service, book_service, document_service, leave_service
+from tests.conftest import make_branch_manager
 
 START = date(2026, 8, 18)
 END = date(2026, 8, 20)
@@ -56,6 +57,7 @@ def generation_env(db_session, tmp_path, monkeypatch):
     )
     db_session.add_all((employee, signer, branch, BookCategory(id="HR", prefix="HR")))
     db_session.flush()
+    make_branch_manager(db_session, branch)
     manager = Manager(name_en="Queue Manager", user_id=signer.id)
     db_session.add(manager)
     db_session.commit()

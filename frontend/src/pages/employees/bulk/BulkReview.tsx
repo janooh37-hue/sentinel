@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Pencil, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
-import { api, type EmployeeBulkRow } from '@/lib/api'
+import type { EmployeeBulkRow } from '@/lib/api'
+import { employeeSuggestionsQuery } from '@/lib/employeeSuggestions'
 import { BulkPlacePanel, type BulkPlace } from './BulkPlacePanel'
 import { BulkRowEditor } from './BulkRowEditor'
 import { FIX_FIELDS, PLACE_FIELDS, allCorrections, bulkRowName, changesUnit, isolate, keepHomeSite, placeInSiteBox, shownValue, type BulkDraft, type BulkField } from './bulkModel'
@@ -62,12 +63,7 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set())
-  // The duty roster's own query: it only feeds the place suggestions.
-  const { data } = useQuery({
-    queryKey: ['employees', 'lookup', { limit: 500 }],
-    queryFn: () => api.lookupEmployees({ limit: 500 }),
-  })
-  const roster = data?.items ?? []
+  const { data: suggestions = [] } = useQuery(employeeSuggestionsQuery)
   const fix = rows.filter((row) => row.state === 'fix')
   const ready = rows.filter((row) => row.state === 'ready')
   const existing = rows.filter((row) => row.state === 'exists')
@@ -114,7 +110,7 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
   const boxes = (row: EmployeeBulkRow, needed: (field: BulkField) => boolean): readonly BulkField[] =>
     FIX_FIELDS.filter((field) => needed(field) || drafts.get(row.row)?.[field] !== undefined)
   const editorProps = (row: EmployeeBulkRow) => ({
-    row, roster, unchecked: unchecked.has(row.row), typed: drafts.get(row.row) ?? {}, disabled: adding,
+    row, suggestions, unchecked: unchecked.has(row.row), typed: drafts.get(row.row) ?? {}, disabled: adding,
     onType: (draft: BulkDraft) => onDraft(row.row, draft), onSave: save,
   })
   /** Ticked people, else everyone not in Sentinel yet, those still to fix included. */
@@ -153,7 +149,7 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
       onBlur={(event) => { if (document.activeElement !== event.target) typingIn.current = null }}
     >
       {fix.length + ready.length + otherName.length > 0 && (
-        <BulkPlacePanel place={place} onPlace={onPlace} selected={selected.length} total={fix.length + ready.length + otherName.length} roster={roster} disabled={adding || editing !== null} onApply={applyPlace} onClear={() => setTicked(new Set())} />
+        <BulkPlacePanel place={place} onPlace={onPlace} selected={selected.length} total={fix.length + ready.length + otherName.length} suggestions={suggestions} disabled={adding || editing !== null} onApply={applyPlace} onClear={() => setTicked(new Set())} />
       )}
       {fix.length > 0 && (
         <section aria-labelledby="bulk-fix-heading">
@@ -222,7 +218,7 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
                       <RowNotes row={row} />
                     </td>
                     <td className={`${CELL} font-medium md:whitespace-nowrap`}>{t(`employees.site.${row.site}`)}</td>
-                    <td className={`${CELL} max-md:-me-24 max-md:py-2`}><QuickPlace row={row} roster={roster} disabled={adding || editing !== null} onSave={save} onLeft={(typed) => onDraft(row.row, typed)} /><RowDetails row={row} /></td>
+                    <td className={`${CELL} max-md:-me-24 max-md:py-2`}><QuickPlace row={row} suggestions={suggestions} disabled={adding || editing !== null} onSave={save} onLeft={(typed) => onDraft(row.row, typed)} /><RowDetails row={row} /></td>
                     <td className="py-1 pe-1 max-md:absolute max-md:end-2 max-md:top-2">
                       <div className="flex justify-end">
                         <Button type="button" variant="ghost" className="size-11 shrink-0 p-0" disabled={adding || editing !== null} onClick={() => onEdit(row.row)} data-edit-row={row.row}

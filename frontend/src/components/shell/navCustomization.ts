@@ -1,6 +1,7 @@
 import { FileInput, Hourglass, Inbox, ScanLine, Settings } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
+import { BOOKS_LEDGER_CAP, EMAIL_CAP, RECORDS_CAP } from '@/lib/paperAccess'
 import { NAV_ITEMS, type NavItem } from './navItems'
 
 export type WaitingSignalId = 'approvals' | 'scanback' | 'ledgerUnread' | 'inbox'
@@ -58,7 +59,7 @@ export const SIGNAL_ENTRIES: readonly DockEntry[] = [
     labelKey: 'nav.signals.scanback',
     Icon: ScanLine,
     to: '/scan-back',
-    caps: ['books.view', 'books.edit'],
+    caps: [RECORDS_CAP, 'books.edit'],
     signal: 'scanback',
   },
   {
@@ -66,8 +67,8 @@ export const SIGNAL_ENTRIES: readonly DockEntry[] = [
     kind: 'signal',
     labelKey: 'nav.signals.ledgerUnread',
     Icon: Inbox,
-    to: '/ledger?tab=email',
-    cap: 'ledger.view',
+    to: '/ledger/email',
+    cap: EMAIL_CAP,
     signal: 'ledgerUnread',
   },
   {
@@ -76,7 +77,7 @@ export const SIGNAL_ENTRIES: readonly DockEntry[] = [
     labelKey: 'books.inbox.sentToMe',
     Icon: FileInput,
     to: '/ledger?tab=books&scope=incoming',
-    cap: 'books.view',
+    cap: BOOKS_LEDGER_CAP,
     signal: 'inbox',
   },
 ]

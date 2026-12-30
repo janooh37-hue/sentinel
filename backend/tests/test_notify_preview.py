@@ -30,6 +30,7 @@ from app.services import (
     sms_client,
     sms_templates,
 )
+from tests.conftest import make_branch_manager
 
 
 @pytest.fixture()
@@ -355,6 +356,7 @@ def test_approved_revision_preview_matches_deduplicated_send(
     branch = User(email="branch@preview.test", password_hash="x", role="manager", status="active")
     api_db.add(branch)
     api_db.commit()
+    make_branch_manager(api_db, branch)
 
     def generate(**kwargs):
         result = document_service.generate_document(
@@ -466,7 +468,10 @@ def test_real_employee_preview_requires_save_screen_access(
     user = api_db.scalar(select(User).where(User.email == "preview@test.ae"))
     payload = {"template_id": template, "employee_id": "P1"}
     assert preview_client.post("/api/v1/notify/preview", json=payload).status_code == 200
-    perm_service.set_user_override(api_db, user.id, denied, "deny")
+    # Books Ledger alone can also open the save screen.
+    denials = [denied, "books.ledger"] if denied == "books.view" else [denied]
+    for capability in denials:
+        perm_service.set_user_override(api_db, user.id, capability, "deny")
     assert preview_client.post("/api/v1/notify/preview", json=payload).status_code == 403
     # Authorization precedes the employee lookup, including nonexistent ids.
     assert (

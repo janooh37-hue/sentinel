@@ -21,8 +21,9 @@ import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage, type LeaveListItem } from '@/lib/api'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
-import { UNASSIGNED, unitOptions } from '@/lib/dutyUnits'
+import { UNASSIGNED, unitLabel, unitOptions } from '@/lib/dutyUnits'
 import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
+import { canOpenPapers, canWriteCategory } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useFormPapers } from '@/lib/useStationery'
 import { emptyAttachmentsState, toGenerateSpecs } from '@/components/application/attachmentsState'
@@ -148,7 +149,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
     // when it spans more than one month.
     const periodLabel = periodMode === 'year' ? String(year) : periodMode === 'range' && (from || to) ? range : null
     const employeeName = employeeRow ? leaveEmployeeName(employeeRow, lang) : employeeId
-    const companyName = company === UNASSIGNED ? tt('dutyLocations.unassigned') : company
+    const companyName = company === UNASSIGNED ? tt('dutyLocations.unassigned') : unitLabel(company, tt)
     return {
       periodLabel,
       // The saved PDF's name: period, then company or employee when scoped.
@@ -190,11 +191,11 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
   const { has } = useCapabilities()
   const canSend =
     isQuickActionAllowed('General Book', has) &&
-    has('books.category.6/1') &&
+    canWriteCategory(has, '6/1') &&
     has('books.submit') &&
     has('books.edit')
   const [sending, setSending] = useState(false)
-  const canAdd = has('documents.generate') && has('books.view')
+  const canAdd = has('documents.generate') && canOpenPapers(has)
   const papers = useMemo(() => periodLeaves(picked, periodWindow(period))
     .filter((row) => employeeId || row.days > 0 || isPermit(row))
     .flatMap((row) => (row.report_papers ?? []).filter((p) => p.has_pdf).map((p) => ({
@@ -440,7 +441,7 @@ export function ReportView({ all, today, seed, paperOnly = false }: ReportViewPr
             <option value="">{t('leaves.report.allCompanies')}</option>
             {[...companies, UNASSIGNED].map((c) => (
               <option key={c} value={c}>
-                {c === UNASSIGNED ? t('dutyLocations.unassigned') : c}
+                {c === UNASSIGNED ? t('dutyLocations.unassigned') : unitLabel(c, t)}
               </option>
             ))}
           </select>

@@ -529,6 +529,8 @@ class BookDeriveRequest(BaseModel):
     confidentiality: BookConfidentiality | None = None
     attach_reference: bool = True
     classification_code: str | None = None
+    # Signing manager printed on the new letter.
+    manager_id: int | None = None
 
 
 class BookLinkCreate(BaseModel):
@@ -637,6 +639,8 @@ class BookRead(ORMBase):
     submitted_by_user_id: int | None = None
     submitted_by_name: str | None = None
     submitted_by_name_ar: str | None = None
+    submitted_by_title: str | None = None
+    submitted_by_title_ar: str | None = None
     submitted_by_g: str | None = None
     # Immutable original creator (books.created_by_user_id); distinct from the
     # submitter, who is only set on submit and reset on revision.
@@ -760,6 +764,8 @@ class ApproverOptionRead(BaseModel):
     name_ar: str | None = None
     # True for the admin-set default manager — the picker preselects them.
     is_default: bool = False
+    # A branch stage lists these accounts only.
+    is_branch_manager: bool = False
 
 
 # ---------------------------------------------------------------------------

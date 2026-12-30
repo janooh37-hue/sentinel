@@ -26,7 +26,7 @@ vi.mock('react-router-dom', async (original) => ({
   ...await original<typeof RouterModule>(),
   useNavigate: () => navigate,
 }))
-vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: auth.authenticated ? { role: auth.role, scoped_role: auth.role === 'inmate_reporter' || auth.role === 'fleet_reporter' ? auth.role : null } : null }) }))
+vi.mock('@/lib/authContext', async (original) => ({ ...(await original<object>()), useAuth: () => ({ user: auth.authenticated ? { role: auth.role, scoped_role: auth.role === 'inmate_reporter' || auth.role === 'fleet_reporter' ? auth.role : null } : null }) }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => !auth.denied.has(cap) }) }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn(), loading: vi.fn(), dismiss: vi.fn() } }))
 
@@ -62,6 +62,11 @@ function Actions({ book = BOOK, openOverlay }: { book?: BookRead; openOverlay?: 
   return <>{reply.actions.map((action) => <button key={action.key} onClick={action.onSelect}>{action.label}</button>)}{reply.dialog}</>
 }
 
+async function chooseManager(): Promise<void> {
+  await screen.findByRole('option', { name: 'Chosen Manager' })
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Signing manager' }), '5')
+}
+
 beforeEach(() => {
   vi.restoreAllMocks()
   vi.clearAllMocks()
@@ -69,6 +74,7 @@ beforeEach(() => {
   auth.authenticated = true
   auth.denied.clear()
   vi.spyOn(api, 'getBookThread').mockResolvedValue([])
+  vi.spyOn(api, 'listManagers').mockResolvedValue([{ id: 5, name_en: 'Chosen Manager', active: true, user_id: 50 }] as never)
 })
 afterEach(cleanup)
 
@@ -89,9 +95,10 @@ describe('derive and reply actions', () => {
     await userEvent.selectOptions(level, 'directed')
     await userEvent.click(attached)
     expect(level).toHaveValue('secret')
+    await chooseManager()
     await userEvent.click(screen.getByRole('button', { name: 'Reply' }))
     await waitFor(() => expect(derive).toHaveBeenCalledWith(7, {
-      kind: 'reply', confidentiality: 'secret', attach_reference: true, classification_code: '1/1',
+      kind: 'reply', confidentiality: 'secret', attach_reference: true, classification_code: '1/1', manager_id: 5,
     }))
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/books/99/word'))
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['books'] })
@@ -115,9 +122,11 @@ describe('derive and reply actions', () => {
     const allowed = await screen.findByRole('option', { name: /2\/1/ })
     expect(screen.queryByRole('option', { name: /3\/1/ })).toBeNull()
     await userEvent.click(allowed)
+    expect(submit).toBeDisabled()
+    await chooseManager()
     await userEvent.click(submit)
     await waitFor(() => expect(derive).toHaveBeenCalledWith(7, {
-      kind: 'based_on', confidentiality: 'general', attach_reference: true, classification_code: '2/1',
+      kind: 'based_on', confidentiality: 'general', attach_reference: true, classification_code: '2/1', manager_id: 5,
     }))
   })
 
@@ -130,6 +139,7 @@ describe('derive and reply actions', () => {
     vi.spyOn(api, 'deriveBook').mockRejectedValue(new ApiError(422, code, 'Server error'))
     mount(<DeriveRecordDialog book={BOOK} kind="reply" open onOpenChange={vi.fn()} />)
     expect(screen.queryByRole('combobox', { name: /Classification/ })).toBeNull()
+    await chooseManager()
     await userEvent.click(screen.getByRole('button', { name: 'Reply' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message, expect.anything()))
   })
@@ -143,12 +153,16 @@ describe('derive and reply actions', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it.each(['inmate_reporter', 'anonymous', 'assigned_revision', 'books.create', 'books.view'])(
+  it.each(['inmate_reporter', 'anonymous', 'assigned_revision', 'books.create', 'paper access'])(
     'hides actions and the derive dialog for %s',
     (denial) => {
       if (denial === 'inmate_reporter') auth.role = denial
       if (denial === 'anonymous') auth.authenticated = false
-      if (denial.startsWith('books.')) auth.denied.add(denial)
+      if (denial === 'books.create') auth.denied.add(denial)
+      if (denial === 'paper access') {
+        auth.denied.add('books.view')
+        auth.denied.add('books.ledger')
+      }
       const book: BookRead = denial === 'assigned_revision' ? { ...BOOK, access_scope: 'assigned_revision' } : BOOK
       const { view } = mount(<><Actions book={book} /><DeriveRecordDialog book={book} kind="reply" open onOpenChange={vi.fn()} /></>)
       expect(view.container).toBeEmptyDOMElement()
@@ -164,11 +178,18 @@ describe('derive and reply actions', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it.each(['books.service.General Book', 'books.category.1/1'])('hides Reply and Create from without %s, which the server requires to create the draft', (cap) => {
+  it.each(['books.service.General Book', 'books.category.1/1', 'books.writecategory.1/1'])('hides Reply and Create from without %s, which the server requires to create the draft', (cap) => {
     auth.denied.add(cap)
     mount(<Actions />)
     expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Create from' })).toBeNull()
+  })
+
+  it('offers Reply and Create from with books.ledger even without books.view', () => {
+    auth.denied.add('books.view')
+    mount(<Actions />)
+    expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create from' })).toBeInTheDocument()
   })
 
   it('offers Reply and Create from on an unclassified original while any category is creatable', () => {
@@ -199,9 +220,10 @@ describe('derive and reply actions', () => {
     expect(screen.getByRole('checkbox', { name: 'Attach the original as reference' })).toBeChecked()
     view.rerender(<DeriveRecordDialog book={{ ...BOOK, confidentiality: 'secret' }} kind="based_on" open onOpenChange={close} />)
     expect(screen.getByRole('combobox', { name: 'Level' })).toHaveValue('secret')
+    await chooseManager()
     await userEvent.click(screen.getByRole('button', { name: 'Create from' }))
     await waitFor(() => expect(derive).toHaveBeenCalledWith(7, {
-      kind: 'based_on', confidentiality: 'secret', attach_reference: true, classification_code: '1/1',
+      kind: 'based_on', confidentiality: 'secret', attach_reference: true, classification_code: '1/1', manager_id: 5,
     }))
   })
 

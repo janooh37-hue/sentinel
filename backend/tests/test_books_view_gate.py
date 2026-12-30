@@ -1,6 +1,7 @@
-"""The books register listing routes honor a ``books.view`` deny override.
+"""The books register listing routes honor a paper-access deny.
 
-`books.view` is an operator default, so every role holds it and no role loses
+`books.view` and `books.ledger` each open these routes (what ledger-only access
+returns is pinned in test_books_ledger_access.py). `books.view` is an operator default, so every role holds it and no role loses
 access from the gate. The contract these tests defend is the *override* layer: a
 per-user ``deny`` on ``books.view`` must block the register listing and search,
 not just the detail/download routes.
@@ -74,7 +75,10 @@ def _user(db: Session, email: str, *, deny_books_view: bool = False) -> User:
     db.commit()
     db.refresh(user)
     if deny_books_view:
-        db.add(UserPermission(user_id=user.id, capability="books.view", effect="deny"))
+        db.add_all(
+            UserPermission(user_id=user.id, capability=capability, effect="deny")
+            for capability in ("books.view", "books.ledger")
+        )
         db.commit()
     return user
 

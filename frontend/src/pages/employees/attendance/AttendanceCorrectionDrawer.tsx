@@ -8,6 +8,7 @@ import { toast } from '@/lib/toast'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import type { AttendanceAdjustmentWrite, AttendanceCase } from '@/lib/api'
+import { unitLabel } from '@/lib/dutyUnits'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
@@ -301,7 +302,7 @@ function AttendanceCorrectionDrawerContent({ caseId, onClose }: Props): React.JS
                 <EvidenceSection title={t('attendance.review.sourceFacts')}>
                   <Facts
                     items={[
-                      [t('attendance.review.assignment'), `${display(attendanceCase.duty_unit_snapshot)} / ${display(attendanceCase.duty_post_snapshot)}`],
+                      [t('attendance.review.assignment'), `${display(unitLabel(attendanceCase.duty_unit_snapshot, t))} / ${display(attendanceCase.duty_post_snapshot)}`],
                       [t('attendance.review.department'), attendanceCase.department_snapshot],
                       [t('attendance.review.crew'), attendanceCase.crew_code_snapshot === 'office' && attendanceCase.crew_name_snapshot === 'Official Hours'
                         ? t('attendance.review.officialHours')

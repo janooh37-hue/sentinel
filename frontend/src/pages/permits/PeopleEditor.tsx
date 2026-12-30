@@ -10,7 +10,7 @@ import { Trash2 } from 'lucide-react'
 
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { accessGuard } from './lostAccess'
+import { accessGuard } from '@/lib/lostAccess'
 import { RosterSuggestions, RosterTools } from './RosterTools'
 import { ScanSlot } from './ScanSlot'
 import {

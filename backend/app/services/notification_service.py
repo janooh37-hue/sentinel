@@ -204,14 +204,16 @@ def actionable_items(
             items.append(ActionableItem("scan", f"scan:{s.id}", "/scan-inbox", f"#{s.id}"))
 
     # Emails — unread received mail in this user's mailbox. Carry the sender,
-    # subject, a content preview and attachment count so the push body says what
-    # the mail actually is, not just "1 unread email".
-    for e in ledger_service.unread_emails(db, owner_user_id=user.id):
+    # subject, a content preview and attachment count so the push body says
+    # what the mail actually is, not just "1 unread email". Someone without the
+    # Email tab can keep an old mailbox, but never hears from it.
+    can_read_email = perm_service.has_capability(db, user, "ledger.view")
+    for e in ledger_service.unread_emails(db, owner_user_id=user.id) if can_read_email else ():
         items.append(
             ActionableItem(
                 "email",
                 f"email:{e.id}",
-                f"/ledger?mail={e.id}",
+                f"/ledger/email?mail={e.id}",
                 f"#{e.id}",
                 subject=e.subject,
                 requester=_sender_name(e.counterparty),
@@ -311,7 +313,11 @@ def relevant_counts(
     can_sign = perm_service.has_capability(db, user, "books.approve")
     approvals = book_service.awaiting_count(db, user_id=user.id, reviewer_only=not can_sign)
     scans = scan_inbox_service.counts(db, owner_user_id=user.id)["total"]
-    emails = ledger_service.unread_email_count(db, owner_user_id=user.id)
+    emails = (
+        ledger_service.unread_email_count(db, owner_user_id=user.id)
+        if perm_service.has_capability(db, user, "ledger.view")
+        else 0
+    )
     leaves = (
         precomputed_leaves
         if precomputed_leaves is not None
@@ -328,7 +334,7 @@ def relevant_counts(
         inbox=book_send_service.unread_received_count(db, user),
         book_post=(
             book_post_activity.unseen_notice_count(db, user)
-            if not is_scoped_role(user) and perm_service.has_capability(db, user, "books.view")
+            if not is_scoped_role(user) and perm_service.has_capability(db, user, "books.ledger")
             else 0
         ),
         monthly_reviews=sum(item.kind == "monthly_review" for item in monthly),

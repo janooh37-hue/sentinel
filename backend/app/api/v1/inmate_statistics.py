@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, require_admin
 from app.api.errors import AppError
 from app.core.nationalities import NATIONALITIES, NATIONALITY_ALIASES
-from app.db.models import User
+from app.db.models import Book, InmateViolationManualRow, User
 from app.db.session import get_db
 from app.schemas.inmate_statistics import (
     ApproveIn,
@@ -42,8 +42,8 @@ from app.schemas.inmate_statistics import (
     UncountedRecordOut,
     WorkflowCandidateOut,
 )
+from app.services import employee_place_service, perm_service
 from app.services import inmate_statistics_service as register
-from app.services import perm_service
 
 router = APIRouter(prefix="/inmate-violations", tags=["inmate-violations"])
 
@@ -383,6 +383,7 @@ def create_manual_row(
     user: Annotated[User, Depends(register_writer)],
     db: Annotated[Session, Depends(get_db)],
 ) -> MonthOut:
+    employee_place_service.require_selectable(db, user, body.reporter_id)
     register.create_manual_row(
         db,
         year,
@@ -408,6 +409,10 @@ def update_manual_row(
     user: Annotated[User, Depends(register_writer)],
     db: Annotated[Session, Depends(get_db)],
 ) -> MonthOut:
+    current = db.get(InmateViolationManualRow, row_id)
+    employee_place_service.require_selectable(
+        db, user, body.reporter_id, keeping=() if current is None else (current.reporter_id,)
+    )
     row = register.update_manual_row(
         db,
         row_id,
@@ -437,6 +442,10 @@ def complete_import(
 ) -> MonthOut:
     """Fill in an uploaded approved copy so its occurrences become countable."""
 
+    record = db.get(Book, book_id)
+    employee_place_service.require_selectable(
+        db, user, body.reporter_id, keeping=employee_place_service.named_by(record)
+    )
     book = register.complete_import(
         db,
         book_id,

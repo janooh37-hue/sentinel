@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { unitLabel } from '@/lib/dutyUnits'
 import { formatDmy } from '@/lib/formatDmy'
 import { cn } from '@/lib/utils'
 import { orgApi, type AdminData, type Department, type OrgSchema } from './adminApi'
@@ -212,7 +213,7 @@ export function Departments({ data }: { data: AdminData }) {
               return (
                 <li key={JSON.stringify([rule.unit, rule.designation])} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 text-sm">
                   <div className="min-w-0">
-                    <p className="break-words font-medium"><bdi>{rule.unit}</bdi><span aria-hidden> · </span><bdi>{rule.designation ?? t('ledger.org.anyDutyPost')}</bdi></p>
+                    <p className="break-words font-medium"><bdi>{unitLabel(rule.unit, t)}</bdi><span aria-hidden> · </span><bdi>{rule.designation ?? t('ledger.org.anyDutyPost')}</bdi></p>
                     <p className="text-muted-foreground"><bdi>{department ? departmentName(department, ar) : rule.department}</bdi></p>
                   </div>
                   <div className="flex flex-wrap gap-1">
@@ -403,8 +404,8 @@ function DutyEditor({ data, rule, close }: { data: AdminData; rule?: DutyRule; c
       <Field label={t('ledger.org.dutyUnit')}>
         <OrgSelect required disabled={Boolean(rule)} value={unit} onChange={(event) => { setUnit(event.target.value); setPost('') }}>
           <option value="">{t('ledger.org.chooseDutyUnit')}</option>
-          {rule && !data.duty_options.some((item) => item.unit === rule.unit) && <option value={rule.unit}>{rule.unit}</option>}
-          {data.duty_options.map((item) => <option key={item.unit} value={item.unit}>{item.unit}</option>)}
+          {rule && !data.duty_options.some((item) => item.unit === rule.unit) && <option value={rule.unit}>{unitLabel(rule.unit, t)}</option>}
+          {data.duty_options.map((item) => <option key={item.unit} value={item.unit}>{unitLabel(item.unit, t)}</option>)}
         </OrgSelect>
       </Field>
       <Field label={t('ledger.org.dutyPost')}>

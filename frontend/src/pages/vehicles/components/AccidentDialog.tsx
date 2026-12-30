@@ -83,6 +83,7 @@ import {
   RequestSection,
   RequestShell,
 } from './RequestShell'
+import { RecordEmployeesContext } from '@/components/application/recordEmployees'
 import { VehicleEmployeeField } from './VehicleEmployeeField'
 import { VehicleFileThumb } from './VehicleFileViewer'
 
@@ -616,15 +617,23 @@ function AccidentForm({
               control={control}
               name="employee_id"
               render={({ field }) => (
-                <VehicleEmployeeField
-                  employeeId={field.value || null}
-                  onChange={(next) => field.onChange(next ?? '')}
-                  hint={
-                    sourceMovement
-                      ? t('vehicles.movements.accidentCustodianHint')
-                      : t('vehicles.unassigned')
-                  }
-                />
+                <RecordEmployeesContext.Provider value={sourceMovement
+                  ? [{
+                      id: sourceMovement.employee_id,
+                      name_en: sourceMovement.employee_name_en ?? sourceMovement.employee_id,
+                      name_ar: sourceMovement.employee_name_ar,
+                    }]
+                  : []}>
+                  <VehicleEmployeeField
+                    employeeId={field.value || null}
+                    onChange={(next) => field.onChange(next ?? '')}
+                    hint={
+                      sourceMovement
+                        ? t('vehicles.movements.accidentCustodianHint')
+                        : t('vehicles.unassigned')
+                    }
+                  />
+                </RecordEmployeesContext.Provider>
               )}
             />
             <Field id={`${fieldId}-police`} label={t('vehicles.policeRef')}>

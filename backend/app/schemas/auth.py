@@ -8,10 +8,11 @@ for an internal IONOS-only roster.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.employee_site import EmployeeSite
 from app.schemas._base import ORMBase
 
 
@@ -72,6 +73,9 @@ class SessionUser(BaseModel):
     has_signature: bool = False
     idle_lock_seconds: int = 1800
     lock_layout: str = "band"
+    # Key for the encrypted on-device copy (frontend lib/deviceCache). Only
+    # ``/auth/me`` and ``/auth/login`` fill it, and neither may be cached.
+    device_cache_key: str | None = None
 
 
 class RegisterResult(BaseModel):
@@ -85,6 +89,36 @@ class RegisterResult(BaseModel):
     status: str
     is_first: bool
     user: SessionUser | None = None
+
+
+class EmployeePlace(BaseModel):
+    """A site, a unit there, or one duty location in that unit."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    site: EmployeeSite
+    duty_unit: str | None = Field(default=None, min_length=1, max_length=128)
+    duty_post: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def _post_needs_its_unit(self) -> EmployeePlace:
+        if self.duty_post is not None and self.duty_unit is None:
+            raise ValueError("a duty location needs its unit")
+        return self
+
+
+#: Null is every employee; an empty list is only the person's own record.
+EmployeePlaces = Annotated[list[EmployeePlace], Field(max_length=200)] | None
+
+
+class PlaceOfWorkRead(EmployeePlace):
+    """A place of work and the employees recorded exactly there."""
+
+    employee_ids: list[str]
+
+
+class SetEmployeePlacesRequest(BaseModel):
+    places: EmployeePlaces
 
 
 class AdminUserRead(ORMBase):
@@ -102,6 +136,15 @@ class AdminUserRead(ORMBase):
     password_change_required: bool = False
     # Fleet reporters only: the admin-set approving account (not the org supervisor).
     line_manager_user_id: int | None = None
+    # Whose names this account may choose in services.
+    employee_places: EmployeePlaces = None
+
+
+class InitialPermission(BaseModel):
+    """One difference from the role's defaults, set with the account itself."""
+
+    capability: str = Field(min_length=1, max_length=64)
+    effect: Literal["grant", "deny"]
 
 
 class AdminUserCreateRequest(BaseModel):
@@ -111,6 +154,8 @@ class AdminUserCreateRequest(BaseModel):
     employee_id: str | None = Field(max_length=16)
     display_name: str | None = Field(default=None, max_length=256)
     role: Literal["operator", "manager", "admin", "inmate_reporter", "fleet_reporter"] = "operator"
+    permissions: list[InitialPermission] = Field(default_factory=list, max_length=400)
+    employee_places: EmployeePlaces = None
 
 
 class AdminUserCreateResult(BaseModel):
@@ -131,6 +176,9 @@ class CompletePasswordSetupRequest(BaseModel):
 class ApproveRequest(BaseModel):
     role: str = "operator"
     employee_id: str | None = Field(max_length=16)
+    # Replaces every override the account has; omit to leave them untouched.
+    permissions: list[InitialPermission] | None = Field(default=None, max_length=400)
+    employee_places: EmployeePlaces = None
 
 
 class SetRoleRequest(BaseModel):
@@ -219,6 +267,18 @@ class UserPermissionRead(BaseModel):
     effective: list[str]
     role_defaults: list[str]
     overrides: dict[str, str]
+    # Held only until a set time, so never part of a copied set.
+    temporary: list[str]
+    # The most a scoped role can ever hold; null when the role has no ceiling.
+    ceiling: list[str] | None
+
+
+class RolePermissionRead(BaseModel):
+    """What a role starts with, for setting access before the account exists."""
+
+    role: str
+    role_defaults: list[str]
+    ceiling: list[str] | None
 
 
 class SetPermissionRequest(BaseModel):
@@ -239,7 +299,7 @@ class SetPermissionRequest(BaseModel):
 class SetPermissionBulkRequest(BaseModel):
     """Apply several override changes in one all-or-nothing call."""
 
-    items: list[SetPermissionRequest] = Field(min_length=1, max_length=200)
+    items: list[SetPermissionRequest] = Field(min_length=1, max_length=400)
 
 
 __all__ = [
@@ -247,11 +307,13 @@ __all__ = [
     "ApproveRequest",
     "AuditEntryRead",
     "CapabilityRead",
+    "InitialPermission",
     "LoginRequest",
     "RegisterRequest",
     "RegisterResult",
     "RejectRequest",
     "ResetPasswordRequest",
+    "RolePermissionRead",
     "SessionUser",
     "SetPermissionBulkRequest",
     "SetPermissionRequest",

@@ -33,7 +33,7 @@ from .book_post import DB, Actor, WriteDB
 
 router = APIRouter(
     prefix="/book-post/folders",
-    dependencies=[Depends(require_capability("books.view"))],
+    dependencies=[Depends(require_capability("books.ledger"))],
     tags=["Books Ledger"],
 )
 FolderId = Annotated[int, Path(gt=0)]

@@ -23,7 +23,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.api._responses import maybe_base64
-from app.api.deps import require_capability
+from app.api.deps import require_capability, require_paper_access
 from app.core.record_lock import record_lock
 from app.db.models import Leave, User
 from app.db.session import get_db
@@ -40,7 +40,13 @@ from app.schemas.leave import (
     LeaveReturnRequest,
     LeaveUpdate,
 )
-from app.services import document_service, leave_report, leave_service, sheet_pdf_service
+from app.services import (
+    document_service,
+    employee_place_service,
+    leave_report,
+    leave_service,
+    sheet_pdf_service,
+)
 
 router = APIRouter(prefix="/leaves", tags=["leaves"])
 
@@ -138,7 +144,7 @@ def send_report(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("leaves.view"))],
     _generate: Annotated[User, Depends(require_capability("documents.generate"))],
-    _books: Annotated[User, Depends(require_capability("books.view"))],
+    _books: Annotated[User, Depends(require_paper_access)],
     _submit: Annotated[User, Depends(require_capability("books.submit"))],
 ) -> LeaveReportSendResult:
     """File the report as a General Book carrying the caller's saved signature
@@ -185,6 +191,7 @@ def create_leave(
 ) -> LeaveRead:
     """Manual record creation — National Service only (other kinds are born
     from form generation)."""
+    employee_place_service.require_selectable(db, _user, payload.employee_id)
     row = leave_service.create_leave(db, payload, actor=_user.email, actor_user_id=_user.id)
     return _with_employee_name(LeaveRead.model_validate(row), row, db)
 

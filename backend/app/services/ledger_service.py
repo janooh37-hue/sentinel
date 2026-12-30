@@ -191,12 +191,24 @@ def related_book_visible(db: Session, user: User | None) -> ColumnElement[bool] 
     rows about General records stay exactly as before.
     """
     clause = book_service.user_visibility_clause(db, user) if user is not None else None
-    if clause is None:
+    if user is None or clause is None:
         return None
-    return or_(
+    visible: list[ColumnElement[bool]] = [
         LedgerEntry.related_book_id.is_(None),
         LedgerEntry.related_book_id.in_(select(Book.id).where(clause)),
-    )
+    ]
+    if book_service.own_papers_only(db, user):
+        # Losing the Records page must not take a person's own mail with it.
+        policy = book_service.record_policy_clause(db, user)
+        assert policy is not None  # None is for admins, who always hold books.view
+        visible.append(
+            and_(
+                LedgerEntry.channel == "email",
+                LedgerEntry.owner_user_id == user.id,
+                LedgerEntry.related_book_id.in_(select(Book.id).where(policy)),
+            )
+        )
+    return or_(*visible)
 
 
 def _caller_book_clause(db: Session, owner_user_id: int | None) -> ColumnElement[bool] | None:

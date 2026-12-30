@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next'
 
 import type { EmployeeActivityItemRead } from '@/lib/api'
+import { unitLabel } from '@/lib/dutyUnits'
 import { parseUtcMs } from '@/lib/time'
 
 export type DutyCoverActivityValue = NonNullable<EmployeeActivityItemRead['duty_cover']>
@@ -24,10 +25,10 @@ export function dutyCoverActivityTitle(cover: DutyCoverActivityValue, t: TFuncti
 
 export function dutyCoverActivityLocations(cover: DutyCoverActivityValue, t: TFunction) {
   const present = (part: string | null | undefined): part is string => !!part
-  const home = [cover.home_department, cover.home_unit, cover.home_post].filter(present)
+  const home = [cover.home_department, unitLabel(cover.home_unit, t), cover.home_post].filter(present)
   return [
     { label: t(`${KEY}.home`), parts: home.length ? home : [t('employees.activity.dutyLocation.unassigned')] },
-    { label: t(`${KEY}.destination`), parts: [cover.to_department, cover.to_unit, cover.to_post].filter(present) },
+    { label: t(`${KEY}.destination`), parts: [cover.to_department, unitLabel(cover.to_unit, t), cover.to_post].filter(present) },
   ]
 }
 

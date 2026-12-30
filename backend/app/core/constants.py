@@ -160,6 +160,7 @@ ARABIC_WEEKDAYS: Final[tuple[str, ...]] = (
 
 DEFAULT_MANAGER_NAME: Final[str] = "سعيد راشد اليحيائي"
 DEFAULT_MANAGER_TITLE: Final[str] = "مدير مشروع مركز الإصلاح والتأهيل – الوثبة 2"  # noqa: RUF001
+INMATE_AFFAIRS_MANAGER_TITLE: Final[str] = "مدير فرع شؤون النزلاء"
 
 
 # --- Reference-number stamp styles -----------------------------------------

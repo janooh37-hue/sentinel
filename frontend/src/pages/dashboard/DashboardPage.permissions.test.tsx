@@ -7,7 +7,7 @@ import i18n from 'i18next'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api, request, type BookRead, type DashboardSummary } from '@/lib/api'
+import { api, ApiError, request, type BookRead, type DashboardSummary } from '@/lib/api'
 import { FRIDAY_DUTY_MANAGE_CAP } from '@/lib/fridayDutyAccess'
 import type { FridayOverview } from '@/lib/fridayOverview'
 import { DEFAULT_LAYOUT } from '@/lib/dashboardLayout'
@@ -33,6 +33,13 @@ vi.mock('@/lib/lockWeather', async (importOriginal) => ({
 }))
 vi.mock('@/lib/useApprovalSummary', () => ({ useApprovalSummary: vi.fn(() => ({ data: undefined })) }))
 vi.mock('@/lib/api', () => ({
+  ApiError: class ApiError extends Error {
+    status: number
+    constructor(status: number, _code: string, message: string) {
+      super(message)
+      this.status = status
+    }
+  },
   request: vi.fn(),
   api: {
     getDashboardSummary: vi.fn(), getDashboardLayout: vi.fn(), getWorkforceAccess: vi.fn(),
@@ -243,15 +250,15 @@ describe.each(['en', 'ar'])('Dashboard permissions (%s)', (language) => {
     expect(screen.queryByText(/All present|on site|الجميع حاضر|في الموقع/i)).not.toBeInTheDocument()
   })
 
-  it('withdraws cached counts and names when leave refresh fails', async () => {
+  it.each([[503, true], [403, false]])('when leave refresh fails with %i, keeps the last counts: %s', async (status, kept) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
     renderPage(summary(), DEFAULT_WIDGETS.map((item) => ({ ...item, visible: false })), client)
     expect(screen.getByText(i18n.t('dashboard.hero.endingToday'))).toBeVisible()
-    vi.mocked(api.getDashboardSummary).mockRejectedValueOnce(new Error('offline'))
+    vi.mocked(api.getDashboardSummary).mockRejectedValueOnce(new ApiError(status, 'FAILED', 'failed'))
     await act(() => client.invalidateQueries({ queryKey: ['dashboard'] }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('dashboard.hero.leaveError'))
-    expect(screen.queryByText(i18n.t('dashboard.hero.approvedToday'))).not.toBeInTheDocument()
-    expect(screen.queryByText(language === 'ar' ? 'عائشة نور' : 'Aisha Noor')).not.toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t(kept ? 'common.refreshFailed' : 'dashboard.hero.leaveError'))
+    expect(screen.queryAllByText(i18n.t('dashboard.hero.approvedToday'))).toHaveLength(kept ? 1 : 0)
+    expect(screen.queryAllByText(language === 'ar' ? 'عائشة نور' : 'Aisha Noor').length > 0).toBe(kept)
   })
 
   it('packs the sole authorized card without a denied workspace placeholder', () => {

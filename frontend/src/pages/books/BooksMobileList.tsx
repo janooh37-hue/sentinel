@@ -29,6 +29,7 @@ import { PullToRefresh } from '@/components/refresh/PullToRefresh'
 import { scopedReporterActionFor } from '@/components/books/book-detail-drawer-utils'
 import { addToBasket } from '@/lib/emailBasket'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { canSendEmail } from '@/lib/paperAccess'
 import { cn } from '@/lib/utils'
 import { reportReviewOf, sealDescriptor, signedSourceOf, type ReportReview } from './bookStateLabel'
 import { InboxUnreadDot } from './InboxUnreadDot'
@@ -64,6 +65,10 @@ export interface BooksMobileListProps {
   search?: React.ReactNode
   /** Own-papers filter for the compact scoped-role Records shell. */
   mine?: MineToggleState
+  /** Previous rows are still shown while the next server page loads. */
+  isRefreshing?: boolean
+  /** Quiet end-of-list notice (paging / capped results). */
+  footer?: React.ReactNode
 }
 
 const FLASH_MS = 1800
@@ -84,6 +89,8 @@ export function BooksMobileList({
   onClearFilters,
   search,
   mine,
+  isRefreshing = false,
+  footer,
 }: BooksMobileListProps): React.JSX.Element {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -100,6 +107,7 @@ export function BooksMobileList({
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set())
   const canBulk = !isScopedRole
   const canDelete = canBulk && has('books.delete')
+  const canSendMail = canBulk && canSendEmail(has)
   // Drop ticks for rows that left the list (filter relaxed/tightened), so they
   // cannot silently reappear later. Adjusting state during render, guarded.
   if ([...picked].some((id) => !mobileRows.some((row) => row.id === id))) {
@@ -134,6 +142,7 @@ export function BooksMobileList({
   }
 
   const bulkAddToEmail = async (): Promise<void> => {
+    if (!canSendMail) return
     const results = await Promise.allSettled(pickedRows.map((row) => buildRecordBasketItem(row)))
     let built = 0
     let added = 0
@@ -234,6 +243,12 @@ export function BooksMobileList({
               </div>
             ) : (
               <div className="flex flex-col gap-2 pb-24">
+                {isRefreshing && (
+                  <div role="status" aria-busy="true" className="overflow-hidden rounded-2xl border border-hairline bg-surface">
+                    <span className="sr-only">{t('common.loading')}</span>
+                    <SkeletonRow cols={5} />
+                  </div>
+                )}
                 {mobileRows.map((row) => (
                   <BookMobileCard
                     key={row.id}
@@ -254,6 +269,7 @@ export function BooksMobileList({
                     onSubmit={() => submitBook(row.id)}
                   />
                 ))}
+                {footer}
               </div>
             )}
           </div>
@@ -272,14 +288,16 @@ export function BooksMobileList({
               </small>
             ) : null}
           </div>
-          <button
-            type="button"
-            onClick={() => void bulkAddToEmail()}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-surface-tinted px-3.5 text-[0.82em] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Inbox className="h-4 w-4" aria-hidden />
-            {t('basket.add')}
-          </button>
+          {canSendMail && (
+            <button
+              type="button"
+              onClick={() => void bulkAddToEmail()}
+              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-surface-tinted px-3.5 text-[0.82em] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Inbox className="h-4 w-4" aria-hidden />
+              {t('basket.add')}
+            </button>
+          )}
           {canDelete ? (
             <button
               type="button"

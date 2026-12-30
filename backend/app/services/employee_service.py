@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.book_text import normalize_ar
 from app.core.clock import organization_today, utcnow
+from app.core.duty import FEMALE_STAFF_UNIT, schedule_unit, works_with_after
 from app.core.employee_number import EMPLOYEE_LETTERS
 from app.core.employee_site import EmployeeSite
 from app.db.models import Employee, EmployeeFormerId, Leave, Violation
@@ -41,6 +42,7 @@ from app.schemas.employee import (
     WORKING_STATUSES,
     EmployeeCreate,
     EmployeeSearchMatch,
+    EmployeeSuggestion,
     EmployeeUpdate,
     validate_status_end_date,
     validate_transfer_fields,
@@ -890,6 +892,19 @@ def _ascii_lower(value: str) -> str:
     )
 
 
+def list_suggestions(db: Session) -> list[EmployeeSuggestion]:
+    """Each combination of place and position in use, once."""
+    columns = (
+        Employee.department,
+        Employee.duty_unit,
+        Employee.duty_post,
+        Employee.position,
+        Employee.position_ar,
+    )
+    rows = db.execute(select(*columns).distinct().order_by(*columns))
+    return [EmployeeSuggestion.model_validate(row) for row in rows]
+
+
 def get_employee(db: Session, employee_id: str) -> Employee:
     row = db.get(Employee, employee_id)
     if row is None:
@@ -929,6 +944,9 @@ def create_employee(db: Session, payload: EmployeeCreate, *, actor_user_id: int)
             "EMPLOYEE_EXISTS",
             f"Employee {payload.id!r} already exists",
             id=payload.id,
+            owner_id=existing.id,
+            owner_name_en=existing.name_en,
+            owner_name_ar=existing.name_ar,
         )
     former_owner = former_number_owner(db, payload.id)
     if former_owner is not None:
@@ -965,6 +983,8 @@ def add_employee(db: Session, payload: EmployeeCreate, *, actor_user_id: int) ->
         data["pending_status"] = target
         data["status"] = EMPLOYEE_STATUS_ACTIVE
     data.update(created_by_user_id=actor_user_id, imported=False)
+    if (data["duty_unit"] or "").strip() != FEMALE_STAFF_UNIT:
+        data["works_with"] = None
     row = Employee(**data)
     db.add(row)
     # A record created already departed leaves the unit structure at once.
@@ -1016,13 +1036,32 @@ def update_employee(
     ``effective_date`` is write-only: it never reaches the row.
     """
     row = get_employee(db, employee_id)
+    if payload.seen_at is not None:
+        # The write lock first: of two saves of the same version, the second
+        # must read what the first one wrote.
+        owns_transaction = begin_immediate_if_idle(db)
+        db.refresh(row)
+        seen_at = payload.seen_at
+        if seen_at.tzinfo is not None:
+            seen_at = seen_at.astimezone(UTC).replace(tzinfo=None)
+        if seen_at != row.updated_at:
+            if owns_transaction:
+                db.rollback()
+            raise ConflictError(
+                "EMPLOYEE_CHANGED",
+                "This employee was changed meanwhile. Load the latest values and try again.",
+                id=employee_id,
+            )
     data: dict[str, Any] = payload.model_dump(exclude_unset=True)
+    data.pop("seen_at", None)
     effective_date_in: date | None = data.pop("effective_date", None)
 
     if data.get("site", "") is None:
         del data["site"]
 
-    # A human-entered/confirmed passport number is provenance 'manual'.
+    # A human-entered/confirmed passport number is provenance 'manual'. Confirming
+    # a scanned number sends the same value, so a form that did not touch the
+    # number must leave it out.
     if "passport_no" in data:
         data["passport_no_source"] = "manual"
 
@@ -1219,6 +1258,19 @@ def update_employee(
     previous_duty = (
         (row.department, row.duty_unit, row.duty_post) if was_working != will_work else None
     )
+    # The unit and the choice are settled together, whichever of them was sent.
+    old_schedule = schedule_unit(row.duty_unit, row.works_with)
+    new_unit = data.get("duty_unit", row.duty_unit)
+    if not will_work:
+        data.pop("works_with", None)  # kept for the return, like the unit itself
+    elif was_working or (new_unit or "").strip():
+        if (new_unit or "").strip() != FEMALE_STAFF_UNIT:
+            data.pop("works_with", None)
+        if "duty_unit" in data and "works_with" not in data:
+            data["works_with"] = works_with_after(row.duty_unit, new_unit, row.works_with)
+    schedule_changed = old_schedule != schedule_unit(
+        new_unit, data.get("works_with", row.works_with)
+    )
     reconcile_at: datetime | None = None
     if (
         was_working
@@ -1240,6 +1292,8 @@ def update_employee(
             )
         if (row.duty_unit or "").strip() != (to_unit or "").strip():
             reconcile_at = effective_at or datetime.now(UTC)
+    if was_working and will_work and schedule_changed and reconcile_at is None:
+        reconcile_at = datetime.now(UTC)
     for k, v in data.items():
         setattr(row, k, v)
     # After the patch so a re-sent duty_unit cannot undo the departure's clear.

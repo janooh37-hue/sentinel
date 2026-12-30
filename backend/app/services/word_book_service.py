@@ -32,7 +32,7 @@ from app.core.classifications import (
     classified_ref,
     get_classification,
 )
-from app.core.constants import TEMPLATE_FILES
+from app.core.constants import DEFAULT_MANAGER_NAME, TEMPLATE_FILES
 from app.core.docx_engine import aztec_corner_for
 from app.core.docx_external import require_safe_docx
 from app.core.scoped_roles import is_scoped_role, scoped_role
@@ -49,7 +49,6 @@ from app.db.models import (
     BookVersion,
     Document,
     Employee,
-    Manager,
     User,
 )
 from app.db.repos import classified_refs_repo
@@ -145,6 +144,7 @@ def create_word_book(
             http_status=409,
             details={"file": template_file},
         )
+    signer = manager_service.effective_signer(db, manager_id, template_id=_TEMPLATE_ID)
     attachment_specs = list(attachments or [])
     slots = document_service._validate_attachment_slots(
         _TEMPLATE_ID, attachment_specs, require_slots=True
@@ -213,21 +213,22 @@ def create_word_book(
     if table_rows is not None:
         data["table_rows"] = [{k: str(v) for k, v in row.items()} for row in table_rows]
 
-    # Manager name/title (same tokens as General Book: manager_name, manager_title)
-    if manager_id is not None:
-        mgr = db.get(Manager, manager_id)
-        if mgr is not None:
-            manager_override.apply(
-                data,
-                {
-                    "name_en": mgr.name_en,
-                    "name_ar": mgr.name_ar,
-                    "title": mgr.title,
-                    "sig_path": manager_service.signature_str(db, mgr),
-                },
-                embed=False,
-                prefer_arabic=True,
-            )
+    # Manager name/title (same tokens as General Book: manager_name, manager_title).
+    # The signature is placed by the printed name, so a caller that names no
+    # manager (the forms require one) still gets the default name to sign over.
+    data["manager_name"] = DEFAULT_MANAGER_NAME
+    if signer is not None:
+        manager_override.apply(
+            data,
+            {
+                "name_en": signer.name_en,
+                "name_ar": signer.name_ar,
+                "title": signer.title,
+                "sig_path": manager_service.signature_str(db, signer),
+            },
+            embed=False,
+            prefer_arabic=True,
+        )
 
     # ------------------------------------------------------------------
     # 5. Render the working docx. General Book's reference and Code 39 symbol

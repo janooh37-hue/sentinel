@@ -591,6 +591,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/roles/{role}/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Role Permissions
+         * @description What the role starts with, so access can be set before the account exists.
+         */
+        get: operations["get_role_permissions_api_v1_auth_roles__role__permissions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/users/{user_id}/permissions": {
         parameters: {
             query?: never;
@@ -608,6 +628,46 @@ export interface paths {
          * @description Set or clear one per-user capability override (grant/deny/null).
          */
         put: operations["set_user_permission_api_v1_auth_users__user_id__permissions_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/employee-places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Places Of Work
+         * @description The places an account's employee lists can be limited to.
+         */
+        get: operations["list_places_of_work_api_v1_auth_employee_places_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/users/{user_id}/employee-places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Employee Places
+         * @description Limit the employees an account may choose to these places of work.
+         */
+        put: operations["set_employee_places_api_v1_auth_users__user_id__employee_places_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -825,7 +885,7 @@ export interface paths {
         };
         /**
          * Lookup Employees
-         * @description Search employee identities for services without granting profile access.
+         * @description Search the employees the caller may choose, without granting profile access.
          */
         get: operations["lookup_employees_api_v1_employees_lookup_get"];
         put?: never;
@@ -962,6 +1022,26 @@ export interface paths {
          * @description The country catalog an employee's nationality is chosen from (reference data).
          */
         get: operations["list_employee_nationalities_api_v1_employees_nationalities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Employee Suggestions
+         * @description Places and positions in use, suggested on the Employees page. Names nobody.
+         */
+        get: operations["list_employee_suggestions_api_v1_employees_suggestions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4457,9 +4537,8 @@ export interface paths {
         };
         /**
          * List Classifications
-         * @description Return the full government classification list. Gated on ``books.view``
-         *     like the rest of the register: an operator default, so every role holds it,
-         *     but a per-user deny must actually deny.
+         * @description Return the full government classification list, for anyone who can open
+         *     papers; a per-user deny must actually deny.
          */
         get: operations["list_classifications_api_v1_books_classifications_get"];
         put?: never;
@@ -5461,8 +5540,8 @@ export interface paths {
         };
         /**
          * List Branch Candidates
-         * @description Accounts the pending line manager may forward to: active approvers other
-         *     than the author and the line manager.
+         * @description Branch managers the pending line manager may forward to: active approvers
+         *     other than the author and the line manager.
          */
         get: operations["list_branch_candidates_api_v1_books__book_id__branch_candidates_get"];
         put?: never;
@@ -7748,7 +7827,7 @@ export interface paths {
         put?: never;
         /**
          * Submit Permit Approval
-         * @description Send the permit's 1/5 letter into the book approval chain.
+         * @description Send the permit's 1/5 letter to the chosen manager for approval.
          */
         post: operations["submit_permit_approval_api_v1_permits__permit_id__submit_approval_post"];
         delete?: never;
@@ -7981,7 +8060,7 @@ export interface paths {
         put?: never;
         /**
          * Submit Item Permit Approval
-         * @description Send the permit's 1/5 letter into the book approval chain.
+         * @description Send the permit's 1/5 letter to the chosen manager for approval.
          */
         post: operations["submit_item_permit_approval_api_v1_item_permits__permit_id__submit_approval_post"];
         delete?: never;
@@ -11649,6 +11728,10 @@ export interface components {
              * @enum {string}
              */
             role: "operator" | "manager" | "admin" | "inmate_reporter" | "fleet_reporter";
+            /** Permissions */
+            permissions?: components["schemas"]["InitialPermission"][];
+            /** Employee Places */
+            employee_places?: components["schemas"]["EmployeePlace"][] | null;
         };
         /**
          * AdminUserCreateResult
@@ -11693,6 +11776,8 @@ export interface components {
             password_change_required: boolean;
             /** Line Manager User Id */
             line_manager_user_id?: number | null;
+            /** Employee Places */
+            employee_places?: components["schemas"]["EmployeePlace"][] | null;
         };
         /** AnnouncementOut */
         AnnouncementOut: {
@@ -11922,6 +12007,10 @@ export interface components {
             role: string;
             /** Employee Id */
             employee_id: string | null;
+            /** Permissions */
+            permissions?: components["schemas"]["InitialPermission"][] | null;
+            /** Employee Places */
+            employee_places?: components["schemas"]["EmployeePlace"][] | null;
         };
         /** ApprovedViolationImportRead */
         ApprovedViolationImportRead: {
@@ -11997,6 +12086,11 @@ export interface components {
              * @default false
              */
             is_default: boolean;
+            /**
+             * Is Branch Manager
+             * @default false
+             */
+            is_branch_manager: boolean;
         };
         /** ArchiveListing */
         ArchiveListing: {
@@ -13900,6 +13994,8 @@ export interface components {
             attach_reference: boolean;
             /** Classification Code */
             classification_code?: string | null;
+            /** Manager Id */
+            manager_id?: number | null;
         };
         /**
          * BookEditSessionRead
@@ -14195,6 +14291,10 @@ export interface components {
             submitted_by_name?: string | null;
             /** Submitted By Name Ar */
             submitted_by_name_ar?: string | null;
+            /** Submitted By Title */
+            submitted_by_title?: string | null;
+            /** Submitted By Title Ar */
+            submitted_by_title_ar?: string | null;
             /** Submitted By G */
             submitted_by_g?: string | null;
             /** Created By User Id */
@@ -17262,6 +17362,8 @@ export interface components {
             duty_unit?: string | null;
             /** Duty Post */
             duty_post?: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Notes */
             notes?: string | null;
             /** Passport No */
@@ -17452,6 +17554,8 @@ export interface components {
             duty_unit?: string | null;
             /** Duty Post */
             duty_post?: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Status */
             status: string;
         };
@@ -17476,6 +17580,8 @@ export interface components {
             duty_unit?: string | null;
             /** Duty Post */
             duty_post?: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Status */
             status: string;
             /** Nationality */
@@ -17516,6 +17622,21 @@ export interface components {
             label_en: string;
             /** Aliases */
             aliases: string[];
+        };
+        /**
+         * EmployeePlace
+         * @description A site, a unit there, or one duty location in that unit.
+         */
+        EmployeePlace: {
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
+            /** Duty Unit */
+            duty_unit?: string | null;
+            /** Duty Post */
+            duty_post?: string | null;
         };
         /** EmployeeRead */
         EmployeeRead: {
@@ -17563,6 +17684,8 @@ export interface components {
             duty_unit: string | null;
             /** Duty Post */
             duty_post: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Notes */
             notes: string | null;
             /** Passport No */
@@ -17647,6 +17770,22 @@ export interface components {
             tenure_years: number;
         };
         /**
+         * EmployeeSuggestion
+         * @description One combination of place and position in use, without who holds it.
+         */
+        EmployeeSuggestion: {
+            /** Department */
+            department: string | null;
+            /** Duty Unit */
+            duty_unit: string | null;
+            /** Duty Post */
+            duty_post: string | null;
+            /** Position */
+            position: string | null;
+            /** Position Ar */
+            position_ar: string | null;
+        };
+        /**
          * EmployeeTrainingItem
          * @description One course on an employee's file. National Service carries its leave id.
          */
@@ -17702,6 +17841,8 @@ export interface components {
             transfer_return_date?: string | null;
             /** Effective Date */
             effective_date?: string | null;
+            /** Seen At */
+            seen_at?: string | null;
             /** Site */
             site?: ("al_wathba_1" | "al_wathba_2") | null;
             /** Department */
@@ -17716,6 +17857,8 @@ export interface components {
             duty_unit?: string | null;
             /** Duty Post */
             duty_post?: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Notes */
             notes?: string | null;
             /** Passport No */
@@ -18928,6 +19071,11 @@ export interface components {
             rank?: number | null;
             /** Department */
             department: string;
+            /**
+             * Duty Unit
+             * @default الدوام الرسمي
+             */
+            duty_unit: string;
             /** Duty Post */
             duty_post: string;
             /** Group */
@@ -19377,6 +19525,19 @@ export interface components {
             revision: number;
             /** Items */
             items: components["schemas"]["IncludedPaperProposal"][];
+        };
+        /**
+         * InitialPermission
+         * @description One difference from the role's defaults, set with the account itself.
+         */
+        InitialPermission: {
+            /** Capability */
+            capability: string;
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "grant" | "deny";
         };
         /** InmateViolationGroupIn */
         InmateViolationGroupIn: {
@@ -20538,6 +20699,11 @@ export interface components {
              * @default false
              */
             has_signature: boolean;
+            /**
+             * Is Branch Manager
+             * @default false
+             */
+            is_branch_manager: boolean;
         };
         /**
          * ManagerUpdate
@@ -21795,6 +21961,8 @@ export interface components {
             validity: components["schemas"]["PermitValidityPeriod"];
             /** Reason */
             reason?: string | null;
+            /** Manager Id */
+            manager_id?: number | null;
         };
         /**
          * PermitRevoke
@@ -21808,6 +21976,14 @@ export interface components {
              * @default false
              */
             include_renewal: boolean;
+        };
+        /**
+         * PermitSubmitApproval
+         * @description POST /permits/{id}/submit-approval and /item-permits/{id}/submit-approval.
+         */
+        PermitSubmitApproval: {
+            /** Manager Id */
+            manager_id?: number | null;
         };
         /**
          * PermitSuggestions
@@ -21872,6 +22048,8 @@ export interface components {
             purpose?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Manager Id */
+            manager_id?: number | null;
             /** People */
             people?: components["schemas"]["PermitPersonSave"][];
             /** Vehicles */
@@ -22173,6 +22351,23 @@ export interface components {
             uae_id?: string | null;
             /** Nationality */
             nationality?: string | null;
+        };
+        /**
+         * PlaceOfWorkRead
+         * @description A place of work and the employees recorded exactly there.
+         */
+        PlaceOfWorkRead: {
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
+            /** Duty Unit */
+            duty_unit?: string | null;
+            /** Duty Post */
+            duty_post?: string | null;
+            /** Employee Ids */
+            employee_ids: string[];
         };
         /** PostDetail */
         PostDetail: {
@@ -23378,6 +23573,18 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * RolePermissionRead
+         * @description What a role starts with, for setting access before the account exists.
+         */
+        RolePermissionRead: {
+            /** Role */
+            role: string;
+            /** Role Defaults */
+            role_defaults: string[];
+            /** Ceiling */
+            ceiling: string[] | null;
+        };
         /** RosterRowRead */
         RosterRowRead: {
             /** Employee Id */
@@ -23658,6 +23865,13 @@ export interface components {
              * @default band
              */
             lock_layout: string;
+            /** Device Cache Key */
+            device_cache_key?: string | null;
+        };
+        /** SetEmployeePlacesRequest */
+        SetEmployeePlacesRequest: {
+            /** Places */
+            places: components["schemas"]["EmployeePlace"][] | null;
         };
         /**
          * SetLineManagerRequest
@@ -25368,6 +25582,11 @@ export interface components {
             }[] | null;
             /** Max Rows */
             max_rows?: number | null;
+            /**
+             * Branch Managers Only
+             * @default false
+             */
+            branch_managers_only: boolean;
             /** Item Catalog */
             item_catalog?: "store" | null;
         };
@@ -26318,6 +26537,10 @@ export interface components {
             overrides: {
                 [key: string]: string;
             };
+            /** Temporary */
+            temporary: string[];
+            /** Ceiling */
+            ceiling: string[] | null;
         };
         /** VapidKeyOut */
         VapidKeyOut: {
@@ -29565,6 +29788,37 @@ export interface operations {
             };
         };
     };
+    get_role_permissions_api_v1_auth_roles__role__permissions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: "operator" | "manager" | "admin" | "inmate_reporter" | "fleet_reporter";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolePermissionRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     get_user_permissions_api_v1_auth_users__user_id__permissions_get: {
         parameters: {
             query?: never;
@@ -29618,6 +29872,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserPermissionRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_places_of_work_api_v1_auth_employee_places_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceOfWorkRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    set_employee_places_api_v1_auth_users__user_id__employee_places_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetEmployeePlacesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserRead"];
                 };
             };
             /** @description Validation Error */
@@ -30320,6 +30638,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeNationalityOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_employee_suggestions_api_v1_employees_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeSuggestion"][];
                 };
             };
             /** @description Validation Error */
@@ -39157,7 +39504,7 @@ export interface operations {
     list_books_api_v1_books_get: {
         parameters: {
             query?: {
-                category_id?: string | null;
+                category_id?: string[] | null;
                 service_id?: string | null;
                 direction?: string | null;
                 approval_state?: string | null;
@@ -45076,7 +45423,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PermitSubmitApproval"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -45820,7 +46171,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PermitSubmitApproval"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

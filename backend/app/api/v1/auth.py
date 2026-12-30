@@ -25,7 +25,7 @@ PUT /auth/users/{id}/secret-clearance
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
 from pydantic import BaseModel
@@ -37,6 +37,7 @@ from app.config import get_settings
 from app.core import ratelimit
 from app.core.record_lock import record_lock
 from app.core.roles import ADMIN_ROLE
+from app.core.scoped_roles import scoped_role
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.auth import (
@@ -52,11 +53,14 @@ from app.schemas.auth import (
     LockTimerRequest,
     LoginRequest,
     LogoutRequest,
+    PlaceOfWorkRead,
     RegisterRequest,
     RegisterResult,
     RejectRequest,
     ResetPasswordRequest,
+    RolePermissionRead,
     SessionUser,
+    SetEmployeePlacesRequest,
     SetLineManagerRequest,
     SetPermissionBulkRequest,
     SetPermissionRequest,
@@ -69,6 +73,7 @@ from app.services import (
     auth_service,
     book_send_service,
     capability_catalog_service,
+    employee_place_service,
     perm_service,
     user_signature_service,
 )
@@ -156,7 +161,8 @@ def login(
     user = auth_service.authenticate(db, payload.email, payload.password)
     token = auth_service.start_session(db, user, user_agent=request.headers.get("user-agent"))
     _set_session_cookie(response, token)
-    return auth_service.to_session_user(db, user)
+    response.headers["Cache-Control"] = "no-store"
+    return auth_service.to_session_user(db, user, raw_token=token)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -175,10 +181,13 @@ def logout(
 
 @router.get("/me", response_model=SessionUser)
 def me(
+    request: Request,
+    response: Response,
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> SessionUser:
-    return auth_service.to_session_user(db, user)
+    response.headers["Cache-Control"] = "no-store"
+    return auth_service.to_session_user(db, user, raw_token=request.cookies.get(COOKIE_NAME))
 
 
 @router.post("/verify-password", status_code=status.HTTP_204_NO_CONTENT)
@@ -303,6 +312,8 @@ def create_user(
         employee_id=body.employee_id,
         role=body.role,
         display_name=body.display_name,
+        permissions=[(item.capability, item.effect) for item in body.permissions],
+        employee_places=body.employee_places,
         actor=_actor(admin),
     )
     response.headers["Cache-Control"] = "no-store"
@@ -328,7 +339,17 @@ def approve_user(
     db: Annotated[Session, Depends(get_db)],
 ) -> AdminUserRead:
     user = auth_service.approve_user(
-        db, user_id, role=body.role, employee_id=body.employee_id, actor=_actor(admin)
+        db,
+        user_id,
+        role=body.role,
+        employee_id=body.employee_id,
+        permissions=(
+            None
+            if body.permissions is None
+            else [(item.capability, item.effect) for item in body.permissions]
+        ),
+        employee_places=body.employee_places,
+        actor=_actor(admin),
     )
     return auth_service.admin_read(db, user)
 
@@ -496,6 +517,38 @@ def set_secret_clearance(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+def _role_ceiling(role: str) -> list[str] | None:
+    scoped = scoped_role(role)
+    return sorted(scoped.ceiling) if scoped is not None else None
+
+
+def _permission_read(db: Session, user: User) -> UserPermissionRead:
+    return UserPermissionRead(
+        user_id=user.id,
+        role=user.role,
+        is_admin=user.role == ADMIN_ROLE,
+        effective=sorted(perm_service.effective_caps(db, user)),
+        role_defaults=sorted(perm_service.role_default_caps_with_dynamic(db, user.role)),
+        overrides=perm_service.get_user_overrides(db, user.id),
+        temporary=sorted(perm_service.temporary_grants(db, user.id)),
+        ceiling=_role_ceiling(user.role),
+    )
+
+
+@router.get("/roles/{role}/permissions", response_model=RolePermissionRead)
+def get_role_permissions(
+    role: Literal["operator", "manager", "admin", "inmate_reporter", "fleet_reporter"],
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> RolePermissionRead:
+    """What the role starts with, so access can be set before the account exists."""
+    return RolePermissionRead(
+        role=role,
+        role_defaults=sorted(perm_service.role_default_caps_with_dynamic(db, role)),
+        ceiling=_role_ceiling(role),
+    )
+
+
 @router.get("/users/{user_id}/permissions", response_model=UserPermissionRead)
 def get_user_permissions(
     user_id: int,
@@ -504,14 +557,7 @@ def get_user_permissions(
 ) -> UserPermissionRead:
     """The target user's effective capabilities + per-capability overrides."""
     user = auth_service.require_user(db, user_id)
-    return UserPermissionRead(
-        user_id=user.id,
-        role=user.role,
-        is_admin=user.role == "admin",
-        effective=sorted(perm_service.effective_caps(db, user)),
-        role_defaults=sorted(perm_service.role_default_caps_with_dynamic(db, user.role)),
-        overrides=perm_service.get_user_overrides(db, user.id),
-    )
+    return _permission_read(db, user)
 
 
 @router.put("/users/{user_id}/permissions", response_model=UserPermissionRead)
@@ -536,14 +582,31 @@ def set_user_permission(
         db, actor=_actor(admin), user=user, capability=body.capability, effect=body.effect
     )
     perm_service.commit_overrides(db, user.id)
-    return UserPermissionRead(
-        user_id=user.id,
-        role=user.role,
-        is_admin=user.role == "admin",
-        effective=sorted(perm_service.effective_caps(db, user)),
-        role_defaults=sorted(perm_service.role_default_caps_with_dynamic(db, user.role)),
-        overrides=perm_service.get_user_overrides(db, user.id),
-    )
+    return _permission_read(db, user)
+
+
+@router.get("/employee-places", response_model=list[PlaceOfWorkRead])
+def list_places_of_work(
+    _admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[PlaceOfWorkRead]:
+    """The places an account's employee lists can be limited to."""
+    return [
+        PlaceOfWorkRead(**place._asdict(), employee_ids=employee_ids)
+        for place, employee_ids in employee_place_service.places_of_work(db).items()
+    ]
+
+
+@router.put("/users/{user_id}/employee-places", response_model=AdminUserRead)
+def set_employee_places(
+    user_id: int,
+    body: SetEmployeePlacesRequest,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+) -> AdminUserRead:
+    """Limit the employees an account may choose to these places of work."""
+    user = auth_service.set_employee_places(db, user_id, body.places, actor=_actor(admin))
+    return auth_service.admin_read(db, user)
 
 
 @router.put("/users/{user_id}/permissions/bulk", response_model=UserPermissionRead)
@@ -567,14 +630,7 @@ def set_user_permissions_bulk(
             db, actor=_actor(admin), user=user, capability=item.capability, effect=item.effect
         )
     perm_service.commit_overrides(db, user.id)
-    return UserPermissionRead(
-        user_id=user.id,
-        role=user.role,
-        is_admin=user.role == "admin",
-        effective=sorted(perm_service.effective_caps(db, user)),
-        role_defaults=sorted(perm_service.role_default_caps_with_dynamic(db, user.role)),
-        overrides=perm_service.get_user_overrides(db, user.id),
-    )
+    return _permission_read(db, user)
 
 
 __all__ = ["router"]

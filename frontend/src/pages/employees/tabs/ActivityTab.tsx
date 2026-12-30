@@ -182,7 +182,7 @@ export function ActivityTab({
           ? none
           : { ...none, action: { label: 'openViolation', run: () => onOpenViolation(item.source_id) } }
       case 'ledger':
-        return { ...none, action: { label: 'openLedger', run: () => navigate(`/ledger?mail=${item.source_id}`) } }
+        return { ...none, action: { label: 'openLedger', run: () => navigate(`/ledger/email?mail=${item.source_id}`) } }
       case 'absence':
         return { ...none, action: { label: 'openAbsences', run: () => onOpenTab('absences') } }
       case 'duty_location':

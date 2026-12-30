@@ -9,7 +9,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from app.db.base import Base
-from app.db.models import FeedbackSolution, FeedbackSubmission, User
+from app.db.models import FeedbackSolution, FeedbackSubmission
 
 ROOT = Path(__file__).resolve().parents[2]
 REVISION = "0132_feedback"
@@ -92,11 +92,16 @@ def test_solution_migration_does_not_publish_or_remove_existing_feedback(tmp_pat
     declared = create_engine("sqlite://")
     try:
         with Session(migrated) as db:
-            submitter = User(email="employee@example.test", password_hash="x")
-            db.add(submitter)
-            db.flush()
+            # Plain SQL: the model maps ``users`` columns that later revisions add.
+            submitter_id = (
+                db.connection()
+                .exec_driver_sql(
+                    "INSERT INTO users(email,password_hash) VALUES('employee@example.test','x')"
+                )
+                .lastrowid
+            )
             submission = FeedbackSubmission(
-                submitter_user_id=submitter.id,
+                submitter_user_id=submitter_id,
                 kind="help_question",
                 summary="Private title",
                 body="Private message",

@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_capability
+from app.api.deps import get_current_user, require_capability, require_paper_access
 from app.api.errors import AppError
 from app.db.models import User
 from app.db.session import get_db
@@ -24,7 +24,12 @@ from app.schemas.duty import (
     DutyTransferRequest,
     DutyTransferResult,
 )
-from app.services import duty_cover_service, duty_service, perm_service
+from app.services import (
+    duty_cover_service,
+    duty_service,
+    employee_place_service,
+    perm_service,
+)
 
 router = APIRouter(prefix="/duty", tags=["duty"])
 
@@ -36,6 +41,11 @@ def transfer(
     user: Annotated[User, Depends(require_capability("documents.generate"))],
     _transfer: Annotated[User, Depends(require_capability("documents.duty_transfer"))],
 ) -> DutyTransferResult:
+    # Whoever edits employees may move anyone from the Employees page, letter or not.
+    if not perm_service.has_capability(db, user, "employees.edit"):
+        employee_place_service.require_selectable(
+            db, user, *(move.employee_id for move in payload.moves)
+        )
     return duty_service.transfer(
         db,
         moves=payload.moves,
@@ -119,9 +129,9 @@ def create_cover(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("workforce.duty_cover.manage"))],
 ) -> DutyCoverBatchRead:
-    if payload.letter is not None and not all(
-        perm_service.has_capability(db, user, capability)
-        for capability in ("documents.generate", "books.view")
+    if payload.letter is not None and not (
+        perm_service.has_capability(db, user, "documents.generate")
+        and perm_service.can_open_papers(db, user)
     ):
         # The same gates as POST /covers/{id}/letter.
         raise AppError("FORBIDDEN", "Missing letter access.", http_status=403)
@@ -162,7 +172,7 @@ def issue_cover_letter(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("workforce.duty_cover.manage"))],
     _generate: Annotated[User, Depends(require_capability("documents.generate"))],
-    _books: Annotated[User, Depends(require_capability("books.view"))],
+    _books: Annotated[User, Depends(require_paper_access)],
     payload: DutyCoverLetterRequest | None = None,
 ) -> DutyTransferResult:
     return duty_cover_service.issue_letter(db, cover_id, payload, user)

@@ -11,6 +11,7 @@ import { Loader2 } from 'lucide-react'
 
 import { api, apiErrorMessage, type ManagerRead } from '@/lib/api'
 import { invalidateSignatures } from '@/lib/globalRefresh'
+import { managersQuery } from '@/lib/signerQueries'
 import { SignatureDrawPanel } from '@/components/signature/SignatureDrawPanel'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { SectionCard, OutlineButton, PrimaryButton } from './SettingsPage'
@@ -31,7 +32,7 @@ export function ManagersSection(): React.JSX.Element {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
-  const { data: managers } = useQuery({ queryKey: ['managers'], queryFn: () => api.listManagers() })
+  const { data: managers } = useQuery(managersQuery)
   const { data: users } = useQuery({ queryKey: ['auth', 'users'], queryFn: () => api.listAuthUsers() })
   const active = (users ?? []).filter((u) => u.status === 'active')
 

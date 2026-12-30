@@ -16,6 +16,8 @@ import {
 } from './useRecordNavContext'
 import type { ListReturnState, RecordNavState } from './useRecordNavContext'
 
+const capabilityState = vi.hoisted(() => ({ hasRecords: true }))
+
 vi.mock('@/lib/api', () => ({
   api: {
     approvalLogNeighbors: vi.fn().mockResolvedValue({
@@ -25,6 +27,9 @@ vi.mock('@/lib/api', () => ({
       next: { book_id: 13, version_id: 133 },
     }),
   },
+}))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({ has: (cap: string) => cap === 'books.view' && capabilityState.hasRecords }),
 }))
 
 const FROM_WITH_OPEN = '/books?status=pending&open=1'
@@ -68,6 +73,7 @@ function setup(approvalContext: ApprovalContext | null = null, initial: string[]
       <MemoryRouter initialEntries={initial} initialIndex={initial.length - 1}>
         <Routes>
           <Route path="/books" element={<List />} />
+          <Route path="/ledger" element={<List />} />
           <Route path="/books/:id" element={<Probe approvalContext={approvalContext} />} />
         </Routes>
       </MemoryRouter>
@@ -148,6 +154,7 @@ describe('useRecordNavContext', () => {
 
   it('Back goes to /books and has no queue for a direct open', async () => {
     const user = userEvent.setup()
+    capabilityState.hasRecords = true
     setup(null, ['/books', '/books/9'])
     expect(screen.getByTestId('from')).toHaveTextContent('null')
     expect(JSON.parse(screen.getByTestId('queue').textContent ?? '')).toMatchObject({
@@ -157,6 +164,14 @@ describe('useRecordNavContext', () => {
     await user.click(screen.getByText('back'))
     expect(screen.getByTestId('list-at').textContent).toBe('/books')
     expect(screen.getByTestId('list-state').textContent).toBe('null')
+  })
+
+  it('Back goes to /ledger for a direct open when the user cannot browse Records', async () => {
+    const user = userEvent.setup()
+    capabilityState.hasRecords = false
+    setup(null, ['/ledger', '/books/9'])
+    await user.click(screen.getByText('back'))
+    expect(screen.getByTestId('list-at').textContent).toBe('/ledger')
   })
 
   it('in an approval context the queue is the approval log and step carries no paper', async () => {

@@ -421,7 +421,7 @@ def _require_target_access(
 ) -> None:
     """Authorize ``user`` against the filing *target*, not just ``documents.scan``.
 
-    Mirrors the direct routes: a book target needs ``books.edit`` plus full access
+    Mirrors the direct routes: a book target needs ``books.edit`` plus write access
     to that book (``POST /books/{id}/attachments``); an employee target needs
     ``employees.vault.manage`` (the employee vault routes). Operator paths only —
     the actorless auto-drain is the system acting on its own match.
@@ -430,7 +430,9 @@ def _require_target_access(
         raise AppError("FORBIDDEN", "An authenticated actor is required.", http_status=403)
     if route == "book_attach" and book_id is not None:
         _require_capability(db, user, "books.edit")
-        book_service.require_full_book_access(db, user, book_service.get_book(db, book_id))
+        book_service.require_full_book_access(
+            db, user, book_service.get_book(db, book_id), write=True
+        )
     elif route == "employee_doc":
         _require_capability(db, user, "employees.vault.manage")
 

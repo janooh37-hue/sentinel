@@ -6,6 +6,7 @@ import { toast } from '@/lib/toast'
 
 import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import { AuthContext } from '@/lib/authContext'
+import { RECORDS_CAP } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { Button } from '@/components/ui/button'
@@ -89,22 +90,13 @@ export function WordSessionPage(): React.JSX.Element {
   const classification = classificationsQuery.data?.items.find((c) => c.code === bookQuery.data?.classification_code)
   const isAr = i18n.language.startsWith('ar')
   const preparerG = bookQuery.data?.submitted_by_g
-  // The book carries only the English display name; the lookup supplies the Arabic name and position.
-  const preparerQuery = useQuery({
-    queryKey: ['employee-lookup', preparerG],
-    queryFn: () => api.getEmployeeLookup(preparerG!),
-    enabled: !!preparerG,
-    retry: false,
-    staleTime: 60_000,
-  })
-  const preparer = preparerQuery.data
-  const preparerPosition = preparer && (isAr ? preparer.position_ar || preparer.position : preparer.position)
+  const preparerPosition = (isAr && bookQuery.data?.submitted_by_title_ar) || bookQuery.data?.submitted_by_title
   // From the desk the Word page replaced the form, so the entry under it is the desk place itself.
   const goBack = () => {
     if (ledgerReturn && 'draftId' in ledgerReturn) navigate(booksLedgerHref(ledgerReturn), { replace: true })
     else if (window.history.state?.idx > 0) navigate(-1)
     else if (ledgerReturn) navigate(booksLedgerHref(ledgerReturn), { replace: true })
-    else navigate('/books')
+    else navigate(has(RECORDS_CAP) ? '/books' : '/ledger')
   }
   const discardMutation = useMutation({
     mutationFn: () => api.discardWordSession(bookId),
@@ -219,7 +211,7 @@ export function WordSessionPage(): React.JSX.Element {
               <div className="contents"><dt>{t('books.word.templateUsed')}</dt><dd><bdi dir="auto">{session?.template_name?.replace(/\.docx$/i, '') ?? t('books.word.templateNone')}</bdi></dd></div>
             </>}
             <div className="contents"><dt>{t('books.word.preparedBy')}</dt><dd>
-              <bdi dir="auto" className="font-medium">{preparer ? pickEmployeeName(preparer, i18n.language) : pickEmployeeName({ name_en: book.submitted_by_name ?? '', name_ar: book.submitted_by_name_ar }, i18n.language) || '—'}</bdi>
+              <bdi dir="auto" className="font-medium">{pickEmployeeName({ name_en: book.submitted_by_name ?? '', name_ar: book.submitted_by_name_ar }, i18n.language) || '—'}</bdi>
               {(preparerG || preparerPosition) && <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
                 {preparerG && <bdi dir="ltr" className="font-mono tabular-nums text-primary">{preparerG}</bdi>}
                 {preparerG && preparerPosition && <span aria-hidden>·</span>}

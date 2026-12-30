@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { ArrowLeft, ChevronRight, CircleAlert, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -149,7 +150,7 @@ function WorkforceCoverageContent({
             {selection.dutyUnit != null ? (
               <li className="flex items-center gap-1" key={selection.dutyUnit}>
                 <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden />
-                <span className="px-1.5 py-1 font-medium text-foreground" aria-current="page">{selection.dutyUnit}</span>
+                <span className="px-1.5 py-1 font-medium text-foreground" aria-current="page">{unitLabel(selection.dutyUnit, t)}</span>
               </li>
             ) : null}
           </ol>
@@ -172,7 +173,7 @@ function WorkforceCoverageContent({
             <ul className="space-y-2" aria-label={levelTitle}>
               {rows.map((row, index) => {
                 const identifier = rowName(row)
-                const name = identifier?.trim() || t('dashboard.workforcePulse.coverage.unassigned')
+                const name = unitLabel(identifier?.trim(), t) || t('dashboard.workforcePulse.coverage.unassigned')
                 const isNavigable = Boolean(identifier?.trim()) && parentKind !== 'duty_unit' && row.child_count > 0
                 return (
                   <li key={`${row.kind}:${identifier ?? 'unassigned'}:${index}`} className="rounded-xl border border-hairline bg-surface-raised">

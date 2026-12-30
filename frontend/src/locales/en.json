@@ -465,6 +465,7 @@
     }
   },
   "common": {
+    "refreshFailed": "Couldn't refresh. Showing the last loaded data.",
     "forbidden": "You do not have permission to view or perform this action.",
     "save": "Save",
     "cancel": "Cancel",
@@ -555,7 +556,9 @@
   "employees": {
     "editPage": {
       "back": "Back to employee file",
-      "title": "Edit employee information"
+      "title": "Edit employee information",
+      "changedMeanwhile": "Your changes were not saved. This employee's information changed after you opened this page. Press “Load latest values” to see the current information. This will discard what you typed here.",
+      "loadLatest": "Load latest values"
     },
     "editForm": {
       "empty": "Not set",
@@ -811,6 +814,9 @@
     "fields": {
       "id": "Employee ID",
       "idHint": "G or T, then 3–4 digits.",
+      "duty_unit": "Unit",
+      "duty_post": "Post",
+      "works_with": "Works with",
       "site": "Work site",
       "name_en": "Name (English)",
       "name_ar": "Name (Arabic)",
@@ -858,6 +864,9 @@
       "endDateRequired": "End date is required when status is not Active or Loaned",
       "transferSiteRequired": "Destination site is required for a transfer",
       "employeeNumber": "Use G or T followed by 3–4 digits.",
+      "numberTaken": "This number is already registered to {{name}}.",
+      "numberWasTaken": "This number was previously registered to {{name}}, whose number is now {{id}}.",
+      "unitRequired": "Enter the unit this post belongs to",
       "returnAfterEffective": "Expected return date must be after the effective date",
       "idRequired": "Employee ID is required",
       "nameEnRequired": "Name (English) is required"
@@ -1390,6 +1399,8 @@
       "starts": "Starts {{date}}",
       "permitTime": "Permit time: {{period}}",
       "sendForApproval": "Send for approval",
+      "sendToSigner": "Send to manager",
+      "chooseSigner": "Choose a signing manager who has a login account.",
       "ends": "Ends {{date}}"
     },
     "person": {
@@ -1582,6 +1593,7 @@
       "vehicles_removed": "Vehicles not in the letter",
       "changed": "Other details in the letter: <old>{{old}}</old> becomes <new>{{new}}</new>",
       "moved": "The letter or the permit changed meanwhile. Check the list again.",
+      "managerInWord": "This letter was edited in Word, so its manager can only be changed there. Open it in Word, replace the name and title at the end with the new manager's, as written in Settings → Managers, and save it. Then choose that manager under Send for approval.",
       "unread": "Not taken from the letter, check it and use Edit",
       "update": "Update permit from letter",
       "keepsLetter": "The letter and its approval stay as they are. Attached scans stay with their entries.",
@@ -4314,7 +4326,7 @@
       "forwardHint": "Choose a branch manager to continue the approval chain.",
       "note": "Note (optional)",
       "noCandidatesTitle": "No eligible branch managers",
-      "noCandidatesBody": "Ask an administrator to grant approval access to another active account.",
+      "noCandidatesBody": "Only branch managers who can approve are listed. Ask an administrator to check the branch manager’s designation or signing title, and their approval access.",
       "forwarded": "Forwarded to branch manager",
       "lineManager": "Line manager",
       "stale": "Record or employee data changed. Reload before continuing.",
@@ -4642,6 +4654,7 @@
       "selectBranchManager": "Select a branch manager…",
       "branchApproverRequired": "Choose a branch manager first.",
       "branchApproverDistinct": "Branch Manager and Project Manager must be different accounts.",
+      "branchApproverNotEligible": "Choose an active branch manager who can approve.",
       "approverNotEligible": "Choose an active account that is allowed to approve.",
       "sequentialSignerHint": "The Branch Manager signs first, then the Project Manager.",
       "branchNotes": "Branch Manager notes (optional)",
@@ -4766,6 +4779,10 @@
       "createdByMe": "Created by me",
       "myRecords": "My records",
       "noMatch": "No records match these filters.",
+      "refreshFailed": "Couldn't refresh. Showing the last loaded data.",
+      "draftsFailed": "Couldn't load the latest drafts.",
+      "showingNewest": "Showing the newest {{shown}} of {{total}}",
+      "loadMore": "Load more",
       "filters": "Filters",
       "selected_one": "{{count}} selected",
       "selected_other": "{{count}} selected",
@@ -4815,7 +4832,7 @@
       "toolsDocument": "Document",
       "toolsEditing": "Editing",
       "toolsAdmin": "Administration",
-      "openRoutingDesk": "Open in routing desk",
+      "openRoutingDesk": "Open in Books Ledger",
       "employeeProfile": "Employee profile",
       "authorProfile": "Author profile",
       "fileInFolder": "File in folder…",
@@ -4875,7 +4892,8 @@
         "unfile": "Returns the record to awaiting scan",
         "delete": "Leaves the list; reference stays reserved",
         "reroute": "Send it to a different signer"
-      }
+      },
+      "backToLedger": "Back to Books Ledger"
     },
     "preview": {
       "description": "Draft document preview",
@@ -5088,6 +5106,7 @@
       "manageTemplatesHint": "The shared library — rename templates when needed.",
       "noTemplates": "No templates in the library yet",
       "renameTemplate": "Rename",
+      "managerRequired": "Choose the signing manager.",
       "managerWithTemplate": "Used for approval and the signature placement — the template's printed closing stays as-is.",
       "baseTemplate": {
         "text": "General Book — text",
@@ -5109,7 +5128,7 @@
     }
   },
   "ledger": {
-    "title": "Ledger",
+    "title": "Email",
     "routingCompose": {
       "cancel": "Cancel",
       "origin": "Sending department",
@@ -5954,8 +5973,8 @@
       }
     },
     "tabs": {
-      "email": "Email",
-      "books": "Books"
+      "books": "Books Ledger",
+      "email": "Email"
     },
     "post": {
       "errors": {
@@ -6741,7 +6760,7 @@
       "renamed": "Folder renamed",
       "delete": "Delete",
       "deleteTitle": "Delete this smart folder?",
-      "deleteBody": "“{{name}}” will be removed. The emails stay in the Ledger.",
+      "deleteBody": "“{{name}}” will be removed. The emails stay in Email.",
       "deleted": "Smart folder deleted"
     }
   },
@@ -6932,7 +6951,7 @@
       "syncDisabledHint": "Sync is turned off. Turn on Enable sync and save to sync now.",
       "remove": "Remove mailbox",
       "removeHint": "Stops syncing and removes the saved address and password from GSSG.",
-      "description": "Connect an IMAP mailbox so incoming and outgoing messages are auto-imported into the General Ledger. Password is encrypted locally on this machine.",
+      "description": "Connect an IMAP mailbox so incoming and outgoing messages are auto-imported into the Email page. Password is encrypted locally on this machine.",
       "syncIntervalSuffix": "minutes (0 to disable)",
       "inboxFolder": "Inbox folder",
       "sentFolder": "Sent folder",
@@ -6942,7 +6961,7 @@
       "ionosOnly": "GSSG uses IONOS for email. Other providers are not supported.",
       "linkedHeading": "Linked employee",
       "confirmDelete": "Remove this mailbox?",
-      "confirmDeleteDesc": "GSSG stops syncing and forgets the saved address and password. Messages already imported stay in the General Ledger, and nothing is deleted from the IONOS mailbox."
+      "confirmDeleteDesc": "GSSG stops syncing and forgets the saved address and password. Messages already imported stay in the Email page, and nothing is deleted from the IONOS mailbox."
     },
     "signature": {
       "title": "Email signature",
@@ -7138,6 +7157,7 @@
   "errors": {
     "generic": "Something went wrong",
     "network": "Could not reach the server",
+    "managerInactive": "The chosen signing manager is no longer active. Choose another manager.",
     "forbidden": {
       "docxLockedAfterSigning": "This document is signed, so its editable Word file is locked.",
       "secretClearance": "Secret clearance is required for Secret records.",
@@ -7153,7 +7173,7 @@
       "serviceForbidden": "Fleet accounts write General Books only from the vehicle pages.",
       "lineManagerNotApplicable": "Only fleet reporter accounts have a line manager.",
       "lineManagerNotEligible": "Choose another active account that can approve records.",
-      "branchApproverNotEligible": "Choose an active approver other than the author and the line manager.",
+      "branchApproverNotEligible": "Choose an active branch manager other than the author and the line manager.",
       "notLineManagerStage": "This record is no longer waiting for your approval as line manager. Reload to see its current stage.",
       "routeForbidden": "This page isn't available for your account.",
       "scopeFixed": "This account's role has a fixed set of permissions. It can't be widened for one user.",
@@ -7558,7 +7578,7 @@
       "previewDocument": "Preview document",
       "openLeaves": "Open in Leaves",
       "openViolation": "Open violation",
-      "openLedger": "Open in Ledger",
+      "openLedger": "Open in Email",
       "openAbsences": "Open in Absences"
     }
   },
@@ -7997,6 +8017,7 @@
     "recipientNamePlaceholder": "Recipient name",
     "recipientNameArPlaceholder": "Name (Arabic, optional)",
     "pickerLoadError": "Could not load list",
+    "signerDropped": "The manager filled in here can no longer sign this paper. Choose another manager.",
     "groups": {
       "Applicant": "Applicant",
       "Manager": "Manager",
@@ -8104,6 +8125,7 @@
       "interrupted": "The connection was interrupted. Check this job again instead of generating another document.",
       "previewInterrupted": "The preview stopped responding. Your entries are still in the form.",
       "checkRecords": "Check Records in a new tab",
+      "checkLedger": "Check Books Ledger in a new tab",
       "resume": "Check status again",
       "queued": "Generating…",
       "running": "Generating…",
@@ -8532,7 +8554,7 @@
         "from": "From {{name}}",
         "unknownSender": "Sender not recorded",
         "empty": "Nothing received.",
-        "emptyAction": "Open routing desk",
+        "emptyAction": "Open Books Ledger",
         "more": "+{{count}} more"
       },
       "workspace": {
@@ -8822,7 +8844,7 @@
       "newLeave": "New Leave (Sick)",
       "manualTitle": "Route manually",
       "openForm": "Open a form",
-      "logLedger": "Log to ledger"
+      "logLedger": "Open Email"
     },
     "error": {
       "generic": "Scan failed — try again",
@@ -8899,6 +8921,8 @@
     }
   },
   "dutyLocations": {
+    "femaleStaff": "Female Staff",
+    "scheduleConflict": "This can't be changed now: attendance or another schedule change is already recorded for the coming shifts.",
     "tile": {
       "name": "Duty Locations & Transfers",
       "category": "Personnel"
@@ -9116,6 +9140,7 @@
       "searchPlaceholder": "Name or number in this group",
       "searchScope": "Search {{unit}} by name or number",
       "noPost": "No post set",
+      "noPosition": "No position set",
       "empty": "No employees are permanently posted to this unit.",
       "selectRow": "Select {{name}}",
       "departedSummary_one": "1 employee",
@@ -9335,7 +9360,16 @@
       "temporaryPassword": "Temporary password",
       "copyPassword": "Copy temporary password",
       "copyFailedHint": "Couldn't copy automatically — select the field and copy manually.",
-      "handoffHint": "Share this privately. The employee must replace it before using the app. It cannot be retrieved after closing this panel."
+      "handoffHint": "Share this privately. The employee must replace it before using the app. It cannot be retrieved after closing this panel.",
+      "accessTitle": "What this person can use",
+      "accessHint": "Saved with the account, so it applies from the first sign-in.",
+      "startFrom": "Start from",
+      "startRole": "{{role}} role",
+      "startLedger": "Books Ledger and General Book only",
+      "startPerson": "Same as another person",
+      "copyHint": "Temporary access, Secret clearance and the attendance scope are not copied. Their places of work are.",
+      "ledgerHint": "No Records page and no Email. Choose the General Book categories below.",
+      "adminAccess": "An admin always has full access."
     },
     "permReq": {
       "tab": "Permission requests",
@@ -9436,7 +9470,8 @@
         "disable": "Disabled",
         "reactivate": "Restored",
         "password_setup": "Password set up",
-        "set_line_manager": "Line manager changed"
+        "set_line_manager": "Line manager changed",
+        "set_employee_places": "Employee list changed"
       }
     },
     "reject": {
@@ -9498,27 +9533,11 @@
     "permissions": {
       "loadError": "Couldn't load permissions.",
       "empty": "No users to manage yet.",
-      "state": {
-        "default": "Default",
-        "grant": "Grant",
-        "deny": "Deny"
-      },
-      "inherited": "Role default: {{state}}",
-      "overridden": "Overridden",
       "saveError": "Couldn't update the permission.",
       "searchPlaceholder": "Search permissions…",
-      "results": "{{count}} result(s)",
       "noResults": "No permissions match",
       "noResultsHint": "Search checks names, descriptions and IDs.",
       "clearSearch": "Clear",
-      "bulkApply": "Apply to all",
-      "bulkTitle": "{{domain}}: change all permissions ({{total}})?",
-      "bulkHidden": "Includes {{hidden}} hidden by search or collapse.",
-      "bulkEffect": {
-        "default": "Remove all overrides in this group and use the role defaults.",
-        "grant": "Grant every permission in this group, replacing existing overrides.",
-        "deny": "Deny every permission in this group, replacing existing overrides."
-      },
       "scope": {
         "title": "Attendance and absence scope",
         "selfHint": "The user always sees their own record. With no entries, only their own record is visible.",
@@ -9560,8 +9579,7 @@
       },
       "mirror": {
         "title": "Permissions studio",
-        "help": "Shape what each person can see. The device mirror updates from the same permission blueprint.",
-        "hint": "Focus or choose an item to see how this permission is applied.",
+        "help": "Choose what each person can use. Every permission is listed under its service.",
         "pickUser": "Choose who to edit",
         "people": "People",
         "searchPeople": "Search people…",
@@ -9571,88 +9589,104 @@
         "closePreview": "Close preview",
         "nothingVisible": "Nothing here for this person",
         "userNotFound": "This user is not available for permission editing.",
-        "blueprintLabel": "Permission blueprint",
         "hiddenCount_one": "{{count}} hidden",
         "hiddenCount_other": "{{count}} hidden",
         "hiddenLabel_one": "hidden",
         "hiddenLabel_other": "hidden",
-        "always": "Always visible — cannot be denied",
-        "deniedForUser": "Denied for this user",
-        "consequence": "Hidden everywhere — Services, Records, dashboard and creation",
-        "consequenceRecords": "Records hidden — creation blocked",
-        "viewPrereqWarning": "Records is hidden — this user cannot create or browse records. Only records awaiting their approval stay reachable.",
-        "explicitGrant": "Granted beyond role",
-        "roleCaption": "{{role}} role defaults",
         "viewingAs": "Viewing as {{name}}",
         "blueprintPages": "Pages",
         "blueprintServices": "Services",
-        "serviceOther": "Records without a service",
-        "otherManual": "Manual register entries",
-        "otherDrafts": "Unfinished Word drafts and legacy records with no matching service",
-        "otherRetired": "Records from retired forms",
-        "viewOtherRecords": "View these records",
         "dutyTransfer": "Transfer duty locations",
-        "fridayView": "View",
-        "fridayManage": "Manage",
-        "fridayHiddenCaption": "{{name}} is hidden. This user cannot open the roster.",
-        "fridayViewCaption": "This user can view and download issued {{name}} rosters.",
-        "fridayManageCaption": "This user can manage {{name}} groups and issue or revise rosters.",
-        "fridayLegend": "View lets the user see and download issued rosters for the whole site. Manage also allows editing groups and issuing rosters.",
-        "coverManage": "Manage temporary duty cover",
-        "coverGrantedCaption": "This user can assign cover for employees in their home location scope.",
-        "coverDeniedCaption": "This user cannot assign, extend, end or cancel temporary cover.",
-        "coverWiderHint": "Choose the home locations above after granting access. This does not grant access to attendance records.",
-        "coverPeopleViewOn": "View workforce people already lets this user see cover within their scope. This switch only changes management access.",
-        "categoryHint": "These categories cover every record, across all services.",
         "blueprintCategories": "Record categories",
         "quickActions": "Quick actions",
         "availableCount_one": "{{count}} available",
         "availableCount_other": "{{count}} available",
         "adminNote": "Always full access",
         "requestedAccess": "Requested access",
-        "refuse": "Refuse",
-        "advanced": "Advanced permissions",
-        "advancedCaption": "Full per-action overrides",
-        "svcFull": "Full",
-        "svcRecordsOnly": "Records only",
-        "svcHidden": "Hidden",
-        "svcLegend": "Full — can create it and sees its records · Records only — hidden under Services, records stay visible · Hidden — no tile, no records",
-        "svcFullCaption": "{{name}} is available under Services and its records stay visible in Records.",
-        "svcRecordsOnlyCaption": "{{name}} is hidden under Services and can't be created, but its records stay visible in Records.",
-        "svcHiddenCaption": "{{name}} is hidden everywhere — no Services tile and no records."
+        "refuse": "Refuse"
       },
       "pages": {
         "settings": "Settings",
         "expiry": "Expiry"
       },
-      "domains": {
-        "training": "Training",
-        "uniform": "Uniform",
-        "app": "Application",
+      "groups": {
+        "booksLedger": "Books Ledger",
+        "generalBook": "General Book & Reports",
+        "records": "Records",
+        "email": "Email tab",
+        "services": "Services",
         "employees": "Employees",
         "expiry": "Expiry",
         "leaves": "Leaves",
-        "violations": "Violations",
-        "documents": "Documents",
-        "books": "Books",
-        "ledger": "Ledger",
-        "email": "Email",
-        "settings": "Settings",
-        "submitters": "Submitters",
-        "editor_templates": "Editor templates",
-        "users": "Users",
-        "system": "System",
-        "friday_duty": "Friday duty",
         "timesheet": "Time sheet",
+        "duty": "Duty & attendance",
+        "training": "Training",
+        "violations": "Violations",
+        "inmateStatistics": "Inmate monthly reports",
         "permits": "Permits",
         "vehicles": "Vehicles",
         "store": "Store",
-        "messages": "Messages",
-        "workforce": "Workforce",
-        "inmate_statistics": "Inmate monthly reports",
+        "uniform": "Uniform",
         "armory": "Armory",
-        "feedback": "App feedback"
-      }
+        "messages": "Messages",
+        "settings": "Settings",
+        "app": "Application",
+        "more": "Other"
+      },
+      "editorLabel": "Permissions by service",
+      "on": "On",
+      "off": "Off",
+      "onCount": "{{on}} of {{total}} on",
+      "changed": "Different from the role",
+      "changedCount_one": "{{count}} different from the role",
+      "changedCount_other": "{{count}} different from the role",
+      "resetGroup": "Reset to the role",
+      "turnOnFirst": "Turn on {{name}} to choose what this person can do in it.",
+      "needsGenerate": "Creating documents is off, so nothing here can be written. Turn on Services first.",
+      "needsPlace": "Turn on Books Ledger or Records. Without one of them, this person cannot create or open papers.",
+      "serviceOther": "Records without a service",
+      "service": {
+        "full": "Create & see",
+        "records": "See only",
+        "hidden": "Hidden",
+        "legend": "Create & see: can write it and open its papers. See only: cannot write it. Hidden: cannot write it or open its papers."
+      },
+      "friday": {
+        "manage": "Manage",
+        "view": "View",
+        "hidden": "Hidden",
+        "legend": "View: see and download issued rosters for the whole site. Manage: also edit the groups and issue rosters."
+      },
+      "writeCategories": "General Book categories this person can write",
+      "writeCategoriesHint": "This limits writing only. Books sent to this person still open.",
+      "recordCategories": "Categories shown in Records",
+      "recordCategoriesHint": "Each category covers its records across all services. A hidden category cannot be written either.",
+      "categoryHiddenInRecords": "Hidden under Records",
+      "selectAll": "All",
+      "selectNone": "None",
+      "serviceOtherHint": "Manual register entries, unfinished Word drafts and retired forms."
+    },
+    "places": {
+      "title": "Employees this person can choose",
+      "hint": "In Reports and every other service that asks for an employee.",
+      "everyone": "All employees",
+      "limited": "Only employees from chosen places of work",
+      "addOwn": "Add their own place:",
+      "chosen": "Chosen places",
+      "remove": "Remove {{place}}",
+      "none": "No place chosen yet. Until you choose one, the list shows only their own name.",
+      "total_one": "{{count}} employee will be listed",
+      "total_other": "{{count}} employees will be listed",
+      "search": "Search places of work and duty locations…",
+      "list": "Places of work",
+      "staff_one": "{{count}} employee",
+      "staff_other": "{{count}} employees",
+      "showLocations": "Duty locations in {{place}}",
+      "employeesPage": "The Employees page is still on for this person and shows everyone.",
+      "loadError": "Couldn't load the places of work.",
+      "save": "Save places",
+      "saving": "Saving…",
+      "saved": "Employee list saved."
     }
   },
   "whatsapp": {

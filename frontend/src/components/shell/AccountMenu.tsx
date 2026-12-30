@@ -28,6 +28,7 @@ import {
 import { toast } from '@/lib/toast'
 
 import { api } from '@/lib/api'
+import { authUsersQuery } from '@/lib/accessQueries'
 import { LockTimerControl } from '@/components/shell/LockTimerControl'
 import { DashboardWeatherControl } from '@/components/shell/DashboardWeatherControl'
 import { PushNotificationControl } from '@/components/shell/PushNotificationControl'
@@ -36,6 +37,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { useIdentity } from '@/lib/useIdentity'
 import { AUTH_KEY, useAuth } from '@/lib/authContext'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { EMAIL_MANAGE_CAP } from '@/lib/paperAccess'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useMyRecordsCount } from '@/pages/books/useMyRecordsCount'
 import { DEFAULT_IDLE_LOCK_SECONDS } from '@/lib/useLockState'
@@ -119,11 +121,12 @@ export function AccountMenu({
   const canViewMine = role !== 'inmate_reporter' && has('books.view')
   const { count: myRecordsCount } = useMyRecordsCount({ enabled: open && canViewMine })
   const feedbackUnread = useFeedbackUnread()
-  // Scoped roles have no mailbox/email surface.
+  // Scoped roles have no mailbox/email surface; mailbox setup/sync requires email.manage.
+  const canManageEmail = !scoped && has(EMAIL_MANAGE_CAP)
   const accountQuery = useQuery({
     queryKey: ['email-account'],
     queryFn: () => api.getEmailAccount(),
-    enabled: !scoped,
+    enabled: canManageEmail,
     staleTime: 60_000,
   })
 
@@ -164,8 +167,7 @@ export function AccountMenu({
 
   // Admins can review access requests from here; show the pending count.
   const usersQuery = useQuery({
-    queryKey: ['auth-users'],
-    queryFn: () => api.listAuthUsers(),
+    ...authUsersQuery,
     enabled: isAdmin,
     staleTime: 30_000,
   })
@@ -291,15 +293,17 @@ export function AccountMenu({
                 )}
                 {user?.email && <span>{user.email}</span>}
               </span>
-              <span className="mt-1 flex items-start gap-1.5 text-[0.78em] text-muted-foreground">
-                <Mail className="h-3 w-3 shrink-0" strokeWidth={1.7} />
-                <span className="min-w-0 [overflow-wrap:anywhere]">{lastSyncLabel}</span>
-              </span>
+              {canManageEmail && (
+                <span className="mt-1 flex items-start gap-1.5 text-[0.78em] text-muted-foreground">
+                  <Mail className="h-3 w-3 shrink-0" strokeWidth={1.7} />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{lastSyncLabel}</span>
+                </span>
+              )}
             </div>
           </div>
 
           {/* Link CTA when a mailbox is configured but the user isn't linked */}
-          {account && !identity?.linked && onOpenSettings && (
+          {canManageEmail && account && !identity?.linked && onOpenSettings && (
             <button
               type="button"
               onClick={() => {

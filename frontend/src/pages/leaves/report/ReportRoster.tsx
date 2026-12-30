@@ -1,4 +1,6 @@
 import { useTranslation } from 'react-i18next'
+
+import { unitLabel } from '@/lib/dutyUnits'
 import { leaveEmployeeName } from '../leaveEmployeeName'
 import { classifyLeaveType } from './kinds'
 import { permitReason, type ReportSection } from './reportData'
@@ -39,7 +41,7 @@ export function ReportRoster({ section }: { section: ReportSection }): React.JSX
               <td className="py-3 pe-3">
                 <bdi className="block text-[13px] font-bold">{leaveEmployeeName(row, i18n.language)}</bdi>
               </td>
-              <td className="pe-3"><bdi>{unit || t('dutyLocations.unassigned')}</bdi></td>
+              <td className="pe-3"><bdi>{unitLabel(unit, t) || t('dutyLocations.unassigned')}</bdi></td>
               <td className="pe-2">
                 <strong className="block text-[12px] font-extrabold" style={{ color: classifyLeaveType(row.leave_type) === 'Leave Permit' ? '#ae1723' : '#183958' }}>
                   {kindLabel(t, i18n.language, row.leave_type)}

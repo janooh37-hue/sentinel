@@ -16,6 +16,7 @@ from app.core.permissions import (
     ROLE_DEFAULTS,
     SERVICE_CAP_PREFIX,
     SERVICE_RECORDS_CAP_PREFIX,
+    WRITE_CATEGORY_CAP_PREFIX,
     Capability,
 )
 from app.core.record_categories import SERVICE_RECORD_CATEGORY
@@ -163,6 +164,23 @@ def _category_entry(
     )
 
 
+def _write_category_entry(
+    category_id: str, name_en: str, name_ar: str | None
+) -> CapabilityCatalogEntry:
+    capability_id = f"{WRITE_CATEGORY_CAP_PREFIX}{category_id}"
+    return CapabilityCatalogEntry(
+        id=capability_id,
+        domain="write_categories",
+        label_en=f"Write in {name_en}",
+        label_ar=f"الكتابة ضمن {name_ar}" if name_ar else None,
+        description_en=f"Write General Books in {name_en}.",
+        description_ar=f"كتابة الكتب العامة ضمن {name_ar}." if name_ar else None,
+        sensitive=False,
+        requestable=True,
+        default_roles=_dynamic_default_roles(capability_id),
+    )
+
+
 def list_catalog(db: Session) -> tuple[CapabilityCatalogEntry, ...]:
     """Return the complete catalog in stable presentation order."""
     static = tuple(_STATIC_BY_ID[capability.id] for capability in CAPABILITIES)
@@ -171,7 +189,11 @@ def list_catalog(db: Session) -> tuple[CapabilityCatalogEntry, ...]:
         _category_entry(classification.code, classification.name_en, classification.name_ar)
         for classification in CLASSIFICATIONS
     )
-    return (*static, *services, *classifications)
+    write_categories = tuple(
+        _write_category_entry(classification.code, classification.name_en, classification.name_ar)
+        for classification in CLASSIFICATIONS
+    )
+    return (*static, *services, *classifications, *write_categories)
 
 
 def get_catalog_entry(db: Session, capability_id: str) -> CapabilityCatalogEntry | None:
@@ -197,6 +219,14 @@ def get_catalog_entry(db: Session, capability_id: str) -> CapabilityCatalogEntry
         classification = get_classification(category_id)
         if classification is not None:
             return _category_entry(
+                classification.code, classification.name_en, classification.name_ar
+            )
+        return None
+
+    if capability_id.startswith(WRITE_CATEGORY_CAP_PREFIX):
+        classification = get_classification(capability_id.removeprefix(WRITE_CATEGORY_CAP_PREFIX))
+        if classification is not None:
+            return _write_category_entry(
                 classification.code, classification.name_en, classification.name_ar
             )
         return None

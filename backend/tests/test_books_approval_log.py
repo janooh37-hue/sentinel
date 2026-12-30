@@ -35,6 +35,7 @@ from app.db.models import (
 from app.db.session import attach_sqlite_pragmas, get_db
 from app.main import create_app
 from app.services import perm_service
+from tests.conftest import make_branch_manager
 
 
 @pytest.fixture()
@@ -563,7 +564,7 @@ def test_approval_log_neighbors_reports_position_and_adjacent_rows(api_db: Sessi
     assert missing["next"] is None
 
 
-def test_sent_scope_neighbors_requires_books_view(api_db: Session):
+def test_sent_scope_neighbors_requires_paper_access(api_db: Session):
     from app.db.models import UserPermission
 
     submitter = _user(api_db, "sent-neighbors@x.ae", "operator")
@@ -583,12 +584,9 @@ def test_sent_scope_neighbors_requires_books_view(api_db: Session):
         submitter=denied_submitter,
         approver=approver,
     )
-    api_db.add(
-        UserPermission(
-            user_id=denied_submitter.id,
-            capability="books.view",
-            effect="deny",
-        )
+    api_db.add_all(
+        UserPermission(user_id=denied_submitter.id, capability=capability, effect="deny")
+        for capability in ("books.view", "books.ledger")
     )
     api_db.commit()
 
@@ -1050,6 +1048,7 @@ def test_admin_leave_api_builds_ordered_chain_and_only_active_stage_is_actionabl
 
     submitter = _user(api_db, "branch-submit@x.ae", "admin")
     branch = _user(api_db, "branch-manager@x.ae", "manager")
+    make_branch_manager(api_db, branch)
     project = _user(api_db, "project-manager@x.ae", "manager")
     book = _submitted_book(api_db, book_id=1, ref="HR-0001", submitter=submitter, approver=project)
     version = book.versions[0]

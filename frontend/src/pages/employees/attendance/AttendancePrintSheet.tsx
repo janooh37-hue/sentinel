@@ -9,7 +9,7 @@ import { Trans, useTranslation } from 'react-i18next'
 import { usePrintFilename } from '@/hooks/usePrintFilename'
 import { AuthContext } from '@/lib/authContext'
 import { isTrainingLabel } from '@/lib/training'
-import { UNASSIGNED } from '@/lib/dutyUnits'
+import { UNASSIGNED, unitLabel } from '@/lib/dutyUnits'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { StatsPeriodLabel } from '@/pages/employees/companyStats/PeriodSummary'
 import { classifyLeaveType } from '@/pages/leaves/report/kinds'
@@ -239,7 +239,7 @@ export function AttendancePrintSheet({
     <Trans
       key="company"
       i18nKey="attendance.print.companyFilter"
-      values={{ company: company === UNASSIGNED ? t('dutyLocations.unassigned') : company ?? t('leaves.report.allCompanies') }}
+      values={{ company: company === UNASSIGNED ? t('dutyLocations.unassigned') : unitLabel(company, t) || t('leaves.report.allCompanies') }}
       components={[<bdi dir="auto" key="company" />]}
     />,
   ]
@@ -372,7 +372,7 @@ export function AttendancePrintSheet({
               <tr>
                 <td colSpan={columns.length}>
                   <div className="company-shift" data-shift={code}>
-                    <b data-testid="attendance-print-unit" className="isolate-bidi">{unit}</b>
+                    <b data-testid="attendance-print-unit" className="isolate-bidi">{unitLabel(unit, t)}</b>
                     {code !== 'office_day' && <span>{t(`attendance.shift.${code}`, code)}</span>}
                     <bdi dir="ltr" data-testid="attendance-print-window">
                       {siteTime(first.scheduled_start_at)} – {siteTime(first.scheduled_end_at)}

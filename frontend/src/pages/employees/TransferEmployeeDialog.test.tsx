@@ -26,6 +26,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
     updateEmployee: vi.fn(),
     transferDuty: vi.fn(),
     lookupEmployees: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+    listEmployeeSuggestions: vi.fn().mockResolvedValue([]),
   },
 }))
 vi.mock('@/pages/dutyLocations/transferDefaults', () => ({
@@ -125,4 +126,14 @@ test.each([true, false])('a rejected transfer resolves loading (issue letter: %s
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Something went wrong', { id: 'loading-toast-id' }))
   expect(toast.loading).toHaveBeenCalledWith(issueLetter ? 'dutyLocations.transfer.generating' : 'common.saving')
   expect(toast.success).not.toHaveBeenCalled()
+})
+
+test('suggests every place in use, not only those of the staff its reader may choose', async () => {
+  vi.mocked(api.listEmployeeSuggestions).mockResolvedValue([
+    { department: null, duty_unit: 'السرية الأولى', duty_post: 'البوابة', position: null, position_ar: null },
+    { department: null, duty_unit: 'وحدة أخرى', duty_post: null, position: null, position_ar: null },
+  ])
+  renderDialog()
+  await waitFor(() => expect(document.querySelector('option[value="وحدة أخرى"]')).toBeInTheDocument())
+  expect(document.querySelector('option[value="البوابة"]')).toBeInTheDocument()
 })

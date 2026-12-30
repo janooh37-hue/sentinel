@@ -12,8 +12,18 @@ import type { BookRead, WordSessionDetailRead } from '@/lib/api'
 import { WordSessionPage } from './WordSessionPage'
 
 void i18n.use(initReactI18next).init({ lng: 'ar', resources: { ar: { translation: ar } }, interpolation: { escapeValue: false } })
-const capabilities = vi.hoisted(() => ({ templates: true, booksView: true }))
-vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => cap === 'books.templates' ? capabilities.templates : cap !== 'books.view' || capabilities.booksView }) }))
+const capabilities = vi.hoisted(() => ({ templates: true, booksView: true, booksLedger: true }))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({
+    has: (cap: string) => cap === 'books.templates'
+      ? capabilities.templates
+      : cap === 'books.view'
+        ? capabilities.booksView
+        : cap === 'books.ledger'
+          ? capabilities.booksLedger
+          : true,
+  }),
+}))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn(() => 'loading-toast'), dismiss: vi.fn() } }))
 vi.mock('@/pages/application/DocPdfCanvas', () => ({ default: ({ pdfUrl }: { pdfUrl: string }) => <div data-testid="paper" data-url={pdfUrl} /> }))
 vi.mock('@/components/books/SavedRecordActions', () => ({ SavedRecordActions: ({ bookId }: { bookId: number }) => <div>saved:{bookId}</div> }))
@@ -36,7 +46,8 @@ const book: BookRead = {
   confidentiality: 'general', can_send: true, can_change_confidentiality: true,
   can_forward_to_branch: false,
   can_rebuild_vehicle_letter: false,
-  submitted_by_name: 'SAEED ALHARBI', submitted_by_g: 'G1234',
+  submitted_by_name: 'SAEED ALHARBI', submitted_by_name_ar: 'سعيد الحربي', submitted_by_g: 'G1234',
+  submitted_by_title: 'Clerk', submitted_by_title_ar: 'كاتب',
 }
 
 function Destination(): React.JSX.Element {
@@ -55,11 +66,13 @@ beforeEach(() => {
   vi.clearAllMocks()
   capabilities.templates = true
   capabilities.booksView = true
+  capabilities.booksLedger = true
   vi.spyOn(api, 'getBook').mockResolvedValue(book)
   vi.spyOn(api, 'getWordSession').mockResolvedValue(session)
   vi.spyOn(api, 'getWordSaveStatus').mockResolvedValue({ last_put_at: null })
   vi.spyOn(api, 'listBookClassifications').mockResolvedValue({ items: [{ code: '1/5', tab: 5, name_ar: 'الإدارة', name_en: 'Administration', unit_ar: 'الموارد البشرية' }] })
-  vi.spyOn(api, 'getEmployeeLookup').mockResolvedValue({ id: 'G1234', name_en: 'SAEED ALHARBI', name_ar: 'سعيد الحربي', position: 'Clerk', position_ar: 'كاتب', status: 'Active', nationality: '', passport_no: '', uae_id_no: null, uae_id_expiry: null, has_photo: false })
+  // Refused for a preparer outside the places this user may choose from.
+  vi.spyOn(api, 'getEmployeeLookup').mockRejectedValue(new ApiError(404, 'EMPLOYEE_NOT_FOUND', 'Not found'))
 })
 
 describe('WordSessionPage in Arabic', () => {
@@ -253,8 +266,8 @@ describe('WordSessionPage in Arabic', () => {
       expect(screen.queryByLabelText('destination')).not.toBeInTheDocument()
     })
 
-    it('does not send a user without Books access to the Ledger', async () => {
-      capabilities.booksView = false
+    it('does not send a user without Books Ledger access to the Ledger', async () => {
+      capabilities.booksLedger = false
       await finish(fromFolder)
       expect(await screen.findByText('saved:42')).toBeVisible()
       expect(screen.queryByLabelText('destination')).not.toBeInTheDocument()

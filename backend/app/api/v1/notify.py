@@ -14,7 +14,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_capability
+from app.api.deps import get_current_user, require_capability, require_paper_access
 from app.config import get_settings
 from app.db.models import User
 from app.db.session import get_db
@@ -34,6 +34,7 @@ from app.schemas.notify import (
 from app.services import (
     book_service,
     document_service,
+    employee_place_service,
     message_template_service,
     notify_dispatch,
     sms_templates,
@@ -153,13 +154,14 @@ def preview(
 ) -> dict[str, Any]:
     if payload.employee_id is not None:
         require_capability("documents.generate")(user=user, db=db)
-        require_capability("books.view")(user=user, db=db)
+        require_paper_access(user=user, db=db)
         book_service.require_record_type_access(
             db,
             user,
             category_id=document_service.record_category_for_template(payload.template_id),
             service_id=document_service.effective_document_service(payload.template_id),
         )
+    revise_book = None
     if payload.revise_of_book_id is not None:
         from app.db.models import Book
 
@@ -167,6 +169,9 @@ def preview(
         if revise_book is not None and revise_book.deleted_at is not None:
             revise_book = None
         book_service.require_revise_access(db, user, revise_book)
+    employee_place_service.require_selectable(
+        db, user, payload.employee_id, keeping=employee_place_service.named_by(revise_book)
+    )
     return message_template_service.preview(db, payload)
 
 

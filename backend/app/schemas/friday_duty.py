@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.duty import OFFICE_UNIT
 from app.schemas._base import ORMBase
 
 Group = Literal["A", "B"]
@@ -73,6 +74,8 @@ class FridayPerson(BaseModel):
     #: Place of the printed job title in the sort order, 1 first. Only editable rosters have it.
     rank: int | None = None
     department: str
+    #: Office staff or female staff. Copies issued before female staff joined have none.
+    duty_unit: str = OFFICE_UNIT
     duty_post: str
     group: Group | None
     group_branch: str | None

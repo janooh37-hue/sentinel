@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 V1 = Path(__file__).resolve().parents[1] / "app" / "api" / "v1"
-GATES = ("require_capability", "require_admin")
+GATES = ("require_capability", "require_paper_access", "require_admin")
 INBODY_GATES = ("has_capability",)
 SESSION_DEPS = ("get_current_user",)
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "api_route"}
@@ -88,6 +88,7 @@ def _router_level_gates(tree: ast.Module) -> list[str]:
                 gates.extend(_gate_names(kw.value))
     return gates
 
+
 def _authenticated_modules() -> set[str]:
     """Module basenames whose routers are mounted WITH the baseline auth gate.
 
@@ -124,13 +125,11 @@ def _authenticated_modules() -> set[str]:
         if module is None:
             continue
         has_gate = any(
-            kw.arg == "dependencies" and "auth_gate" in ast.dump(kw.value)
-            for kw in node.keywords
+            kw.arg == "dependencies" and "auth_gate" in ast.dump(kw.value) for kw in node.keywords
         )
         if has_gate:
             gated.add(module)
     return gated
-
 
 
 def main() -> int:
@@ -183,8 +182,10 @@ def main() -> int:
             per_module[path.name] = (mod_total, mod_ungated)
 
     print(f"/api/v1 routes: {total}")
-    print(f"  dependency-gated (require_capability / require_admin): "
-          f"{total - len(inbody) - len(ungated)}")
+    print(
+        f"  dependency-gated (require_capability / require_admin): "
+        f"{total - len(inbody) - len(ungated)}"
+    )
     print(f"  in-handler gated (perm_service.has_capability):        {len(inbody)}")
     print(f"  authenticated-only (login, but no capability):         {len(authed_only)}")
     print(f"  anonymous (no session required at all):                {len(anon)}\n")

@@ -38,7 +38,7 @@ def _private(response: Response) -> None:
 
 router = APIRouter(
     prefix="/book-post/chat",
-    dependencies=[Depends(require_capability("books.view")), Depends(_private)],
+    dependencies=[Depends(require_capability("books.ledger")), Depends(_private)],
     tags=["Books Ledger"],
 )
 

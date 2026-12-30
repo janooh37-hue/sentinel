@@ -21,7 +21,7 @@ from app.services.book_post_common import person
 from .book_post import DB, Actor, WriteDB
 
 router = APIRouter(prefix="/book-post/files", tags=["Books Ledger"])
-BOOKS = [Depends(require_capability("books.view"))]
+BOOKS = [Depends(require_capability("books.ledger"))]
 EMAIL = [Depends(require_capability("ledger.view"))]
 Via = Annotated[int | None, Query(gt=0)]
 FileId = Annotated[int, Path(gt=0)]
@@ -106,7 +106,7 @@ def preview_local(
     # cannot look up or retrieve any server-side object.
     if is_scoped_role(user) or not any(
         perm_service.has_capability(db, user, cap)
-        for cap in ("books.view", "ledger.view", "ledger.send")
+        for cap in ("books.ledger", "ledger.view", "ledger.send")
     ):
         raise AppError("FORBIDDEN", "Attachment preview unavailable.", http_status=403)
     db.rollback()

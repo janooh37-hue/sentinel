@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { ApiError, apiErrorMessage } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
+import { BOOKS_LEDGER_CAP } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { orgApi, type AdminData } from './adminApi'
@@ -26,7 +27,7 @@ type Section = keyof typeof TABS
 export function OrgAdmin() {
   const { user } = useAuth()
   const { has } = useCapabilities()
-  if (!user || !has('books.view') || !has(ROUTING_ADMIN_CAP)) return null
+  if (!user || !has(BOOKS_LEDGER_CAP) || !has(ROUTING_ADMIN_CAP)) return null
   return <AdminWorkspace key={user.id} userId={user.id} />
 }
 

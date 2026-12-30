@@ -176,6 +176,12 @@ describe('SettingsPage capability alignment', () => {
     expect(await screen.findByText('email-section')).toBeInTheDocument()
   })
 
+  it('withholds email settings without email.manage', () => {
+    granted.add('settings.edit')
+    renderPage()
+    expect(screen.queryByRole('button', { name: /settings.email.heading/ })).not.toBeInTheDocument()
+  })
+
   // Amendment A3: `timesheet.view` is the operator capability, `timesheet.edit`
   // the manager one. Reordering the printed catalog re-ranks rows on a
   // deliverable already in circulation, so it is an editor's panel — and the

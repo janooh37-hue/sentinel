@@ -32,6 +32,7 @@ import {
   type DutyCoverBatch,
   type DutyCoverLetter,
 } from '@/lib/dutyCover'
+import { unitLabel } from '@/lib/dutyUnits'
 import { parseUtcMs } from '@/lib/time'
 import { toast } from '@/lib/toast'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -427,7 +428,7 @@ function TemporaryDutyForm({ userId, titleId, onCancel, onCreated, onSubmittingC
               <div className={fieldClass}>
                 <label htmlFor={`${id}-unit`}>{t('dutyLocations.cover.receivingUnit')}</label>
                 <Input {...register('unit')} id={`${id}-unit`} dir="auto" required maxLength={128} list={`${id}-units`} aria-invalid={Boolean(errors.unit)} aria-describedby={errors.unit ? `${id}-unit-error` : undefined} />
-                <datalist id={`${id}-units`}>{units.map((name) => <option key={name} value={name} />)}</datalist>
+                <datalist id={`${id}-units`}>{units.map((name) => <option key={name} value={name} label={unitLabel(name, t)} />)}</datalist>
                 {errors.unit && <span id={`${id}-unit-error`} role="alert" className={errorClass}>{t('dutyLocations.cover.receivingUnitRequired')}</span>}
               </div>
               <label className={fieldClass}>

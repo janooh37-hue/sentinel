@@ -234,6 +234,7 @@ export type EmployeeListResponse = Omit<
 export type EmployeeLookupItem = components['schemas']['EmployeeLookupItem']
 export type EmployeeLookupRead = components['schemas']['EmployeeLookupRead']
 export type EmployeeLookupResponse = components['schemas']['EmployeeLookupResponse']
+export type EmployeeSuggestion = components['schemas']['EmployeeSuggestion']
 export type EmployeeCreate = components['schemas']['EmployeeCreate']
 export type EmployeeBulkRow = components['schemas']['EmployeeBulkRow']
 export type EmployeeBulkCheck = components['schemas']['EmployeeBulkCheck']
@@ -632,6 +633,8 @@ export interface SessionUser {
   has_signature: boolean
   idle_lock_seconds: number
   lock_layout: string
+  /** Key for `lib/deviceCache`; only `/auth/me` and `/auth/login` send it. */
+  device_cache_key?: string | null
 }
 
 export interface RegisterResult {
@@ -663,13 +666,27 @@ export interface AdminUserRead {
   /** The approving account for a `fleet_reporter`; null for other roles.
    * Set via `api.setLineManager`. */
   line_manager_user_id: number | null
+  /** Places of work whose employees this account may choose; null is everyone. */
+  employee_places: EmployeePlace[] | null
 }
+
+/** A site, a unit there (`duty_unit`), or one duty location in it (`duty_post`). */
+export type EmployeePlace = Required<components['schemas']['EmployeePlace']>
+export type PlaceOfWork = Required<components['schemas']['PlaceOfWorkRead']>
 
 export interface AdminUserCreateRequest {
   email: string
   employee_id: string | null
   display_name?: string | null
   role: UserRole
+  /** Differences from the role, saved with the account itself. */
+  permissions: InitialPermission[]
+  employee_places: EmployeePlace[] | null
+}
+
+export interface InitialPermission {
+  capability: string
+  effect: PermissionEffect
 }
 
 export interface AdminUserCreateResult {
@@ -739,6 +756,16 @@ export interface UserPermissionRead {
   effective: string[]
   role_defaults: string[]
   overrides: Record<string, PermissionEffect>
+  /** Held only until a set time. */
+  temporary: string[]
+  /** The most a fixed-scope role can hold; null when the role has no ceiling. */
+  ceiling: string[] | null
+}
+
+export interface RolePermissionRead {
+  role: UserRole
+  role_defaults: string[]
+  ceiling: string[] | null
 }
 
 // Phase 07 — Ledger
@@ -992,6 +1019,13 @@ export interface ImportedDocRead {
 }
 // `your_step_kind` is now in the generated schema (gen:api, Task 8); drop the
 // hand-narrowed augment so the wider `string | null` from the schema stays intact.
+export interface BookVersionFields {
+  fields: Record<string, unknown>
+  /** Everyone the record already names, even outside the reader's own lists. */
+  employees: Pick<EmployeeLookupItem, 'id' | 'name_en' | 'name_ar'>[]
+  /** The signing manager the record names. */
+  manager_id?: number | null
+}
 export type BookRead = components['schemas']['BookRead'] & {
   doc_manager_user_id?: number | null
   doc_manager_name?: string | null
@@ -1265,6 +1299,9 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   PERMIT_ROSTER_CHANGED: 'permits.form.rosterChanged',
   PERMIT_LETTER_MOVED: 'permits.letterChanges.moved',
   PERMIT_NUMBER_TAKEN: 'permits.form.numberTaken',
+  PERMIT_LETTER_EDITED_IN_WORD: 'permits.letterChanges.managerInWord',
+  MANAGER_INACTIVE: 'errors.managerInactive',
+  EMPLOYEE_CHANGED: 'employees.editPage.changedMeanwhile',
   TEMPLATE_SESSION_NOT_FOUND: 'books.word.templateSessionNotFound',
   STAGED_ATTACHMENT_MISSING: 'application.attachments.stagedMissing',
   WORD_EXTERNAL_CONTENT: 'books.word.externalContent',
@@ -1301,6 +1338,8 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   EMPLOYEE_ID_INVALID: 'employees.idChange.invalid',
   EMPLOYEE_ID_SAME: 'employees.idChange.same',
   EMPLOYEE_ID_TAKEN: 'employees.idChange.takenError',
+  WORKFORCE_DUTY_RECONCILIATION_CONFLICT: 'dutyLocations.scheduleConflict',
+  EMPLOYEE_EXISTS: 'employees.idChange.takenError',
   EMPLOYEE_ID_REASON_INVALID: 'employees.idChange.reasonInvalid',
   EMPLOYEE_ID_VAULT_CONFLICT: 'employees.idChange.vaultConflict',
   VAULT_EMPTY_FILE: 'employee.docs.errors.emptyFile',
@@ -1611,7 +1650,12 @@ export interface ListEmployeeActivityParams {
 function qs(params: Record<string, unknown>): string {
   const usp = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== '') usp.set(k, String(v))
+    if (v === undefined || v === '') continue
+    if (Array.isArray(v)) {
+      for (const item of v) {
+        if (item !== undefined && item !== '') usp.append(k, String(item))
+      }
+    } else usp.set(k, String(v))
   }
   const s = usp.toString()
   return s ? `?${s}` : ''
@@ -1747,6 +1791,8 @@ export const api = {
     request<CompletenessSummaryOut>('GET', '/employees/completeness'),
   listEmployeeNationalities: () =>
     request<EmployeeNationality[]>('GET', '/employees/nationalities'),
+  listEmployeeSuggestions: () =>
+    request<EmployeeSuggestion[]>('GET', '/employees/suggestions'),
   createEmployee: (payload: EmployeeCreate) =>
     request<EmployeeRead>('POST', '/employees', payload),
   downloadEmployeeListTemplate: (): Promise<Blob> =>
@@ -1890,8 +1936,8 @@ export const api = {
   revokePermit: (id: number, body: { reason?: string; include_renewal?: boolean }) =>
     request<PermitRead>('POST', `/permits/${id}/revoke`, body),
   /** POST /permits/{id}/submit-approval — send the 1/5 letter into the approval chain. */
-  submitPermitApproval: (id: number) =>
-    request<PermitRead>('POST', `/permits/${id}/submit-approval`),
+  submitPermitApproval: (id: number, managerId: number) =>
+    request<PermitRead>('POST', `/permits/${id}/submit-approval`, { manager_id: managerId }),
   deletePermit: (id: number) => request<void>('DELETE', `/permits/${id}`),
   /** Add people with one new letter version, so the letter is approved again once. */
   addPermitPeople: (id: number, people: PermitPersonCreate[]) =>
@@ -1927,8 +1973,8 @@ export const api = {
     request<ItemPermitRead>('POST', '/item-permits', body),
   updateItemPermit: (id: number, body: ItemPermitUpdate) =>
     request<ItemPermitRead>('PATCH', `/item-permits/${id}`, body),
-  submitItemPermitApproval: (id: number) =>
-    request<ItemPermitRead>('POST', `/item-permits/${id}/submit-approval`),
+  submitItemPermitApproval: (id: number, managerId: number) =>
+    request<ItemPermitRead>('POST', `/item-permits/${id}/submit-approval`, { manager_id: managerId }),
   deleteItemPermit: (id: number) => request<void>('DELETE', `/item-permits/${id}`),
 
   // Per-person UAE ID scan.
@@ -2650,7 +2696,7 @@ export const api = {
 
   // --- books (Phase 05) ---
   listBooks: (params: {
-    category_id?: string
+    category_id?: string | string[]
     service_id?: string
     direction?: 'incoming' | 'outgoing'
     approval_state?: 'none' | 'pending' | 'awaiting_scan' | 'approved' | 'returned' | 'rejected'
@@ -2690,8 +2736,8 @@ export const api = {
     request<BookRead>('GET', `/books/by-ref/${encodeURIComponent(ref)}`),
   /** GET /books/{id}/versions/{vid}/fields — raw stored fields for revise-mode
    * prefill (the detail payload only exposes has_fields). */
-  getBookVersionFields: (bookId: number, versionId: number): Promise<{ fields: Record<string, unknown> }> =>
-    request<{ fields: Record<string, unknown> }>('GET', `/books/${bookId}/versions/${versionId}/fields`),
+  getBookVersionFields: (bookId: number, versionId: number): Promise<BookVersionFields> =>
+    request<BookVersionFields>('GET', `/books/${bookId}/versions/${versionId}/fields`),
   createBook: (body: BookCreate) => request<BookRead>('POST', '/books', body),
   deriveBook: (id: number, body: BookDeriveRequest) =>
     request<WordSessionRead>('POST', `/books/${id}/derive`, body),
@@ -3341,8 +3387,11 @@ export const api = {
    * it is never retained or shown again after this call returns. */
   createAuthUser: (body: AdminUserCreateRequest) =>
     request<AdminUserCreateResult>('POST', '/auth/users', body),
-  approveAuthUser: (id: number, role: string, employee_id: string | null) =>
-    request<AdminUserRead>('POST', `/auth/users/${id}/approve`, { role, employee_id }),
+  approveAuthUser: (id: number, body: Pick<AdminUserCreateRequest, 'role' | 'employee_id' | 'permissions' | 'employee_places'>) =>
+    request<AdminUserRead>('POST', `/auth/users/${id}/approve`, body),
+  listPlacesOfWork: () => request<PlaceOfWork[]>('GET', '/auth/employee-places'),
+  setEmployeePlaces: (id: number, places: EmployeePlace[] | null) =>
+    request<AdminUserRead>('PUT', `/auth/users/${id}/employee-places`, { places }),
   rejectAuthUser: (id: number, reason?: string | null) =>
     request<AdminUserRead>('POST', `/auth/users/${id}/reject`, { reason }),
   resetAuthPassword: (id: number, password: string) =>
@@ -3380,6 +3429,9 @@ export const api = {
   /** A user's effective caps + overrides (admin-only). */
   getUserPermissions: (id: number) =>
     request<UserPermissionRead>('GET', `/auth/users/${id}/permissions`),
+  /** What a role starts with, before the account exists. */
+  getRolePermissions: (role: UserRole) =>
+    request<RolePermissionRead>('GET', `/auth/roles/${role}/permissions`),
   /** Set/clear one per-user override (effect null = revert to role default). */
   setUserPermission: (id: number, capability: string, effect: PermissionEffect | null) =>
     request<UserPermissionRead>('PUT', `/auth/users/${id}/permissions`, {

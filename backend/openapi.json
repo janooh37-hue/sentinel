@@ -1483,6 +1483,61 @@
         ]
       }
     },
+    "/api/v1/auth/roles/{role}/permissions": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Get Role Permissions",
+        "description": "What the role starts with, so access can be set before the account exists.",
+        "operationId": "get_role_permissions_api_v1_auth_roles__role__permissions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolePermissionRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "operator",
+                "manager",
+                "admin",
+                "inmate_reporter",
+                "fleet_reporter"
+              ],
+              "type": "string",
+              "title": "Role"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/auth/users/{user_id}/permissions": {
       "get": {
         "tags": [
@@ -1554,6 +1609,105 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UserPermissionRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/employee-places": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "List Places Of Work",
+        "description": "The places an account's employee lists can be limited to.",
+        "operationId": "list_places_of_work_api_v1_auth_employee_places_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlaceOfWorkRead"
+                  },
+                  "title": "Response List Places Of Work Api V1 Auth Employee Places Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/users/{user_id}/employee-places": {
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Set Employee Places",
+        "description": "Limit the employees an account may choose to these places of work.",
+        "operationId": "set_employee_places_api_v1_auth_users__user_id__employee_places_put",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetEmployeePlacesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserRead"
                 }
               }
             }
@@ -2353,7 +2507,7 @@
           "employees"
         ],
         "summary": "Lookup Employees",
-        "description": "Search employee identities for services without granting profile access.",
+        "description": "Search the employees the caller may choose, without granting profile access.",
         "operationId": "lookup_employees_api_v1_employees_lookup_get",
         "responses": {
           "200": {
@@ -2713,6 +2867,47 @@
                     "$ref": "#/components/schemas/EmployeeNationalityOut"
                   },
                   "title": "Response List Employee Nationalities Api V1 Employees Nationalities Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/employees/suggestions": {
+      "get": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "List Employee Suggestions",
+        "description": "Places and positions in use, suggested on the Employees page. Names nobody.",
+        "operationId": "list_employee_suggestions_api_v1_employees_suggestions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EmployeeSuggestion"
+                  },
+                  "title": "Response List Employee Suggestions Api V1 Employees Suggestions Get"
                 }
               }
             }
@@ -16584,7 +16779,7 @@
           "books"
         ],
         "summary": "List Classifications",
-        "description": "Return the full government classification list. Gated on ``books.view``\nlike the rest of the register: an operator default, so every role holds it,\nbut a per-user deny must actually deny.",
+        "description": "Return the full government classification list, for anyone who can open\npapers; a per-user deny must actually deny.",
         "operationId": "list_classifications_api_v1_books_classifications_get",
         "responses": {
           "200": {
@@ -18160,7 +18355,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 },
                 {
                   "type": "null"
@@ -20212,7 +20410,7 @@
           "books"
         ],
         "summary": "List Branch Candidates",
-        "description": "Accounts the pending line manager may forward to: active approvers other\nthan the author and the line manager.",
+        "description": "Branch managers the pending line manager may forward to: active approvers\nother than the author and the line manager.",
         "operationId": "list_branch_candidates_api_v1_books__book_id__branch_candidates_get",
         "responses": {
           "200": {
@@ -28365,8 +28563,25 @@
           "permits"
         ],
         "summary": "Submit Permit Approval",
-        "description": "Send the permit's 1/5 letter into the book approval chain.",
+        "description": "Send the permit's 1/5 letter to the chosen manager for approval.",
         "operationId": "submit_permit_approval_api_v1_permits__permit_id__submit_approval_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PermitSubmitApproval"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -29722,8 +29937,25 @@
           "item-permits"
         ],
         "summary": "Submit Item Permit Approval",
-        "description": "Send the permit's 1/5 letter into the book approval chain.",
+        "description": "Send the permit's 1/5 letter to the chosen manager for approval.",
         "operationId": "submit_item_permit_approval_api_v1_item_permits__permit_id__submit_approval_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PermitSubmitApproval"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -44735,6 +44967,29 @@
             ],
             "title": "Role",
             "default": "operator"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/InitialPermission"
+            },
+            "type": "array",
+            "maxItems": 400,
+            "title": "Permissions"
+          },
+          "employee_places": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EmployeePlace"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Places"
           }
         },
         "type": "object",
@@ -44862,6 +45117,21 @@
               }
             ],
             "title": "Line Manager User Id"
+          },
+          "employee_places": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EmployeePlace"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Places"
           }
         },
         "type": "object",
@@ -45711,6 +45981,36 @@
               }
             ],
             "title": "Employee Id"
+          },
+          "permissions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/InitialPermission"
+                },
+                "type": "array",
+                "maxItems": 400
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permissions"
+          },
+          "employee_places": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EmployeePlace"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Places"
           }
         },
         "type": "object",
@@ -45891,6 +46191,11 @@
           "is_default": {
             "type": "boolean",
             "title": "Is Default",
+            "default": false
+          },
+          "is_branch_manager": {
+            "type": "boolean",
+            "title": "Is Branch Manager",
             "default": false
           }
         },
@@ -51818,6 +52123,17 @@
               }
             ],
             "title": "Classification Code"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
           }
         },
         "type": "object",
@@ -52728,6 +53044,28 @@
               }
             ],
             "title": "Submitted By Name Ar"
+          },
+          "submitted_by_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By Title"
+          },
+          "submitted_by_title_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By Title Ar"
           },
           "submitted_by_g": {
             "anyOf": [
@@ -61881,6 +62219,25 @@
             ],
             "title": "Duty Post"
           },
+          "works_with": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "الدوام الرسمي",
+                  "السرية الأولى",
+                  "السرية الثانية",
+                  "السرية الثالثة",
+                  "السرية الرابعة",
+                  "السرية الخامسة"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Works With"
+          },
           "notes": {
             "anyOf": [
               {
@@ -62560,6 +62917,25 @@
             ],
             "title": "Duty Post"
           },
+          "works_with": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "الدوام الرسمي",
+                  "السرية الأولى",
+                  "السرية الثانية",
+                  "السرية الثالثة",
+                  "السرية الرابعة",
+                  "السرية الخامسة"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Works With"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -62650,6 +63026,25 @@
               }
             ],
             "title": "Duty Post"
+          },
+          "works_with": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "الدوام الرسمي",
+                  "السرية الأولى",
+                  "السرية الثانية",
+                  "السرية الثالثة",
+                  "السرية الرابعة",
+                  "السرية الخامسة"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Works With"
           },
           "status": {
             "type": "string",
@@ -62782,6 +63177,51 @@
         ],
         "title": "EmployeeNationalityOut",
         "description": "One choosable country for an employee's nationality (canonical Arabic is stored)."
+      },
+      "EmployeePlace": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "al_wathba_1",
+              "al_wathba_2"
+            ],
+            "title": "Site"
+          },
+          "duty_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Unit"
+          },
+          "duty_post": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Post"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "site"
+        ],
+        "title": "EmployeePlace",
+        "description": "A site, a unit there, or one duty location in that unit."
       },
       "EmployeeRead": {
         "properties": {
@@ -62984,6 +63424,25 @@
               }
             ],
             "title": "Duty Post"
+          },
+          "works_with": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "الدوام الرسمي",
+                  "السرية الأولى",
+                  "السرية الثانية",
+                  "السرية الثالثة",
+                  "السرية الرابعة",
+                  "السرية الخامسة"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Works With"
           },
           "notes": {
             "anyOf": [
@@ -63257,6 +63716,75 @@
         ],
         "title": "EmployeeStatsRead"
       },
+      "EmployeeSuggestion": {
+        "properties": {
+          "department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
+          },
+          "duty_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Unit"
+          },
+          "duty_post": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Post"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "position_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Ar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "department",
+          "duty_unit",
+          "duty_post",
+          "position",
+          "position_ar"
+        ],
+        "title": "EmployeeSuggestion",
+        "description": "One combination of place and position in use, without who holds it."
+      },
       "EmployeeTrainingItem": {
         "properties": {
           "course_id": {
@@ -63476,6 +64004,18 @@
             ],
             "title": "Effective Date"
           },
+          "seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen At"
+          },
           "site": {
             "anyOf": [
               {
@@ -63562,6 +64102,25 @@
               }
             ],
             "title": "Duty Post"
+          },
+          "works_with": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "الدوام الرسمي",
+                  "السرية الأولى",
+                  "السرية الثانية",
+                  "السرية الثالثة",
+                  "السرية الرابعة",
+                  "السرية الخامسة"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Works With"
           },
           "notes": {
             "anyOf": [
@@ -67298,6 +67857,11 @@
             "type": "string",
             "title": "Department"
           },
+          "duty_unit": {
+            "type": "string",
+            "title": "Duty Unit",
+            "default": "الدوام الرسمي"
+          },
           "duty_post": {
             "type": "string",
             "title": "Duty Post"
@@ -68482,6 +69046,31 @@
           "items"
         ],
         "title": "IncludedPapersRequest"
+      },
+      "InitialPermission": {
+        "properties": {
+          "capability": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Capability"
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "grant",
+              "deny"
+            ],
+            "title": "Effect"
+          }
+        },
+        "type": "object",
+        "required": [
+          "capability",
+          "effect"
+        ],
+        "title": "InitialPermission",
+        "description": "One difference from the role's defaults, set with the account itself."
       },
       "InmateViolationGroupIn": {
         "properties": {
@@ -71872,6 +72461,11 @@
           "has_signature": {
             "type": "boolean",
             "title": "Has Signature",
+            "default": false
+          },
+          "is_branch_manager": {
+            "type": "boolean",
+            "title": "Is Branch Manager",
             "default": false
           }
         },
@@ -75984,6 +76578,17 @@
               }
             ],
             "title": "Reason"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
           }
         },
         "additionalProperties": false,
@@ -76016,6 +76621,25 @@
         "type": "object",
         "title": "PermitRevoke",
         "description": "POST /permits/{id}/revoke — end a permit before its expiry."
+      },
+      "PermitSubmitApproval": {
+        "properties": {
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PermitSubmitApproval",
+        "description": "POST /permits/{id}/submit-approval and /item-permits/{id}/submit-approval."
       },
       "PermitSuggestions": {
         "properties": {
@@ -76192,6 +76816,17 @@
               }
             ],
             "title": "Notes"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
           },
           "people": {
             "items": {
@@ -77282,6 +77917,59 @@
         "type": "object",
         "title": "PersonIdScan",
         "description": "OCR pre-fill result for an Emirates ID."
+      },
+      "PlaceOfWorkRead": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "al_wathba_1",
+              "al_wathba_2"
+            ],
+            "title": "Site"
+          },
+          "duty_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Unit"
+          },
+          "duty_post": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Post"
+          },
+          "employee_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Employee Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "site",
+          "employee_ids"
+        ],
+        "title": "PlaceOfWorkRead",
+        "description": "A place of work and the employees recorded exactly there."
       },
       "PostDetail": {
         "properties": {
@@ -80726,6 +81414,43 @@
         ],
         "title": "RevokeRevisionAccessRequest"
       },
+      "RolePermissionRead": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "role_defaults": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Role Defaults"
+          },
+          "ceiling": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "role_defaults",
+          "ceiling"
+        ],
+        "title": "RolePermissionRead",
+        "description": "What a role starts with, for setting access before the account exists."
+      },
       "RosterRowRead": {
         "properties": {
           "employee_id": {
@@ -81698,6 +82423,17 @@
             "type": "string",
             "title": "Lock Layout",
             "default": "band"
+          },
+          "device_cache_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Cache Key"
           }
         },
         "type": "object",
@@ -81709,6 +82445,30 @@
         ],
         "title": "SessionUser",
         "description": "The signed-in user, shaped for the frontend auth context."
+      },
+      "SetEmployeePlacesRequest": {
+        "properties": {
+          "places": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EmployeePlace"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Places"
+          }
+        },
+        "type": "object",
+        "required": [
+          "places"
+        ],
+        "title": "SetEmployeePlacesRequest"
       },
       "SetLineManagerRequest": {
         "properties": {
@@ -81736,7 +82496,7 @@
               "$ref": "#/components/schemas/SetPermissionRequest"
             },
             "type": "array",
-            "maxItems": 200,
+            "maxItems": 400,
             "minItems": 1,
             "title": "Items"
           }
@@ -87773,6 +88533,11 @@
             ],
             "title": "Max Rows"
           },
+          "branch_managers_only": {
+            "type": "boolean",
+            "title": "Branch Managers Only",
+            "default": false
+          },
           "item_catalog": {
             "anyOf": [
               {
@@ -90645,6 +91410,27 @@
             },
             "type": "object",
             "title": "Overrides"
+          },
+          "temporary": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Temporary"
+          },
+          "ceiling": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling"
           }
         },
         "type": "object",
@@ -90654,7 +91440,9 @@
           "is_admin",
           "effective",
           "role_defaults",
-          "overrides"
+          "overrides",
+          "temporary",
+          "ceiling"
         ],
         "title": "UserPermissionRead",
         "description": "A user's effective capabilities + the per-capability override state.\n\n``effective`` is the resolved set (role defaults ± overrides). ``overrides``\nmaps capability id → ``grant``/``deny`` for the rows the admin has set.\n``role_defaults`` is the user's role preset, so the UI can show\ninherited-vs-overridden."

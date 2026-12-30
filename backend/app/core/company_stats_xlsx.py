@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from openpyxl import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
+from app.core.duty import unit_label
 from app.core.report_xlsx import WorkbookLanguage, add_sheet, append_row
 from app.schemas.workforce import COMPANY_STATS_UNASSIGNED
 
@@ -123,7 +124,9 @@ def _label(key: str, language: WorkbookLanguage) -> str:
 
 
 def _unit_label(unit: str | None, language: WorkbookLanguage) -> str:
-    return unit if unit and unit != COMPANY_STATS_UNASSIGNED else _label("unassigned", language)
+    if not unit or unit == COMPANY_STATS_UNASSIGNED:
+        return _label("unassigned", language)
+    return unit_label(unit, language)
 
 
 def _scope_label(unit: str | None, language: WorkbookLanguage) -> str:

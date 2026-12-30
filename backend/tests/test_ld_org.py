@@ -234,7 +234,7 @@ def test_directory_hides_unusable_accounts_and_matches_directional_contact_rule(
         email="org-none@example.test", password_hash="test", role="operator", status="active"
     )
     db.add(unlinked)
-    db.add(UserPermission(user_id=denied.id, capability="books.view", effect="deny"))
+    db.add(UserPermission(user_id=denied.id, capability="books.ledger", effect="deny"))
     employee.employee.supervisor_id = supervisor.employee_id
     db.flush()
 
@@ -401,7 +401,7 @@ def test_record_guard_distinguishes_covered_destinations_without_sender_assignme
     db.add(sender)
     ordinary = person(db, 500, department="Finance")
     director = person(db, 501, position="Director")
-    db.add(UserPermission(user_id=director.id, capability="books.view", effect="deny"))
+    db.add(UserPermission(user_id=director.id, capability="books.ledger", effect="deny"))
     db.flush()
     assert not ld_org.eligible(db, director)
     assert not ld_org.requires_review(db, sender, [ordinary.id])

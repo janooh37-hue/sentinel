@@ -9,7 +9,7 @@ The 1/5 letter is regenerated on create and every update through the shared
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any
@@ -29,7 +29,7 @@ from app.schemas.item_permit import (
     ItemPermitUpdate,
     ItemPermitZone,
 )
-from app.services import book_service, permit_service
+from app.services import book_service, manager_service, permit_service
 
 log = logging.getLogger(__name__)
 
@@ -194,7 +194,15 @@ def _submit_book(db: Session, permit_id: int, book_id: int, *, user: User) -> No
         log.warning("item permit %s: book submit failed: %s", permit_id, exc.message)
 
 
-def _regenerate_book(db: Session, row: ItemPermit, *, user: User, submit: bool = False) -> None:
+def _make_letter(
+    db: Session,
+    row: ItemPermit,
+    *,
+    user: User,
+    also: Callable[[int], None] | None = None,
+) -> str | None:
+    """Make the permit's letter and return the approval state it had. ``also`` runs in
+    the letter's own transaction, once the letter is linked and audited."""
     actor = user.email
     permit_id = row.id
 
@@ -204,30 +212,39 @@ def _regenerate_book(db: Session, row: ItemPermit, *, user: User, submit: bool =
         _audit(db, "item_permit.book_generated", permit_id, actor, {"book_id": row.book_id})
         failed = partial(_audit, db, "item_permit.book_generate_failed", permit_id, actor)
         permit_service.audit_letter_without_pdf(db, failed, book_id)
+        if also is not None:
+            also(book_id)
 
+    emp = row.employee
+    body = build_item_permit_letter_html(
+        zones=row.zones,
+        site=row.site,
+        items=row.items,
+        employee={
+            "id": emp.id,
+            "title": emp.position_ar or emp.position or "",
+            "name": emp.name_ar or emp.name_en,
+        },
+    )
+    _, prior_state = permit_service.regenerate_letter_book(
+        db,
+        book_id=row.book_id,
+        manager_id=row.manager_id,
+        subject="تصريح إدخال مواد",
+        body=body,
+        recipient=row.recipient,
+        actor=actor,
+        record_access_user=user,
+        before_commit=save_with_letter,
+    )
+    return prior_state
+
+
+def _regenerate_book(db: Session, row: ItemPermit, *, user: User, submit: bool = False) -> None:
+    actor = user.email
+    permit_id = row.id
     try:
-        emp = row.employee
-        body = build_item_permit_letter_html(
-            zones=row.zones,
-            site=row.site,
-            items=row.items,
-            employee={
-                "id": emp.id,
-                "title": emp.position_ar or emp.position or "",
-                "name": emp.name_ar or emp.name_en,
-            },
-        )
-        _, prior_state = permit_service.regenerate_letter_book(
-            db,
-            book_id=row.book_id,
-            manager_id=row.manager_id,
-            subject="تصريح إدخال مواد",
-            body=body,
-            recipient=row.recipient,
-            actor=actor,
-            record_access_user=user,
-            before_commit=save_with_letter,
-        )
+        prior_state = _make_letter(db, row, user=user)
     except Exception as exc:
         failed = partial(_audit, db, "item_permit.book_generate_failed", permit_id, actor)
         permit_service.audit_letter_failure(db, failed, exc)
@@ -261,6 +278,7 @@ def _authorize_live_letter(db: Session, row: ItemPermit, user: User) -> bool:
 def create_item_permit(db: Session, payload: ItemPermitCreate, *, user: User) -> ItemPermit:
     actor = user.email
     _require_employee(db, payload.employee_id)
+    manager_service.effective_signer(db, payload.manager_id)
     row = ItemPermit(
         employee_id=payload.employee_id,
         recipient=payload.recipient,
@@ -287,31 +305,49 @@ def update_item_permit(
     data = payload.model_dump(exclude_unset=True)
     # Omitted = unchanged; an explicit null only means something for manager_id.
     data = {k: v for k, v in data.items() if v is not None or k == "manager_id"}
+    fields = sorted(data)
     if "employee_id" in data:
         _require_employee(db, data["employee_id"])
+    manager_id = data.get("manager_id", row.manager_id)
+    if regenerate:
+        letter = db.get(Book, row.book_id) if row.book_id is not None else None
+        manager_service.effective_signer(db, manager_id)
+        permit_service.refuse_word_manager_change(db, letter, old=row.manager_id, new=manager_id)
+        if letter is not None:
+            data.pop("manager_id", None)  # saved below, with the letter that names them
     for field, value in data.items():
         setattr(row, field, value)
     row.updated_at = _utcnow()
-    _audit(db, "item_permit.updated", permit_id, actor, {"fields": sorted(data)})
+    _audit(db, "item_permit.updated", permit_id, actor, {"fields": fields})
     db.commit()
     db.refresh(row)  # reload `employee` after an employee_id change
     if regenerate:
+        row.manager_id = manager_id
         _regenerate_book(db, row, user=user)
     return get_item_permit(db, permit_id)
 
 
-def submit_item_permit_book(db: Session, permit_id: int, *, user: User) -> ItemPermit:
-    """Manual "Send for approval". Unlike the auto paths this does NOT swallow
-    chain errors — the operator sees exactly why it can't be sent."""
+def submit_item_permit_book(
+    db: Session, permit_id: int, *, manager_id: int | None = None, user: User
+) -> ItemPermit:
+    """Manual "Send for approval", to the chosen manager. Unlike the auto paths
+    this does NOT swallow chain errors — the operator sees exactly why it can't
+    be sent."""
     actor = user.email
     row = get_item_permit(db, permit_id)
     if row.book_id is None:
         raise ValidationFailedError(
             "ITEM_PERMIT_NO_BOOK", "This permit has no generated letter to submit.", id=permit_id
         )
+    if manager_id is None:
+        manager_id = row.manager_id
+    else:
+        row.manager_id = manager_id  # saved with the submission; a refusal rolls it back
     permit_service.submit_letter_book(
         db,
         row.book_id,
+        manager_id=manager_id,
+        reissue=lambda send: _make_letter(db, row, user=user, also=send),
         actor=actor,
         record_access_user=user,
         audit=partial(

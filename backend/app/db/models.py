@@ -99,6 +99,9 @@ class Employee(Base):
     other: Mapped[str | None] = mapped_column(String(256), nullable=True)
     duty_unit: Mapped[str | None] = mapped_column(String(128), nullable=True)
     duty_post: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # Whose schedule a member of the female staff unit follows (core/duty.py).
+    # NULL = Official Hours. Unused in every other unit.
+    works_with: Mapped[str | None] = mapped_column(String(128), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     passport_no: Mapped[str | None] = mapped_column(String(64), nullable=True)
     passport_no_source: Mapped[str | None] = mapped_column(String(16), nullable=True)
@@ -2086,6 +2089,9 @@ class Document(Base):
     role: Mapped[str] = mapped_column(
         String(16), nullable=False, default="primary", server_default="primary"
     )
+    # Who generated it. An unfiled preview has no Record to answer for it; NULL on
+    # rows written before 0154 and by background work.
+    created_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     employee: Mapped[Employee | None] = relationship(back_populates="documents")
     leave: Mapped[Leave | None] = relationship(back_populates="documents")
@@ -2417,6 +2423,11 @@ class User(Base):
     lock_layout: Mapped[str] = mapped_column(
         String(16), nullable=False, default="band", server_default="band"
     )
+    # Places of work whose employees this account may choose in services; null is
+    # everyone (services/employee_place_service.py).
+    employee_places: Mapped[list[dict[str, str | None]] | None] = mapped_column(
+        JSON(none_as_null=True), nullable=True
+    )
     # operator | manager | admin | inmate_reporter | fleet_reporter — stored
     # (admin-assigned), authoritative for auth. inmate_reporter and
     # fleet_reporter are scoped roles with a fixed capability ceiling (see
@@ -2592,7 +2603,7 @@ class ScanInbox(Base):
     confidence_tier: Mapped[str | None] = mapped_column(String(8), nullable=True)
     model_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    candidates: Mapped[list[object] | None] = mapped_column(JSON, default=list)
+    candidates: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, default=list)
     undo_token: Mapped[str | None] = mapped_column(String(256), nullable=True)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     resolved_by: Mapped[int | None] = mapped_column(Integer, nullable=True)

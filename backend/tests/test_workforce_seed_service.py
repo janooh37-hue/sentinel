@@ -228,13 +228,12 @@ def test_office_shift_starts_at_seven_local(seeded):
 
 def test_every_duty_unit_string_maps_to_a_seeded_crew(seeded):
     """`Employee.duty_unit` is the only membership input, so every unit must map."""
-    from app.core.duty import SEED_UNITS
+    from app.core.duty import SEED_UNITS, schedule_unit
 
     codes = {row.code for row in seeded.scalars(select(WorkCrew))}
 
     for unit in SEED_UNITS:
-        assert unit in workforce_seed_service.DUTY_UNIT_TO_CREW
-        assert workforce_seed_service.DUTY_UNIT_TO_CREW[unit] in codes
+        assert workforce_seed_service.DUTY_UNIT_TO_CREW[schedule_unit(unit, None)] in codes
 
 
 def test_seeding_twice_changes_nothing(db_session, admin_user):

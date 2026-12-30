@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 import { Link } from 'react-router-dom'
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -1149,7 +1150,7 @@ function DayTimeline({ day, now, correctionTarget }: {
           <ul className="mt-2 space-y-2">
             {segments.map((part) => (
               <li key={part.starts_at} className="flex flex-wrap items-baseline gap-x-3">
-                <bdi>{[part.duty_unit, part.duty_post].filter(Boolean).join(' · ') || t('dutyLocations.unassigned')}</bdi>
+                <bdi>{[unitLabel(part.duty_unit, t), part.duty_post].filter(Boolean).join(' · ') || t('dutyLocations.unassigned')}</bdi>
                 <bdi dir="ltr" className="font-mono">{siteTime(part.starts_at)} – {siteTime(part.ends_at)}</bdi>
                 <span className="text-muted-foreground">{t('dutyLocations.cover.hourCredit', {
                   scheduled: hours.format(part.scheduled_hours), credited: hours.format(part.credited_hours),

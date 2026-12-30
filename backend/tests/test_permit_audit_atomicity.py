@@ -341,7 +341,7 @@ def test_refused_send_is_recorded_once_whether_automatic_or_by_hand(db: Session,
     permit_id, book_id = row.id, row.book_id
     assert [r for r in _audit_rows(db) if "submit" in r[0]] == [refused]
 
-    with pytest.raises(ValidationFailedError, match="No signing manager"):
+    with pytest.raises(ValidationFailedError, match="no login account"):
         if kind == "permit":
             permit_service.submit_permit_book(db, permit_id, actor="op@x.ae")
         else:

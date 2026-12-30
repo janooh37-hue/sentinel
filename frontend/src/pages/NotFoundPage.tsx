@@ -6,6 +6,7 @@ import { SearchX } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
 
+import { canOpenPapers } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 
 export function NotFoundPage(): React.JSX.Element {
@@ -26,7 +27,7 @@ export function NotFoundPage(): React.JSX.Element {
           >
             {t(directory ? 'employees.sectionTabs.directory' : 'nav.dashboard')}
           </Link>
-          {has('documents.generate') && has('books.view') ? (
+          {has('documents.generate') && canOpenPapers(has) ? (
             <Link
               to="/services"
               className="rounded-md border border-hairline px-4 py-2 text-sm font-medium text-foreground hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

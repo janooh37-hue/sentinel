@@ -11,7 +11,7 @@
  * click or tap opens it full size. The initials tile has nothing to enlarge.
  * Gate: profile edit & camera need `employees.edit`; number correction needs
  * `employees.change_id`. The time sheet is hidden without `timesheet.view`.
- * Create document needs `documents.generate` + `books.view`, and Add leave
+ * Create document needs `documents.generate` + a paper capability, and Add leave
  * additionally needs `books.service.Leave Application Form` (via
  * `isQuickActionAllowed`).
  *
@@ -25,11 +25,13 @@
 import { Camera, Pencil } from 'lucide-react'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 
 import type { EmployeeRead, EmployeeStatus } from '@/lib/api'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { pickPosition } from '@/lib/employeePosition'
+import { canOpenPapers } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { PendingDepartureBadge } from '@/components/employees/PendingDepartureBadge'
 import { statusDetailText } from '@/components/employees/statusDetail'
@@ -118,7 +120,7 @@ export function EmployeeIdCard({
   const { has } = useCapabilities()
   const canEdit = has('employees.edit')
   const canChangeId = has('employees.change_id')
-  const canCreateDoc = has('documents.generate') && has('books.view')
+  const canCreateDoc = has('documents.generate') && canOpenPapers(has)
   const canAddLeave = isQuickActionAllowed('Leave Application Form', has)
   // The per-employee export freezes nothing, so an operator holding only
   // `timesheet.view` may take it (amendment A3, and the route agrees).
@@ -274,7 +276,7 @@ export function EmployeeIdCard({
               {t('dutyLocations.cover.homeLocation')}
             </div>
             <div className="font-medium leading-snug md:truncate">
-              {employee.duty_unit || <span className="opacity-40">—</span>}
+              {unitLabel(employee.duty_unit, t) || <span className="opacity-40">—</span>}
               {employee.duty_post && <bdi className="block truncate">{employee.duty_post}</bdi>}
             </div>
           </div>

@@ -39,9 +39,11 @@ vi.mock('@/components/ui/rich-editor', () => ({
   RichEditor: ({ name }: { name: string }) => <div data-testid={`rich-editor-${name}`} />,
 }))
 const { isMobile } = vi.hoisted(() => ({ isMobile: { value: false } }))
-const access = vi.hoisted(() => ({ send: true, people: 0 }))
+const access = vi.hoisted(() => ({ send: true, view: true, people: 0 }))
 vi.mock('@/lib/useCapabilities', () => ({
-  useCapabilities: () => ({ has: (cap: string) => cap === 'ledger.view' || (cap === 'ledger.send' && access.send) }),
+  useCapabilities: () => ({
+    has: (cap: string) => (cap === 'ledger.view' && access.view) || (cap === 'ledger.send' && access.send),
+  }),
 }))
 vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => isMobile.value }))
 vi.mock('@/lib/toast', () => ({
@@ -119,6 +121,7 @@ function LocationProbe(): React.JSX.Element {
 const matchMedia = window.matchMedia.bind(window)
 afterEach(() => {
   access.send = true
+  access.view = true
   access.people = 0
   vi.unstubAllGlobals()
 })
@@ -131,7 +134,7 @@ function renderShell(initialEntry: string, state?: Record<string, unknown>) {
     return { ...matchMedia(query), matches: !!max && Number(max[1]) >= (isMobile.value ? 390 : window.innerWidth) }
   })
   const router = createMemoryRouter([{
-    path: '/ledger', element: <><LedgerOutlookShell /><LocationProbe /></>,
+    path: '/ledger/email', element: <><LedgerOutlookShell /><LocationProbe /></>,
   }], { initialEntries: [{ pathname, search: search ? `?${search}` : '', state: state ?? null }] })
   render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>)
   return router
@@ -146,9 +149,9 @@ describe('LedgerOutlookShell mail URLs', () => {
     vi.mocked(api.getLedgerEntry).mockResolvedValue(entry(42) as unknown as LedgerEntryRead)
   })
 
-  it('hides every compose entry and clears denied direct links and prefills without losing the mail', async () => {
-    access.send = false
-    const router = renderShell('/ledger?mail=42&action=compose', { composePrefill: { subject: 'Private draft' } })
+  it.each(['send', 'view'] as const)('hides every compose entry and clears denied direct links and prefills without ledger.%s', async (missing) => {
+    access[missing] = false
+    const router = renderShell('/ledger/email?mail=42&action=compose', { composePrefill: { subject: 'Private draft' } })
     await waitFor(() => expect(router.state.location.search).toBe('?mail=42'))
     expect(router.state.location.state).toBeNull()
     expect(screen.getByTestId('reading-pane')).toHaveTextContent('42')
@@ -162,7 +165,7 @@ describe('LedgerOutlookShell mail URLs', () => {
     document.documentElement.dir = 'rtl'
     access.people = 1
     try {
-      renderShell('/ledger?mail=42')
+      renderShell('/ledger/email?mail=42')
       expect(screen.queryByRole('button', { name: 'Email employee' })).not.toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: 'ledger.outlook.peopleSheet' }))
       expect(screen.getByRole('dialog')).toContainElement(screen.getByRole('button', { name: 'Email employee' }))
@@ -173,7 +176,7 @@ describe('LedgerOutlookShell mail URLs', () => {
   })
 
   it('opens mail from the shareable mail parameter', async () => {
-    renderShell('/ledger?mail=42')
+    renderShell('/ledger/email?mail=42')
     await waitFor(() => expect(screen.getByTestId('reading-pane')).toHaveTextContent('42'))
     expect(screen.getByTestId('location')).toHaveTextContent('?mail=42')
   })
@@ -181,7 +184,7 @@ describe('LedgerOutlookShell mail URLs', () => {
   it.each([false, true])('threads All-mail scope through the shared pane and hydration (mobile=%s)', async (mobile) => {
     isMobile.value = mobile
     try {
-      renderShell(mobile ? '/ledger' : '/ledger?mail=42')
+      renderShell(mobile ? '/ledger/email' : '/ledger/email?mail=42')
       if (mobile) await userEvent.click(screen.getByRole('button', { name: 'ledger.outlook.foldersTrigger' }))
       await userEvent.click(screen.getAllByRole('button', { name: 'All mail' })[0])
       if (mobile) {
@@ -198,7 +201,7 @@ describe('LedgerOutlookShell mail URLs', () => {
   it('mobile mail Back returns to the mailbox list URL', async () => {
     isMobile.value = true
     try {
-      renderShell('/ledger')
+      renderShell('/ledger/email')
       await userEvent.click(await screen.findByRole('button', { name: '42' }))
       await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?mail=42'))
       await userEvent.click(screen.getByRole('button', { name: 'ledger.outlook.back' }))
@@ -220,7 +223,7 @@ describe('LedgerOutlookShell activity deep links', () => {
   it('opens the exact ledger entry and keeps it in the URL', async () => {
     vi.mocked(api.listLedger).mockResolvedValue({ items: [entry(42), entry(7)], total: 2, limit: 500, offset: 0 })
     vi.mocked(api.getLedgerEntry).mockResolvedValue(entry(42) as unknown as LedgerEntryRead)
-    renderShell('/ledger?mail=42&keep=1')
+    renderShell('/ledger/email?mail=42&keep=1')
     await waitFor(() => expect(screen.getByTestId('reading-pane')).toHaveTextContent('42'))
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?mail=42&keep=1'))
   })
@@ -228,7 +231,7 @@ describe('LedgerOutlookShell activity deep links', () => {
   it('hydrates an off-list outgoing target independently of the current list', async () => {
     vi.mocked(api.listLedger).mockResolvedValue({ items: [entry(7)], total: 1, limit: 500, offset: 0 })
     vi.mocked(api.getLedgerEntry).mockResolvedValue(entry(42) as unknown as LedgerEntryRead)
-    renderShell('/ledger?mail=42&keep=1')
+    renderShell('/ledger/email?mail=42&keep=1')
     await waitFor(() => expect(screen.getByTestId('reading-pane')).toHaveTextContent('42'))
     expect(api.getLedgerEntry).toHaveBeenCalledWith(42, undefined)
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?mail=42&keep=1'))
@@ -239,7 +242,7 @@ describe('LedgerOutlookShell activity deep links', () => {
     vi.mocked(api.getLedgerEntry)
       .mockRejectedValueOnce(new Error('not found'))
       .mockResolvedValueOnce(entry(42) as unknown as LedgerEntryRead)
-    renderShell('/ledger?mail=42&keep=1')
+    renderShell('/ledger/email?mail=42&keep=1')
     const retry = await screen.findByRole('button', { name: 'common.retry' })
     expect(screen.getByRole('alert')).toHaveTextContent('common.loadError')
     expect(screen.getByTestId('location')).toHaveTextContent('?mail=42&keep=1')
@@ -272,7 +275,7 @@ describe('LedgerOutlookShell Outlook handoff surface', () => {
 
   it.each(['ledger.outlook.newEmail', 'Reply', 'Reply all', 'Forward'])('protects %s attachments on Back and discards only on confirmation', async (action) => {
     vi.mocked(api.getLedgerEntry).mockResolvedValue(entry(42) as unknown as LedgerEntryRead)
-    const router = renderShell('/ledger?mail=42')
+    const router = renderShell('/ledger/email?mail=42')
     await userEvent.click(screen.getByRole('button', { name: action }))
     await waitFor(() => expect(screen.getByRole('radio', { name: 'ledger.outlook.handoff.modeDraft' })).toBeChecked())
     const file = new File(['%PDF'], 'unsent.pdf', { type: 'application/pdf' })
@@ -291,7 +294,7 @@ describe('LedgerOutlookShell Outlook handoff surface', () => {
   })
 
   it('New email opens the handoff surface with both modes, not the SMTP composer', async () => {
-    renderShell('/ledger')
+    renderShell('/ledger/email')
     await userEvent.click(
       await screen.findByRole('button', { name: 'ledger.outlook.newEmail' }),
     )
@@ -310,7 +313,7 @@ describe('LedgerOutlookShell Outlook handoff surface', () => {
   })
 
   it('opens compose from ?action=compose as a page in place of the mailbox', async () => {
-    renderShell('/ledger?action=compose')
+    renderShell('/ledger/email?action=compose')
     expect(
       await screen.findByRole('region', { name: 'compose.title.new' }),
     ).toBeInTheDocument()
@@ -323,10 +326,10 @@ describe('LedgerOutlookShell Outlook handoff surface', () => {
 
   it('keeps a text-only draft on cancelled navigation and releases the guard after successful handoff', async () => {
     vi.mocked(api.emailHandoff).mockResolvedValue({ ledger_entry_id: 77, mode: 'draft' })
-    const router = renderShell('/ledger', { composePrefill: { to: ['hr@gssg.ae'], subject: 'Draft' } })
+    const router = renderShell('/ledger/email', { composePrefill: { to: ['hr@gssg.ae'], subject: 'Draft' } })
     const subject = await screen.findByDisplayValue('Draft')
     await userEvent.type(subject, ' changes')
-    await act(async () => { await router.navigate('/ledger') })
+    await act(async () => { await router.navigate('/ledger/email') })
     await userEvent.keyboard('{Escape}')
     expect(screen.getByDisplayValue('Draft changes')).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'ledger.outlook.handoff.submit' }))
@@ -337,7 +340,7 @@ describe('LedgerOutlookShell Outlook handoff surface', () => {
 
   it('consumes a route-state basket prefill into the handoff surface', async () => {
     // Exactly what BookRecordPage / EmailBasketTray push through navigate state.
-    renderShell('/ledger', {
+    renderShell('/ledger/email', {
       composePrefill: {
         to: ['hr@gssg.ae'],
         subject: 'طلب اجازة سنوية',
@@ -373,7 +376,7 @@ describe('LedgerOutlookShell deferred Trash', () => {
   afterEach(() => vi.useRealTimers())
 
   it('offers one Undo restoring the entire bulk selection without deleting anything', async () => {
-    renderShell('/ledger')
+    renderShell('/ledger/email')
     await screen.findByRole('button', { name: '42' })
     vi.useFakeTimers()
     fireEvent.click(screen.getByRole('button', { name: 'Trash all' }))
@@ -389,7 +392,7 @@ describe('LedgerOutlookShell deferred Trash', () => {
   })
 
   it('dismisses the returned toast id on commit and explains a late Undo', async () => {
-    renderShell('/ledger')
+    renderShell('/ledger/email')
     await screen.findByRole('button', { name: '42' })
     vi.useFakeTimers()
     fireEvent.click(screen.getByRole('button', { name: 'Trash 42' }))

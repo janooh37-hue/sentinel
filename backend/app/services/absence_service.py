@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Final
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import AppError, NotFoundError, ValidationFailedError
@@ -212,6 +212,16 @@ def add_range(
     mark_course_days(db, employee_id, own, settled=False)
     db.commit() if commit else db.flush()
     return AddRangeResult(created, skipped_off_roster, skipped_on_leave)
+
+
+def continues_absence(db: Session, employee_id: str, start: date) -> bool:
+    """Whether the day before ``start`` is already an absence of this employee."""
+    previous = db.scalar(
+        select(func.max(Absence.date)).where(
+            Absence.employee_id == employee_id, Absence.date < start
+        )
+    )
+    return previous is not None and previous + timedelta(days=1) == start
 
 
 def replace_episode(

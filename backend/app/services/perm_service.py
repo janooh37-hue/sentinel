@@ -26,12 +26,14 @@ from app.core.permissions import (
     CAPABILITY_IDS,
     CATEGORY_CAP_PREFIX,
     CLASSIFICATION_CATEGORY_CAPABILITY_IDS,
+    PAPER_ACCESS_CAPS,
     ROLE_DEFAULTS,
     SENSITIVE_CAPABILITY_IDS,
     SERVICE_CAP_PREFIX,
     SERVICE_CAPABILITY_IDS,
     SERVICE_RECORDS_CAP_PREFIX,
     SERVICE_RECORDS_CAPABILITY_IDS,
+    WRITE_CATEGORY_CAPABILITY_IDS,
     default_caps_for_role,
 )
 from app.core.roles import ADMIN_ROLE
@@ -63,6 +65,7 @@ def _role_and_dynamic_caps(db: Session, role: str) -> tuple[set[str], set[str]]:
         set(AUTO_GRANTED_SERVICE_CAPABILITY_IDS)
         | set(AUTO_GRANTED_SERVICE_RECORDS_CAPABILITY_IDS)
         | set(CLASSIFICATION_CATEGORY_CAPABILITY_IDS)
+        | set(WRITE_CATEGORY_CAPABILITY_IDS)
     )
     if not role_caps:
         role_caps = set(default_caps_for_role(role))
@@ -92,6 +95,7 @@ def dynamic_capability_ids(db: Session) -> set[str]:
         set(SERVICE_CAPABILITY_IDS)
         | set(SERVICE_RECORDS_CAPABILITY_IDS)
         | category_capability_ids(db)
+        | set(WRITE_CATEGORY_CAPABILITY_IDS)
     )
 
 
@@ -149,6 +153,13 @@ def has_capability(db: Session, user: User, capability: str) -> bool:
     return capability in effective_caps(db, user)
 
 
+def can_open_papers(db: Session, user: User) -> bool:
+    """Whether the user has a place to open papers: Records or Books Ledger.
+
+    Which papers is the record rules' decision (``book_service``)."""
+    return any(has_capability(db, user, capability) for capability in PAPER_ACCESS_CAPS)
+
+
 def _invalidate_caps_cache(db: Session, user_id: int) -> None:
     """Drop the memoized caps for a user after their permissions change.
 
@@ -169,6 +180,19 @@ def get_user_overrides(db: Session, user_id: int) -> dict[str, str]:
         db.execute(select(UserPermission).where(UserPermission.user_id == user_id)).scalars().all()
     )
     return {r.capability: r.effect for r in rows}
+
+
+def temporary_grants(db: Session, user_id: int) -> set[str]:
+    """Capabilities the user holds only until a set time."""
+    return set(
+        db.scalars(
+            select(UserPermission.capability).where(
+                UserPermission.user_id == user_id,
+                UserPermission.effect == "grant",
+                UserPermission.expires_at.is_not(None),
+            )
+        )
+    )
 
 
 def _validate_temporary_dynamic_grant(
@@ -433,6 +457,7 @@ def seed_role_defaults(db: Session) -> None:
 
 
 __all__ = [
+    "can_open_papers",
     "category_capability_ids",
     "commit_overrides",
     "denied_record_types",
@@ -445,4 +470,5 @@ __all__ = [
     "set_user_override",
     "set_user_overrides",
     "sweep_expired_grants",
+    "temporary_grants",
 ]

@@ -42,6 +42,7 @@ import {
   type BookAnnotationRead,
 } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
+import { BOOKS_LEDGER_CAP, canOpenPapers, RECORDS_CAP } from '@/lib/paperAccess'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useDecisionNotices } from '@/lib/useDecisionNotices'
@@ -411,7 +412,7 @@ function BookRecordPageBody(): React.JSX.Element {
       .findAll({ queryKey: ['books', 'detail', bookId, ...(gone ? [effectiveVersionId ?? null] : [])] })
       .forEach((query) => query.setState({ data: undefined }))
   }, [qc, error, bookId, effectiveVersionId])
-  const canDerive = !isScopedRole && book?.access_scope === 'full' && has('books.create') && has('books.view')
+  const canDerive = !isScopedRole && book?.access_scope === 'full' && has('books.create') && canOpenPapers(has)
   const canEdit = has('books.edit') && !!book?.can_write
   const canSubmitBook = has('books.submit') && !!book?.can_write
   // Filing a physically-signed scan back requires books.edit + documents.scan.
@@ -568,7 +569,7 @@ function BookRecordPageBody(): React.JSX.Element {
       (value === 'level' && book.can_change_confidentiality) ||
       ((value === 'reply' || value === 'createFrom') && canDerive) ||
       (value === 'link' && canEdit && book.access_scope === 'full') ||
-      (value === 'folder' && !isScopedRole && has('books.view') && book.access_scope === 'full') ||
+      (value === 'folder' && !isScopedRole && has(BOOKS_LEDGER_CAP) && book.access_scope === 'full') ||
       (value === 'delivery' && !isScopedRole && book.access_scope === 'full') ||
       (value === 'thread' && !isScopedRole && book.access_scope === 'full')
     if (!allowed) closeOverlay()
@@ -677,9 +678,11 @@ function BookRecordPageBody(): React.JSX.Element {
     hiddenIds: pendingIds,
   })
   const backFilter = describeListFrom(backFrom, t)
+  // Back falls through to Books Ledger for a reader without the Records page.
+  const homeLabel = t(has(BOOKS_LEDGER_CAP) && !has(RECORDS_CAP) ? 'books.record.backToLedger' : 'books.record.back')
   const backLabel = backFilter
     ? t('books.record.backFrom', { filter: backFilter })
-    : t('books.record.back')
+    : homeLabel
   const { data: annotations = [] } = useQuery({
     queryKey: ['books', 'annotations', bookId, current?.id],
     queryFn: () => api.listBookAnnotations(bookId, current!.id),
@@ -1165,7 +1168,7 @@ function BookRecordPageBody(): React.JSX.Element {
         <EmptyState
           icon={Trash2}
           message={t('books.record.pendingDelete')}
-          actionLabel={t('books.record.back')}
+          actionLabel={homeLabel}
           onAction={back}
         />
       </div>
@@ -1191,7 +1194,7 @@ function BookRecordPageBody(): React.JSX.Element {
             onClick={back}
             className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface px-4 py-2 text-[0.85em] font-medium text-foreground transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {t('books.record.back')}
+            {homeLabel}
           </button>
         </div>
       </div>
@@ -1425,7 +1428,7 @@ function BookRecordPageBody(): React.JSX.Element {
       {book && (
         <LinkRecordDialog book={book} open={overlay.value === 'link' && canEdit && book.access_scope === 'full'} onOpenChange={(open) => { if (!open) overlay.close() }} />
       )}
-      {book && !isScopedRole && has('books.view') && book.access_scope === 'full' && (
+      {book && !isScopedRole && has(BOOKS_LEDGER_CAP) && book.access_scope === 'full' && (
         <FileInFolderDialog bookId={book.id} bookRef={book.ref_number} open={overlay.value === 'folder'} onOpenChange={(open) => { if (!open) overlay.close() }} />
       )}
       {book && !isScopedRole && book.access_scope === 'full' && (

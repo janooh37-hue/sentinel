@@ -523,8 +523,8 @@ describe('ActivityTab entries', () => {
   it('navigates correspondence to the ledger record', async () => {
     renderActivity([item('ledger', 44, { subject: 'Notice', direction: 'outgoing' })])
     const row = await expandEntry('activity-entry-ledger-44')
-    fireEvent.click(within(row).getByRole('button', { name: 'Open in Ledger' }))
-    expect(screen.getByTestId('location')).toHaveTextContent('/ledger?mail=44')
+    fireEvent.click(within(row).getByRole('button', { name: 'Open in Email' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/ledger/email?mail=44')
   })
 
   it('opens the absences tab for an absence', async () => {

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { ApiError, apiErrorMessage } from '@/lib/api'
 import i18n from '@/lib/i18n'
+import ar from '@/locales/ar.json'
+import en from '@/locales/en.json'
 
 describe('apiErrorMessage', () => {
   afterEach(async () => {
@@ -52,9 +54,19 @@ describe('apiErrorMessage', () => {
   })
 
   it.each([
+    ['PERMIT_LETTER_EDITED_IN_WORD', en.permits.letterChanges.managerInWord, ar.permits.letterChanges.managerInWord],
+    ['MANAGER_INACTIVE', en.errors.managerInactive, ar.errors.managerInactive],
+  ])('tells the operator what to do about %s in both languages', async (code, english, arabic) => {
+    const refusal = new ApiError(409, code, 'server detail')
+    expect(apiErrorMessage(refusal)).toBe(english)
+    await i18n.changeLanguage('ar')
+    expect(apiErrorMessage(refusal)).toBe(arabic)
+  })
+
+  it.each([
     [409, 'LINE_MANAGER_REQUIRED', 'Ask an administrator to set your line manager.', 'اطلب من المسؤول تعيين مديرك المباشر.'],
     [409, 'NOT_LINE_MANAGER_STAGE', 'This record is no longer waiting for your approval as line manager. Reload to see its current stage.', 'لم تعد هذه المعاملة بانتظار اعتمادك بصفتك المدير المباشر. أعد التحميل لمعرفة مرحلتها الحالية.'],
-    [422, 'BRANCH_APPROVER_NOT_ELIGIBLE', 'Choose an active approver other than the author and the line manager.', 'اختر معتمِدًا نشطًا غير كاتب المعاملة والمدير المباشر.'],
+    [422, 'BRANCH_APPROVER_NOT_ELIGIBLE', 'Choose an active branch manager other than the author and the line manager.', 'اختر مدير فرع حسابه نشط، غير كاتب المعاملة والمدير المباشر.'],
     [422, 'LINE_MANAGER_NOT_APPLICABLE', 'Only fleet reporter accounts have a line manager.', 'لا يُعيَّن المدير المباشر إلا لحسابات موظفي النقليات.'],
     [422, 'NOT_A_VEHICLE_LETTER', 'Only Fines, Accident and Odometer letters can be rebuilt.', 'لا يمكن إعادة إنشاء إلا خطابات المخالفات والحوادث وعداد المسافة.'],
     [422, 'ACCIDENT_ARABIC_REQUIRED', 'Add the Arabic location and description before issuing the letter.', 'أضف الموقع والوصف بالعربية قبل إصدار الخطاب.'],

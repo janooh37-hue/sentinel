@@ -1,10 +1,11 @@
 import i18next, { type TFunction } from 'i18next'
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import type { LeaveListItem } from '@/lib/api'
+import type { EmployeeRead, LeaveListItem } from '@/lib/api'
 import ar from '@/locales/ar.json'
+import en from '@/locales/en.json'
 
-import { reportBodyHtml } from './reportDocument'
+import { employeeFacts, reportBodyHtml } from './reportDocument'
 import { buildReportSections } from './reportData'
 
 let t: TFunction
@@ -50,6 +51,15 @@ const body = (rows: LeaveListItem[], employee: boolean, company?: string): strin
   })
 
 const firstParagraph = (html: string): string => /^<p[^>]*>([^<]*)<\/p>/.exec(html)?.[1] ?? ''
+
+describe('employeeFacts', () => {
+  it.each([['en', 'Female Staff'], ['ar', 'العنصر النسائي']])('names the female staff unit in %s', async (lang, unit) => {
+    const i18n = i18next.createInstance()
+    await i18n.init({ lng: lang, resources: { ar: { translation: ar }, en: { translation: en } } })
+    const facts = employeeFacts(i18n.t, lang, lang, 'G1', { duty_unit: 'العنصر النسائي' } as EmployeeRead)
+    expect(facts.map(([, value]) => value)).toContain(unit)
+  })
+})
 
 describe('reportBodyHtml', () => {
   it('opens a one-employee report with a sentence naming the employee and the month', () => {

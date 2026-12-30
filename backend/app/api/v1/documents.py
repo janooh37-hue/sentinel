@@ -35,7 +35,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.orm import Session
 
 from app.api._responses import content_disposition, maybe_base64
-from app.api.deps import get_current_user, require_capability
+from app.api.deps import get_current_user, require_capability, require_paper_access
 from app.api.errors import AppError, NotFoundError
 from app.config import get_settings
 from app.core.pdf_merge import merge_pdfs_to_bytes
@@ -61,6 +61,8 @@ from app.services import (
     approved_import_service,
     book_service,
     document_service,
+    employee_place_service,
+    manager_service,
     notify_dispatch,
     perm_service,
     signature_placement_service,
@@ -392,6 +394,7 @@ def generate_document(
             http_status=403,
         )
     revise_book: Book | None = None
+    already_named: set[str] = set()
     if is_scoped_role(user):
         # These roles are shown no choice of company form, so none is taken from them.
         payload = payload.model_copy(update={"stationery": None})
@@ -399,7 +402,12 @@ def generate_document(
         revise_book = db.get(Book, payload.revise_of_book_id)
         if revise_book is not None and revise_book.deleted_at is not None:
             revise_book = None
-        previous_version = book_service.require_revise_access(db, user, revise_book)
+        previous_version = book_service.require_revise_access(
+            db,
+            user,
+            revise_book,
+            service_id=document_service.effective_document_service(payload.template_id),
+        )
         if routes_to_line_manager(user) and (
             previous_version is None or previous_version.template_id != "General Book"
         ):
@@ -410,6 +418,8 @@ def generate_document(
                 "This role revises only its own General Books here.",
                 http_status=403,
             )
+        if revise_book is not None:
+            already_named = employee_place_service.named_by(revise_book)
         if is_scoped_role(user) and previous_version is not None:
             # A correction keeps what the operator picked, in its preview too.
             kept = (previous_version.fields or {}).get(STATIONERY_KEY)
@@ -421,6 +431,26 @@ def generate_document(
             revise_book = None
     else:
         book_service.require_confidentiality_clearance(db, user, payload.confidentiality)
+    # A correction may keep the employees it already names, even one who has since moved.
+    employee_place_service.require_selectable(
+        db,
+        user,
+        *employee_place_service.chosen_employees(payload.employee_id, payload.fields),
+        keeping=already_named,
+    )
+    if not is_scoped_role(user):
+        # Refused now, not as a failed job (which re-checks it). A revision that leaves
+        # the manager out keeps the paper's; an explicit null names nobody.
+        omitted = "manager_id" not in payload.model_fields_set
+        signer = manager_service.effective_signer(
+            db,
+            payload.manager_id,
+            stored=revise_book.doc_manager_id if omitted and revise_book is not None else None,
+            template_id=payload.template_id,
+        )
+        payload = payload.model_copy(
+            update={"manager_id": signer.id if signer is not None else None}
+        )
     # Refuse a duplicate of a live record's leave now, with its reference number,
     # rather than as a failed job (the job re-checks it).
     document_service.plan_gated_leave(
@@ -530,7 +560,7 @@ def commit_approved_violation(
     payload: ApprovedViolationImportRequest,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("documents.generate"))],
-    _viewer: Annotated[User, Depends(require_capability("books.view"))],
+    _viewer: Annotated[User, Depends(require_paper_access)],
 ) -> ApprovedViolationImportRead:
     book_service.require_record_type_access(
         db,

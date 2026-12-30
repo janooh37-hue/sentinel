@@ -30,7 +30,9 @@ vi.mock('@/lib/api', () => ({
   apiErrorMessage: (error: unknown) => String(error),
 }))
 vi.mock('@/lib/useCapabilities', () => ({
-  useCapabilities: () => ({ has: (cap: string) => cap === 'ledger.view' || (cap === 'books.view' && auth.canViewBooks) }),
+  useCapabilities: () => ({
+    has: (cap: string) => cap === 'ledger.view' || ((cap === 'books.view' || cap === 'books.ledger') && auth.canViewBooks),
+  }),
 }))
 vi.mock('@/lib/useIdentity', () => ({ useIdentity: () => ({ isAdmin: false }) }))
 vi.mock('@/lib/useApprovalSummary', () => ({ useApprovalSummary: () => ({ data: undefined }) }))
