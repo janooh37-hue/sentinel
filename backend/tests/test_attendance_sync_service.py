@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
 from sqlalchemy import event, func, select
@@ -17,7 +17,7 @@ from app.db.workforce_models import (
     WorkShiftDefinition,
     WorkShiftOverride,
 )
-from app.services import attendance_queue_service
+from app.services import attendance_queue_service, workforce_read_service
 from app.services.attendance_provider import ProviderPage, ProviderPerson, ProviderPunch
 from app.services.attendance_sync_service import (
     MAX_PUNCH_WINDOW,
@@ -27,6 +27,7 @@ from app.services.attendance_sync_service import (
     sync_people,
     sync_punches,
 )
+from app.services.workforce_access_service import organization_scope
 
 NOW = datetime(2026, 8, 17, 12, tzinfo=UTC)
 WINDOW_START = NOW - timedelta(hours=8)
@@ -293,6 +294,55 @@ def test_buffered_batch_behind_a_newer_scan_arrives_on_the_next_poll(db_session)
     assert sync_punches(db_session, provider=source, now=source.coverage, backfill_start=start) == 0
     assert db_session.scalar(select(func.count()).select_from(AttendancePunch)) == 22
     assert _as_utc(_state(db_session, "punches").last_event_at) == recent.occurred_at
+
+
+def test_arrival_uploaded_after_an_overnight_outage_joins_its_departure(db_session):
+    """The clock returns in the morning, but sends the night's backlog in a later batch."""
+    from tests.factories.attendance import build_attendance_day, local, utc_naive
+    from tests.fakes.attendance_provider import DeterministicAttendanceProvider
+
+    day = date(2026, 8, 19)
+    fixture = build_attendance_day(db_session, operational_date=day, posts=[("Gate", 1)])
+    case = next(case for case in fixture.cases if case.shift_code_snapshot == "morning")
+    offline_at = local(day - timedelta(days=1), time(22))
+    live = _state(db_session, "punches")
+    live.fresh_through, live.last_error_code = utc_naive(offline_at), "TERMINAL_STALE"
+    db_session.commit()
+
+    person_id = fixture.provider_people[case.employee_id].external_person_id
+    # One scan newer than the backlog puts the last seen event past the missing hours.
+    first_batch = _punch(event_id="ahead", occurred_at=local(day, time(6, 11)))
+    arrival, departure = (
+        _punch(
+            event_id=event_id,
+            external_person_id=person_id,
+            occurred_at=local(day, at),
+            direction="unknown",
+        )
+        for event_id, at in (("arrival", time(5)), ("departure", time(13, 5)))
+    )
+    provider = DeterministicAttendanceProvider(punches=[first_batch])
+    at, backlog_at = local(day, time(9, 45)), local(day, time(11, 55))
+    while at < local(day, time(16)):
+        if at == backlog_at:
+            provider.punches = [first_batch, arrival, departure]
+        provider.coverage = at
+        sync_punches(db_session, provider=provider, now=at, backfill_start=NOW - timedelta(days=30))
+        db_session.commit()
+        at += timedelta(minutes=10)
+    attendance_queue_service.drain_evaluation_queue(db_session, now=at)
+
+    month = workforce_read_service.employee_attendance_range(
+        db_session,
+        scope=organization_scope(),
+        employee_id=case.employee_id,
+        from_date=day,
+        to_date=day,
+    )
+    calendar_day = next(row for row in month["days"] if row["case_id"] == case.id)
+    assert calendar_day["punch_count"] == 2
+    assert _as_utc(calendar_day["first_in_at"]) == arrival.occurred_at
+    assert _as_utc(calendar_day["final_out_at"]) == departure.occurred_at
 
 
 def test_historical_drift_rolls_back_only_the_failed_page_and_resumes_it(db_session):
