@@ -26,6 +26,7 @@ export function useSentRecord(post: PostDetail) {
     queryKey: ['books', 'detail', bookId, null],
     queryFn: () => api.getBook(bookId!, undefined, { markRead: false }),
     enabled: bookId !== null && receipt.isSuccess,
+    meta: { dropOnRefusal: true },
   })
   const failed = receipt.isError ? receipt : book.isError && !book.data ? book : null
   return {

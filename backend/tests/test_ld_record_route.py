@@ -18,6 +18,7 @@ from app.schemas.ld_folders import FolderCondition, FolderRuleWrite
 from app.schemas.ld_tasks import BulkAction, LedgerBulkRequest
 from app.services import (
     book_post_legacy,
+    book_post_read,
     book_post_service,
     book_send_service,
     ld_flow,
@@ -95,6 +96,12 @@ def test_returned_record_requires_renewed_review_of_the_current_version(
         recipient_ids=[target.id],
         level="directed",
     )
+    assert book_post_read.source_post(db, sender, book.id) == post.id
+    # Without its link, the correspondence no longer stands for the Record.
+    book_post_service.save(db, sender, draft.model_copy(update={"book_ids": []}), post.id)
+    db.commit()
+    assert book_post_read.source_post(db, sender, book.id) is None
+    draft.revision = post.revision
     book_post_service.save(db, sender, draft, post.id)
     db.commit()
     assert not flow.permits

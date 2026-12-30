@@ -5692,6 +5692,7 @@
       "noAudienceMembers": "No eligible members match the audience limits.",
       "audienceSaved": "Audience saved",
       "file": "File in folders",
+      "fileDepartment": "File in department folders",
       "postFilingHint": "This files the whole correspondence. Linked Records, progress and access stay unchanged.",
       "recordFilingHint": "This files the existing Record without sending it, moving it out of a queue or changing access.",
       "destination": "Destination folder",

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderInput } from 'lucide-react'
+import { FolderInput, FolderTree } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -17,19 +17,23 @@ interface FolderActionsProps {
   onChange: () => void
   /** Icon only on phones, for a crowded toolbar. */
   compact?: boolean
+  /** Name the department folders, beside another filing button for the Record. */
+  departments?: boolean
 }
 
-export function FolderActions({ kind, ids, onChange, compact }: FolderActionsProps): React.JSX.Element | null {
+export function FolderActions({ kind, ids, onChange, compact, departments }: FolderActionsProps): React.JSX.Element | null {
   if (ids.length === 0) return null
   const selected = [...new Set(ids)]
-  return <FilingPicker key={`${kind}:${selected.join(',')}`} kind={kind} ids={selected} onChange={onChange} compact={compact} />
+  return <FilingPicker key={`${kind}:${selected.join(',')}`} kind={kind} ids={selected} onChange={onChange} compact={compact} departments={departments} />
 }
 
-function FilingPicker({ kind, ids, onChange, compact }: FolderActionsProps): React.JSX.Element {
+function FilingPicker({ kind, ids, onChange, compact, departments }: FolderActionsProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const { user } = useAuth()
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
+  const label = t(`${FOLDERS}.${departments ? 'fileDepartment' : 'file'}`)
+  const Icon = departments ? FolderTree : FolderInput
   const [target, setTarget] = useState('')
   const choices = useQuery({
     queryKey: ['ld-folders', kind, 'choices', user?.id, ids],
@@ -52,11 +56,11 @@ function FilingPicker({ kind, ids, onChange, compact }: FolderActionsProps): Rea
   return (
     <DialogRoot open={open} onOpenChange={(next) => { if (!file.isPending) setOpen(next) }}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className={cn('pointer-coarse:min-h-11', compact && 'max-sm:w-11 max-sm:px-0')}><FolderInput className="h-4 w-4 rtl:-scale-x-100" aria-hidden /><span className={compact ? 'max-sm:sr-only' : undefined}>{t(`${FOLDERS}.file`)}</span></Button>
+        <Button variant="outline" size="sm" className={cn('pointer-coarse:min-h-11', compact && 'max-sm:w-11 max-sm:px-0')}><Icon className="h-4 w-4 rtl:-scale-x-100" aria-hidden /><span className={compact ? 'max-sm:sr-only' : undefined}>{label}</span></Button>
       </DialogTrigger>
       <DialogContent dir={i18n.dir()}>
         <DialogHeader className="pe-14">
-          <DialogTitle>{t(`${FOLDERS}.file`)}</DialogTitle>
+          <DialogTitle>{label}</DialogTitle>
           <DialogDescription>{t(`${FOLDERS}.${kind === 'post' ? 'postFilingHint' : 'recordFilingHint'}`)}</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 space-y-3 overflow-y-auto p-4">

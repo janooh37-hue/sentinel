@@ -218,6 +218,50 @@ def personal_archive_clause(
     )
 
 
+def _receipt_done() -> ColumnElement[bool]:
+    """Done on the Record alone: reviewed sends once kept the two apart.
+
+    Shared work is completed by its handler, never by one recipient's Record.
+    """
+    return and_(
+        exists(
+            select(1)
+            .select_from(BookRecipient)
+            .where(BookRecipient.id == PostDelivery.legacy_id, BookRecipient.done_at.is_not(None))
+            .correlate(PostDelivery)
+        ),
+        ~exists(
+            select(1)
+            .select_from(LedgerTaskRecipient)
+            .where(LedgerTaskRecipient.delivery_id == PostDelivery.id)
+            .correlate(PostDelivery)
+        ),
+    )
+
+
+def personal_done_times(
+    db: Session, user: User, deliveries: Sequence[PostDelivery]
+) -> dict[int, datetime | None]:
+    """Return effective completion by post ID for this actor's listed deliveries."""
+    times = {row.post_id: row.done_at for row in deliveries}
+    pending = [row.id for row in deliveries if row.done_at is None and row.legacy_id is not None]
+    if pending:
+        times.update(
+            db.execute(
+                select(PostDelivery.post_id, BookRecipient.done_at)
+                .join(BookRecipient, BookRecipient.id == PostDelivery.legacy_id)
+                .where(
+                    PostDelivery.id.in_(pending),
+                    PostDelivery.user_id == user.id,
+                    _receipt_done(),
+                )
+            )
+            .tuples()
+            .all()
+        )
+    return times
+
+
 def queue_ids(
     db: Session,
     user: User,
@@ -276,10 +320,10 @@ def queue_ids(
         shared = _audience(selected, "completed")
         if workspace == "team":
             return query.where(shared)
-        independent = PostDelivery.done_at.is_not(None)
+        independent = or_(PostDelivery.done_at.is_not(None), _receipt_done())
     else:
         shared = _audience(selected, "active")
-        independent = PostDelivery.done_at.is_(None)
+        independent = and_(PostDelivery.done_at.is_(None), ~_receipt_done())
     return query.where(or_(shared, and_(~matching_department, independent)))
 
 

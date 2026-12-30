@@ -22,6 +22,7 @@ export function RecordRow({ book, selected, onOpen }: { book: BookRead; selected
     <time dateTime={book.created_at} dir="ltr" className="text-xs tabular-nums text-muted-foreground">{formatDmy(book.created_at.slice(0, 10))}</time>
     <span className="col-span-2 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
       <bdi dir="ltr" className="shrink-0 font-mono">{book.ref_number}</bdi>
+      {book.priority === 'High' && <span className="shrink-0 font-semibold text-destructive-text">{t('ledger.desk.high')}</span>}
       <ConfidentialityMark level={book.confidentiality} />
       {filedBy && <span className="truncate">{t('ledger.booksDesk.folders.filedBy', { name: bidi(filedBy) })}
         {book.filed_at && <> · <time dateTime={book.filed_at} dir="ltr">{formatDmy(book.filed_at.slice(0, 10))}</time></>}</span>}

@@ -75,10 +75,11 @@ def tracking(db: Session, user: User, post: BookPost) -> list[PostTrack]:
             PostDelivery.id.label("delivery_id"),
             PostDelivery.user_id,
             PostDelivery.read_at,
-            PostDelivery.done_at,
+            func.coalesce(PostDelivery.done_at, BookRecipient.done_at).label("done_at"),
             PostDelivery.revoked_at,
         )
         .join(PostDelivery, PostDelivery.post_id == BookPost.id)
+        .outerjoin(BookRecipient, BookRecipient.id == PostDelivery.legacy_id)
         .outerjoin(LedgerPostReference, LedgerPostReference.post_id == BookPost.id)
         .where(scope)
         .order_by(BookPost.updated_at, BookPost.id, PostDelivery.id)
@@ -271,18 +272,22 @@ def done(db: Session, user: User, post: BookPost, value: bool) -> None:
             active, PostDelivery.done_at.is_(None) if value else PostDelivery.done_at.is_not(None)
         )
         .values(done_at=timestamp)
-        .returning(PostDelivery.id, PostDelivery.legacy_id)
+        .returning(PostDelivery.id)
     ).one_or_none()
-    if changed is None:
-        if db.scalar(select(PostDelivery.id).where(active)) is None:
-            raise NotFoundError("POST_NOT_FOUND", "Correspondence not found")
-        return
-    if changed.legacy_id is not None:
+    delivery = db.execute(
+        select(PostDelivery.legacy_id, PostDelivery.done_at).where(active)
+    ).one_or_none()
+    if delivery is None:
+        raise NotFoundError("POST_NOT_FOUND", "Correspondence not found")
+    if delivery.legacy_id is not None:
+        # Also when the delivery already agreed: the Record may still differ.
         db.execute(
             update(BookRecipient)
-            .where(BookRecipient.id == changed.legacy_id, BookRecipient.revoked_at.is_(None))
-            .values(done_at=timestamp)
+            .where(BookRecipient.id == delivery.legacy_id, BookRecipient.revoked_at.is_(None))
+            .values(done_at=delivery.done_at)
         )
+    if changed is None:
+        return
     if value and user.id != post.sender_id:
         if flow is None:
             _notify(db, user.id, post, "done", {post.sender_id: post.id})

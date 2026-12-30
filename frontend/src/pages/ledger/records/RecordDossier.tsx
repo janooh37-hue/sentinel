@@ -88,6 +88,7 @@ export function RecordDossier({ bookId, ...props }: DossierProps): React.JSX.Ele
   const detail = useQuery({
     queryKey: ['books', 'detail', bookId, null],
     queryFn: () => api.getBook(bookId, undefined, { markRead: false }),
+    meta: { dropOnRefusal: true },
   })
   if (detail.data) return <Dossier key={bookId} book={detail.data} {...props} />
   return <div className="flex min-h-0 flex-1 flex-col">

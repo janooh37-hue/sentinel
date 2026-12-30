@@ -279,6 +279,22 @@ def test_record_send_is_findable_in_every_box_of_the_primary_department(mail, pr
     assert mail.call("GET", "?workspace=department&scope=inbox")["unread"] == 0
     mail.call("POST", f"/{post.id}/done", 204, json={"value": True})
     assert ids("workspace=department&scope=done", "Desk 1") == [post.id]
+    # Completion once differed too: either side counts, and a change repairs both.
+    delivery = db.scalars(select(PostDelivery).where(PostDelivery.user_id == mail.actor.id)).one()
+    delivery.done_at = None
+    db.commit()
+    assert ids("workspace=department&scope=inbox", "Desk 1") == []
+    done = mail.call("GET", "?workspace=department&scope=done&department=Desk%201")["items"]
+    assert [row["done_at"] is not None for row in done] == [True]
+    mail.call("POST", f"/{post.id}/done", 204, json={"value": False})
+    db.refresh(receipt)
+    assert receipt.done_at is None
+    assert ids("workspace=department&scope=inbox", "Desk 1") == [post.id]
+    delivery.done_at = book_post_common.now()
+    db.commit()
+    mail.call("POST", f"/{post.id}/done", 204, json={"value": True})
+    db.refresh(receipt)
+    assert receipt.done_at is not None
     ld_tasks.archive_personally(db, mail.actor, post, True)
     db.commit()
     assert ids(archived, "Desk 1") == [post.id]

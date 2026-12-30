@@ -45,6 +45,7 @@ class _Target:
     records: tuple[BookRecipient, ...] = ()
     post: BookPost | None = None
     delivery: PostDelivery | None = None
+    done_at: datetime | None = None
     record_opened: bool = False
     independently_completable: bool = False
     read_at: datetime | None = None
@@ -129,7 +130,8 @@ def _post_target(
     if action in ("read", "unread", "archive", "restore"):
         return target
     mine = visibility.departments_for(db, user, post.id)
-    target.independently_completable = not mine and delivery.done_at is None
+    target.done_at = visibility.personal_done_times(db, user, [delivery])[post.id]
+    target.independently_completable = not mine and target.done_at is None
     scope = mine if department is None else mine & {department}
     for task in ld_tasks.tasks_on_post(db, post.id, scope):
         if task.latest_post_id == post.id:
@@ -186,11 +188,7 @@ def _skip_reason(db: Session, target: _Target, action: BulkAction) -> BulkReason
         (action in ("read", "unread") and (target.records or target.delivery is not None))
         or (action in ("archive", "restore") and target.personal_archive_allowed)
         or (action == "complete" and target.records)
-        or (
-            action == "complete"
-            and target.delivery is not None
-            and target.delivery.done_at is not None
-        )
+        or (action == "complete" and target.done_at is not None)
     ):
         return "no_change"
     return "not_permitted"

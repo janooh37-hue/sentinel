@@ -175,9 +175,10 @@ function PostPage({ value, close, show, initial, expand, expanded, department }:
     {current.data?.ref && !writing ? <Reader post={current.data} onClose={close} canSend onCompose={kind => show(`${kind}:${id}`)} onChange={changed}
       toolbar={<>
         <Button variant="ghost" className="hidden size-11 xl:inline-flex" aria-label={t(desk + (expanded ? 'collapse' : 'expand'))} onClick={expand}><Expand aria-hidden className="size-4" /></Button>
-        {!current.data.revoked && (current.data.record?.book_id
-          ? <FolderActions compact kind="record" ids={[current.data.record.book_id]} onChange={refresh} />
-          : !!current.data.department && !current.data.previous && <FolderActions compact kind="post" ids={[id]} onChange={refresh} />)}
+        {!current.data.revoked && <>
+          {!!current.data.record?.book_id && <FolderActions compact kind="record" ids={[current.data.record.book_id]} onChange={refresh} />}
+          {!!current.data.department && !current.data.previous && <FolderActions compact departments={!!current.data.record?.book_id} kind="post" ids={[id]} onChange={refresh} />}
+        </>}
         {current.data.state === 'released' && <WorkActions postId={id} onChange={changed} />}
       </>} /> : <Compose draft={draft} source={writing ? (current.data ?? null) : (parent.data ?? null)} kind={draft?.kind ?? (writing ? mode : 'new')}
       linkMissed={!!created && !!draft && !createdBook && !draft.links.some(item => item.book_id === created.id)}
@@ -194,6 +195,7 @@ function RecordPage({ bookId, ...props }: { bookId: number; close: () => void; e
   const [, setParams] = useSearchParams()
   const source = useQuery({
     queryKey: ['book-post', 'source', user?.id, 'record', bookId], queryFn: () => postApi.sourceOf(bookId), gcTime: 0, retry: false,
+    meta: { dropOnRefusal: true },
   })
   const postId = source.data?.post_id ?? null
   useEffect(() => {

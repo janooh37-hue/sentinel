@@ -13,7 +13,8 @@ vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (capabi
 vi.mock('@/pages/books/RecordPaperViewer', () => ({
   default: ({ papers }: { papers: { url: string }[] }) => <div role="document" data-url={papers[0]?.url} />,
 }))
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
+import { createQueryCache } from '@/lib/deviceCache'
 import { postApi, type PostDetail, type PostRow } from './post/postApi'
 import { LedgerPage } from './LedgerPage'
 // Load the lazy desk up front, so the first test does not wait on its import.
@@ -72,7 +73,7 @@ function RouterControls(): React.JSX.Element {
 }
 
 function mount(url = '/ledger?tab=books'): QueryClient {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={qc}><MemoryRouter initialEntries={[url]}><LedgerPage /><RouterControls /></MemoryRouter></QueryClientProvider>)
   return qc
 }
@@ -201,6 +202,34 @@ describe('Books Ledger desk', () => {
     await qc.invalidateQueries({ queryKey: ['book-post', 'source'] })
     await waitFor(() => expect(qc.getQueryCache().find({ queryKey: ['book-post', 'source'], exact: false })?.state.status).toBe('error'))
     expect(screen.getByRole('article', { name: 'Staff instruction' })).toBeInTheDocument()
+  })
+
+  it.each([['its correspondence', 'post=42'], ['its dossier', 'book=7']])('removes a deleted Record from %s but keeps it through an outage', async (_place, open) => {
+    mail = [sent()]
+    const qc = mount(`/ledger?tab=books&box=sent&${open}`)
+    const link = { name: 'Open in Records' }
+    expect(await screen.findByRole('link', link)).toBeInTheDocument()
+    vi.mocked(api.getBook).mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'Unavailable'))
+    await qc.invalidateQueries({ queryKey: ['books', 'detail'] })
+    expect(screen.getByRole('link', link)).toBeInTheDocument()
+    vi.mocked(api.getBook).mockRejectedValue(new ApiError(404, 'BOOK_NOT_FOUND', 'Not found'))
+    await qc.invalidateQueries({ queryKey: ['books', 'detail'] })
+    await waitFor(() => expect(screen.queryByRole('link', link)).not.toBeInTheDocument())
+    expect(qc.getQueryData(['books', 'detail', 7, null])).toBeUndefined()
+  })
+
+  it('files a routed Record send in Record and department folders', async () => {
+    mail = [sent({ department: 'Finance', previous: false })]
+    mount('/ledger?tab=books&box=sent&post=42')
+    expect(await screen.findByRole('button', { name: 'File in folders' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'File in department folders' })).toBeInTheDocument()
+  })
+
+  it('marks an urgent Record in its folder', async () => {
+    vi.mocked(api.listBookFolders).mockResolvedValue([FOLDER])
+    vi.mocked(api.listBooks).mockResolvedValue({ items: [{ ...BOOK, priority: 'High' }], total: 1, limit: 40, offset: 0 })
+    mount('/ledger?tab=books&folder=3')
+    expect(await screen.findByRole('button', { name: /GS-7/ })).toHaveTextContent(i18n.t('ledger.desk.high'))
   })
 
   it('refreshes the Record after it is marked done here', async () => {

@@ -226,7 +226,15 @@ def _records(
 def source_post(db: Session, user: User, book_id: int) -> int | None:
     """The caller's own correspondence for a Record: received first, then sent."""
     received = policy.active_received(db, user)
-    routed = select(RecordRoute.post_id).where(RecordRoute.book_id == book_id)
+    # A returned send keeps its route after its Record link is removed.
+    routed = (
+        select(RecordRoute.post_id)
+        .join(
+            PostBook,
+            and_(PostBook.post_id == RecordRoute.post_id, PostBook.book_id == RecordRoute.book_id),
+        )
+        .where(RecordRoute.book_id == book_id)
+    )
     return db.scalar(
         select(BookPost.id)
         .where(
@@ -291,6 +299,7 @@ def _rows(
         if delivery.user_id == user.id and delivery.revoked_at is None:
             mine.append(delivery)
     personal_read = ld_tasks.personal_read_times(db, user, mine)
+    personal_done = ld_tasks.personal_done_times(db, user, mine)
     received = {d.post_id: d for d in mine}
     for p in posts:
         uids.update(p.draft_ids)
@@ -335,7 +344,7 @@ def _rows(
                 parent_ref=refs[p.id][1] if p.id in refs else None,
                 updated_at=p.updated_at,
                 read_at=personal_read.get(p.id, own.read_at if own else None),
-                done_at=own.done_at if own else None,
+                done_at=personal_done.get(p.id),
                 revoked=revoked or (flow is not None and flow.state == "recalled"),
                 has_files=p.id in attached or p.source_book_id is not None,
                 preview=previews[p.id] if previews is not None else p.body_text[:180],
