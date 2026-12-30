@@ -12,7 +12,6 @@ interface BooksSearchFieldProps {
 
 export function BooksSearchField({ filters, onChange }: BooksSearchFieldProps): React.JSX.Element {
   const { t } = useTranslation()
-  const debounceRef = useRef<number | undefined>(undefined)
   // Uncontrolled so typing never lags behind the debounced filter update.
   const searchRef = useRef<HTMLInputElement>(null)
 
@@ -21,19 +20,12 @@ export function BooksSearchField({ filters, onChange }: BooksSearchFieldProps): 
     if (searchRef.current && filters.q === '') searchRef.current.value = ''
   }, [filters.q])
 
-  const handleChange = (value: string): void => {
-    window.clearTimeout(debounceRef.current)
-    debounceRef.current = window.setTimeout(() => {
-      onChange({ ...filters, q: value })
-    }, 300)
-  }
-
   return (
     <Input
       ref={searchRef}
       type="search"
       defaultValue={filters.q}
-      onChange={(e) => handleChange(e.target.value)}
+      onChange={(e) => onChange({ ...filters, q: e.target.value })}
       placeholder={t('books.pane.searchPlaceholder')}
       aria-label={t('books.filters.search')}
       className="h-11 min-w-0 flex-1 rounded-full border-hairline bg-surface text-[0.85em]"

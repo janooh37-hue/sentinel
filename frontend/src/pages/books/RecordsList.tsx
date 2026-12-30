@@ -72,6 +72,7 @@ export function RecordsList({
   isScopedRole,
   rowMenu,
   onRowMenuOpen,
+  footer,
 }: {
   rows: BookRead[]
   selectedId: number | null
@@ -91,6 +92,8 @@ export function RecordsList({
   rowMenu?: (book: BookRead) => RecordMenuGroup[]
   /** Called as a row's menu opens (before its items render). */
   onRowMenuOpen?: (book: BookRead) => void
+  /** Quiet end-of-list notice (paging / capped results). */
+  footer?: React.ReactNode
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
@@ -323,6 +326,7 @@ export function RecordsList({
           })}
         </section>
       ))}
+      {rows.length > 0 && footer}
       {rowMenu && contextMenu && (
         <RecordContextMenu
           // Remount per right-click so the menu re-anchors at the new pointer position.

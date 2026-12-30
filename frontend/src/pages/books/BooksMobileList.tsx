@@ -64,6 +64,10 @@ export interface BooksMobileListProps {
   search?: React.ReactNode
   /** Own-papers filter for the compact scoped-role Records shell. */
   mine?: MineToggleState
+  /** Previous rows are still shown while the next server page loads. */
+  isRefreshing?: boolean
+  /** Quiet end-of-list notice (paging / capped results). */
+  footer?: React.ReactNode
 }
 
 const FLASH_MS = 1800
@@ -84,6 +88,8 @@ export function BooksMobileList({
   onClearFilters,
   search,
   mine,
+  isRefreshing = false,
+  footer,
 }: BooksMobileListProps): React.JSX.Element {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -234,6 +240,12 @@ export function BooksMobileList({
               </div>
             ) : (
               <div className="flex flex-col gap-2 pb-24">
+                {isRefreshing && (
+                  <div role="status" aria-busy="true" className="overflow-hidden rounded-2xl border border-hairline bg-surface">
+                    <span className="sr-only">{t('common.loading')}</span>
+                    <SkeletonRow cols={5} />
+                  </div>
+                )}
                 {mobileRows.map((row) => (
                   <BookMobileCard
                     key={row.id}
@@ -254,6 +266,7 @@ export function BooksMobileList({
                     onSubmit={() => submitBook(row.id)}
                   />
                 ))}
+                {footer}
               </div>
             )}
           </div>

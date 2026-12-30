@@ -48,7 +48,13 @@ function setup(entry = '/books?status=pending&q=abc&open=42') {
 beforeEach(() => {
   viewport.mobile = false
   viewport.role = 'admin'
-  vi.mocked(api.listBooks).mockClear()
+  vi.mocked(api.listBooks).mockReset()
+  vi.mocked(api.listBooks).mockResolvedValue({
+    items: [{ id: 42, ref_number: 'GS-0042', subject: 'abc match', approval_state: 'pending', category: { name_en: 'General', name_ar: 'عام' }, direction: 'incoming', created_at: '2026-01-01', is_draft: false }],
+    total: 1,
+    limit: 500,
+    offset: 0,
+  } as never)
   vi.mocked(api.getBookFacets).mockClear()
 })
 
@@ -122,12 +128,16 @@ describe('Books URL state', () => {
 
   it('loads matching dashboard records beyond the first 500 rows', async () => {
     const row = { id: 42, ref_number: 'GS-0042', approval_state: 'approved', created_at: '2026-10-01', is_draft: false }
-    vi.mocked(api.listBooks)
-      .mockResolvedValueOnce({
+    vi.mocked(api.listBooks).mockImplementation((async (params?: { drafts?: boolean; offset?: number }) => {
+      if (params?.drafts) return { items: [], total: 0, limit: 500, offset: 0 }
+      if (params?.offset === 500) {
+        return { items: [{ ...row, id: 501 }], total: 501, limit: 500, offset: 500 }
+      }
+      return {
         items: Array.from({ length: 500 }, (_, id) => ({ ...row, id: id + 1 })),
         total: 501, limit: 500, offset: 0,
-      } as never)
-      .mockResolvedValueOnce({ items: [{ ...row, id: 501 }], total: 501, limit: 500, offset: 500 } as never)
+      }
+    }) as never)
     setup('/books?mine=1&status=approved&from=2026-10-01&to=2026-10-31&open=501')
     await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({
       limit: 500, offset: 500, created_by_me: true, approval_state: 'approved',
@@ -136,12 +146,24 @@ describe('Books URL state', () => {
     await waitFor(() => expect(screen.getByTestId('record-pane')).toHaveTextContent('501'))
   })
 
-  it('keeps non-mine dashboard-shaped filters client-side', async () => {
-    setup('/books?status=pending&from=2026-10-01&to=2026-10-31&drafts=1&q=abc')
-    await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ q: 'abc', limit: 500 }))
-    expect(api.listBooks).toHaveBeenCalledWith({ limit: 500 })
-    expect(api.listBooks).not.toHaveBeenCalledWith(expect.objectContaining({ approval_state: expect.anything() }))
-    expect(api.listBooks).not.toHaveBeenCalledWith(expect.objectContaining({ drafts: true }))
+  it('sends every filter to the server without mine too', async () => {
+    setup('/books?status=pending&from=2026-10-01&to=2026-10-31&q=abc')
+    const filters = {
+      approval_state: 'pending',
+      from_date: '2026-10-01',
+      to_date: '2026-10-31',
+    }
+    await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ limit: 500, ...filters }))
+    await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ q: 'abc', limit: 500, ...filters }))
+    expect(api.listBooks).not.toHaveBeenCalledWith(expect.objectContaining({ created_by_me: true }))
+  })
+
+  it('sends drafts to the server without mine', async () => {
+    setup('/books?drafts=1&status=pending')
+    await waitFor(() =>
+      expect(api.listBooks).toHaveBeenCalledWith({ limit: 500, drafts: true }),
+    )
+    expect(api.listBooks).not.toHaveBeenCalledWith(expect.objectContaining({ approval_state: 'pending' }))
   })
 
   it('without mine, list and search stay unscoped and the badge query still runs', async () => {
@@ -188,10 +210,9 @@ describe('Books URL state', () => {
     viewport.mobile = mobile
     setup('/books?mine=1&q=abc')
     await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ limit: 500, created_by_me: true }))
+    await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ q: 'abc', limit: 500, created_by_me: true }))
     if (mobile) {
       expect(await screen.findByText('abc match')).toBeVisible()
-    } else {
-      await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ q: 'abc', limit: 500, created_by_me: true }))
     }
     expect(api.getBookFacets).toHaveBeenCalledWith({ created_by_me: true })
     expect(api.getBookFacets).not.toHaveBeenCalledWith({})
@@ -201,11 +222,7 @@ describe('Books URL state', () => {
     await userEvent.click(toggle)
     expect(new URLSearchParams(screen.getByTestId('url').textContent?.split('?')[1]).get('mine')).toBeNull()
     await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ limit: 500 }))
-    if (mobile) {
-      expect(api.listBooks).not.toHaveBeenCalledWith(expect.objectContaining({ q: 'abc' }))
-    } else {
-      await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ q: 'abc', limit: 500 }))
-    }
+    await waitFor(() => expect(api.listBooks).toHaveBeenCalledWith({ q: 'abc', limit: 500 }))
   })
 
   it('loads the fleet own-papers badge while viewing all visible records', async () => {
