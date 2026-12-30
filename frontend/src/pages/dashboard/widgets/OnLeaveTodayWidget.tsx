@@ -6,6 +6,7 @@ import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { computeEndDate } from '@/lib/leaveDateMath'
 import { bidi } from '@/lib/bidi'
 import { formatDmy } from '@/lib/formatDmy'
+import { hasResult } from '@/lib/queryFailure'
 import type { WidgetProps } from './types'
 import { LeaveItemLink, LeaveWidgetRow, MorePeople, PEOPLE_BIG, PEOPLE_LINK, PeopleFeedback } from './peopleWidgetParts'
 import { approvedLeaveOn, summaryEmployeeName, usePeopleSummary } from './peopleWidgetData'
@@ -23,8 +24,8 @@ export function OnLeaveTodayWidget({ tier, rows }: WidgetProps): React.JSX.Eleme
   const endingTomorrow = all.filter((item) => item.end_date === tomorrow).length
   const more = all.length - visible.length
   return (
-    <WidgetFrame title={t('dashboard.widgets.on_leave_today.title')} count={list && query.isSuccess ? all.length : undefined} viewAllTo={to} compact={tier === 'glance'}>
-      {query.isPending || query.isError ? <PeopleFeedback pending={query.isPending} retry={query.refetch} /> : all.length === 0 ? (
+    <WidgetFrame query={query} title={t('dashboard.widgets.on_leave_today.title')} count={list && hasResult(query) ? all.length : undefined} viewAllTo={to} compact={tier === 'glance'}>
+      {!hasResult(query) ? <PeopleFeedback pending={query.isPending} retry={query.refetch} /> : all.length === 0 ? (
         <WidgetEmpty message={t('dashboard.widgets.on_leave_today.empty')} to={to} action={t('dashboard.widgets.on_leave_today.emptyAction')} />
       ) : list ? (
         <>
