@@ -4686,7 +4686,7 @@
       "runStop": "Stop here",
       "runLater": "Later",
       "runNextPaper": "Next paper",
-      "runChangedSinceReturned": "Changed since you returned it",
+      "runReturnedBefore": "You returned an earlier version",
       "runReturnReason": "Return reason",
       "runReturnedOn": "Returned {{date}}",
       "runNoPermission": "You no longer have permission to act on this paper.",

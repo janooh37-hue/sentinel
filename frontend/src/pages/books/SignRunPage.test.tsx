@@ -292,6 +292,22 @@ describe('SignRunPage', () => {
     expect(api.signBook).toHaveBeenCalledTimes(1)
   })
 
+  it('checks the paper again when the reply to a signature is lost', async () => {
+    useItems(items)
+    const user = userEvent.setup()
+    renderRun()
+    const dialog = await openSignConfirm()
+    // The server recorded the signature, but the answer never arrived.
+    vi.mocked(api.signBook).mockRejectedValue(new TypeError('Failed to fetch'))
+    const signed = await vi.mocked(api.getBook).getMockImplementation()!(1, 11)
+    vi.mocked(api.getBook).mockResolvedValue({ ...signed, approval_state: 'approved', can_sign: false })
+    await user.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
+
+    expect(await screen.findByText('This paper has already been decided.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next paper' })).toBeInTheDocument()
+  })
+
   it('sends one request when the confirmation is activated twice', async () => {
     useItems(items)
     const pending = deferred<BookRead>()
@@ -484,7 +500,7 @@ describe('SignRunPage', () => {
     })
     renderRun()
 
-    expect(await screen.findByText('Changed since you returned it')).toBeInTheDocument()
+    expect(await screen.findByText('You returned an earlier version')).toBeInTheDocument()
     expect(screen.getByText('Wrong expiry date')).toBeInTheDocument()
     expect(screen.getByText(/2 Nov 2026/)).toBeInTheDocument()
     expect(api.getBookVersionFields).not.toHaveBeenCalled()

@@ -165,19 +165,22 @@ function ApprovalPreviewActions(
     },
   }))
 
+  // A lost reply can hide a decision the server did record. Ask before offering it again.
+  const checkOutcome = (): void => { if (onNextPaper) void detail.refetch() }
+
   const submitDecision = (act: 'return' | 'reject'): void => {
     if (!isOpenFor || submittingRef.current || busy) return
     submittingRef.current = true
     decideMutation.mutate(
       { act, note: reason.trim() },
-      { onSettled: () => { submittingRef.current = false } },
+      { onSettled: () => { submittingRef.current = false }, onError: checkOutcome },
     )
   }
 
   const submitSign = (note: string | undefined): void => {
     if (!isOpenFor || submittingRef.current || busy) return
     submittingRef.current = true
-    signMutation.mutate(note, { onSettled: () => { submittingRef.current = false } })
+    signMutation.mutate(note, { onSettled: () => { submittingRef.current = false }, onError: checkOutcome })
   }
 
   const unavailableNotice = (reasonKey: UnavailableReason): React.JSX.Element => (

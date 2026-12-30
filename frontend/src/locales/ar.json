@@ -5074,7 +5074,7 @@
       "runStop": "التوقف هنا",
       "runLater": "لاحقًا",
       "runNextPaper": "الكتاب التالي",
-      "runChangedSinceReturned": "تغيّر منذ أن أعدته",
+      "runReturnedBefore": "سبق أن أعدت نسخة سابقة",
       "runReturnReason": "سبب الإعادة",
       "runReturnedOn": "أُعيد في {{date}}",
       "runNoPermission": "لم تعد تملك صلاحية الإجراء على هذا الكتاب.",

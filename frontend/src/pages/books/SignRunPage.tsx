@@ -335,7 +335,8 @@ export function SignRunPage(): React.JSX.Element {
               )}
             </div>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col">
+          {/* The viewer's toolbar is drawn for this dark ground, as in the preview dialog. */}
+          <div className="flex min-h-0 flex-1 flex-col bg-[#0f131b] p-2 md:p-4">
             {papers.length > 0 ? (
               <RecordPaperViewer
                 key={currentKey}
@@ -349,7 +350,7 @@ export function SignRunPage(): React.JSX.Element {
                 kind="empty"
                 title={t('books.record.noDocument')}
                 body=""
-                className="min-h-[200px]"
+                className="min-h-[200px] text-white/80"
               />
             )}
           </div>
@@ -364,10 +365,10 @@ export function SignRunPage(): React.JSX.Element {
           {previousReturn && (
             <section
               className="mb-3 rounded-md bg-caution-soft p-3 text-xs"
-              aria-label={t('books.approval.runChangedSinceReturned')}
+              aria-label={t('books.approval.runReturnedBefore')}
             >
               <h2 className="font-semibold text-foreground">
-                {t('books.approval.runChangedSinceReturned')}
+                {t('books.approval.runReturnedBefore')}
               </h2>
               {previousReturn.note && (
                 <p className="mt-1 text-foreground">
