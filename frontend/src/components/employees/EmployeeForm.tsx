@@ -254,6 +254,8 @@ export function EmployeeForm(props: Props): React.JSX.Element {
   // Gone as soon as another number is typed.
   const holder = numberHolder?.number === normalized(values.id).toUpperCase() ? numberHolder : null
   useEffect(() => { onChangesChange?.(hasChanges) }, [hasChanges, onChangesChange])
+  // Validation is asynchronous, so wait for the review to be on the page before moving to it.
+  useEffect(() => { if (review) reviewHeading.current?.focus() }, [review])
 
   function shape(vals: EmployeeFormOutput): EmployeeFormOutput {
     // Pending transfers must retain their destination when saving a working employee.
@@ -394,7 +396,6 @@ export function EmployeeForm(props: Props): React.JSX.Element {
           await onSubmit(submitted)
         } else if (hasChanges) {
           setReview(submitted)
-          requestAnimationFrame(() => reviewHeading.current?.focus())
         }
       })}
       className="@container space-y-4 pb-6 [&_input]:min-h-[44px] [&_textarea]:min-h-[88px] [&_[role=combobox]]:min-h-[44px]"

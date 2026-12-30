@@ -11,6 +11,8 @@ from typing import Annotated, Final, Literal, get_args
 
 from pydantic import AfterValidator
 
+from app.core.employee_site import EmployeeSite
+
 OFFICE_UNIT: Final = "الدوام الرسمي"
 
 #: The units with a schedule of their own, in the order they are listed.
@@ -32,6 +34,11 @@ FEMALE_STAFF_UNIT_EN: Final = "Female Staff"
 
 # Order matters: the rail / dropdown renders them in this sequence.
 SEED_UNITS: Final[tuple[str, ...]] = (*SCHEDULE_UNITS, FEMALE_STAFF_UNIT)
+
+
+def unit_site(unit: str, site: EmployeeSite) -> EmployeeSite | None:
+    """The site that tells ``unit`` from its namesake; female staff are one section for both."""
+    return None if unit.strip() == FEMALE_STAFF_UNIT else site
 
 
 def schedule_unit(unit: str | None, works_with: str | None) -> str:

@@ -51,7 +51,7 @@ function renderPanel(): void {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={qc}>
-      <LeaveDigestPanel unit="السرية الأولى" />
+      <LeaveDigestPanel site="al_wathba_1" unit="السرية الأولى" />
     </QueryClientProvider>,
   )
 }
@@ -102,7 +102,8 @@ describe('LeaveDigestPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'leaveDigest.sendNow' }))
     await waitFor(() => expect(confirm).toHaveBeenCalledWith('leaveDigest.confirmRepeat'))
     if (agrees) expect(await screen.findByText(/leaveDigest\.sent:1/)).toBeInTheDocument()
-    expect(vi.mocked(api.sendLeaveDigest).mock.calls.map(([, repeat]) => repeat)).toEqual(agrees ? [false, true] : [false])
+    expect(vi.mocked(api.sendLeaveDigest).mock.calls.map(([, site, repeat]) => [site, repeat]))
+      .toEqual((agrees ? [false, true] : [false]).map((repeat) => ['al_wathba_1', repeat]))
     confirm.mockRestore()
   })
 

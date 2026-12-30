@@ -275,6 +275,41 @@ def test_transfer_moves_each_employee_to_its_own_destination(db_session, admin_u
     assert db_session.get(Employee, "G600").duty_post == "ليوان"
 
 
+def test_transfer_between_sites_moves_the_site_and_names_it(db_session, admin_user, monkeypatch):
+    """Both sites have a السرية الثانية, so the letter must say which one."""
+    _seed(db_session, id="G500", duty_unit="السرية الثانية", duty_post=None)
+    _seed(db_session, id="G600", duty_unit="السرية الأولى", duty_post=None, site="al_wathba_1")
+    bodies = []
+
+    def fake_generate(db, *, fields, **_):
+        bodies.append(fields["body"])
+        return types.SimpleNamespace(book_id=1, ref_number="R-1", document_id=2)
+
+    monkeypatch.setattr(duty_service.document_service, "generate_document", fake_generate)
+    duty_service.transfer(
+        db_session,
+        moves=[
+            DutyTransferMove(employee_id="G500", to_unit="السرية الثانية", to_site="al_wathba_1"),
+            DutyTransferMove(employee_id="G600", to_unit="السرية الثالثة"),
+        ],
+        current_user=admin_user,
+    )
+
+    assert ">الوثبة 2 - السرية الثانية<" in bodies[0]
+    assert ">الوثبة 1 - السرية الثانية<" in bodies[0]
+    assert ">السرية الأولى<" in bodies[0] and ">السرية الثالثة<" in bodies[0]
+    assert db_session.get(Employee, "G500").site == "al_wathba_1"
+    assert db_session.get(Employee, "G600").site == "al_wathba_1"
+    moves = db_session.execute(
+        select(
+            DutyAssignmentEvent.employee_id,
+            DutyAssignmentEvent.from_site,
+            DutyAssignmentEvent.to_site,
+        ).order_by(DutyAssignmentEvent.employee_id)
+    ).all()
+    assert moves == [("G500", "al_wathba_2", "al_wathba_1"), ("G600", None, None)]
+
+
 def test_transfer_rejects_a_duplicate_employee(db_session, admin_user, monkeypatch):
     """Two destinations for one person is ambiguous — refuse, don't guess."""
     _seed(db_session, id="G700")

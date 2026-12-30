@@ -2640,11 +2640,11 @@ export const api = {
     }),
 
   // --- leave digests (Phase 2a OpenWA — Task 10/11) ---
-  previewLeaveDigest: (dutyUnit: string) =>
-    request<DigestPreview>('GET', `/digests/leave/preview?duty_unit=${encodeURIComponent(dutyUnit)}`),
+  previewLeaveDigest: (dutyUnit: string, site: EmployeeSite) =>
+    request<DigestPreview>('GET', `/digests/leave/preview?duty_unit=${encodeURIComponent(dutyUnit)}&site=${site}`),
   /** Refused with `DIGEST_ALREADY_SENT` unless `repeat` confirms a second one. */
-  sendLeaveDigest: (dutyUnit: string | null, repeat: boolean) =>
-    request<DigestSendResult>('POST', '/digests/leave/send', { duty_unit: dutyUnit, repeat }),
+  sendLeaveDigest: (dutyUnit: string, site: EmployeeSite, repeat: boolean) =>
+    request<DigestSendResult>('POST', '/digests/leave/send', { duty_unit: dutyUnit, site, repeat }),
 
   // --- submitters (Phase 04) ---
   listSubmitters: () => request<SubmitterRead[]>('GET', '/submitters'),
