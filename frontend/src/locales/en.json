@@ -10331,6 +10331,9 @@
       "pendingDuties": "{{duties}} pending judgment"
     },
     "period": {
+      "1w": "1 week",
+      "2w": "2 weeks",
+      "3w": "3 weeks",
       "1m": "1 month",
       "3m": "3 months",
       "6m": "6 months",
@@ -10346,7 +10349,7 @@
       "closedThrough": "Only closed days are reported (through {{date}}).",
       "missingDates": "Enter both dates.",
       "reversedDates": "Choose a start date on or before the end date and within the closed days.",
-      "longRange": "Choose a period of 366 days or fewer."
+      "longRange": "Choose a period of {{days}} days or fewer."
     },
     "unit": {
       "label": "Count by",
@@ -10614,6 +10617,8 @@
       "details": "Arrivals within the grace period count as Present. Absence is confirmed at shift end once punches have synced. Approved leave is blue and National Service is purple."
     },
     "results": {
+      "updating": "Updating. The rows still reflect the previous filters.",
+      "tooMany": "{{rows}} rows match. Choose a row status, a company or a shorter period to list, print or save them as PDF. Excel includes every row.",
       "label": "Filter results",
       "people_one": "<0>{{count}}</0> person",
       "people_other": "<0>{{count}}</0> people",
@@ -10735,6 +10740,12 @@
       "actionForShift": "Correct attendance: {{name}}, {{date}}, {{shift}}"
     },
     "toolbar": {
+      "span": "Day or period",
+      "day": "Day",
+      "period": "Period",
+      "exporting": "Preparing the register…",
+      "changed": "The register changed, so nothing was saved. Save the PDF again.",
+      "exported": "Register downloaded",
       "today": "Today",
       "previousDay": "Previous day",
       "nextDay": "Next day",
@@ -10793,6 +10804,7 @@
       "printed": "Printed",
       "printedBy": "By",
       "colLine": "#",
+      "colDate": "Date",
       "colName": "Employee name",
       "colId": "Emp. No.",
       "colPost": "Post",
