@@ -209,6 +209,8 @@ def _shares_inbox(
     position, unless an administrator denied it."""
     if perm_service.has_capability(db, user, "books.ledger_team"):
         return True
+    if "books.ledger_team" in perm_service.role_default_caps_with_dynamic(db, user.role):
+        return False  # Their role has it, so only a denial or an expired grant took it away.
     if role is not None:
         start = _cutoff(db, user, department, policy, at=utcnow())
         if start is not None and start > role.assigned_at:

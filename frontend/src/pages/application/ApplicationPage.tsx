@@ -502,7 +502,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     schema.needs_manager = false
   }
   // Their Report carries their own name and signature: nothing to pick or switch off.
-  const ownSigner = selectedTemplate === 'Report' && editsOnlyOwnPapers(has) ? operator ?? null : null
+  const ownSigner = selectedTemplate === 'Report' && editsOnlyOwnPapers(has, operator) ? operator ?? null : null
   if (schema && ownSigner) {
     schema.fields = schema.fields.filter((field) => field.id !== 'signer_id' && field.id !== 'sign')
   }

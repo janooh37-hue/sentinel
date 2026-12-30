@@ -139,15 +139,17 @@ describe('RecordPane footer', () => {
     expect(await screen.findByRole('dialog', { name: /Included papers/ })).toBeVisible()
   })
 
-  it('offers no supporting pages to an author who attaches files only while writing', async () => {
-    gates.caps = new Set(['documents.generate', 'books.author', 'books.submit', 'books.ledger'])
+  it.each([true, false])('offers no supporting pages to an author who attaches files only while writing (books.author: %s)', async (author) => {
+    gates.role = 'correspondent'
+    gates.caps = new Set(['documents.generate', 'books.submit', 'books.ledger', ...(author ? ['books.author'] : [])])
     getBook.mockResolvedValue(makeBook({
-      approval_state: 'approved', original_creator_user_id: 7, can_author: true,
+      approval_state: 'approved', original_creator_user_id: 7, can_author: author,
       versions: [{ id: 11, version_no: 1, document_id: 5, docx_url: '/5.docx', pdf_url: '/5.pdf', approval_steps: [] }],
     }))
     renderPane(makeBook({ approval_state: 'approved' }))
     await userEvent.click(await screen.findByRole('button', { name: /More/ }))
-    expect(await screen.findByRole('menuitem', { name: /Edit in Word/ })).toBeVisible()
+    if (author) expect(await screen.findByRole('menuitem', { name: /Edit in Word/ })).toBeVisible()
+    else expect(await screen.findByRole('menu')).toBeVisible()
     expect(screen.queryByRole('menuitem', { name: /Add pages to PDF/ })).toBeNull()
     expect(within(screen.getByTestId('viewer')).queryByRole('button', { name: 'viewer: add pages to PDF' })).toBeNull()
   })

@@ -1394,6 +1394,23 @@ def require_author_access(db: Session, user: User, book: Book | None = None) -> 
         )
 
 
+def require_unchanged(db: Session, book: Book, state: str, version_id: int | None) -> None:
+    """Take the write lock and refuse a revision whose paper moved on meanwhile.
+
+    A revision reads the paper, then converts it, which takes seconds. A decision or
+    another revision saved in between must not end up on a text nobody approved."""
+    begin_immediate_if_idle(db)
+    db.refresh(book)
+    db.expire(book, ["versions"])
+    latest = book.versions[-1].id if book.versions else None
+    if (book.approval_state, latest) != (state, version_id):
+        raise AppError(
+            "BOOK_CHANGED",
+            "This record changed while it was being saved. Reload it and try again.",
+            http_status=409,
+        )
+
+
 def edits_only_own_papers(db: Session, user: User) -> bool:
     """``books.author`` without ``books.edit``. Denying ``books.author`` to a role that
     starts with it takes editing away, never the rules that come with it."""
@@ -5475,6 +5492,7 @@ __all__ = [
     "require_author_access",
     "require_included_papers_access",
     "require_revise_access",
+    "require_unchanged",
     "resolve_attachment_path",
     "resolve_doc_manager_user",
     "resolve_inmate_report_manager",

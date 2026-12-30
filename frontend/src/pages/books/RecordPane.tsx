@@ -392,7 +392,7 @@ export function RecordPane({
   const hasDocument = currentBookDocId(actionBook) !== undefined || Boolean(actionBook.imported_doc?.pdf_url)
   const canManageIncludedPapers =
     !isScopedRole &&
-    !editsOnlyOwnPapers(has) &&
+    !editsOnlyOwnPapers(has, user) &&
     canMutateCurrent &&
     currentVersion?.document_id != null &&
     !actionBook.voided_at &&
@@ -570,7 +570,7 @@ export function RecordPane({
       // Word-session controls are in the footer.
       return <DocumentState kind="empty" title={t('books.word.bodyInWord')} body="" />
     }
-    if (ns.primary === 'revise' && !ns.disabled?.revise && currentVersion?.template_id) {
+    if (ns.primary === 'revise' && !ns.disabled?.revise && currentVersion?.template_id && book.service_id !== 'Report') {
       // A returned/rejected record whose document isn't on file: the one real
       // recovery is the same Revise action the record page offers.
       const templateId = currentVersion.template_id

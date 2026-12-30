@@ -716,7 +716,7 @@ Book in the app editor.
 employee, with a saved signature, checked at creation and again at Finish
 (`word_book_service.require_own_signature`). Rendering a Report through
 `POST /documents/generate` is refused, since that path takes any signer, and so is writing a
-General Book over their Report. Denying `books.author` takes editing away, not this rule. The Report is
+General Book over their Report. Another author's paper answers `FORBIDDEN` whatever it is. Denying `books.author` takes editing away, not this rule. The Report is
 approved when they finish it, as for other normal users.
 
 **Shared correspondence.** Belonging to a department and seeing its shared correspondence are

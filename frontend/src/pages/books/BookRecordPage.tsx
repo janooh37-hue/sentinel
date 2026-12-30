@@ -451,7 +451,7 @@ function BookRecordPageBody(): React.JSX.Element {
     : (book?.imported_doc?.pdf_url ?? null)
   const canManageIncludedPapers =
     !isScopedRole &&
-    !editsOnlyOwnPapers(has) &&
+    !editsOnlyOwnPapers(has, user) &&
     book !== undefined &&
     canMutateCurrent &&
     current?.document_id != null &&
@@ -490,6 +490,8 @@ function BookRecordPageBody(): React.JSX.Element {
   const isScopedFleetLetter = isScopedRole && book != null && isFleetLetter(book)
   const canEditScopedWord = isScopedRole && reporterAction !== 'read-only' && canGenerate &&
     (isInmateReport || book?.is_word_book === true || isReport)
+  // A Report is written only in Word: its form would start a second Report.
+  const revisesInWord = canEditScopedWord || (isReport && !isScopedRole)
   const showSendForApproval = shouldShowSendForApproval(book, {
     canMutateCurrent,
     canSubmitBook,
@@ -771,12 +773,12 @@ function BookRecordPageBody(): React.JSX.Element {
 
   const handleRevise = useCallback((): void => {
     if (!book) return
-    if (canEditScopedWord) {
+    if (revisesInWord) {
       if (!isMobile && !wordReopenTrigger?.disabled) wordReopenTrigger?.onClick()
       return
     }
     if (current?.template_id) navigate(`${serviceHref(current.template_id)}?revise=${book.id}`)
-  }, [book, current, navigate, canEditScopedWord, wordReopenTrigger, isMobile])
+  }, [book, current, navigate, revisesInWord, wordReopenTrigger, isMobile])
   const reporterSubmitMutation = useScopedReporterSubmit({
     onSuccess: () => toast.success(t('books.approval.submitted')),
     onRevise: handleRevise,
@@ -954,6 +956,7 @@ function BookRecordPageBody(): React.JSX.Element {
       isScopedRole,
       isInmateReport,
       canEditScopedWord,
+      revisesInWord,
       canOverrideState,
       canManageRevisionAccess,
       canManageIncludedPapers,
@@ -970,6 +973,7 @@ function BookRecordPageBody(): React.JSX.Element {
       isScopedRole,
       isInmateReport,
       canEditScopedWord,
+      revisesInWord,
       canOverrideState,
       canManageRevisionAccess,
       canManageIncludedPapers,

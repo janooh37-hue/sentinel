@@ -52,7 +52,6 @@ from app.db.models import (
     User,
 )
 from app.db.repos import classified_refs_repo
-from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.book import (
     BookConfidentiality,
     GenerateAttachmentSpec,
@@ -836,6 +835,7 @@ def finish_word_session(
     # reopened in Word must not come back relabelled a General Book. Only a
     # first finish has no prior version, and then the ref prefix decides.
     prior = book.versions[-1] if book.versions else None
+    started_from = (book.approval_state, prior.id if prior is not None else None)
     template_id = (
         prior.template_id
         if prior is not None and prior.template_id
@@ -885,6 +885,12 @@ def finish_word_session(
             "The PDF could not be created; the Word editing session remains open",
             http_status=409,
         )
+    try:
+        book_service.require_unchanged(db, book, *started_from)
+    except AppError:
+        db.rollback()  # The Word session and its saved file stay for another try.
+        artifact_service.cleanup_created(artifact, allowed_root=out_dir)
+        raise
     # ------------------------------------------------------------------
     # 3. Create Document row
     # ------------------------------------------------------------------
@@ -899,12 +905,13 @@ def finish_word_session(
         else None
     )
     carried_leave_id = prior_document.leave_id if prior_document is not None else None
-    if carried_leave_id is not None:
-        # Read ownership under the write lock, as generation's plan does, so a
-        # takeover in flight cannot be overtaken by this revision.
-        begin_immediate_if_idle(db)
-        if book_service.leave_owner(db, carried_leave_id) not in (None, book):
-            carried_leave_id = None
+    # Ownership is read under the write lock taken above, as generation's plan does, so
+    # a takeover in flight cannot be overtaken by this revision.
+    if carried_leave_id is not None and book_service.leave_owner(db, carried_leave_id) not in (
+        None,
+        book,
+    ):
+        carried_leave_id = None
     doc = Document(
         template_id=template_id,
         ref_number=book.ref_number,

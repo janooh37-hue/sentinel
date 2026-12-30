@@ -1317,6 +1317,7 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   REPORT_EMPLOYEE_REQUIRED: 'errors.fleet.employeeRequired',
   REPORT_WORD_ONLY: 'errors.reportWordOnly',
   REPORT_SIGNATURE_REQUIRED: 'errors.reportSignatureRequired',
+  BOOK_CHANGED: 'errors.bookChanged',
   SCOPED_ROLE_ROUTE_FORBIDDEN: 'errors.fleet.routeForbidden',
   SCOPED_ROLE_SCOPE_FIXED: 'errors.fleet.scopeFixed',
   SCOPED_ROLE_INPUT_FORBIDDEN: 'errors.fleet.inputForbidden',

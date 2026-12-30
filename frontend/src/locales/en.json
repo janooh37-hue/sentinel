@@ -7156,6 +7156,7 @@
   },
   "errors": {
     "reportWordOnly": "Your account writes Reports only in Word.",
+    "bookChanged": "This record changed while it was being saved. Reload it and try again.",
     "reportSignatureRequired": "Save your signature before writing a Report.",
     "generic": "Something went wrong",
     "network": "Could not reach the server",

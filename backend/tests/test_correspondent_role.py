@@ -7,9 +7,10 @@ the department's shared correspondence; a supervisor does.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
+import docx
 import pymupdf
 import pytest
 from alembic import command
@@ -31,6 +32,7 @@ from app.db.models import (
     Employee,
     PostDelivery,
     User,
+    UserPermission,
 )
 from app.services import (
     document_service,
@@ -238,6 +240,20 @@ def test_report_carries_the_authors_own_name_and_signature(env: FleetEnv, guard:
         },
     )
     assert (overwritten.status_code, _code(overwritten)) == (403, "REPORT_WORD_ONLY")
+    # Another author's Report does not say what it is.
+    other = _person(env.db, "G8003", "Security Guard")
+    env.db.commit()
+    hidden = env.client(other).post(
+        f"{API}/documents/generate",
+        json={
+            "template_id": "General Book",
+            "employee_id": None,
+            "fields": {"subject": "s", "body": "<p>b</p>"},
+            "revise_of_book_id": report.id,
+            "commit": True,
+        },
+    )
+    assert (hidden.status_code, _code(hidden)) == (403, "FORBIDDEN")
     perm_service.set_user_override(env.db, guard.id, "books.author", "deny")
     renamed = client.post(url, json={"subject": "s", "signer_employee_id": "G7101"})
     assert (renamed.status_code, _code(renamed)) == (403, "REPORT_IDENTITY_MISMATCH")
@@ -388,6 +404,62 @@ def test_attaches_files_only_while_writing(
     for response in (client.put(url, json=change), client.post(f"{url}/preview", json=change)):
         assert (response.status_code, _code(response)) == (403, "FORBIDDEN")
     assert len(env.book(int(book_id)).merged_attachment_paths or []) == 1
+
+
+@pytest.mark.parametrize("path", ["app", "word"])
+def test_a_decision_made_during_a_revision_is_not_moved_to_the_new_text(
+    env: FleetEnv, guard: User, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    book = general_book(env, guard, "15/1")
+    book_id, version_id = book.id, book.versions[-1].id
+    client = env.client(guard)
+
+    def approve_meanwhile(_: Path) -> None:
+        with Session(env.db.get_bind()) as other:
+            row = other.get(Book, book_id)
+            assert row is not None
+            row.approval_state = row.versions[-1].status = "approved"
+            other.commit()
+
+    if path == "app":
+        monkeypatch.setattr(document_service, "convert_docx_to_pdf", approve_meanwhile)
+        started = client.post(
+            f"{API}/documents/generate",
+            json={
+                "template_id": "General Book",
+                "employee_id": None,
+                "fields": {"subject": "Changed", "body": "<p>b</p>"},
+                "classification_code": "15/1",
+                "revise_of_book_id": book_id,
+                "commit": True,
+            },
+        )
+        assert started.status_code == 202, started.text
+        job = client.get(f"{API}/jobs/{started.json()['job_id']}").json()
+        assert (job["status"], job["error_code"]) == ("failed", "BOOK_CHANGED")
+    else:
+        working = env.settings.data_dir / "working.docx"
+        docx.Document().save(str(working))
+        env.db.add(
+            BookEditSession(
+                book_id=book_id,
+                user_id=guard.id,
+                token="t",
+                working_path=str(working),
+                state="active",
+                last_put_at=datetime.now(),
+            )
+        )
+        env.db.commit()
+        monkeypatch.setattr(word_book_service, "convert_docx_to_pdf", approve_meanwhile)
+        finished = client.post(f"{API}/books/{book_id}/word-sessions/finish")
+        assert (finished.status_code, _code(finished)) == (409, "BOOK_CHANGED")
+        assert working.is_file()
+    env.db.rollback()
+    env.db.expire_all()
+    current = env.book(book_id)
+    assert (current.approval_state, current.versions[-1].id) == ("approved", version_id)
+    assert current.versions[-1].fields.get("subject") != "Changed"
 
 
 def test_word_session_of_another_author_stays_closed(env: FleetEnv, guard: User) -> None:
@@ -593,9 +665,41 @@ def test_migration_preserves_shared_correspondence(tmp_path: Path) -> None:
         assert read(team) == [("manager",), ("operator",)]
         # A copied denial would outlive the day the ledger is given back.
         assert read(overrides) == [("books.ledger", "deny")]
+        # The role's own rows survive a downgrade and must not gain the inbox after it.
+        with engine.begin() as db:
+            db.execute(
+                text(
+                    "INSERT OR IGNORE INTO role_permissions (role, capability) "
+                    "VALUES ('correspondent', 'books.ledger')"
+                )
+            )
         command.downgrade(config, before)
         assert read(team) == []
     engine.dispose()
+
+
+def test_an_expired_inbox_grant_closes_before_it_is_swept(env: FleetEnv) -> None:
+    supervisor = _person(env.db, "G8051", "Supervisor")
+    supervisor.role = "operator"
+    env.db.commit()
+    perm_service.set_user_override(env.db, supervisor.id, "books.ledger_team", "deny")
+    perm_service.set_user_override(
+        env.db,
+        supervisor.id,
+        "books.ledger_team",
+        "grant",
+        expires_at=utcnow() + timedelta(hours=1),
+    )
+    assert ld_org.inbox_departments(env.db, supervisor) == ["Security"]
+    row = env.db.scalars(
+        select(UserPermission).where(UserPermission.user_id == supervisor.id)
+    ).one()
+    row.expires_at = utcnow() - timedelta(minutes=1)
+    env.db.commit()
+    perm_service._invalidate_caps_cache(env.db, supervisor.id)
+    assert ld_org.inbox_departments(env.db, supervisor) == []
+    perm_service.sweep_expired_grants(env.db)
+    assert ld_org.inbox_departments(env.db, supervisor) == []
 
 
 def test_giving_the_ledger_back_restores_the_shared_inbox(env: FleetEnv) -> None:

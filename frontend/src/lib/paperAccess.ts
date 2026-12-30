@@ -31,9 +31,13 @@ export function canAuthorBook(
   return book?.can_write === true && (has('books.edit') || book.can_author === true)
 }
 
-/** Their Reports always carry their own name, and they attach files only while writing. */
-export function editsOnlyOwnPapers(has: (capability: string) => boolean): boolean {
-  return has('books.author') && !has('books.edit')
+/** Their Reports always carry their own name, and they attach files only while writing.
+ *  Denying `books.author` to a correspondent keeps both rules, as on the server. */
+export function editsOnlyOwnPapers(
+  has: (capability: string) => boolean,
+  user: { role?: string } | null | undefined,
+): boolean {
+  return !has('books.edit') && (has('books.author') || user?.role === 'correspondent')
 }
 
 /** A category is writable only when the user may both see and create in it. */

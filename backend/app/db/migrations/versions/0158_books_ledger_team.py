@@ -19,11 +19,12 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # Correspondents exist only after a downgrade, which keeps their ``books.ledger``.
     op.execute(
         sa.text(
             "INSERT OR IGNORE INTO role_permissions (role, capability) "
             "SELECT role, 'books.ledger_team' FROM role_permissions "
-            "WHERE capability = 'books.ledger'"
+            "WHERE capability = 'books.ledger' AND role != 'correspondent'"
         )
     )
 
