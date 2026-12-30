@@ -159,7 +159,45 @@ it.each(['activity', 'attendance'])('moves focus to the %s preview and back to i
   expect(jump).toHaveFocus()
 })
 
+it.each([
+  ['activity', 'en', 'ar', 'Female Staff / Main Gate'],
+  ['activity', 'ar', 'en', 'العنصر النسائي / Main Gate'],
+  ['attendance', 'en', 'ar', 'Female Staff / Main Gate'],
+  ['attendance', 'ar', 'en', 'العنصر النسائي / Main Gate'],
+])('names the female staff unit on the %s paper in %s, on a screen in %s', async (kind, paper, screenLanguage, placement) => {
+  await act(() => i18n.changeLanguage(screenLanguage))
+  try {
+    getEmployeeDetail.mockResolvedValue({ employee: { ...EMPLOYEE, duty_unit: 'العنصر النسائي' } })
+    renderAt(`/employees/G3190/${kind}/print?lang=${paper}`)
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    expect(within(sheet()).getByTestId('statement-identity')).toHaveTextContent(placement)
+  } finally {
+    await act(() => i18n.changeLanguage('en'))
+  }
+})
+
 describe('activity print setup', () => {
+  it('names the female staff unit in the placement and temporary duty sections', async () => {
+    const unit = 'العنصر النسائي'
+    getActivityStatement.mockResolvedValue({
+      ...withCovers,
+      items: [
+        item('duty_location', 11, { event_type: 'transfer', from_unit: unit, to_unit: 'Operations' }),
+        item('duty_cover', 12, {
+          duty_cover: {
+            event_kind: 'finished', home_unit: unit, to_unit: 'Operations', starts_at: '2026-09-12T04:00:00Z',
+            effective_at: '2026-09-12T08:00:00Z', new_ends_at: '2026-09-12T08:00:00Z',
+          },
+        }),
+      ],
+    })
+    renderAt('/employees/G3190/activity/print?period=year&lang=en&cats=placement,duty_cover')
+    await waitFor(() => expect(sheet()).toBeInTheDocument())
+    for (const section of ['placement', 'duty_cover']) {
+      expect(sheet().querySelector(`[data-section="${section}"]`)).toHaveTextContent('Female Staff')
+    }
+  })
+
   it('prints a distinct Arabic temporary duty section with recorded and automatic endings', async () => {
     const placement = {
       home_unit: 'North site', home_post: 'البوابة الأولى', to_unit: 'الموقع الثاني', to_post: 'البوابة الثانية',

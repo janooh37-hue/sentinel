@@ -17,6 +17,7 @@ import {
   dutyCoverActivityLocations,
   dutyCoverActivityTitle,
 } from '@/lib/dutyCoverActivity'
+import { unitLabel } from '@/lib/dutyUnits'
 import { displayViolationValue } from '@/lib/violationTypes'
 
 import type { ActivityStatementItem } from '../statementTypes'
@@ -261,7 +262,7 @@ function leaveRows(
 
 function placementCells(item: ActivityStatementItem, lang: 'ar' | 'en', t: TFunction): ReactNode[] {
   const place = (dept: string | null, unit: string | null, post: string | null): string =>
-    [dept, unit, post].filter(Boolean).join(', ') || '-'
+    [dept, unitLabel(unit, t), post].filter(Boolean).join(', ') || '-'
   if (item.kind === 'duty_location') {
     const to = place(item.to_department, item.to_unit, item.to_post)
     const from = place(item.from_department, item.from_unit, item.from_post)

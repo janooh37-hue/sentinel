@@ -30,7 +30,9 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import type { EmployeeRead } from '@/lib/api'
+import type { EmployeeLookupItem, EmployeeRead } from '@/lib/api'
+import { OFFICE_UNIT, isFemaleStaff, postsForUnit, unitLabel, unitOptions } from '@/lib/dutyUnits'
+import { englishPosition, positionOptions } from '@/lib/positions'
 import { ExtractionDropzone } from '@/components/extraction/ExtractionDropzone'
 import { ExtractionReviewPanel } from '@/components/extraction/ExtractionReviewPanel'
 import type { ExtractionResponse } from '@/lib/extraction'
@@ -38,6 +40,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { formatDmy } from '@/lib/formatDmy'
 import { EMPLOYEE_SITES } from '@/lib/employeeSite'
 
+import { WorksWithSelect } from './WorksWithSelect'
 import {
   EMPLOYEE_STATUSES,
   employeeCreateSchema,
@@ -98,7 +101,20 @@ export function DuplicateGuardBanner({
   )
 }
 
+/** The employee who already has, or once had, the number that was refused. */
+export interface NumberHolder {
+  number: string
+  id: string
+  name_en: string
+  name_ar: string | null
+}
+
+const NO_ROSTER: readonly EmployeeLookupItem[] = []
+
 interface BaseProps {
+  /** Units and posts already in use, suggested for a new employee. */
+  roster?: readonly EmployeeLookupItem[]
+  numberHolder?: NumberHolder | null
   initial?: Partial<EmployeeRead>
   /** Pre-seed the scan panel from an injected extraction (intake flow). */
   initialExtraction?: ExtractionResponse
@@ -167,6 +183,7 @@ function fromInitial(initial: Partial<EmployeeRead>): EmployeeFormValues {
     effective_date: todayIso(),
     site: initial.site ?? 'al_wathba_2',
     department: initial.department ?? '',
+    ...(isFemaleStaff(initial.duty_unit) && { works_with: initial.works_with ?? OFFICE_UNIT }),
     position: initial.position ?? '',
     position_ar: initial.position_ar ?? '',
     other: initial.other ?? '',
@@ -189,13 +206,15 @@ function normalized(value: unknown): string {
 }
 
 export function EmployeeForm(props: Props): React.JSX.Element {
-  const { mode, initial, initialExtraction, onCancel, submitting = false, onChangesChange } = props
+  const { mode, roster = NO_ROSTER, numberHolder = null, initial, initialExtraction, onCancel, submitting = false, onChangesChange } = props
   const onSubmit = props.onSubmit as (values: EmployeeFormSubmitValues) => Promise<void> | void
   const { t, i18n } = useTranslation()
   const [defaults] = useState(() => initial ? fromInitial(initial) : blankDefaults())
   // The record this form was mounted with; a background refetch may replace
   // `initial`, but a save must still name the version the person actually saw.
   const [seenAt] = useState(() => (mode === 'edit' ? initial?.updated_at : undefined))
+  /** The English position that came from the Arabic one. */
+  const [filledPosition, setFilledPosition] = useState(() => englishPosition(normalized(defaults.position_ar)))
   const [review, setReview] = useState<EmployeeFormOutput | null>(null)
   const reviewHeading = useRef<HTMLHeadingElement>(null)
   const saveButton = useRef<HTMLButtonElement>(null)
@@ -210,8 +229,12 @@ export function EmployeeForm(props: Props): React.JSX.Element {
     control,
     watch,
     setValue,
+    setFocus,
     formState: { errors },
   } = form
+
+  // Save is at the far end of the form from the number that was refused.
+  useEffect(() => { if (numberHolder) setFocus('id') }, [numberHolder, setFocus])
 
   const status = watch('status')
   const endDateRequired = !isWorkingStatus(status)
@@ -221,12 +244,15 @@ export function EmployeeForm(props: Props): React.JSX.Element {
     mode === 'edit' && initial?.status != null && !isWorkingStatus(initial.status) && isWorkingStatus(status)
 
   const values = watch()
+  const isFemale = isFemaleStaff(mode === 'create' ? values.duty_unit : initial?.duty_unit)
   const changedFields = (Object.keys(defaults) as FieldName[]).filter((key) =>
     (key !== 'effective_date' || isReactivation) &&
     (key !== 'transfer_site' && key !== 'transfer_return_date' || isTransferred) &&
     normalized(values[key]) !== normalized(defaults[key]),
   )
   const hasChanges = changedFields.length > 0
+  // Gone as soon as another number is typed.
+  const holder = numberHolder?.number === normalized(values.id).toUpperCase() ? numberHolder : null
   useEffect(() => { onChangesChange?.(hasChanges) }, [hasChanges, onChangesChange])
 
   function shape(vals: EmployeeFormOutput): EmployeeFormOutput {
@@ -235,6 +261,7 @@ export function EmployeeForm(props: Props): React.JSX.Element {
       isWorkingStatus(vals.status) && initial?.pending_status === 'Transferred'
     return {
       ...vals,
+      works_with: isFemale ? vals.works_with : undefined,
       transfer_site: vals.status === 'Transferred' ? vals.transfer_site :
         keepPendingTransfer ? (initial?.transfer_site ?? null) : null,
       transfer_return_date: vals.status === 'Transferred' ? vals.transfer_return_date :
@@ -393,8 +420,22 @@ export function EmployeeForm(props: Props): React.JSX.Element {
         <div className="grid grid-cols-1 gap-4">
           {mode === 'create' && (
             <Field id="id" label={fld('id')} error={errFor('id')}>
-              <Input id="id" dir="ltr" {...register('id')} placeholder="G0000 / T0000" aria-describedby="id-hint" className="font-mono rtl:text-end" />
-              <p id="id-hint" hidden={Boolean(errors.id)} className="text-xs text-muted-foreground">{t('employees.fields.idHint')}</p>
+              <Input id="id" dir="ltr" {...register('id')} placeholder="G0000 / T0000" aria-invalid={Boolean(errors.id || holder)} aria-describedby={holder ? 'id-taken' : 'id-hint'} className="scroll-mt-20 font-mono rtl:text-end" />
+              <p id="id-hint" hidden={Boolean(errors.id || holder)} className="text-xs text-muted-foreground">{t('employees.fields.idHint')}</p>
+              {holder && (
+                <div id="id-taken" role="alert" className="text-sm text-destructive-text">
+                  <p>
+                    {t(`employees.validation.${holder.id === holder.number ? 'numberTaken' : 'numberWasTaken'}`, {
+                      name: `\u2068${pickEmployeeName(holder, i18n.language)}\u2069`,
+                      id: `\u2068${holder.id}\u2069`,
+                    })}
+                  </p>
+                  {/* A new tab, so what was typed here is not lost. */}
+                  <Link to={`/employees/${encodeURIComponent(holder.id)}`} target="_blank" className="inline-flex min-h-[44px] items-center font-medium text-primary-text underline underline-offset-2">
+                    {t('extraction.duplicateGuard.openRecord')}
+                  </Link>
+                </div>
+              )}
             </Field>
           )}
           <Field id="name_en" label={fld('name_en')} error={errFor('name_en')}>
@@ -457,11 +498,53 @@ export function EmployeeForm(props: Props): React.JSX.Element {
           <Field id="department" label={fld('department')}>
             <Input id="department" {...register('department')} />
           </Field>
+          {mode === 'create' && (
+            <>
+              <Field id="duty_unit" label={fld('duty_unit')} error={errFor('duty_unit')}>
+                <Input id="duty_unit" dir={values.duty_unit ? 'auto' : undefined} list="duty-unit-options" autoComplete="off" maxLength={128} placeholder={t('dutyLocations.field.unitPlaceholder')} {...register('duty_unit')} />
+                <datalist id="duty-unit-options">{unitOptions(roster).map((unit) => <option key={unit} value={unit} label={unitLabel(unit, t)} />)}</datalist>
+              </Field>
+              <Field id="duty_post" label={fld('duty_post')}>
+                <Input id="duty_post" dir={values.duty_post ? 'auto' : undefined} list="duty-post-options" autoComplete="off" maxLength={128} placeholder={t('dutyLocations.field.postPlaceholder')} {...register('duty_post')} />
+                <datalist id="duty-post-options">{postsForUnit(roster, normalized(values.duty_unit)).map((post) => <option key={post} value={post} />)}</datalist>
+              </Field>
+            </>
+          )}
+          {isFemale && (
+            <Field id="works_with" label={fld('works_with')}>
+              <Controller
+                control={control}
+                name="works_with"
+                render={({ field }) => (
+                  <WorksWithSelect id="works_with" value={field.value} onChange={(unit) => { field.onChange(unit); setReview(null) }} />
+                )}
+              />
+            </Field>
+          )}
           <Field id="position" label={fld('position')}>
-            <Input id="position" {...register('position')} />
+            <Input id="position" list="position-options" autoComplete="off" {...register('position')} />
+            <datalist id="position-options">{positionOptions(roster, 'en').map((title) => <option key={title} value={title} />)}</datalist>
           </Field>
           <Field id="position_ar" label={fld('position_ar')}>
-            <Input id="position_ar" dir="rtl" {...register('position_ar')} />
+            <Input
+              id="position_ar"
+              dir="rtl"
+              list="position-ar-options"
+              autoComplete="off"
+              {...register('position_ar', {
+                // The English name follows a listed position, unless another one was entered.
+                // An unlisted position takes back a filled name, but never a saved one.
+                onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+                  const english = englishPosition(event.target.value)
+                  const current = normalized(values.position)
+                  if ((!current || current === filledPosition) && (english || !defaults.position)) {
+                    setValue('position', english, { shouldDirty: true })
+                    setFilledPosition(english)
+                  }
+                },
+              })}
+            />
+            <datalist id="position-ar-options">{positionOptions(roster, 'ar').map((title) => <option key={title} value={title} />)}</datalist>
           </Field>
           <Field id="doj" label={fld('doj')}>
             <Input id="doj" type="date" {...register('doj')} className="font-mono" />

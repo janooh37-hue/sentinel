@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { ChevronUp, X } from 'lucide-react'
 
 import type { EmployeeLookupItem } from '@/lib/api'
-import { UNASSIGNED, groupByUnit } from '@/lib/dutyUnits'
+import { UNASSIGNED, groupByUnit, unitLabel } from '@/lib/dutyUnits'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { cn } from '@/lib/utils'
 
@@ -72,7 +72,7 @@ export function SelectionTray({
                     away from the rows it labels in an LTR page. */}
                 <div className="px-4 pb-0.5 pt-2 sm:px-6">
                   <span className="text-[0.8em] font-bold text-primary" dir="auto">
-                    {unit === UNASSIGNED ? t('dutyLocations.unassigned') : unit}
+                    {unit === UNASSIGNED ? t('dutyLocations.unassigned') : unitLabel(unit, t)}
                   </span>
                 </div>
                 {[...posts.values()].flat().map((e) => {

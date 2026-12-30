@@ -17059,6 +17059,8 @@ export interface components {
             duty_unit?: string | null;
             /** Duty Post */
             duty_post?: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Notes */
             notes?: string | null;
             /** Passport No */
@@ -17249,6 +17251,8 @@ export interface components {
             duty_unit?: string | null;
             /** Duty Post */
             duty_post?: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Status */
             status: string;
         };
@@ -17273,6 +17277,8 @@ export interface components {
             duty_unit?: string | null;
             /** Duty Post */
             duty_post?: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Status */
             status: string;
             /** Nationality */
@@ -17360,6 +17366,8 @@ export interface components {
             duty_unit: string | null;
             /** Duty Post */
             duty_post: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Notes */
             notes: string | null;
             /** Passport No */
@@ -17515,6 +17523,8 @@ export interface components {
             duty_unit?: string | null;
             /** Duty Post */
             duty_post?: string | null;
+            /** Works With */
+            works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
             /** Notes */
             notes?: string | null;
             /** Passport No */
@@ -18727,6 +18737,11 @@ export interface components {
             rank?: number | null;
             /** Department */
             department: string;
+            /**
+             * Duty Unit
+             * @default الدوام الرسمي
+             */
+            duty_unit: string;
             /** Duty Post */
             duty_post: string;
             /** Group */

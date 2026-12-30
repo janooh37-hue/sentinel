@@ -37,6 +37,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ValidationFailedError
 from app.core.attendance_verdict import is_attendance_unit
+from app.core.duty import works_with_after
 from app.db.models import Employee, User
 from app.db.workforce_models import DUTY_DEPARTURE_EVENT_TYPES, DutyAssignmentEvent
 from app.schemas.duty import DutyTransferMove, DutyTransferResult
@@ -283,6 +284,7 @@ def apply_status_change(
             reason=None,
             previous_duty=previous_duty,
         )
+        employee.works_with = works_with_after(employee.duty_unit, unit, employee.works_with)
         employee.duty_unit = unit
         employee.duty_post = post
         db.flush()
@@ -431,6 +433,7 @@ def transfer(
                 effective_at=effective_at,
             )
             _enqueue_assignment_reevaluation(db, employee_id=emp.id, effective_at=effective_at)
+            emp.works_with = works_with_after(emp.duty_unit, to_unit, emp.works_with)
             emp.duty_unit = to_unit
             emp.duty_post = to_post
             workforce_schedule_service.reconcile_duty_crew_membership(
@@ -468,6 +471,7 @@ def transfer(
             effective_at=effective_at,
         )
         _enqueue_assignment_reevaluation(db, employee_id=emp.id, effective_at=effective_at)
+        emp.works_with = works_with_after(emp.duty_unit, to_unit, emp.works_with)
         emp.duty_unit = to_unit
         emp.duty_post = to_post
         workforce_schedule_service.reconcile_duty_crew_membership(

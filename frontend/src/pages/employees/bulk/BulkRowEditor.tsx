@@ -3,7 +3,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { EmployeeBulkRow, EmployeeLookupItem } from '@/lib/api'
-import { BULK_FIELDS, DATE_FIELDS, PLACE_FIELDS, correction, isolate, placeInSiteBox, placeOptions, postAfter, shownValue, type BulkDraft, type BulkField } from './bulkModel'
+import { unitLabel } from '@/lib/dutyUnits'
+import { positionOptions } from '@/lib/positions'
+import { BULK_FIELDS, DATE_FIELDS, correction, isolate, placeInSiteBox, placeOptions, postAfter, shownValue, type BulkDraft, type BulkField } from './bulkModel'
 import { SitePicker } from './SitePicker'
 
 /** Problems worded for their own field; the rest share one wording. */
@@ -30,7 +32,10 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, typed, unchecked, ros
   onCancel?: () => void
 }): React.JSX.Element {
   const { t } = useTranslation()
-  const options = placeOptions(roster, typed.duty_unit ?? row.duty_unit)
+  const options: Partial<Record<BulkField, string[]>> = {
+    ...placeOptions(roster, typed.duty_unit ?? row.duty_unit),
+    position: positionOptions(roster, 'ar'),
+  }
   const carried = unchecked ? {} : placeInSiteBox(row)
   // Editing a whole person may move them; a problem row shows too little to clear a box.
   const moved = onCancel ? { duty_post: postAfter(row, typed) } : {}
@@ -54,7 +59,7 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, typed, unchecked, ros
         const value = typed[field] ?? (field === 'duty_post' ? moved.duty_post : undefined) ?? carried[field] ?? shownValue(row, field)
         const isDate = DATE_FIELDS.includes(field)
         const ltr = isDate || ['id', 'contact', 'uae_id_no', 'passport_no'].includes(field)
-        const place = PLACE_FIELDS.find((name) => name === field)
+        const suggestions = options[field]
         const props = {
           id,
           name: field,
@@ -76,14 +81,14 @@ export function BulkRowEditor({ row, fields = BULK_FIELDS, typed, unchecked, ros
                 <Label htmlFor={id} className="text-[0.86rem] font-bold normal-case tracking-normal text-foreground">{t(`employees.bulk.fields.${field}`)}</Label>
                 <Input
                   {...props}
-                  list={place && `${id}-list`}
+                  list={suggestions && `${id}-list`}
                   autoFocus={focusFirst && index === 0}
                   autoComplete="off"
                   dir={ltr ? 'ltr' : field === 'name_ar' ? 'rtl' : value ? 'auto' : undefined}
                   placeholder={field === 'id' ? 'T0000' : isDate ? '31/12/2026' : undefined}
                   className={ltr ? 'h-11 font-mono rtl:text-end' : 'h-11'}
                 />
-                {place && <datalist id={`${id}-list`}>{options[place].map((name) => <option key={name} value={name} />)}</datalist>}
+                {suggestions && <datalist id={`${id}-list`}>{suggestions.map((name) => <option key={name} value={name} label={unitLabel(name, t)} />)}</datalist>}
               </>
             )}
             {issue && (

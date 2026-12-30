@@ -16,8 +16,10 @@ export async function loadDutyRoster(): Promise<EmployeeLookupItem[]> {
   return employees
 }
 
-/** The duty roster, also the source of unit and post suggestions. */
+/** The duty roster, also the source of unit and post suggestions. Several screens share
+ *  it, so the query cache (`deviceCache.ts`) forgets it for all of them once refused. */
 export const dutyRosterQuery = queryOptions({
   queryKey: ['employees', 'lookup', 'duty-roster'],
   queryFn: loadDutyRoster,
+  meta: { dropOnRefusal: true },
 })

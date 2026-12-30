@@ -13,12 +13,14 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, Field
 
+from app.core.duty import DutyUnitName
+
 
 class DutyTransferMove(BaseModel):
     """One employee's destination. ``to_post`` is optional (unit-only moves)."""
 
     employee_id: str = Field(min_length=1, max_length=16)  # Employee.id is String(16)
-    to_unit: str = Field(min_length=1, max_length=128)
+    to_unit: DutyUnitName = Field(min_length=1, max_length=128)
     to_post: str | None = Field(default=None, max_length=128)
 
 
@@ -67,7 +69,7 @@ class DutyCoverCreate(BaseModel):
     """
 
     to_department: str | None = Field(default=None, max_length=128)
-    to_unit: str = Field(min_length=1, max_length=128)
+    to_unit: DutyUnitName = Field(min_length=1, max_length=128)
     to_post: str | None = Field(default=None, max_length=128)
     items: list[DutyCoverItem] = Field(min_length=1, max_length=100)
     letter: DutyCoverLetterRequest | None = None

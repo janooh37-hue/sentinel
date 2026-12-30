@@ -14,7 +14,7 @@ import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage, type DutyTransferResult, type EmployeeRead } from '@/lib/api'
 import { dutyRosterQuery } from '@/lib/dutyRoster'
-import { unitOptions, postsForUnit } from '@/lib/dutyUnits'
+import { unitLabel, unitOptions, postsForUnit } from '@/lib/dutyUnits'
 import { buildTransferRequest } from '@/pages/dutyLocations/transferRequest'
 import { loadTransferDefaults, saveTransferDefaults } from '@/pages/dutyLocations/transferDefaults'
 import { RecipientPickerField } from '@/components/application/fields/RecipientPickerField'
@@ -123,7 +123,7 @@ export function TransferEmployeeDialog({ open, employee, onOpenChange }: Props):
             {' — '}
             <span dir="auto">
               {employee.duty_unit
-                ? `${employee.duty_unit}${employee.duty_post ? ` · ${employee.duty_post}` : ''}`
+                ? `${unitLabel(employee.duty_unit, t)}${employee.duty_post ? ` · ${employee.duty_post}` : ''}`
                 : t('dutyLocations.unassigned')}
             </span>
           </DialogDescription>
@@ -147,7 +147,7 @@ export function TransferEmployeeDialog({ open, employee, onOpenChange }: Props):
               />
               <datalist id={unitListId}>
                 {units.map((u) => (
-                  <option key={u} value={u} />
+                  <option key={u} value={u} label={unitLabel(u, t)} />
                 ))}
               </datalist>
             </div>

@@ -61136,6 +61136,25 @@
             ],
             "title": "Duty Post"
           },
+          "works_with": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "الدوام الرسمي",
+                  "السرية الأولى",
+                  "السرية الثانية",
+                  "السرية الثالثة",
+                  "السرية الرابعة",
+                  "السرية الخامسة"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Works With"
+          },
           "notes": {
             "anyOf": [
               {
@@ -61815,6 +61834,25 @@
             ],
             "title": "Duty Post"
           },
+          "works_with": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "الدوام الرسمي",
+                  "السرية الأولى",
+                  "السرية الثانية",
+                  "السرية الثالثة",
+                  "السرية الرابعة",
+                  "السرية الخامسة"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Works With"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -61905,6 +61943,25 @@
               }
             ],
             "title": "Duty Post"
+          },
+          "works_with": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "الدوام الرسمي",
+                  "السرية الأولى",
+                  "السرية الثانية",
+                  "السرية الثالثة",
+                  "السرية الرابعة",
+                  "السرية الخامسة"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Works With"
           },
           "status": {
             "type": "string",
@@ -62239,6 +62296,25 @@
               }
             ],
             "title": "Duty Post"
+          },
+          "works_with": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "الدوام الرسمي",
+                  "السرية الأولى",
+                  "السرية الثانية",
+                  "السرية الثالثة",
+                  "السرية الرابعة",
+                  "السرية الخامسة"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Works With"
           },
           "notes": {
             "anyOf": [
@@ -62829,6 +62905,25 @@
               }
             ],
             "title": "Duty Post"
+          },
+          "works_with": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "الدوام الرسمي",
+                  "السرية الأولى",
+                  "السرية الثانية",
+                  "السرية الثالثة",
+                  "السرية الرابعة",
+                  "السرية الخامسة"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Works With"
           },
           "notes": {
             "anyOf": [
@@ -66564,6 +66659,11 @@
           "department": {
             "type": "string",
             "title": "Department"
+          },
+          "duty_unit": {
+            "type": "string",
+            "title": "Duty Unit",
+            "default": "الدوام الرسمي"
           },
           "duty_post": {
             "type": "string",

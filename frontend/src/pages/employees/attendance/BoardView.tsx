@@ -4,6 +4,7 @@
  */
 
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -57,7 +58,7 @@ export function BoardView({ rows, operationalDate, now, graceMinutes, onOpenEmpl
         return (
           <section key={`${unit}-${shiftCode}`}>
             <header className="flex flex-wrap items-center gap-2.5 text-foreground">
-              <h3 className="text-[0.9em] font-extrabold">{shiftLabel} · <bdi>{unit}</bdi></h3>
+              <h3 className="text-[0.9em] font-extrabold">{shiftLabel} · <bdi>{unitLabel(unit, t)}</bdi></h3>
               <div className="ms-auto flex flex-wrap gap-2 text-[0.76em] text-muted-foreground">
                 <span className="font-mono">{t('attendance.board.seenOf', { seen: summary.seen, due: summary.due })}</span>
                 <span>{t('attendance.register.posts', { count: posts.size })}</span>

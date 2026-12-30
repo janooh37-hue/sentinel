@@ -46,3 +46,9 @@ def test_render_english_uses_english_name_and_month():
     pairs = [_pair("G1", "أحمد", "Ahmed", date(2026, 7, 5), date(2026, 7, 9))]
     out = ds.render_leave_digest("Alpha", date(2026, 7, 1), pairs, "en")
     assert "July" in out and "Ahmed" in out
+
+
+def test_render_names_female_staff_in_the_message_language():
+    unit = "العنصر النسائي"
+    assert 'unit "Female Staff"' in ds.render_leave_digest(unit, date(2026, 7, 1), [], "en")
+    assert f"«{unit}»" in ds.render_leave_digest(unit, date(2026, 7, 1), [], "ar")

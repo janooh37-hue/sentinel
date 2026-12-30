@@ -537,6 +537,7 @@ def test_corrected_number_stays_reserved_for_new_employees(setup):
         created = client.post("/api/v1/employees", json={"id": candidate, "name_en": "GAMMA"})
         assert created.status_code == 409, created.text
         assert created.json()["error"]["code"] == "EMPLOYEE_ID_TAKEN"
+        assert created.json()["error"]["details"]["owner_id"] == "G300"
     assert db.get(Employee, "G100") is None
     assert (
         client.post("/api/v1/employees", json={"id": "G500", "name_en": "GAMMA"}).status_code == 201
