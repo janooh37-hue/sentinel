@@ -194,6 +194,15 @@ describe('Books Ledger desk', () => {
     await waitFor(() => expect(screen.getByLabelText('URL')).toHaveTextContent('post=42'))
   })
 
+  it('keeps an open Record on the page when a later lookup fails', async () => {
+    const qc = mount('/ledger?tab=books&box=inbox&book=7')
+    expect(await screen.findByRole('article', { name: 'Staff instruction' })).toBeInTheDocument()
+    vi.mocked(postApi.sourceOf).mockRejectedValue(new Error('Offline'))
+    await qc.invalidateQueries({ queryKey: ['book-post', 'source'] })
+    await waitFor(() => expect(qc.getQueryCache().find({ queryKey: ['book-post', 'source'], exact: false })?.state.status).toBe('error'))
+    expect(screen.getByRole('article', { name: 'Staff instruction' })).toBeInTheDocument()
+  })
+
   it('refreshes the Record after it is marked done here', async () => {
     mail = [sent({ sender: { id: 2, name: 'Khalid', name_ar: null } })]
     const qc = mount('/ledger?tab=books&box=inbox&post=42')
@@ -227,6 +236,8 @@ describe('Books Ledger desk', () => {
     expect(postApi.source).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: i18n.t('ledger.post.writeWithBook') }))
     expect(screen.getByLabelText('URL').textContent).toBe('?tab=books&folder=3&post=book%3A7')
+    await userEvent.click(screen.getByRole('button', { name: 'Browser Back' }))
+    expect(screen.getByLabelText('URL').textContent).toBe('?tab=books&folder=3&book=7')
   })
 
   it('selects a Record folder in place of the box', async () => {

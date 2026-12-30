@@ -205,7 +205,8 @@ function RecordPage({ bookId, ...props }: { bookId: number; close: () => void; e
     }, { replace: true, state: location.state })
   }, [location.state, postId, setParams])
   // Never fall back to the dossier on a failure: it does not record an opening.
-  if (source.isError) return <div className="space-y-4 p-6">
+  // A later failed refresh keeps an open dossier and any dialog in it.
+  if (source.isError && !source.data) return <div className="space-y-4 p-6">
     <Button variant="ghost" onClick={props.close}><ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />{t(prefix + 'back')}</Button>
     <p role="alert">{apiErrorMessage(source.error)}</p>
     <Button variant="outline" disabled={source.isFetching} onClick={() => void source.refetch()}>{t('ledger.booksDesk.retry')}</Button>
@@ -230,6 +231,8 @@ export function PostDesk({ direct, settings }: {
   const { has } = useCapabilities()
   const page = useUrlOverlay('post', [], ['book'])
   const bookPage = useUrlOverlay('book', [], ['post'])
+  // Writing about an open Record steps forward from it, so Back returns to the Record.
+  const writer = useUrlOverlay('post')
   const bookId = !page.value && /^[1-9]\d*$/.test(bookPage.value ?? '') ? Number(bookPage.value) : null
   const reading = !!page.value || bookId !== null
   const box = LEDGER_BOXES.find(key => key === params.get('box')) ?? 'inbox'
@@ -326,7 +329,7 @@ export function PostDesk({ direct, settings }: {
     if (id === null) choose('inbox')
     else go(copy => copy.set('folder', String(id)))
   }
-  function show(value: string, handoff?: PostDetail) { setSent(handoff); setExpanded(false); page.open(value, direct ? { workspace: null, chat: null } : undefined) }
+  function show(value: string, handoff?: PostDetail) { setSent(handoff); setFiledId(null); setExpanded(false); page.open(value, direct ? { workspace: null, chat: null } : undefined) }
   const total = listing.data?.total ?? 0
   const compose = !!mine.length && <Button className="min-h-11 xl:border xl:border-rail-faint/60! xl:bg-rail-2 xl:text-white xl:hover:bg-rail-3 xl:focus-visible:ring-white xl:focus-visible:ring-offset-rail" onClick={() => show('new')}><PenLine aria-hidden className="size-4" />{t(prefix + 'write')}</Button>
   const newBook = canStartLedgerBook(has, user) && <Link to={serviceHref(LEDGER_BOOK_SERVICE)}
@@ -469,7 +472,7 @@ export function PostDesk({ direct, settings }: {
       </div>}
     </div>
     {page.value ? <div className="flex min-h-0 min-w-0 flex-1 flex-col"><PostPage key={page.value} value={page.value} close={page.close} show={show} initial={sent?.id === Number(page.value) ? sent : undefined} expand={() => setExpanded(!expanded)} expanded={expanded} department={department} /></div>
-      : bookId !== null ? <div className="flex min-h-0 min-w-0 flex-1 flex-col"><RecordPage key={bookId} bookId={bookId} close={bookPage.close} expand={() => setExpanded(!expanded)} expanded={expanded} onWrite={() => show(`book:${bookId}`)} /></div>
+      : bookId !== null ? <div className="flex min-h-0 min-w-0 flex-1 flex-col"><RecordPage key={bookId} bookId={bookId} close={bookPage.close} expand={() => setExpanded(!expanded)} expanded={expanded} onWrite={() => { setExpanded(false); writer.open(`book:${bookId}`, { book: null }) }} /></div>
       : <div className="hidden min-w-0 flex-1 place-content-center justify-items-center gap-4 px-6 text-center text-muted-foreground xl:grid"><MailOpen strokeWidth={1.25} className="size-10" aria-hidden /><p>{t(desk + 'choose')}</p></div>}
   </section>
 }
