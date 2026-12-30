@@ -157,6 +157,8 @@ function AccountSection(): React.JSX.Element {
         return t('access.roleName.inmate_reporter')
       case 'fleet_reporter':
         return t('access.roleName.fleet_reporter')
+      case 'correspondent':
+        return t('access.roleName.correspondent')
       default:
         return t('settings.account.roleOperator')
     }

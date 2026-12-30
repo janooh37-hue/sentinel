@@ -393,15 +393,16 @@ def generate_document(
             "This role revises only its own General Books here.",
             http_status=403,
         )
-    if (
-        document_service.effective_document_service(payload.template_id) == "Report"
-        and not is_scoped_role(user)
-        and book_service.signs_only_own_reports(db, user)
-    ):
-        # Their Report is the Word Report, signed as themselves; a rendered one names anyone.
-        raise AppError(
-            "REPORT_WORD_ONLY", "Your account writes Reports only in Word.", http_status=403
-        )
+    if not is_scoped_role(user) and book_service.signs_only_own_reports(db, user):
+        # Their Report is the Word Report, signed as themselves. A rendered one names
+        # anyone, and a General Book written over it would drop their name.
+        revised = db.get(Book, payload.revise_of_book_id) if payload.revise_of_book_id else None
+        if document_service.effective_document_service(payload.template_id) == "Report" or (
+            revised is not None and revised.ref_number.startswith("REPORT-")
+        ):
+            raise AppError(
+                "REPORT_WORD_ONLY", "Your account writes Reports only in Word.", http_status=403
+            )
     revise_book: Book | None = None
     already_named: set[str] = set()
     if is_scoped_role(user):

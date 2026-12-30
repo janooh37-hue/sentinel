@@ -390,7 +390,7 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
         "books.author",
         "books",
         "Edit own papers",
-        "تعديل الأوراق الخاصة",
+        "تعديل الأوراق التي أنشأها الشخص",
         "Write in Word and correct only the General Books and Reports the person created. "
         "Their Reports carry their own name and signature.",
         "الكتابة في وورد وتصحيح الكتب العامة والتقارير التي أنشأها الشخص فقط. "

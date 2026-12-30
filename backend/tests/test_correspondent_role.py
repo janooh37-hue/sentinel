@@ -202,7 +202,7 @@ def test_report_carries_the_authors_own_name_and_signature(env: FleetEnv, guard:
     refused = client.post(url, json={"subject": "s", "signer_employee_id": "G7101"})
     assert (refused.status_code, _code(refused)) == (403, "REPORT_IDENTITY_MISMATCH")
     unsigned = client.post(url, json={"subject": "s", "signer_employee_id": guard.employee_id})
-    assert (unsigned.status_code, _code(unsigned)) == (409, "SIGNATURE_REQUIRED")
+    assert (unsigned.status_code, _code(unsigned)) == (409, "REPORT_SIGNATURE_REQUIRED")
     # The rendered path takes any signer, so it is closed.
     rendered = client.post(
         f"{API}/documents/generate",
@@ -224,6 +224,23 @@ def test_report_carries_the_authors_own_name_and_signature(env: FleetEnv, guard:
     assert version.fields["signer_employee_id"] == guard.employee_id
     assert version.fields["signed"] is True and version.signed_by_user_id == guard.id
     assert report.approval_state == "approved"
+
+    # Neither a General Book written over it nor a lost permission drops the name.
+    overwritten = client.post(
+        f"{API}/documents/generate",
+        json={
+            "template_id": "General Book",
+            "employee_id": None,
+            "fields": {"subject": "s", "body": "<p>b</p>"},
+            "revise_of_book_id": report.id,
+            "commit": True,
+        },
+    )
+    assert (overwritten.status_code, _code(overwritten)) == (403, "REPORT_WORD_ONLY")
+    perm_service.set_user_override(env.db, guard.id, "books.author", "deny")
+    renamed = client.post(url, json={"subject": "s", "signer_employee_id": "G7101"})
+    assert (renamed.status_code, _code(renamed)) == (403, "REPORT_IDENTITY_MISMATCH")
+    perm_service.set_user_override(env.db, guard.id, "books.author", None)
 
     # Reopened and corrected, it is approved again on finish, as for other staff.
     assert client.post(f"{API}/books/{report.id}/word-sessions").status_code == 201
@@ -477,8 +494,9 @@ def test_supervisor_reviews_a_guards_item_without_approval_rights(
 
 
 def test_migration_preserves_shared_correspondence(tmp_path: Path) -> None:
+    before, revision = "0157_duty_supervisor_site", "0158_books_ledger_team"
     config = _config(tmp_path / "team.db")
-    command.upgrade(config, "0156_employee_places")
+    command.upgrade(config, before)
     engine = create_engine(config.get_main_option("sqlalchemy.url"))
     with engine.begin() as db:
         db.execute(text("DELETE FROM role_permissions"))
@@ -492,14 +510,13 @@ def test_migration_preserves_shared_correspondence(tmp_path: Path) -> None:
         db.execute(
             text(
                 "INSERT INTO users (id, email, password_hash, role, status) "
-                "VALUES (1, 'a', 'x', 'operator', 'active'), (2, 'b', 'x', 'operator', 'active')"
+                "VALUES (1, 'a', 'x', 'operator', 'active')"
             )
         )
         db.execute(
             text(
-                "INSERT INTO user_permissions (user_id, capability, effect, expires_at) VALUES "
-                "(1, 'books.ledger', 'deny', NULL), "
-                "(2, 'books.ledger', 'grant', '2027-03-04 05:06:07.000000')"
+                "INSERT INTO user_permissions (user_id, capability, effect) "
+                "VALUES (1, 'books.ledger', 'deny')"
             )
         )
 
@@ -507,16 +524,24 @@ def test_migration_preserves_shared_correspondence(tmp_path: Path) -> None:
         with engine.connect() as db:
             return [tuple(row) for row in db.execute(text(query))]
 
-    team = "WHERE capability = 'books.ledger_team' ORDER BY 1"
-    command.upgrade(config, "0157_books_ledger_team")
-    assert read(f"SELECT role FROM role_permissions {team}") == [("manager",), ("operator",)]
-    assert read(f"SELECT user_id, effect, expires_at FROM user_permissions {team}") == [
-        (1, "deny", None),
-        (2, "grant", "2027-03-04 05:06:07.000000"),
-    ]
-    command.downgrade(config, "0156_employee_places")
-    assert read(f"SELECT role FROM role_permissions {team}") == []
-    assert len(read("SELECT * FROM user_permissions")) == 2
-    command.upgrade(config, "0157_books_ledger_team")
-    assert len(read(f"SELECT role FROM role_permissions {team}")) == 2
+    team = "SELECT role FROM role_permissions WHERE capability = 'books.ledger_team' ORDER BY 1"
+    overrides = "SELECT capability, effect FROM user_permissions"
+    for _ in range(2):
+        command.upgrade(config, revision)
+        assert read(team) == [("manager",), ("operator",)]
+        # A copied denial would outlive the day the ledger is given back.
+        assert read(overrides) == [("books.ledger", "deny")]
+        command.downgrade(config, before)
+        assert read(team) == []
     engine.dispose()
+
+
+def test_giving_the_ledger_back_restores_the_shared_inbox(env: FleetEnv) -> None:
+    clerk = _person(env.db, "G8050", "Clerk")
+    clerk.role = "operator"
+    env.db.commit()
+    assert ld_org.inbox_departments(env.db, clerk) == ["Security"]
+    perm_service.set_user_override(env.db, clerk.id, "books.ledger", "deny")
+    assert ld_org.inbox_departments(env.db, clerk) == []
+    perm_service.set_user_override(env.db, clerk.id, "books.ledger", None)
+    assert ld_org.inbox_departments(env.db, clerk) == ["Security"]

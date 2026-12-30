@@ -7156,7 +7156,7 @@
   },
   "errors": {
     "reportWordOnly": "Your account writes Reports only in Word.",
-    "signatureRequired": "Save your signature before writing a Report.",
+    "reportSignatureRequired": "Save your signature before writing a Report.",
     "generic": "Something went wrong",
     "network": "Could not reach the server",
     "managerInactive": "The chosen signing manager is no longer active. Choose another manager.",
@@ -7793,7 +7793,7 @@
   },
   "application": {
     "ownSigner": {
-      "label": "Signed by you",
+      "label": "Signer",
       "signatureAlt": "Your signature",
       "add": "Add your signature"
     },
@@ -9425,7 +9425,7 @@
         "fleet_reporter": "Fleet reporter",
         "fleet_reporterHint": "Manage fleet records and submit vehicle papers for approval",
         "correspondent": "Correspondence author",
-        "correspondentHint": "For guards and supervisors: Books Ledger, General Books and Reports, own papers only"
+        "correspondentHint": "For guards and supervisors: Books Ledger, General Books and Reports. They open only papers they wrote, received or review."
       }
     },
     "active": {

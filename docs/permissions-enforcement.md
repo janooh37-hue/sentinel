@@ -712,7 +712,8 @@ any upload. Included papers follow their own rule: the creator manages them.
 (`book_service.signs_only_own_reports`, with every scoped role) is signed by their linked
 employee, with a saved signature, checked at creation and again at Finish
 (`word_book_service.require_own_signature`). Rendering a Report through
-`POST /documents/generate` is refused, since that path takes any signer. The Report is
+`POST /documents/generate` is refused, since that path takes any signer, and so is writing a
+General Book over their Report. Denying `books.author` takes editing away, not this rule. The Report is
 approved when they finish it, as for other normal users.
 
 **Shared correspondence.** Belonging to a department and seeing its shared correspondence are
@@ -723,8 +724,9 @@ hold it. Without it, a member ranked supervisor or higher in that department, or
 manage it, has it from the position, unless an explicit deny says otherwise. A message
 addressed only to a department therefore does not reach its guards.
 
-**Migration `0157_books_ledger_team`** copies every role row and user override of
-`books.ledger` to `books.ledger_team` with the same effect and expiry, so nobody's access changes.
+**Migration `0158_books_ledger_team`** copies every role row of `books.ledger` to
+`books.ledger_team`, so nobody's access changes. User overrides of `books.ledger` are not
+copied: that id still opens and closes the whole ledger on its own.
 
 **Tests:** `backend/tests/test_correspondent_role.py`; `test_ld_copies.py` runs its publication
 flow with a correspondent as the author.

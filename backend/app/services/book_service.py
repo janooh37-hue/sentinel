@@ -56,7 +56,7 @@ from app.core.form_kind import (
     word_draft_service,
 )
 from app.core.form_policy import BRANCH_MANAGER_STAGE_FORMS, BRANCH_SIGNED_FORMS
-from app.core.permissions import WRITE_CATEGORY_CAP_PREFIX
+from app.core.permissions import WRITE_CATEGORY_CAP_PREFIX, default_caps_for_role
 from app.core.record_categories import (
     LEGACY_CATEGORY_RECORD_CATEGORY,
     SERVICE_RECORD_CATEGORY,
@@ -1396,10 +1396,14 @@ def require_author_access(db: Session, user: User, book: Book | None = None) -> 
 
 def signs_only_own_reports(db: Session, user: User) -> bool:
     """The user's Reports always carry their own name and signature: every scoped
-    role, and anyone who edits only their own papers."""
+    role, and anyone who edits only their own papers. Denying ``books.author`` to
+    such a role takes editing away, never this rule."""
     return is_scoped_role(user) or (
-        perm_service.has_capability(db, user, "books.author")
-        and not perm_service.has_capability(db, user, "books.edit")
+        not perm_service.has_capability(db, user, "books.edit")
+        and (
+            perm_service.has_capability(db, user, "books.author")
+            or "books.author" in default_caps_for_role(user.role)
+        )
     )
 
 

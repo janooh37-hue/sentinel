@@ -603,6 +603,11 @@ def discard_template_session(db: Session, *, user: User, session_id: int) -> Non
     shutil.rmtree(Path(session.working_path).parent, ignore_errors=True)
 
 
+def _signature_required(user: User) -> AppError:
+    code = "SIGNATURE_REQUIRED" if is_scoped_role(user) else "REPORT_SIGNATURE_REQUIRED"
+    return AppError(code, "Save your signature before writing a Report.", http_status=409)
+
+
 def require_own_signature(
     db: Session, user: User, signer_employee_id: str | None, *, sign: bool = True
 ) -> None:
@@ -626,9 +631,7 @@ def require_own_signature(
         )
     _name, _title, signature = report_service._resolve_signer(db, user.employee_id)
     if signature is None:
-        raise AppError(
-            "SIGNATURE_REQUIRED", "Save your signature before writing a Report.", http_status=409
-        )
+        raise _signature_required(user)
 
 
 def create_report_word_book(
@@ -946,11 +949,7 @@ def finish_word_session(
         if session.sign_on_finish and session.signer_employee_id:
             _n, _t, sig = report_service._resolve_signer(db, session.signer_employee_id)
             if sig is None and own_name and session.signer_employee_id == user.employee_id:
-                raise AppError(
-                    "SIGNATURE_REQUIRED",
-                    "Save your signature before finishing a Report.",
-                    http_status=409,
-                )
+                raise _signature_required(user)
             if sig is not None:
                 db.flush()  # version needs a document_id for render_signed_artifact
                 # fields MUST stay {} here → routes render_signed_artifact to

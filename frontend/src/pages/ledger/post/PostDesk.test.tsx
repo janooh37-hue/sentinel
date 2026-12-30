@@ -9,9 +9,9 @@ import { PostDesk } from './PostDesk'
 vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ status: 'authed', user: { id: 1 } }) }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => false }) }))
 
-function mount(draft: boolean, failure: number) {
+function mount(draft: boolean, failure: number, inbox = ['HR']) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  client.setQueryData(['ld-org', 1], { mine: ['HR'], inbox: ['HR'], people: [], departments: ['HR'], department_names: {}, department_labels: {} })
+  client.setQueryData(['ld-org', 1], { mine: ['HR'], inbox, people: [], departments: ['HR'], department_names: {}, department_labels: {} })
   client.setQueryData(['notifications', 'counts'], { book_post: 1 })
   const message = {
     id: 42, sender: { id: draft ? 1 : 2, name: 'Test' }, subject: 'Original', kind: 'new', revision: 1,
@@ -100,4 +100,13 @@ it.each([true, false])('shows shared department places only to those who share i
   expect(folders > 0).toBe(shares)
   // Writing for the department stays open to every member.
   expect(screen.getAllByRole('button', { name: 'Compose' })[0]).toBeInTheDocument()
+})
+
+it.each([[['HR'], 1], [[], 0]])('offers filing only with department folders to file into (%j)', async (inbox, buttons) => {
+  const { recover } = mount(false, 503, inbox as string[])
+  const retry = await screen.findByRole('button', { name: 'Try again' })
+  recover()
+  fireEvent.click(retry)
+  await screen.findByText('P-42', {}, { timeout: 3000 })
+  expect(screen.queryAllByRole('button', { name: 'File in folders' })).toHaveLength(buttons as number)
 })

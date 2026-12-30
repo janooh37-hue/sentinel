@@ -1,9 +1,10 @@
 """Give a department's shared correspondence its own capability.
 
 ``books.ledger`` used to open Books Ledger together with the shared correspondence
-of the person's department. Every role and every per-user override that carried it
-now carries ``books.ledger_team`` too, with the same effect and expiry, so nobody's
-access changes.
+of the person's department. Every role that carried it now carries
+``books.ledger_team`` too, so nobody's access changes. Per-user overrides of
+``books.ledger`` are not copied: it still closes and opens the whole ledger, and a
+copied denial would keep the shared part closed after the ledger is given back.
 """
 
 from collections.abc import Sequence
@@ -11,8 +12,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0157_books_ledger_team"
-down_revision: str | Sequence[str] | None = "0156_employee_places"
+revision: str = "0158_books_ledger_team"
+down_revision: str | Sequence[str] | None = "0157_duty_supervisor_site"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -23,13 +24,6 @@ def upgrade() -> None:
             "INSERT OR IGNORE INTO role_permissions (role, capability) "
             "SELECT role, 'books.ledger_team' FROM role_permissions "
             "WHERE capability = 'books.ledger'"
-        )
-    )
-    op.execute(
-        sa.text(
-            "INSERT OR IGNORE INTO user_permissions (user_id, capability, effect, expires_at) "
-            "SELECT user_id, 'books.ledger_team', effect, expires_at "
-            "FROM user_permissions WHERE capability = 'books.ledger'"
         )
     )
 

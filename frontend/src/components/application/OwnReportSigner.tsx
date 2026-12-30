@@ -39,7 +39,7 @@ export function OwnReportSigner({ user }: { user: SessionUser }): React.JSX.Elem
       </div>
       {signature.data === null && (
         <div className="mt-2 flex flex-wrap items-center gap-3">
-          <p className="text-sm text-warning">{t('errors.signatureRequired')}</p>
+          <p className="text-sm text-warning">{t('errors.reportSignatureRequired')}</p>
           <Button type="button" variant="outline" className="min-h-11" onClick={() => setDrawing(true)}>{t('application.ownSigner.add')}</Button>
         </div>
       )}
@@ -52,7 +52,7 @@ export function OwnReportSigner({ user }: { user: SessionUser }): React.JSX.Elem
       <DialogRoot open={drawing} onOpenChange={(open) => { if (!save.isPending) setDrawing(open) }}>
         <DialogContent>
           <DialogHeader><DialogTitle>{t('application.ownSigner.add')}</DialogTitle></DialogHeader>
-          <div className="px-4 pb-4">
+          <div className="p-4">
             <SignatureDrawPanel showSaveToProfile={false} busy={save.isPending} onUse={(dataUrl) => { save.mutate(dataUrl) }} />
             {save.isError && <p role="alert" className="mt-2 text-sm text-destructive-text">{apiErrorMessage(save.error)}</p>}
           </div>

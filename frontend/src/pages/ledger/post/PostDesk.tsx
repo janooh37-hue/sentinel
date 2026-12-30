@@ -77,9 +77,9 @@ function Envelope({ row, directory, own, selected, onOpen }: { row: PostRow; dir
   </button>
 }
 
-function PostPage({ value, close, show, initial, expand, expanded, department }: {
+function PostPage({ value, close, show, initial, expand, expanded, department, canFile }: {
   value: string; close: () => void; show: (value: string, sent?: PostDetail) => void; initial?: PostDetail
-  expand: () => void; expanded: boolean; department: string | null
+  expand: () => void; expanded: boolean; department: string | null; canFile: boolean
 }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -152,7 +152,7 @@ function PostPage({ value, close, show, initial, expand, expanded, department }:
     {current.data?.ref && !writing ? <Reader post={current.data} onClose={close} canSend onCompose={kind => show(`${kind}:${id}`)} onChange={changed}
       toolbar={<>
         <Button variant="ghost" className="hidden size-11 xl:inline-flex" aria-label={t(desk + (expanded ? 'collapse' : 'expand'))} onClick={expand}><Expand aria-hidden className="size-4" /></Button>
-        {!current.data.revoked && <FolderActions kind="post" ids={[id]} onChange={refresh} />}
+        {canFile && !current.data.revoked && <FolderActions kind="post" ids={[id]} onChange={refresh} />}
         {current.data.state === 'released' && !current.data.previous && <WorkActions postId={id} onChange={changed} />}
       </>} /> : <Compose draft={draft} source={writing ? (current.data ?? null) : (parent.data ?? null)} kind={draft?.kind ?? (writing ? mode : 'new')}
       linkMissed={!!created && !!draft && !createdBook && !draft.links.some(item => item.book_id === created.id)}
@@ -355,7 +355,7 @@ export function PostDesk({ direct, settings }: {
         {wide && !full && <RelatedSearch target="records" query={q} />}
       </div>}
       {box === 'previous' && !wide && <label className="flex min-h-11 shrink-0 items-center gap-2 border-b px-3 text-sm"><input type="checkbox" checked={previousArchive} onChange={e => { setPreviousArchive(e.target.checked); setOffset(0) }} />{t(desk + 'previousArchive')}</label>}
-      <SelectionBar selection={selection} kind="post" department={wide ? null : department} onChange={() => void query.refetch()} />
+      <SelectionBar selection={selection} kind="post" canFile={!personal} department={wide ? null : department} onChange={() => void query.refetch()} />
       <div ref={list} className="min-h-0 flex-1 overflow-y-auto" aria-busy={query.isFetching}>
         {directory.isError && <p className="p-3 text-sm" role="alert">{apiErrorMessage(directory.error)}</p>}
         {directory.data && !mine.length && <p className="border-b p-3 text-sm text-muted-foreground">{t(desk + 'noDepartment')}</p>}
@@ -375,7 +375,7 @@ export function PostDesk({ direct, settings }: {
         <Button variant="ghost" className="size-11" aria-label={t(prefix + 'next')} disabled={offset + pageSize >= total} onClick={() => setOffset(offset + pageSize)}><ChevronRight className="size-4 rtl:rotate-180" aria-hidden /></Button>
       </div>}
     </div>
-    {page.value ? <div className="flex min-h-0 min-w-0 flex-1 flex-col"><PostPage key={page.value} value={page.value} close={page.close} show={show} initial={sent?.id === Number(page.value) ? sent : undefined} expand={() => setExpanded(!expanded)} expanded={expanded} department={department} /></div>
+    {page.value ? <div className="flex min-h-0 min-w-0 flex-1 flex-col"><PostPage key={page.value} value={page.value} close={page.close} show={show} initial={sent?.id === Number(page.value) ? sent : undefined} expand={() => setExpanded(!expanded)} expanded={expanded} department={department} canFile={!personal} /></div>
       : <div className="hidden min-w-0 flex-1 place-content-center justify-items-center gap-4 px-6 text-center text-muted-foreground xl:grid"><MailOpen strokeWidth={1.25} className="size-10" aria-hidden /><p>{t(desk + 'choose')}</p></div>}
   </section>
 }
