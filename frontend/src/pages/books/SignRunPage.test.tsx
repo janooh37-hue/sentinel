@@ -1,8 +1,9 @@
+import { useSyncExternalStore } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { createMemoryRouter, Outlet, RouterProvider, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api, ApiError, type ApprovalLogItem, type BookRead, type BookVersionRead } from '@/lib/api'
@@ -13,10 +14,19 @@ import { toast } from '@/lib/toast'
 import { fetchPendingSignatureRun } from '@/lib/approvals'
 import { SignRunPage } from './SignRunPage'
 
+const account = vi.hoisted(() => {
+  const listeners = new Set<() => void>()
+  const as = (id: number) => ({ status: 'authed', user: { id, scoped_role: null } })
+  return {
+    value: as(7),
+    subscribe: (tell: () => void) => { listeners.add(tell); return () => { listeners.delete(tell) } },
+    switchTo(id: number) { this.value = as(id); listeners.forEach((tell) => tell()) },
+  }
+})
 const caps = vi.hoisted(() => ({ allowed: new Set<string>(['books.approve']) }))
 
 vi.mock('@/lib/authContext', () => ({
-  useAuth: () => ({ status: 'authed', user: { id: 7, scoped_role: null } }),
+  useAuth: () => useSyncExternalStore(account.subscribe, () => account.value),
 }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ has: (cap: string) => caps.allowed.has(cap), capabilities: caps.allowed, isLoading: false }),
@@ -182,22 +192,25 @@ function renderRun(initialEntry = '/books/approvals/run', state?: unknown) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  render(
+  // A data router, as in the app: leaving with typed text is held by it.
+  const router = createMemoryRouter([{
+    element: <><Outlet /><LocationProbe /></>,
+    children: [
+      { path: '/books/approvals/run', element: <SignRunPage /> },
+      { path: '/books/approvals', element: <div data-testid="worklist-page" /> },
+    ],
+  }], { initialEntries: ['/books/approvals', { pathname: initialEntry, state }], initialIndex: 1 })
+  const tree = () => (
     <QueryClientProvider client={qc}>
       <I18nextProvider i18n={i18n}>
         <KeyboardShortcutsProvider>
-          <MemoryRouter initialEntries={[{ pathname: initialEntry, state }]}>
-            <Routes>
-              <Route path="/books/approvals/run" element={<SignRunPage />} />
-              <Route path="/books/approvals" element={<div data-testid="worklist-page" />} />
-            </Routes>
-            <LocationProbe />
-          </MemoryRouter>
+          <RouterProvider router={router} />
         </KeyboardShortcutsProvider>
       </I18nextProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
-  return qc
+  const view = render(tree())
+  return Object.assign(qc, { router, unmountRun: view.unmount })
 }
 
 async function openSignConfirm(): Promise<HTMLElement> {
@@ -207,6 +220,7 @@ async function openSignConfirm(): Promise<HTMLElement> {
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  account.switchTo(7)
   caps.allowed = new Set(['books.approve'])
   await i18n.changeLanguage('en')
   vi.mocked(api.listApprovalLog).mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0 })
@@ -377,6 +391,76 @@ describe('SignRunPage', () => {
     expect(screen.getByRole('button', { name: /Later/ })).toBeDisabled()
     await act(async () => { checking.resolve(bookFor(items[0]!)); await checking.promise })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeEnabled())
+  })
+
+  it('keeps the forwarding note through a failed refresh', async () => {
+    useItems(items, { 1: { can_forward_to_branch: true } })
+    const user = userEvent.setup()
+    const qc = renderRun()
+    await user.click(await screen.findByRole('button', { name: 'Forward to branch manager' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByRole('textbox'), 'Please check the dates')
+    const readable = vi.mocked(api.getBook).getMockImplementation()!
+    vi.mocked(api.getBook).mockRejectedValue(new ApiError(503, 'BUSY', 'Busy'))
+    await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }).catch(() => undefined) })
+    expect(screen.getByDisplayValue('Please check the dates')).toBeInTheDocument()
+    vi.mocked(api.getBook).mockImplementation(readable)
+    await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }) })
+    expect(screen.getByDisplayValue('Please check the dates')).toBeInTheDocument()
+  })
+
+  it('asks before Stop here or Back throws away a typed reason', async () => {
+    useItems(items)
+    const user = userEvent.setup()
+    const { router } = renderRun()
+    await user.click(await screen.findByRole('button', { name: /Return for changes/ }))
+    await user.type(await screen.findByRole('textbox'), 'Wrong dates')
+
+    for (const leave of [
+      () => user.click(screen.getByRole('button', { name: 'Stop here' })),
+      () => act(async () => { await router.navigate(-1) }),
+    ]) {
+      await leave()
+      const ask = await screen.findByRole('dialog')
+      await user.click(within(ask).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(screen.getByDisplayValue('Wrong dates')).toBeInTheDocument()
+      expect(screen.getByTestId('location')).toHaveTextContent('/books/approvals/run')
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Stop here' }))
+    const ask = await screen.findByRole('dialog')
+    await user.click(within(ask).getAllByRole('button').find((button) => button.textContent !== 'Cancel')!)
+    expect(await screen.findByTestId('worklist-page')).toBeInTheDocument()
+  })
+
+  it('stays on the paper while its signature is being sent, whatever else fails', async () => {
+    useItems(items)
+    const user = userEvent.setup()
+    const qc = renderRun()
+    const dialog = await openSignConfirm()
+    const pending = deferred<BookRead>()
+    vi.mocked(api.signBook).mockReturnValue(pending.promise)
+    await user.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
+    vi.mocked(api.getBook).mockRejectedValue(new ApiError(503, 'BUSY', 'Busy'))
+    await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }).catch(() => undefined) })
+    expect(await screen.findByRole('button', { name: 'Next paper' })).toBeDisabled()
+    await act(async () => { await qc.router.navigate(-1) })
+    expect(screen.getByText('Paper 1 of 2')).toBeInTheDocument()
+    await act(async () => { pending.resolve({ ref_number: 'HR-0001' } as BookRead); await pending.promise })
+    expect(await screen.findByText('Paper 2 of 2')).toBeInTheDocument()
+  })
+
+  it('starts afresh when another account signs in', async () => {
+    useItems([items[0]!])
+    renderRun()
+    const dialog = await openSignConfirm()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
+    expect(await screen.findByText('Signed: 1')).toBeInTheDocument()
+    // The next signer of the same version, in the same tab.
+    act(() => account.switchTo(8))
+    expect(await screen.findByRole('heading', { name: 'First paper' })).toBeInTheDocument()
+    expect(screen.getByText('Paper 1 of 1')).toBeInTheDocument()
   })
 
   it('sends one request when the confirmation is activated twice', async () => {

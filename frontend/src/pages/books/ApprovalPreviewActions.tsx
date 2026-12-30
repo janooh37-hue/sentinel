@@ -15,6 +15,7 @@ import { useAuth } from '@/lib/authContext'
 import { bidi } from '@/lib/bidi'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
+import { useLeaveGuard } from '@/pages/permits/useLeaveGuard'
 import { DecisionReasonForm } from './DecisionReasonForm'
 import { RecordDecisionActions } from './RecordDecisionActions'
 
@@ -24,6 +25,8 @@ export interface ApprovalPreviewActionsHandle {
   openSign: () => boolean
   openReturn: () => boolean
   openReject: () => boolean
+  /** Leave the run by `go`: asks first when typed text would be lost, waits while a decision is sent. */
+  leave: (go: () => void) => void
 }
 
 export interface ApprovalPreviewActionsProps {
@@ -121,6 +124,11 @@ function ApprovalPreviewActions(
   const busy = decideMutation.isPending || signMutation.isPending || forwardBusy || verifying
   const isOpenFor = current != null && openFor === current.id
   const formOpen = decision !== null || signOpen || forwardOpen
+  const typed = (decision !== null && reason.trim() !== '') || (signOpen && signNote.trim() !== '') || forwardOpen
+  // The run is a page of its own, so Back and every link can leave it. The preview dialog is not.
+  const running = onNextPaper !== undefined
+  const guard = useLeaveGuard(running && typed, running && busy)
+  const nextPaper = (): void => { if (onNextPaper) guard.leave(onNextPaper) }
 
   interactionRef.current = onInteractionChange
   useEffect(() => {
@@ -162,6 +170,7 @@ function ApprovalPreviewActions(
       openDecision('return')
       return true
     },
+    leave: guard.leave,
     openReject: () => {
       if (!readable || !current || !canDecide || busy || signOpen || decision !== null || forwardOpen) return false
       openDecision('reject')
@@ -201,106 +210,115 @@ function ApprovalPreviewActions(
     >
       <p>{t(UNAVAILABLE_KEYS[reasonKey])}</p>
       {onNextPaper && (
-        <Button type="button" variant="secondary" size="sm" onClick={onNextPaper}>
+        <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={nextPaper}>
           {t('books.approval.runNextPaper')}
         </Button>
       )}
     </div>
   )
 
-  if (!canApprove && !canEdit) {
-    return onNextPaper ? unavailableNotice('permission') : null
-  }
-  if (detail.isError) {
-    if (accessLost && onNextPaper) return unavailableNotice('accessLost')
+  const renderActions = (): React.JSX.Element | null => {
+    if (!canApprove && !canEdit) {
+      return onNextPaper ? unavailableNotice('permission') : null
+    }
+    if (detail.isError) {
+      if (accessLost && onNextPaper) return unavailableNotice('accessLost')
+      return (
+        <div role="alert" className="flex flex-wrap items-center gap-2 border-t border-hairline px-4 py-2 text-sm">
+          {t('books.approvals.detailError')}
+          <Button type="button" size="sm" variant="outline" onClick={() => void detail.refetch()}>{t('common.retry')}</Button>
+          {onNextPaper && (
+            <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={nextPaper}>
+              {t('books.approval.runNextPaper')}
+            </Button>
+          )}
+        </div>
+      )
+    }
+    if (detail.isPending) return null
+    if (!book || !current) {
+      return onNextPaper ? unavailableNotice('unavailable') : null
+    }
+    if (!matches) {
+      return onNextPaper ? unavailableNotice('revision') : null
+    }
+    if (book.voided_at) {
+      return onNextPaper ? unavailableNotice('voided') : null
+    }
+    const word = canEdit && book.can_write && book.access_scope === 'full' && current.docx_url && (
+      <WordReopenButton book={book} isMobile={mobile} />
+    )
+    if (!canDecide) {
+      if (onNextPaper) {
+        const reasonKey: UnavailableReason = !canApprove
+          ? 'permission'
+          : book.approval_state !== 'pending'
+            ? 'decided'
+            : book.can_sign !== true
+              ? 'notYours'
+              : 'unavailable'
+        return unavailableNotice(reasonKey)
+      }
+      return word ? <div className="px-4 py-2 empty:hidden">{word}</div> : null
+    }
+
     return (
-      <div role="alert" className="flex flex-wrap items-center gap-2 border-t border-hairline px-4 py-2 text-sm">
-        {t('books.approvals.detailError')}
-        <Button type="button" size="sm" variant="outline" onClick={() => void detail.refetch()}>{t('common.retry')}</Button>
-        {onNextPaper && (
-          <Button type="button" size="sm" variant="secondary" onClick={onNextPaper}>
-            {t('books.approval.runNextPaper')}
-          </Button>
+      <div className={cn('max-h-[44dvh] shrink-0 space-y-2 overflow-y-auto border-t border-hairline px-4 py-3', className)}>
+        {!busy && !decision && word}
+        <RecordDecisionActions
+          busy={busy}
+          pending={signMutation.isPending ? 'sign' : decideMutation.isPending && decideMutation.variables?.act !== 'note' ? decideMutation.variables?.act : null}
+          review={isReport}
+          canForwardToBranch={canForward}
+          onForward={() => setForwardOpen(true)}
+          onReturn={() => openDecision('return')}
+          onReject={() => openDecision('reject')}
+          onSign={() => { setSignNote(''); setOpenFor(current.id); setSignOpen(true) }}
+          signButtonRef={signRef}
+        />
+        {decision && (
+          <DecisionReasonForm
+            act={decision}
+            reason={reason}
+            reasonValid={reason.trim().length > 0}
+            busy={busy}
+            allowMarks={false}
+            inputRef={reasonRef}
+            onReasonChange={setReason}
+            onCancel={() => setDecision(null)}
+            onConfirm={(act) => { submitDecision(act) }}
+          />
         )}
+        <ConfirmDialog
+          open={signOpen && isOpenFor}
+          onOpenChange={setSignOpen}
+          title={t(isReport ? 'books.approval.reviewConfirmTitle' : 'books.approval.signConfirmTitle')}
+          description={
+            <div className="space-y-3">
+              <p>{t(isReport ? 'books.approval.reviewConfirmBody' : 'books.approval.signConfirmBody', {
+                ref: bidi(book.ref_number), version: current.version_no, subject: bidi(book.subject ?? ''),
+              })}</p>
+              {signingBranch && (
+                <label className="block space-y-1 text-start">
+                  <span>{t('books.approval.branchNotes')}</span>
+                  <textarea dir="auto" rows={3} maxLength={1000} value={signNote} onChange={(event) => setSignNote(event.target.value)} className="block w-full rounded-lg border border-hairline bg-background px-3 py-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+                </label>
+              )}
+            </div>
+          }
+          confirmLabel={t(canForward ? 'books.fleetReporter.approveFinish' : isReport ? 'books.approval.markReviewed' : 'books.approval.signApprove')}
+          onConfirm={() => { if (isOpenFor) submitSign(signingBranch ? signNote : undefined) }}
+          returnFocusRef={signRef}
+        />
       </div>
     )
   }
-  if (detail.isPending) return null
-  if (!book || !current) {
-    return onNextPaper ? unavailableNotice('unavailable') : null
-  }
-  if (!matches) {
-    return onNextPaper ? unavailableNotice('revision') : null
-  }
-  if (book.voided_at) {
-    return onNextPaper ? unavailableNotice('voided') : null
-  }
-  const word = canEdit && book.can_write && book.access_scope === 'full' && current.docx_url && (
-    <WordReopenButton book={book} isMobile={mobile} />
-  )
-  if (!canDecide) {
-    if (onNextPaper) {
-      const reasonKey: UnavailableReason = !canApprove
-        ? 'permission'
-        : book.approval_state !== 'pending'
-          ? 'decided'
-          : book.can_sign !== true
-            ? 'notYours'
-            : 'unavailable'
-      return unavailableNotice(reasonKey)
-    }
-    return word ? <div className="px-4 py-2 empty:hidden">{word}</div> : null
-  }
 
   return (
-    <div className={cn('max-h-[44dvh] shrink-0 space-y-2 overflow-y-auto border-t border-hairline px-4 py-3', className)}>
-      {!busy && !decision && word}
-      <RecordDecisionActions
-        busy={busy}
-        pending={signMutation.isPending ? 'sign' : decideMutation.isPending && decideMutation.variables?.act !== 'note' ? decideMutation.variables?.act : null}
-        review={isReport}
-        canForwardToBranch={canForward}
-        onForward={() => setForwardOpen(true)}
-        onReturn={() => openDecision('return')}
-        onReject={() => openDecision('reject')}
-        onSign={() => { setSignNote(''); setOpenFor(current.id); setSignOpen(true) }}
-        signButtonRef={signRef}
-      />
-      {decision && (
-        <DecisionReasonForm
-          act={decision}
-          reason={reason}
-          reasonValid={reason.trim().length > 0}
-          busy={busy}
-          allowMarks={false}
-          inputRef={reasonRef}
-          onReasonChange={setReason}
-          onCancel={() => setDecision(null)}
-          onConfirm={(act) => { submitDecision(act) }}
-        />
-      )}
-      <ConfirmDialog
-        open={signOpen && isOpenFor}
-        onOpenChange={setSignOpen}
-        title={t(isReport ? 'books.approval.reviewConfirmTitle' : 'books.approval.signConfirmTitle')}
-        description={
-          <div className="space-y-3">
-            <p>{t(isReport ? 'books.approval.reviewConfirmBody' : 'books.approval.signConfirmBody', {
-              ref: bidi(book.ref_number), version: current.version_no, subject: bidi(book.subject ?? ''),
-            })}</p>
-            {signingBranch && (
-              <label className="block space-y-1 text-start">
-                <span>{t('books.approval.branchNotes')}</span>
-                <textarea dir="auto" rows={3} maxLength={1000} value={signNote} onChange={(event) => setSignNote(event.target.value)} className="block w-full rounded-lg border border-hairline bg-background px-3 py-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
-              </label>
-            )}
-          </div>
-        }
-        confirmLabel={t(canForward ? 'books.fleetReporter.approveFinish' : isReport ? 'books.approval.markReviewed' : 'books.approval.signApprove')}
-        onConfirm={() => { if (isOpenFor) submitSign(signingBranch ? signNote : undefined) }}
-        returnFocusRef={signRef}
-      />
-      {forwardOpen && canForward && (
+    <>
+      {renderActions()}
+      {/* Outside the actions, so that a failed refresh in between does not empty it. */}
+      {forwardOpen && canForward && !accessLost && (
         <ForwardToBranchDialog
           bookId={book.id}
           versionId={current.id}
@@ -314,6 +332,7 @@ function ApprovalPreviewActions(
           onBusyChange={setForwardBusy}
         />
       )}
-    </div>
+      {guard.element}
+    </>
   )
 })

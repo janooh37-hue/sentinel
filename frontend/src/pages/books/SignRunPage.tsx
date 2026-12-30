@@ -47,7 +47,13 @@ function formatReturnDate(iso: string, lang: string): string {
   }).format(new Date(iso))
 }
 
+/** Another account in this tab starts its own run: nothing decided or skipped carries over. */
 export function SignRunPage(): React.JSX.Element {
+  const { user } = useAuth()
+  return <SignRun key={user?.id ?? 0} />
+}
+
+function SignRun(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const location = useLocation()
@@ -176,9 +182,10 @@ export function SignRunPage(): React.JSX.Element {
       : APPROVALS_LOG_PATH
 
   const stopHere = (): void => {
-    if (actionState.busy) return
     // Replace so browser Back never reopens a finished or half-done run.
-    navigate(returnTo, { replace: true })
+    const go = (): void => { void navigate(returnTo, { replace: true }) }
+    if (actionsRef.current) actionsRef.current.leave(go)
+    else go()
   }
 
   const goThroughAgain = (): void => {
