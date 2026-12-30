@@ -11469,6 +11469,10 @@ export interface components {
             to_unit?: string | null;
             /** To Post */
             to_post?: string | null;
+            /** From Site */
+            from_site?: ("al_wathba_1" | "al_wathba_2") | null;
+            /** To Site */
+            to_site?: ("al_wathba_1" | "al_wathba_2") | null;
             /** Reason */
             reason?: string | null;
             duty_cover?: components["schemas"]["DutyCoverActivityRead"] | null;
@@ -11572,6 +11576,10 @@ export interface components {
             to_unit: string | null;
             /** To Post */
             to_post: string | null;
+            /** From Site */
+            from_site: ("al_wathba_1" | "al_wathba_2") | null;
+            /** To Site */
+            to_site: ("al_wathba_1" | "al_wathba_2") | null;
             /** Reason */
             reason: string | null;
             duty_cover: components["schemas"]["DutyCoverActivityRead"] | null;
@@ -15764,6 +15772,12 @@ export interface components {
             /** Duty Unit */
             duty_unit?: string | null;
             /**
+             * Site
+             * @default al_wathba_2
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
+            /**
              * Repeat
              * @default false
              */
@@ -16207,6 +16221,12 @@ export interface components {
         };
         /** DutySupervisorCreate */
         DutySupervisorCreate: {
+            /**
+             * Site
+             * @default al_wathba_2
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
             /** Duty Unit */
             duty_unit: string;
             /** Recipient Duty Post */
@@ -16216,6 +16236,11 @@ export interface components {
         DutySupervisorRead: {
             /** Id */
             id: number;
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
             /** Duty Unit */
             duty_unit: string;
             /** Recipient Duty Post */
@@ -16234,6 +16259,11 @@ export interface components {
             to_unit: string;
             /** To Post */
             to_post?: string | null;
+            /**
+             * To Site
+             * @description Null keeps the employee at their current site.
+             */
+            to_site?: ("al_wathba_1" | "al_wathba_2") | null;
         };
         /** DutyTransferRequest */
         DutyTransferRequest: {
@@ -16569,6 +16599,10 @@ export interface components {
             to_unit?: string | null;
             /** To Post */
             to_post?: string | null;
+            /** From Site */
+            from_site?: ("al_wathba_1" | "al_wathba_2") | null;
+            /** To Site */
+            to_site?: ("al_wathba_1" | "al_wathba_2") | null;
             /** Reason */
             reason?: string | null;
             duty_cover?: components["schemas"]["DutyCoverActivityRead"] | null;
@@ -17335,8 +17369,15 @@ export interface components {
             duty_post?: string | null;
             /** Works With */
             works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
             /** Status */
             status: string;
+            /** Unit Left */
+            unit_left?: string | null;
         };
         /**
          * EmployeeLookupRead
@@ -17361,8 +17402,15 @@ export interface components {
             duty_post?: string | null;
             /** Works With */
             works_with?: ("الدوام الرسمي" | "السرية الأولى" | "السرية الثانية" | "السرية الثالثة" | "السرية الرابعة" | "السرية الخامسة") | null;
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
             /** Status */
             status: string;
+            /** Unit Left */
+            unit_left?: string | null;
             /** Nationality */
             nationality: string | null;
             /** Passport No */
@@ -34570,6 +34618,7 @@ export interface operations {
         parameters: {
             query: {
                 duty_unit: string;
+                site?: "al_wathba_1" | "al_wathba_2";
             };
             header?: never;
             path?: never;

@@ -5,6 +5,7 @@ from typing import Final, Literal, get_args
 
 from pydantic import BaseModel
 
+from app.core.employee_site import EmployeeSite
 from app.schemas._base import ORMBase
 
 # Duty events shown in employee timelines; baseline and manual_change are not.
@@ -70,6 +71,8 @@ class EmployeeActivityItemRead(ORMBase):
     to_department: str | None = None
     to_unit: str | None = None
     to_post: str | None = None
+    from_site: EmployeeSite | None = None  # both only when the move changed site
+    to_site: EmployeeSite | None = None
     reason: str | None = None
     duty_cover: DutyCoverActivityRead | None = None
 

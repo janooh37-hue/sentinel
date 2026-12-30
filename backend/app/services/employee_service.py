@@ -1275,7 +1275,7 @@ def update_employee(
     if (
         was_working
         and will_work
-        and ("department" in data or "duty_unit" in data or "duty_post" in data)
+        and not data.keys().isdisjoint({"department", "duty_unit", "duty_post", "site"})
     ):
         to_unit = data.get("duty_unit", row.duty_unit)
         effective_at = None
@@ -1289,11 +1289,13 @@ def update_employee(
                 to_post=data.get("duty_post", row.duty_post),
                 actor_user_id=actor_user_id,
                 effective_at=effective_at,
+                new_site=data["site"] if data.get("site", row.site) != row.site else None,
             )
         if (row.duty_unit or "").strip() != (to_unit or "").strip():
             reconcile_at = effective_at or datetime.now(UTC)
     if was_working and will_work and schedule_changed and reconcile_at is None:
         reconcile_at = datetime.now(UTC)
+    previous_site = row.site
     for k, v in data.items():
         setattr(row, k, v)
     # After the patch so a re-sent duty_unit cannot undo the departure's clear.
@@ -1303,6 +1305,7 @@ def update_employee(
         from_status=old_status,
         actor_user_id=actor_user_id,
         previous_duty=previous_duty,
+        previous_site=previous_site,
     )
     if reconcile_at is not None:
         workforce_schedule_service.reconcile_duty_crew_membership(

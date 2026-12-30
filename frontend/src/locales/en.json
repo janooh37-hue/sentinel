@@ -8929,6 +8929,8 @@
   },
   "dutyLocations": {
     "femaleStaff": "Female Staff",
+    "sections": "Work sites and female staff",
+    "femaleStaffSettings": "The settings below apply to all female staff, whichever schedule they work.",
     "scheduleConflict": "This can't be changed now: attendance or another schedule change is already recorded for the coming shifts.",
     "tile": {
       "name": "Duty Locations & Transfers",
@@ -8936,7 +8938,7 @@
     },
     "page": {
       "title": "Duty Locations & Internal Transfers",
-      "subtitle": "View permanent duty locations and move employees between units and posts.",
+      "subtitle": "View permanent duty locations and move employees between work sites, units and posts.",
       "loadError": "Couldn't load the roster. Please try again."
     },
     "cover": {
@@ -9184,6 +9186,9 @@
       "subtitle_one": "Moving 1 employee",
       "subtitle_other": "Moving {{count}} employees",
       "movingLabel": "Employees being moved",
+      "destSite": "Destination work site",
+      "sameSite": "Same work site",
+      "rowSiteAria": "Destination work site for {{name}}",
       "destUnit": "Destination unit",
       "destPost": "Destination post",
       "bulkLabel": "Same destination for everyone",

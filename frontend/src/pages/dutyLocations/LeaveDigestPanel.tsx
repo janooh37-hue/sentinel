@@ -6,7 +6,7 @@
  * UI language), then send the digest to all configured supervisors for that unit.
  *
  * Props:
- *  - unit: the active duty unit key (Arabic name).  Must not be UNASSIGNED.
+ *  - unit, site: the active duty unit key (Arabic name) at one site.  Must not be UNASSIGNED.
  *
  * Calls /digests/leave/preview (GET) and /digests/leave/send (POST).
  * Bilingual (AR/EN) via useTranslation(); logical CSS; dir="auto" on text.
@@ -22,14 +22,16 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
 import { api, ApiError, type DigestPreview, type DigestSendResult, type DigestSkipOut } from '@/lib/api'
+import type { EmployeeSite } from '@/lib/employeeSite'
 import { isFinalError } from '@/lib/smsDelivery'
 
 interface Props {
   /** Active duty unit (Arabic name). Must not be UNASSIGNED. */
   unit: string
+  site: EmployeeSite
 }
 
-export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
+export function LeaveDigestPanel({ unit, site }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
 
   const [preview, setPreview] = useState<DigestPreview | null>(null)
@@ -37,7 +39,7 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
 
   const previewMut = useMutation({
     onMutate: () => toast.loading(t('leaveDigest.previewing')),
-    mutationFn: () => api.previewLeaveDigest(unit),
+    mutationFn: () => api.previewLeaveDigest(unit, site),
     onSuccess: (data, _vars, toastId) => {
       setPreview(data)
       setSendResult(null)
@@ -50,7 +52,7 @@ export function LeaveDigestPanel({ unit }: Props): React.JSX.Element {
 
   const sendMut = useMutation({
     onMutate: () => toast.loading(t('leaveDigest.sending')),
-    mutationFn: (repeat: boolean) => api.sendLeaveDigest(unit, repeat),
+    mutationFn: (repeat: boolean) => api.sendLeaveDigest(unit, site, repeat),
     onSuccess: (data, _repeat, toastId) => {
       setSendResult(data)
       setPreview(null)

@@ -39,8 +39,8 @@ vi.mock('@/components/application/fields/RecipientPickerField', () => ({ Recipie
 vi.mock('@/components/application/fields/ManagerPickerField', () => ({ ManagerPickerField: () => null }))
 vi.mock('@/components/application/fields/MultiRecipientPickerField', () => ({ MultiRecipientPickerField: () => null }))
 
-const A = { id: 'G3309', name_en: 'Mohammed Saeed', name_ar: null, duty_unit: 'السرية الأولى', duty_post: 'البوابة الرئيسية' }
-const B = { id: 'G4030', name_en: 'Saif Mubarak', name_ar: null, duty_unit: 'السرية الثانية', duty_post: 'التفتيش' }
+const A = { id: 'G3309', name_en: 'Mohammed Saeed', name_ar: null, site: 'al_wathba_2', duty_unit: 'السرية الأولى', duty_post: 'البوابة الرئيسية' }
+const B = { id: 'G4030', name_en: 'Saif Mubarak', name_ar: null, site: 'al_wathba_1', duty_unit: 'السرية الثانية', duty_post: 'التفتيش' }
 
 beforeEach(() => {
   vi.mocked(api.transferDuty).mockResolvedValue({
@@ -125,6 +125,45 @@ test('apply to all fills every row and a per-row edit overrides it', async () =>
   expect(toast.loading).toHaveBeenCalledWith(i18n.t('dutyLocations.transfer.generating'))
   vi.mocked(toast.success).mock.calls[0][1]?.action?.onClick()
   expect(navigate).toHaveBeenCalledWith('/books/7')
+})
+
+test('one site for everyone moves only those who are elsewhere', async () => {
+  const user = userEvent.setup()
+  renderDialog()
+  await user.selectOptions(screen.getByLabelText('Destination work site'), 'Al Wathba 1')
+  await user.type(screen.getByLabelText('Destination unit'), 'السرية الثانية')
+  await user.click(screen.getByRole('button', { name: 'Apply to all' }))
+  expect(screen.getByLabelText('Destination work site for Mohammed Saeed')).toHaveDisplayValue('Al Wathba 1')
+  await user.click(generateBtn())
+  await waitFor(() => expect(api.transferDuty).toHaveBeenCalled())
+  expect(vi.mocked(api.transferDuty).mock.calls[0][0].moves).toEqual([
+    { employee_id: 'G3309', to_unit: 'السرية الثانية', to_post: null, to_site: 'al_wathba_1' },
+    { employee_id: 'G4030', to_unit: 'السرية الثانية', to_post: null },
+  ])
+})
+
+test('posts for everyone come only from the sites they will be at', async () => {
+  const user = userEvent.setup()
+  const at = (id: string, site: string, duty_post: string): object => ({ ...A, id, name_en: id, site, duty_unit: 'السرية الأولى', duty_post })
+  const roster = [at('W1', 'al_wathba_1', 'One only'), at('W2', 'al_wathba_2', 'Two only'), at('S1', 'al_wathba_1', 'Shared'), at('S2', 'al_wathba_2', 'Shared')]
+  const show = (moving: object[]): (() => string[]) => {
+    cleanup()
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TransferDialog open employees={moving as never} allEmployees={roster as never} onOpenChange={() => {}} onTransferred={() => {}} />
+      </QueryClientProvider>,
+    )
+    return () => [...document.getElementById(screen.getByLabelText('Destination post').getAttribute('list')!)!.children]
+      .map((option) => option.getAttribute('value')!)
+  }
+  const alone = show([roster[0]!])
+  await user.type(screen.getByLabelText('Destination unit'), 'السرية الأولى')
+  expect(alone()).toEqual(['One only', 'Shared'])
+  await user.selectOptions(screen.getByLabelText('Destination work site'), 'Al Wathba 2')
+  expect(alone()).toEqual(['Two only', 'Shared'])
+  const mixed = show([roster[0]!, roster[1]!])
+  await user.type(screen.getByLabelText('Destination unit'), 'السرية الأولى')
+  expect(mixed()).toEqual(['Shared'])
 })
 
 test('changing a row unit clears that row post', async () => {

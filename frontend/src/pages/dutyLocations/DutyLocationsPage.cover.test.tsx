@@ -62,7 +62,7 @@ const UPCOMING: DutyCover = {
 }
 
 function installApi(initial: DutyCover[] = [], permanent = [
-  { id: 'G4825', name_en: 'Hamad Rashid', name_ar: 'حمد راشد', duty_unit: 'North Battalion', duty_post: 'Gate 1', status: 'Active' },
+  { id: 'G4825', name_en: 'Hamad Rashid', name_ar: 'حمد راشد', site: 'al_wathba_2', duty_unit: 'North Battalion', duty_post: 'Gate 1', status: 'Active' },
 ]) {
   let denied = false
   const fetchApi = vi.fn(async (url: string, init?: RequestInit): Promise<Response> => {
@@ -121,6 +121,7 @@ describe('temporary duty cover in Duty Locations and Profile', () => {
           id: cover.employee_id,
           name_en: cover.name_en,
           name_ar: cover.name_ar ?? '',
+          site: 'al_wathba_2',
           duty_unit: 'North Battalion',
           duty_post: 'Gate 2',
           status: 'Active',

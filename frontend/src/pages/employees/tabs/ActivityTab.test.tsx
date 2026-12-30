@@ -86,6 +86,8 @@ function item(kind: ActivityStatementItem['kind'], sourceId: number, extra: Part
     to_department: null,
     to_unit: null,
     to_post: null,
+    from_site: null,
+    to_site: null,
     reason: null,
     duty_cover: null,
     from_status: null,
