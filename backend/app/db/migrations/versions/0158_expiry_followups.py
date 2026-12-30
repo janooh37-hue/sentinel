@@ -15,7 +15,6 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 _TABLE = "expiry_followups"
-_INDEX = "ix_expiry_followups_employee_doc"
 
 
 def upgrade() -> None:
@@ -48,9 +47,7 @@ def upgrade() -> None:
             name="uq_expiry_followups_employee_doc_date",
         ),
     )
-    op.create_index(_INDEX, _TABLE, ["employee_id", "doc_type"])
 
 
 def downgrade() -> None:
-    op.drop_index(_INDEX, table_name=_TABLE)
     op.drop_table(_TABLE)

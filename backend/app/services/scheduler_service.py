@@ -1145,7 +1145,11 @@ def _run_vehicle_reminders() -> None:
 
 
 def _run_expiry_reminders() -> bool:
-    """Daily 09:20 Asia/Dubai — expiry threshold pushes, counts only."""
+    """09:20 Asia/Dubai — expiry threshold pushes, counts only.
+
+    Runs again each hour until 16:20: a person already told today is skipped, and one
+    missed because the server or the internet was down still gets the day's reminder.
+    """
     with SessionLocal() as session:
         try:
             result = expiry_reminder_service.send_due_reminders(
@@ -1465,11 +1469,11 @@ def start() -> None:
             log.info("scheduler: vehicle reminders daily at 09:10 Asia/Dubai")
             _scheduler.add_job(
                 _run_expiry_reminders,
-                trigger=CronTrigger(hour=9, minute=20, timezone="Asia/Dubai"),
+                trigger=CronTrigger(hour="9-16", minute=20, timezone="Asia/Dubai"),
                 id=_EXPIRY_REMINDER_JOB_ID,
                 replace_existing=True,
             )
-            log.info("scheduler: expiry reminders daily at 09:20 Asia/Dubai")
+            log.info("scheduler: expiry reminders at 09:20 Asia/Dubai, retried hourly to 16:20")
     reschedule_workforce_sync()
 
 

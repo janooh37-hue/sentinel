@@ -180,7 +180,6 @@ class ExpiryFollowup(Base):
             "expiry_date",
             name="uq_expiry_followups_employee_doc_date",
         ),
-        Index("ix_expiry_followups_employee_doc", "employee_id", "doc_type"),
     )
 
 

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
+from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -148,13 +149,13 @@ def test_board_stages_message_and_missing_dates(db_session: Session) -> None:
     g1 = by_key[("G1", "uae_id")]
     assert (g1.stage, g1.days_remaining, g1.no_news_days) == ("told", 10, 9)
     assert g1.message_language == "ar"
-    assert "الهوية الإماراتية" in g1.message_text
+    assert "صلاحية هويتك الإماراتية" in g1.message_text
     assert "09/01/2027" in g1.message_text
     assert g1.has_usable_phone is True
     g2 = by_key[("G2", "passport")]
     assert (g2.stage, g2.days_remaining, g2.no_news_days) == ("with_authority", 20, 2)
     assert g2.message_language == "en"
-    assert "Your Passport expires on 19/01/2027" in g2.message_text
+    assert "Your passport expires on 19/01/2027" in g2.message_text
     assert g2.has_usable_phone is False
     assert {(item.employee_id, item.doc_type) for item in out.missing} == {
         ("G1", "passport"),
@@ -236,6 +237,54 @@ def test_a_document_nobody_moved_still_shows_as_renewed(db_session: Session) -> 
 
     out = expiry_board_service.board(db_session, today=_TODAY)
     assert [(c.employee_id, c.stage) for c in out.items] == [("G13", "renewed")]
+
+
+@pytest.mark.parametrize(
+    ("doc_type", "days", "language", "text"),
+    [
+        (
+            "passport",
+            -3,
+            "ar",
+            "عزيزي موظف G1،\nانتهت صلاحية جواز سفرك بتاريخ 27/12/2026.\n"  # noqa: RUF001
+            "يرجى تجديده وإحضار النسخة الجديدة إلى مكتب الإدارة.\n"
+            "إدارة مركز الإصلاح والتأهيل بالوثبة",
+        ),
+        (
+            "uae_id",
+            9,
+            "en",
+            "Dear Employee G1,\nYour Emirates ID expires on 08/01/2027.\n"
+            "Please start the renewal and bring the new copy to the administration office.\n"
+            "Al Wathba Rehabilitation Centre",
+        ),
+    ],
+)
+def test_the_message_names_the_employee_and_is_signed(
+    db_session: Session, doc_type: str, days: int, language: str, text: str
+) -> None:
+    field = "uae" if doc_type == "uae_id" else "passport"
+    _employee(db_session, "G1", msg_language=language, **{field: _TODAY + timedelta(days=days)})
+    (card,) = expiry_board_service.board(db_session, today=_TODAY).items
+    assert card.message_text == text
+
+
+def test_the_board_opens_while_another_writer_is_busy(tmp_path: Path) -> None:
+    engine = create_engine(
+        f"sqlite:///{(tmp_path / 'busy.db').as_posix()}", connect_args={"timeout": 0}
+    )
+    with engine.connect() as conn:
+        conn.exec_driver_sql("PRAGMA journal_mode=WAL")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        _employee(db, "G1", uae=_TODAY + timedelta(days=5))
+    with Session(engine) as writer, Session(engine) as db:
+        writer.execute(sql_text("BEGIN IMMEDIATE"))
+        assert [c.employee_id for c in expiry_board_service.board(db, today=_TODAY).items] == ["G1"]
+        writer.rollback()
+        expiry_board_service.board(db, today=_TODAY)
+        assert db.scalars(select(ExpiryFollowup.employee_id)).all() == ["G1"]
+    engine.dispose()
 
 
 def test_two_people_moving_one_card_cannot_both_succeed(tmp_path: Path) -> None:

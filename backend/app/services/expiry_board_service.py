@@ -16,6 +16,7 @@ from datetime import UTC, date, datetime
 from typing import cast
 
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, NotFoundError
@@ -33,6 +34,7 @@ from app.schemas.expiry import (
     ExpiryMissingDateOut,
     ExpiryStageOut,
 )
+from app.services import notify_format as nf
 from app.services.expiry_service import DocType, compute_expiry
 
 _NEEDS_ACTION: ExpiryActiveStage = "needs_action"
@@ -44,10 +46,11 @@ _TRACK_DAYS = 90
 _BOARD_DOCS: tuple[DocType, DocType] = ("uae_id", "passport")
 
 _EXPIRY_FIELDS: dict[DocType, str] = {"uae_id": "uae_id_expiry", "passport": "passport_expiry"}
-_DOC_NAMES: dict[DocType, tuple[str, str]] = {
-    "uae_id": ("الهوية الإماراتية", "Emirates ID"),
-    "passport": ("جواز السفر", "Passport"),
+_MESSAGE_DOCS_AR: dict[DocType, tuple[str, str]] = {
+    "uae_id": ("هويتك الإماراتية", "تجديدها"),
+    "passport": ("جواز سفرك", "تجديده"),
 }
+_MESSAGE_DOCS_EN: dict[DocType, str] = {"uae_id": "Emirates ID", "passport": "passport"}
 
 
 def _expiry_of(employee: Employee, doc_type: DocType) -> date | None:
@@ -62,21 +65,29 @@ def _message_language(employee: Employee) -> str:
     return "ar" if (employee.msg_language or "ar") == "ar" else "en"
 
 
-def _message_text(doc_type: DocType, expiry_date: date, days_remaining: int, language: str) -> str:
-    name_ar, name_en = _DOC_NAMES[doc_type]
-    date_text = expiry_date.strftime("%d/%m/%Y")
+def _message_text(
+    employee: Employee, doc_type: DocType, expiry_date: date, days_remaining: int, language: str
+) -> str:
+    """Signed like the other texts an employee gets, because this one goes out as it is."""
+    name = nf.employee_name(employee, language)
+    day = nf.fmt_date(expiry_date)
+    expired = days_remaining < 0
     if language == "ar":
-        if days_remaining < 0:
-            return f"انتهت صلاحية {name_ar}. يرجى تجديدها وإحضار النسخة الجديدة إلى المكتب."
+        doc, renew = _MESSAGE_DOCS_AR[doc_type]
         return (
-            f"تنتهي صلاحية {name_ar} في {date_text}. "
-            "يرجى البدء بالتجديد وإحضار النسخة الجديدة إلى المكتب."
+            f"عزيزي {name}،\n"
+            f"{'انتهت' if expired else 'تنتهي'} صلاحية {doc} بتاريخ {day}.\n"
+            f"يرجى {renew if expired else 'البدء بالتجديد'} وإحضار النسخة الجديدة إلى "
+            f"{nf.ADMIN_OFFICE_AR}.\n"
+            "إدارة مركز الإصلاح والتأهيل بالوثبة"
         )
-    if days_remaining < 0:
-        return f"Your {name_en} has expired. Please renew it and bring the new copy to the office."
+    doc = _MESSAGE_DOCS_EN[doc_type]
     return (
-        f"Your {name_en} expires on {date_text}. "
-        "Please start the renewal and bring the new copy to the office."
+        f"Dear {name},\n"
+        f"Your {doc} {'expired' if expired else 'expires'} on {day}.\n"
+        f"Please {'renew it' if expired else 'start the renewal'} and bring the new copy "
+        "to the administration office.\n"
+        "Al Wathba Rehabilitation Centre"
     )
 
 
@@ -107,7 +118,9 @@ def _apply_followups(db: Session, *, today: date, now: datetime, dry_run: bool) 
     for row in rows.values():
         if row.closed_at is not None:
             continue
-        employee = employees[row.employee_id]
+        employee = employees.get(row.employee_id)
+        if employee is None:
+            continue  # Its number was corrected between the two reads above.
         if _expiry_of(employee, cast(DocType, row.doc_type)) == row.expiry_date:
             continue
         changed = True
@@ -144,7 +157,12 @@ def sync_followups(db: Session, *, today: date, now: datetime | None = None) -> 
     if not _apply_followups(db, today=today, now=stamp, dry_run=True):
         return
     # Another viewer may be doing the same: decide again once the lock is held.
-    begin_immediate_if_idle(db)
+    try:
+        begin_immediate_if_idle(db)
+    except OperationalError:
+        # Another writer is busy. The board does not need this: the next read catches up.
+        db.rollback()
+        return
     _apply_followups(db, today=today, now=stamp, dry_run=False)
     db.commit()
 
@@ -174,7 +192,9 @@ def _card_out(card: _Card) -> ExpiryBoardCardOut:
         no_news_days=card.no_news_days,
         has_usable_phone=_usable_phone(card.employee),
         message_language=language,
-        message_text=_message_text(card.doc_type, card.expiry_date, card.days_remaining, language),
+        message_text=_message_text(
+            card.employee, card.doc_type, card.expiry_date, card.days_remaining, language
+        ),
     )
 
 

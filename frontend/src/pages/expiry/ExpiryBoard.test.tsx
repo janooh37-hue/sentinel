@@ -162,7 +162,7 @@ describe('ExpiryBoard', () => {
     expect(within(renewed).queryByRole('button', { name: 'Tell employee' })).not.toBeInTheDocument()
 
     expect(screen.getByText('No date recorded: 1')).toBeInTheDocument()
-    const add = screen.getByRole('link', { name: 'Add Passport expiry for Missing Person' })
+    const add = screen.getByRole('link', { name: /^Add Passport expiry for .?Missing Person.? · G5$/ })
     expect(add).toHaveAttribute('href', '/employees/G5/edit')
   })
 
@@ -177,7 +177,7 @@ describe('ExpiryBoard', () => {
     expect(
       screen.getByText('Sending messages needs the announcements permission'),
     ).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Update' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Scan renewed documents' })).not.toBeInTheDocument()
     noBroadcast.unmount()
 
     vi.mocked(api.getExpiryBoard).mockResolvedValue(
@@ -195,7 +195,7 @@ describe('ExpiryBoard', () => {
     const user = userEvent.setup()
     renderBoard()
 
-    await user.click(await screen.findByRole('button', { name: 'Update' }))
+    await user.click(await screen.findByRole('button', { name: 'Scan renewed documents' }))
 
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('Bulk update')).toBeInTheDocument()
@@ -288,7 +288,7 @@ describe('ExpiryBoard', () => {
     expect(within(dialog).getByText(card().message_text)).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Send' }))
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('failed'))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Message not sent. The stage did not change.'))
     expect(api.setExpiryStage).not.toHaveBeenCalled()
     expect(screen.getByRole('region', { name: 'Needs action' })).toHaveTextContent('Ali Hassan')
   })
@@ -349,7 +349,7 @@ describe('ExpiryBoard', () => {
     ] }))
     renderBoard()
     expect(await screen.findByRole('link', { name: 'Enter new date' })).toHaveAttribute('href', '/employees/G1/edit')
-    expect(screen.getAllByRole('button', { name: 'Update' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'Scan renewed documents' })).toHaveLength(1)
   })
 
   it('searches cards and missing dates by any way of typing the number or name', async () => {
@@ -441,7 +441,7 @@ describe('ExpiryBoard', () => {
 
     expect(await screen.findByText('No date recorded: 150')).toBeInTheDocument()
     expect(
-      screen.getAllByRole('link', { name: /^Add Emirates ID expiry for Person \d+$/ }),
+      screen.getAllByRole('link', { name: /^Add Emirates ID expiry for .?Person \d+.? · G\d+$/ }),
     ).toHaveLength(150)
   })
 
@@ -454,7 +454,7 @@ describe('ExpiryBoard', () => {
 
     expect(await screen.findByRole('region', { name: 'أُبلغ الموظف' })).toBeInTheDocument()
     expect(screen.getByText('متأخر: يومان')).toBeInTheDocument()
-    expect(screen.getByText('لا جديد منذ 9 يومًا')).toBeInTheDocument()
+    expect(screen.getByText('لا جديد منذ 9 أيام')).toBeInTheDocument()
     expect(screen.getByText(/الهوية الإماراتية/)).toBeInTheDocument()
   })
 })

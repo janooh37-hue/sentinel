@@ -7136,7 +7136,7 @@
       "viewBoard": "Board",
       "viewList": "List",
       "title": "Renewals",
-      "subtitle": "Every Emirates ID and passport, and where each renewal stands.",
+      "subtitle": "Emirates IDs and passports due for renewal, and where each one stands.",
       "trainingNote": "Training certificates are renewed by another course and stay in the list.",
       "stages": {
         "needs_action": "Needs action",
@@ -7144,17 +7144,17 @@
         "with_authority": "With the authority",
         "renewed": "Renewed (last 30 days)"
       },
-      "cards": "Cards: {{total}}",
       "daysLeft_one": "{{count}} day left",
       "daysLeft_other": "{{count}} days left",
       "daysLate_one": "{{count}} day late",
       "daysLate_other": "{{count}} days late",
       "dueToday": "Expires today",
-      "noNews": "No news for {{days}} days",
+      "noNews_one": "No news for {{count}} day",
+      "noNews_other": "No news for {{count}} days",
       "tell": "Tell employee",
       "remind": "Remind",
       "move": "Move",
-      "update": "Update",
+      "update": "Scan renewed documents",
       "moved": "Moved to: {{stage}}",
       "changed": "This card changed. The board was refreshed.",
       "noPhone": "No mobile number on file",
@@ -7173,7 +7173,7 @@
       "messageClosed": "The message was not sent: this card or your permissions changed. Check the card and open it again.",
       "addDateFor": "Add {{doc}} expiry for {{name}}",
       "emptyColumn": "Nothing here",
-      "noCards": "No renewals in this window."
+      "noCards": "No renewals match your filters."
     },
     "bellTitle": "Expiring documents",
     "bellCount": "{{count}} urgent"

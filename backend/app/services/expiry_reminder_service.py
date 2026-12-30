@@ -76,20 +76,14 @@ def _trigger_counts(db: Session, today: date) -> tuple[int, int]:
 
 
 def _messages(documents: int, followups: int) -> dict[str, tuple[str, str]]:
-    return {
-        "en": (
-            _TITLE,
-            "Document expiry\n"
-            f"With 30, 14, 7 or 0 days left: {documents} · "
-            f"Follow-ups without news for 14 days: {followups}",
-        ),
-        "ar": (
-            _TITLE,
-            "انتهاء صلاحية الوثائق\n"
-            f"الباقي عليها 30 أو 14 أو 7 أيام أو تنتهي اليوم: {documents} · "
-            f"المتابعات بلا جديد منذ 14 يومًا: {followups}",
-        ),
-    }
+    en, ar = ["Document expiry"], ["انتهاء صلاحية الوثائق"]
+    if documents:
+        en.append(f"30, 14 or 7 days left, or expiring today: {documents}")
+        ar.append(f"الباقي عليها 30 أو 14 أو 7 أيام أو تنتهي اليوم: {documents}")
+    if followups:
+        en.append(f"Follow-ups without news for 14 days: {followups}")
+        ar.append(f"المتابعات بلا جديد منذ 14 يومًا: {followups}")
+    return {"en": (_TITLE, "\n".join(en)), "ar": (_TITLE, "\n".join(ar))}
 
 
 def send_due_reminders(db: Session, *, today: date) -> ExpiryReminderResult:

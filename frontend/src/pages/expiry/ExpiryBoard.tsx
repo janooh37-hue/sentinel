@@ -17,6 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, ApiError, apiErrorMessage, type ExpiryActiveStage, type ExpiryBoardCard } from '@/lib/api'
+import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { hasResult } from '@/lib/queryFailure'
 import { OUTCOME_UNKNOWN } from '@/lib/smsDelivery'
@@ -157,7 +158,8 @@ export function ExpiryBoard({
         if (outcome?.ok !== true && outcome?.error === OUTCOME_UNKNOWN) {
           return { accepted: false, error: t('expiry.board.sendUnknown') }
         }
-        return { accepted: outcome?.ok === true, error: outcome?.error ?? null }
+        // The server's own text is English and technical.
+        return { accepted: outcome?.ok === true, error: null }
       } catch (error) {
         // No reply is not a refusal: the message may have gone out.
         const refused = error instanceof ApiError && error.status > 0 && error.status < 500
@@ -343,7 +345,7 @@ export function ExpiryBoard({
                         {showNoNews && (
                           <p className="mt-2 flex items-center gap-1.5 text-xs text-warning">
                             <Clock className="size-3.5 shrink-0" aria-hidden />
-                            {t('expiry.board.noNews', { days: card.no_news_days ?? 0 })}
+                            {t('expiry.board.noNews', { count: card.no_news_days ?? 0 })}
                           </p>
                         )}
 
@@ -450,7 +452,7 @@ export function ExpiryBoard({
                 <li key={`${item.employee_id}:${item.doc_type}`}>
                   <Link
                     to={href}
-                    aria-label={canMoveStages ? t('expiry.board.addDateFor', { doc, name }) : undefined}
+                    aria-label={canMoveStages ? `${t('expiry.board.addDateFor', { doc, name: bidi(name) })} · ${item.employee_id}` : undefined}
                     className="flex min-h-10 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm text-foreground transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-[44px]"
                   >
                     <span className="min-w-0">
@@ -486,7 +488,7 @@ export function ExpiryBoard({
             <DialogHeader>
               <DialogTitle>
                 {t('expiry.board.messageTitle', {
-                  name: pickEmployeeName(messageCard, i18n.language),
+                  name: bidi(pickEmployeeName(messageCard, i18n.language)),
                 })}
               </DialogTitle>
               <DialogDescription>{t('expiry.board.messageCheck')}</DialogDescription>
