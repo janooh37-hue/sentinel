@@ -13,10 +13,12 @@ interface Props {
   bookId: number
   versionId: number
   onClose: () => void
+  onForwarded?: () => void
+  onBusyChange?: (busy: boolean) => void
 }
 
 /** Only the live line-manager assignee is offered this revision-scoped handoff. */
-export function ForwardToBranchDialog({ bookId, versionId, onClose }: Props): React.JSX.Element | null {
+export function ForwardToBranchDialog({ bookId, versionId, onClose, onForwarded, onBusyChange }: Props): React.JSX.Element | null {
   const { t, i18n } = useTranslation()
   const { has } = useCapabilities()
   const fieldId = useId()
@@ -36,8 +38,14 @@ export function ForwardToBranchDialog({ bookId, versionId, onClose }: Props): Re
   const { forwardMutation } = useBookApprovalActions({
     bookId: target.bookId,
     versionId: target.versionId,
-    onForwarded: onClose,
+    onForwarded: () => {
+      onForwarded?.()
+      onClose()
+    },
   })
+  useEffect(() => {
+    onBusyChange?.(forwardMutation.isPending)
+  }, [forwardMutation.isPending, onBusyChange])
   const selected = candidates.data?.find((candidate) => String(candidate.id) === candidateId)
 
   if (!canApprove || !currentTarget) return null

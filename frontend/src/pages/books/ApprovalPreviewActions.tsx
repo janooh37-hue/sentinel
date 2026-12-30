@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
@@ -14,11 +14,55 @@ import { api, ApiError, type ApprovalLogItem } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { bidi } from '@/lib/bidi'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { cn } from '@/lib/utils'
 import { DecisionReasonForm } from './DecisionReasonForm'
 import { RecordDecisionActions } from './RecordDecisionActions'
 
+export type ApprovalActionOutcome = 'signed' | 'returned' | 'rejected' | 'forwarded'
+
+export interface ApprovalPreviewActionsHandle {
+  openSign: () => boolean
+  openReturn: () => boolean
+  openReject: () => boolean
+}
+
+export interface ApprovalPreviewActionsProps {
+  item: ApprovalLogItem
+  onClose: () => void
+  reviewOnly?: boolean
+  /** Called after the server confirms the decision, before `onClose`. */
+  onResolved?: (outcome: ApprovalActionOutcome) => void
+  /** Run mode: an unavailable paper says why and offers the next paper. */
+  onNextPaper?: () => void
+  onInteractionChange?: (busy: boolean, formOpen: boolean) => void
+  className?: string
+}
+
+type UnavailableReason =
+  | 'permission'
+  | 'revision'
+  | 'decided'
+  | 'notYours'
+  | 'voided'
+  | 'accessLost'
+  | 'unavailable'
+
+const UNAVAILABLE_KEYS: Record<UnavailableReason, string> = {
+  permission: 'books.approval.runNoPermission',
+  revision: 'books.approval.runRevisionChanged',
+  decided: 'books.approval.runAlreadyDecided',
+  notYours: 'books.approval.runNotYourStep',
+  voided: 'books.approval.runVoided',
+  accessLost: 'books.approval.runAccessLost',
+  unavailable: 'books.approval.runNoLongerSignable',
+}
+
 /** The log item is not an authorization snapshot: fetch its exact revision. */
-export function ApprovalPreviewActions({ item, onClose, reviewOnly = false }: { item: ApprovalLogItem; onClose: () => void; reviewOnly?: boolean }): React.JSX.Element | null {
+export const ApprovalPreviewActions = forwardRef<ApprovalPreviewActionsHandle, ApprovalPreviewActionsProps>(
+function ApprovalPreviewActions(
+  { item, onClose, reviewOnly = false, onResolved, onNextPaper, onInteractionChange, className }: ApprovalPreviewActionsProps,
+  ref,
+): React.JSX.Element | null {
   const { t } = useTranslation()
   const { user } = useAuth()
   const { has } = useCapabilities()
@@ -53,16 +97,34 @@ export function ApprovalPreviewActions({ item, onClose, reviewOnly = false }: { 
   const [openFor, setOpenFor] = useState<number | null>(null)
   const [signNote, setSignNote] = useState('')
   const [forwardOpen, setForwardOpen] = useState(false)
+  const [forwardBusy, setForwardBusy] = useState(false)
   const reasonRef = useRef<HTMLTextAreaElement>(null)
   const signRef = useRef<HTMLButtonElement>(null)
+  const submittingRef = useRef(false)
+  const interactionRef = useRef(onInteractionChange)
   const { decideMutation, signMutation } = useBookApprovalActions({
     bookId: item.book_id,
     versionId: current?.id,
     isReport,
-    onDecided: onClose,
-    onSigned: onClose,
+    onDecided: (act) => {
+      if (act === 'reject') onResolved?.('rejected')
+      else if (act === 'return') onResolved?.('returned')
+      onClose()
+    },
+    onSigned: () => {
+      onResolved?.('signed')
+      onClose()
+    },
   })
-  const busy = decideMutation.isPending || signMutation.isPending
+  const busy = decideMutation.isPending || signMutation.isPending || forwardBusy
+  const isOpenFor = current != null && openFor === current.id
+  const formOpen = decision !== null || signOpen || forwardOpen
+
+  interactionRef.current = onInteractionChange
+  useEffect(() => {
+    interactionRef.current?.(busy, formOpen)
+  }, [busy, formOpen])
+  useEffect(() => () => interactionRef.current?.(false, false), [])
 
   // Hide actions on any refresh failure, but a transient error does not
   // revoke the cached revision. Never restore a draft after access is lost.
@@ -74,31 +136,113 @@ export function ApprovalPreviewActions({ item, onClose, reviewOnly = false }: { 
     setSignOpen(false)
     setSignNote('')
   }
-  if (!canApprove && !canEdit) return null
-  if (detail.isError) {
-    return (
-      <div role="alert" className="flex flex-wrap items-center gap-2 border-t border-hairline px-4 py-2 text-sm">
-        {t('books.approvals.detailError')}
-        <Button type="button" size="sm" variant="outline" onClick={() => void detail.refetch()}>{t('common.retry')}</Button>
-      </div>
-    )
-  }
-  if (!book || !current || !matches || book.voided_at) return null
-  const word = canEdit && book.can_write && book.access_scope === 'full' && current.docx_url && (
-    <WordReopenButton book={book} isMobile={mobile} />
-  )
-  if (!canDecide) return word ? <div className="px-4 py-2 empty:hidden">{word}</div> : null
-  const isOpenFor = openFor === current.id
 
   const openDecision = (act: 'return' | 'reject'): void => {
+    if (!current) return
     setReason('')
     setOpenFor(current.id)
     setDecision(act)
     requestAnimationFrame(() => reasonRef.current?.focus())
   }
 
+  useImperativeHandle(ref, () => ({
+    openSign: () => {
+      if (!current || !canDecide || busy || signOpen || decision !== null || forwardOpen) return false
+      setSignNote('')
+      setOpenFor(current.id)
+      setSignOpen(true)
+      return true
+    },
+    openReturn: () => {
+      if (!current || !canDecide || busy || signOpen || decision !== null || forwardOpen) return false
+      openDecision('return')
+      return true
+    },
+    openReject: () => {
+      if (!current || !canDecide || busy || signOpen || decision !== null || forwardOpen) return false
+      openDecision('reject')
+      return true
+    },
+  }))
+
+  const submitDecision = (act: 'return' | 'reject'): void => {
+    if (!isOpenFor || submittingRef.current || busy) return
+    submittingRef.current = true
+    decideMutation.mutate(
+      { act, note: reason.trim() },
+      { onSettled: () => { submittingRef.current = false } },
+    )
+  }
+
+  const submitSign = (note: string | undefined): void => {
+    if (!isOpenFor || submittingRef.current || busy) return
+    submittingRef.current = true
+    signMutation.mutate(note, { onSettled: () => { submittingRef.current = false } })
+  }
+
+  const unavailableNotice = (reasonKey: UnavailableReason): React.JSX.Element => (
+    <div
+      role="alert"
+      className={cn(
+        'max-h-[44dvh] shrink-0 space-y-2 overflow-y-auto border-t border-hairline px-4 py-3 text-sm',
+        className,
+      )}
+    >
+      <p>{t(UNAVAILABLE_KEYS[reasonKey])}</p>
+      {onNextPaper && (
+        <Button type="button" variant="secondary" size="sm" onClick={onNextPaper}>
+          {t('books.approval.runNextPaper')}
+        </Button>
+      )}
+    </div>
+  )
+
+  if (!canApprove && !canEdit) {
+    return onNextPaper ? unavailableNotice('permission') : null
+  }
+  if (detail.isError) {
+    if (accessLost && onNextPaper) return unavailableNotice('accessLost')
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 border-t border-hairline px-4 py-2 text-sm">
+        {t('books.approvals.detailError')}
+        <Button type="button" size="sm" variant="outline" onClick={() => void detail.refetch()}>{t('common.retry')}</Button>
+        {onNextPaper && (
+          <Button type="button" size="sm" variant="secondary" onClick={onNextPaper}>
+            {t('books.approval.runNextPaper')}
+          </Button>
+        )}
+      </div>
+    )
+  }
+  if (detail.isPending) return null
+  if (!book || !current) {
+    return onNextPaper ? unavailableNotice('unavailable') : null
+  }
+  if (!matches) {
+    return onNextPaper ? unavailableNotice('revision') : null
+  }
+  if (book.voided_at) {
+    return onNextPaper ? unavailableNotice('voided') : null
+  }
+  const word = canEdit && book.can_write && book.access_scope === 'full' && current.docx_url && (
+    <WordReopenButton book={book} isMobile={mobile} />
+  )
+  if (!canDecide) {
+    if (onNextPaper) {
+      const reasonKey: UnavailableReason = !canApprove
+        ? 'permission'
+        : book.approval_state !== 'pending'
+          ? 'decided'
+          : book.can_sign !== true
+            ? 'notYours'
+            : 'unavailable'
+      return unavailableNotice(reasonKey)
+    }
+    return word ? <div className="px-4 py-2 empty:hidden">{word}</div> : null
+  }
+
   return (
-    <div className="max-h-[44dvh] shrink-0 space-y-2 overflow-y-auto border-t border-hairline px-4 py-3">
+    <div className={cn('max-h-[44dvh] shrink-0 space-y-2 overflow-y-auto border-t border-hairline px-4 py-3', className)}>
       {!busy && !decision && word}
       <RecordDecisionActions
         busy={busy}
@@ -121,7 +265,7 @@ export function ApprovalPreviewActions({ item, onClose, reviewOnly = false }: { 
           inputRef={reasonRef}
           onReasonChange={setReason}
           onCancel={() => setDecision(null)}
-          onConfirm={(act) => { if (isOpenFor) decideMutation.mutate({ act, note: reason.trim() }) }}
+          onConfirm={(act) => { submitDecision(act) }}
         />
       )}
       <ConfirmDialog
@@ -142,12 +286,23 @@ export function ApprovalPreviewActions({ item, onClose, reviewOnly = false }: { 
           </div>
         }
         confirmLabel={t(canForward ? 'books.fleetReporter.approveFinish' : isReport ? 'books.approval.markReviewed' : 'books.approval.signApprove')}
-        onConfirm={() => { if (!busy && isOpenFor) signMutation.mutate(signingBranch ? signNote : undefined) }}
+        onConfirm={() => { if (isOpenFor) submitSign(signingBranch ? signNote : undefined) }}
         returnFocusRef={signRef}
       />
       {forwardOpen && canForward && (
-        <ForwardToBranchDialog bookId={book.id} versionId={current.id} onClose={() => setForwardOpen(false)} />
+        <ForwardToBranchDialog
+          bookId={book.id}
+          versionId={current.id}
+          onClose={() => { setForwardOpen(false); setForwardBusy(false) }}
+          onForwarded={() => {
+            setForwardOpen(false)
+            setForwardBusy(false)
+            onResolved?.('forwarded')
+            onClose()
+          }}
+          onBusyChange={setForwardBusy}
+        />
       )}
     </div>
   )
-}
+})

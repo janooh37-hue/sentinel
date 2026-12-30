@@ -47,6 +47,8 @@ describe('bare-key layer', () => {
     ['KeyC', 'copyRef'],
     ['KeyF', 'focusDocument'],
     ['KeyS', 'signConfirm'],
+    ['KeyR', 'returnDecision'],
+    ['KeyN', 'laterDecision'],
     ['KeyM', 'toggleMark'],
     ['Equal', 'zoomIn'],
     ['NumpadAdd', 'zoomIn'],
@@ -159,22 +161,30 @@ describe('bare-key layer', () => {
     const next = vi.fn()
     const prev = vi.fn()
     const mark = vi.fn()
+    const returnDecision = vi.fn()
+    const laterDecision = vi.fn()
     const zoomIn = vi.fn()
     renderWith(
       <>
         <Probe action="recordNext" handler={next} />
         <Probe action="recordPrev" handler={prev} />
         <Probe action="toggleMark" handler={mark} />
+        <Probe action="returnDecision" handler={returnDecision} />
+        <Probe action="laterDecision" handler={laterDecision} />
         <Probe action="zoomIn" handler={zoomIn} />
       </>,
     )
     press({ key: 'j', code: 'KeyJ', repeat: true })
     press({ key: 'k', code: 'KeyK', repeat: true })
     press({ key: 'm', code: 'KeyM', repeat: true })
+    press({ key: 'r', code: 'KeyR', repeat: true })
+    press({ key: 'n', code: 'KeyN', repeat: true })
     press({ key: '=', code: 'Equal', repeat: true })
     expect(next).not.toHaveBeenCalled()
     expect(prev).not.toHaveBeenCalled()
     expect(mark).not.toHaveBeenCalled()
+    expect(returnDecision).not.toHaveBeenCalled()
+    expect(laterDecision).not.toHaveBeenCalled()
     expect(zoomIn).toHaveBeenCalledTimes(1)
   })
 
@@ -418,6 +428,20 @@ describe('help', () => {
     press({ key: 'Escape', code: 'Escape' })
     expect(screen.getByTestId('help')).toHaveTextContent('closed')
     expect(esc).not.toHaveBeenCalled()
+  })
+
+  it('lists the signing run return and later keys when they are registered', () => {
+    render(
+      <KeyboardShortcutsProvider>
+        <HelpState />
+        <ShortcutsHelpDialog />
+        <Probe action="returnDecision" handler={vi.fn()} />
+        <Probe action="laterDecision" handler={vi.fn()} />
+      </KeyboardShortcutsProvider>,
+    )
+    press({ key: '?', code: 'Slash', shiftKey: true })
+    expect(screen.getByText('Return for changes (opens reason)')).toBeInTheDocument()
+    expect(screen.getByText('Later (skip paper)')).toBeInTheDocument()
   })
 
   it('? also works when only e.key is "?" (non-US layout)', () => {
