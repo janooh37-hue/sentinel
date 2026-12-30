@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useId, useRef, useState } from 'react'
-import { Controller, useFormContext } from 'react-hook-form'
+import { Controller, useFormContext, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
@@ -37,14 +37,23 @@ export function ManagerPickerField({
 
   const {
     control,
+    setValue,
     formState: { errors },
   } = useFormContext()
 
-  const { data: managers = [], isLoading, isError: isPickerError } = useQuery<ManagerRead[]>({
+  const { data: managers = [], isLoading, isSuccess, isFetching, isError: isPickerError } = useQuery<ManagerRead[]>({
     queryKey: ['managers'],
     queryFn: () => api.listManagers(),
     staleTime: 5 * 60 * 1000,
   })
+
+  // A manager filled in from an earlier record or letter may no longer sign. The field
+  // would look empty while their id still passed as an answer, so it is emptied.
+  const value: unknown = useWatch({ control, name })
+  const gone = isSuccess && !isFetching && Boolean(value) && !managers.some((m) => m.id === value)
+  useEffect(() => {
+    if (gone) setValue(name, null)
+  }, [gone, name, setValue])
 
   const offered = branchManagersOnly ? managers.filter((m) => m.is_branch_manager) : managers
   const hint = required ? undefined : t('application.managerPickerHint')

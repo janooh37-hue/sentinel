@@ -1,29 +1,41 @@
 """The operator chooses who signs: no service picks a manager, prints a fixed name or
 drops the choice, and a branch-manager slot takes branch managers only."""
 
+from collections.abc import Callable, Iterator
 from datetime import date
 from pathlib import Path
 
 import docx
+import pymupdf
 import pytest
 from docx.oxml.ns import qn
+from PIL import Image
 from sqlalchemy.orm import Session
 
-from app.api.errors import ValidationFailedError
-from app.config import Settings
+from app.api.errors import AppError, ConflictError, ValidationFailedError
+from app.config import Settings, get_settings
 from app.core.docx_engine import DocxEngine
 from app.db.models import (
     Book,
     BookCategory,
+    BookEditSession,
     BookVersion,
     Employee,
+    ItemPermit,
     Manager,
+    Permit,
     TimesheetRosterAssignment,
     User,
 )
 from app.schemas.duty import DutyTransferMove
-from app.schemas.item_permit import ItemPermitCreate
-from app.schemas.permit import PermitCreate, PermitValidityPeriod
+from app.schemas.item_permit import ItemPermitCreate, ItemPermitUpdate
+from app.schemas.permit import (
+    PermitCreate,
+    PermitPersonCreate,
+    PermitUpdate,
+    PermitValidityPeriod,
+)
+from app.schemas.settings import AppSettingsUpdate
 from app.services import (
     book_service,
     document_service,
@@ -31,6 +43,8 @@ from app.services import (
     item_permit_service,
     manager_service,
     permit_service,
+    settings_service,
+    user_signature_service,
 )
 from tests.conftest import make_branch_manager, make_user
 
@@ -279,3 +293,427 @@ def test_the_inmate_report_prints_the_title_of_the_branch_manager_who_signs(pape
     signed = _printed(form, paper, tmp_path, manager_name="اسم", manager_title="مدير فرع آخر")
     assert "مدير فرع آخر" in signed and "مدير فرع شؤون النزلاء" not in signed
     assert "مدير فرع شؤون النزلاء" in _printed(form, paper, tmp_path)
+
+
+# ── Permit letters sent, edited or renewed with another manager ──────────────
+
+
+@pytest.fixture()
+def office(db_session: Session, tmp_path, monkeypatch) -> Iterator[Session]:
+    """Every service on one scratch data folder, and a saved signature for every account."""
+    monkeypatch.setenv("GSSG_DATA_DIR", str(tmp_path / "data"))
+    get_settings.cache_clear()
+    monkeypatch.setattr(document_service, "convert_docx_to_pdf", lambda _: None)
+    signature = tmp_path / "signature.png"
+    Image.new("RGBA", (100, 40), (0, 0, 0, 255)).save(signature)
+    monkeypatch.setattr(user_signature_service, "resolve_signature", lambda _: signature)
+    db_session.add_all([BookCategory(id=key, prefix=key) for key in ("GS", "HR", "SC", "NAT")])
+    db_session.add(Employee(id="G1001", name_en="Carrier", name_ar="الحامل", status="Active"))
+    db_session.commit()
+    yield db_session
+    get_settings.cache_clear()
+
+
+def _letter_path(db: Session, version: BookVersion) -> Path:
+    path = document_service._authored_docx_of(db, version)
+    assert path is not None
+    return path
+
+
+def _text(path: Path) -> str:
+    return "\n".join(p.text for p in docx.Document(str(path)).paragraphs).replace("ـ", "")
+
+
+type AnyPermit = Permit | ItemPermit
+KINDS = pytest.mark.parametrize("kind", ["security", "item"])
+
+
+def _issue(db: Session, kind: str, author: User, manager: Manager | None) -> AnyPermit:
+    manager_id = manager.id if manager is not None else None
+    if kind == "security":
+        payload = _permit(manager_id=manager_id, send_for_approval=False)
+        return permit_service.create_permit(db, payload, actor=author.email)
+    item = ItemPermitCreate(
+        employee_id="G1001",
+        items=[{"name": "Cable", "quantity": 1}],
+        manager_id=manager_id,
+        send_for_approval=False,
+    )
+    return item_permit_service.create_item_permit(db, item, user=author)
+
+
+def _send(db: Session, row: AnyPermit, author: User, manager: Manager) -> AnyPermit:
+    if isinstance(row, Permit):
+        return permit_service.submit_permit_book(
+            db, row.id, manager_id=manager.id, actor=author.email
+        )
+    return item_permit_service.submit_item_permit_book(
+        db, row.id, manager_id=manager.id, user=author
+    )
+
+
+def _edit(db: Session, row: AnyPermit, author: User, **changes) -> AnyPermit:
+    if isinstance(row, Permit):
+        return permit_service.update_permit(db, row.id, PermitUpdate(**changes), actor=author.email)
+    return item_permit_service.update_item_permit(
+        db, row.id, ItemPermitUpdate(**changes), user=author
+    )
+
+
+def _state(db: Session, row: AnyPermit) -> tuple[object, ...]:
+    """What a refused change must leave alone."""
+    db.expire_all()
+    book, version = _current(db, row.book_id)
+    path = _letter_path(db, version)
+    return (
+        row.manager_id,
+        book.doc_manager_id,
+        book.approval_state,
+        version.id,
+        version.document_id,
+        path.read_bytes(),
+        [step.assignee_user_id for step in version.approval_steps],
+    )
+
+
+@KINDS
+@pytest.mark.parametrize("state", ["none", "pending", "returned"])
+def test_a_permit_sent_to_another_manager_names_them(office, kind, state):
+    author = make_user(office, role="admin", email="op@x.ae")
+    first, first_account = _signer(office, "first", title="مسمى الأول")
+    second, second_account = _signer(office, "second", title="مسمى الثاني")
+    row = _issue(office, kind, author, first)
+    if state != "none":
+        row = _send(office, row, author, first)
+    book, version = _current(office, row.book_id)
+    if state == "returned":
+        book_service.decide_step(
+            office,
+            book.id,
+            user_id=first_account.id,
+            version_id=version.id,
+            decision="returned",
+            note="fix",
+        )
+
+    row = _send(office, row, author, second)
+
+    book, version = _current(office, row.book_id)
+    assert row.manager_id == book.doc_manager_id == second.id
+    assert book.approval_state == "pending"
+    assert [s.assignee_user_id for s in version.approval_steps] == [second_account.id]
+    text = _text(_letter_path(office, version))
+    assert "المدير second" in text and "مسمى الثاني" in text
+    assert "المدير first" not in text and "مسمى الأول" not in text
+
+
+@KINDS
+def test_the_title_of_the_chosen_signer_row_is_printed(office, kind):
+    author = make_user(office, role="admin", email="op@x.ae")
+    usual, account = _signer(office, "usual", title="المسمى المعتاد")
+    acting = Manager(name_en="usual", name_ar="المدير usual", title="ACTING", user_id=account.id)
+    account.role = "admin"
+    office.add(acting)
+    office.commit()
+    row = _send(office, _issue(office, kind, author, usual), author, acting)
+    book, version = _current(office, row.book_id)
+
+    book_service.sign_book(office, book.id, user_id=account.id, version_id=version.id)
+
+    signed = _text(get_settings().data_dir / version.signed_pdf_path)
+    assert "ACTING" in signed and "المسمى المعتاد" not in signed
+
+
+@KINDS
+def test_a_failed_send_keeps_the_old_letter_and_manager(office, kind):
+    author = make_user(office, role="admin", email="op@x.ae")
+    first, _ = _signer(office, "first")
+    locked, _ = _signer(office, "locked", status="locked")
+    row = _issue(office, kind, author, first)
+    before = _state(office, row)
+
+    with pytest.raises(ValidationFailedError) as refused:
+        _send(office, row, author, locked)
+
+    assert refused.value.code == "APPROVER_NOT_ELIGIBLE"
+    assert _state(office, row) == before
+
+
+@KINDS
+def test_an_edit_whose_letter_fails_keeps_the_old_manager(office, monkeypatch, kind):
+    author = make_user(office, role="admin", email="op@x.ae")
+    first, _ = _signer(office, "first")
+    second, _ = _signer(office, "second")
+    row = _issue(office, kind, author, first)
+    before = _state(office, row)
+    produce = document_service.artifact_service.produce_from_template
+
+    def fail(**_):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(document_service.artifact_service, "produce_from_template", fail)
+    with pytest.raises((AppError, RuntimeError)):
+        _edit(office, row, author, manager_id=second.id)
+    assert _state(office, row) == before
+
+    monkeypatch.setattr(document_service.artifact_service, "produce_from_template", produce)
+    row = _edit(office, row, author, manager_id=second.id)
+    book, version = _current(office, row.book_id)
+    assert row.manager_id == book.doc_manager_id == second.id
+    assert "المدير second" in _text(_letter_path(office, version))
+
+
+def _saved_in_word(db: Session, row: AnyPermit) -> Path:
+    _, version = _current(db, row.book_id)
+    version.fields = {}
+    db.commit()
+    return _letter_path(db, version)
+
+
+def _retype(path: Path, changes: dict[str, str]) -> None:
+    paper = docx.Document(str(path))
+    for paragraph in paper.paragraphs:
+        for old, new in changes.items():
+            if paragraph.text.strip().replace("ـ", "") == old:
+                paragraph.text = new
+    paper.save(str(path))
+
+
+@KINDS
+@pytest.mark.parametrize("change", [_send, "edit"])
+def test_a_word_letter_is_not_replaced_or_sent_over_another_name(office, kind, change):
+    author = make_user(office, role="admin", email="op@x.ae")
+    first, _ = _signer(office, "first", title="مسمى الأول")
+    second, _ = _signer(office, "second", title="مسمى الثاني")
+    row = _issue(office, kind, author, first)
+    _saved_in_word(office, row)
+    before = _state(office, row)
+
+    with pytest.raises(ConflictError) as refused:
+        if change == "edit":
+            _edit(office, row, author, manager_id=second.id)
+        else:
+            _send(office, row, author, second)
+
+    assert refused.value.code == "PERMIT_LETTER_EDITED_IN_WORD"
+    assert _state(office, row) == before
+
+
+@KINDS
+def test_a_word_letter_retyped_for_the_new_manager_is_sent_as_it_is(office, kind):
+    author = make_user(office, role="admin", email="op@x.ae")
+    first, _ = _signer(office, "first", title="مسمى الأول")
+    second, second_account = _signer(office, "second", title="مسمى الثاني")
+    row = _issue(office, kind, author, first)
+    path = _saved_in_word(office, row)
+
+    # The name alone would still be signed over the first manager's title.
+    _retype(path, {"المدير first": "المدير second"})
+    with pytest.raises(ConflictError):
+        _send(office, row, author, second)
+    _retype(path, {"مسمى الأول": "مسمى الثاني"})
+    words = path.read_bytes()
+
+    row = _send(office, row, author, second)
+
+    book, version = _current(office, row.book_id)
+    assert row.manager_id == book.doc_manager_id == second.id
+    assert [s.assignee_user_id for s in version.approval_steps] == [second_account.id]
+    assert version.fields == {} and _letter_path(office, version).read_bytes() == words
+
+
+@KINDS
+def test_a_letter_open_in_word_is_not_replaced(office, tmp_path, kind):
+    author = make_user(office, role="admin", email="op@x.ae")
+    first, _ = _signer(office, "first")
+    second, _ = _signer(office, "second")
+    row = _issue(office, kind, author, first)
+    office.add(
+        BookEditSession(
+            book_id=row.book_id,
+            user_id=author.id,
+            token="open",
+            working_path=str(tmp_path / "open.docx"),
+            state="active",
+        )
+    )
+    office.commit()
+    before = _state(office, row)
+
+    with pytest.raises(ConflictError):
+        _send(office, row, author, second)
+
+    assert _state(office, row) == before
+
+
+# ── A manager who was deactivated ────────────────────────────────────────────
+
+
+def test_a_new_paper_refuses_a_deactivated_manager(docs):
+    author = make_user(docs, role="admin", email="op@x.ae")
+    gone, _ = _signer(docs, "gone")
+    gone.active = False
+    docs.commit()
+    with pytest.raises(ValidationFailedError) as refused:
+        document_service.generate_document(
+            docs,
+            employee_id=None,
+            template_id="Material Request Form",
+            fields={"items": [{"description": "Cable", "qty": "1"}]},
+            manager_id=gone.id,
+            current_user=author,
+        )
+    assert refused.value.code == "MANAGER_INACTIVE"
+    assert docs.query(Book).count() == 0
+
+
+@pytest.mark.parametrize("chosen", [True, False], ids=["chosen", "from the old permit"])
+def test_a_renewal_refuses_a_deactivated_manager(docs, chosen):
+    author = make_user(docs, role="admin", email="op@x.ae")
+    gone, _ = _signer(docs, "gone")
+    permit = _issue(docs, "security", author, gone)
+    gone.active = False
+    docs.commit()
+
+    with pytest.raises(ValidationFailedError) as refused:
+        permit_service.renew_permit(
+            docs,
+            permit.id,
+            validity=PermitValidityPeriod(value=1, unit="month"),
+            manager_id=gone.id if chosen else None,
+            actor=author.email,
+        )
+
+    docs.rollback()
+    assert refused.value.code == "MANAGER_INACTIVE"
+    assert docs.query(Permit).count() == 1
+
+
+@KINDS
+def test_a_permit_change_refuses_a_deactivated_manager_before_saving(office, kind):
+    author = make_user(office, role="admin", email="op@x.ae")
+    gone, _ = _signer(office, "gone")
+    other, _ = _signer(office, "other")
+    row = _issue(office, kind, author, gone)
+    gone.active = False
+    office.commit()
+    before = _state(office, row)
+    changes: list[Callable[[], object]] = [
+        lambda: _issue(office, kind, author, gone),
+        lambda: _edit(office, row, author, **renamed),
+    ]
+    renamed = {"company": "Renamed"} if kind == "security" else {"site": "Renamed"}
+    if kind == "security":
+        person = PermitPersonCreate(name="B", uae_id="784-2", nationality="مصر", role="Fitter")
+        changes.append(lambda: permit_service.add_person(office, row.id, person))
+    for change in changes:
+        with pytest.raises(ValidationFailedError) as refused:
+            change()
+        office.rollback()
+        assert refused.value.code == "MANAGER_INACTIVE"
+    assert _state(office, row) == before
+    assert office.query(type(row)).count() == 1
+
+    row = _edit(office, row, author, manager_id=other.id, **renamed)
+    assert row.manager_id == other.id
+
+
+# ── Nobody chosen ────────────────────────────────────────────────────────────
+
+
+def test_the_hidden_default_manager_is_never_used(docs):
+    author = make_user(docs, role="admin", email="op@x.ae")
+    hidden, _ = _signer(docs, "hidden")
+    settings_service.update_settings(docs, AppSettingsUpdate(default_manager_id=hidden.id))
+    permit = permit_service.create_permit(docs, _permit(), actor=author.email)
+    renewal = permit_service.renew_permit(
+        docs,
+        permit.id,
+        validity=PermitValidityPeriod(value=1, unit="month"),
+        actor=author.email,
+    )
+    for row in (permit, renewal):
+        book, version = _current(docs, row.book_id)
+        assert (book.approval_state, book.doc_manager_id) == ("none", None)
+        assert version.approval_steps == []
+        assert "hidden" not in str(version.fields)
+
+
+@pytest.mark.parametrize("title", ["ضابط مناوب", None])
+def test_a_signer_without_a_manager_row_prints_their_own_name(office, title):
+    author = make_user(office, role="admin", email="op@x.ae")
+    signer = make_user(office, role="admin", email="signer@x.ae")
+    office.add(Employee(id="G2002", name_en="Signer", name_ar="اسم الموقع", position_ar=title))
+    office.flush()
+    signer.employee_id = "G2002"
+    office.commit()
+    result = document_service.generate_document(
+        office,
+        employee_id=None,
+        template_id="General Book",
+        classification_code="5/1",
+        fields={"subject": "s", "body": "<p>b</p>"},
+        current_user=author,
+    )
+    book, version = _current(office, result.book_id)
+    book_service.submit_for_approval(
+        office,
+        book.id,
+        priority="Normal",
+        approver_user_id=signer.id,
+        reviewer_user_ids=[],
+        submitted_by_user_id=author.id,
+    )
+    book_service.sign_book(office, book.id, user_id=signer.id, version_id=version.id)
+    lines = _text(get_settings().data_dir / version.signed_pdf_path).split("\n")
+    name = lines.index("اسم الموقع")
+    assert lines[name + 1].strip() == (title or "")
+
+
+# ── Resignation letters ──────────────────────────────────────────────────────
+
+
+def test_a_resignation_letter_waits_for_its_manager(office):
+    author = make_user(office, role="admin", email="op@x.ae")
+    manager, account = _signer(office, "chosen")
+    saved = manager_service.signature_path(office, manager)
+    saved.parent.mkdir(parents=True)
+    Image.new("RGBA", (100, 40), (0, 0, 0, 255)).save(saved)
+
+    def resign(**extra) -> tuple[Book, BookVersion]:
+        result = document_service.generate_document(
+            office,
+            employee_id="G1001",
+            template_id="Resignation Letter",
+            fields={"reason": "<p>Family</p>", "resignation_date": "2027-03-01"},
+            manager_id=manager.id,
+            current_user=author,
+            **extra,
+        )
+        return _current(office, result.book_id)
+
+    book, version = resign()
+    assert (book.approval_state, version.manager_sig_embedded) == ("none", False)
+
+    book, version = resign(revise_of_book_id=book.id)
+    assert book.approval_state == "none"
+    book_service.submit_for_approval(
+        office,
+        book.id,
+        priority="Normal",
+        approver_user_id=None,
+        reviewer_user_ids=[],
+        submitted_by_user_id=author.id,
+    )
+    assert book.approval_state == "pending"
+    assert [s.assignee_user_id for s in version.approval_steps] == [account.id]
+
+    filed, version = resign()
+    with pymupdf.open() as scan:
+        scan.new_page()
+        data = scan.tobytes()
+    filed = book_service.add_attachment(
+        office, filed.id, "signed.pdf", data, user=author, as_signed=True
+    )
+    assert filed.approval_state == "approved"
+    assert version.signed_pdf_path is not None

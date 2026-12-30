@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useSigningManagers } from './useSigningManagers'
 
@@ -22,8 +23,8 @@ export function SigningManagerSelect({
   unroutableHint,
   className,
 }: Props): React.JSX.Element {
-  const { i18n } = useTranslation()
-  const { managers, canRoute } = useSigningManagers()
+  const { t, i18n } = useTranslation()
+  const { managers, canRoute, failed, retrying, retry } = useSigningManagers()
   const isAr = i18n.language.startsWith('ar')
   return (
     <div className="flex flex-col gap-1.5">
@@ -48,7 +49,16 @@ export function SigningManagerSelect({
           ))}
         </select>
       </label>
-      {unroutableHint && !canRoute(value) && <p className="text-xs text-warning">{unroutableHint}</p>}
+      {failed ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+          {t('application.pickerLoadError')}
+          <Button type="button" variant="outline" size="sm" className="max-md:min-h-11" disabled={retrying} onClick={retry}>
+            {t('common.retry')}
+          </Button>
+        </div>
+      ) : (
+        unroutableHint && !canRoute(value) && <p className="text-xs text-warning">{unroutableHint}</p>
+      )}
     </div>
   )
 }

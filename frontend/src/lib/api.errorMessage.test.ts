@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { ApiError, apiErrorMessage } from '@/lib/api'
 import i18n from '@/lib/i18n'
+import ar from '@/locales/ar.json'
+import en from '@/locales/en.json'
 
 describe('apiErrorMessage', () => {
   afterEach(async () => {
@@ -49,6 +51,16 @@ describe('apiErrorMessage', () => {
     expect(apiErrorMessage(refusal)).toBe(en)
     await i18n.changeLanguage('ar')
     expect(apiErrorMessage(refusal)).toBe(ar)
+  })
+
+  it.each([
+    ['PERMIT_LETTER_EDITED_IN_WORD', en.permits.letterChanges.managerInWord, ar.permits.letterChanges.managerInWord],
+    ['MANAGER_INACTIVE', en.errors.managerInactive, ar.errors.managerInactive],
+  ])('tells the operator what to do about %s in both languages', async (code, english, arabic) => {
+    const refusal = new ApiError(409, code, 'server detail')
+    expect(apiErrorMessage(refusal)).toBe(english)
+    await i18n.changeLanguage('ar')
+    expect(apiErrorMessage(refusal)).toBe(arabic)
   })
 
   it.each([

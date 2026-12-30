@@ -30,7 +30,7 @@ vi.mock('@/components/application/fields/ClassificationField', () => ({ Classifi
 
 const book = { id: 42, ref_number: 'GS-0410', confidentiality: 'general', classification_code: '1/5', access_scope: 'full' } as BookRead
 function renderDerive() {
-  const qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(createElement(DeriveRecordDialog, { book, kind: 'reply', open: true, onOpenChange: vi.fn() }), {
     wrapper: ({ children }: { children: ReactNode }) =>
       createElement(MemoryRouter, null, createElement(QueryClientProvider, { client: qc }, children)),
@@ -47,6 +47,20 @@ async function chooseManager(): Promise<void> {
   await screen.findByRole('option', { name: 'Chosen Manager' })
   fireEvent.change(screen.getByRole('combobox', { name: 'books.approval.signingManager' }), { target: { value: '5' } })
 }
+
+describe('signing manager list', () => {
+  it('says that it did not load and loads it on retry', async () => {
+    vi.mocked(api.listManagers).mockRejectedValueOnce(new Error('offline'))
+    renderDerive()
+    expect(await screen.findByRole('alert')).toHaveTextContent('application.pickerLoadError')
+
+    fireEvent.click(screen.getByRole('button', { name: 'common.retry' }))
+
+    await chooseManager()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'books.thread.reply' })).toBeEnabled()
+  })
+})
 
 describe('derive Word opening toast', () => {
   it('dismisses loading before navigating to the derived session', async () => {

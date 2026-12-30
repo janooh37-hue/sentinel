@@ -621,6 +621,26 @@ def _find_manager_closing_block(
     return hits
 
 
+def count_closing_blocks(docx_path: Path | str, names: Sequence[str], title: str | None) -> int:
+    """How many closings in an already-rendered paper are one of *names* with *title*
+    (any title when None) on the next line."""
+    wanted = [_norm_name(name) for name in names if _norm_name(name)]
+    title_norm = _norm_name(title) if title else None
+    doc = Document(str(docx_path))
+    # A merged cell is listed once for every column it spans.
+    in_tables = {
+        p._p: p
+        for table in doc.tables
+        for row in table.rows
+        for cell in row.cells
+        for p in cell.paragraphs
+    }
+    return sum(
+        len(_find_manager_closing_block(pool, wanted, title_norm))
+        for pool in (list(doc.paragraphs), list(in_tables.values()))
+    )
+
+
 def _find_name_anchor(pool: list[Any], wanted: list[str], *, exact: bool) -> int | None:
     """Reverse scan for a single paragraph whose normalized text matches one
     of *wanted* (exact equality, or substring containment when

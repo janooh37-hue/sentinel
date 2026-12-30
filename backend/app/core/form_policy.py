@@ -37,6 +37,7 @@ SIGNING_PATHS: dict[str, SigningPath] = {
     "Passport Release Form": "chain",
     "Employee Clearance Form": "chain",
     "HR Request Form": "chain",
+    "Resignation Letter": "chain",
     "Violation Form": "scan",
     "Acknowledgment Form": "scan",
     "Warning Form": "scan",

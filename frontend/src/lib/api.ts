@@ -1275,6 +1275,8 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   PERMIT_ROSTER_CHANGED: 'permits.form.rosterChanged',
   PERMIT_LETTER_MOVED: 'permits.letterChanges.moved',
   PERMIT_NUMBER_TAKEN: 'permits.form.numberTaken',
+  PERMIT_LETTER_EDITED_IN_WORD: 'permits.letterChanges.managerInWord',
+  MANAGER_INACTIVE: 'errors.managerInactive',
   EMPLOYEE_CHANGED: 'employees.editPage.changedMeanwhile',
   TEMPLATE_SESSION_NOT_FOUND: 'books.word.templateSessionNotFound',
   STAGED_ATTACHMENT_MISSING: 'application.attachments.stagedMissing',

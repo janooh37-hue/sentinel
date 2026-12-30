@@ -692,6 +692,21 @@ describe('PermitDetailDialog', () => {
     expect(screen.queryByRole('button', { name: /^renew$/i })).not.toBeInTheDocument()
   })
 
+  it('asks for another manager when the permit\u2019s own no longer signs', async () => {
+    const renewSpy = vi.spyOn(api, 'renewPermit').mockResolvedValue({ ...basePermit, id: 120 } as never)
+    renderDetail({ manager_id: 77 })
+    await userEvent.click(await screen.findByRole('button', { name: /^renew$/i }))
+    const another = await screen.findByRole('option', { name: 'Second Manager' })
+    const issue = screen.getByRole('button', { name: /issue the renewal/i })
+    expect(issue).toBeDisabled()
+    expect(screen.getByText('Choose a signing manager who has a login account.')).toBeVisible()
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Signing manager' }), another)
+    await userEvent.click(issue)
+
+    await waitFor(() => expect(renewSpy).toHaveBeenCalledWith(99, expect.objectContaining({ manager_id: 5 })))
+  })
+
   it('renews with a duration validity payload and exposes the approved presets', async () => {
     const renewSpy = vi.spyOn(api, 'renewPermit').mockResolvedValue({ ...basePermit, id: 120, permit_no: 'PMT-0120' } as never)
     const onOpenPermit = vi.fn()

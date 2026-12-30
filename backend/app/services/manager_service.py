@@ -78,6 +78,16 @@ def signing_user_id(db: Session, manager_id: int) -> int:
     return manager.user_id
 
 
+def require_active(db: Session, manager_id: int) -> None:
+    """Refuse naming a manager who no longer signs on a new paper."""
+    if not _get_or_404(db, manager_id).active:
+        raise ValidationFailedError(
+            "MANAGER_INACTIVE",
+            "The chosen signing manager is no longer active. Choose another manager.",
+            id=manager_id,
+        )
+
+
 def _get_or_404(db: Session, manager_id: int) -> Manager:
     mgr = db.get(Manager, manager_id)
     if mgr is None:
