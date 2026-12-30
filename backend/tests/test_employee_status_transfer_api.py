@@ -306,3 +306,26 @@ def test_scheduled_transfer_full_lifecycle(db_session):
     assert evs[2].effective_date == LATER
     assert employee_service.apply_due_transfer_returns(db_session, today=LATER) == []
     assert len(_events(db_session)) == 3
+
+
+def test_patch_stale_seen_at_returns_409_and_keeps_row(client, api_db):
+    _emp(api_db, contact="0501111111")
+    first = client.patch("/api/v1/employees/G8001", json={"contact": "0502222222"})
+    assert first.status_code == 200, first.text
+    stale_seen = client.get("/api/v1/employees/G8001").json()["updated_at"]
+    second = client.patch("/api/v1/employees/G8001", json={"contact": "0503333333"})
+    assert second.status_code == 200, second.text
+    refused = client.patch(
+        "/api/v1/employees/G8001",
+        json={"contact": "0504444444", "seen_at": stale_seen},
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"]["code"] == "EMPLOYEE_CHANGED"
+    api_db.refresh(api_db.get(Employee, "G8001"))
+    assert api_db.get(Employee, "G8001").contact == "0503333333"
+    accepted = client.patch(
+        "/api/v1/employees/G8001",
+        json={"contact": "0505555555", "seen_at": second.json()["updated_at"]},
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["contact"] == "0505555555"

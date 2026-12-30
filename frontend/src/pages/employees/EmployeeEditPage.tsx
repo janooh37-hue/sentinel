@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Hash, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { EmployeeForm } from '@/components/employees/EmployeeForm'
+import { EmployeeForm, type EmployeeFormSubmitValues } from '@/components/employees/EmployeeForm'
 import { EmployeeIdChangePanel } from '@/components/employees/EmployeeIdChangePanel'
-import type { EmployeeFormOutput } from '@/components/employees/schema'
 import { Button } from '@/components/ui/button'
 import { ApiError, api, apiErrorMessage } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -38,6 +37,8 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
   const [idChanged, setIdChanged] = useState(injectedState?.idChanged)
   const [correctingNumber, setCorrectingNumber] = useState(!canEdit)
   const [profileChanged, setProfileChanged] = useState(false)
+  const [saveConflict, setSaveConflict] = useState(false)
+  const conflictNotice = useRef<HTMLDivElement>(null)
   // Bumping the key remounts the form at the stored values: an explicit discard.
   const [formGeneration, setFormGeneration] = useState(0)
   useEffect(() => {
@@ -50,7 +51,7 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
     queryFn: () => api.getEmployeeDetail(id),
   })
   const editMutation = useMutation({
-    mutationFn: (values: EmployeeFormOutput) => {
+    mutationFn: (values: EmployeeFormSubmitValues) => {
       // The employee number is changed only by the separately authorized workflow.
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { id: _id, ...patch } = values
@@ -63,8 +64,27 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
       toast.success(t('employees.toast.updated'))
       navigate(`/employees/${encodeURIComponent(id)}`)
     },
-    onError: (error) => { toast.error(apiErrorMessage(error)) },
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === 'EMPLOYEE_CHANGED') {
+        setSaveConflict(true)
+        // Save is at the foot of a long form; the notice and its button are above it.
+        requestAnimationFrame(() => {
+          conflictNotice.current?.scrollIntoView({ block: 'center' })
+          conflictNotice.current?.focus({ preventScroll: true })
+        })
+        return
+      }
+      toast.error(apiErrorMessage(error))
+    },
   })
+
+  async function reloadLatestValues(): Promise<void> {
+    const result = await detail.refetch()
+    if (result.isError) return
+    setSaveConflict(false)
+    setProfileChanged(false)
+    setFormGeneration((n) => n + 1)
+  }
 
   if (detail.isPending) return <div className="p-6 text-muted-foreground">{t('common.loading')}</div>
   if (detail.error instanceof ApiError && detail.error.status === 404) return <NotFoundPage />
@@ -108,7 +128,15 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
         {idChanged && <div role="status" className="mb-5 flex items-start justify-between gap-4 rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-foreground"><p>{t('employees.idChange.done', idChanged)}</p><Button type="button" variant="ghost" className="size-11 shrink-0 p-0" aria-label={t('employees.idChange.dismiss')} onClick={() => setIdChanged(undefined)}><X className="size-4" aria-hidden /></Button></div>}
         {!canEdit && correctionPanel}
         {canEdit && injectedState?.injectedExtraction && <p className="mb-4 text-sm text-muted-foreground">{t('employees.intake.reviewAndApply')}</p>}
-        {canEdit && <EmployeeForm key={formGeneration} mode="edit" initial={employee} initialExtraction={injectedState?.injectedExtraction} onSubmit={async (values) => { await editMutation.mutateAsync(values) }} onCancel={() => navigate(employeeHref)} submitting={editMutation.isPending} onChangesChange={setProfileChanged} />}
+        {canEdit && saveConflict && (
+          <div ref={conflictNotice} tabIndex={-1} role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-foreground">
+            <p className="min-w-0 flex-1 basis-48">{t('employees.editPage.changedMeanwhile')}</p>
+            <Button type="button" variant="secondary" className="min-h-11 whitespace-normal" disabled={detail.isFetching} onClick={() => void reloadLatestValues()}>
+              {t('employees.editPage.loadLatest')}
+            </Button>
+          </div>
+        )}
+        {canEdit && <EmployeeForm key={formGeneration} mode="edit" initial={employee} initialExtraction={injectedState?.injectedExtraction} onSubmit={async (values) => { try { await editMutation.mutateAsync(values) } catch { /* onError already reports or flags the conflict */ } }} onCancel={() => navigate(employeeHref)} submitting={editMutation.isPending} onChangesChange={setProfileChanged} />}
       </main>
     </div>
   )
