@@ -10,7 +10,8 @@ import { FileSymlink } from 'lucide-react'
 import { api, ApiError, apiErrorMessage, type PermitLetterChanges } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/lib/toast'
-import { SessionEnded, forThisAccount, forget, forgetPermit, isGone, lostAccess, readWhileAllowed } from './lostAccess'
+import { lostAccess } from '@/lib/lostAccess'
+import { SessionEnded, forThisAccount, forget, forgetPermit, isGone, readWhileAllowed } from './lostAccess'
 
 const LISTS = ['people_added', 'people_removed', 'vehicles_added', 'vehicles_removed'] as const satisfies readonly (keyof PermitLetterChanges)[]
 

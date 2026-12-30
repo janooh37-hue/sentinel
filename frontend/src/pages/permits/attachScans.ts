@@ -1,7 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query'
 
 import { ApiError, type PermitRead } from '@/lib/api'
-import { isGone, lostAccess, type Run } from './lostAccess'
+import { lostAccess } from '@/lib/lostAccess'
+import { isGone, type Run } from './lostAccess'
 
 /** What an edit or a scan names as the version of the permit it was made on. */
 export const lastChange = (permit: PermitRead): string => permit.updated_at ?? permit.created_at

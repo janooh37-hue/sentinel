@@ -7,12 +7,11 @@
  * No saved signature → the dialog says so and links to Settings; nothing is
  * filed with a blank signature (the server refuses too).
  */
-import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { SignerListError } from '@/components/books/SignerListError'
-import { useApproverList, useSignerChoice } from '@/components/books/useSigner'
+import { useApproverList, useSigner } from '@/components/books/useSigner'
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage, type GenerateAttachmentSpec } from '@/lib/api'
@@ -54,14 +53,13 @@ function Body({
   const { t } = useTranslation()
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const [picked, setPicked] = useState<number | null | undefined>(undefined)
 
   const signature = useQuery({ queryKey: ['signatures', 'me'], queryFn: () => api.getSavedSignature() })
   const approverList = useApproverList()
   // The admin-designated default manager preselects until the sender picks.
-  const approver = useSignerChoice(approverList, {
-    value: picked === undefined ? approverList.options.find((a) => a.is_default)?.id ?? null : picked,
-    onChange: setPicked,
+  const approver = useSigner(approverList, {
+    stored: approverList.options.find((a) => a.is_default)?.id ?? null,
+    owner: 'report',
   })
 
   const send = useMutation({

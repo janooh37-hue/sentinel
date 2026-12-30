@@ -58,6 +58,22 @@ describe('ManagerPickerField', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
+  it('takes the error away as soon as a manager is chosen after a refused submit', async () => {
+    vi.spyOn(api, 'listManagers').mockResolvedValue([{ id: 5, name_en: 'Active Manager', active: true }] as never)
+    const onSubmit = open(4)
+    await screen.findByText(en.application.signerDropped)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('application.validation.required')).toBeVisible()
+
+    await userEvent.click(screen.getByRole('combobox'))
+    await userEvent.click(screen.getByRole('option', { name: 'Active Manager' }))
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    await userEvent.click(screen.getByRole('button', { name: en.application.clearManager }))
+    expect(await screen.findByText('application.validation.required')).toBeVisible()
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
   it.each(['listed', 'list not loaded'])('keeps a manager filled in earlier: %s', async (state) => {
     const list = vi.spyOn(api, 'listManagers')
     if (state === 'listed') list.mockResolvedValue([{ id: 5, name_en: 'Active Manager', active: true }] as never)

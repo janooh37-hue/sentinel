@@ -53,7 +53,8 @@ import { ValidityPicker } from './ValidityPicker'
 import { useLeaveGuard } from './useLeaveGuard'
 import { LetterChangesNotice } from './LetterChangesNotice'
 import { attachScans, lastChange } from './attachScans'
-import { SessionEnded, forThisAccount, forget, forgetPermit, isGone, lostAccess, readWhileAllowed } from './lostAccess'
+import { lostAccess } from '@/lib/lostAccess'
+import { SessionEnded, forThisAccount, forget, forgetPermit, isGone, readWhileAllowed } from './lostAccess'
 import { RosterSuggestions } from './RosterTools'
 import { VehicleFields } from './VehiclesEditor'
 import {
@@ -121,15 +122,12 @@ export function PermitDetailDialog({
   >(null)
   const [renewValidity, setRenewValidity] = useState<PermitValidityPeriod>({ value: 1, unit: 'month' })
   const [renewReason, setRenewReason] = useState('')
-  // undefined: not touched here, so the renewal keeps this permit's manager.
-  const [renewManager, setRenewManager] = useState<number | null | undefined>(undefined)
+  // Starts over with each opening of the panel.
   const renewSigner = useSigningManager({
-    value: renewManager === undefined ? permit?.manager_id ?? null : renewManager,
-    onChange: setRenewManager,
+    stored: permit?.manager_id ?? null,
+    owner: `${permitId}-${renewOpen}`,
     enabled: renewOpen,
   })
-  // Emptied, by hand or because they no longer sign: the old manager does not come back.
-  const renewSignerMissing = renewManager === null && permit?.manager_id != null
   const [sendOpen, setSendOpen] = useState(false)
   const [revokeReason, setRevokeReason] = useState('')
   // On by default: the renewal lets the same people in for the next period.
@@ -148,7 +146,6 @@ export function PermitDetailDialog({
       setPasted('')
       setRenewOpen(false)
       setRenewReason('')
-      setRenewManager(undefined)
       setSendOpen(false)
     }
   }
@@ -221,7 +218,6 @@ export function PermitDetailDialog({
       invalidate()
       setRenewOpen(false)
       setRenewReason('')
-      setRenewManager(undefined)
       toast.success(t('permits.renew.issued'), { reference: renewal.permit_no ?? undefined })
       const open = (): void => onOpenPermit(renewal.id)
       if (draft) guard.ask(open)
@@ -529,7 +525,7 @@ export function PermitDetailDialog({
                   <SigningManagerSelect
                     label={t('books.approval.signingManager')}
                     signer={renewSigner}
-                    missing={renewSignerMissing}
+                    required
                     disabled={renew.isPending}
                     unroutableHint={t('permits.form.sendForApprovalUnroutable')}
                   />
@@ -539,7 +535,7 @@ export function PermitDetailDialog({
                     </Button>
                     <Button
                       type="button"
-                      disabled={!renewEnd || renewSignerMissing || renew.isPending}
+                      disabled={!renewEnd || renewSigner.missing || renew.isPending}
                       onClick={() => renew.mutate()}
                     >
                       {t('permits.renew.save')}
@@ -985,7 +981,7 @@ export function PermitDetailDialog({
                   </Button>
                 )}
                 {canEdit && (
-                  <Button type="button" variant="outline" onClick={() => onEdit(permit)}>
+                  <Button type="button" variant="outline" onClick={() => { setSendOpen(false); onEdit(permit) }}>
                     {t('permits.actions.edit')}
                   </Button>
                 )}
@@ -996,7 +992,6 @@ export function PermitDetailDialog({
                     onClick={() => {
                       setRenewValidity({ value: 1, unit: 'month' })
                       setRenewReason('')
-                      setRenewManager(undefined)
                       setRenewOpen((v) => !v)
                       setRevokeOpen(false)
                       setSendOpen(false)

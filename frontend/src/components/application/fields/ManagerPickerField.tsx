@@ -1,7 +1,7 @@
 /**
  * ManagerPickerField — searchable combobox for manager selection.
  *
- * The list and what may be chosen from it come from `useSigningManager`. An empty value
+ * The list and what may be chosen from it come from `useOfferedManagers`. An empty value
  * means "no manager" (cell left blank in the generated form). This is
  * intentional: it is NOT the same as "use the default manager".
  */
@@ -14,7 +14,7 @@ import { X } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { SignerListError } from '@/components/books/SignerListError'
-import { useSigningManager } from '@/components/books/useSigner'
+import { useOfferedManagers } from '@/components/books/useSigner'
 import type { ManagerRead } from '@/lib/api'
 import type { FieldProps } from '../types'
 
@@ -38,14 +38,20 @@ export function ManagerPickerField({
   const {
     control,
     setValue,
+    setError,
+    clearErrors,
     formState: { errors },
   } = useFormContext()
 
   const value: unknown = useWatch({ control, name })
-  const signer = useSigningManager({
+  const signer = useOfferedManagers({
     value: typeof value === 'number' ? value : null,
-    onChange: (id) => setValue(name, id),
     branchOnly: branchManagersOnly,
+    // Nobody did this, so it does not ask for an answer, only says what happened.
+    onDrop: () => {
+      setValue(name, null)
+      setError(name, { type: 'dropped', message: t('application.signerDropped') })
+    },
   })
   const offered = signer.options
   const hint = required ? undefined : t('application.managerPickerHint')
@@ -85,8 +91,13 @@ export function ManagerPickerField({
         render={({ field }) => {
           const selectedManager = offered.find((m) => m.id === field.value) ?? null
 
+          /** A person's own choice answers whatever the field was marked for. */
+          const choose = (id: number | null): void => {
+            clearErrors(name)
+            field.onChange(id)
+          }
           const commit = (m: ManagerRead): void => {
-            signer.choose(m.id)
+            choose(m.id)
             setOpen(false)
             setQuery('')
             setActiveIndex(-1)
@@ -157,7 +168,7 @@ export function ManagerPickerField({
                     variant="secondary"
                     size="sm"
                     onClick={() => {
-                      signer.choose(null)
+                      choose(null)
                       setQuery('')
                     }}
                     aria-label={t('application.clearManager')}
@@ -216,11 +227,6 @@ export function ManagerPickerField({
         }}
       />
       <SignerListError list={signer} />
-      {signer.dropped && !error && (
-        <span role="alert" className="text-xs text-destructive">
-          {t('application.signerDropped')}
-        </span>
-      )}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       {error && (
         <span role="alert" className="text-xs text-destructive">

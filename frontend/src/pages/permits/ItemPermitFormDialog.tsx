@@ -3,7 +3,6 @@
  * employee may bring into a zone, and the manager who signs its letter. Create
  * also picks whether to send the generated 1/5 letter for approval straight away.
  */
-import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -64,7 +63,6 @@ const schema = z.object({
     )
     .min(1)
     .max(50),
-  manager_id: z.number().nullable(),
   send_for_approval: z.boolean(),
 })
 type FormInput = z.input<typeof schema>
@@ -78,7 +76,6 @@ const defaults = (permit?: ItemPermitRead | null): FormInput => ({
   items: permit?.items.map((i) => ({ name: i.name, quantity: i.quantity })) ?? [
     { name: '', quantity: 1 },
   ],
-  manager_id: permit?.manager_id ?? null,
   // On by default: a new permit should reach its signing manager without a second step.
   send_for_approval: true,
 })
@@ -91,12 +88,12 @@ interface Props {
   onSaved?: (permit: ItemPermitRead) => void
 }
 
-export function ItemPermitFormDialog({
-  open,
-  permit,
-  onOpenChange,
-  onSaved,
-}: Props): React.JSX.Element {
+export function ItemPermitFormDialog(props: Props): React.JSX.Element | null {
+  // Mounted per opening, so a reopen starts clean or from the record's current values.
+  return props.open ? <ItemPermitForm key={props.permit?.id ?? 'new'} {...props} /> : null
+}
+
+function ItemPermitForm({ permit, onOpenChange, onSaved }: Props): React.JSX.Element {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const isEdit = Boolean(permit)
@@ -105,8 +102,6 @@ export function ItemPermitFormDialog({
     control,
     register,
     handleSubmit,
-    reset,
-    setValue,
     formState: { errors },
   } = useForm<FormInput, unknown, Values>({
     resolver: zodResolver(schema),
@@ -114,20 +109,7 @@ export function ItemPermitFormDialog({
   })
   const { fields, append, remove } = useFieldArray({ control, name: 'items' })
   const sendForApproval = useWatch({ control, name: 'send_for_approval' })
-  const managerId = useWatch({ control, name: 'manager_id' })
-  const signer = useSigningManager({
-    value: managerId,
-    onChange: (id) => setValue('manager_id', id),
-    enabled: open,
-  })
-  // The new letter names somebody: an emptied signer has to be chosen again.
-  const signerMissing = permit?.manager_id != null && managerId === null
-
-  // Re-seed each time the dialog opens so a reopen starts clean (create) or
-  // from the record's current values (edit).
-  useEffect(() => {
-    if (open) reset(defaults(permit))
-  }, [open, permit, reset])
+  const signer = useSigningManager({ stored: permit?.manager_id ?? null, owner: 'form' })
 
   const mutation = useMutation({
     mutationFn: (v: Values): Promise<ItemPermitRead> => {
@@ -141,11 +123,11 @@ export function ItemPermitFormDialog({
       return permit
         ? api.updateItemPermit(
             permit.id,
-            v.manager_id === permit.manager_id ? body : { ...body, manager_id: v.manager_id },
+            signer.changed ? { ...body, manager_id: signer.value } : body,
           )
         : api.createItemPermit({
             ...body,
-            manager_id: v.manager_id,
+            manager_id: signer.value,
             send_for_approval: v.send_for_approval,
           })
     },
@@ -165,7 +147,7 @@ export function ItemPermitFormDialog({
     message ? <p className="text-xs text-destructive">{t(message)}</p> : null
 
   return (
-    <DialogRoot open={open} onOpenChange={onOpenChange}>
+    <DialogRoot open onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader className="pe-12">
           <DialogTitle className="text-base">
@@ -313,7 +295,7 @@ export function ItemPermitFormDialog({
             <SigningManagerSelect
               label={t('permits.form.signingManager')}
               signer={signer}
-              missing={signerMissing}
+              required={isEdit}
               unroutableHint={!isEdit && sendForApproval ? t('permits.form.sendForApprovalUnroutable') : undefined}
             />
 
@@ -345,7 +327,7 @@ export function ItemPermitFormDialog({
             <Button type="button" variant="ghost" className={footerButtonCls} onClick={() => onOpenChange(false)}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" className={footerButtonCls} disabled={mutation.isPending || signerMissing}>
+            <Button type="submit" className={footerButtonCls} disabled={mutation.isPending || signer.missing}>
               {isEdit ? t('permits.items.form.save') : t('permits.items.form.create')}
             </Button>
           </div>

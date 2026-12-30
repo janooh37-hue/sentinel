@@ -32,6 +32,7 @@ vi.mock('@/components/ui/rich-editor', () => ({
 // to resolve as a callable — an absent key throws "is not a function" the
 // moment a query becomes enabled, not at mock-definition time.
 vi.mock('@/lib/api', () => ({
+  ApiError: class extends Error {},
   api: {
     listWordTemplates: vi.fn().mockResolvedValue([]),
     listManagers: vi.fn().mockResolvedValue([]),

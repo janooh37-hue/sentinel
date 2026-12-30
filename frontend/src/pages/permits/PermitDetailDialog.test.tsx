@@ -6,6 +6,8 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import i18n from '@/lib/i18n'
 
 import { ApiError, api } from '@/lib/api'
+import { AuthProvider } from '@/lib/AuthProvider'
+import { useAuth } from '@/lib/authContext'
 import { toast } from '@/lib/toast'
 import { PermitDetailDialog } from './PermitDetailDialog'
 
@@ -72,11 +74,12 @@ function render(ui: React.JSX.Element) {
   return rtlRender(<RouterProvider router={router} />)
 }
 
+let client: QueryClient
 function renderDetail(permitOverrides: object = {}, onOpenPermit = vi.fn(), onOpenChange = vi.fn()) {
   vi.spyOn(api, 'getPermit').mockResolvedValue({ ...basePermit, ...permitOverrides } as never)
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
-    <QueryClientProvider client={qc}>
+    <QueryClientProvider client={client}>
       <PermitDetailDialog permitId={99} open onOpenChange={onOpenChange} onEdit={vi.fn()} onNotFound={vi.fn()} onOpenPermit={onOpenPermit} />
     </QueryClientProvider>,
   )
@@ -722,6 +725,44 @@ describe('PermitDetailDialog', () => {
     expect(screen.getByText('Choose the signing manager.')).toBeVisible()
     expect(screen.getByRole('button', { name: /issue the renewal/i })).toBeDisabled()
     expect(renewSpy).not.toHaveBeenCalled()
+  })
+
+  it('sends for the manager an edit has just saved, not the one shown before', async () => {
+    const submit = vi.mocked(api.submitPermitApproval).mockClear().mockResolvedValue(basePermit as never)
+    const stored = { book_id: 7, book_ref: '1/5/GSSG/0042', approval_state: 'none', manager_id: 4 }
+    renderDetail(stored)
+    await userEvent.click(await screen.findByRole('button', { name: 'Send for approval' }))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Signing manager' })).toHaveValue('4'))
+    await userEvent.click(screen.getByRole('button', { name: /^edit$/i }))
+    expect(screen.queryByRole('button', { name: 'Send to manager' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Send for approval' }))
+    vi.mocked(api.getPermit).mockResolvedValue({ ...basePermit, ...stored, manager_id: 5 } as never)
+    await act(() => client.invalidateQueries({ queryKey: ['permit', 99] }))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Signing manager' })).toHaveValue('5'))
+    await userEvent.click(screen.getByRole('button', { name: 'Send to manager' }))
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(99, 5))
+  })
+
+  it.each([
+    [401, 'closes', false],
+    [503, 'keeps', true],
+  ])('opening the send panel on a %i %s the permit', async (status, _, kept) => {
+    vi.spyOn(api, 'authMe').mockResolvedValueOnce({ id: 7 } as never).mockRejectedValue(new ApiError(401, 'NOT_AUTHENTICATED', 'No'))
+    vi.mocked(api.listManagers).mockRejectedValueOnce(new ApiError(status, 'REFUSED', 'No'))
+    vi.spyOn(api, 'getPermit').mockResolvedValue({ ...basePermit, book_id: 7, approval_state: 'none', manager_id: 4 } as never)
+    const App = (): React.JSX.Element => (useAuth().status === 'authed'
+      ? <PermitDetailDialog permitId={99} open onOpenChange={vi.fn()} onEdit={vi.fn()} onNotFound={vi.fn()} onOpenPermit={vi.fn()} />
+      : <p>Sign in</p>)
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AuthProvider><App /></AuthProvider></QueryClientProvider>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Send for approval' }))
+    if (kept) {
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load list')
+      expect(screen.getByText('Test Corp')).toBeVisible()
+    } else {
+      expect(await screen.findByText('Sign in')).toBeVisible()
+      expect(screen.queryByText('Test Corp')).not.toBeInTheDocument()
+    }
   })
 
   it('cannot send a letter to a manager who no longer signs', async () => {

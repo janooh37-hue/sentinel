@@ -30,7 +30,7 @@ import { api, ApiError, type ApproverOptionRead, apiErrorMessage } from '@/lib/a
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { SignerListError } from './SignerListError'
-import { useApproverList, useSignerChoice } from './useSigner'
+import { useApproverList, useSigner } from './useSigner'
 import { pickEmployeeName } from '@/lib/employeeName'
 
 interface Props {
@@ -48,10 +48,6 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
   const canApprove = has('books.approve')
 
   const [priority, setPriority] = useState<'Normal' | 'High'>('Normal')
-  // undefined = untouched linked/default project approver; null = has to be chosen.
-  const [pickedUserId, setPickedUserId] = useState<number | null | undefined>(undefined)
-  const [branchUserId, setBranchUserId] = useState<number | null>(null)
-
   // Reviewer ids selected in the checkbox list.
   const [reviewerIds, setReviewerIds] = useState<number[]>([])
 
@@ -92,19 +88,20 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
     docManagerUserId ??
     approverList.options.find((a) => a.is_default && (!branchSigns || a.is_branch_manager))?.id ??
     null
-  const approver = useSignerChoice(approverList, {
-    value: pickedUserId === undefined ? preselectedId : pickedUserId,
-    onChange: setPickedUserId,
+  const approver = useSigner(approverList, {
+    stored: preselectedId,
+    owner: String(bookId),
     offers: (a) => !branchSigns || a.is_branch_manager,
   })
-  const branchApprover = useSignerChoice(approverList, {
-    value: branchUserId,
-    onChange: setBranchUserId,
+  const branchApprover = useSigner(approverList, {
+    stored: null,
+    owner: String(bookId),
     offers: (a) => a.is_branch_manager,
   })
+  const branchUserId = branchApprover.value
 
   // Whether we're showing the linked-manager chip (not manually overridden).
-  const showLinkedChip = docManagerUserId !== null && pickedUserId === undefined
+  const showLinkedChip = docManagerUserId !== null && !approver.touched
 
   // --- reviewer candidates ---
   const reviewerQuery = useQuery({
@@ -275,7 +272,7 @@ export function SubmitForApprovalDialog({ bookId, onClose }: Props): React.JSX.E
                     </span>
                     <button
                       type="button"
-                      onClick={() => setPickedUserId(null)}
+                      onClick={() => approver.choose(null)}
                       className="ms-3 shrink-0 rounded text-[0.76em] font-medium text-primary hover:underline pointer-coarse:min-h-[44px] pointer-coarse:px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {t('books.approval.changeManager')}

@@ -23,7 +23,7 @@ describe('derive level floor', () => {
 const navigate = vi.hoisted(() => vi.fn())
 vi.mock('react-router-dom', async () => ({ ...await vi.importActual('react-router-dom'), useNavigate: () => navigate }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }))
-vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }))
+vi.mock('@/lib/authContext', async (original) => ({ ...(await original<object>()), useAuth: () => ({ user: { role: 'admin' } }) }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => true }) }))
 vi.mock('@/lib/toast', () => ({ toast: { loading: vi.fn(() => 'loading-toast'), dismiss: vi.fn(), error: vi.fn() } }))
 vi.mock('@/components/application/fields/ClassificationField', () => ({ ClassificationField: () => null }))

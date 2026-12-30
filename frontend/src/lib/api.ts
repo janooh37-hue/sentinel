@@ -1014,6 +1014,8 @@ export interface BookVersionFields {
   fields: Record<string, unknown>
   /** Everyone the record already names, even outside the reader's own lists. */
   employees: Pick<EmployeeLookupItem, 'id' | 'name_en' | 'name_ar'>[]
+  /** The signing manager the record names. */
+  manager_id?: number | null
 }
 export type BookRead = components['schemas']['BookRead'] & {
   doc_manager_user_id?: number | null

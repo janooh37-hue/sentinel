@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/lib/authContext', () => ({
+vi.mock('@/lib/authContext', async (original) => ({ ...(await original<object>()),
   useAuth: () => ({ status: 'authed', user: { id: 999 } }),
 }))
 

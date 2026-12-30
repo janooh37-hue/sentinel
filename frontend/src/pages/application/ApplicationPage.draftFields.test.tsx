@@ -385,7 +385,7 @@ describe('ApplicationPage drafts with the real fields', () => {
       fields: [...FIELDS[SALARY]!, field('manager_id', 'manager_picker')],
     } as never)
     vi.mocked(api.getBook).mockResolvedValue({ id: 12, versions: [{ id: 1 }], approval_state: 'none' } as never)
-    vi.mocked(api.getBookVersionFields).mockResolvedValue({ fields: { iban: 'FILED' }, manager_id: stored })
+    vi.mocked(api.getBookVersionFields).mockResolvedValue({ fields: { iban: 'FILED' }, employees: [], manager_id: stored })
     const user = userEvent.setup()
     open(SALARY, '?employee_id=G1&revise=12')
     await waitFor(async () => expect(await textbox('iban')).toHaveValue('FILED'))

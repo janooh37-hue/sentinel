@@ -53,7 +53,8 @@ import {
   type VehicleRow,
 } from './rosterRows'
 import { attachScans, lastChange } from './attachScans'
-import { SessionEnded, forThisAccount, forgetPermit, isGone, lostAccess, type Run } from './lostAccess'
+import { lostAccess } from '@/lib/lostAccess'
+import { SessionEnded, forThisAccount, forgetPermit, isGone, type Run } from './lostAccess'
 import { useLeaveGuard } from './useLeaveGuard'
 import { loadPreviousPermit, sameName, usePreviousPermit } from './usePreviousPermit'
 
@@ -168,7 +169,6 @@ function PermitForm({
   const [purpose, setPurpose] = useState(permit?.purpose ?? '')
   // The manager who signs is nearly always the same one, so start from the last choice.
   const [lastManager, setLastManager] = useLocalStorage<number | null>('permits.lastManager', null)
-  const [pickedManager, setPickedManager] = useState<number | null | undefined>(undefined)
   // On by default: a new permit should reach its signing manager without a second step.
   const [sendForApproval, setSendForApproval] = useState(true)
   // A permit must authorize at least one person, so create starts with one row.
@@ -198,12 +198,9 @@ function PermitForm({
     }
   }
 
-  const startManager = permit ? permit.manager_id ?? null : lastManager
-  const managerId = pickedManager === undefined ? startManager : pickedManager
-  const signer = useSigningManager({ value: managerId, onChange: setPickedManager })
-  // A manager who no longer signs was not taken off by the person editing: a scan alone
-  // makes no new letter, so it can still be saved.
-  const managerChanged = permit !== null && managerId !== startManager && !signer.dropped
+  // Mounted per opening, so one form is one owner.
+  const signer = useSigningManager({ stored: permit ? permit.manager_id ?? null : lastManager, owner: 'form' })
+  const managerId = signer.value
 
   const { companies, previous } = usePreviousPermit(company, !isEdit)
 
@@ -235,7 +232,8 @@ function PermitForm({
     startDate === permit.start_date.slice(0, 10) &&
     validity.value === permit.validity.value && validity.unit === permit.validity.unit &&
     purpose.trim() === (permit.purpose ?? '').trim() &&
-    !managerChanged &&
+    // A manager who no longer signs was not taken off here, and a scan makes no new letter.
+    !signer.changed &&
     sameAccess(accessAreas, accessOf(permit))
 
   /** What stops the permit from being saved, each with the step that fixes it. */
@@ -260,7 +258,7 @@ function PermitForm({
       })),
     ),
     // The new letter names somebody: an emptied signer has to be chosen again.
-    ...(permit && startManager !== null && managerId === null && !onlyScans
+    ...(permit && signer.missing && !onlyScans
       ? [{ step: 'details' as const, text: t('books.word.managerRequired') }]
       : []),
     // A vehicle of which nothing at all was understood would be saved empty.
@@ -369,7 +367,7 @@ function PermitForm({
         validity,
         purpose: purpose.trim() || null,
       }
-      if (permit) return saveEdit(permit, managerChanged ? { ...header, manager_id: managerId } : header, run)
+      if (permit) return saveEdit(permit, signer.changed ? { ...header, manager_id: managerId } : header, run)
 
       const created = await api.createPermit({
         ...header,
@@ -639,7 +637,7 @@ function PermitForm({
                 <SigningManagerSelect
                   label={t('permits.form.signingManager')}
                   signer={signer}
-                  missing={permit !== null && startManager !== null && managerId === null}
+                  required={isEdit}
                   unroutableHint={!isEdit && sendForApproval ? t('permits.form.sendForApprovalUnroutable') : undefined}
                 />
                 {!isEdit && (

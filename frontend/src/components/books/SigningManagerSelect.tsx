@@ -9,20 +9,20 @@ interface Props {
   label: string
   signer: SigningManager
   disabled?: boolean
-  /** An emptied choice has to be made again before the paper can go on. */
-  missing?: boolean
+  /** The paper goes on without a signer only if it never had one. */
+  required?: boolean
   /** Shown while the choice has no login account, so no one would receive the letter. */
   unroutableHint?: string
 }
 
 /** The one signing-manager list used where a letter is issued, renewed or sent. */
-export function SigningManagerSelect({ label, signer, disabled, missing = false, unroutableHint }: Props): React.JSX.Element {
+export function SigningManagerSelect({ label, signer, disabled, required = false, unroutableHint }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const noteId = useId()
   const isAr = i18n.language.startsWith('ar')
   const problem = signer.dropped
     ? t('application.signerDropped')
-    : missing
+    : required && signer.missing
       ? t('books.word.managerRequired')
       : undefined
   const hint = !signer.failed && !signer.canRoute ? unroutableHint : undefined

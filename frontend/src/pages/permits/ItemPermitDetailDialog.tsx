@@ -129,6 +129,7 @@ export function ItemPermitDetailDialog({
 
               {sendOpen && canSend && (
                 <SendForApprovalPanel
+                  key={permit.id}
                   managerId={permit.manager_id}
                   pending={submitApproval.isPending}
                   onSend={(managerId) => submitApproval.mutate(managerId)}
@@ -218,7 +219,7 @@ export function ItemPermitDetailDialog({
               </Button>
             )}
             {canEdit && (
-              <Button type="button" variant="outline" onClick={() => onEdit(permit)}>
+              <Button type="button" variant="outline" onClick={() => { setSendOpen(false); onEdit(permit) }}>
                 {t('permits.actions.edit')}
               </Button>
             )}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Send } from 'lucide-react'
 
@@ -7,7 +7,7 @@ import { useSigningManager } from '@/components/books/useSigner'
 import { Button } from '@/components/ui/button'
 
 interface Props {
-  /** The permit's manager, offered first. */
+  /** The permit's manager, offered until another is chosen here. */
   managerId: number | null
   pending: boolean
   onSend: (managerId: number) => void
@@ -17,14 +17,12 @@ interface Props {
 /** Choose who signs a permit's letter, then send it to them. */
 export function SendForApprovalPanel({ managerId, pending, onSend, onCancel }: Props): React.JSX.Element {
   const { t } = useTranslation()
-  const [picked, setPicked] = useState(managerId)
-  const signer = useSigningManager({ value: picked, onChange: setPicked })
+  const signer = useSigningManager({ stored: managerId, owner: 'send' })
   const panel = useRef<HTMLElement>(null)
   useEffect(() => {
     // The button that opens the panel is in the footer; the panel is at the top.
     panel.current?.scrollIntoView?.({ block: 'nearest' })
   }, [])
-  const ready = picked !== null && signer.canRoute
   return (
     <section
       ref={panel}
@@ -43,9 +41,9 @@ export function SendForApprovalPanel({ managerId, pending, onSend, onCancel }: P
         </Button>
         <Button
           type="button"
-          disabled={!ready || pending}
+          disabled={!signer.canRoute || pending}
           onClick={() => {
-            if (ready) onSend(picked)
+            if (signer.value !== null && signer.canRoute) onSend(signer.value)
           }}
         >
           <Send className="me-1.5 h-4 w-4" aria-hidden />
