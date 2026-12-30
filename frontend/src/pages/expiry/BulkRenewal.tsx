@@ -336,11 +336,24 @@ function RenewalDialog() {
   )
 }
 
-export function BulkRenewal() {
+export function BulkRenewal({
+  trigger = true,
+  open: controlledOpen,
+  onOpenChange,
+}: {
+  trigger?: boolean
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+} = {}) {
   const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
+  const [localOpen, setLocalOpen] = useState(false)
+  const open = controlledOpen ?? localOpen
+  function setOpen(next: boolean): void {
+    if (controlledOpen === undefined) setLocalOpen(next)
+    onOpenChange?.(next)
+  }
   return <DialogRoot open={open} onOpenChange={setOpen}>
-    <DialogTrigger asChild><Button><FolderUp className="size-4" aria-hidden />{t('expiry.bulk.title')}</Button></DialogTrigger>
+    {trigger && <DialogTrigger asChild><Button><FolderUp className="size-4" aria-hidden />{t('expiry.bulk.title')}</Button></DialogTrigger>}
     {open && <RenewalDialog />}
   </DialogRoot>
 }

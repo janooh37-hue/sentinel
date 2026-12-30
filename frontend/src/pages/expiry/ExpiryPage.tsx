@@ -13,7 +13,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertOctagon, AlertTriangle, CalendarClock, Clock } from 'lucide-react'
 
 import { api, type ExpiryItem } from '@/lib/api'
@@ -34,6 +34,7 @@ import { cn } from '@/lib/utils'
 import { courseName, TRAINING_VIEW_CAP, trainingHref } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { BulkRenewal } from './BulkRenewal'
+import { ExpiryBoard } from './ExpiryBoard'
 
 // ─── types ───────────────────────────────────────────────────────────────────
 
@@ -115,6 +116,8 @@ export function ExpiryPage(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const { has } = useCapabilities()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const view = searchParams.get('view') === 'board' ? 'board' : 'list'
 
   const [docType, setDocType] = useState<DocTypeFilter>('all')
   const [windowKey, setWindowKey] = useState('window90')
@@ -122,9 +125,17 @@ export function ExpiryPage(): React.JSX.Element {
 
   const windowOption = WINDOW_OPTIONS.find((o) => o.key === windowKey) ?? WINDOW_OPTIONS[1]!
 
+  function setView(next: 'list' | 'board'): void {
+    const params = new URLSearchParams(searchParams)
+    if (next === 'board') params.set('view', 'board')
+    else params.delete('view')
+    setSearchParams(params, { replace: true })
+  }
+
   const query = useQuery({
     queryKey: ['expiry', windowOption.within, docType],
     queryFn: () => api.getExpiry(windowOption.within, docType),
+    enabled: view === 'list',
   })
 
   const rows = useMemo(() => {
@@ -153,15 +164,41 @@ export function ExpiryPage(): React.JSX.Element {
         <header className="mb-3 flex flex-wrap items-center justify-between gap-3 sm:mb-5">
           <div>
             <h1 className="text-xl font-bold tracking-tight text-foreground rtl:tracking-normal sm:text-[1.7em]">
-              {t('expiry.title')}
+              {t(view === 'board' ? 'expiry.board.title' : 'expiry.title')}
             </h1>
             <div className="mt-0.5 text-[0.8em] text-muted-foreground sm:mt-1 sm:text-[0.86em]">
-              {t('expiry.subtitle')}
+              {t(view === 'board' ? 'expiry.board.subtitle' : 'expiry.subtitle')}
             </div>
           </div>
-          {has('expiry.view') && has('employees.edit') && has('employees.vault.manage') && has('documents.scan') && (
-            <BulkRenewal />
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="tablist"
+              aria-label={t('expiry.board.viewLabel')}
+              className="inline-flex rounded-md border border-hairline bg-surface p-0.5"
+            >
+              {(['board', 'list'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === mode}
+                  data-testid={`expiry-view-${mode}`}
+                  onClick={() => setView(mode)}
+                  className={cn(
+                    'min-h-8 rounded px-3 py-1.5 text-sm font-semibold transition-colors pointer-coarse:min-h-11 focus-visible:ring-2 focus-visible:ring-ring',
+                    view === mode
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {t(mode === 'board' ? 'expiry.board.viewBoard' : 'expiry.board.viewList')}
+                </button>
+              ))}
+            </div>
+            {view === 'list' && has('expiry.view') && has('employees.edit') && has('employees.vault.manage') && has('documents.scan') && (
+              <BulkRenewal />
+            )}
+          </div>
         </header>
 
         {/* ───── Filter bar ───── */}
@@ -177,20 +214,22 @@ export function ExpiryPage(): React.JSX.Element {
           />
 
           {/* Document type */}
-          <Select value={docType} onValueChange={(v) => setDocType(v as DocTypeFilter)}>
-            <SelectTrigger
-              aria-label={t('expiry.filters.type')}
-              className="min-w-36 flex-1 sm:w-44 sm:flex-none"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t('expiry.filters.typeAll')}</SelectItem>
-              <SelectItem value="uae_id">{t('expiry.filters.typeUaeId')}</SelectItem>
-              <SelectItem value="passport">{t('expiry.filters.typePassport')}</SelectItem>
-              {has(TRAINING_VIEW_CAP) && <SelectItem value="training">{t('expiry.filters.typeTraining')}</SelectItem>}
-            </SelectContent>
-          </Select>
+          {view === 'list' && (
+            <Select value={docType} onValueChange={(v) => setDocType(v as DocTypeFilter)}>
+              <SelectTrigger
+                aria-label={t('expiry.filters.type')}
+                className="min-w-36 flex-1 sm:w-44 sm:flex-none"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t('expiry.filters.typeAll')}</SelectItem>
+                <SelectItem value="uae_id">{t('expiry.filters.typeUaeId')}</SelectItem>
+                <SelectItem value="passport">{t('expiry.filters.typePassport')}</SelectItem>
+                {has(TRAINING_VIEW_CAP) && <SelectItem value="training">{t('expiry.filters.typeTraining')}</SelectItem>}
+              </SelectContent>
+            </Select>
+          )}
 
           {/* Window */}
           <Select value={windowKey} onValueChange={setWindowKey}>
@@ -210,55 +249,65 @@ export function ExpiryPage(): React.JSX.Element {
           </Select>
 
           {/* Result count */}
-          {hasResult(query) && (
+          {view === 'list' && hasResult(query) && (
             <span role="status" className="ms-auto px-1 text-sm tabular-nums text-muted-foreground">
               {t('expiry.filters.results', { total: rows.length })}
             </span>
           )}
         </div>
 
-        {query.isError && hasResult(query) && (
-          <DashboardAlert className="mb-3" message={t('common.refreshFailed')} onRetry={query.refetch} />
-        )}
+        {view === 'board' ? (
+          <ExpiryBoard
+            within={windowOption.within}
+            expiredOnly={windowOption.expiredOnly}
+            search={search}
+          />
+        ) : (
+          <>
+            {query.isError && hasResult(query) && (
+              <DashboardAlert className="mb-3" message={t('common.refreshFailed')} onRetry={query.refetch} />
+            )}
 
-        {/* ───── List ───── */}
-        <div className="overflow-hidden rounded-lg border border-hairline bg-surface">
-          {query.isPending ? (
-            <div className="flex flex-col">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <div key={i} className="flex items-center gap-3 px-4 py-3">
-                  <Skeleton className="h-4 w-4 rounded-full" />
-                  <div className="flex-1 space-y-1.5">
-                    <Skeleton className="h-3 w-1/3" />
-                    <Skeleton className="h-2.5 w-1/5" />
-                  </div>
-                  <Skeleton className="h-5 w-20" />
-                  <Skeleton className="h-3 w-24" />
+            {/* ───── List ───── */}
+            <div className="overflow-hidden rounded-lg border border-hairline bg-surface">
+              {query.isPending ? (
+                <div className="flex flex-col">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <div key={i} className="flex items-center gap-3 px-4 py-3">
+                      <Skeleton className="h-4 w-4 rounded-full" />
+                      <div className="flex-1 space-y-1.5">
+                        <Skeleton className="h-3 w-1/3" />
+                        <Skeleton className="h-2.5 w-1/5" />
+                      </div>
+                      <Skeleton className="h-5 w-20" />
+                      <Skeleton className="h-3 w-24" />
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          ) : !hasResult(query) ? (
-            <EmptyState
-              icon={CalendarClock}
-              message={t('common.loadError')}
-              actionLabel={t('common.retry')}
-              onAction={() => void query.refetch()}
-            />
-          ) : rows.length === 0 ? (
-            <EmptyState icon={CalendarClock} message={t('expiry.empty')} />
-          ) : (
-            <div className="divide-y divide-hairline">
-              {rows.map((item) => (
-                <ExpiryRow
-                  key={`${item.employee_id}-${item.doc_type}-${item.course_id ?? ''}`}
-                  item={item}
-                  language={i18n.language}
-                  onClick={() => navigate(item.course_id != null ? trainingHref(item) : `/employees/${encodeURIComponent(item.employee_id)}`)}
+              ) : !hasResult(query) ? (
+                <EmptyState
+                  icon={CalendarClock}
+                  message={t('common.loadError')}
+                  actionLabel={t('common.retry')}
+                  onAction={() => void query.refetch()}
                 />
-              ))}
+              ) : rows.length === 0 ? (
+                <EmptyState icon={CalendarClock} message={t('expiry.empty')} />
+              ) : (
+                <div className="divide-y divide-hairline">
+                  {rows.map((item) => (
+                    <ExpiryRow
+                      key={`${item.employee_id}-${item.doc_type}-${item.course_id ?? ''}`}
+                      item={item}
+                      language={i18n.language}
+                      onClick={() => navigate(item.course_id != null ? trainingHref(item) : `/employees/${encodeURIComponent(item.employee_id)}`)}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </>
+        )}
       </div>
     </div>
   )

@@ -1,0 +1,358 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { I18nextProvider } from 'react-i18next'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { api, ApiError, type ExpiryBoardCard, type ExpiryBoardOut } from '@/lib/api'
+import type * as ApiModule from '@/lib/api'
+import i18n from '@/lib/i18n'
+import { toast } from '@/lib/toast'
+import { ExpiryBoard } from './ExpiryBoard'
+
+const caps = vi.hoisted(() => ({
+  allowed: new Set<string>([
+    'expiry.view',
+    'employees.edit',
+    'employees.vault.manage',
+    'documents.scan',
+    'messages.broadcast',
+  ]),
+}))
+
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({
+    has: (cap: string) => caps.allowed.has(cap),
+    capabilities: caps.allowed,
+    isLoading: false,
+  }),
+}))
+vi.mock('@/lib/toast', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
+}))
+vi.mock('@/lib/api', async (original) => {
+  const actual = await original<typeof ApiModule>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      getExpiryBoard: vi.fn(),
+      setExpiryStage: vi.fn(),
+      sendAnnouncement: vi.fn(),
+      getExpiry: vi.fn(),
+    },
+  }
+})
+
+function card(overrides: Partial<ExpiryBoardCard> = {}): ExpiryBoardCard {
+  return {
+    employee_id: 'G1',
+    name_en: 'Ali Hassan',
+    name_ar: 'علي حسن',
+    doc_type: 'uae_id',
+    expiry_date: '2027-01-09',
+    days_remaining: 10,
+    stage: 'needs_action',
+    stage_since: null,
+    no_news_days: null,
+    has_usable_phone: true,
+    message_language: 'ar',
+    message_text: 'تنتهي صلاحية الهوية الإماراتية في 09/01/2027. يرجى البدء بالتجديد.',
+    ...overrides,
+  }
+}
+
+function board(overrides: Partial<ExpiryBoardOut> = {}): ExpiryBoardOut {
+  return { items: [card()], missing: [], ...overrides }
+}
+
+function renderBoard() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <ExpiryBoard within={90} expiredOnly={false} search="" />
+        </MemoryRouter>
+      </I18nextProvider>
+    </QueryClientProvider>,
+  )
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks()
+  caps.allowed = new Set([
+    'expiry.view',
+    'employees.edit',
+    'employees.vault.manage',
+    'documents.scan',
+    'messages.broadcast',
+  ])
+  await i18n.changeLanguage('en')
+  vi.mocked(api.getExpiry).mockResolvedValue([])
+  vi.mocked(api.setExpiryStage).mockResolvedValue({
+    employee_id: 'G1',
+    doc_type: 'uae_id',
+    expiry_date: '2027-01-09',
+    stage: 'with_authority',
+    stage_since: '2026-12-30T10:00:00Z',
+  })
+})
+
+afterEach(async () => {
+  await i18n.changeLanguage('en')
+})
+
+describe('ExpiryBoard', () => {
+  it('shows the four stages, card detail, employee link and missing dates', async () => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(
+      board({
+        items: [
+          card({ employee_id: 'G1', name_en: 'Needs Person' }),
+          card({
+            employee_id: 'G2',
+            name_en: 'Told Person',
+            stage: 'told',
+            stage_since: '2026-12-20T10:00:00Z',
+            no_news_days: 10,
+            days_remaining: -3,
+          }),
+          card({
+            employee_id: 'G3',
+            name_en: 'Authority Person',
+            doc_type: 'passport',
+            stage: 'with_authority',
+            stage_since: '2026-12-29T10:00:00Z',
+            no_news_days: 1,
+          }),
+          card({
+            employee_id: 'G4',
+            name_en: 'Renewed Person',
+            stage: 'renewed',
+            stage_since: '2026-12-28T10:00:00Z',
+            days_remaining: 365,
+          }),
+        ],
+        missing: [{ employee_id: 'G5', name_en: 'Missing Person', name_ar: null, doc_type: 'passport' }],
+      }),
+    )
+    renderBoard()
+
+    expect(
+      await screen.findByText(
+        'Training certificates are renewed by another course and stay in the list.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Needs Person' })).toHaveAttribute(
+      'href',
+      '/employees/G1',
+    )
+    const told = screen.getByRole('region', { name: 'Employee told' })
+    expect(within(told).getByText('Told Person')).toBeInTheDocument()
+    expect(within(told).getByText('3 days late')).toBeInTheDocument()
+    expect(within(told).getByText('No news for 10 days')).toBeInTheDocument()
+    const authority = screen.getByRole('region', { name: 'With the authority' })
+    expect(within(authority).getByText(/Passport/)).toBeInTheDocument()
+    expect(within(authority).queryByText(/No news/)).not.toBeInTheDocument()
+    const renewed = screen.getByRole('region', { name: 'Renewed (last 30 days)' })
+    expect(within(renewed).getByText('365 days left')).toBeInTheDocument()
+    expect(within(renewed).queryByRole('button', { name: 'Move' })).not.toBeInTheDocument()
+    expect(within(renewed).queryByRole('button', { name: 'Tell employee' })).not.toBeInTheDocument()
+
+    expect(screen.getByText('No date recorded: 1')).toBeInTheDocument()
+    const add = screen.getByRole('link', { name: 'Add Passport expiry for Missing Person' })
+    expect(add).toHaveAttribute('href', '/employees/G5/edit')
+  })
+
+  it('hides Tell employee with its reason and hides Update without scan permission', async () => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(
+      board({ items: [card({ has_usable_phone: true })] }),
+    )
+    caps.allowed = new Set(['expiry.view', 'employees.edit'])
+    const noBroadcast = renderBoard()
+    expect(await screen.findByText('Ali Hassan')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Tell employee' })).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Sending messages needs the announcements permission'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Update' })).not.toBeInTheDocument()
+    noBroadcast.unmount()
+
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(
+      board({ items: [card({ has_usable_phone: false })] }),
+    )
+    caps.allowed = new Set(['expiry.view', 'employees.edit', 'messages.broadcast'])
+    renderBoard()
+    expect(await screen.findByText('Ali Hassan')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Tell employee' })).not.toBeInTheDocument()
+    expect(screen.getByText('No mobile number on file')).toBeInTheDocument()
+  })
+
+  it('opens the existing renewal scan flow from Update when permitted', async () => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(board())
+    const user = userEvent.setup()
+    renderBoard()
+
+    await user.click(await screen.findByRole('button', { name: 'Update' }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Bulk update')).toBeInTheDocument()
+  })
+
+  it('moves a card by menu with the expiry date and seen stage, then refreshes the board', async () => {
+    const initial = board({ items: [card()] })
+    const moved = board({
+      items: [card({ stage: 'with_authority', stage_since: '2026-12-30T10:00:00Z' })],
+    })
+    vi.mocked(api.getExpiryBoard).mockResolvedValueOnce(initial).mockResolvedValue(moved)
+    const user = userEvent.setup()
+    renderBoard()
+
+    await user.click(await screen.findByRole('button', { name: 'Move' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'With the authority' }))
+
+    await waitFor(() =>
+      expect(api.setExpiryStage).toHaveBeenCalledWith({
+        employee_id: 'G1',
+        doc_type: 'uae_id',
+        expiry_date: '2027-01-09',
+        seen_stage: 'needs_action',
+        stage: 'with_authority',
+      }),
+    )
+    await waitFor(() => expect(api.getExpiryBoard).toHaveBeenCalledTimes(2))
+    expect(
+      within(screen.getByRole('region', { name: 'With the authority' })).getByText('Ali Hassan'),
+    ).toBeInTheDocument()
+  })
+
+  it('refuses a stale stage with 409 and refreshes the board', async () => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(board())
+    vi.mocked(api.setExpiryStage).mockRejectedValue(
+      new ApiError(409, 'EXPIRY_STAGE_CHANGED', 'The card moved'),
+    )
+    const user = userEvent.setup()
+    renderBoard()
+
+    await user.click(await screen.findByRole('button', { name: 'Move' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Employee told' }))
+
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(
+      'This card changed. The board was refreshed.',
+    ))
+    await waitFor(() => expect(api.getExpiryBoard).toHaveBeenCalledTimes(2))
+  })
+
+  it('moves a card by drag and drop', async () => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(board())
+    renderBoard()
+
+    const item = await screen.findByTestId('renewal-card')
+    const target = screen.getByRole('region', { name: 'With the authority' })
+    const data = new Map<string, string>()
+    const dataTransfer = {
+      setData: (key: string, value: string) => data.set(key, value),
+      getData: (key: string) => data.get(key) ?? '',
+      effectAllowed: 'all',
+      dropEffect: 'move',
+    }
+    fireEvent.dragStart(item, { dataTransfer })
+    fireEvent.dragOver(target, { dataTransfer })
+    fireEvent.drop(target, { dataTransfer })
+
+    await waitFor(() =>
+      expect(api.setExpiryStage).toHaveBeenCalledWith(
+        expect.objectContaining({ seen_stage: 'needs_action', stage: 'with_authority' }),
+      ),
+    )
+  })
+
+  it('shows the exact message and does not move the card when sending fails', async () => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(board())
+    vi.mocked(api.sendAnnouncement).mockResolvedValue({
+      announcement_id: null,
+      sent: 0,
+      failed: 1,
+      results: [],
+      direct_results: [
+        { employee_id: 'G1', employee_name: 'Ali Hassan', ok: false, fell_back: false, error: 'failed' },
+      ],
+    })
+    const user = userEvent.setup()
+    renderBoard()
+
+    await user.click(await screen.findByRole('button', { name: 'Tell employee' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(card().message_text)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Send' }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('failed'))
+    expect(api.setExpiryStage).not.toHaveBeenCalled()
+    expect(screen.getByRole('region', { name: 'Needs action' })).toHaveTextContent('Ali Hassan')
+  })
+
+  it('moves the card to Employee told only when the send was accepted', async () => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(board())
+    vi.mocked(api.sendAnnouncement).mockResolvedValue({
+      announcement_id: null,
+      sent: 1,
+      failed: 0,
+      results: [],
+      direct_results: [{ employee_id: 'G1', employee_name: 'Ali Hassan', ok: true, fell_back: false }],
+    })
+    const user = userEvent.setup()
+    renderBoard()
+
+    await user.click(await screen.findByRole('button', { name: 'Tell employee' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Send' }))
+
+    const form = vi.mocked(api.sendAnnouncement).mock.calls[0]![0] as FormData
+    expect(form.get('employee_ids')).toBe('G1')
+    expect(form.get('text')).toBe(card().message_text)
+    await waitFor(() =>
+      expect(api.setExpiryStage).toHaveBeenCalledWith({
+        employee_id: 'G1',
+        doc_type: 'uae_id',
+        expiry_date: '2027-01-09',
+        seen_stage: 'needs_action',
+        stage: 'told',
+      }),
+    )
+    expect(toast.success).toHaveBeenCalledWith('Message sent')
+  })
+
+  it('lists every missing-date row without cutting the list', async () => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(
+      board({
+        items: [],
+        missing: Array.from({ length: 150 }, (_, index) => ({
+          employee_id: `G${1000 + index}`,
+          name_en: `Person ${index}`,
+          name_ar: null,
+          doc_type: 'uae_id' as const,
+        })),
+      }),
+    )
+    renderBoard()
+
+    expect(await screen.findByText('No date recorded: 150')).toBeInTheDocument()
+    expect(
+      screen.getAllByRole('link', { name: /^Add Emirates ID expiry for Person \d+$/ }),
+    ).toHaveLength(150)
+  })
+
+  it('renders Arabic board labels and counts label-first', async () => {
+    await i18n.changeLanguage('ar')
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(
+      board({ items: [card({ days_remaining: -2, stage: 'told', no_news_days: 9 })] }),
+    )
+    renderBoard()
+
+    expect(await screen.findByRole('region', { name: 'أُبلغ الموظف' })).toBeInTheDocument()
+    expect(screen.getByText('متأخر: 2 يومًا')).toBeInTheDocument()
+    expect(screen.getByText('لا جديد منذ 9 يومًا')).toBeInTheDocument()
+    expect(screen.getByText(/الهوية الإماراتية/)).toBeInTheDocument()
+  })
+})
