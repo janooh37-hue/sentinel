@@ -43,7 +43,7 @@ export function DutyLocationActivity({ item }: { item: DutyLocationActivityValue
   const departureTarget = DEPARTURE_TARGET[eventType]
 
   let movement: React.JSX.Element
-  if (eventType === 'reinstatement') {
+  if (eventType === 'reinstatement' && !item.from_site) {
     movement = (
       <>
         <span>{t('employees.activity.dutyLocation.returnedTo')}</span>

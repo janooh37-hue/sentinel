@@ -270,11 +270,11 @@ function placementCells(item: ActivityStatementItem, lang: 'ar' | 'en', t: TFunc
       ? t(`employees.activity.dutyLocation.${item.event_type}`, { defaultValue: item.event_type })
       : '-'
     let detail = to
-    if (item.event_type === 'transfer' || item.from_site) detail = t('statementPrint.paper.fromTo', { from, to })
-    else if (item.event_type === 'service_end' || item.event_type === 'transfer_out')
+    if (item.event_type === 'service_end' || item.event_type === 'transfer_out')
       detail = t('statementPrint.paper.leftFrom', {
         place: item.from_unit ? from : t('employees.activity.dutyLocation.unassigned'),
       })
+    else if (item.event_type === 'transfer' || item.from_site) detail = t('statementPrint.paper.fromTo', { from, to })
     else if (item.event_type === 'reinstatement') detail = t('statementPrint.paper.returnedTo', { place: to })
     return [
       event,

@@ -1295,6 +1295,7 @@ def update_employee(
             reconcile_at = effective_at or datetime.now(UTC)
     if was_working and will_work and schedule_changed and reconcile_at is None:
         reconcile_at = datetime.now(UTC)
+    previous_site = row.site
     for k, v in data.items():
         setattr(row, k, v)
     # After the patch so a re-sent duty_unit cannot undo the departure's clear.
@@ -1304,6 +1305,7 @@ def update_employee(
         from_status=old_status,
         actor_user_id=actor_user_id,
         previous_duty=previous_duty,
+        previous_site=previous_site,
     )
     if reconcile_at is not None:
         workforce_schedule_service.reconcile_duty_crew_membership(

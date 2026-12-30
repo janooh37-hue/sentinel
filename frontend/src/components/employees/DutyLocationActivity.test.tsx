@@ -81,6 +81,13 @@ describe('DutyLocationActivity', () => {
     expect(screen.getByText('Al Wathba 1 / Second company')).toBeInTheDocument()
   })
 
+  it('names both sites when someone returns at the other site', () => {
+    render(<DutyLocationActivity item={{ event_type: 'reinstatement', to_unit: 'Security', from_site: 'al_wathba_2', to_site: 'al_wathba_1' }} />)
+    expect(screen.getByText('Reinstated')).toBeInTheDocument()
+    expect(screen.getByText('Al Wathba 2')).toBeInTheDocument()
+    expect(screen.getByText('Al Wathba 1 / Security')).toBeInTheDocument()
+  })
+
   it('identifies an initial placement when no historical origin was recorded', () => {
     render(<DutyLocationActivity item={{ event_type: 'initial_placement', to_unit: 'Security', to_post: 'North Gate' }} />)
 

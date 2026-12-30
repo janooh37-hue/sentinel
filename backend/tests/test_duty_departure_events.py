@@ -243,6 +243,24 @@ def test_editing_only_the_site_is_kept_in_the_history_as_a_transfer(db_session):
     assert (event.from_site, event.to_site) == ("al_wathba_2", "al_wathba_1")
 
 
+@pytest.mark.parametrize("unit", [UNIT, None])
+def test_leaving_and_returning_at_another_site_keep_both_sites(db_session, unit):
+    user = _user(db_session)
+    emp = _emp(db_session, duty_unit=unit, duty_post=None)
+    for patch in (
+        EmployeeUpdate(status="Resigned", end_date=TODAY, site="al_wathba_1"),
+        EmployeeUpdate(status="Active", site="al_wathba_2"),
+    ):
+        employee_service.update_employee(db_session, emp.id, patch, actor_user_id=user.id)
+    assert [
+        (event.event_type, event.from_site, event.to_site) for event in _events(db_session, emp.id)
+    ] == [
+        ("service_end", "al_wathba_2", "al_wathba_1"),
+        ("reinstatement", "al_wathba_1", "al_wathba_2"),
+    ]
+    assert db_session.get(Employee, emp.id).duty_unit == unit
+
+
 def test_a_departed_employee_still_names_the_unit_they_left(db_session):
     user = _user(db_session)
     emp = _emp(db_session, duty_unit="العنصر النسائي")

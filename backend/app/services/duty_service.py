@@ -102,11 +102,13 @@ def _record_assignment_event(
     effective_at: datetime,
     reason: str | None = "Duty transfer",
     previous_duty: tuple[str | None, str | None, str | None] | None = None,
-    new_site: EmployeeSite | None = None,
+    new_site: str | None = None,
+    previous_site: str | None = None,
 ) -> bool:
     """Append a dated assignment snapshot, skipping unchanged manual edits.
 
-    ``new_site`` is given only when the employee changes site."""
+    ``new_site`` is given only when the employee changes site, with ``previous_site``
+    when the record already holds the new one."""
     source = _event_hierarchy(
         *(previous_duty or (employee.department, employee.duty_unit, employee.duty_post))
     )
@@ -125,7 +127,7 @@ def _record_assignment_event(
             to_department=to_department,
             to_unit=event_unit,
             to_post=event_post,
-            from_site=employee.site if new_site else None,
+            from_site=(previous_site or employee.site) if new_site else None,
             to_site=new_site,
             effective_at=effective_at,
             actor_user_id=actor_user_id,
@@ -223,12 +225,13 @@ def apply_status_change(
     from_status: str,
     actor_user_id: int | None,
     previous_duty: tuple[str | None, str | None, str | None] | None = None,
+    previous_site: str | None = None,
 ) -> None:
     """Move ``employee`` out of, or back into, the unit structure for a status change.
 
     Call after ``employee.status`` holds the new status, from every writer that
-    changes it. If that write also edits the hierarchy, pass its pre-edit duty
-    path. Only a crossing of the working boundary acts:
+    changes it. If that write also edits the hierarchy or the site, pass its
+    pre-edit duty path and site. Only a crossing of the working boundary acts:
 
     * Active/Loaned -> Resigned/Terminated/Transferred records a departure
       (``service_end``, or ``transfer_out`` for Transferred) from the current
@@ -264,6 +267,7 @@ def apply_status_change(
             employee.duty_post = None
         return
     effective_at = datetime.now(UTC).replace(tzinfo=None)
+    new_site = employee.site if previous_site not in (None, employee.site) else None
     if not is_working:
         _record_assignment_event(
             db,
@@ -280,6 +284,8 @@ def apply_status_change(
             effective_at=effective_at,
             reason=None,
             previous_duty=previous_duty,
+            new_site=new_site,
+            previous_site=previous_site,
         )
         employee.duty_unit = None
         employee.duty_post = None
@@ -296,9 +302,10 @@ def apply_status_change(
                 .order_by(DutyAssignmentEvent.id.desc())
                 .limit(1)
             )
-            if departure is None or departure.from_unit is None:
+            if departure is not None and departure.from_unit is not None:
+                unit, post = departure.from_unit, departure.from_post
+            elif new_site is None:
                 return
-            unit, post = departure.from_unit, departure.from_post
         _record_assignment_event(
             db,
             employee=employee,
@@ -310,6 +317,8 @@ def apply_status_change(
             effective_at=effective_at,
             reason=None,
             previous_duty=previous_duty,
+            new_site=new_site,
+            previous_site=previous_site,
         )
         employee.works_with = works_with_after(employee.duty_unit, unit, employee.works_with)
         employee.duty_unit = unit
