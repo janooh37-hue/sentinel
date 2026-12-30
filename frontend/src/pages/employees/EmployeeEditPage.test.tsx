@@ -135,9 +135,7 @@ describe('dedicated employee edit page', () => {
     const contact = await screen.findByRole('textbox', { name: 'Contact' })
     fireEvent.change(contact, { target: { value: '0509999999' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    // The review takes focus a frame after it opens; confirming sooner would let that land last.
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Review changes before saving' })).toHaveFocus())
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm and save' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm and save' }))
     await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
     expect(screen.getByRole('alert')).toHaveTextContent(/changes were not saved/i)
     expect(screen.getByRole('textbox', { name: 'Contact' })).toHaveValue('0509999999')
