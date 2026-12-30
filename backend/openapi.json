@@ -62728,6 +62728,18 @@
             ],
             "title": "Effective Date"
           },
+          "seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen At"
+          },
           "site": {
             "anyOf": [
               {

@@ -556,7 +556,9 @@
   "employees": {
     "editPage": {
       "back": "Back to employee file",
-      "title": "Edit employee information"
+      "title": "Edit employee information",
+      "changedMeanwhile": "Your changes were not saved. This employee's information changed after you opened this page. Press “Load latest values” to see the current information. This will discard what you typed here.",
+      "loadLatest": "Load latest values"
     },
     "editForm": {
       "empty": "Not set",
