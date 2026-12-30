@@ -191,14 +191,25 @@ describe('ExpiryBoard', () => {
     })
     vi.mocked(api.setExpiryStage).mockRejectedValueOnce(new ApiError(503, 'BUSY', 'Busy'))
     const user = userEvent.setup()
-    renderBoard()
+    const { qc } = renderBoard()
     await user.click(await screen.findByRole('button', { name: 'Tell employee' }))
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send' }))
 
     const finish = await screen.findByRole('button', { name: 'Message sent. Mark as told' })
     await waitFor(() => expect(finish).toBeEnabled())
+    // Without the edit permission the server would refuse it, so it is not offered.
+    const redraw = async (name: string): Promise<void> => {
+      vi.mocked(api.getExpiryBoard).mockResolvedValue(board({ missing: [{ employee_id: 'G8', name_en: name, name_ar: null, doc_type: 'passport' }] }))
+      await qc.invalidateQueries({ queryKey: ['expiry', 'board'] })
+      await screen.findByText(name)
+    }
+    caps.allowed.delete('employees.edit')
+    await redraw('First Row')
+    expect(screen.queryByRole('button', { name: 'Message sent. Mark as told' })).not.toBeInTheDocument()
+    caps.allowed.add('employees.edit')
+    await redraw('Second Row')
     expect(screen.queryByRole('button', { name: 'Tell employee' })).not.toBeInTheDocument()
-    await user.click(finish)
+    await user.click(screen.getByRole('button', { name: 'Message sent. Mark as told' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Message sent. Mark as told' })).not.toBeInTheDocument())
     expect(api.setExpiryStage).toHaveBeenCalledTimes(2)
     expect(api.sendAnnouncement).toHaveBeenCalledOnce()

@@ -376,7 +376,7 @@ export function ExpiryBoard({
                         )}
 
                         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                          {toldKeys.has(key) && tellable && (
+                          {canMoveStages && toldKeys.has(key) && tellable && (
                             <Button
                               type="button"
                               size="xs"
