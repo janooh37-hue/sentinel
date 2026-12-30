@@ -233,17 +233,19 @@ def opened(
     if delivery is None:
         return
     db.add(PostView(delivery_id=delivery.id, viewed_at=viewed_at, book_id=book_id))
-    if first is not None:
-        if first.legacy_id is not None:
-            db.execute(
-                update(BookRecipient)
-                .where(
-                    BookRecipient.id == first.legacy_id,
-                    BookRecipient.revoked_at.is_(None),
-                    BookRecipient.read_at.is_(None),
-                )
-                .values(read_at=viewed_at)
+    if delivery.legacy_id is not None:
+        # Not only on the first open: reviewed sends opened before the Ledger
+        # and Records shared one status still have an unread Record receipt.
+        db.execute(
+            update(BookRecipient)
+            .where(
+                BookRecipient.id == delivery.legacy_id,
+                BookRecipient.revoked_at.is_(None),
+                BookRecipient.read_at.is_(None),
             )
+            .values(read_at=viewed_at)
+        )
+    if first is not None:
         if flow is None:
             _notify(db, user.id, post, "opened", {post.sender_id: post.id})
         elif user.id != post.sender_id:

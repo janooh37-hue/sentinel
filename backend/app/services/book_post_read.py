@@ -23,6 +23,7 @@ from app.db.models import (
     User,
 )
 from app.schemas.book_post import (
+    BookConfidentiality,
     PostDetail,
     PostFile,
     PostList,
@@ -173,10 +174,10 @@ def _records(
         row.id: row
         for row in db.scalars(select(BookRecipient).where(BookRecipient.id.in_(legacy_ids)))
     }
-    refs = {
-        book_id: ref
-        for book_id, ref in db.execute(
-            select(Book.id, Book.ref_number).where(
+    books = {
+        book.id: book
+        for book in db.execute(
+            select(Book.id, Book.ref_number, Book.confidentiality, Book.priority).where(
                 Book.id.in_(set(book_ids.values())),
                 Book.id.in_(access.visible_book_ids(db, user)),
             )
@@ -201,9 +202,12 @@ def _records(
             if post.sender_id == user.id
             else []
         )
+        book = books.get(book_id)
         records[post.id] = PostRecord(
-            book_id=book_id if book_id in refs else None,
-            ref=refs.get(book_id),
+            book_id=book.id if book else None,
+            ref=book.ref_number if book else None,
+            confidentiality=cast(BookConfidentiality, book.confidentiality) if book else "general",
+            urgent=book is not None and book.priority == "High",
             purpose=cast(SendPurpose, purpose),
             recipients=len(active),
             # Opening the paper in Records marks its receipt, not the message.
@@ -502,7 +506,8 @@ def mailbox(
     # personal mail without a destination department. Unread counts do the same.
     if department is not None and (workspace == "review" or scope not in ("inbox", "done")):
         addressed = _department(db, user, department)
-        query = query.where(or_(received, addressed) if workspace == "archived" else addressed)
+        # The archive's own posts have no delivery to match, so match their route.
+        query = query.where(or_(~sent, addressed) if workspace == "archived" else addressed)
     if workspace != "review":
         filtered = ld_tasks.queue_ids(db, user, workspace or "department", department, scope=scope)
         if filtered is not None:

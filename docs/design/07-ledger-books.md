@@ -19,8 +19,8 @@
   Records in the same column. Opening one shows the correspondence that sent it, or a dossier
   when it was never sent.
 - **Purpose mark** (`PurposeMark`): bare lucide glyph (`h-4 w-4`, stroke 1.8) +
-  label, no background, no border, no radius. It sits in a fixed column so it
-  never competes with the confidentiality chip, which keeps its existing pill
+  label, no background, no border, no radius. It sits on the row's third line,
+  before the reference, so it never competes with the confidentiality chip, which keeps its existing pill
   (`ConfidentialityChip`, uppercase, tinted background; General renders nothing).
   The glyph shape and label carry the meaning; the tone only helps scanning.
   No new tokens.

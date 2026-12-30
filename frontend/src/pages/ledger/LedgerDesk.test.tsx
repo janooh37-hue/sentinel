@@ -49,7 +49,7 @@ function sent(extra: Partial<PostRow> = {}): PostRow {
     parent_id: null, parent_ref: null, updated_at: '2026-10-12T09:00:00Z', read_at: null, done_at: null,
     revoked: false, has_files: true, preview: 'Count by Thursday', department: null, departments: [],
     level: 'general', priority: 'normal', state: 'released', reviewer_id: null, previous: true,
-    record: { book_id: 7, ref: 'GS-7', purpose: 'action', recipients: 2, opened: 1, done: 0 }, ...extra,
+    record: { book_id: 7, ref: 'GS-7', purpose: 'action', confidentiality: 'general', urgent: false, recipients: 2, opened: 1, done: 0 }, ...extra,
   }
 }
 function detail(row: PostRow): PostDetail {
@@ -167,6 +167,55 @@ describe('Books Ledger desk', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Back to list' }))
     expect(screen.getByLabelText('URL').textContent).toBe('?tab=books&folder=3')
     await waitFor(() => expect(screen.getByRole('button', { name: /GS-7/ })).toHaveFocus())
+  })
+
+  it('returns to the folder in one step after reading several filed Records', async () => {
+    mail = [sent()]
+    vi.mocked(api.listBookFolders).mockResolvedValue([FOLDER])
+    vi.mocked(api.listBooks).mockResolvedValue({ items: [BOOK, { ...BOOK, id: 8, ref_number: 'GS-8' }], total: 2, limit: 40, offset: 0 })
+    vi.mocked(postApi.sourceOf).mockImplementation(async (id) => ({ post_id: id === 7 ? 42 : null }))
+    mount('/ledger?tab=books&folder=3')
+    await userEvent.click(await screen.findByRole('button', { name: /GS-7/ }))
+    await waitFor(() => expect(screen.getByLabelText('URL')).toHaveTextContent('post=42'))
+    expect(screen.getByRole('button', { name: /GS-7/ })).toHaveAttribute('aria-current', 'true')
+    await userEvent.click(screen.getByRole('button', { name: /GS-8/ }))
+    await waitFor(() => expect(screen.getByLabelText('URL').textContent).toBe('?tab=books&folder=3&book=8'))
+    await userEvent.click(screen.getByRole('button', { name: 'Browser Back' }))
+    expect(screen.getByLabelText('URL').textContent).toBe('?tab=books&folder=3')
+  })
+
+  it('does not show the paper when its correspondence cannot be looked up', async () => {
+    mail = [sent()]
+    vi.mocked(postApi.sourceOf).mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({ post_id: 42 })
+    mount('/ledger?tab=books&box=inbox&book=7')
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(api.getBook).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: i18n.t('ledger.booksDesk.retry') }))
+    await waitFor(() => expect(screen.getByLabelText('URL')).toHaveTextContent('post=42'))
+  })
+
+  it('refreshes the Record after it is marked done here', async () => {
+    mail = [sent({ sender: { id: 2, name: 'Khalid', name_ar: null } })]
+    const qc = mount('/ledger?tab=books&box=inbox&post=42')
+    await screen.findByRole('link', { name: 'Open in Records' })
+    const reads = vi.mocked(api.getBook).mock.calls.length
+    await userEvent.click(screen.getByRole('button', { name: /mark (as )?done/i }))
+    await waitFor(() => expect(vi.mocked(api.getBook).mock.calls.length).toBeGreaterThan(reads))
+    qc.clear()
+  })
+
+  it('keeps a link to the Record of a recalled send', async () => {
+    mail = [sent({ revoked: true })]
+    mount('/ledger?tab=books&box=sent&post=42')
+    expect(await screen.findByText('Linked Records')).toBeInTheDocument()
+  })
+
+  it('marks an urgent or secret Record in its row', async () => {
+    mail = [sent({ record: { ...sent().record!, urgent: true, confidentiality: 'secret' } })]
+    mount('/ledger?tab=books&box=sent')
+    const row = await screen.findByRole('button', { name: /Staff instruction/ })
+    expect(row).toHaveTextContent(i18n.t('ledger.desk.high'))
+    expect(within(row).getByTestId('confidentiality-mark')).toBeInTheDocument()
   })
 
   it('opens a Record that was never sent beside its folder', async () => {

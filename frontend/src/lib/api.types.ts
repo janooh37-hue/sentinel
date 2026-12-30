@@ -22918,6 +22918,17 @@ export interface components {
             /** Ref */
             ref: string | null;
             /**
+             * Confidentiality
+             * @default general
+             * @enum {string}
+             */
+            confidentiality: "general" | "personal" | "secret" | "directed";
+            /**
+             * Urgent
+             * @default false
+             */
+            urgent: boolean;
+            /**
              * Purpose
              * @enum {string}
              */

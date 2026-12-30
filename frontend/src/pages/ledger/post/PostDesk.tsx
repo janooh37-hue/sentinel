@@ -3,12 +3,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, ArrowLeft, CalendarRange, CheckCheck, ChevronLeft, ChevronRight, ClipboardCheck, Eye, FilePenLine, FilePlus2, FolderOpen, Inbox, MailOpen, Maximize2, MessagesSquare, Minimize2, Paperclip, PenLine, Search, Send, Users, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { inboxSummaryKey } from '@/pages/books/useInboxCount'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { canStartLedgerBook, LEDGER_BOOK_SERVICE, LEDGER_BOXES, ledgerReturnState, readCreatedRecord, type LedgerBox } from '../booksLedgerReturn'
 import { usePassiveRestore } from '../usePassiveRestore'
 import { useDirectUnread } from '../chat/useDirectUnread'
 import { useLedgerTabs } from '../useLedgerTabs'
+import { ConfidentialityMark } from '@/components/books/ConfidentialityChip'
 import { PurposeMark } from '@/components/books/PurposeMark'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
@@ -82,10 +82,11 @@ function Envelope({ row, directory, own, selected, onOpen }: { row: PostRow; dir
     {/* The subject keeps its own direction, so a long one is cut at its end, but lines up with the page. */}
     <span dir="auto" className={cn('col-span-2 col-start-2 truncate', i18n.dir() === 'rtl' ? 'text-right' : 'text-left')}>{row.subject || t(prefix + 'untitled')}</span>
     <span className="col-span-2 col-start-2 flex min-w-0 items-center gap-2 text-xs font-normal text-muted-foreground">
-      {row.priority === 'high' && <span className="font-semibold text-destructive-text">{t(desk + 'high')}</span>}
+      {(row.priority === 'high' || record?.urgent) && <span className="font-semibold text-destructive-text">{t(desk + 'high')}</span>}
       {flag && flag !== 'released' && <span className="truncate font-medium text-primary">{t(desk + 'state.' + flag)}</span>}
       {record && <PurposeMark purpose={record.purpose} className="gap-1 [&_svg]:size-3.5" />}
       {(record?.ref || row.ref) && <bdi dir="ltr" className="shrink-0 font-mono">{record?.ref || row.ref}</bdi>}
+      {record && <ConfidentialityMark level={record.confidentiality} />}
       {origin && <bdi className="truncate">{origin}</bdi>}
       {record && record.recipients > 0 ? <span className="ms-auto flex shrink-0 items-center gap-2 font-mono tabular-nums">
         {([['openedOf', Eye, record.opened], ['doneOf', CheckCheck, record.done]] as const).map(([key, Icon, count]) => {
@@ -117,8 +118,8 @@ function PostPage({ value, close, show, initial, expand, expanded, department }:
   const refresh = useCallback(() => {
     void qc.invalidateQueries({ queryKey: ['book-post', 'list'] })
     void qc.invalidateQueries({ queryKey: ['book-post', 'folders'] })
-    void qc.invalidateQueries({ queryKey: ['books', 'routing'] })
-    void qc.invalidateQueries({ queryKey: inboxSummaryKey })
+    // Records shows the same opened, done and archived status.
+    void qc.invalidateQueries({ queryKey: ['books'] })
     void qc.invalidateQueries({ queryKey: ['notifications', 'counts'] })
   }, [qc])
   // Distinguish an intentional opening from a draft, a send handoff or a passive refresh.
@@ -187,6 +188,7 @@ function PostPage({ value, close, show, initial, expand, expanded, department }:
 
 /** A Record opens as the correspondence that sent it, or as its dossier when it was never sent. */
 function RecordPage({ bookId, ...props }: { bookId: number; close: () => void; expand: () => void; expanded: boolean; onWrite: () => void }) {
+  const { t } = useTranslation()
   const { user } = useAuth()
   const location = useLocation()
   const [, setParams] = useSearchParams()
@@ -202,6 +204,12 @@ function RecordPage({ bookId, ...props }: { bookId: number; close: () => void; e
       return next
     }, { replace: true, state: location.state })
   }, [location.state, postId, setParams])
+  // Never fall back to the dossier on a failure: it does not record an opening.
+  if (source.isError) return <div className="space-y-4 p-6">
+    <Button variant="ghost" onClick={props.close}><ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />{t(prefix + 'back')}</Button>
+    <p role="alert">{apiErrorMessage(source.error)}</p>
+    <Button variant="outline" disabled={source.isFetching} onClick={() => void source.refetch()}>{t('ledger.booksDesk.retry')}</Button>
+  </div>
   if (source.isPending || postId !== null) return <Loading />
   return <Suspense fallback={<Loading />}>
     <Dossier bookId={bookId} expanded={props.expanded} onExpand={props.expand} onClose={props.close} onWrite={props.onWrite} />
@@ -220,8 +228,8 @@ export function PostDesk({ direct, settings }: {
   const qc = useQueryClient()
   const [params, setParams] = useSearchParams()
   const { has } = useCapabilities()
-  const page = useUrlOverlay('post')
-  const bookPage = useUrlOverlay('book')
+  const page = useUrlOverlay('post', [], ['book'])
+  const bookPage = useUrlOverlay('book', [], ['post'])
   const bookId = !page.value && /^[1-9]\d*$/.test(bookPage.value ?? '') ? Number(bookPage.value) : null
   const reading = !!page.value || bookId !== null
   const box = LEDGER_BOXES.find(key => key === params.get('box')) ?? 'inbox'
@@ -231,17 +239,18 @@ export function PostDesk({ direct, settings }: {
   const department = requested === '' ? null : requested && mine.includes(requested) ? requested : mine[0] ?? null
   const folder = Number(params.get('filing')) || null
   const recordFolder = !folder && /^[1-9]\d*$/.test(params.get('folder') ?? '') ? Number(params.get('folder')) : null
-  const initial = (useLocation().state as { ledgerFind?: string } | null)?.ledgerFind ?? ''
-  const [search, setSearch] = useState(initial)
-  const [q, setQ] = useState(initial)
+  const [search, setSearch] = useState('')
+  const [q, setQ] = useState('')
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const [dates, setDates] = useState(false)
   const [offset, setOffset] = useState(0)
-  const [all, setAll] = useState(!!initial)
+  const [all, setAll] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [sent, setSent] = useState<PostDetail>()
+  // A filed Record opens as its correspondence, whose URL no longer names the Record.
+  const [filedId, setFiledId] = useState<number | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const last = useRef<string | null>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -317,7 +326,7 @@ export function PostDesk({ direct, settings }: {
     if (id === null) choose('inbox')
     else go(copy => copy.set('folder', String(id)))
   }
-  function show(value: string, handoff?: PostDetail) { setSent(handoff); setExpanded(false); page.open(value, { book: null, ...(direct && { workspace: null, chat: null }) }) }
+  function show(value: string, handoff?: PostDetail) { setSent(handoff); setExpanded(false); page.open(value, direct ? { workspace: null, chat: null } : undefined) }
   const total = listing.data?.total ?? 0
   const compose = !!mine.length && <Button className="min-h-11 xl:border xl:border-rail-faint/60! xl:bg-rail-2 xl:text-white xl:hover:bg-rail-3 xl:focus-visible:ring-white xl:focus-visible:ring-offset-rail" onClick={() => show('new')}><PenLine aria-hidden className="size-4" />{t(prefix + 'write')}</Button>
   const newBook = canStartLedgerBook(has, user) && <Link to={serviceHref(LEDGER_BOOK_SERVICE)}
@@ -412,7 +421,7 @@ export function PostDesk({ direct, settings }: {
       <div className="flex shrink-0 items-center gap-1 border-b px-3 py-1.5">
         <label className="relative min-w-0 flex-1">
           <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input ref={searchRef} type="search" className="min-h-11 ps-9" aria-label={t(prefix + 'search')} placeholder={t(recordFolder ? 'ledger.booksDesk.search' : desk + 'search')} value={search} maxLength={256} onChange={e => setSearch(e.target.value)} />
+          <Input ref={searchRef} type="search" className="min-h-11 ps-9" aria-label={t(recordFolder ? 'ledger.booksDesk.searchLabel' : prefix + 'search')} placeholder={t(recordFolder ? 'ledger.booksDesk.search' : desk + 'search')} value={search} maxLength={256} onChange={e => setSearch(e.target.value)} />
         </label>
         {!recordFolder && <Button variant={dates || start || end ? 'secondary' : 'ghost'} className="size-11" aria-expanded={dates} aria-label={t(prefix + 'dates')} onClick={() => setDates(!dates)}><CalendarRange className="size-4" aria-hidden /></Button>}
       </div>
@@ -435,14 +444,14 @@ export function PostDesk({ direct, settings }: {
         {directory.data && !mine.length && <p className="border-b p-3 text-sm text-muted-foreground">{t(desk + 'noDepartment')}</p>}
         {listing.isPending ? <Loading /> : listing.isError ? <div className="p-5" role="alert">{apiErrorMessage(listing.error)} <Button variant="outline" onClick={() => void listing.refetch()}>{t('ledger.booksDesk.retry')}</Button></div>
           : !listing.data.items.length ? <div className="space-y-2 px-5 py-8 text-sm text-muted-foreground">
-            <p>{t(searching ? prefix + 'empty.results' : recordFolder ? 'ledger.booksDesk.emptyFolder' : desk + 'empty')}</p>
+            <p>{t(searching ? (recordFolder ? 'ledger.booksDesk.noMatches' : prefix + 'empty.results') : recordFolder ? 'ledger.booksDesk.emptyFolder' : desk + 'empty')}</p>
             {recordFolder && !searching && <p>{t('ledger.booksDesk.emptyFolderHint')}</p>}
           </div>
           : recordFolder ? filed.data?.items.map(book => <div key={book.id} className="flex border-b border-hairline">
             <SelectRow selection={selection} id={book.id} label={book.ref_number} />
-            <RecordRow book={book} selected={bookId === book.id} onOpen={() => {
+            <RecordRow book={book} selected={reading && (bookId ?? filedId) === book.id} onOpen={() => {
               if (selection.active) { selection.toggle(book.id); return }
-              last.current = `[data-book-id="${book.id}"]`; setExpanded(false); bookPage.open(String(book.id), { post: null })
+              last.current = `[data-book-id="${book.id}"]`; setExpanded(false); setFiledId(book.id); bookPage.open(String(book.id))
             }} />
           </div>)
           : query.data?.items.map(row => <div key={row.id} className="flex border-b border-hairline">

@@ -24,7 +24,15 @@ from app.db.models import (
 from app.schemas.ld_org import OrgDepartmentChange
 from app.schemas.ld_tasks import LedgerBulkRequest, LedgerWorkAction, TaskAction
 from app.services import book_post_activity as activity
-from app.services import book_send_service, ld_flow, ld_org, ld_org_admin, ld_tasks, ld_tasks_bulk
+from app.services import (
+    book_post_read,
+    book_send_service,
+    ld_flow,
+    ld_org,
+    ld_org_admin,
+    ld_tasks,
+    ld_tasks_bulk,
+)
 from app.services.book_post_common import stamp
 
 
@@ -166,6 +174,28 @@ def test_primary_inbox_keeps_personal_mail_but_not_another_departments_work(db_s
         other.id,
         personal.id,
     }
+
+
+def test_archived_post_to_ones_own_department_stays_out_of_the_others(db_session):
+    db = db_session
+    user = _user(db, "G8951", "Operations")
+    db.add_all(
+        LedgerMembership(user_id=user.id, department=name, starts_at=utcnow())
+        for name in ("Finance", "Clinic")
+    )
+    db.flush()
+    post = _deliver(db, user, ["Finance"])
+    ld_tasks.archive_personally(db, user, post, True)
+    db.commit()
+
+    def archived(department):
+        page = book_post_read.mailbox(
+            db, user, "all", "", None, None, 0, 40, workspace="archived", department=department
+        )
+        return [row.id for row in page.items]
+
+    assert archived("Finance") == [post.id]
+    assert archived("Clinic") == []
 
 
 def test_claim_is_first_writer_wins_and_other_members_keep_their_unread_state(

@@ -224,6 +224,7 @@ def test_record_send_is_findable_in_every_box_of_the_primary_department(mail, pr
         category_id="INB",
         ref_number="INB-2",
         subject="Gate proposal",
+        priority="High",
         created_by_user_id=mail.actor.id,
     )
     db.add(book)
@@ -261,11 +262,21 @@ def test_record_send_is_findable_in_every_box_of_the_primary_department(mail, pr
     assert received == {
         "book_id": book.id,
         "ref": "INB-2",
+        "confidentiality": "general",
+        "urgent": True,
         "purpose": "action",
         "recipients": 0,
         "opened": 0,
         "done": 0,
     }
+    # Before one shared status, an opening could leave the Record receipt unread.
+    receipt = db.scalars(select(BookRecipient).where(BookRecipient.user_id == mail.actor.id)).one()
+    receipt.read_at = None
+    db.commit()
+    mail.call("POST", f"/{post.id}/open")
+    db.refresh(receipt)
+    assert receipt.read_at is not None
+    assert mail.call("GET", "?workspace=department&scope=inbox")["unread"] == 0
     mail.call("POST", f"/{post.id}/done", 204, json={"value": True})
     assert ids("workspace=department&scope=done", "Desk 1") == [post.id]
     ld_tasks.archive_personally(db, mail.actor, post, True)

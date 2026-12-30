@@ -6275,7 +6275,9 @@
       },
       "openedOf": "Opened by {{count}} of {{total}}",
       "doneOf": "Done by {{count}} of {{total}}",
-      "replyWithBook": "Reply with a book"
+      "replyWithBook": "Reply with a book",
+      "searchLabel": "Search books",
+      "noMatches": "No matching books"
     },
     "subtitle": "Correspondence and communication log",
     "pageMeta_one": "{{count}} entry · this month",

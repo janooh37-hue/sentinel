@@ -49,6 +49,8 @@ export function useSearchParam(
 export function useUrlOverlay(
   key = 'action',
   linked: readonly string[] = [],
+  /** Overlays shown in the same place: opening this one takes over from them. */
+  siblings: readonly string[] = [],
 ): {
   value: string | null
   /** `extra` keys set alongside; a `null` value removes that key (e.g. a sibling overlay). */
@@ -63,23 +65,29 @@ export function useUrlOverlay(
   // a second navigate(-1) for the same entry would leave the page.
   const closedEntry = useRef<string | null>(null)
   const linkedKeys = linked.join('\n')
+  const siblingKeys = siblings.join('\n')
 
   const open = useCallback(
     (next: string, extra?: Record<string, string | null>) => {
       const params = new URLSearchParams(location.search)
+      let switching = value !== null
+      for (const k of siblingKeys ? siblingKeys.split('\n') : []) {
+        switching ||= params.has(k)
+        params.delete(k)
+      }
       params.set(key, next)
       for (const [k, v] of Object.entries(extra ?? {})) {
         if (v === null) params.delete(k)
         else params.set(k, v)
       }
       // Switching overlays replaces, so one Back always returns to the page.
-      const replace = value !== null && pushedInApp
+      const replace = switching && pushedInApp
       // Spread the entry's state so the record's nav context (queue, from,
       // scrollY) survives while the overlay is open.
       const carried = typeof location.state === 'object' && location.state !== null ? location.state : {}
       navigate({ search: `?${params}` }, { replace, state: { ...carried, overlay: true } })
     },
-    [key, location.search, location.state, navigate, pushedInApp, value],
+    [key, location.search, location.state, navigate, pushedInApp, siblingKeys, value],
   )
 
   const close = useCallback(() => {

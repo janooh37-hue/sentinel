@@ -79556,6 +79556,22 @@
             ],
             "title": "Ref"
           },
+          "confidentiality": {
+            "type": "string",
+            "enum": [
+              "general",
+              "personal",
+              "secret",
+              "directed"
+            ],
+            "title": "Confidentiality",
+            "default": "general"
+          },
+          "urgent": {
+            "type": "boolean",
+            "title": "Urgent",
+            "default": false
+          },
           "purpose": {
             "type": "string",
             "enum": [

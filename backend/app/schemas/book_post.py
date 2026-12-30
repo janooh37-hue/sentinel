@@ -10,6 +10,8 @@ from app.schemas._base import ORMBase
 
 PostKind = Literal["new", "reply", "reply_all", "forward"]
 SendPurpose = Literal["info", "action", "reply", "circulate"]
+# Record level (Book.confidentiality).
+BookConfidentiality = Literal["general", "personal", "secret", "directed"]
 
 
 class PostPerson(BaseModel):
@@ -76,6 +78,9 @@ class PostRecord(BaseModel):
 
     book_id: int | None  # None when the reader cannot open the Record.
     ref: str | None
+    # Defaults when the reader cannot open the Record.
+    confidentiality: BookConfidentiality = "general"
+    urgent: bool = False
     purpose: SendPurpose
     # The sender's own progress; zero for everyone else.
     recipients: int = 0
