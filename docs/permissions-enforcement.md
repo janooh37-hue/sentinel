@@ -106,7 +106,8 @@ everyone else    -> role defaults + applicable dynamic defaults + grants - denie
 - **Per-user overrides** live in `user_permissions` as `grant` / `deny`. A `grant` may
   carry `expires_at` (the time-limited "grant once" path); expired grants are skipped at
   resolve time and cleaned up by a scheduled sweep. A temporary grant of
-  `books.ledger_team` that replaced a denial (`restores_deny`) leaves the denial behind; `perm_service.is_denied` answers for access that
+  `books.ledger_team` that replaced a denial (`restores_deny`) leaves the denial behind when it expires. Clearing the grant by hand returns
+  to the default, so set a denial to close the access early; `perm_service.is_denied` answers for access that
   comes from a position instead of a capability.
 - **Non-overridable:** `_SENSITIVE_CAPS = {"users.manage", "system.admin"}` — admin-grade
   access comes from the role only, so no override can hand out a self-escalation path.

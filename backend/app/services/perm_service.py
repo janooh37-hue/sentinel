@@ -299,7 +299,12 @@ def _write_override(
 def is_denied(db: Session, user: User, capability: str) -> bool:
     """Whether an administrator denied ``capability``, including a denial that an
     expired temporary grant replaced and the sweep has not restored yet."""
-    row = db.get(UserPermission, (user.id, capability))
+    # Plain columns: the sweep may delete a grant that this session has loaded.
+    row = db.execute(
+        select(
+            UserPermission.effect, UserPermission.expires_at, UserPermission.restores_deny
+        ).where(UserPermission.user_id == user.id, UserPermission.capability == capability)
+    ).one_or_none()
     if row is None or row.effect == "deny":
         return row is not None
     expired = row.expires_at is not None and row.expires_at <= datetime.now(UTC).replace(

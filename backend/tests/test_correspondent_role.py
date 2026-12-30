@@ -795,6 +795,22 @@ def test_the_end_of_a_temporary_grant_restores_what_was_there_before(
     assert (perm_service.get_user_overrides(db, person.id).get(cap) == "deny") is denied
 
 
+def test_a_grant_swept_during_a_request_does_not_break_it(env: FleetEnv) -> None:
+    db, cap = env.db, "books.ledger_team"
+    supervisor = _person(db, "G8053", "Supervisor")
+    db.commit()
+    perm_service.set_user_override(
+        db, supervisor.id, cap, "grant", expires_at=utcnow() - timedelta(minutes=1)
+    )
+    loaded = db.scalars(select(UserPermission)).all()  # As resolving capabilities does.
+    assert [row.capability for row in loaded] == [cap]
+    db.rollback()
+    loaded = db.scalars(select(UserPermission)).all()
+    with Session(db.get_bind()) as sweep:
+        assert perm_service.sweep_expired_grants(sweep) == 1
+    assert loaded and not perm_service.is_denied(db, supervisor, cap)
+
+
 def test_giving_the_ledger_back_restores_the_shared_inbox(env: FleetEnv) -> None:
     clerk = _person(env.db, "G8050", "Clerk")
     clerk.role = "operator"
