@@ -5,7 +5,7 @@
  * The selection is a transfer basket that spans duty units: the operator ticks
  * people in one unit, walks the rail, and keeps ticking. Earlier picks are then
  * off-screen, so the panel lists everyone currently selected — grouped by their
- * CURRENT unit — and lets them be dropped without navigating back.
+ * CURRENT section and unit — and lets them be dropped without navigating back.
  *
  * Selection state is owned by DutyLocationsPage; this component renders it and
  * reports intent.
@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { ChevronUp, X } from 'lucide-react'
 
 import type { EmployeeLookupItem } from '@/lib/api'
-import { UNASSIGNED, groupByUnit, unitLabel } from '@/lib/dutyUnits'
+import { ROSTER_SECTIONS, UNASSIGNED, groupByUnit, rosterSection, sectionLabel, sectionUnit } from '@/lib/dutyUnits'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { cn } from '@/lib/utils'
 
@@ -48,8 +48,12 @@ export function SelectionTray({
     return () => window.removeEventListener('keydown', onKey)
   }, [open])
 
-  // Seed-first unit order, Unassigned last — the same grouping the roster uses.
-  const grouped = groupByUnit(employees)
+  // Section by section, seed-first unit order, Unassigned last — as the roster lists them.
+  const grouped = ROSTER_SECTIONS.flatMap((section) =>
+    [...groupByUnit(employees.filter((e) => rosterSection(e) === section), sectionUnit)].map(
+      ([unit, posts]) => ({ section, unit, posts }),
+    ),
+  )
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 [@media(max-width:767px)]:bottom-[var(--mobile-dock-h)]">
@@ -65,15 +69,15 @@ export function SelectionTray({
             <div className="sticky top-0 border-b border-hairline bg-surface px-4 py-2.5 text-[0.78em] font-semibold uppercase tracking-[0.08em] text-muted-foreground sm:px-6">
               {t('dutyLocations.selection.trayTitle')}
             </div>
-            {[...grouped.entries()].map(([unit, posts]) => (
-              <div key={unit} className="py-1">
+            {grouped.map(({ section, unit, posts }) => (
+              <div key={`${section}:${unit}`} className="py-1">
                 {/* dir="auto" belongs on the inline span, not the block: on the
                     block an Arabic unit name would flip the heading's alignment
                     away from the rows it labels in an LTR page. */}
-                <div className="px-4 pb-0.5 pt-2 sm:px-6">
-                  <span className="text-[0.8em] font-bold text-primary" dir="auto">
-                    {unit === UNASSIGNED ? t('dutyLocations.unassigned') : unitLabel(unit, t)}
-                  </span>
+                <div className="px-4 pb-0.5 pt-2 text-[0.8em] font-bold text-primary sm:px-6">
+                  <bdi>{sectionLabel(section, t)}</bdi>
+                  {' · '}
+                  <span dir="auto">{unit === UNASSIGNED ? t('dutyLocations.unassigned') : unit}</span>
                 </div>
                 {[...posts.values()].flat().map((e) => {
                   const name = pickEmployeeName(e, i18n.language)
@@ -122,7 +126,7 @@ export function SelectionTray({
             />
             {t('dutyLocations.selection.count', { count: employees.length })}
             <span className="text-[0.82em] font-normal opacity-90">
-              · {t('dutyLocations.selection.units', { count: grouped.size })}
+              · {t('dutyLocations.selection.units', { count: grouped.length })}
             </span>
           </button>
           <button

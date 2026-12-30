@@ -261,16 +261,16 @@ function leaveRows(
 }
 
 function placementCells(item: ActivityStatementItem, lang: 'ar' | 'en', t: TFunction): ReactNode[] {
-  const place = (dept: string | null, unit: string | null, post: string | null): string =>
-    [dept, unitLabel(unit, t), post].filter(Boolean).join(', ') || '-'
+  const place = (site: string | null | undefined, dept: string | null, unit: string | null, post: string | null): string =>
+    [site && t(`employees.site.${site}`), dept, unitLabel(unit, t), post].filter(Boolean).join(', ') || '-'
   if (item.kind === 'duty_location') {
-    const to = place(item.to_department, item.to_unit, item.to_post)
-    const from = place(item.from_department, item.from_unit, item.from_post)
+    const to = place(item.to_site, item.to_department, item.to_unit, item.to_post)
+    const from = place(item.from_site, item.from_department, item.from_unit, item.from_post)
     const event = item.event_type
       ? t(`employees.activity.dutyLocation.${item.event_type}`, { defaultValue: item.event_type })
       : '-'
     let detail = to
-    if (item.event_type === 'transfer') detail = t('statementPrint.paper.fromTo', { from, to })
+    if (item.event_type === 'transfer' || item.from_site) detail = t('statementPrint.paper.fromTo', { from, to })
     else if (item.event_type === 'service_end' || item.event_type === 'transfer_out')
       detail = t('statementPrint.paper.leftFrom', {
         place: item.from_unit ? from : t('employees.activity.dutyLocation.unassigned'),

@@ -442,11 +442,15 @@ def _open_or_resume_punch_window(
     ):
         # BioTime filters by scan time, not upload time. A clock can upload
         # an hour's backlog alongside a current scan. Also replay quiet gaps
-        # and, once a day, the entire recent window.
+        # and, once an hour, the entire recent window. A recovery from a clock
+        # outage reads only forward and can precede the rest of the backlog, so
+        # the sweep must come round again soon after whichever poll skipped it.
         overlap = since - timedelta(minutes=DEFAULT_STALE_AFTER_MINUTES)
         if state.last_event_at is not None:
             overlap = min(overlap, _aware_utc(state.last_event_at))
-        if since.date() != until.date():
+        if since.replace(minute=0, second=0, microsecond=0) != until.replace(
+            minute=0, second=0, microsecond=0
+        ):
             overlap = until - MAX_PUNCH_WINDOW
         since = min(since, max(_aware_utc(backfill_start), until - MAX_PUNCH_WINDOW, overlap))
     state.window_since = _naive_utc(since)

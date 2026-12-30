@@ -133,7 +133,7 @@ beforeEach(async () => {
   await i18n.addResourceBundle('ar', 'translation', ar, true, true)
   await i18n.changeLanguage('en')
   mockedApi.lookupEmployees.mockResolvedValue({
-    items: [{ id: 'G3309', name_en: 'Employee One', name_ar: null, duty_unit: 'GSSG', duty_post: null }],
+    items: [{ id: 'G3309', name_en: 'Employee One', name_ar: null, site: 'al_wathba_2', duty_unit: 'GSSG', duty_post: null }],
     total: 1,
   } as never)
 })

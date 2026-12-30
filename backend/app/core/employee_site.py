@@ -18,6 +18,12 @@ EmployeeSite = Literal["al_wathba_1", "al_wathba_2"]
 LOANED: Final = "loaned"
 DEFAULT_SITE: Final[EmployeeSite] = "al_wathba_2"
 EMPLOYEE_SITES: Final[tuple[EmployeeSite, ...]] = ("al_wathba_2", "al_wathba_1")
+#: The sites as named in letters and messages.
+SITE_NAMES_AR: Final[dict[str, str]] = {"al_wathba_1": "الوثبة 1", "al_wathba_2": "الوثبة 2"}
+SITE_NAMES_EN: Final[dict[str, str]] = {
+    "al_wathba_1": "Al Wathba 1",
+    "al_wathba_2": "Al Wathba 2",
+}
 
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 # normalize_ar folds the final ta marbuta to ha and alef maqsura to ya.

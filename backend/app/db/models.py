@@ -1903,18 +1903,29 @@ class DutySupervisor(Base):
     Supervisors are resolved at send time from these designations, never
     pinned to a specific person — moving staff around the roster never breaks
     routing. A unit may have several rows (several recipient designations).
+    Both sites hold the same units, and each has its own designations. Female
+    staff are one section for both, kept under the default site.
     """
 
     __tablename__ = "duty_supervisors"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    site: Mapped[str] = mapped_column(
+        String(16), default="al_wathba_2", server_default="al_wathba_2"
+    )
     duty_unit: Mapped[str] = mapped_column(String(128))
     recipient_duty_post: Mapped[str] = mapped_column(String(128))
     # Migration 0052 seeded designations without a creation timestamp.
     created_at: Mapped[datetime | None] = mapped_column(DateTime, default=utcnow)
 
     __table_args__ = (
-        Index("ux_duty_supervisors_unit_post", "duty_unit", "recipient_duty_post", unique=True),
+        Index(
+            "ux_duty_supervisors_site_unit_post",
+            "site",
+            "duty_unit",
+            "recipient_duty_post",
+            unique=True,
+        ),
     )
 
 

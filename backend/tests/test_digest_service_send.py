@@ -84,6 +84,43 @@ def test_unsent_digest_counts(db_session, monkeypatch, status):
     assert total.messages == [2, 3]
 
 
+def test_each_site_digest_has_its_own_supervisors_and_people(db_session, monkeypatch):
+    calls = _stub_send(monkeypatch)
+    unit, post, month = "السرية الثانية", "مسؤول سرية", date(2026, 7, 1)
+    for n, site in ((1, "al_wathba_1"), (2, "al_wathba_2")):
+        dsv.add_mapping(db_session, unit, post, site)
+        _emp(db_session, f"SUP{n}", unit, post)
+        _emp(db_session, f"EMP{n}", unit, "جندي")
+        for person in (f"SUP{n}", f"EMP{n}"):
+            db_session.get(Employee, person).site = site
+        db_session.get(Employee, f"EMP{n}").name_ar = f"موظف {n}"
+        db_session.commit()
+        _leave(db_session, n, f"EMP{n}", date(2026, 7, 5), date(2026, 7, 9))
+
+    assert ds.send_all_digests(db_session, month=month, sent_by=None).sent == 2
+    by_person = {call.employee.id: call for call in calls}
+    assert set(by_person) == {"SUP1", "SUP2"}
+    assert by_person["SUP1"].event_ref != by_person["SUP2"].event_ref
+    for n, other in ((1, 2), (2, 1)):
+        body = by_person[f"SUP{n}"].body
+        assert f"موظف {n}" in body and f"الوثبة {n}" in body
+        assert f"موظف {other}" not in body
+
+
+def test_female_staff_digest_is_one_for_both_sites(db_session, monkeypatch):
+    calls = _stub_send(monkeypatch)
+    unit = "العنصر النسائي"
+    dsv.add_mapping(db_session, unit, "مشرفة", "al_wathba_1")
+    _emp(db_session, "SUP", unit, "مشرفة")
+    _emp(db_session, "EMP", unit, None)
+    db_session.get(Employee, "EMP").site = "al_wathba_1"
+    db_session.commit()
+    _leave(db_session, 1, "EMP", date(2026, 7, 5), date(2026, 7, 9))
+    assert ds.send_all_digests(db_session, month=date(2026, 7, 1), sent_by=None).sent == 1
+    assert [call.employee.id for call in calls] == ["SUP"]
+    assert "الوثبة" not in calls[0].body
+
+
 def test_send_unit_digest_skips_when_no_supervisor(db_session, monkeypatch):
     _stub_send(monkeypatch)
     _emp(db_session, "EMP", "دعم 1", "جندي")
