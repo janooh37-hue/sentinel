@@ -28,6 +28,7 @@ from app.core.permissions import (
     CLASSIFICATION_CATEGORY_CAPABILITY_IDS,
     PAPER_ACCESS_CAPS,
     ROLE_DEFAULTS,
+    ROLE_DYNAMIC_DEFAULTS,
     SENSITIVE_CAPABILITY_IDS,
     SERVICE_CAP_PREFIX,
     SERVICE_CAPABILITY_IDS,
@@ -61,8 +62,11 @@ def _role_and_dynamic_caps(db: Session, role: str) -> tuple[set[str], set[str]]:
     role_caps = set(
         db.scalars(select(RolePermission.capability).where(RolePermission.role == role))
     )
+    narrowed = ROLE_DYNAMIC_DEFAULTS.get(role)
     dynamic_caps = (
-        set(AUTO_GRANTED_SERVICE_CAPABILITY_IDS)
+        set(narrowed)
+        if narrowed is not None
+        else set(AUTO_GRANTED_SERVICE_CAPABILITY_IDS)
         | set(AUTO_GRANTED_SERVICE_RECORDS_CAPABILITY_IDS)
         | set(CLASSIFICATION_CATEGORY_CAPABILITY_IDS)
         | set(WRITE_CATEGORY_CAPABILITY_IDS)

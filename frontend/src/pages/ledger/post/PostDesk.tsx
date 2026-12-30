@@ -172,11 +172,14 @@ export function PostDesk({ direct, settings }: {
   const directory = useLedgerDirectory()
   const [params, setParams] = useSearchParams()
   const page = useUrlOverlay('post')
-  const box = places.find((key): key is Box => key !== 'direct' && key === params.get('box')) ?? 'inbox'
   const mine = directory.data?.mine ?? []
+  // Belonging to a department lets a person write for it; only these share its inbox.
+  const shared = directory.data?.inbox ?? []
+  const personal = mine.length > 0 && shared.length === 0
+  const box = places.find((key): key is Box => key !== 'direct' && !(personal && key === 'team') && key === params.get('box')) ?? 'inbox'
   const requested = params.get('department')
   // A missing filter follows current membership. An explicit empty filter is All.
-  const department = requested === '' ? null : requested && mine.includes(requested) ? requested : mine[0] ?? null
+  const department = requested === '' ? null : requested && shared.includes(requested) ? requested : shared[0] ?? null
   const folder = Number(params.get('filing')) || null
   const initial = (useLocation().state as { ledgerFind?: string } | null)?.ledgerFind ?? ''
   const [search, setSearch] = useState(initial)
@@ -241,7 +244,7 @@ export function PostDesk({ direct, settings }: {
       copy.delete('workspace'); copy.delete('chat')
       copy.set('box', next); copy.delete('post')
       if (filing) copy.set('filing', String(filing)); else copy.delete('filing')
-      if (origin === mine[0]) copy.delete('department')
+      if (origin === (shared[0] ?? null)) copy.delete('department')
       else copy.set('department', origin ?? '')
       return copy
     }, { replace: !direct })
@@ -254,7 +257,7 @@ export function PostDesk({ direct, settings }: {
   if (requested !== null) directParams.set('department', requested)
   const rail = <nav aria-label={t(desk + 'inbox')}
     className="flex min-h-0 min-w-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain bg-rail px-2 pb-2 text-rail-text [scrollbar-color:var(--rail-faint)_transparent] [scrollbar-width:thin] [&_:focus-visible]:outline-rail-text! [&_:focus-visible]:-outline-offset-2!">
-    {places.map(key => {
+    {places.filter(key => key !== 'team' || !personal).map(key => {
       const Icon = boxes[key]
       const rowClass = 'flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2 text-start text-sm xl:pointer-fine:min-h-9 hover:bg-rail-2 aria-[current=page]:bg-rail-3 aria-[current=page]:font-semibold aria-[current=page]:text-white'
       if (key === 'direct') return <Link key={key} to={`?${directParams}`} aria-current={direct ? 'page' : undefined}
@@ -271,7 +274,7 @@ export function PostDesk({ direct, settings }: {
       <BookOpen className="size-4 shrink-0" aria-hidden />{t(desk + 'recordFolders')}
       <ChevronRight className="ms-auto size-4 rtl:rotate-180" aria-hidden />
     </Link>
-    {mine.length > 0 && <div className="mx-1 mt-1.5 grid min-w-0 shrink-0 gap-1.5 border-t border-rail-line! pt-2">
+    {shared.length > 0 && <div className="mx-1 mt-1.5 grid min-w-0 shrink-0 gap-1.5 border-t border-rail-line! pt-2">
       <span className="px-1 text-xs font-medium text-rail-text">{t(desk + 'department')}</span>
       <Select value={department ? `dept:${department}` : 'all'}
         onValueChange={value => choose('inbox', null, value === 'all' ? null : value.slice(5))}>
@@ -282,13 +285,13 @@ export function PostDesk({ direct, settings }: {
         <SelectContent align="start" collisionPadding={12}
           className="w-[var(--radix-select-trigger-width)] border-rail-line! bg-rail-2 text-rail-text">
           <SelectItem className={departmentOption} value="all">{t(desk + 'allDepartments')}</SelectItem>
-          {mine.map(key => <SelectItem key={key} className={departmentOption} value={`dept:${key}`}>
+          {shared.map(key => <SelectItem key={key} className={departmentOption} value={`dept:${key}`}>
             <bdi>{departmentLabel(directory.data, key, i18n.language)}</bdi>
           </SelectItem>)}
         </SelectContent>
       </Select>
     </div>}
-    {directory.data && <PostFolders selected={folder} onSelect={id => choose('inbox', id)} department={department} />}
+    {directory.data && !personal && <PostFolders selected={folder} onSelect={id => choose('inbox', id)} department={department} />}
   </nav>
   const navigation = <Sheet open={drawer} onOpenChange={setDrawer}>
     <SheetTrigger asChild>

@@ -42,7 +42,7 @@ const book: BookRead = {
   voided_at: null, edit_session: null, classification_code: '1/5', is_word_book: true,
   service_id: 'General Book', versions: [], doc_manager_has_signature: false, current_template_id: null,
   included_papers_revision: 0, included_papers_fixed_page_count: 0, included_papers_total_page_count: 0,
-  access_scope: 'full', can_write: true, can_sign: false, can_review: false,
+  access_scope: 'full', can_write: true, can_author: true, can_sign: false, can_review: false,
   confidentiality: 'general', can_send: true, can_change_confidentiality: true,
   can_forward_to_branch: false,
   can_rebuild_vehicle_letter: false,

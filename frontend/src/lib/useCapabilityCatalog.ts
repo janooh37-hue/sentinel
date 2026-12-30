@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/authContext'
 import { useKeptRead } from '@/lib/keptRead'
 import { scopedRoleOf } from '@/lib/scopedRole'
 
-const ROLES = new Set(['operator', 'manager', 'admin', 'inmate_reporter', 'fleet_reporter'])
+const ROLES = new Set(['operator', 'manager', 'admin', 'inmate_reporter', 'fleet_reporter', 'correspondent'])
 const EMPTY_CATALOG: readonly CapabilityRead[] = []
 
 function invalidCatalog(): never {

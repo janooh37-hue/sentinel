@@ -116,7 +116,7 @@ def release(db: Session, post: BookPost, departments: list[str], named_ids: list
     at = flow.released_at or utcnow()
     for department in dict.fromkeys(departments):
         task = db.get(LedgerDepartmentTask, (flow.root_id, department))
-        members = {user.id for user in ld_org.members(db, department)} & deliveries.keys()
+        members = {user.id for user in ld_org.inbox_members(db, department)} & deliveries.keys()
         if task is None:
             task = LedgerDepartmentTask(
                 root_id=flow.root_id,
@@ -266,7 +266,7 @@ def _candidate_ids(db: Session, task: LedgerDepartmentTask) -> set[int]:
     )
     return {
         user.id
-        for user in ld_org.members(db, task.department)
+        for user in ld_org.inbox_members(db, task.department)
         if user.id in delivered
         and (
             (start := ld_org.started_at(db, user, task.department)) is None

@@ -84,7 +84,7 @@ def _deliver(
             released_at=released_at or utcnow(),
         )
     )
-    destination = {u.id for department in departments for u in ld_org.members(db, department)}
+    destination = {u.id for department in departments for u in ld_org.inbox_members(db, department)}
     destination.update(u.id for u in named)
     db.add_all(PostDelivery(post_id=post.id, user_id=uid) for uid in destination)
     ld_tasks.release(db, post, departments, [u.id for u in named])

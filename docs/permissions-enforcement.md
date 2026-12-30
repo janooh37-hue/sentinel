@@ -1,6 +1,6 @@
 # Permissions — how enforcement actually works
 
-**Date:** 2026-08-12 · updated 2026-08-24 for the granular capability split (§7) · 2026-11-09 for the single record-category axis (§8) · 2026-11-16 for scoped roles (§9) · 2026-12-28 for Books Ledger without Records (§11)
+**Date:** 2026-08-12 · updated 2026-08-24 for the granular capability split (§7) · 2026-11-09 for the single record-category axis (§8) · 2026-11-16 for scoped roles (§9) · 2026-12-28 for Books Ledger without Records (§11) · 2026-12-30 for the correspondent role and shared correspondence (§12)
 **Scope:** how a capability check reaches a request, and which routes are gated by what.
 **Audit tool:** `backend/scripts/audit_capability_gates.py` (re-run any time; it reads the
 tree, so it can't go stale).
@@ -78,6 +78,8 @@ fail-soft, not fail-closed. Worth remembering if a new role is ever added.
 
 `inmate_reporter` and `fleet_reporter` are **scoped roles**: their
 preset is a fixed ceiling that no override can widen, and their routes fail closed. See §9.
+
+`correspondent` is a normal role with a narrower automatic set, not a scoped one. See §12.
 
 The stored `User.role` is authoritative. `effective_caps()` reads it directly;
 changing `Employee.position` does not change the account's role.
@@ -686,3 +688,43 @@ Scoped roles never use Books Ledger and are left out.
 
 **Tests:** `backend/tests/test_books_ledger_access.py`,
 `test_account_permissions_at_creation.py`, `test_migration_books_ledger_capability.py`.
+
+## 12. The correspondent role and shared correspondence (2026-12-30)
+
+`correspondent` ("Correspondence author") is for guards and supervisors who write in Books
+Ledger. It is a normal role, because scoped roles are closed out of Books Ledger. Its preset
+is `core.permissions.CORRESPONDENT_CAPS`: Books Ledger, creating and submitting, and
+`books.author`; no Records page, no Email, no `books.edit`.
+
+**Automatic set.** `ROLE_DYNAMIC_DEFAULTS` replaces the general service and category grants
+for a role listed in it. A correspondent creates the General Book and the Report and writes
+in `12/1`, `13/1` and `15/1`. It is a starting point: an administrator can grant one person more.
+
+**Own papers.** `books.author` is `books.edit` for papers the person created, and only for
+writing them: Word sessions and saves, revising, publishing a reviewed working copy, and the
+approver and reviewer pickers. The rule is `book_service.may_author`; `deps.require_paper_author`
+opens a route and `require_author_access` decides the paper. `BookRead.can_author` carries the
+answer to the frontend (`canAuthorBook`). Attachments, the signed copy, scan-back and shared
+addressees stay on `books.edit`, which could otherwise approve the author's own paper with
+any upload. Included papers follow their own rule: the creator manages them.
+
+**Own name.** A Report by someone with `books.author` and without `books.edit`
+(`book_service.signs_only_own_reports`, with every scoped role) is signed by their linked
+employee, with a saved signature, checked at creation and again at Finish
+(`word_book_service.require_own_signature`). Rendering a Report through
+`POST /documents/generate` is refused, since that path takes any signer. The Report is
+approved when they finish it, as for other normal users.
+
+**Shared correspondence.** Belonging to a department and seeing its shared correspondence are
+separate. `ld_org.memberships` decides where a person writes from and who reviews them.
+`ld_org.inbox_departments`, `inbox_members` and `current_stints` decide who receives, reads and
+works on what is shared. `books.ledger_team` opens it; operators, managers and administrators
+hold it. Without it, a member ranked supervisor or higher in that department, or designated to
+manage it, has it from the position, unless an explicit deny says otherwise. A message
+addressed only to a department therefore does not reach its guards.
+
+**Migration `0157_books_ledger_team`** copies every role row and user override of
+`books.ledger` to `books.ledger_team` with the same effect and expiry, so nobody's access changes.
+
+**Tests:** `backend/tests/test_correspondent_role.py`; `test_ld_copies.py` runs its publication
+flow with a correspondent as the author.

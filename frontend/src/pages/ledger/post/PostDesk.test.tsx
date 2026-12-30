@@ -11,7 +11,7 @@ vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => f
 
 function mount(draft: boolean, failure: number) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  client.setQueryData(['ld-org', 1], { mine: ['HR'], people: [], departments: ['HR'], department_names: {}, department_labels: {} })
+  client.setQueryData(['ld-org', 1], { mine: ['HR'], inbox: ['HR'], people: [], departments: ['HR'], department_names: {}, department_labels: {} })
   client.setQueryData(['notifications', 'counts'], { book_post: 1 })
   const message = {
     id: 42, sender: { id: draft ? 1 : 2, name: 'Test' }, subject: 'Original', kind: 'new', revision: 1,
@@ -75,4 +75,29 @@ it('retries an intentional open before using passive detail refreshes', async ()
   expect(client.getQueryState(['notifications', 'counts'])?.isInvalidated).toBe(true)
   await act(async () => { await client.refetchQueries({ queryKey: ['book-post', 'message'] }) })
   expect(requests).toEqual(['POST', 'POST', 'GET'])
+})
+
+it.each([true, false])('shows shared department places only to those who share its inbox (%s)', async shares => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['ld-org', 1], { mine: ['HR'], inbox: shares ? ['HR'] : [], people: [], departments: ['HR'], department_names: {}, department_labels: {} })
+  const lists: URLSearchParams[] = []
+  let folders = 0
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    const url = new URL(String(input), 'http://test')
+    if (url.pathname.endsWith('/book-post')) { lists.push(url.searchParams); return Response.json({ items: [], total: 0, unread: 0 }) }
+    if (url.pathname.includes('folders')) folders += 1
+    return Response.json([])
+  })
+  // A saved link to the team box opens the person's own inbox instead.
+  const router = createMemoryRouter([{ path: '/ledger', element: <PostDesk direct={false} settings={null} /> }], {
+    initialEntries: ['/ledger?tab=books&box=team&department=HR'],
+  })
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
+  await waitFor(() => expect(lists.length).toBeGreaterThan(0))
+  expect(lists[0]!.get('workspace')).toBe(shares ? 'team' : 'department')
+  expect(lists[0]!.get('department')).toBe(shares ? 'HR' : null)
+  expect(screen.queryAllByRole('combobox', { name: 'Department' }).length > 0).toBe(shares)
+  expect(folders > 0).toBe(shares)
+  // Writing for the department stays open to every member.
+  expect(screen.getAllByRole('button', { name: 'Compose' })[0]).toBeInTheDocument()
 })

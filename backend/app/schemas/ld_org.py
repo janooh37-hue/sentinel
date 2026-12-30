@@ -25,6 +25,8 @@ class LedgerDirectoryPerson(BaseModel):
 class LedgerDirectory(BaseModel):
     departments: list[str]
     mine: list[str]
+    # The ones among them whose shared correspondence the person sees.
+    inbox: list[str]
     people: list[LedgerDirectoryPerson]
     chat_ids: list[int]
     direct_oversight: bool

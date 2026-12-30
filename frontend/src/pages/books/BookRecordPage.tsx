@@ -42,7 +42,7 @@ import {
   type BookAnnotationRead,
 } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
-import { BOOKS_LEDGER_CAP, canOpenPapers, RECORDS_CAP } from '@/lib/paperAccess'
+import { BOOKS_LEDGER_CAP, canAuthorBook, canOpenPapers, RECORDS_CAP } from '@/lib/paperAccess'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useDecisionNotices } from '@/lib/useDecisionNotices'
@@ -525,7 +525,7 @@ function BookRecordPageBody(): React.JSX.Element {
     : footerActionFor(state, {
         // Every mutation targets the live revision. Historical pending steps are
         // retained for context but end when a newer revision exists.
-        canRevise: canEdit && canMutateCurrent,
+        canRevise: canAuthorBook(book, has) && canMutateCurrent,
         canSubmitBook: canSubmitBook && canMutateCurrent,
         canApprove,
         isAssignee,

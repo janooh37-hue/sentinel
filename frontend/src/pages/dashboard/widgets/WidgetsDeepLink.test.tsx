@@ -43,7 +43,7 @@ const APPROVAL_ROWS = Array.from({ length: 5 }, (_, i) => ({ ...APPROVAL_ROW, bo
 const BOOK: BookRead = {
   id: 50, ref_number: 'HR-0050', category_id: null, subject: 'Received letter', direction: 'incoming',
   stamp_style: null, created_at: '2026-10-20T08:00:00', deleted_at: null, priority: 'Normal',
-  approval_state: 'approved', access_scope: 'full', confidentiality: 'general', can_write: false,
+  approval_state: 'approved', access_scope: 'full', confidentiality: 'general', can_write: false, can_author: false,
   can_send: false, can_change_confidentiality: false, can_sign: false, can_review: false,
   can_forward_to_branch: false, can_rebuild_vehicle_letter: false,
   is_draft: false, doc_manager_has_signature: false, is_word_book: false,

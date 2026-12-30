@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 V1 = Path(__file__).resolve().parents[1] / "app" / "api" / "v1"
-GATES = ("require_capability", "require_paper_access", "require_admin")
+GATES = ("require_capability", "require_paper_access", "require_paper_author", "require_admin")
 INBODY_GATES = ("has_capability",)
 SESSION_DEPS = ("get_current_user",)
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "api_route"}

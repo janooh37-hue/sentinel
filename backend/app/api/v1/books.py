@@ -30,7 +30,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api._responses import maybe_base64
-from app.api.deps import get_current_user, require_capability, require_paper_access
+from app.api.deps import (
+    get_current_user,
+    require_capability,
+    require_paper_access,
+    require_paper_author,
+)
 from app.api.errors import AppError, ValidationFailedError
 from app.core import form_policy
 from app.core.classifications import CLASSIFICATIONS
@@ -166,6 +171,14 @@ def _require_word_capability(db: Session, user: User, capability: str) -> None:
         )
 
 
+def _require_word_book(db: Session, user: User, book_id: int, *, write: bool = False) -> Book:
+    """The Record behind a Word session, for someone who may write in it."""
+    book_service.require_author_access(db, user)
+    row = _require_full_book(db, user, book_id, write=write)
+    book_service.require_author_access(db, user, row)
+    return row
+
+
 def _signed_source_of(v: BookVersion) -> Literal["in_app", "scan"] | None:
     """Classify by the preserved base; packaged scan outputs live elsewhere."""
     if not v.signed_pdf_path:
@@ -247,7 +260,7 @@ def book_facets(
 
 @router.get("/word-templates", response_model=list[WordTemplateRead])
 def list_word_templates(
-    _user: Annotated[User, Depends(require_capability("books.edit"))],
+    _user: Annotated[User, Depends(require_paper_author)],
 ) -> list[WordTemplateRead]:
     """Shared General Book boilerplate library (Word path). Readable by record
     composers; renaming/deleting stays on ``books.templates``."""
@@ -335,7 +348,7 @@ def rename_word_template(
 @router.get("/word-templates/{name}/table", response_model=WordTemplateTableRead)
 def get_word_template_table_schema(
     name: str,
-    _user: Annotated[User, Depends(require_capability("books.edit"))],
+    _user: Annotated[User, Depends(require_paper_author)],
 ) -> WordTemplateTableRead:
     """Return table detection result for a shared General Book template
     (read — same gate as the template list)."""
@@ -492,6 +505,9 @@ def create_word_session(
             ),
         )
         if payload.signer_employee_id is not None:
+            own_name = book_service.signs_only_own_reports(db, user)
+            if own_name:
+                word_book_service.require_own_signature(db, user, payload.signer_employee_id)
             employee_place_service.require_selectable(db, user, payload.signer_employee_id)
             info = word_book_service.create_report_word_book(
                 db,
@@ -500,7 +516,7 @@ def create_word_session(
                 recipient_id=payload.recipient_id,
                 subject=payload.subject,
                 date=payload.date,
-                sign=payload.sign,
+                sign=payload.sign or own_name,
                 confidentiality=payload.confidentiality,
                 attachments=payload.attachments,
                 record_access_user=user,
@@ -696,10 +712,9 @@ def finish_word_session(
     if is_scoped_role(user):
         book_service.require_scoped_word_access(db, user, book_id)
     else:
-        _require_word_capability(db, user, "books.edit")
         # The category may have been denied after the session opened.
         book_service.require_write_category(
-            db, user, _require_full_book(db, user, book_id, write=True)
+            db, user, _require_word_book(db, user, book_id, write=True)
         )
     row = word_book_service.finish_word_session(db, user=user, book_id=book_id)
     return _build_book_response(db, row, user)
@@ -714,8 +729,7 @@ def get_word_session(
     if is_scoped_role(user):
         book_service.require_scoped_word_access(db, user, book_id)
     else:
-        _require_word_capability(db, user, "books.edit")
-        _require_full_book(db, user, book_id)
+        _require_word_book(db, user, book_id)
     return word_book_service.get_word_session_detail(db, user=user, book_id=book_id)
 
 
@@ -729,8 +743,7 @@ def word_session_status(
     if is_scoped_role(user):
         book_service.require_scoped_word_access(db, user, book_id)
     else:
-        _require_word_capability(db, user, "books.edit")
-        _require_full_book(db, user, book_id)
+        _require_word_book(db, user, book_id)
     session = (
         db.query(BookEditSession.last_put_at)
         .filter_by(book_id=book_id, state="active")
@@ -754,8 +767,7 @@ def word_session_preview(
     if is_scoped_role(user):
         book_service.require_scoped_word_access(db, user, book_id)
     else:
-        _require_word_capability(db, user, "books.edit")
-        _require_full_book(db, user, book_id)
+        _require_word_book(db, user, book_id)
     pdf = word_book_service.render_session_preview(db, book_id=book_id)
     data = pdf if isinstance(pdf, bytes) else pdf.read_bytes()
     if (b64 := maybe_base64(data, encoding)) is not None:
@@ -787,9 +799,8 @@ def reopen_word_session(
     if is_scoped_role(user):
         book_service.require_scoped_word_access(db, user, book_id)
     else:
-        _require_word_capability(db, user, "books.edit")
         book_service.require_write_category(
-            db, user, _require_full_book(db, user, book_id, write=True)
+            db, user, _require_word_book(db, user, book_id, write=True)
         )
     info = word_book_service.reopen_word_session(db, user=user, book_id=book_id)
     return WordSessionRead(
@@ -815,8 +826,7 @@ def discard_word_session(
     if is_scoped_role(user):
         book_service.require_scoped_word_access(db, user, book_id)
     else:
-        _require_word_capability(db, user, "books.edit")
-        _require_full_book(db, user, book_id, write=True)
+        _require_word_book(db, user, book_id, write=True)
     row = word_book_service.discard_word_session(db, user=user, book_id=book_id)
     return _build_book_response(db, row, user)
 
@@ -1227,7 +1237,7 @@ def get_approval_log_neighbors(
 @router.get("/approvers", response_model=list[ApproverOptionRead])
 def list_approvers(
     db: Annotated[Session, Depends(get_db)],
-    _user: Annotated[User, Depends(require_capability("books.edit"))],
+    _user: Annotated[User, Depends(require_paper_author)],
 ) -> list[ApproverOptionRead]:
     """Active users who hold ``books.approve`` — for the submit-for-approval picker.
 
@@ -1239,7 +1249,7 @@ def list_approvers(
 @router.get("/reviewer-candidates", response_model=list[ApproverOptionRead])
 def list_reviewer_candidates(
     db: Annotated[Session, Depends(get_db)],
-    _user: Annotated[User, Depends(require_capability("books.edit"))],
+    _user: Annotated[User, Depends(require_paper_author)],
 ) -> list[ApproverOptionRead]:
     """Active accounts pickable as reviewers (any active user; no signature gate).
 
@@ -1778,6 +1788,7 @@ def _build_book_response(
             item.can_write = False
         else:
             item.can_write = True
+        item.can_author = item.can_write and book_service.may_author(db, user, row)
         item.can_change_confidentiality = book_send_service.can_change_confidentiality(user, row)
         if detail:
             item.my_inbox = book_send_service.my_inbox(db, user.id, [row.id]).get(row.id)

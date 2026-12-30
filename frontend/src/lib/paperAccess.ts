@@ -22,6 +22,20 @@ export function canOpenPapers(has: (capability: string) => boolean): boolean {
   return has(RECORDS_CAP) || has(BOOKS_LEDGER_CAP)
 }
 
+/** Write in Word and correct a paper. `can_author` is the server's answer for someone
+ *  who edits only the papers they created (`books.author`). */
+export function canAuthorBook(
+  book: { can_write?: boolean; can_author?: boolean } | null | undefined,
+  has: (capability: string) => boolean,
+): boolean {
+  return book?.can_write === true && (has('books.edit') || book.can_author === true)
+}
+
+/** Reports by someone who edits only their own papers always carry their own name. */
+export function signsOnlyOwnReports(has: (capability: string) => boolean): boolean {
+  return has('books.author') && !has('books.edit')
+}
+
 /** A category is writable only when the user may both see and create in it. */
 export function canWriteCategory(has: (capability: string) => boolean, code: string): boolean {
   return has(`books.category.${code}`) && has(`books.writecategory.${code}`)

@@ -193,6 +193,51 @@ def eligible_people(db: Session, predicate: ColumnElement[bool] | None = None) -
     ]
 
 
+def _shares_inbox(
+    db: Session,
+    user: User,
+    department: str,
+    policy: Policy,
+    definitions: dict[str, LedgerDesignation],
+    role: LedgerMemberRole | None,
+) -> bool:
+    """Whether a member sees and works on correspondence shared with ``department``.
+
+    Belonging to it decides where a person writes from and who reviews them; this
+    decides what they read. ``books.ledger_team`` opens every department of theirs.
+    Without it, the department's supervisors and managers have it from their
+    position, unless an administrator denied it."""
+    if perm_service.has_capability(db, user, "books.ledger_team"):
+        return True
+    if role is not None:
+        start = _cutoff(db, user, department, policy, at=utcnow())
+        if start is not None and start > role.assigned_at:
+            role = None  # Assigned during an earlier membership.
+    designation = role.designation if role is not None and role.designation else title(user)
+    if (role is None or not role.can_manage) and not _LEVEL_RANK[
+        designation_level(definitions, designation)
+    ]:
+        return False
+    return perm_service.get_user_overrides(db, user.id).get("books.ledger_team") != "deny"
+
+
+def _designations(db: Session) -> dict[str, LedgerDesignation]:
+    return {row.name: row for row in db.scalars(select(LedgerDesignation))}
+
+
+def _inbox_keys(db: Session, user: User, policy: Policy, keys: list[str]) -> list[str]:
+    if not keys or perm_service.has_capability(db, user, "books.ledger_team"):
+        return keys
+    definitions = _designations(db)
+    roles = {
+        row.department: row
+        for row in db.scalars(select(LedgerMemberRole).where(LedgerMemberRole.user_id == user.id))
+    }
+    return [
+        key for key in keys if _shares_inbox(db, user, key, policy, definitions, roles.get(key))
+    ]
+
+
 def _active_grants(today: date) -> tuple[ColumnElement[bool], ColumnElement[bool]]:
     return (
         LedgerMembership.removed_at.is_(None),
@@ -208,15 +253,26 @@ def _member_keys(user: User, policy: Policy, grants: Iterable[LedgerMembership])
     return [primary, *others] if primary is not None else others
 
 
-def memberships(db: Session, user: User) -> list[str]:
-    if not eligible(db, user):
-        return []
+def _member_departments(db: Session, user: User, policy: Policy) -> list[str]:
     grants = db.scalars(
         select(LedgerMembership).where(
             LedgerMembership.user_id == user.id, *_active_grants(organization_today())
         )
     )
-    return _member_keys(user, Policy.load(db), grants)
+    return _member_keys(user, policy, grants)
+
+
+def memberships(db: Session, user: User) -> list[str]:
+    """The departments ``user`` belongs to and writes for; see ``inbox_departments``."""
+    return _member_departments(db, user, Policy.load(db)) if eligible(db, user) else []
+
+
+def inbox_departments(db: Session, user: User) -> list[str]:
+    """The departments whose shared correspondence ``user`` sees."""
+    if not eligible(db, user):
+        return []
+    policy = Policy.load(db)
+    return _inbox_keys(db, user, policy, _member_departments(db, user, policy))
 
 
 @dataclass(slots=True)
@@ -315,7 +371,10 @@ def _contact_rule(
     return None if level == "employee" else False
 
 
-def members(db: Session, department: str) -> list[User]:
+def inbox_members(db: Session, department: str) -> list[User]:
+    """The people who receive and work on correspondence shared with ``department``.
+
+    A member without its inbox (``_shares_inbox``) belongs to it and is not here."""
     policy = Policy.load(db)
     if not policy.active(department):
         return []
@@ -340,11 +399,24 @@ def members(db: Session, department: str) -> list[User]:
             func.trim(Employee.department).in_(units),
         ),
     )
+    definitions = _designations(db)
+    roles = {
+        row.user_id: row
+        for row in db.scalars(
+            select(LedgerMemberRole).where(LedgerMemberRole.department == department)
+        )
+    }
     return [
         user
         for user in candidates
-        if user.id in grant_ids
-        or (user.employee is not None and policy.primary(Duty.of(user.employee))[0] == department)
+        if (
+            user.id in grant_ids
+            or (
+                user.employee is not None
+                and policy.primary(Duty.of(user.employee))[0] == department
+            )
+        )
+        and _shares_inbox(db, user, department, policy, definitions, roles.get(user.id))
     ]
 
 
@@ -447,18 +519,13 @@ def _cutoff(
 
 
 def current_stints(db: Session, user: User) -> dict[str, datetime | None]:
+    """When ``user``'s reading of each shared inbox they have begins."""
     if not eligible(db, user):
         return {}
     policy = Policy.load(db)
-    grants = db.scalars(
-        select(LedgerMembership).where(
-            LedgerMembership.user_id == user.id, *_active_grants(organization_today())
-        )
-    )
+    keys = _inbox_keys(db, user, policy, _member_departments(db, user, policy))
     at = utcnow()
-    return {
-        key: _cutoff(db, user, key, policy, at=at) for key in _member_keys(user, policy, grants)
-    }
+    return {key: _cutoff(db, user, key, policy, at=at) for key in keys}
 
 
 def started_at(db: Session, user: User, department: str) -> datetime | None:

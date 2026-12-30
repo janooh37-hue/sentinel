@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response, UploadFile
 
-from app.api.deps import require_capability
+from app.api.deps import require_capability, require_paper_author
 from app.schemas.ld_copies import (
     LedgerCopyFork,
     LedgerCopyPublish,
@@ -80,7 +80,8 @@ def download_working_copy(post_id: int, copy_id: int, number: int, db: DB, user:
     "/{post_id}/{copy_id}/publish",
     status_code=201,
     dependencies=[
-        Depends(require_capability("books.edit")),
+        # The service allows it only on a paper the person may revise.
+        Depends(require_paper_author),
         Depends(require_capability("books.submit")),
     ],
 )

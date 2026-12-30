@@ -122,7 +122,7 @@ def _handle(token: str, filename: str, request: Request, body: bytes, db: Sessio
             if method in ("PUT", "LOCK"):
                 if is_scoped_role(owner):
                     book_service.require_scoped_word_access(db, owner, book.id)
-                elif not perm_service.has_capability(db, owner, "books.edit"):
+                elif not book_service.may_author(db, owner, book):
                     return respond(Response(status_code=404), sess.id)
                 else:
                     book_service.require_write_category(db, owner, book)

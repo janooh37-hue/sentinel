@@ -103,8 +103,9 @@ import { TRAINING_PATH, TRAINING_VIEW_CAP } from '@/lib/training'
 import { canViewDutyCover, DUTY_COVER_SERVICE_PATH } from '@/lib/dutyCover'
 import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { OwnReportSigner } from '@/components/application/OwnReportSigner'
 import { canViewFridayDuty, fridayDutyHref } from '@/lib/fridayDutyAccess'
-import { RECORDS_CAP, canOpenPapers, canSendEmail, canWriteCategory } from '@/lib/paperAccess'
+import { RECORDS_CAP, canOpenPapers, canSendEmail, canWriteCategory, signsOnlyOwnReports } from '@/lib/paperAccess'
 import { canUseDocumentServices } from '@/lib/servicePermissions'
 import { useIsMobile } from '@/lib/useIsMobile'
 
@@ -499,6 +500,11 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       (selectedTemplate !== 'Report' || !['recipient_picker', 'recipient_multi_picker'].includes(field.type)),
     )
     schema.needs_manager = false
+  }
+  // Their Report carries their own name and signature: nothing to pick or switch off.
+  const ownSigner = selectedTemplate === 'Report' && signsOnlyOwnReports(has) ? operator ?? null : null
+  if (schema && ownSigner) {
+    schema.fields = schema.fields.filter((field) => field.id !== 'signer_id' && field.id !== 'sign')
   }
   const messageTemplates = useMessageTemplates(selectedTemplate !== null)
   // Template tabs exist only for users who may edit them (see the permissions skill).
@@ -1049,8 +1055,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
         createWordBook({
           subject: String(values.subject ?? '').trim(),
           recipient_id: scoped ? null : (values.recipient_id as number | null | undefined) ?? null,
-          signer_employee_id: String(values.signer_id ?? ''),
-          sign: values.sign !== false,
+          signer_employee_id: ownSigner ? ownSigner.employee_id ?? '' : String(values.signer_id ?? ''),
+          sign: ownSigner !== null || values.sign !== false,
           date: (values.report_date as string | undefined) ?? null,
           cc: [],
           confidentiality,
@@ -1955,6 +1961,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                       {!isAdminCategory && (
                         <EmployeeHeader selectedId={selectedEmployee} onSelect={handleSelectEmployee} />
                       )}
+                      {ownSigner && <OwnReportSigner user={ownSigner} />}
                       <FieldDefaultContext.Provider value={noteFieldDefault}>
                       <FieldLoadingContext.Provider value={holdForm}>
                         <TemplateForm

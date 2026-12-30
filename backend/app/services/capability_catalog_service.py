@@ -14,6 +14,7 @@ from app.core.permissions import (
     CATEGORY_CAP_PREFIX,
     OPT_IN_SERVICE_IDS,
     ROLE_DEFAULTS,
+    ROLE_DYNAMIC_DEFAULTS,
     SERVICE_CAP_PREFIX,
     SERVICE_RECORDS_CAP_PREFIX,
     WRITE_CATEGORY_CAP_PREFIX,
@@ -28,6 +29,7 @@ _ROLE_ORDER: Final[tuple[str, ...]] = (
     "admin",
     "inmate_reporter",
     "fleet_reporter",
+    "correspondent",
 )
 _SERVICE_IDS: Final[tuple[str, ...]] = (*SERVICE_IDS, OTHER_SERVICE_ID)
 
@@ -82,8 +84,8 @@ def _service_names(service_id: str) -> tuple[str, str | None]:
 
 
 def _dynamic_default_roles(capability_id: str) -> tuple[str, ...]:
-    """Mirror implicit service/category grants, including opt-in HR forms and
-    each scoped role's fixed service ceiling."""
+    """Mirror implicit service/category grants, including opt-in HR forms, each
+    scoped role's fixed service ceiling and a role's own narrower set."""
     service_id = capability_id.removeprefix(SERVICE_CAP_PREFIX).removeprefix(
         SERVICE_RECORDS_CAP_PREFIX
     )
@@ -91,7 +93,8 @@ def _dynamic_default_roles(capability_id: str) -> tuple[str, ...]:
         ("admin",) if service_id in OPT_IN_SERVICE_IDS else ("operator", "manager", "admin")
     )
     for role in _ROLE_ORDER:
-        if role in SCOPED_ROLES and capability_id in ROLE_DEFAULTS.get(role, frozenset()):
+        held = ROLE_DEFAULTS[role] if role in SCOPED_ROLES else ROLE_DYNAMIC_DEFAULTS.get(role)
+        if held is not None and capability_id in held:
             roles = (*roles, role)
     return roles
 

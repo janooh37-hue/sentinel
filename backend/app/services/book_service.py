@@ -1372,6 +1372,37 @@ def require_scoped_word_access(db: Session, user: User, book_id: int) -> Book:
     return require_inmate_report_word_access(db, user, book_id)
 
 
+def may_author(db: Session, user: User, book: Book | None = None) -> bool:
+    """``books.edit``, or ``books.author`` on a paper the user created.
+
+    Without ``book``, whether the user may write papers at all. Record access is
+    the caller's to check."""
+    return perm_service.has_capability(db, user, "books.edit") or (
+        perm_service.has_capability(db, user, "books.author")
+        and (book is None or book.created_by_user_id == user.id)
+    )
+
+
+def require_author_access(db: Session, user: User, book: Book | None = None) -> None:
+    """403 unless ``may_author``."""
+    if not may_author(db, user, book):
+        raise AppError(
+            "FORBIDDEN",
+            "Missing capability: books.edit",
+            http_status=403,
+            details={"capability": "books.edit"},
+        )
+
+
+def signs_only_own_reports(db: Session, user: User) -> bool:
+    """The user's Reports always carry their own name and signature: every scoped
+    role, and anyone who edits only their own papers."""
+    return is_scoped_role(user) or (
+        perm_service.has_capability(db, user, "books.author")
+        and not perm_service.has_capability(db, user, "books.edit")
+    )
+
+
 def require_revise_access(
     db: Session, user: User, book: Book | None, *, service_id: str | None = None
 ) -> BookVersion | None:
@@ -1388,13 +1419,7 @@ def require_revise_access(
         version = require_fleet_write_access(db, user, book, action="revise")
         require_write_category(db, user, book, service_id=service_id)
         return version
-    if not perm_service.has_capability(db, user, "books.edit"):
-        raise AppError(
-            "FORBIDDEN",
-            "Missing capability: books.edit",
-            http_status=403,
-            details={"capability": "books.edit"},
-        )
+    require_author_access(db, user, book)
     if book is not None:
         require_full_book_access(db, user, book, write=True)
         require_write_category(db, user, book, service_id=service_id)
@@ -5418,6 +5443,7 @@ __all__ = [
     "list_reviewer_candidates",
     "list_revision_access",
     "mark_seen",
+    "may_author",
     "messages_for_book",
     "record_category_in_clause",
     "record_gate_category_in_clause",
@@ -5426,6 +5452,7 @@ __all__ = [
     "remove_reviewer",
     "replace_attachment",
     "replace_signed_copy",
+    "require_author_access",
     "require_revise_access",
     "resolve_attachment_path",
     "resolve_doc_manager_user",
@@ -5435,6 +5462,7 @@ __all__ = [
     "service_clause",
     "services_clause",
     "sign_book",
+    "signs_only_own_reports",
     "sms_for_book",
     "submit_for_approval",
     "submitter_g_number",

@@ -29,7 +29,7 @@ const BOOK: BookRead = {
   id: 7, ref_number: 'GS-7', subject: 'Staff instruction', category_id: null,
   direction: 'incoming', stamp_style: null, created_at: '2026-10-12T09:00:00Z',
   deleted_at: null, priority: null, approval_state: 'none', access_scope: 'full',
-  confidentiality: 'general', can_write: false, can_send: false,
+  confidentiality: 'general', can_write: false, can_author: false, can_send: false,
   can_change_confidentiality: false, can_sign: false, can_review: false, is_draft: false,
   can_forward_to_branch: false, can_rebuild_vehicle_letter: false,
   doc_manager_has_signature: false, is_word_book: false,
