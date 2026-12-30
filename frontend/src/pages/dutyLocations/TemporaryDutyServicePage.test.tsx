@@ -244,6 +244,13 @@ describe('temporary duty cover service', () => {
     expect(await screen.findByRole('heading', { level: 1, name: coverLabel('title') })).toBeVisible()
   })
 
+  it('suggests the female staff unit by its name in the screen language', async () => {
+    installApi()
+    show()
+    const unit = await screen.findByLabelText<HTMLInputElement>(coverLabel('receivingUnit'))
+    expect([...unit.list!.options].find((option) => option.value === 'العنصر النسائي')).toHaveAttribute('label', 'Female Staff')
+  })
+
   it('saves several employees once, navigates to Current tab with toast and row highlight', async () => {
     const api = installApi()
     let releaseSave!: () => void

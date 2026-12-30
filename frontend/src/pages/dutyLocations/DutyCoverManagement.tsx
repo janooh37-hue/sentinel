@@ -1116,7 +1116,7 @@ export function DutyCoverManagement({
                       {/* 2. Home (desktop) */}
                       <span aria-hidden="true" className="hidden min-w-0 lg:block">
                         <span className="block break-words text-sm text-foreground">
-                          <bdi>{cover.home_unit?.trim() || t('dutyLocations.unassigned')}</bdi>
+                          <bdi>{unitLabel(cover.home_unit?.trim(), t) || t('dutyLocations.unassigned')}</bdi>
                         </span>
                         {cover.home_post?.trim() && (
                           <span className="mt-0.5 block break-words text-xs text-muted-foreground">
@@ -1128,7 +1128,7 @@ export function DutyCoverManagement({
                       {/* 3. Assignment (desktop) */}
                       <span aria-hidden="true" className="hidden min-w-0 lg:block">
                         <span className="block break-words text-sm text-foreground">
-                          <bdi>{cover.to_unit}</bdi>
+                          <bdi>{unitLabel(cover.to_unit, t)}</bdi>
                         </span>
                         {cover.to_post?.trim() && (
                           <span className="mt-0.5 block break-words text-xs text-muted-foreground">
@@ -1296,13 +1296,13 @@ export function DutyCoverManagement({
                         aria-hidden="true"
                         className="col-span-full row-start-3 flex flex-wrap items-center gap-1.5 text-sm font-semibold text-foreground lg:hidden"
                       >
-                        <bdi>{cover.home_unit?.trim() || t('dutyLocations.unassigned')}</bdi>
+                        <bdi>{unitLabel(cover.home_unit?.trim(), t) || t('dutyLocations.unassigned')}</bdi>
                         <ArrowRight
                           className="size-3.5 shrink-0 text-muted-foreground rtl:rotate-180"
                           strokeWidth={2}
                           aria-hidden
                         />
-                        <bdi>{cover.to_unit}</bdi>
+                        <bdi>{unitLabel(cover.to_unit, t)}</bdi>
                       </span>
                     </li>
                   )

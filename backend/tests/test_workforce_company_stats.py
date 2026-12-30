@@ -1155,6 +1155,23 @@ def test_export_workbook_has_localized_worksheets_and_typed_cells(
     }
 
 
+def test_export_names_female_staff_in_the_workbook_language(
+    api_db: Session, admin_client: TestClient
+) -> None:
+    unit = "العنصر النسائي"
+    case = _seed_case(api_db)
+    case.duty_unit_snapshot = unit
+    api_db.commit()
+    params = {"from_date": str(START), "to_date": str(END), "duty_unit": unit}
+    for language, name in (("en", "Female Staff"), ("ar", unit)):
+        response = admin_client.get(EXPORT_PATH, params={**params, "language": language})
+        assert response.status_code == 200, response.text
+        assert name in unquote(response.headers["Content-Disposition"])
+        assert name in {
+            cell.value for cell in load_workbook(BytesIO(response.content)).worksheets[1]["A"]
+        }
+
+
 def test_export_includes_all_ranked_employees_but_no_out_of_scope_data(api_db: Session) -> None:
     first = _seed_case(api_db)
     first.duty_unit_snapshot = "Alpha"

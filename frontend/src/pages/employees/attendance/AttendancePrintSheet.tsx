@@ -205,7 +205,7 @@ export function AttendancePrintSheet({
     <Trans
       key="company"
       i18nKey="attendance.print.companyFilter"
-      values={{ company: company === UNASSIGNED ? t('dutyLocations.unassigned') : company ?? t('leaves.report.allCompanies') }}
+      values={{ company: company === UNASSIGNED ? t('dutyLocations.unassigned') : unitLabel(company, t) || t('leaves.report.allCompanies') }}
       components={[<bdi dir="auto" key="company" />]}
     />,
   ]

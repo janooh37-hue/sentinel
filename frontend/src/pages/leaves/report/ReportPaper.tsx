@@ -17,6 +17,7 @@
 import { useTranslation } from 'react-i18next'
 
 import { FormPapersNotice } from '@/components/stationery/FormPapersNotice'
+import { unitLabel } from '@/lib/dutyUnits'
 import { useStationery } from '@/lib/useStationery'
 import { cn } from '@/lib/utils'
 
@@ -128,7 +129,7 @@ export function ReportPaper({
                     {s.units.map((u) => (
                       <div key={u.unit} className="contents">
                         <span className="truncate">
-                          <bdi>{u.unit || t('dutyLocations.unassigned')}</bdi>
+                          <bdi>{unitLabel(u.unit, t) || t('dutyLocations.unassigned')}</bdi>
                         </span>
                         {/* Bars grow from the inline start: mirrored in Arabic. */}
                         <svg className="h-3 w-full rtl:-scale-x-100" aria-hidden="true">

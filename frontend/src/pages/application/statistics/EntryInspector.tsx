@@ -13,6 +13,7 @@ import type {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { unitLabel } from '@/lib/dutyUnits'
 import { CompletionForm } from './CompletionForm'
 import { ManualEntryForm } from './ManualEntryForm'
 import { formatRegisterDate, formatRegisterDateTime } from './registerModel'
@@ -225,7 +226,7 @@ export function EntryInspector({
         />
         <FieldValue
           label={t('inmateStats.columns.dutyUnit')}
-          value={entry.duty_unit}
+          value={unitLabel(entry.duty_unit, t)}
           incomplete={marked.has('duty_unit')}
         />
       </dl>

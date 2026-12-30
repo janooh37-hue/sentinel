@@ -53,13 +53,19 @@ def works_with_after(
     return works_with
 
 
+def unit_label(unit: str, language: str) -> str:
+    """A unit as shown: only female staff have an English name."""
+    return FEMALE_STAFF_UNIT_EN if language == "en" and unit == FEMALE_STAFF_UNIT else unit
+
+
 def _stored_unit(name: str) -> str:
-    if " ".join(name.split()).casefold() == FEMALE_STAFF_UNIT_EN.casefold():
+    plain = " ".join(name.split())
+    if plain == FEMALE_STAFF_UNIT or plain.casefold() == FEMALE_STAFF_UNIT_EN.casefold():
         return FEMALE_STAFF_UNIT
     return name
 
 
-#: A unit as typed. The English name must not start a second unit.
+#: A unit as typed. Neither the English name nor extra spaces may start a second unit.
 DutyUnitName = Annotated[str, AfterValidator(_stored_unit)]
 
 

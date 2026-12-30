@@ -14,6 +14,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
+from app.core.duty import unit_label
 from app.schemas.workforce import COMPANY_STATS_UNASSIGNED
 
 if TYPE_CHECKING:
@@ -134,7 +135,9 @@ def _label(key: str, language: WorkbookLanguage) -> str:
 
 
 def _unit_label(unit: str | None, language: WorkbookLanguage) -> str:
-    return unit if unit and unit != COMPANY_STATS_UNASSIGNED else _label("unassigned", language)
+    if not unit or unit == COMPANY_STATS_UNASSIGNED:
+        return _label("unassigned", language)
+    return unit_label(unit, language)
 
 
 def _scope_label(unit: str | None, language: WorkbookLanguage) -> str:

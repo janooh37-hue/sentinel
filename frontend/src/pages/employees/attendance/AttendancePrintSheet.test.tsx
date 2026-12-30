@@ -299,6 +299,7 @@ describe('AttendancePrintSheet', () => {
   it.each([
     ['Alpha', 'Alpha'],
     ['__unassigned__', 'Unassigned'],
+    ['العنصر النسائي', 'Female Staff'],
   ])('declares company-only scope %s as filtered without claiming a tier filter', (company, label) => {
     renderSheet({ company, rows: [row({ duty_unit: company === '__unassigned__' ? null : company })] })
 

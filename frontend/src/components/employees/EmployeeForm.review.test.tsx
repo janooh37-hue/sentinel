@@ -148,6 +148,26 @@ describe('EmployeeForm review', () => {
     expect(english).toHaveValue('Shift lead')
   })
 
+  it('keeps a saved English position until the Arabic one has a known English name', async () => {
+    const onSubmit = vi.fn()
+    render(
+      <EmployeeForm mode="edit" initial={{ ...initial, position: 'Supervisor', position_ar: 'مشرف' }} onSubmit={onSubmit} />,
+    )
+    const arabic = document.getElementById('position_ar')!
+    const english = document.getElementById('position')!
+    fireEvent.change(arabic, { target: { value: '' } })
+    expect(english).toHaveValue('Supervisor')
+    fireEvent.change(arabic, { target: { value: 'حارس أمن' } })
+    expect(english).toHaveValue('Security Guard')
+    fireEvent.change(arabic, { target: { value: 'مشرف' } })
+    fireEvent.change(arabic, { target: { value: 'مشرفة' } })
+    expect(english).toHaveValue('Supervisor')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm and save' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).toEqual({ position_ar: 'مشرفة' })
+  })
+
   it('names who holds a refused number until another number is typed', async () => {
     const form = (holder: React.ComponentProps<typeof EmployeeForm>['numberHolder']) => (
       <MemoryRouter><EmployeeForm mode="create" onSubmit={vi.fn()} numberHolder={holder} /></MemoryRouter>

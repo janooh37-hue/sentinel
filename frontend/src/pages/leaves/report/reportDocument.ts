@@ -14,6 +14,7 @@ import type { TFunction } from 'i18next'
 
 import type { EmployeeRead, LeaveListItem } from '@/lib/api'
 import { splitBilingual } from '@/lib/bilingualValue'
+import { unitLabel } from '@/lib/dutyUnits'
 import { pickEmployeeName } from '@/lib/employeeName'
 
 import { canonStatus } from '../lifecycle'
@@ -67,7 +68,7 @@ export function employeeFacts(
     [t('employees.fields.id'), employeeId],
     [t('leaves.report.colName'), emp ? pickEmployeeName(emp, lang) : '—'],
     [t('employees.fields.position'), position || '—'],
-    [t('leaves.report.optCompany'), emp?.duty_unit?.trim() || t('dutyLocations.unassigned')],
+    [t('leaves.report.optCompany'), unitLabel(emp?.duty_unit?.trim(), t) || t('dutyLocations.unassigned')],
     [t('employees.fields.status'), emp ? t(`employees.status.${emp.status}`) : '—'],
     [t('employees.fields.doj'), date(emp?.doj)],
   ]
