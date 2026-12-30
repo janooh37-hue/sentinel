@@ -43,7 +43,8 @@ const EMPTY_ITEMS: ApprovalLogItem[] = []
 /** The office's calendar day, wherever this device is. */
 function formatReturnDate(iso: string, lang: string): string {
   return new Intl.DateTimeFormat(lang.startsWith('ar') ? 'ar' : 'en-GB', {
-    dateStyle: 'medium', timeZone: 'Asia/Dubai', numberingSystem: 'latn',
+    // Arabic 'medium' is digits only, where day and month are easily confused.
+    dateStyle: lang.startsWith('ar') ? 'long' : 'medium', timeZone: 'Asia/Dubai', numberingSystem: 'latn',
   }).format(new Date(iso))
 }
 
