@@ -312,7 +312,7 @@ export function SignRunPage(): React.JSX.Element {
         />
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start">
         <article
           ref={paperScrollRef}
           aria-label={paperHeading}
