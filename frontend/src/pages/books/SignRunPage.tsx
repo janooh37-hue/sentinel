@@ -133,6 +133,12 @@ function SignRun(): React.JSX.Element {
         ? defaultPaperKey({ approval_state: current.status }, papers)
         : null
 
+  function handlePaperShown(url: string, shown: boolean): void {
+    setShownUrl((now) => (shown ? url : now === url ? null : now))
+    // The file may be refused because the record now is: the record itself says which.
+    if (!shown) void detailQuery.refetch()
+  }
+
   // After advancing, put focus on the new paper's heading once it is rendered.
   useEffect(() => {
     if (!focusNextRef.current) return
@@ -158,16 +164,19 @@ function SignRun(): React.JSX.Element {
     focusNextRef.current = true
   }
 
+  /** Asks first when typed text would be lost; waits while a decision is being sent. */
+  function leaveBy(go: () => void): void {
+    if (actionsRef.current) actionsRef.current.leave(go)
+    else go()
+  }
+
   function skipCurrent(): void {
     if (!currentKey || actionState.busy || actionState.formOpen) return
-    setSkipped((prev) => {
-      if (prev.has(currentKey)) return prev
-      const next = new Set(prev)
-      next.add(currentKey)
-      return next
+    leaveBy(() => {
+      setSkipped((prev) => new Set(prev).add(currentKey))
+      setActionState({ busy: false, formOpen: false })
+      focusNextRef.current = true
     })
-    setActionState({ busy: false, formOpen: false })
-    focusNextRef.current = true
   }
 
   useShortcutAction('signConfirm', () => {
@@ -192,9 +201,7 @@ function SignRun(): React.JSX.Element {
 
   const stopHere = (): void => {
     // Replace so browser Back never reopens a finished or half-done run.
-    const go = (): void => { void navigate(returnTo, { replace: true }) }
-    if (actionsRef.current) actionsRef.current.leave(go)
-    else go()
+    leaveBy(() => { void navigate(returnTo, { replace: true }) })
   }
 
   const goThroughAgain = (): void => {
@@ -357,7 +364,7 @@ function SignRun(): React.JSX.Element {
                 selectedKey={selectedKey}
                 onSelectKey={setPicked}
                 mode="dialog"
-                onPaperShown={(url, shown) => setShownUrl((now) => shown ? url : now === url ? null : now)}
+                onPaperShown={handlePaperShown}
               />
             ) : (
               <DocumentState

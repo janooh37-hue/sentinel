@@ -536,6 +536,16 @@ describe('SignRunPage', () => {
     expect(screen.getByRole('button', { name: /Return for changes/ })).toBeEnabled()
   })
 
+  it('hides everything when the file is refused because the record now is', async () => {
+    viewer.fails = true
+    useItems([items[0]!])
+    const readable = vi.mocked(api.getBook).getMockImplementation()!
+    vi.mocked(api.getBook).mockImplementationOnce(readable).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'No'))
+    renderRun()
+    expect(await screen.findByText('You no longer have access to this paper.')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('First paper')
+  })
+
   it('waits for the pages again when a skipped paper comes back', async () => {
     useItems([items[0]!])
     const user = userEvent.setup()
@@ -565,6 +575,12 @@ describe('SignRunPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     dialog = await openSignConfirm()
     expect(within(dialog).getByRole('textbox')).toHaveValue('Approved with a remark')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: /Later/ }))
+    expect(await screen.findByRole('dialog', { name: 'Close without saving?' })).toBeInTheDocument()
+    expect(screen.getByText('Paper 1 of 2')).toBeInTheDocument()
   })
 
   it('keeps a typed reason when the pages change', async () => {
