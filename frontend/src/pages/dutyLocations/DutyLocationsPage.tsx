@@ -39,6 +39,7 @@ import { canUsePermanentDutyRoster, canViewDutyCover } from '@/lib/dutyCover'
 import { useCapabilities } from '@/lib/useCapabilities'
 import {
   ENDED_SERVICE,
+  FEMALE_STAFF_UNIT,
   TRANSFERRED,
   UNASSIGNED,
   departedGroup,
@@ -46,8 +47,10 @@ import {
   groupRoster,
   isDepartedKey,
   postsForUnit,
+  unitLabel,
   unitTallies,
 } from '@/lib/dutyUnits'
+import { groupByPosition } from '@/lib/positions'
 import { parseUtcMs } from '@/lib/time'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
@@ -98,7 +101,7 @@ export function DutyLocationsPage(): React.JSX.Element {
 
   const railItems = useMemo<UnitRailItem[]>(
     () => [
-      ...unitTallies(grouped.units, t('dutyLocations.unassigned')),
+      ...unitTallies(grouped.units, t('dutyLocations.unassigned')).map((item) => ({ ...item, label: unitLabel(item.label, t) })),
       ...departedTallies(grouped.departed, {
         [ENDED_SERVICE]: t('dutyLocations.endedService'),
         [TRANSFERRED]: t('dutyLocations.transferred'),
@@ -156,7 +159,7 @@ export function DutyLocationsPage(): React.JSX.Element {
       notes.set(cover.employee_id, {
         coverId: cover.id,
         text: t('dutyLocations.cover.homeRowActive', {
-          destination: bidi(cover.to_post?.trim() || cover.to_unit),
+          destination: bidi(cover.to_post?.trim() || unitLabel(cover.to_unit, t)),
           time: bidi(formatter.format(parseUtcMs(cover.ends_at))),
         }),
       })
@@ -164,11 +167,12 @@ export function DutyLocationsPage(): React.JSX.Element {
     return notes
   }, [activeIsDeparted, activePosts, canReadCovers, canUsePermanent, coverList.now, coverList.rows, i18n.language, resolvedActiveKey, t])
 
-  const filteredByPost = useMemo(() => {
+  const byPosition = resolvedActiveKey === FEMALE_STAFF_UNIT
+  const filteredGroups = useMemo(() => {
     const out = new Map<string, EmployeeLookupItem[]>()
     if (!activePosts) return out
     const q = search.trim().toLowerCase()
-    for (const [post, list] of activePosts) {
+    for (const [post, list] of byPosition ? groupByPosition([...activePosts.values()].flat(), i18n.language) : activePosts) {
       const rows = q
         ? list.filter(
             (e) =>
@@ -180,7 +184,7 @@ export function DutyLocationsPage(): React.JSX.Element {
       if (rows.length > 0) out.set(post, rows)
     }
     return out
-  }, [activePosts, search])
+  }, [activePosts, byPosition, i18n.language, search])
 
   // The selected employees, resolved to full records (for the transfer dialog).
   // Someone who departed since being ticked drops out: they cannot be posted.
@@ -308,7 +312,8 @@ export function DutyLocationsPage(): React.JSX.Element {
 
                 <div className="flex-1 overflow-y-auto">
                   <RosterTable
-                    groupedByPost={filteredByPost}
+                    groups={filteredGroups}
+                    byPosition={byPosition}
                     searching={!!search.trim()}
                     selected={selected}
                     coverNotes={activeCoverNotes}

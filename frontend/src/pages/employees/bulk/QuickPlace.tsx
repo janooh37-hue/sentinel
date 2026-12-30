@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 import { Input } from '@/components/ui/input'
 import type { EmployeeBulkRow, EmployeeLookupItem } from '@/lib/api'
 import { PLACE_FIELDS, bulkRowName, placeOptions, postAfter, type BulkDraft } from './bulkModel'
@@ -57,7 +58,7 @@ export function QuickPlace({ row, roster, disabled, onSave, onLeft }: {
             <label htmlFor={`${id}-${field}`} className="mb-1 block text-xs text-muted-foreground md:sr-only">{t(`employees.bulk.fields.${field}`)}</label>
             <Input id={`${id}-${field}`} list={options ? `${id}-${field}-list` : undefined} className="h-11 px-2 text-sm" dir={value ? 'auto' : undefined}
               autoComplete="off" maxLength={128} title={value} value={value} disabled={disabled} onChange={(event) => setTyped({ ...typed, [field]: event.target.value })} />
-            {options && <datalist id={`${id}-${field}-list`}>{options[field].map((option) => <option key={option} value={option} />)}</datalist>}
+            {options && <datalist id={`${id}-${field}-list`}>{options[field].map((option) => <option key={option} value={option} label={unitLabel(option, t)} />)}</datalist>}
           </div>
         )
       })}

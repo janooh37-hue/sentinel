@@ -78,6 +78,20 @@ describe('WorkforceCoverageSheet', () => {
     expect(screen.queryByText('G1001')).not.toBeInTheDocument()
   })
 
+  it('names the female staff unit in the trail', async () => {
+    vi.mocked(api.getWorkforceCoverage).mockImplementation(async (params) => {
+      const page = pageFor(params)
+      return params.parent_kind === 'department'
+        ? { items: page.items.map((row) => ({ ...row, duty_unit: 'العنصر النسائي' })) }
+        : page
+    })
+    renderSheet(true)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Security' }))
+    await user.click(await screen.findByRole('button', { name: 'Female Staff' }))
+    expect(await screen.findByText('Female Staff')).toHaveAttribute('aria-current', 'page')
+  })
+
   it('returns to the organization level after a parent-controlled close and reopen', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const view = render(

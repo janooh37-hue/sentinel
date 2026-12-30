@@ -25,6 +25,7 @@
 import { Camera, Pencil } from 'lucide-react'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 
 import type { EmployeeRead, EmployeeStatus } from '@/lib/api'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
@@ -275,7 +276,7 @@ export function EmployeeIdCard({
               {t('dutyLocations.cover.homeLocation')}
             </div>
             <div className="font-medium leading-snug md:truncate">
-              {employee.duty_unit || <span className="opacity-40">—</span>}
+              {unitLabel(employee.duty_unit, t) || <span className="opacity-40">—</span>}
               {employee.duty_post && <bdi className="block truncate">{employee.duty_post}</bdi>}
             </div>
           </div>

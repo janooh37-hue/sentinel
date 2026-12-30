@@ -134,6 +134,7 @@ _CREWS: tuple[_CrewSpec, ...] = (
 
 #: ``Employee.duty_unit`` value -> crew code. The duty unit is already recorded
 #: per employee, so this is the whole of the membership input.
+#: Look it up by ``core.duty.schedule_unit``: female staff follow another unit's crew.
 DUTY_UNIT_TO_CREW: dict[str, str] = {crew.name_ar: crew.code for crew in _CREWS}
 
 #: The arrival grace remains policy-driven. The legacy absence offset stays in

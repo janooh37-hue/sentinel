@@ -18,6 +18,7 @@ import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 
 import type { EmployeeRead } from '@/lib/api'
+import { unitLabel } from '@/lib/dutyUnits'
 import type { Stationery } from '@/lib/stationery'
 
 import { formatStatementDate } from '../statementModel'
@@ -114,7 +115,7 @@ function Masthead({ frame, t }: { frame: PaperFrame; t: TFunction }): React.JSX.
 function Identity({ frame, t }: { frame: PaperFrame; t: TFunction }): React.JSX.Element {
   const e = frame.employee
   const job = frame.lang === 'ar' ? (e.position_ar ?? e.position) : (e.position ?? e.position_ar)
-  const placement = [e.duty_unit, e.duty_post].filter(Boolean).join(' / ')
+  const placement = [unitLabel(e.duty_unit, t), e.duty_post].filter(Boolean).join(' / ')
   // The paper's own language first, the other script beside it.
   const names = [
     <bdi key="en" lang="en" dir="ltr">

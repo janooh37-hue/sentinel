@@ -86,14 +86,14 @@ const keptRule = (key: QueryKey): (typeof KEPT)[number] | undefined => KEPT.find
 const organizationDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' })
 
 /**
- * The app's query cache. It drops a kept result the moment the server refuses
- * it, on every device, so that a later failure of another kind cannot bring it
- * back on screen.
+ * The app's query cache. It drops a kept result, or one marked `dropOnRefusal`,
+ * the moment the server refuses it, on every device, so that a later failure of
+ * another kind cannot bring it back on screen.
  */
 export function createQueryCache(): QueryCache {
   return new QueryCache({
     onError: (error, query) => {
-      if (isRefusal(error) && keptRule(query.queryKey)) query.setState({ ...query.state, data: undefined, dataUpdatedAt: 0 })
+      if (isRefusal(error) && (keptRule(query.queryKey) || query.meta?.dropOnRefusal)) query.setState({ ...query.state, data: undefined, dataUpdatedAt: 0 })
     },
   })
 }

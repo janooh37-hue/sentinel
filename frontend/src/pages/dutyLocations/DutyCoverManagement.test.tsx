@@ -517,6 +517,15 @@ describe('DutyCoverManagement permissions and workflows', () => {
     expect(screen.getByRole('button', { name: 'Cover actions for Khalid Nasser' })).toBeVisible()
   })
 
+  it('names the female staff unit in the list', async () => {
+    const unit = 'العنصر النسائي'
+    installApi({ open: [{ ...CURRENT_OUTGOING, home_unit: unit, to_unit: unit }] })
+    renderPage()
+    // Home and assignment, in the desktop columns and on the phone line.
+    expect(await screen.findAllByText('Female Staff')).toHaveLength(4)
+    expect(screen.queryByText(unit)).not.toBeInTheDocument()
+  })
+
   it('fetches Ended covers only when Ended tab is opened and displays localized crew names across surfaces', async () => {
     const { fetchApi } = installApi()
     const user = userEvent.setup()

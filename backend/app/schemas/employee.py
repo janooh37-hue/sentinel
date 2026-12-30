@@ -22,6 +22,7 @@ from typing import Final, Literal, NotRequired
 from pydantic import BaseModel, Field, field_validator, model_validator
 from typing_extensions import TypedDict
 
+from app.core.duty import DutyUnitName, ScheduleUnit
 from app.core.employee_number import is_employee_number
 from app.core.employee_site import DEFAULT_SITE, EmployeeSite
 from app.schemas._base import ORMBase
@@ -115,8 +116,10 @@ class EmployeeCreate(BaseModel):
     position: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
     position_ar: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
     other: str | None = Field(default=None, max_length=_LONG_TEXT_MAX)
-    duty_unit: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
+    duty_unit: DutyUnitName | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
     duty_post: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
+    # Female staff only: whose schedule they follow. None = Official Hours.
+    works_with: ScheduleUnit | None = None
     notes: str | None = Field(default=None, max_length=_LONG_TEXT_MAX)
     passport_no: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
     uae_id_no: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
@@ -167,8 +170,10 @@ class EmployeeUpdate(BaseModel):
     position: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
     position_ar: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
     other: str | None = Field(default=None, max_length=_LONG_TEXT_MAX)
-    duty_unit: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
+    duty_unit: DutyUnitName | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
     duty_post: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
+    # Female staff only: whose schedule they follow. None = Official Hours.
+    works_with: ScheduleUnit | None = None
     notes: str | None = Field(default=None, max_length=_LONG_TEXT_MAX)
     passport_no: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
     uae_id_no: str | None = Field(default=None, max_length=_FIELD_TEXT_MAX)
@@ -213,6 +218,7 @@ class EmployeeRead(ORMBase):
     other: str | None
     duty_unit: str | None
     duty_post: str | None
+    works_with: ScheduleUnit | None = None
     notes: str | None
     passport_no: str | None
     uae_id_no: str | None
@@ -245,6 +251,7 @@ class EmployeeLookupItem(ORMBase):
     position_ar: str | None = None
     duty_unit: str | None = None
     duty_post: str | None = None
+    works_with: ScheduleUnit | None = None
     # The duty roster groups departed (Resigned/Terminated/Transferred) staff
     # apart from the units.
     status: str

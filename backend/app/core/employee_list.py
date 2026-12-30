@@ -10,7 +10,7 @@ import csv
 import io
 import re
 import zipfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time
 from functools import lru_cache
@@ -229,6 +229,17 @@ def has_latin(text: str) -> bool:
     return _LATIN.search(text) is not None
 
 
+#: What lists write in a cell that has nothing to say.
+_BLANKS: Final = frozenset({
+    "0", "na", "n/a", "nil", "none", "null", "tba", "tbd", "unknown", "not available",
+    "لا يوجد", "لايوجد", "غير متوفر", "غير معروف",
+})  # fmt: skip
+
+
+def is_blank(text: str) -> bool:
+    return re.search(r"\w", text) is None or text.casefold() in _BLANKS
+
+
 def _heading(cell: str) -> str:
     cell = normalize_ar(cell).replace("#", " no ")  # "Emp #"
     return " ".join(_PUNCTUATION.sub(" ", cell).casefold().split())
@@ -341,6 +352,19 @@ def _site_title(row: Sequence[str]) -> str:
     return next((cell for cell in row if read_site(cell, named=True) or names_wathba_1(cell)), "")
 
 
+def _group_title(row: Sequence[str], columns: Mapping[int, str]) -> str:
+    """The only text of a line that is about no single person, such as "السرية الأولى"."""
+    # Without letters it is a headcount or a serial number beside the title.
+    filled = [at for at, cell in enumerate(row) if has_arabic(cell) or has_latin(cell)]
+    texts = {row[at] for at in filled}  # a merged title is repeated in every cell
+    if len(texts) != 1 or [columns.get(at) for at in filled] == ["duty_unit"]:
+        return ""
+    text = texts.pop()
+    return (
+        text if (has_arabic(text) or has_latin(text)) and not _NUMBER_CELL.fullmatch(text) else ""
+    )
+
+
 def _unused(names: Sequence[str], columns: Mapping[int, str], filled: set[int]) -> list[str]:
     """Headings not read, and the letters of nameless columns that hold something."""
     width = max(len(names), max(filled, default=-1) + 1)
@@ -351,21 +375,38 @@ def _unused(names: Sequence[str], columns: Mapping[int, str], filled: set[int]) 
     ]
 
 
-def _read_grid(grid: Sequence[Sequence[str]]) -> EmployeeList:
+def _read_grid(grid: Sequence[Sequence[str]], is_unit: Callable[[str], bool]) -> EmployeeList:
     found = _find_headings(grid)
     names: Sequence[str] = found.names if found else ()
     columns = found.columns if found else _positional_columns(grid)
     start = found.last + 1 if found else 0
-    # People can stand above the headings, as when two lists are put together.
-    above = [at for at in range(found.first if found else 0) if _has_number(grid[at])]
     rows: list[tuple[int, dict[str, str]]] = []
+    # The unit named by the title above a group of people, and whether it has people yet.
+    unit = ""
+    unit_used = False
     unused: list[str] = []
     filled: set[int] = set()
-    for index in (*above, *range(start, len(grid))):
-        row = grid[index]
+    for index, row in enumerate(grid):
         if not any(row):
             continue
+        if found and found.first <= index <= found.last:
+            if unit_used:
+                unit = ""
+            continue
+        title = _group_title(row, columns)
+        if title and is_unit(title):
+            unit, unit_used = title, False
+            continue
+        # People can stand above the headings, as when two lists are put together.
+        if index < start and not _has_number(row):
+            continue
         again = _heading_columns(row) if index >= start else None
+        # A line about another unit that is not a plain title, such as "الوحدة | السرية الثانية".
+        other_unit = not _has_number(row) and any(
+            cell and columns.get(at) != "duty_unit" and is_unit(cell) for at, cell in enumerate(row)
+        )
+        if other_unit or (unit_used and (title or again)):  # another group begins
+            unit = ""
         if again:
             # A second list below the first, perhaps in another order. Straight under the
             # headings it is their second line instead.
@@ -377,10 +418,14 @@ def _read_grid(grid: Sequence[Sequence[str]]) -> EmployeeList:
             field: row[column] if column < len(row) else "" for column, field in columns.items()
         }
         if not any(values.values()):
-            title = _site_title(row)
-            if not title:
+            site = _site_title(row)
+            if not site:
                 continue
-            values["name"] = title  # shown as a row to fix, so the site is not missed
+            values["name"] = site  # shown as a row to fix, so the site is not missed
+        elif unit and not title:
+            if is_blank(values.get("duty_unit", "")):
+                values["duty_unit"] = unit
+            unit_used = True
         filled.update(at for at, cell in enumerate(row) if cell and at not in columns)
         if len(rows) == MAX_ROWS:
             raise _too_long()
@@ -415,7 +460,7 @@ def _text(value: Any) -> str:
     return strip_marks(str(value)).strip()[:MAX_CELL]
 
 
-def read_text(text: str) -> EmployeeList:
+def read_text(text: str, is_unit: Callable[[str], bool]) -> EmployeeList:
     """Cells copied from Excel arrive tab separated, with quotes around line breaks."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     delimiter = "\t" if "\t" in text else ","
@@ -431,7 +476,7 @@ def read_text(text: str) -> EmployeeList:
             cells = list(csv.reader(io.StringIO(text), delimiter=delimiter, quoting=csv.QUOTE_NONE))
     except csv.Error as exc:
         raise EmployeeListError("EMPLOYEE_LIST_UNREADABLE", "The list could not be read.") from exc
-    return _read_grid([[_text(cell) for cell in row[:_MAX_COLUMNS]] for row in cells])
+    return _read_grid([[_text(cell) for cell in row[:_MAX_COLUMNS]] for row in cells], is_unit)
 
 
 _MERGED: Final = re.compile(rb'<(?:\w+:)?mergeCell\b[^>]*?\bref="([A-Z]+\d+:[A-Z]+\d+)"')
@@ -497,7 +542,7 @@ def _read_sheet(name: str, rows: Iterable[tuple[Any, ...]], sheet_xml: bytes) ->
     return _Sheet(name, grid, complete, rank)
 
 
-def read_workbook(data: bytes) -> EmployeeList:
+def read_workbook(data: bytes, is_unit: Callable[[str], bool]) -> EmployeeList:
     if len(data) > MAX_FILE_BYTES:
         raise EmployeeListError(
             "EMPLOYEE_LIST_FILE_TOO_LARGE",
@@ -537,11 +582,11 @@ def read_workbook(data: bytes) -> EmployeeList:
             "EMPLOYEE_LIST_UNREADABLE", "This is not a readable Excel (.xlsx) file."
         ) from exc
     if best is None:
-        return _read_grid([])
+        return _read_grid([], is_unit)
     if not best.complete:
         raise _too_long()
     return replace(
-        _read_grid(best.grid),
+        _read_grid(best.grid, is_unit),
         sheet=best.name,
         other_sheets=tuple(name for name in with_people if name != best.name),
     )

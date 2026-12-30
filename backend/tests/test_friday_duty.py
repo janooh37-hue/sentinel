@@ -6,7 +6,7 @@ from io import BytesIO
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from app.api.deps import get_current_user
 from app.db import models as m
@@ -89,6 +89,120 @@ def _save(client, week, *, finalize=True, expected=200):
 
 def _statuses(week):
     return {row["employee_id"]: row["status"] for row in week["rows"]}
+
+
+def test_female_staff_join_fridays_unless_they_work_a_company_shift(client, api_db):
+    women = "العنصر النسائي"
+    seed_workforce_roster(api_db, scope=organization_scope(), actor_user_id=1)
+    crew = api_db.scalar(select(WorkCrew).where(WorkCrew.code == "crew_1"))
+    for eid, title, works_with in (
+        ("T0901", "رئيسة قسم النزيلات", None),
+        ("T0902", "حارس أمن", None),  # a crew already, see below
+        ("T0903", "حارس أمن", "السرية الثانية"),  # no crew yet
+    ):
+        api_db.add(
+            m.Employee(
+                id=eid,
+                name_en=eid,
+                position_ar=title,
+                duty_unit=women,
+                works_with=works_with,
+                status="Active",
+            )
+        )
+    api_db.flush()
+    api_db.add(
+        WorkCrewMembership(
+            employee_id="T0902",
+            crew_id=crew.id,
+            effective_from=datetime(2026, 12, 1),
+            created_by_user_id=1,
+            updated_by_user_id=1,
+        )
+    )
+    api_db.commit()
+    week = _week(client)
+    rows = {row["employee_id"]: row for row in week["rows"]}
+    assert [eid for eid in rows if eid.startswith("T")] == ["T0901"]
+    assert (rows["T0901"]["duty_unit"], rows["T0901"]["branch"]) == (women, women)
+    assert rows["T0901"]["rank"] < rows["G9100"]["rank"]
+
+    grouped = client.put(
+        f"{ROOT}/groups?day={FIRST}",
+        json={
+            "token": week["token"],
+            "members": [{"employee_id": eid, "group": "A"} for eid in rows],
+        },
+    )
+    assert grouped.status_code == 200, grouped.text
+    _save(client, grouped.json())
+    units = dict(
+        api_db.execute(select(WorkShiftOverride.employee_id, WorkShiftOverride.duty_unit)).all()
+    )
+    assert (units["T0901"], units["G9100"]) == (women, "الدوام الرسمي")
+
+
+def test_planned_crew_change_leaves_the_fridays_before_it_alone(client, api_db):
+    seed_workforce_roster(api_db, scope=organization_scope(), actor_user_id=1)
+    crews = dict(api_db.execute(select(WorkCrew.code, WorkCrew.id)).all())
+    change = datetime(2026, 12, 23)
+    for eid, first, then, works_with in (
+        ("T0901", "office", "crew_1", "السرية الأولى"),
+        ("T0902", "crew_1", "office", None),
+    ):
+        api_db.add(
+            m.Employee(
+                id=eid,
+                name_en=eid,
+                duty_unit="العنصر النسائي",
+                works_with=works_with,
+                status="Active",
+            )
+        )
+        api_db.flush()
+        for code, starts, ends in (
+            (first, datetime(2026, 12, 1), change),
+            (then, change, None),
+        ):
+            api_db.add(
+                WorkCrewMembership(
+                    employee_id=eid,
+                    crew_id=crews[code],
+                    effective_from=starts,
+                    effective_to=ends,
+                    created_by_user_id=1,
+                    updated_by_user_id=1,
+                )
+            )
+    api_db.commit()
+
+    statements = []
+    engine = api_db.get_bind()
+    event.listen(engine, "before_cursor_execute", lambda *args: statements.append(args[2]))
+
+    def listed(weeks):
+        statements.clear()
+        api_db.expire_all()
+        response = client.get(
+            f"{ROOT}/overview", params={"start": FIRST, "end": FIRST + weeks * WEEK}
+        )
+        assert response.status_code == 200, response.text
+        found = {
+            (row["employee_id"], row["day"])
+            for row in response.json()["assignments"]
+            if row["employee_id"].startswith("T")
+        }
+        return found, len(statements)
+
+    days = [str(FIRST + n * WEEK) for n in range(5)]
+    listed(4)  # the first request also caches each year's holiday settings
+    _, short_count = listed(0)
+    found, long_count = listed(4)
+    assert found == {*(("T0901", day) for day in days[:2]), *(("T0902", day) for day in days[2:])}
+    assert long_count == short_count  # one batch, however many Fridays
+    for day in days:
+        shown = {row["employee_id"] for row in _week(client, day)["rows"]}
+        assert {eid for eid in shown if eid.startswith("T")} == {e for e, d in found if d == day}
 
 
 def test_rotation_with_cover_compensation_and_annual_leave(client, api_db):
@@ -544,7 +658,7 @@ def test_profile_job_title_can_order_the_paper_and_the_next_roster(client, api_d
     for eid, title in titles.items():
         api_db.get(m.Employee, eid).position_ar = title
     unlisted = api_db.get(m.Employee, "G9103")
-    unlisted.position_ar = "مشرفة"
+    unlisted.position_ar = "كاتب"
     # Timesheet designations are labels for the client: a high one must not lift anybody.
     label = m.TimesheetDesignation(name_en="Manager X", name_ar="مدير", rank_order=901)
     api_db.add(label)
@@ -557,8 +671,8 @@ def test_profile_job_title_can_order_the_paper_and_the_next_roster(client, api_d
     api_db.commit()
     week = _groups(client)
     assert {row["employee_id"]: row["rank"] for row in week["rows"]} == {
-        "G9100": 6,
-        "G9101": 5,
+        "G9100": 7,
+        "G9101": 6,
         "G9102": 2,
         "G9103": None,
     }

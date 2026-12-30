@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, ValidationFailedError
 from app.config import OfficeHolidayName
+from app.core.duty import OFFICE_UNIT
 from app.db import models as m
 from app.db.workforce_models import (
     AttendanceCase,
@@ -19,6 +20,7 @@ from app.db.workforce_models import (
     DutyCover,
     WorkAttendancePolicy,
     WorkCrew,
+    WorkCrewMembership,
 )
 from app.schemas.friday_duty import FridayGroupsWrite, FridayMemberWrite, FridayWeek, FridayWrite
 from app.schemas.training import TrainingCourseCreate
@@ -533,8 +535,8 @@ def test_a_finished_friday_lists_whoever_was_in_the_office_then(db_session, admi
     own.status, own.end_date = "Resigned", DAY + timedelta(days=4)
     db_session.get(m.Employee, ABSENT).duty_unit = "Other unit"
     for employee_id, before, after in (
-        (ABSENT, service._OFFICE, "Other unit"),
-        (REST, "Other unit", service._OFFICE),
+        (ABSENT, OFFICE_UNIT, "Other unit"),
+        (REST, "Other unit", OFFICE_UNIT),
     ):
         db_session.add(
             DutyAssignmentEvent(
@@ -554,6 +556,42 @@ def test_a_finished_friday_lists_whoever_was_in_the_office_then(db_session, admi
     # The next Friday follows today's office.
     upcoming = service.week(db_session, DAY + 2 * WEEK)
     assert [row.employee_id for row in upcoming.rows] == [OTHER, REST]
+
+
+@pytest.mark.parametrize("crew_code", ["crew_1", "office"])
+def test_female_staff_who_left_owe_a_past_friday_only_from_the_office_crew(
+    db_session, admin_user, people, crew_code
+):
+    women = "العنصر النسائي"
+    crew = db_session.scalar(select(WorkCrew).where(WorkCrew.code == crew_code))
+    if crew is None:
+        crew = WorkCrew(code=crew_code, name_en=crew_code, name_ar=crew_code)
+        db_session.add(crew)
+        db_session.flush()
+    db_session.query(WorkCrewMembership).filter_by(employee_id=OWN).delete()
+    db_session.add_all(
+        [
+            WorkCrewMembership(
+                employee_id=OWN,
+                crew_id=crew.id,
+                effective_from=datetime(2026, 1, 1),
+                created_by_user_id=admin_user.id,
+                updated_by_user_id=admin_user.id,
+            ),
+            DutyAssignmentEvent(
+                employee_id=OWN,
+                event_type="transfer",
+                from_unit=women,
+                to_unit="السرية الأولى",
+                effective_at=datetime(2026, 12, 15),
+                actor_user_id=admin_user.id,
+            ),
+        ]
+    )
+    db_session.get(m.Employee, OWN).duty_unit = "السرية الأولى"
+    db_session.commit()
+    listed = OWN in [row.employee_id for row in service.week(db_session, DAY).rows]
+    assert listed is (crew_code == "office")
 
 
 def test_a_replacement_posting_is_flagged_instead_of_blocking_the_friday(
@@ -822,13 +860,13 @@ def test_who_was_in_the_office_follows_the_duty_history(db_session, admin_user, 
         ("reinstatement", {"employee_id": ABSENT}),
         (
             "manual_change",
-            {"employee_id": OTHER, "from_unit": service._OFFICE, "to_post": "New post"},
+            {"employee_id": OTHER, "from_unit": OFFICE_UNIT, "to_post": "New post"},
         ),
     ):
         db_session.add(
             DutyAssignmentEvent(
                 event_type=event,
-                to_unit=service._OFFICE,
+                to_unit=OFFICE_UNIT,
                 effective_at=datetime(2026, 12, 15),
                 actor_user_id=admin_user.id,
                 **extra,
@@ -900,7 +938,7 @@ def test_a_return_entered_late_counts_from_its_real_date(db_session, admin_user,
             DutyAssignmentEvent(
                 employee_id=OTHER,
                 event_type="reinstatement",
-                to_unit=service._OFFICE,
+                to_unit=OFFICE_UNIT,
                 effective_at=entered,
                 actor_user_id=admin_user.id,
             ),

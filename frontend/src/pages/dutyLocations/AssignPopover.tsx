@@ -10,10 +10,11 @@
 import { useId, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { WorksWithSelect } from '@/components/employees/WorksWithSelect'
 import { toast } from '@/lib/toast'
 
 import { api, type EmployeeLookupItem, apiErrorMessage } from '@/lib/api'
-import { unitOptions, postsForUnit } from '@/lib/dutyUnits'
+import { SCHEDULE_UNITS, isFemaleStaff, postsForUnit, unitLabel, unitOptions } from '@/lib/dutyUnits'
 import {
   DialogRoot,
   DialogContent,
@@ -45,6 +46,10 @@ export function AssignPopover({
 
   const [unit, setUnit] = useState(employee.duty_unit ?? '')
   const [post, setPost] = useState(employee.duty_post ?? '')
+  // Someone from a company goes on working its shifts unless another is chosen.
+  const [worksWith, setWorksWith] = useState(
+    employee.works_with ?? SCHEDULE_UNITS.find((name) => name === employee.duty_unit?.trim()),
+  )
 
   const units = unitOptions(allEmployees)
   const posts = postsForUnit(allEmployees, unit.trim())
@@ -54,6 +59,7 @@ export function AssignPopover({
       api.updateEmployee(employee.id, {
         duty_unit: unit.trim() || null,
         duty_post: post.trim() || null,
+        ...(isFemaleStaff(unit) && { works_with: worksWith ?? null }),
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['employees'] })
@@ -92,10 +98,19 @@ export function AssignPopover({
             />
             <datalist id={unitListId}>
               {units.map((u) => (
-                <option key={u} value={u} />
+                <option key={u} value={u} label={unitLabel(u, t)} />
               ))}
             </datalist>
           </div>
+
+          {isFemaleStaff(unit) && (
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={`${unitListId}-works-with`} className="text-xs font-semibold text-muted-foreground">
+                {t('employees.fields.works_with')}
+              </label>
+              <WorksWithSelect id={`${unitListId}-works-with`} value={worksWith} onChange={setWorksWith} />
+            </div>
+          )}
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor={`${postListId}-input`} className="text-xs font-semibold text-muted-foreground">

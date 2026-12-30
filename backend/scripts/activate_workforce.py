@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.duty import schedule_unit
 from app.db.models import Employee, User
 from app.db.session import SessionLocal
 from app.db.workforce_models import (
@@ -209,7 +210,9 @@ def _memberships(db: Session, *, actor: User, apply: bool) -> str:
         select(Employee).where(Employee.status == "Active").order_by(Employee.id)
     ):
         unit = (employee.duty_unit or "").strip()
-        code = workforce_seed_service.DUTY_UNIT_TO_CREW.get(unit)
+        code = workforce_seed_service.DUTY_UNIT_TO_CREW.get(
+            schedule_unit(unit, employee.works_with)
+        )
         if code is None:
             no_crew[unit or "(none)"] = no_crew.get(unit or "(none)", 0) + 1
             continue

@@ -7,6 +7,7 @@ const language = vi.hoisted(() => ({ value: 'en' }))
 vi.mock('react-i18next', () => {
   const messages: Record<string, Record<string, string> | undefined> = {
       en: {
+        'dutyLocations.femaleStaff': 'Female Staff',
         'employees.activity.dutyLocation.initial_placement': 'Initial placement',
         'employees.activity.dutyLocation.transfer': 'Transferred',
         'employees.activity.dutyLocation.unassigned': 'Unassigned',
@@ -61,6 +62,13 @@ describe('DutyLocationActivity', () => {
     expect(movement).toHaveTextContent('Operations / Control Room')
     expect(movement.textContent?.indexOf('Administration')).toBeLessThan(movement.textContent?.indexOf('Operations') ?? -1)
     expect(screen.getByText('Operational coverage')).toBeInTheDocument()
+  })
+
+  it('names the female staff unit on either side of a move', () => {
+    const unit = 'العنصر النسائي'
+    render(<DutyLocationActivity item={{ event_type: 'transfer', from_unit: unit, from_post: 'Gate', to_unit: unit, to_post: 'Office' }} />)
+    expect(screen.getByText('Female Staff / Gate')).toBeInTheDocument()
+    expect(screen.getByText('Female Staff / Office')).toBeInTheDocument()
   })
 
   it('identifies an initial placement when no historical origin was recorded', () => {

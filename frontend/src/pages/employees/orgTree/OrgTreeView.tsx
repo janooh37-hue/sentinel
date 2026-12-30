@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Crosshair, Expand, GripVertical, Minimize2, Pencil, Search, Shrink, ZoomIn, ZoomOut } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { unitLabel } from '@/lib/dutyUnits'
 import { toast } from '@/lib/toast'
 
 import { Button } from '@/components/ui/button'
@@ -330,7 +331,7 @@ export function OrgTreeView({ unit }: OrgTreeViewProps): React.JSX.Element {
     <section ref={sectionRef} className="org-tree-view flex min-h-[520px] flex-1 flex-col" aria-label={t('employees.orgTree.title')}>
       <div className="flex flex-wrap items-center gap-2 border-b border-hairline bg-surface px-4 py-3">
         <div className="min-w-0">
-          <b className="block text-[1.02em] leading-tight" dir="auto">{unit}</b>
+          <b className="block text-[1.02em] leading-tight" dir="auto">{unitLabel(unit, t)}</b>
           <small className="text-[0.76em] text-muted-foreground">
             {t('dutyLocations.roster.summary', { employees: people.length, posts: postCount })}
           </small>

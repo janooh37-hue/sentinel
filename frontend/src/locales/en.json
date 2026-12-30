@@ -814,6 +814,9 @@
     "fields": {
       "id": "Employee ID",
       "idHint": "G or T, then 3–4 digits.",
+      "duty_unit": "Unit",
+      "duty_post": "Post",
+      "works_with": "Works with",
       "site": "Work site",
       "name_en": "Name (English)",
       "name_ar": "Name (Arabic)",
@@ -861,6 +864,9 @@
       "endDateRequired": "End date is required when status is not Active or Loaned",
       "transferSiteRequired": "Destination site is required for a transfer",
       "employeeNumber": "Use G or T followed by 3–4 digits.",
+      "numberTaken": "This number is already registered to {{name}}.",
+      "numberWasTaken": "This number was previously registered to {{name}}, whose number is now {{id}}.",
+      "unitRequired": "Enter the unit this post belongs to",
       "returnAfterEffective": "Expected return date must be after the effective date",
       "idRequired": "Employee ID is required",
       "nameEnRequired": "Name (English) is required"
@@ -8914,6 +8920,8 @@
     }
   },
   "dutyLocations": {
+    "femaleStaff": "Female Staff",
+    "scheduleConflict": "This can't be changed now: attendance or another schedule change is already recorded for the coming shifts.",
     "tile": {
       "name": "Duty Locations & Transfers",
       "category": "Personnel"
@@ -9131,6 +9139,7 @@
       "searchPlaceholder": "Name or number in this group",
       "searchScope": "Search {{unit}} by name or number",
       "noPost": "No post set",
+      "noPosition": "No position set",
       "empty": "No employees are permanently posted to this unit.",
       "selectRow": "Select {{name}}",
       "departedSummary_one": "1 employee",
