@@ -226,18 +226,18 @@ export function SignRunPage(): React.JSX.Element {
         ? t('books.approval.runEndOfList')
         : t('books.approval.runEndAllDone')
     const summary: Array<[string, number]> = [
-      [t('books.approval.runCountSigned', { count: counts.signed }), counts.signed],
-      [t('books.approval.runCountReturned', { count: counts.returned }), counts.returned],
-      [t('books.approval.runCountLater', { count: later }), later],
+      [t('books.approval.runCountSigned', { total: counts.signed }), counts.signed],
+      [t('books.approval.runCountReturned', { total: counts.returned }), counts.returned],
+      [t('books.approval.runCountLater', { total: later }), later],
     ]
     if (counts.rejected > 0) {
-      summary.push([t('books.approval.runCountRejected', { count: counts.rejected }), counts.rejected])
+      summary.push([t('books.approval.runCountRejected', { total: counts.rejected }), counts.rejected])
     }
     if (counts.forwarded > 0) {
-      summary.push([t('books.approval.runCountForwarded', { count: counts.forwarded }), counts.forwarded])
+      summary.push([t('books.approval.runCountForwarded', { total: counts.forwarded }), counts.forwarded])
     }
     if (counts.unavailable > 0) {
-      summary.push([t('books.approval.runCountUnavailable', { count: counts.unavailable }), counts.unavailable])
+      summary.push([t('books.approval.runCountUnavailable', { total: counts.unavailable }), counts.unavailable])
     }
     return (
       <div className="flex h-full w-full flex-col overflow-y-auto px-3 pb-6 pt-3 sm:px-6 sm:pt-5">
