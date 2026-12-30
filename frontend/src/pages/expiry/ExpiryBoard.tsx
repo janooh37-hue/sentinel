@@ -70,8 +70,9 @@ export function ExpiryBoard({
     has('documents.scan')
   const [messageKey, setMessageKey] = useState<string | null>(null)
   const [messageClosed, setMessageClosed] = useState(false)
-  // Told, but the card did not move: finishing that must not send the message again.
-  const [toldKeys, setToldKeys] = useState<ReadonlySet<string>>(new Set())
+  // Told, but the card did not move: finishing that must not send the message again. Holds the
+  // card's `stage_since` at sending; a newer one means the server did record the move.
+  const [toldSince, setToldSince] = useState<ReadonlyMap<string, string | null>>(new Map())
   const [updateOpen, setUpdateOpen] = useState(false)
   const [dragOver, setDragOver] = useState<ExpiryBoardCard['stage'] | null>(null)
 
@@ -108,7 +109,7 @@ export function ExpiryBoard({
         stage: input.stage,
       }),
     onSuccess: (_data, input) => {
-      setToldKeys((now) => new Set([...now].filter((key) => key !== renewalKey(input.card))))
+      setToldSince((now) => new Map([...now].filter(([key]) => key !== renewalKey(input.card))))
       void queryClient.invalidateQueries({ queryKey: ['expiry', 'board'] })
       if (input.silent) return
       toast.success(
@@ -195,7 +196,7 @@ export function ExpiryBoard({
       }
       toast.success(t('expiry.board.sent'))
       if (card.stage === 'needs_action' || card.stage === 'told') {
-        setToldKeys((now) => new Set(now).add(renewalKey(card)))
+        setToldSince((now) => new Map(now).set(renewalKey(card), card.stage_since ?? null))
         moveCard(card, 'told', true)
       }
     },
@@ -312,6 +313,7 @@ export function ExpiryBoard({
                       (card.no_news_days ?? 0) > 7
                     const movable = canMoveStages && card.stage !== 'renewed'
                     const tellable = card.stage === 'needs_action' || card.stage === 'told'
+                    const unfinished = toldSince.has(key) && toldSince.get(key) === (card.stage_since ?? null)
                     const tellReason = !tellable
                       ? null
                       : !canMoveStages
@@ -376,7 +378,7 @@ export function ExpiryBoard({
                         )}
 
                         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                          {canMoveStages && toldKeys.has(key) && tellable && (
+                          {canMoveStages && unfinished && tellable && (
                             <Button
                               type="button"
                               size="xs"
@@ -387,7 +389,7 @@ export function ExpiryBoard({
                               {t('expiry.board.markTold')}
                             </Button>
                           )}
-                          {!toldKeys.has(key) && tellable && tellReason === null && (
+                          {!unfinished && tellable && tellReason === null && (
                             <Button
                               type="button"
                               size="xs"
