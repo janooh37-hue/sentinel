@@ -507,6 +507,15 @@ def test_scheduler_imports_scans_biotime_already_holds_when_other_reads_fail(
     scheduler_service._run_workforce_attendance_sync()
     assert pages == [1, 2, 1, 2]
 
+    # Slow failures that spend the whole run still leave the sweep one page.
+    monkeypatch.setattr(scheduler_service, "_ATTENDANCE_CATCHUP_SECONDS", 0)
+    checked_at += timedelta(minutes=60)
+    scheduler_service._run_workforce_attendance_sync()
+    assert pages[4:] == [1]
+    checked_at += timedelta(minutes=10)
+    scheduler_service._run_workforce_attendance_sync()
+    assert pages[4:] == [1, 2]
+
     api_db.expire_all()
     assert set(api_db.scalars(select(AttendancePunch.external_event_id))) == {"1", "2"}
     live = api_db.get(AttendanceSyncState, ("biotime", "punches"))

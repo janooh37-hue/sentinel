@@ -667,7 +667,7 @@ def _run_workforce_attendance_sync() -> bool:
                 stale_after_minutes=configuration.stale_after_minutes,
             )
             live_total = 0
-            swept: int | None = 0
+            swept_total = 0
             replayed: int | None = 0
             deadline = started + _ATTENDANCE_CATCHUP_SECONDS
             for _ in range(_MAX_LIVE_PUNCH_PAGES):
@@ -689,9 +689,9 @@ def _run_workforce_attendance_sync() -> bool:
                 now - timedelta(days=configuration.punch_retention_days),
             )
             # Runs whatever the other streams returned: an offline clock must
-            # not hide scans that BioTime already received.
-            unswept = True
-            while unswept and swept is not None and monotonic() < deadline:
+            # not hide scans that BioTime already received. One page is always
+            # tried, or slow failures above could use up every run.
+            while True:
                 count, unswept = _sync_attendance_stream(
                     provider,
                     stream=attendance_sync_service.PUNCH_SWEEP_STREAM,
@@ -699,7 +699,10 @@ def _run_workforce_attendance_sync() -> bool:
                     backfill_start=floor,
                     stale_after_minutes=configuration.stale_after_minutes,
                 )
-                swept = None if count is None else swept + count
+                swept_total += count or 0
+                if count is None or not unswept or monotonic() >= deadline:
+                    break
+            swept = swept_total if count is not None else None
             if (
                 punches is not None
                 and people is not None
