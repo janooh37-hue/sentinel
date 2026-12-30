@@ -7,16 +7,17 @@
 # Usage:
 #   .\scripts\backup-db.ps1                       # dest data\backups\auto, keep 14
 #   .\scripts\backup-db.ps1 -Keep 30
-#   .\scripts\backup-db.ps1 -DatabaseOnly -Keep 7   # database alone, dest data\backups\nightly
+#   .\scripts\backup-db.ps1 -DatabaseOnly           # database alone, dest data\backups\nightly, keep 7
 #   .\scripts\backup-db.ps1 -Dest 'D:\gssg-backups'   # recommended: second disk
 [CmdletBinding()]
 param(
-    [int]    $Keep = 14,
+    [int]    $Keep = 0,
     [string] $Dest = '',
     [switch] $DatabaseOnly
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Keep -le 0) { $Keep = if ($DatabaseOnly) { 7 } else { 14 } }
 
 $root   = Split-Path -Parent $PSScriptRoot
 $venvPy = Join-Path $root 'venv\Scripts\python.exe'

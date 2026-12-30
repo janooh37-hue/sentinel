@@ -363,7 +363,7 @@ Describe 'mng nightly backup evidence' {
 
     It 'judges the newest copy by its name, not by when its folder was last opened' {
         (Get-MngBackup $script:data).state | Should Be 'missing'
-        New-MngBackupFixture 60
+        New-MngBackupFixture 36.03
         (Get-MngBackup $script:data).state | Should Be 'late'
         New-MngBackupFixture 8
         $result = Get-MngBackup $script:data

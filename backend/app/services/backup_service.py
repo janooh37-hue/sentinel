@@ -163,6 +163,13 @@ def _create_verified_copy(state: DatabaseState, dest: Path, *, keep: int = 3) ->
     return root
 
 
+def _database_bytes(connection: sqlite3.Connection) -> int:
+    """Size of a copy, counting committed pages that are still in the WAL."""
+    pages: int = connection.execute("PRAGMA page_count").fetchone()[0]
+    page_size: int = connection.execute("PRAGMA page_size").fetchone()[0]
+    return pages * page_size
+
+
 def _tree_bytes(root: Path) -> int:
     return sum(path.stat().st_size for path in root.rglob("*") if path.is_file())
 
@@ -187,18 +194,17 @@ def _nightly_copy(data_dir: Path, *, keep: int) -> Path:
             "database": str(source),
             "current_revisions": _read_revisions(connection),
         }
+        needed = _database_bytes(connection)
     dest = data_dir / "backups" / "nightly"
-    _require_space(dest, source.stat().st_size)
+    _require_space(dest, needed)
     return _create_verified_copy(state, dest, keep=keep)
 
 
 def _require_full_copy_space(data_dir: Path, dest: Path, *, keep: int) -> None:
-    sources = [data_dir / "gssg.db", *(data_dir / name for name in _FILE_SUBDIRS)]
-    needed = sum(
-        path.stat().st_size if path.is_file() else _tree_bytes(path)
-        for path in sources
-        if path.exists()
-    )
+    needed = sum(_tree_bytes(data_dir / name) for name in _FILE_SUBDIRS)
+    if (data_dir / "gssg.db").is_file():
+        with closing(_open_db_read_only(data_dir / "gssg.db")) as connection:
+            needed += _database_bytes(connection)
     reclaimed = sum(_tree_bytes(old) for old in _completed_backups(dest)[keep:])
     _require_space(dest, needed - reclaimed)
 

@@ -434,8 +434,9 @@ function Get-MngBackup([string] $DataDir) {
         $written = [datetime]::ParseExact($newest.Name.Substring(12, 15), 'yyyyMMdd-HHmmss',
             [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal')
         $result.name = $newest.Name
-        $result.age_hours = [math]::Round(([datetime]::UtcNow - $written).TotalHours, 1)
-        $result.state = if ($result.age_hours -le 36) { 'current' } else { 'late' }
+        $age = ([datetime]::UtcNow - $written).TotalHours
+        $result.age_hours = [math]::Round($age, 1)
+        $result.state = if ($age -le 36) { 'current' } else { 'late' }
     } catch { $result.state = 'unknown' }
     return $result
 }

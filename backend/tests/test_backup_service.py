@@ -3,7 +3,8 @@
 import json
 import shutil
 import sqlite3
-from datetime import datetime
+from contextlib import closing
+from datetime import datetime, tzinfo
 from pathlib import Path
 
 import pytest
@@ -255,7 +256,14 @@ def _seed_database(data: Path, revision: str = "a_newer_version") -> None:
     db.close()
 
 
-def test_nightly_copies_only_the_database_and_keeps_a_week(tmp_path):
+class _October(datetime):
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> datetime:
+        return datetime(2026, 10, 1, 22, 30, tzinfo=tz)
+
+
+def test_nightly_copies_only_the_database_and_keeps_a_week(tmp_path, monkeypatch):
+    monkeypatch.setattr(backup_service, "datetime", _October)
     # The revision is unknown to this code: the night after a rollback still counts.
     _seed_database(tmp_path)
     (tmp_path / "vault").mkdir()
@@ -298,4 +306,27 @@ def test_a_scheduled_copy_never_fills_the_disk(tmp_path, monkeypatch, capsys, op
     assert backup_service.run_cli([*options, "--data-dir", str(tmp_path)]) == 1
 
     assert _backup_names(history) == before
+    assert "not enough disk space" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("options", [["--database-only"], []])
+def test_the_space_check_counts_changes_still_in_the_wal(tmp_path, monkeypatch, capsys, options):
+    with closing(sqlite3.connect(tmp_path / "gssg.db")) as live:
+        live.execute("PRAGMA journal_mode = WAL")
+        live.execute("PRAGMA wal_autocheckpoint = 0")
+        live.execute("CREATE TABLE alembic_version (version_num TEXT NOT NULL)")
+        live.execute("INSERT INTO alembic_version VALUES ('0001')")
+        live.execute("CREATE TABLE blob (data BLOB)")
+        live.execute("INSERT INTO blob VALUES (zeroblob(2097152))")
+        live.commit()
+        on_disk = (tmp_path / "gssg.db").stat().st_size
+        assert on_disk < 2**20
+        usage = shutil.disk_usage(tmp_path)
+        free = backup_service._RESERVED_BYTES + 2**20
+        monkeypatch.setattr(
+            backup_service.shutil, "disk_usage", lambda _path: usage._replace(free=free)
+        )
+
+        assert backup_service.run_cli([*options, "--data-dir", str(tmp_path)]) == 1
+
     assert "not enough disk space" in capsys.readouterr().err

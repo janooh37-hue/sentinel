@@ -90,7 +90,7 @@ The Windows task `GSSGManagerBackup` copies and checks the database every night 
 Start-ScheduledTask -TaskName GSSGManagerBackup
 ```
 
-`mng status` shows the age of the last copy and is `DEGRADED` with `backup_late` after 36 hours, or `backup_missing` when there is none. To see why, run `.\scripts\backup-db.ps1 -DatabaseOnly -Keep 7`: it prints the error. A copy that would leave less than 3 GB free is refused and the older copies stay.
+`mng status` shows the age of the last copy and is `DEGRADED` with `backup_late` after 36 hours, or `backup_missing` when there is none. To see why, run `.\scripts\backup-db.ps1 -DatabaseOnly`: it prints the error. A copy that would leave less than 3 GB free is refused and the older copies stay.
 
 This copy is on the same disk as the live database, and it does not hold uploaded files. It protects against a wrong change or a damaged database, not against losing the disk. `install-backup-task.ps1 -Dest <second disk>` without `-DatabaseOnly` copies the files too; each of its copies is as large as all the files together. The copies that `mng update` makes are for going back from an update and are kept separately.
 
