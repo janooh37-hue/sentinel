@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 import type { ApprovalSummaryResponse, WorkforceAccess } from '@/lib/api'
 import { hasServiceCap, hasServiceRecordsCap, type WidgetId, type WidgetSource } from '@/lib/dashboardLayout'
+import { BOOKS_LEDGER_CAP, RECORDS_CAP, canOpenPapers } from '@/lib/paperAccess'
 import { canViewAttendanceRoster } from '@/lib/workforceAttendance'
 import { QuickActionsWidget } from './widgets/QuickActionsWidget'
 import { MyDocumentsWidget } from './widgets/MyDocumentsWidget'
@@ -35,7 +36,7 @@ interface WidgetRegistration {
   available: (ctx: WidgetAvailabilityContext) => boolean
   Component: ComponentType<WidgetProps>
 }
-const books = ({ has }: WidgetAvailabilityContext) => has('books.view')
+const books = ({ has }: WidgetAvailabilityContext) => has(RECORDS_CAP)
 const leaves = ({ has }: WidgetAvailabilityContext) => has('leaves.view')
 const employees = ({ has }: WidgetAvailabilityContext) => has('employees.view')
 
@@ -44,7 +45,7 @@ export const widgetRegistry: Record<WidgetId, WidgetRegistration> = {
   workspace: { titleKey: 'dashboard.widgets.workspace.title', source: 'employees', available: employees, Component: WorkforceWidget },
   waiting_approvals: { titleKey: 'dashboard.widgets.waiting_approvals.title', source: 'approvals', available: ({ approvalSummary }) => (approvalSummary?.available_received_kinds?.length ?? 0) > 0, Component: WaitingApprovalsWidget },
   sent_approvals: { titleKey: 'dashboard.widgets.sent_approvals.title', source: 'approvals', available: books, Component: SentApprovalsWidget },
-  inbox: { titleKey: 'dashboard.widgets.inbox.title', source: 'records', available: books, Component: InboxWidget },
+  inbox: { titleKey: 'dashboard.widgets.inbox.title', source: 'records', available: ({ has }) => has(BOOKS_LEDGER_CAP), Component: InboxWidget },
   violations: { titleKey: 'dashboard.widgets.violations.title', source: 'employees', available: ({ has }) => has('violations.view'), Component: OpenViolationsWidget },
   drafts: { titleKey: 'dashboard.widgets.drafts.title', source: 'records', available: books, Component: MyDraftsWidget },
   ledger: { titleKey: 'dashboard.widgets.ledger.title', source: 'ledger', available: ({ has }) => has('ledger.view'), Component: UnreadMailWidget },
@@ -54,9 +55,9 @@ export const widgetRegistry: Record<WidgetId, WidgetRegistration> = {
   pending_departures: { titleKey: 'dashboard.widgets.pending_departures.title', source: 'employees', available: employees, Component: PendingDeparturesWidget },
   workforce_pulse: { titleKey: 'dashboard.workforcePulse.title', source: 'workforce', available: ({ has, capabilitiesLoading }) => !capabilitiesLoading && (has('workforce.self.view') || has('workforce.dashboard.view')), Component: WorkforcePulseWidget },
   punch_log: { titleKey: 'dashboard.widgets.punch_log.title', source: 'workforce', available: ({ has, capabilitiesLoading }) => !capabilitiesLoading && canViewAttendanceRoster(has), Component: PunchLogWidget },
-  violation_months: { titleKey: 'dashboard.widgets.violation_months.title', source: 'records', available: ({ has }) => has('books.view') && has('documents.generate') && hasServiceCap('Inmate Conduct Violations', has) && hasServiceRecordsCap('Inmate Conduct Violations', has), Component: ViolationMonthsWidget },
+  violation_months: { titleKey: 'dashboard.widgets.violation_months.title', source: 'records', available: ({ has }) => has(RECORDS_CAP) && has('documents.generate') && hasServiceCap('Inmate Conduct Violations', has) && hasServiceRecordsCap('Inmate Conduct Violations', has), Component: ViolationMonthsWidget },
   permits: { titleKey: 'dashboard.widgets.permits.title', source: 'permits', available: ({ has }) => has('permits.view'), Component: PermitsWidget },
-  quick_actions: { titleKey: 'dashboard.widgets.quickActions.title', source: 'services', available: ({ has }) => has('documents.generate') && has('books.view'), Component: QuickActionsWidget },
+  quick_actions: { titleKey: 'dashboard.widgets.quickActions.title', source: 'services', available: ({ has }) => has('documents.generate') && canOpenPapers(has), Component: QuickActionsWidget },
   store_expiring: { titleKey: 'dashboard.widgets.store_expiring.title', source: 'store', available: ({ has }) => has('store.view'), Component: StoreExpiringWidget },
   store_low_stock: { titleKey: 'dashboard.widgets.store_low_stock.title', source: 'store', available: ({ has }) => has('store.view'), Component: StoreLowStockWidget },
 }

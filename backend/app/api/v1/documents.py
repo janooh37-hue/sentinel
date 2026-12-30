@@ -35,7 +35,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.orm import Session
 
 from app.api._responses import content_disposition, maybe_base64
-from app.api.deps import get_current_user, require_capability
+from app.api.deps import get_current_user, require_capability, require_paper_access
 from app.api.errors import AppError, NotFoundError
 from app.config import get_settings
 from app.core.pdf_merge import merge_pdfs_to_bytes
@@ -399,7 +399,12 @@ def generate_document(
         revise_book = db.get(Book, payload.revise_of_book_id)
         if revise_book is not None and revise_book.deleted_at is not None:
             revise_book = None
-        previous_version = book_service.require_revise_access(db, user, revise_book)
+        previous_version = book_service.require_revise_access(
+            db,
+            user,
+            revise_book,
+            service_id=document_service.effective_document_service(payload.template_id),
+        )
         if routes_to_line_manager(user) and (
             previous_version is None or previous_version.template_id != "General Book"
         ):
@@ -530,7 +535,7 @@ def commit_approved_violation(
     payload: ApprovedViolationImportRequest,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("documents.generate"))],
-    _viewer: Annotated[User, Depends(require_capability("books.view"))],
+    _viewer: Annotated[User, Depends(require_paper_access)],
 ) -> ApprovedViolationImportRead:
     book_service.require_record_type_access(
         db,

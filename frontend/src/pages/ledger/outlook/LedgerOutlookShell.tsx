@@ -22,7 +22,7 @@
  * render in their own source direction (EmailBody).
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -32,8 +32,10 @@ import { api } from '@/lib/api'
 import type { LedgerEntryRead, LedgerListItem, LedgerSearchResponse } from '@/lib/api'
 import { ledgerUnreadCountKey } from '@/lib/useLedgerUnreadCount'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { canSendEmail } from '@/lib/paperAccess'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { useLedgerTabs } from '../useLedgerTabs'
 import { OutlookComposePage, type OutlookComposePrefill } from '../OutlookComposePage'
 import { ContextPanel } from './ContextPanel'
 import { useContextSource } from './useContextSource'
@@ -66,10 +68,9 @@ type NavigatePage =
   | 'services'
   | 'leaves'
   | 'dashboard'
-  | 'ledger'
+  | 'email'
 
 interface LedgerOutlookShellProps {
-  switcher?: ReactNode
   /** Smart-link navigation, passed down for Phase 5's reading pane. */
   onNavigate?: (page: NavigatePage, id?: string) => void
 }
@@ -100,10 +101,11 @@ interface TrashItem extends PendingDelete {
   batch: TrashBatch
 }
 
-export function LedgerOutlookShell({ onNavigate, switcher }: LedgerOutlookShellProps = {}): React.JSX.Element {
+export function LedgerOutlookShell({ onNavigate }: LedgerOutlookShellProps = {}): React.JSX.Element {
   const { t } = useTranslation()
   const { has, isLoading: loadingCapabilities } = useCapabilities()
-  const canSend = has('ledger.send')
+  const canSend = canSendEmail(has)
+  const switcher = useLedgerTabs()
   // The expanded rails and message list alone take 860px. Use the same
   // list → reader navigation and sheets on tablets as on phones.
   const [compactQuery] = useState(() => window.matchMedia('(max-width: 1199px)'))

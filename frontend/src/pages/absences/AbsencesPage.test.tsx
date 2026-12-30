@@ -151,7 +151,7 @@ function renderPageWithLedgerProbe() {
       <MemoryRouter initialEntries={['/']}>
         <Routes>
           <Route path="/" element={<AbsencesPage />} />
-          <Route path="/ledger" element={<LedgerProbe />} />
+          <Route path="/ledger/email" element={<LedgerProbe />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,

@@ -29,6 +29,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { serviceHref } from '@/lib/quickActions'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
+import { EMAIL_CAP, canOpenPapers } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 
 // ─── types ────────────────────────────────────────────────────────────────────
@@ -235,7 +236,7 @@ export function ReturnedFormCard({ result, file, onDismiss }: ReturnedFormCardPr
             <span className="text-sm font-medium text-success">
               {outcome === 'approved' ? t('intake.returnedForm.approved') : t('intake.returnedForm.attached', { ref: result.ref_number })}
             </span>
-            {has('books.view') && <Link to={`/books/${result.book_id}`} className="inline-flex min-h-11 items-center text-sm font-medium text-primary-text hover:underline">
+            {canOpenPapers(has) && <Link to={`/books/${result.book_id}`} className="inline-flex min-h-11 items-center text-sm font-medium text-primary-text hover:underline">
               {t('intake.returnedForm.viewRecord')}
             </Link>}
           </div>
@@ -397,7 +398,7 @@ function ExternalCard({ result, file, onDismiss }: ExternalCardProps): React.JSX
               {has('documents.generate') && <Button type="button" variant="outline" onClick={() => navigate('/services')}>
                 {t('intake.external.openForm')}
               </Button>}
-              {has('ledger.view') && <Button type="button" variant="outline" onClick={() => navigate('/ledger?tab=email')}>
+              {has(EMAIL_CAP) && <Button type="button" variant="outline" onClick={() => navigate('/ledger/email')}>
                 {t('intake.external.logLedger')}
               </Button>}
             </>

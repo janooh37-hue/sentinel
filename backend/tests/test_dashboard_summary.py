@@ -272,7 +272,13 @@ def test_summary_sections_require_their_source_capabilities(db_session):
         user.id,
         [
             (cap, "deny", None)
-            for cap in ["books.view", "ledger.view", "violations.view", "leaves.view"]
+            for cap in [
+                "books.view",
+                "books.ledger",
+                "ledger.view",
+                "violations.view",
+                "leaves.view",
+            ]
         ],
     )
     summary = dashboard_service.get_summary(db, user=user, today=TODAY)

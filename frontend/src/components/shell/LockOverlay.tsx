@@ -17,6 +17,7 @@ import { useAuth } from '@/lib/authContext'
 import type { LockWeather } from '@/lib/lockWeather'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useIdentity } from '@/lib/useIdentity'
+import { EMAIL_CAP } from '@/lib/paperAccess'
 import { ledgerUnreadCountKey } from '@/lib/useLedgerUnreadCount'
 import { formatWeatherNumber } from '@/lib/useLocalWeather'
 import { scopedRoleOf } from '@/lib/scopedRole'
@@ -283,7 +284,7 @@ function DesktopLockScreen({ now, ...unlock }: LockPasswordActions & { now: Date
   const { user } = useAuth()
   const fleet = scopedRoleOf(user) === 'fleet_reporter'
   const { has } = useCapabilities()
-  const canViewLedger = has('ledger.view')
+  const canViewLedger = has(EMAIL_CAP)
   const { identity } = useIdentity()
   const activityQuery = useQuery({
     queryKey: ['lock-screen', 'doc-activity'],

@@ -29,6 +29,7 @@ import { PullToRefresh } from '@/components/refresh/PullToRefresh'
 import { scopedReporterActionFor } from '@/components/books/book-detail-drawer-utils'
 import { addToBasket } from '@/lib/emailBasket'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { canSendEmail } from '@/lib/paperAccess'
 import { cn } from '@/lib/utils'
 import { reportReviewOf, sealDescriptor, signedSourceOf, type ReportReview } from './bookStateLabel'
 import { InboxUnreadDot } from './InboxUnreadDot'
@@ -106,6 +107,7 @@ export function BooksMobileList({
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set())
   const canBulk = !isScopedRole
   const canDelete = canBulk && has('books.delete')
+  const canSendMail = canBulk && canSendEmail(has)
   // Drop ticks for rows that left the list (filter relaxed/tightened), so they
   // cannot silently reappear later. Adjusting state during render, guarded.
   if ([...picked].some((id) => !mobileRows.some((row) => row.id === id))) {
@@ -140,6 +142,7 @@ export function BooksMobileList({
   }
 
   const bulkAddToEmail = async (): Promise<void> => {
+    if (!canSendMail) return
     const results = await Promise.allSettled(pickedRows.map((row) => buildRecordBasketItem(row)))
     let built = 0
     let added = 0
@@ -285,14 +288,16 @@ export function BooksMobileList({
               </small>
             ) : null}
           </div>
-          <button
-            type="button"
-            onClick={() => void bulkAddToEmail()}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-surface-tinted px-3.5 text-[0.82em] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Inbox className="h-4 w-4" aria-hidden />
-            {t('basket.add')}
-          </button>
+          {canSendMail && (
+            <button
+              type="button"
+              onClick={() => void bulkAddToEmail()}
+              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-surface-tinted px-3.5 text-[0.82em] font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Inbox className="h-4 w-4" aria-hidden />
+              {t('basket.add')}
+            </button>
+          )}
           {canDelete ? (
             <button
               type="button"

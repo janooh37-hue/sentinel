@@ -27,7 +27,7 @@ def _can_use_post(db: Session, user: User) -> bool:
     return (
         user.status == "active"
         and not is_scoped_role(user)
-        and perm_service.has_capability(db, user, "books.view")
+        and perm_service.has_capability(db, user, "books.ledger")
     )
 
 
@@ -37,6 +37,17 @@ def _type_visible_books(db: Session, user: User) -> Select[int]:
     # and permits must not bypass the service/category gates on this surface.
     record_type = book_service._record_type_clause(db, user)
     return stmt.where(record_type) if record_type is not None else stmt
+
+
+def _permit_levels(db: Session, user: User) -> tuple[str, ...]:
+    """Levels a delivery permit can open to ``user``.
+
+    A Records reader already opens every General record their record types allow, so
+    only a Directed one needs the sender's permission. Without ``books.view`` a
+    linked General record needs it too."""
+    if perm_service.has_capability(db, user, "books.view"):
+        return ("directed",)
+    return ("directed", "general")
 
 
 def visible_book_ids(db: Session, user: User) -> Select[int]:
@@ -70,7 +81,7 @@ def permitted_reference_posts(db: Session, user: User, q: str) -> Select[int]:
             func.json_extract(permit.c.value, "$.user_id") == user.id,
             PostBook.book_id.in_(
                 _type_visible_books(db, user).where(
-                    Book.confidentiality == "directed",
+                    Book.confidentiality.in_(_permit_levels(db, user)),
                     Book.ref_number.icontains(q, autoescape=True),
                 )
             ),
@@ -84,6 +95,7 @@ def _book_access(
     if not book_ids or not _can_use_post(db, user):
         return {}
     full = book_service.full_read_access_clause(db, user)
+    levels = _permit_levels(db, user)
     stmt = (
         _type_visible_books(db, user)
         .where(Book.id.in_(book_ids))
@@ -92,7 +104,7 @@ def _book_access(
     return {
         book_id: "full" if can_read else "eligible"
         for book_id, can_read, level in db.execute(stmt).tuples()
-        if can_read or level == "directed"
+        if can_read or level in levels
     }
 
 

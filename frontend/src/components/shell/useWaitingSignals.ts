@@ -12,6 +12,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
+import { BOOKS_LEDGER_CAP, EMAIL_CAP, RECORDS_CAP } from '@/lib/paperAccess'
 import { useApprovalSummary } from '@/lib/useApprovalSummary'
 import { useLedgerUnreadCount } from '@/lib/useLedgerUnreadCount'
 import { useInboxSummary } from '@/pages/books/useInboxCount'
@@ -33,9 +34,10 @@ export function useWaitingSignals(enabled: boolean): Partial<Record<WaitingSigna
     staleTime: 5 * 60_000,
   })
   const capabilities = capabilitiesQuery.data
-  const canViewBooks = capabilities?.includes('books.view') === true
+  const canViewBooks = capabilities?.includes(RECORDS_CAP) === true
   const canEditBooks = capabilities?.includes('books.edit') === true
-  const canViewLedger = capabilities?.includes('ledger.view') === true
+  const canUseBooksLedger = capabilities?.includes(BOOKS_LEDGER_CAP) === true
+  const canViewLedger = capabilities?.includes(EMAIL_CAP) === true
 
   const approvalSummaryQuery = useApprovalSummary()
   const scanBackQuery = useQuery({
@@ -45,7 +47,7 @@ export function useWaitingSignals(enabled: boolean): Partial<Record<WaitingSigna
     staleTime: STALE_TIME,
   })
   const ledgerUnreadQuery = useLedgerUnreadCount(authenticated && canViewLedger)
-  const inboxQuery = useInboxSummary(authenticated && canViewBooks)
+  const inboxQuery = useInboxSummary(authenticated && canUseBooksLedger)
 
   const signals: Partial<Record<WaitingSignalId, number>> = {}
   if (approvalSummaryQuery.isSuccess && !approvalSummaryQuery.isError) {
@@ -57,7 +59,7 @@ export function useWaitingSignals(enabled: boolean): Partial<Record<WaitingSigna
   if (authenticated && canViewLedger && ledgerUnreadQuery.isSuccess && !ledgerUnreadQuery.isError) {
     signals.ledgerUnread = ledgerUnreadQuery.data.count
   }
-  if (inboxQuery.isSuccess && !inboxQuery.isError) {
+  if (authenticated && canUseBooksLedger && inboxQuery.isSuccess && !inboxQuery.isError) {
     signals.inbox = inboxQuery.data.unread
   }
 

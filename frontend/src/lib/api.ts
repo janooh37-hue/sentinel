@@ -663,6 +663,13 @@ export interface AdminUserCreateRequest {
   employee_id: string | null
   display_name?: string | null
   role: UserRole
+  /** Differences from the role, saved with the account itself. */
+  permissions: InitialPermission[]
+}
+
+export interface InitialPermission {
+  capability: string
+  effect: PermissionEffect
 }
 
 export interface AdminUserCreateResult {
@@ -732,6 +739,16 @@ export interface UserPermissionRead {
   effective: string[]
   role_defaults: string[]
   overrides: Record<string, PermissionEffect>
+  /** Held only until a set time. */
+  temporary: string[]
+  /** The most a fixed-scope role can hold; null when the role has no ceiling. */
+  ceiling: string[] | null
+}
+
+export interface RolePermissionRead {
+  role: UserRole
+  role_defaults: string[]
+  ceiling: string[] | null
 }
 
 // Phase 07 — Ledger
@@ -3332,8 +3349,8 @@ export const api = {
    * it is never retained or shown again after this call returns. */
   createAuthUser: (body: AdminUserCreateRequest) =>
     request<AdminUserCreateResult>('POST', '/auth/users', body),
-  approveAuthUser: (id: number, role: string, employee_id: string | null) =>
-    request<AdminUserRead>('POST', `/auth/users/${id}/approve`, { role, employee_id }),
+  approveAuthUser: (id: number, role: string, employee_id: string | null, permissions: InitialPermission[]) =>
+    request<AdminUserRead>('POST', `/auth/users/${id}/approve`, { role, employee_id, permissions }),
   rejectAuthUser: (id: number, reason?: string | null) =>
     request<AdminUserRead>('POST', `/auth/users/${id}/reject`, { reason }),
   resetAuthPassword: (id: number, password: string) =>
@@ -3371,6 +3388,9 @@ export const api = {
   /** A user's effective caps + overrides (admin-only). */
   getUserPermissions: (id: number) =>
     request<UserPermissionRead>('GET', `/auth/users/${id}/permissions`),
+  /** What a role starts with, before the account exists. */
+  getRolePermissions: (role: UserRole) =>
+    request<RolePermissionRead>('GET', `/auth/roles/${role}/permissions`),
   /** Set/clear one per-user override (effect null = revert to role default). */
   setUserPermission: (id: number, capability: string, effect: PermissionEffect | null) =>
     request<UserPermissionRead>('PUT', `/auth/users/${id}/permissions`, {

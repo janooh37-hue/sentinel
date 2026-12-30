@@ -38,7 +38,7 @@ from app.services.ld_tasks_visibility import projection_stints
 router = APIRouter(
     prefix="/book-post",
     tags=["Books Ledger"],
-    dependencies=[Depends(require_capability("books.view"))],
+    dependencies=[Depends(require_capability("books.ledger"))],
 )
 DB = Annotated[Session, Depends(get_db)]
 

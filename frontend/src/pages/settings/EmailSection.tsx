@@ -31,6 +31,8 @@ import type { EmailAccountRead, EmailAccountUpsert } from '@/lib/api'
 import { ledgerUnreadCountKey } from '@/lib/useLedgerUnreadCount'
 import { parseUtcMs } from '@/lib/time'
 import { useIdentity } from '@/lib/useIdentity'
+import { useCapabilities } from '@/lib/useCapabilities'
+import { EMAIL_MANAGE_CAP } from '@/lib/paperAccess'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { SignatureSection } from './SignatureSection'
 
@@ -115,14 +117,17 @@ const GROUP_LEGEND = 'mb-3 text-[0.86em] font-semibold text-foreground'
 // EmailSection
 // ---------------------------------------------------------------------------
 
-export function EmailSection(): React.JSX.Element {
+export function EmailSection(): React.JSX.Element | null {
   const { t, i18n } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const qc = useQueryClient()
+  const { has } = useCapabilities()
+  const canManage = has(EMAIL_MANAGE_CAP)
 
   const accountQuery = useQuery({
     queryKey: ['email-account'],
     queryFn: () => api.getEmailAccount(),
+    enabled: canManage,
     staleTime: 5_000,
   })
 
@@ -282,6 +287,8 @@ export function EmailSection(): React.JSX.Element {
             }),
           })
         : t('settings.email.syncManualOnly')
+
+  if (!canManage) return null
 
   return (
     <section className="rounded-2xl bg-surface p-4 sm:p-6">

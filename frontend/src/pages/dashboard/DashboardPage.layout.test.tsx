@@ -408,6 +408,7 @@ describe('packed per-user dashboard', () => {
 
   it('removes unavailable entries before packing and from the add catalog', async () => {
     state.denied.add('books.view')
+    state.denied.add('books.ledger')
     state.denied.add('leaves.view')
     state.received = []
     renderPage()

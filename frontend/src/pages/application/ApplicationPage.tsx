@@ -104,6 +104,7 @@ import { canViewDutyCover, DUTY_COVER_SERVICE_PATH } from '@/lib/dutyCover'
 import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { canViewFridayDuty, fridayDutyHref } from '@/lib/fridayDutyAccess'
+import { RECORDS_CAP, canOpenPapers, canSendEmail, canWriteCategory } from '@/lib/paperAccess'
 import { canUseDocumentServices } from '@/lib/servicePermissions'
 import { useIsMobile } from '@/lib/useIsMobile'
 
@@ -270,6 +271,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   const isAr = i18n.language.startsWith('ar')
   const { has, isLoading: capabilitiesLoading } = useCapabilities()
   const canUseDocumentCatalog = canUseDocumentServices(has)
+  const canSendMail = canSendEmail(has)
   const operator = useContext(AuthContext)?.user
   const scoped = scopedRoleOf(operator) !== null
 
@@ -431,7 +433,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   const isAdminCategory = selectedMeta?.category === 'admin'
   const isInmateService = selectedTemplate === 'Inmate Conduct Violations'
   const mode = searchParams.get('mode')
-  const inmateEntryMode: InmateEntryMode = isInmateService && mode === 'stats' && has('books.view')
+  const inmateEntryMode: InmateEntryMode = isInmateService && mode === 'stats' && has(RECORDS_CAP)
     ? 'stats'
     : isInmateService && mode === 'upload' ? 'upload' : 'create'
   const statsMonth = searchParams.get('stats_month') ?? ''
@@ -1515,7 +1517,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       category: t(`application.formList.${tpl.category}`),
       emoji: emojiForTemplate(tpl.id),
       artwork: artworkForTemplate(tpl.id),
-      basketCount: basketCounts[tpl.id] ?? 0,
+      basketCount: canSendMail ? (basketCounts[tpl.id] ?? 0) : 0,
       hasCode: tpl.has_code,
       onSelect: () => openService(tpl.id),
     })
@@ -1532,7 +1534,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
         artwork: 'inmate-approved-upload',
         onSelect: () => navigate(`${inmateHref}?mode=upload`),
       })
-      if (has('books.view')) {
+      if (has(RECORDS_CAP)) {
         const statsTitle = t('application.approvedViolation.monthlyStatistics')
         tileMap.set(INMATE_MONTHLY_STATS_ID, {
           id: INMATE_MONTHLY_STATS_ID,
@@ -1736,7 +1738,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                 >
                   {t('application.approvedViolation.uploadApproved')}
                 </Button>
-                {has('books.view') && (
+                {has(RECORDS_CAP) && (
                   <Button
                     type="button"
                     size="sm"
@@ -1770,7 +1772,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                       detail={t('application.approvedViolation.approvedCopyFiled')}
                     />
                     <div className="flex flex-wrap justify-end gap-2">
-                      {has('books.view') && (
+                      {has(RECORDS_CAP) && (
                         <Button
                           type="button"
                           variant="link"
@@ -1796,7 +1798,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                 )}
               </section>
             )}
-            {isInmateService && inmateEntryMode === 'stats' && has('books.view') && (
+            {isInmateService && inmateEntryMode === 'stats' && has(RECORDS_CAP) && (
               <section className="rounded-2xl bg-surface px-3 py-4 sm:px-7 sm:py-6">
                 <StatisticsTab />
               </section>
@@ -1947,7 +1949,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                             }
                             setClassificationCode(code)
                           }}
-                          isClassificationAllowed={scoped ? (code) => has(`books.category.${code}`) : undefined}
+                          isClassificationAllowed={(code) => canWriteCategory(has, code)}
                           bodyMode={bodyMode}
                           onBodyModeChange={(mode) => {
                             invalidateReview()
@@ -2043,7 +2045,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                         onDone={handleJobDone}
                         onFailed={handleJobDone}
                         onExitPreview={generateMutation.variables?.commit === false ? exitPreview : undefined}
-                        canCheckRecords={has('books.view')}
+                        canCheckRecords={canOpenPapers(has)}
+                        checkRecordsHref={has(RECORDS_CAP) ? '/books' : '/ledger'}
                         onPollingStopped={() => {
                           if (pendingCommitToastRef.current !== undefined) {
                             toast.warning(t('application.jobStatus.unknown'), { id: pendingCommitToastRef.current })
@@ -2096,7 +2099,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                     />
                   )}
 
-                  {lastSaved && !isAdminCategory && selectedEmployee && employeeQuery.data && (
+                  {lastSaved && canSendMail && !isAdminCategory && selectedEmployee && employeeQuery.data && (
                     <div className="mt-4 flex justify-end">
                       <Button
                         type="button"

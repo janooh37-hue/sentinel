@@ -27,8 +27,18 @@ from app.core.roles import (
 SERVICE_CAP_PREFIX: Final[str] = "books.service."
 SERVICE_RECORDS_CAP_PREFIX: Final[str] = "books.servicerecords."
 CATEGORY_CAP_PREFIX: Final[str] = "books.category."
+#: Limits what a person may WRITE as a General Book; seeing records is
+#: ``books.category.*``. Granted by default, deny-only.
+WRITE_CATEGORY_CAP_PREFIX: Final[str] = "books.writecategory."
+#: Either one lets a person open papers. ``books.view`` browses the whole
+#: register; ``books.ledger`` alone reaches only papers they wrote, received
+#: or were assigned (``book_service``).
+PAPER_ACCESS_CAPS: Final[tuple[str, ...]] = ("books.view", "books.ledger")
 CLASSIFICATION_CATEGORY_CAPABILITY_IDS: Final[frozenset[str]] = frozenset(
     f"{CATEGORY_CAP_PREFIX}{classification.code}" for classification in CLASSIFICATIONS
+)
+WRITE_CATEGORY_CAPABILITY_IDS: Final[frozenset[str]] = frozenset(
+    f"{WRITE_CATEGORY_CAP_PREFIX}{classification.code}" for classification in CLASSIFICATIONS
 )
 SERVICE_CAPABILITY_IDS: Final[frozenset[str]] = frozenset(
     f"{SERVICE_CAP_PREFIX}{service_id}" for service_id in (*SERVICE_IDS, OTHER_SERVICE_ID)
@@ -336,8 +346,18 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
         "books",
         "View records",
         "عرض السجلات",
-        "Browse the records register.",
-        "تصفّح سجل السجلات.",
+        "Open the Records page and browse the register.",
+        "فتح صفحة المستندات وتصفّح السجل.",
+    ),
+    Capability(
+        "books.ledger",
+        "books_ledger",
+        "Use Books Ledger",
+        "استخدام المراسلات",
+        "Send and receive internal correspondence. Without Records, only books the "
+        "person wrote, received or was assigned can be opened.",
+        "إرسال المراسلات الداخلية واستلامها. من دون «المستندات» لا يفتح الشخص إلا "
+        "الكتب التي كتبها أو استلمها أو أُسندت إليه.",
     ),
     Capability(
         "books.create",
@@ -543,26 +563,26 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
     Capability(
         "ledger.view",
         "ledger",
-        "View ledger",
-        "عرض سجل المراسلات",
-        "Read correspondence ledger entries.",
-        "قراءة قيود سجل المراسلات.",
+        "Open Email",
+        "فتح البريد الإلكتروني",
+        "Open the Email page and read messages.",
+        "فتح صفحة البريد الإلكتروني وقراءة الرسائل.",
     ),
     Capability(
         "ledger.create",
         "ledger",
-        "Create entries, contacts & recipient lists",
-        "إنشاء القيود وجهات الاتصال وقوائم المستلمين",
-        "Create ledger entries, contacts, and recipient lists.",
-        "إنشاء قيود السجل وجهات الاتصال وقوائم المستلمين.",
+        "Create emails, contacts & recipient lists",
+        "إنشاء الرسائل وجهات الاتصال وقوائم المستلمين",
+        "Create email entries, contacts, and recipient lists.",
+        "إنشاء قيود البريد وجهات الاتصال وقوائم المستلمين.",
     ),
     Capability(
         "ledger.edit",
         "ledger",
-        "Edit entries & address book",
-        "تعديل القيود وجهات الاتصال",
-        "Edit entries and lists, flag, star, and attach files.",
-        "تعديل القيود والقوائم والتمييز والإسناد النجمي وإرفاق الملفات.",
+        "Edit emails & address book",
+        "تعديل الرسائل وجهات الاتصال",
+        "Edit email entries and lists, flag, star, and attach files.",
+        "تعديل قيود البريد والقوائم والتمييز والإسناد النجمي وإرفاق الملفات.",
     ),
     Capability(
         "ledger.send",
@@ -575,10 +595,10 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
     Capability(
         "ledger.delete",
         "ledger",
-        "Delete entries, contacts & recipient lists",
-        "حذف القيود وجهات الاتصال وقوائم المستلمين",
-        "Remove ledger entries, contacts, and recipient lists.",
-        "حذف قيود السجل وجهات الاتصال وقوائم المستلمين.",
+        "Delete emails, contacts & recipient lists",
+        "حذف الرسائل وجهات الاتصال وقوائم المستلمين",
+        "Remove email entries, contacts, and recipient lists.",
+        "حذف قيود البريد وجهات الاتصال وقوائم المستلمين.",
     ),
     Capability(
         "email.manage",
@@ -772,6 +792,7 @@ _OPERATOR_CAPS: Final[frozenset[str]] = frozenset(
         "documents.duty_transfer",
         "documents.scan",
         "books.view",
+        "books.ledger",
         "permits.view",
         "ledger.view",
         "ledger.create",
@@ -864,6 +885,8 @@ FLEET_REPORTER_CAPS: Final[frozenset[str]] = frozenset(
         "vehicles.edit",
         f"{CATEGORY_CAP_PREFIX}7/1",
         f"{CATEGORY_CAP_PREFIX}11/1",
+        f"{WRITE_CATEGORY_CAP_PREFIX}7/1",
+        f"{WRITE_CATEGORY_CAP_PREFIX}11/1",
         *(f"{SERVICE_CAP_PREFIX}{service}" for service in _FLEET_REPORTER_SERVICES),
         *(f"{SERVICE_RECORDS_CAP_PREFIX}{service}" for service in _FLEET_REPORTER_SERVICES),
     }
@@ -893,12 +916,15 @@ __all__ = [
     "FLEET_REPORTER_CAPS",
     "INMATE_REPORTER_CAPS",
     "OPT_IN_SERVICE_IDS",
+    "PAPER_ACCESS_CAPS",
     "ROLE_DEFAULTS",
     "SENSITIVE_CAPABILITY_IDS",
     "SERVICE_CAPABILITY_IDS",
     "SERVICE_CAP_PREFIX",
     "SERVICE_RECORDS_CAPABILITY_IDS",
     "SERVICE_RECORDS_CAP_PREFIX",
+    "WRITE_CATEGORY_CAPABILITY_IDS",
+    "WRITE_CATEGORY_CAP_PREFIX",
     "Capability",
     "default_caps_for_role",
 ]

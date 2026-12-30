@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import type { SessionUser } from '@/lib/api'
 import { copyToClipboard } from '@/lib/clipboard'
 import { toast } from '@/lib/toast'
+import { canOpenPapers } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { WordReportForm } from './InmateReporterApplication'
@@ -23,7 +24,7 @@ export function FleetReporterApplication({ user, generalBookForm }: { user: Sess
   const { slug } = useParams<{ slug?: string }>()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
-  const canCreate = has('documents.generate') && has('books.view')
+  const canCreate = has('documents.generate') && canOpenPapers(has)
   const canReviseGeneralBook = canCreate && has('books.service.General Book') && /^\d+$/.test(searchParams.get('revise') ?? '')
   const canReport = canCreate && has('books.service.Report')
   const allowed = capabilitiesLoading || !slug || (slug === 'general_book' && canReviseGeneralBook) || (slug === 'report' && canReport)

@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
   addToBasket: vi.fn(() => ({ added: true, key: 'k' })),
   buildItem: vi.fn(async (book: { id: number }) => ({ bookId: book.id })),
+  denied: new Set<string>(),
 }))
 
 vi.mock('react-i18next', () => ({
@@ -30,7 +31,11 @@ vi.mock('react-i18next', () => ({
 }))
 vi.mock('@/lib/toast', () => ({ toast: mocks.toast }))
 vi.mock('@/lib/useCapabilities', () => ({
-  useCapabilities: () => ({ capabilities: new Set(), isLoading: false, has: () => true }),
+  useCapabilities: () => ({
+    capabilities: new Set(),
+    isLoading: false,
+    has: (cap: string) => !mocks.denied.has(cap),
+  }),
 }))
 vi.mock('./RecordDeleteProvider', () => ({
   useRecordDelete: () => ({ scheduleDelete: mocks.scheduleDelete, pendingIds: mocks.pending }),
@@ -137,6 +142,7 @@ beforeEach(() => {
   mocks.toast.error.mockClear()
   mocks.addToBasket.mockClear()
   mocks.buildItem.mockClear()
+  mocks.denied.clear()
   Element.prototype.scrollIntoView = vi.fn()
 })
 
@@ -239,6 +245,14 @@ describe('BooksMobileList select mode', () => {
     act(() => view.setRows([book(1), book(2), book(3, { approval_state: 'approved' })]))
     expect(screen.queryByText(/books\.list\.selected/)).not.toBeInTheDocument()
     expect(box('G-2026-001')).not.toBeChecked()
+  })
+
+  it.each(['ledger.send', 'ledger.view'])('does not offer bulk Add to email without %s', async (missing) => {
+    mocks.denied.add(missing)
+    renderList()
+    await userEvent.click(screen.getByRole('button', { name: 'books.list.select' }))
+    await userEvent.click(box('G-2026-001'))
+    expect(screen.queryByRole('button', { name: 'basket.add' })).not.toBeInTheDocument()
   })
 
   it('bulk Add to email adds every picked record to the basket', async () => {

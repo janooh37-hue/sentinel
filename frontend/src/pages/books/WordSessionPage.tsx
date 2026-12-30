@@ -6,6 +6,7 @@ import { toast } from '@/lib/toast'
 
 import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import { AuthContext } from '@/lib/authContext'
+import { RECORDS_CAP } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { Button } from '@/components/ui/button'
@@ -104,7 +105,7 @@ export function WordSessionPage(): React.JSX.Element {
     if (ledgerReturn && 'draftId' in ledgerReturn) navigate(booksLedgerHref(ledgerReturn), { replace: true })
     else if (window.history.state?.idx > 0) navigate(-1)
     else if (ledgerReturn) navigate(booksLedgerHref(ledgerReturn), { replace: true })
-    else navigate('/books')
+    else navigate(has(RECORDS_CAP) ? '/books' : '/ledger')
   }
   const discardMutation = useMutation({
     mutationFn: () => api.discardWordSession(bookId),

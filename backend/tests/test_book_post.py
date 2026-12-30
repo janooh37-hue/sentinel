@@ -418,7 +418,7 @@ def test_restricted_secret_and_directed_permit_do_not_confer_record_access(
 
 def test_denied_books_hides_mailbox(mail):
     mail.use(3)
-    mail.db.add(UserPermission(user_id=mail.actor.id, capability="books.view", effect="deny"))
+    mail.db.add(UserPermission(user_id=mail.actor.id, capability="books.ledger", effect="deny"))
     mail.db.commit()
     mail.call("GET", status=403)
     assert mail.actor.id not in {person["id"] for person in mail.use(0).call("GET", "/people")}
@@ -767,3 +767,32 @@ def test_upgrade_mirrors_historical_branches_without_inventing_views(tmp_path: P
             command.downgrade(config, "0134_document_owner_index")
     finally:
         engine.dispose()
+
+
+def test_linked_general_book_opens_for_a_ledger_only_reader_once_permitted(mail):
+    db = mail.db
+    db.add(BookCategory(id="LNK", prefix="LNK"))
+    db.flush()
+    book = Book(
+        category_id="LNK", ref_number="LNK-1", subject="Roster", created_by_user_id=mail.actor.id
+    )
+    db.add(book)
+    db.flush()
+    version = BookVersion(book_id=book.id, version_no=1, fields={"subject": "Roster"})
+    db.add(version)
+    db.add(UserPermission(user_id=mail.users[1].id, capability="books.view", effect="deny"))
+    db.commit()
+
+    draft = mail.draft([1, 2], books=[book.id])
+    # The Records reader needs nothing; the ledger-only reader needs the sender's permission.
+    warnings = mail.call("GET", f"/drafts/{draft['id']}/check")
+    assert [(item["user_id"], item["eligible"]) for item in warnings] == [(mail.users[1].id, True)]
+    permit = {key: warnings[0][key] for key in ("user_id", "book_id", "version_id")}
+    allowed = mail.send(draft, [permit])
+    restricted = mail.send(mail.draft([1], books=[book.id]))
+
+    mail.use(1)
+    assert mail.call("GET", f"/{allowed['id']}")["links"][0]["access"] == "limited"
+    assert mail.call("GET", f"/{restricted['id']}")["links"][0]["access"] == "restricted"
+    # The permit is for that message, never for the record itself.
+    assert mail.client.get(f"/api/v1/books/{book.id}").status_code == 403

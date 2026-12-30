@@ -13,6 +13,11 @@ import { toast } from '@/lib/toast'
 import { useIdentity } from '@/lib/useIdentity'
 import { EmailSection } from './EmailSection'
 
+const caps = vi.hoisted(() => ({ canManage: true }))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({ has: (cap: string) => caps.canManage && cap === 'email.manage' }),
+}))
+
 vi.mock('@/lib/api', async (orig) => {
   const real = await orig<typeof ApiModule>()
   return {
@@ -78,6 +83,7 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  caps.canManage = true
   vi.mocked(useIdentity).mockReturnValue({
     identity: { email: 'me@gssg.ae', linked: true, role: 'admin', is_admin: true, is_manager: false },
     isAdmin: true,
@@ -90,6 +96,12 @@ beforeEach(() => {
 })
 
 describe('EmailSection account form', () => {
+  it('is not rendered and does not query the mailbox without email.manage', () => {
+    caps.canManage = false
+    renderSection()
+    expect(api.getEmailAccount).not.toHaveBeenCalled()
+    expect(screen.queryByRole('textbox', { name: /Email address/ })).not.toBeInTheDocument()
+  })
   it.each([
     { linked: false, isAdmin: false },
     { linked: true, isAdmin: false },

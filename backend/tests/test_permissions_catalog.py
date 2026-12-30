@@ -120,6 +120,8 @@ def test_fleet_reporter_preset_is_exactly_its_fixed_ceiling():
             "vehicles.edit",
             "books.category.7/1",
             "books.category.11/1",
+            "books.writecategory.7/1",
+            "books.writecategory.11/1",
             *(f"books.service.{paper}" for paper in papers),
             *(f"books.servicerecords.{paper}" for paper in papers),
         }
@@ -144,7 +146,7 @@ def test_catalog_composes_bilingual_dynamic_entries_in_stable_order(db_session):
     db_session.commit()
 
     catalog = capability_catalog_service.list_catalog(db_session)
-    assert len(catalog) == len(CAPABILITIES) + (2 * (len(SERVICE_IDS) + 1)) + 15
+    assert len(catalog) == len(CAPABILITIES) + (2 * (len(SERVICE_IDS) + 1)) + 15 + 15
     assert len({entry.id for entry in catalog}) == len(catalog)
 
     dynamic = catalog[len(CAPABILITIES) :]
@@ -160,6 +162,7 @@ def test_catalog_composes_bilingual_dynamic_entries_in_stable_order(db_session):
     assert [entry.id for entry in dynamic[:n_service_pairs]] == expected_pair_ids
     assert [entry.id for entry in dynamic[n_service_pairs:]] == [
         *[f"books.category.{tab}/1" for tab in range(1, 16)],
+        *[f"books.writecategory.{tab}/1" for tab in range(1, 16)],
     ]
 
     by_id = {entry.id: entry for entry in catalog}

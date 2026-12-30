@@ -55,7 +55,7 @@ def _can_use(db: Session, user: User) -> bool:
     return (
         user.status == "active"
         and not is_scoped_role(user)
-        and perm_service.has_capability(db, user, "books.view")
+        and perm_service.has_capability(db, user, "books.ledger")
     )
 
 

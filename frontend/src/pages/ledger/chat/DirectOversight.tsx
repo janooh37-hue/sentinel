@@ -8,6 +8,7 @@ import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle
 import { useAuth } from '@/lib/authContext'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
+import { BOOKS_LEDGER_CAP } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 
 import { ROUTING_ADMIN_CAP, useLedgerDirectory } from '../org/directory'
@@ -223,6 +224,6 @@ export function DirectOversight() {
   const { status, user } = useAuth()
   const directory = useLedgerDirectory(has(ROUTING_ADMIN_CAP))
   if (!directory.isSuccess || !directory.data.direct_oversight) return null
-  if (status !== 'authed' || !user || scopedRoleOf(user) !== null || !has('books.view') || !has(ROUTING_ADMIN_CAP)) return null
+  if (status !== 'authed' || !user || scopedRoleOf(user) !== null || !has(BOOKS_LEDGER_CAP) || !has(ROUTING_ADMIN_CAP)) return null
   return <OversightWorkspace key={user.id} userId={user.id} />
 }

@@ -1483,6 +1483,61 @@
         ]
       }
     },
+    "/api/v1/auth/roles/{role}/permissions": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Get Role Permissions",
+        "description": "What the role starts with, so access can be set before the account exists.",
+        "operationId": "get_role_permissions_api_v1_auth_roles__role__permissions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolePermissionRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "operator",
+                "manager",
+                "admin",
+                "inmate_reporter",
+                "fleet_reporter"
+              ],
+              "type": "string",
+              "title": "Role"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/auth/users/{user_id}/permissions": {
       "get": {
         "tags": [
@@ -16584,7 +16639,7 @@
           "books"
         ],
         "summary": "List Classifications",
-        "description": "Return the full government classification list. Gated on ``books.view``\nlike the rest of the register: an operator default, so every role holds it,\nbut a per-user deny must actually deny.",
+        "description": "Return the full government classification list, for anyone who can open\npapers; a per-user deny must actually deny.",
         "operationId": "list_classifications_api_v1_books_classifications_get",
         "responses": {
           "200": {
@@ -44388,6 +44443,14 @@
             ],
             "title": "Role",
             "default": "operator"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/InitialPermission"
+            },
+            "type": "array",
+            "maxItems": 400,
+            "title": "Permissions"
           }
         },
         "type": "object",
@@ -45364,6 +45427,21 @@
               }
             ],
             "title": "Employee Id"
+          },
+          "permissions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/InitialPermission"
+                },
+                "type": "array",
+                "maxItems": 400
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permissions"
           }
         },
         "type": "object",
@@ -67672,6 +67750,31 @@
         ],
         "title": "IncludedPapersRequest"
       },
+      "InitialPermission": {
+        "properties": {
+          "capability": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Capability"
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "grant",
+              "deny"
+            ],
+            "title": "Effect"
+          }
+        },
+        "type": "object",
+        "required": [
+          "capability",
+          "effect"
+        ],
+        "title": "InitialPermission",
+        "description": "One difference from the role's defaults, set with the account itself."
+      },
       "InmateViolationGroupIn": {
         "properties": {
           "group_id": {
@@ -79915,6 +80018,43 @@
         ],
         "title": "RevokeRevisionAccessRequest"
       },
+      "RolePermissionRead": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "role_defaults": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Role Defaults"
+          },
+          "ceiling": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "role_defaults",
+          "ceiling"
+        ],
+        "title": "RolePermissionRead",
+        "description": "What a role starts with, for setting access before the account exists."
+      },
       "RosterRowRead": {
         "properties": {
           "employee_id": {
@@ -80936,7 +81076,7 @@
               "$ref": "#/components/schemas/SetPermissionRequest"
             },
             "type": "array",
-            "maxItems": 200,
+            "maxItems": 400,
             "minItems": 1,
             "title": "Items"
           }
@@ -89829,6 +89969,27 @@
             },
             "type": "object",
             "title": "Overrides"
+          },
+          "temporary": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Temporary"
+          },
+          "ceiling": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling"
           }
         },
         "type": "object",
@@ -89838,7 +89999,9 @@
           "is_admin",
           "effective",
           "role_defaults",
-          "overrides"
+          "overrides",
+          "temporary",
+          "ceiling"
         ],
         "title": "UserPermissionRead",
         "description": "A user's effective capabilities + the per-capability override state.\n\n``effective`` is the resolved set (role defaults ± overrides). ``overrides``\nmaps capability id → ``grant``/``deny`` for the rows the admin has set.\n``role_defaults`` is the user's role preset, so the UI can show\ninherited-vs-overridden."

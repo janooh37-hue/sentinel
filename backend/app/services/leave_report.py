@@ -113,7 +113,7 @@ def sources(db: Session, user: User, files: LeaveReportFiles) -> list[GenerateAt
     """Pin the selected form revisions and recheck access for both outputs."""
     if files.attachments and not (
         perm_service.has_capability(db, user, "documents.generate")
-        and perm_service.has_capability(db, user, "books.view")
+        and perm_service.can_open_papers(db, user)
     ):
         raise AppError("FORBIDDEN", "Cannot add report attachments", http_status=403)
     ids = list(dict.fromkeys(files.document_ids))

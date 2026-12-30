@@ -218,7 +218,10 @@ def test_dynamic_capabilities_are_implicit_defaults_and_never_seeded(
         f"books.servicerecords.{service_id}" for service_id in (*SERVICE_IDS, OTHER_SERVICE_ID)
     }
     expected_dynamic = (
-        service_caps | service_record_caps | {f"books.category.{tab}/1" for tab in range(1, 16)}
+        service_caps
+        | service_record_caps
+        | {f"books.category.{tab}/1" for tab in range(1, 16)}
+        | {f"books.writecategory.{tab}/1" for tab in range(1, 16)}
     )
 
     # 2026-09-21 HR intake additions (permissions.OPT_IN_SERVICE_IDS) are
@@ -963,6 +966,7 @@ def test_approve_only_assignee_can_reach_signing_and_decide_denied_record(
         reviewer.id,
         [
             ("books.view", "deny", None),
+            ("books.ledger", "deny", None),
             ("books.category.15/1", "deny", None),
         ],
         actor=mirror_api.actor,
@@ -1572,7 +1576,7 @@ def test_bulk_replaces_unswept_expired_dynamic_grant(
         ),
     ],
 )
-def test_record_creating_routes_require_books_view(
+def test_record_creating_routes_require_paper_access(
     mirror_api: ApiHarness,
     path: str,
     payload: dict[str, object],
@@ -1583,11 +1587,10 @@ def test_record_creating_routes_require_books_view(
         role="manager",
         email=f"no-view-{path.replace('/', '-')}@test.ae",
     )
-    perm_service.set_user_override(
+    perm_service.set_user_overrides(
         mirror_api.db,
         manager.id,
-        "books.view",
-        "deny",
+        [("books.view", "deny", None), ("books.ledger", "deny", None)],
         actor=mirror_api.actor,
     )
     mirror_api.as_user(manager)

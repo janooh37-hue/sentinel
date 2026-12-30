@@ -466,7 +466,10 @@ def test_real_employee_preview_requires_save_screen_access(
     user = api_db.scalar(select(User).where(User.email == "preview@test.ae"))
     payload = {"template_id": template, "employee_id": "P1"}
     assert preview_client.post("/api/v1/notify/preview", json=payload).status_code == 200
-    perm_service.set_user_override(api_db, user.id, denied, "deny")
+    # Books Ledger alone can also open the save screen.
+    denials = [denied, "books.ledger"] if denied == "books.view" else [denied]
+    for capability in denials:
+        perm_service.set_user_override(api_db, user.id, capability, "deny")
     assert preview_client.post("/api/v1/notify/preview", json=payload).status_code == 403
     # Authorization precedes the employee lookup, including nonexistent ids.
     assert (

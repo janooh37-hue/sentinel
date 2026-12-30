@@ -22,6 +22,7 @@ import {
 import { approvalStageLabel, approverStep } from '@/components/books/reviewers'
 import { parseUtcMs } from '@/lib/time'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { canSendEmail } from '@/lib/paperAccess'
 
 import { deleteBlockReason, deleteReasonKey, isDeleteDraft } from './recordDelete'
 import { reportReviewOf } from './bookStateLabel'
@@ -316,7 +317,7 @@ function buildNextStep(book: BookRead, ctx: NextStepContext): NextStep {
     !scoped && ctx.canMutateCurrent && canFileSignedCopy(state, { canEdit: ctx.canEdit, canScan })
   const hasSignedCopy = state === 'approved' && Boolean(current?.signed_pdf_url)
   const canManageSignedPaper = book.can_write && hasSignedCopy && ctx.canEdit && ctx.canMutateCurrent && !scoped
-  const canEmail = !scoped
+  const canEmail = !scoped && canSendEmail(ctx.has)
 
   const emailDisabled: Partial<Record<ActionId, ReasonKey>> =
     canEmail && !ctx.hasDocument ? { email: 'books.reason.emailNoDoc' } : {}

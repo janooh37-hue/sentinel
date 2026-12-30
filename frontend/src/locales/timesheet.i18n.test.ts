@@ -360,7 +360,7 @@ const KEYS = [
   // the pointer at the page that owns employee creation (locked rule 8).
   'timesheet.openRecord',
   'timesheet.openLookup',
-  'access.permissions.domains.timesheet',
+  'access.permissions.groups.timesheet',
 ]
 
 describe('timesheet i18n parity', () => {

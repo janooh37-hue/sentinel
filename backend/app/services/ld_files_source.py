@@ -35,7 +35,7 @@ def require_source_user(db: Session, user: User, capability: str) -> None:
 
 
 def internal(db: Session, user: User, post_id: int, file_id: int, via: int | None) -> Source:
-    require_source_user(db, user, "books.view")
+    require_source_user(db, user, "books.ledger")
     post = book_post_read.context(db, user, post_id, via)
     file = book_post_service.attachment(db, post, file_id, user=user)
     return Source(file.name, file.size, (file.id,), lambda: file.data)
@@ -44,7 +44,7 @@ def internal(db: Session, user: User, post_id: int, file_id: int, via: int | Non
 def direct(db: Session, user: User, thread_id: int, file_id: int) -> Source:
     from app.services import ld_chat
 
-    require_source_user(db, user, "books.view")
+    require_source_user(db, user, "books.ledger")
     file, _ = ld_chat.get_file(db, user, thread_id, file_id)
     return Source(
         file.name,
