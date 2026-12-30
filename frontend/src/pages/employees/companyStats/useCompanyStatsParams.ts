@@ -27,6 +27,7 @@ export type CompanyStatsFilters = Filters & { range: DateRange; update(patch: Fi
 type DateError = 'missingDates' | 'reversedDates' | 'longRange'
 
 const DAY_MS = 86_400_000
+export const MAX_PERIOD_DAYS = 366
 const DEFAULT_PRESET = '3m'
 const DEFAULT_UNIT = 'days'
 const DEFAULT_TREND = 'absence'
@@ -40,13 +41,13 @@ function dateMilliseconds(iso: string): number {
 }
 
 /** The API may clamp a deep link's requested end, but it needs at least one closed day. */
-export function customRangeError({ from, to }: DateRange, closed: string): DateError | null {
+export function customRangeError({ from, to }: DateRange, closed: string, maxDays = MAX_PERIOD_DAYS): DateError | null {
   const start = dateMilliseconds(from)
   const requestedEnd = dateMilliseconds(to)
   if (!Number.isFinite(start) || !Number.isFinite(requestedEnd)) return 'missingDates'
   const end = Math.min(requestedEnd, dateMilliseconds(closed))
   if (start > end) return 'reversedDates'
-  if ((end - start) / DAY_MS + 1 > 366) return 'longRange'
+  if ((end - start) / DAY_MS + 1 > maxDays) return 'longRange'
   return null
 }
 

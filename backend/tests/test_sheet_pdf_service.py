@@ -227,3 +227,22 @@ def test_the_installed_browser_prints_a_bilingual_sheet(
         text = doc[0].get_text()
     assert "Leave report" in text
     assert any("\u0600" <= c <= "\u06ff" or "\ufb50" <= c <= "\ufeff" for c in text)
+
+
+def test_the_register_keeps_its_status_icons_and_colour_marks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sheet_pdf_service, "_stylesheet", lambda: "")
+    sheet = (
+        '<table><tbody><tr data-mark="absent"><td data-col="colState" onclick="x()">'
+        '<svg viewBox="0 0 24 24" stroke="currentColor"><circle cx="12" cy="12" r="10"></circle>'
+        '<path d="m15 9-6 6"></path></svg></td></tr></tbody></table>'
+    )
+
+    printed = sheet_pdf_service.document(sheet, lang="ar")
+
+    assert 'data-mark="absent"' in printed
+    assert 'data-col="colState"' in printed
+    assert '<circle cx="12" cy="12" r="10">' in printed
+    assert '<path d="m15 9-6 6">' in printed
+    assert "onclick" not in printed

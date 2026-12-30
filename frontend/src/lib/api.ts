@@ -15,7 +15,7 @@
 
 import i18n from 'i18next'
 
-import type { components, paths } from './api.types'
+import type { components, operations, paths } from './api.types'
 import type { EmployeeSite } from './employeeSite'
 import type { ExtractedFieldOut } from './extraction'
 // Employee-file statements (Activity statement view, Activity / Attendance prints).
@@ -108,6 +108,15 @@ export interface WorkforceCoverageParams {
   limit?: number
   cursor?: string
 }
+
+export type AttendancePeriodRow = components['schemas']['AttendancePeriodRowRead']
+export type AttendancePeriodRegister = components['schemas']['AttendancePeriodRead']
+export type AttendancePeriodParams = NonNullable<
+  operations['get_attendance_period_api_v1_workforce_attendance_period_get']['parameters']['query']
+>
+export type AttendancePeriodExportParams = NonNullable<
+  operations['export_attendance_period_api_v1_workforce_attendance_period_export_get']['parameters']['query']
+>
 
 export interface ListAttendanceDayParams {
   operational_date: string
@@ -1668,6 +1677,19 @@ function renewalForm(item: ExpiryItem, file: File): FormData {
   return form
 }
 
+/** The server's own browser prints the posted sheet, so the file matches «Print». */
+async function sheetPdf(path: string, body: object): Promise<Blob> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    cache: 'no-store',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) await unwrap<never>(res) // throws the error envelope as an ApiError
+  return base64ToBlob(await res.text())
+}
+
 export const api = {
   // --- system ---
   health: () => request<HealthResponse>('GET', '/system/health'),
@@ -1684,6 +1706,11 @@ export const api = {
   getEmployee: (id: string) => request<EmployeeRead>('GET', `/employees/${encodeURIComponent(id)}`),
   listAttendanceDay: (params: ListAttendanceDayParams, signal: AbortSignal) =>
     request<AttendanceDayPage>('GET', `/workforce/attendance/day${qs({ ...params })}`, undefined, signal),
+  getAttendancePeriod: (params: AttendancePeriodParams) =>
+    request<AttendancePeriodRegister>('GET', `/workforce/attendance/period${qs({ ...params })}`),
+  fetchAttendancePeriodExport: (params: AttendancePeriodExportParams, fallbackName: string) =>
+    fetchAttachment(`/workforce/attendance/period/export${qs({ ...params })}`, fallbackName),
+  attendanceRegisterPdf: (body: { html: string; lang: 'ar' | 'en' }) => sheetPdf('/workforce/attendance/register/pdf', body),
   getCompanyStats: (params: CompanyStatsParams) =>
     request<CompanyStats>('GET', `/workforce/attendance/company-stats${qs({ ...params })}`),
   fetchCompanyStatsExport: (
@@ -1872,17 +1899,7 @@ export const api = {
     request<LeaveReportSendResult>('POST', '/leaves/report/send', body),
   /** The printable report sheet printed to PDF by the server's browser,
    *  base64 over the wire (IDM-safe). */
-  leaveReportPdf: async (body: LeaveReportPdfRequest): Promise<Blob> => {
-    const res = await fetch(`${BASE}/leaves/report/pdf`, {
-      method: 'POST',
-      cache: 'no-store',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-    if (!res.ok) await unwrap<never>(res) // throws the error envelope as an ApiError
-    return base64ToBlob(await res.text())
-  },
+  leaveReportPdf: (body: LeaveReportPdfRequest): Promise<Blob> => sheetPdf('/leaves/report/pdf', body),
 
   // --- security permits (greenfield 2026-07) ---
   listPermits: (params: {

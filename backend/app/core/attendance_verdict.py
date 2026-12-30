@@ -1,9 +1,10 @@
 """Effective attendance verdicts shared with the register's rowState in attendanceModel.ts."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from math import ceil
-from typing import Literal
+from typing import Any, Literal
 
 RowState = Literal["verified", "late", "unpaired", "absent", "leave", "national_service", "pending"]
 
@@ -67,6 +68,22 @@ def arrival_minutes(scheduled_start_at: datetime, arrival_at: datetime) -> int:
     return max(0, offset // timedelta(minutes=1))
 
 
+#: The first raw punch under these reasons may be a departure.
+_NOT_AN_ARRIVAL = ("PUNCH_OUT_ONLY_INFERRED", "PUNCH_SEQUENCE_INVALID", PUNCH_ON_DAY_OFF)
+
+
+def shown_arrival(row: Mapping[str, Any]) -> datetime | None:
+    """The register's In time; mirrors ``inAt`` in attendanceModel.ts.
+
+    A punch shows before its evaluation runs. A correction is a full overlay, so
+    one that cleared the arrival does not bring the raw punch back.
+    """
+    arrival: datetime | None = row["first_in_at"]
+    if arrival is None and not row["corrected"] and row["reason_code"] not in _NOT_AN_ARRIVAL:
+        arrival = row["first_punch_at"]
+    return arrival
+
+
 def arrival_offset_minutes(
     scheduled_start_at: datetime, arrival_at: datetime | None, reason: str | None
 ) -> int | None:
@@ -74,11 +91,7 @@ def arrival_offset_minutes(
     # A lone directionless departure can still be the first raw scan on leave.
     if reason and reason.startswith("LEAVE_"):
         return None
-    if arrival_at is None or reason in (
-        "PUNCH_OUT_ONLY_INFERRED",
-        "PUNCH_SEQUENCE_INVALID",
-        PUNCH_ON_DAY_OFF,
-    ):
+    if arrival_at is None or reason in _NOT_AN_ARRIVAL:
         return None
     return arrival_minutes(scheduled_start_at, arrival_at)
 

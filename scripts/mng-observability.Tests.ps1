@@ -341,12 +341,40 @@ Describe 'mng operator status and logs' {
         Mock Get-MngServiceIdentity {
             [pscustomobject]@{ State = 'running'; ListenerPid = 42; Owned = $true; ExitCode = 0; ServiceSpecificExitCode = 0 }
         }
+        Mock Get-MngBackup { [pscustomobject]@{ state = 'current'; name = 'fixture'; age_hours = 7.5 } }
         $result = Invoke-MngOutputFixture { Show-MngStatus -Root $script:fixtureRoot -Service MngFixture }
         $result.Stdout | Should Match 'GSSG Manager - DEGRADED \(live_release_unverified\)'
         $result.Stdout | Should Match 'Loopback health contract passed'
         $result.Stdout | Should Match 'uptime 0 s'
         $result.Stdout | Should Match 'SCM exit 0; service exit 0'
         $result.Stdout | Should Match 'Deploy\s+: record missing'
+    }
+}
+
+Describe 'mng nightly backup evidence' {
+    BeforeEach {
+        $script:data = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $script:nightly = Join-Path $script:data 'backups/nightly'
+    }
+    function New-MngBackupFixture([double] $HoursAgo) {
+        $stamp = [datetime]::UtcNow.AddHours(-$HoursAgo).ToString('yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture)
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $script:nightly "gssg-backup-$stamp-000000-fixture")
+    }
+
+    It 'judges the newest copy by its name, not by when its folder was last opened' {
+        (Get-MngBackup $script:data).state | Should Be 'missing'
+        New-MngBackupFixture 36.03
+        (Get-MngBackup $script:data).state | Should Be 'late'
+        New-MngBackupFixture 8
+        $result = Get-MngBackup $script:data
+        $result.state | Should Be 'current'
+        [math]::Abs($result.age_hours - 8) -lt 0.2 | Should Be $true
+    }
+
+    It 'does not count a copy that never finished' {
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $script:nightly '.pending-fixture')
+        (Get-MngBackup $script:data).state | Should Be 'missing'
+        (Get-MngBackup '').state | Should Be 'unknown'
     }
 }
 
@@ -365,6 +393,8 @@ Describe 'mng status metrics and doctor' {
         Mock Get-MngServiceIdentity { $script:identity }
         Mock Get-MngRelease { $script:release }
         Mock Get-MngRecentIssues { $script:issues }
+        $script:backup = [pscustomobject]@{ state = 'current'; name = 'fixture'; age_hours = 7.5 }
+        Mock Get-MngBackup { $script:backup }
         Mock Get-MngHostSnapshot {
             [pscustomobject]@{ state = 'available'; uptime_seconds = 180122
                 total_physical_bytes = 8GB; free_physical_bytes = 2GB; available_commit_bytes = 3GB }
@@ -404,6 +434,19 @@ Describe 'mng status metrics and doctor' {
         $json.listener.working_set_bytes | Should Be 0
         $json.host.state | Should Be 'unavailable'
         $json.status | Should Be 'READY'
+    }
+
+    It 'is not ready while the nightly database copy is <State>' -TestCases @(
+        @{ State = 'late'; Age = 40.0 }, @{ State = 'missing'; Age = $null }, @{ State = 'unknown'; Age = $null }
+    ) {
+        param($State, $Age)
+        $script:backup = [pscustomobject]@{ state = $State; name = $null; age_hours = $Age }
+        $json = (Invoke-MngOutputFixture { Show-MngStatus -Root $TestDrive -Service MngFixture -Json }).Stdout | ConvertFrom-Json
+        $json.status | Should Be 'DEGRADED'
+        $json.reasons -contains "backup_$State" | Should Be $true
+        $json.backup.state | Should Be $State
+        $json.next_command | Should Match 'GSSGManagerBackup'
+        (Invoke-MngOutputFixture { Show-MngStatus -Root $TestDrive -Service MngFixture }).Stdout | Should Match "Backup\s+: $State"
     }
 
     It 'does not add host queries or alter the summary used by service mutation commands' {
