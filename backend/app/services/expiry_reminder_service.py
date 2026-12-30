@@ -1,0 +1,112 @@
+"""Daily Web Push reminders for document expiry milestones.
+
+At most one push per user with ``expiry.view``, counts only (no names), and
+only on days when a document reaches 30, 14, 7 or 0 days left or a follow-up
+reaches exactly 14 days without news.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.clock import ORGANIZATION_TIMEZONE
+from app.db.models import Employee, ExpiryFollowup, User
+from app.schemas.employee import WORKING_STATUSES
+from app.services import perm_service, push_service
+
+log = logging.getLogger(__name__)
+
+_TITLE = "GSSG Manager"
+_URL = "/expiry?view=board"
+_THRESHOLD_DAYS = frozenset({30, 14, 7, 0})
+_FOLLOWUP_NEWS_DAYS = 14
+
+
+@dataclass(frozen=True)
+class ExpiryReminderResult:
+    sent: int
+    failed: int
+    documents: int
+    followups: int
+
+
+def recipients(db: Session) -> list[User]:
+    """Return active users currently allowed to view expiry."""
+    active_users = list(db.scalars(select(User).where(User.status == "active").order_by(User.id)))
+    return [user for user in active_users if perm_service.has_capability(db, user, "expiry.view")]
+
+
+def _local_date(stamp: datetime) -> date:
+    return stamp.replace(tzinfo=UTC).astimezone(ORGANIZATION_TIMEZONE).date()
+
+
+def _trigger_counts(db: Session, today: date) -> tuple[int, int]:
+    employees = list(db.scalars(select(Employee).where(Employee.status.in_(WORKING_STATUSES))))
+    by_id = {employee.id: employee for employee in employees}
+    documents = 0
+    for employee in employees:
+        for expiry in (employee.uae_id_expiry, employee.passport_expiry):
+            if expiry is not None and (expiry - today).days in _THRESHOLD_DAYS:
+                documents += 1
+    followups = 0
+    for row in db.scalars(select(ExpiryFollowup).where(ExpiryFollowup.closed_at.is_(None))):
+        record_employee = by_id.get(row.employee_id)
+        if record_employee is None:
+            continue
+        current = (
+            record_employee.uae_id_expiry
+            if row.doc_type == "uae_id"
+            else record_employee.passport_expiry
+        )
+        if current != row.expiry_date:
+            continue
+        if (today - _local_date(row.stage_since)).days == _FOLLOWUP_NEWS_DAYS:
+            followups += 1
+    return documents, followups
+
+
+def _messages(documents: int, followups: int) -> dict[str, tuple[str, str]]:
+    return {
+        "en": (
+            _TITLE,
+            "Document expiry\n"
+            f"Documents due a reminder: {documents} · "
+            f"Follow-ups without news for 14 days: {followups}",
+        ),
+        "ar": (
+            _TITLE,
+            "انتهاء صلاحية الوثائق\n"
+            f"الوثائق المستحقة للتذكير: {documents} · "
+            f"المتابعات بلا جديد منذ 14 يومًا: {followups}",
+        ),
+    }
+
+
+def send_due_reminders(db: Session, *, today: date) -> ExpiryReminderResult:
+    """Send one count-only push per expiry-viewer on a threshold day."""
+    documents, followups = _trigger_counts(db, today)
+    if documents == 0 and followups == 0:
+        return ExpiryReminderResult(sent=0, failed=0, documents=0, followups=0)
+    messages = _messages(documents, followups)
+    sent = 0
+    failed = 0
+    for user in recipients(db):
+        user_id = user.id
+        try:
+            delivered = push_service.send_to_user(db, user_id, messages, _URL)
+        except Exception:
+            db.rollback()
+            log.exception("expiry reminders: push failed for user %s", user_id)
+            failed += 1
+            continue
+        if delivered > 0:
+            sent += 1
+    return ExpiryReminderResult(sent=sent, failed=failed, documents=documents, followups=followups)
+
+
+__all__ = ["ExpiryReminderResult", "recipients", "send_due_reminders"]
