@@ -846,6 +846,9 @@ class DutyAssignmentEvent(Base):
     to_department: Mapped[str | None] = mapped_column(String(128), nullable=True)
     to_unit: Mapped[str | None] = mapped_column(String(128), nullable=True)
     to_post: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # Only on a move to the other site: both sites have units of the same name.
+    from_site: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    to_site: Mapped[str | None] = mapped_column(String(16), nullable=True)
     effective_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     document_id: Mapped[int | None] = mapped_column(
         ForeignKey("documents.id", ondelete="SET NULL"), nullable=True

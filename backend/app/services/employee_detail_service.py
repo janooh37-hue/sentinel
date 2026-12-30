@@ -22,12 +22,14 @@ Filter rules:
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import cast
 
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from app.core.employee_completeness import completeness as _completeness
 from app.core.employee_completeness import missing_fields as _missing_fields
+from app.core.employee_site import EmployeeSite
 from app.db import models
 from app.schemas import employee_detail as sx
 from app.schemas.employee import EmployeeRead
@@ -405,6 +407,8 @@ def _build_activity(
                 to_department=event.to_department,
                 to_unit=event.to_unit,
                 to_post=event.to_post,
+                from_site=cast("EmployeeSite | None", event.from_site),
+                to_site=cast("EmployeeSite | None", event.to_site),
                 reason=event.reason,
             )
         )

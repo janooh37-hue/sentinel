@@ -182,7 +182,15 @@ describe('activity print setup', () => {
     getActivityStatement.mockResolvedValue({
       ...withCovers,
       items: [
-        item('duty_location', 11, { event_type: 'transfer', from_unit: unit, to_unit: 'Operations' }),
+        item('duty_location', 11, {
+          event_type: 'transfer', from_unit: unit, to_unit: 'Operations', from_site: 'al_wathba_2', to_site: 'al_wathba_1',
+        }),
+        item('duty_location', 14, {
+          event_type: 'service_end', from_unit: 'Third company', from_site: 'al_wathba_2', to_site: 'al_wathba_1',
+        }),
+        item('duty_location', 13, {
+          event_type: 'initial_placement', to_unit: 'First company', from_site: 'al_wathba_2', to_site: 'al_wathba_1',
+        }),
         item('duty_cover', 12, {
           duty_cover: {
             event_kind: 'finished', home_unit: unit, to_unit: 'Operations', starts_at: '2026-09-12T04:00:00Z',
@@ -196,6 +204,9 @@ describe('activity print setup', () => {
     for (const section of ['placement', 'duty_cover']) {
       expect(sheet().querySelector(`[data-section="${section}"]`)).toHaveTextContent('Female Staff')
     }
+    expect(sheet().querySelector('[data-section="placement"]')).toHaveTextContent(/Al Wathba 2, Female Staff.*Al Wathba 1, Operations/)
+    expect(sheet().querySelector('[data-section="placement"]')).toHaveTextContent(/Al Wathba 2.*Al Wathba 1, First company/)
+    expect(sheet().querySelector('[data-section="placement"]')).toHaveTextContent(/Al Wathba 2, Third company to Al Wathba 1/i)
   })
 
   it('prints a distinct Arabic temporary duty section with recorded and automatic endings', async () => {

@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 
 import type { components } from '@/lib/api.types'
 import { unitLabel } from '@/lib/dutyUnits'
+import type { EmployeeSite } from '@/lib/employeeSite'
 
 type DutyLocationEventType = NonNullable<components['schemas']['ActivityItemRead']['event_type']>
 
@@ -13,6 +14,9 @@ export interface DutyLocationActivityValue {
   to_department?: string | null
   to_unit?: string | null
   to_post?: string | null
+  /** Both only when the move changed site. */
+  from_site?: EmployeeSite | null
+  to_site?: EmployeeSite | null
   reason?: string | null
 }
 
@@ -33,12 +37,13 @@ function Arrow(): React.JSX.Element {
 export function DutyLocationActivity({ item }: { item: DutyLocationActivityValue }): React.JSX.Element {
   const { t } = useTranslation()
   const eventType = item.event_type ?? 'transfer'
-  const from = [unitLabel(item.from_unit, t), item.from_post].filter(Boolean).join(' / ')
-  const to = [unitLabel(item.to_unit, t), item.to_post].filter(Boolean).join(' / ') || t('employees.activity.dutyLocation.unassigned')
+  const siteName = (site?: EmployeeSite | null): string | null => site ? t(`employees.site.${site}`) : null
+  const from = [siteName(item.from_site), unitLabel(item.from_unit, t), item.from_post].filter(Boolean).join(' / ')
+  const to = [siteName(item.to_site), unitLabel(item.to_unit, t), item.to_post].filter(Boolean).join(' / ') || t('employees.activity.dutyLocation.unassigned')
   const departureTarget = DEPARTURE_TARGET[eventType]
 
   let movement: React.JSX.Element
-  if (eventType === 'reinstatement') {
+  if (eventType === 'reinstatement' && !item.from_site) {
     movement = (
       <>
         <span>{t('employees.activity.dutyLocation.returnedTo')}</span>
@@ -52,6 +57,7 @@ export function DutyLocationActivity({ item }: { item: DutyLocationActivityValue
         <bdi dir="auto">{from || t('employees.activity.dutyLocation.unassigned')}</bdi>
         <Arrow />
         <span>{t(departureTarget)}</span>
+        {item.to_site && <span>· <bdi>{siteName(item.to_site)}</bdi></span>}
       </>
     )
   } else {

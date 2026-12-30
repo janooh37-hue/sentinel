@@ -88,6 +88,7 @@ from app.schemas.violation import ViolationCreate, ViolationRead, ViolationUpdat
 from app.services import (
     absence_service,
     document_service,
+    duty_service,
     employee_activity_service,
     employee_bulk_service,
     employee_detail_service,
@@ -245,8 +246,14 @@ def lookup_employees(
         limit=limit,
         offset=offset,
     )
+    items = [EmployeeLookupItem.model_validate(row) for row in rows]
+    left = duty_service.units_left(
+        db, [item.id for item in items if item.status not in WORKING_STATUSES]
+    )
+    for item in items:
+        item.unit_left = left.get(item.id)
     return EmployeeLookupResponse(
-        items=[EmployeeLookupItem.model_validate(row) for row in rows],
+        items=items,
         total=total,
         limit=limit,
         offset=offset,

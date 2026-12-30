@@ -28,7 +28,7 @@ def create_mapping(
     db: Annotated[Session, Depends(get_db)],
     _user: Annotated[User, Depends(require_capability("settings.edit"))],
 ) -> DutySupervisorRead:
-    row = svc.add_mapping(db, payload.duty_unit, payload.recipient_duty_post)
+    row = svc.add_mapping(db, payload.duty_unit, payload.recipient_duty_post, payload.site)
     return DutySupervisorRead.model_validate(row)
 
 

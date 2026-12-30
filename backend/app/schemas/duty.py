@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, BaseModel, Field
 
 from app.core.duty import DutyUnitName
+from app.core.employee_site import EmployeeSite
 
 
 class DutyTransferMove(BaseModel):
@@ -22,6 +23,9 @@ class DutyTransferMove(BaseModel):
     employee_id: str = Field(min_length=1, max_length=16)  # Employee.id is String(16)
     to_unit: DutyUnitName = Field(min_length=1, max_length=128)
     to_post: str | None = Field(default=None, max_length=128)
+    to_site: EmployeeSite | None = Field(
+        default=None, description="Null keeps the employee at their current site."
+    )
 
 
 class DutyTransferRequest(BaseModel):
