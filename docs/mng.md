@@ -81,10 +81,23 @@ The default source is the UTF-8 JSON-lines application log (`gssg.log`, includin
 
 When readable, the CLI uses the Windows NSSM registration for the service environment, working directory, and stdout/stderr paths. Without that registration it reads `GSSG_PORT` and `GSSG_DATA_DIR` from the shell, then `.env`; the CLI's conventional fallback port is `8765`. If the service starts at a different port, fix the service settings rather than trusting a success on an unrelated listener. Configuration can change without the running process using the new values. The CLI does not dump environment values or query the authenticated debug API.
 
+## Backups
+
+The Windows task `GSSGManagerBackup` copies and checks the database every night at 02:30 into `data\backups\nightly` and keeps the newest seven. Install it once per server, from an elevated PowerShell in the checkout:
+
+```powershell
+.\scripts\install-backup-task.ps1 -DatabaseOnly
+Start-ScheduledTask -TaskName GSSGManagerBackup
+```
+
+`mng status` shows the age of the last copy and is `DEGRADED` with `backup_late` after 36 hours, or `backup_missing` when there is none. To see why, run `.\scripts\backup-db.ps1 -DatabaseOnly`: it prints the error. A copy that would leave less than 3 GB free is refused and the older copies stay.
+
+This copy is on the same disk as the live database, and it does not hold uploaded files. It protects against a wrong change or a damaged database, not against losing the disk. `install-backup-task.ps1 -TaskName GSSGManagerFullBackup -Dest <second disk>` without `-DatabaseOnly` copies the files too. Keep the separate task name: the default name would replace the nightly database task. Each of its copies is as large as all the files together. The copies that `mng update` makes are for going back from an update and are kept separately.
+
 ## Monitoring and CI
 
 Use `mng health -Json` for frequent local probes: one loopback request with a 1.5-second budget, no log scanning, exit `0` for a valid `status=ok`/version/uptime payload and `1` otherwise. `health.kind` distinguishes `ok`, `http`, `transport`, `invalid`, and `config`. It is not a login, database, asset, or external-route check.
 
-Use `mng status -Json` for incident snapshots. It writes one JSON object with `schema_version: 1`, `status`, `reasons`, `next_command`, and separate `service`, `health`, `listener`, `release`, `issues`, `config_problems`, and `host` fields. The additive `host` object contains `state`, `uptime_seconds`, `total_physical_bytes`, `free_physical_bytes`, and `available_commit_bytes`. Existing health/listener metrics remain numeric seconds/bytes. Unknown measurements are `null`; inspect `issues.state` and `issues.truncated` before using counts. Read the `status` field rather than the status command's process exit code.
+Use `mng status -Json` for incident snapshots. It writes one JSON object with `schema_version: 1`, `status`, `reasons`, `next_command`, and separate `service`, `health`, `listener`, `release`, `issues`, `backup`, `config_problems`, and `host` fields. The additive `host` object contains `state`, `uptime_seconds`, `total_physical_bytes`, `free_physical_bytes`, and `available_commit_bytes`. Existing health/listener metrics remain numeric seconds/bytes. Unknown measurements are `null`; inspect `issues.state` and `issues.truncated` before using counts. Read the `status` field rather than the status command's process exit code.
 
 Open Actions → **checks** → the run for the intended SHA/event → **mng-windows (1)** to **(6)**, one machine for each slow test group. On a PR, use the latest run. CI runs the Windows tests for management-script changes and for changes outside its known input groups (including workflow and ruleset changes). It skips them on unrelated PRs. After merge, every `push` run on `main` runs both management suites on Windows PowerShell 5.1 and Pester 4.10.1. The job summary reports the results from isolated fixtures, not a live service. The jobs are not a required PR context, but contribute to the canonical post-merge result used for release approval.

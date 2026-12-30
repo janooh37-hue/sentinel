@@ -13,6 +13,9 @@ final retention count after success. The CLI resolves settings once and
 hands the paths in.
 The deployment CLI inspects revisions read-only and keeps DB-only migration
 checkpoints in a separate retention namespace, never in scheduled history.
+``--database-only`` is the nightly job: a checked copy of the database alone, in
+``backups/nightly``. Scheduled copies stop before they would fill the disk that
+the running service writes to.
 
 Run (also via scripts/backup-db.ps1):
     venv/Scripts/python.exe -X utf8 -m app.services.backup_service
@@ -31,7 +34,7 @@ import sqlite3
 import sys
 import tempfile
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TypedDict
 
@@ -53,18 +56,32 @@ _FILE_SUBDIRS: tuple[str, ...] = (
     "signature_artifacts",
     "book_templates",
     "vehicle_files",
+    "vehicle_photos",
     "armory_files",
+    "permit_documents",
+    "approval_signatures",
+    "store_files",
+    # Word drafts that were not filed yet exist nowhere else.
+    "editing",
 )
 
 _BACKUP_PREFIX = "gssg-backup-"
 _DEFAULT_KEEP = 14
+_NIGHTLY_KEEP = 7
+# Left free after a scheduled copy: an update stages a whole second version here.
+_RESERVED_BYTES = 3 * 1024**3
+# The scheduled task is stopped after two hours, so an older partial copy is dead.
+_ABANDONED_AFTER = timedelta(hours=2)
 _TIMESTAMP_FMT = "%Y%m%d-%H%M%S"
 
 
-class MigrationState(TypedDict):
+class DatabaseState(TypedDict):
     database: str
-    database_exists: bool
     current_revisions: list[str]
+
+
+class MigrationState(DatabaseState):
+    database_exists: bool
     candidate_revisions: list[str]
     migration_needed: bool
 
@@ -119,7 +136,7 @@ def _migration_state(data_dir: Path, project_root: Path) -> MigrationState:
     }
 
 
-def _create_verified_copy(state: MigrationState, dest: Path) -> Path:
+def _create_verified_copy(state: DatabaseState, dest: Path, *, keep: int = 3) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     pending = Path(tempfile.mkdtemp(prefix=".pending-", dir=dest))
     name = (
@@ -145,8 +162,63 @@ def _create_verified_copy(state: MigrationState, dest: Path) -> Path:
         if pending.exists():
             shutil.rmtree(pending)
     # Retain old recovery points until the new copy is complete.
-    prune_backups(dest, keep=3)
+    prune_backups(dest, keep=keep)
     return root
+
+
+def _database_bytes(connection: sqlite3.Connection) -> int:
+    """Size of a copy, counting committed pages that are still in the WAL."""
+    pages: int = connection.execute("PRAGMA page_count").fetchone()[0]
+    page_size: int = connection.execute("PRAGMA page_size").fetchone()[0]
+    return pages * page_size
+
+
+def _tree_bytes(root: Path) -> int:
+    return sum(path.stat().st_size for path in root.rglob("*") if path.is_file())
+
+
+def _require_space(dest: Path, needed: int) -> None:
+    """Refuse a copy that would leave the disk without room for the service."""
+    volume = next(path for path in (dest, *dest.parents) if path.exists())
+    free = shutil.disk_usage(volume).free
+    if free - needed < _RESERVED_BYTES:
+        raise OSError(
+            f"not enough disk space: the copy needs {needed // 1024**2} MB, {free // 1024**2} MB "
+            f"is free and {_RESERVED_BYTES // 1024**2} MB must stay free"
+        )
+
+
+def _remove_abandoned(dest: Path) -> None:
+    """Free the space of copies that a power cut or a kill left unfinished."""
+    cutoff = (datetime.now(UTC) - _ABANDONED_AFTER).timestamp()
+    for partial in dest.glob(".pending-*"):
+        if partial.stat().st_mtime < cutoff:
+            shutil.rmtree(partial)
+
+
+def _nightly_copy(data_dir: Path, *, keep: int) -> Path:
+    # Read without the code's own migration history: a copy is most needed when
+    # the database and the installed version disagree.
+    source = data_dir / "gssg.db"
+    with closing(_open_db_read_only(source)) as connection:
+        state: DatabaseState = {
+            "database": str(source),
+            "current_revisions": _read_revisions(connection),
+        }
+        needed = _database_bytes(connection)
+    dest = data_dir / "backups" / "nightly"
+    _remove_abandoned(dest)
+    _require_space(dest, needed)
+    return _create_verified_copy(state, dest, keep=keep)
+
+
+def _require_full_copy_space(data_dir: Path, dest: Path, *, keep: int) -> None:
+    needed = sum(_tree_bytes(data_dir / name) for name in _FILE_SUBDIRS)
+    if (data_dir / "gssg.db").is_file():
+        with closing(_open_db_read_only(data_dir / "gssg.db")) as connection:
+            needed += _database_bytes(connection)
+    reclaimed = sum(_tree_bytes(old) for old in _completed_backups(dest)[keep:])
+    _require_space(dest, needed - reclaimed)
 
 
 def _copy_db(src_db: Path, dest_db: Path) -> None:
@@ -191,6 +263,17 @@ def create_backup(data_dir: Path, dest_dir: Path, *, now: datetime | None = None
     return backup_root
 
 
+def _completed_backups(dest_dir: Path) -> list[Path]:
+    """Backup dirs under ``dest_dir``, newest first."""
+    if not dest_dir.is_dir():
+        return []
+    return sorted(
+        (p for p in dest_dir.iterdir() if p.is_dir() and p.name.startswith(_BACKUP_PREFIX)),
+        key=lambda p: p.name,
+        reverse=True,
+    )
+
+
 def prune_backups(dest_dir: Path, *, keep: int = _DEFAULT_KEEP) -> list[Path]:
     """Delete all but the ``keep`` newest automatic backup dirs.
 
@@ -205,15 +288,7 @@ def prune_backups(dest_dir: Path, *, keep: int = _DEFAULT_KEEP) -> list[Path]:
     """
     if keep < 0:
         raise ValueError(f"keep must be non-negative, got {keep}")
-    if not dest_dir.is_dir():
-        return []
-
-    backups = sorted(
-        (p for p in dest_dir.iterdir() if p.is_dir() and p.name.startswith(_BACKUP_PREFIX)),
-        key=lambda p: p.name,
-        reverse=True,  # newest first
-    )
-    stale = backups[keep:]
+    stale = _completed_backups(dest_dir)[keep:]
     for old in stale:
         shutil.rmtree(old)
         log.info("backup: pruned %s", old.name)
@@ -238,8 +313,8 @@ def run_cli(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--keep",
         type=int,
-        default=_DEFAULT_KEEP,
-        help=f"completed automatic backups to retain (default {_DEFAULT_KEEP})",
+        default=None,
+        help=f"completed backups to retain (default {_DEFAULT_KEEP}; {_NIGHTLY_KEEP} nightly)",
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--migration-state", action="store_true", help="inspect SQLite read-only")
@@ -253,8 +328,16 @@ def run_cli(argv: list[str] | None = None) -> int:
         action="store_true",
         help="always copy and check SQLite, apart from the migration checkpoints",
     )
+    mode.add_argument(
+        "--database-only",
+        action="store_true",
+        help="nightly job: copy and check SQLite alone, in backups/nightly",
+    )
     args = parser.parse_args(argv)
-    if args.keep <= 0:
+    keep: int = args.keep if args.keep is not None else _DEFAULT_KEEP
+    if args.database_only and args.keep is None:
+        keep = _NIGHTLY_KEEP
+    if keep <= 0:
         parser.error("--keep must be positive")
 
     from app.config import PROJECT_ROOT, Settings
@@ -285,20 +368,32 @@ def run_cli(argv: list[str] | None = None) -> int:
         print(json.dumps({**state, "checkpoint": checkpoint}))
         return 0
 
+    if args.database_only:
+        if args.dest is not None:
+            parser.error("the nightly copy uses its own destination")
+        try:
+            root = _nightly_copy(data_dir, keep=keep)
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            print(f"nightly backup FAILED: {exc}", file=sys.stderr)
+            return 1
+        print(f"nightly backup OK: {root}")
+        return 0
+
     dest = args.dest if args.dest is not None else data_dir / "backups" / "auto"
     try:
+        _require_full_copy_space(data_dir, dest, keep=keep - 1)
         # Free one full-copy's worth of space before allocation. The surviving
         # completed backups remain available if this copy fails.
-        pruned = prune_backups(dest, keep=args.keep - 1)
+        pruned = prune_backups(dest, keep=keep - 1)
         root = create_backup(data_dir, dest)
-        pruned.extend(prune_backups(dest, keep=args.keep))
+        pruned.extend(prune_backups(dest, keep=keep))
     except Exception as exc:  # top-level CLI guard; log + nonzero exit
         log.exception("backup failed: %s", exc)
         print(f"backup FAILED: {exc}", file=sys.stderr)
         return 1
 
     print(f"backup OK: {root}")
-    print(f"pruned {len(pruned)} old backup(s); kept {args.keep}")
+    print(f"pruned {len(pruned)} old backup(s); kept {keep}")
     return 0
 
 
