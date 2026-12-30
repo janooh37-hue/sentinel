@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AdminUserRead, EmployeeLookupItem, WorkforceScopeWrite } from '@/lib/api'
+import { createQueryCache } from '@/lib/deviceCache'
 import i18n from '@/lib/i18n'
 import { WorkforceScopeSection } from './WorkforceScopeSection'
 import { toast } from '@/lib/toast'
@@ -11,6 +12,7 @@ import { toast } from '@/lib/toast'
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const fetchMock = vi.fn<typeof fetch>()
+const onEditState = vi.fn()
 const scopesUrl = '/api/v1/workforce/access/users/42/scopes'
 
 function jsonResponse(body: unknown, etag?: string): Response {
@@ -60,11 +62,12 @@ function mockScopes(initialScopes: WorkforceScopeWrite[] = [], locations = roste
 
 function renderSection(capabilities = ['workforce.people.view'], user = target) {
   const client = new QueryClient({
+    queryCache: createQueryCache(),
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   render(
     <QueryClientProvider client={client}>
-      <WorkforceScopeSection user={user} effective={new Set(capabilities)} />
+      <WorkforceScopeSection user={user} effective={new Set(capabilities)} onEditState={onEditState} />
     </QueryClientProvider>,
   )
   return client

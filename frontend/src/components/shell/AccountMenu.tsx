@@ -28,6 +28,7 @@ import {
 import { toast } from '@/lib/toast'
 
 import { api } from '@/lib/api'
+import { authUsersQuery } from '@/lib/accessQueries'
 import { LockTimerControl } from '@/components/shell/LockTimerControl'
 import { DashboardWeatherControl } from '@/components/shell/DashboardWeatherControl'
 import { PushNotificationControl } from '@/components/shell/PushNotificationControl'
@@ -166,8 +167,7 @@ export function AccountMenu({
 
   // Admins can review access requests from here; show the pending count.
   const usersQuery = useQuery({
-    queryKey: ['auth-users'],
-    queryFn: () => api.listAuthUsers(),
+    ...authUsersQuery,
     enabled: isAdmin,
     staleTime: 30_000,
   })

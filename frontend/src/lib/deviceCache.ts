@@ -21,6 +21,7 @@ import { dehydrate, hydrate, QueryCache, type DehydratedState, type QueryClient,
 
 import type { ApprovalSummaryResponse, DashboardSummary } from '@/lib/api'
 import { isRefusal } from '@/lib/queryFailure'
+import { lostAccess } from '@/pages/employees/useScopedRead'
 
 const DB_NAME = 'gssg-device-cache'
 const STORE = 'snapshot'
@@ -88,12 +89,14 @@ const organizationDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai
 /**
  * The app's query cache. It drops a kept result, or one marked `dropOnRefusal`,
  * the moment the server refuses it, on every device, so that a later failure of
- * another kind cannot bring it back on screen.
+ * another kind cannot bring it back on screen. A marked result also goes when the
+ * server says that it no longer exists.
  */
 export function createQueryCache(): QueryCache {
   return new QueryCache({
     onError: (error, query) => {
-      if (isRefusal(error) && (keptRule(query.queryKey) || query.meta?.dropOnRefusal)) query.setState({ ...query.state, data: undefined, dataUpdatedAt: 0 })
+      const refused = query.meta?.dropOnRefusal ? lostAccess(error) : isRefusal(error) && keptRule(query.queryKey)
+      if (refused) query.setState({ ...query.state, data: undefined, dataUpdatedAt: 0 })
     },
   })
 }

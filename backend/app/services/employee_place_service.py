@@ -70,26 +70,36 @@ def require_selectable(
             )
 
 
+#: Every key a form or a stored Record names an employee under, at any depth: its own
+#: person, the one a Report or an inmate form is about, and a release list's rows.
+_EMPLOYEE_KEYS = frozenset({"employee_id", "signer_id", "signer_employee_id", "reporter_id"})
+
+
 def chosen_employees(employee_id: str | None, fields: dict[str, Any]) -> set[str]:
-    """Every employee a service form names through a picker: its own, the person a
-    Report or an inmate form is about, and the rows of a release list."""
-    found = [employee_id, fields.get("signer_id"), fields.get("reporter_id")]
-    for value in fields.values():
-        if isinstance(value, list):
-            found += [row.get("employee_id") for row in value if isinstance(row, dict)]
-    return {value.strip() for value in found if isinstance(value, str) and value.strip()}
+    """Every employee ``fields`` names, wherever it is nested, and ``employee_id``.
+
+    What is checked before saving and what a saved Record is trusted to name both come
+    from here: a place only one of them read would let anyone in through the other."""
+    found: list[Any] = [employee_id]
+    pending: list[Any] = [fields]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, list):
+            pending += node
+        elif isinstance(node, dict):
+            found += [value for key, value in node.items() if key in _EMPLOYEE_KEYS]
+            pending += node.values()
+    # The services read a number as text too.
+    names = {str(value).strip() for value in found if isinstance(value, str | int)}
+    return names - {""}
 
 
 def named_by(book: Book | None) -> set[str]:
-    """The employees a Record already names in its newest version."""
+    """The employees a Record, as stored, already names in its newest version."""
     if book is None:
         return set()
     newest = max(book.versions, key=lambda version: version.version_no, default=None)
-    fields = (newest.fields if newest is not None else None) or {}
-    completion = fields.get("completion")
-    return chosen_employees(book.employee_id, fields) | chosen_employees(
-        None, completion if isinstance(completion, dict) else {}
-    )
+    return chosen_employees(book.employee_id, (newest.fields if newest else None) or {})
 
 
 class PlaceOfWork(NamedTuple):

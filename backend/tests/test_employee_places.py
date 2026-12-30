@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -29,7 +30,13 @@ from app.db.models import (
 )
 from app.db.session import get_db
 from app.main import create_app
-from app.services import perm_service, scan_inbox_service, vehicle_service
+from app.schemas.inmate_statistics import CompletionIn
+from app.services import (
+    employee_place_service,
+    perm_service,
+    scan_inbox_service,
+    vehicle_service,
+)
 
 OFFICE = "الدوام الرسمي"
 MESSENGERS = "فرع الأمن والحراسة - إرساليات"
@@ -698,3 +705,69 @@ def test_a_record_carries_the_position_of_whoever_prepared_it(limited):
     read = client.get(f"/api/v1/books/{book.id}").json()
     assert (read["submitted_by_name_ar"], read["submitted_by_title"]) == ("الاسم", "Clerk")
     assert read["submitted_by_title_ar"] == "كاتب"
+
+
+FORMS = json.loads(
+    (Path(__file__).parents[1] / "templates" / "_fields.json").read_text(encoding="utf-8")
+)
+
+
+def _filled(template: str) -> tuple[dict[str, object], set[str]]:
+    """A form with a different person in every place it takes one, and those people."""
+    fields: dict[str, object] = {}
+    people: set[str] = set()
+
+    def person() -> str:
+        people.add(f"G{100 + len(people)}")
+        return f"G{99 + len(people)}"
+
+    for field in FORMS[template]["fields"]:
+        if field["type"] == "employee_picker":
+            fields[field["key"]] = person()
+        elif field["type"] == "employees_table":
+            fields[field["key"]] = [{"employee_id": person(), "name": "x"} for _ in range(2)]
+    completion = {
+        name: person() if name.endswith("reporter_id") else "x"
+        for name in CompletionIn.model_fields
+    }
+    fields["completion"] = completion
+    return fields, people
+
+
+@pytest.mark.parametrize("template", FORMS)
+def test_everyone_a_record_is_trusted_to_name_was_checked_when_it_was_saved(template):
+    fields, people = _filled(template)
+    # However deep a caller hides them.
+    hidden = {"x": [{"y": fields}], "z": {"signer_employee_id": "G500", "reporter_id": 7}}
+    for payload, named in ((fields, people), (hidden, people | {"G500", "7"})):
+        book = Book(employee_id="G1")
+        book.versions.append(BookVersion(version_no=1, template_id=template, fields=payload))
+        assert employee_place_service.named_by(book) == named | {"G1"}
+        assert employee_place_service.chosen_employees("G1", payload) == named | {"G1"}
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"completion": {"reporter_id": "G2"}},
+        {"completion": {"inmates": [{"employee_id": "G2"}]}},
+        {"employee_id": "G2"},
+        {"signer_employee_id": "G2"},
+        {"anything": [[{"deeper": {"signer_id": " G2 "}}]]},
+    ],
+)
+def test_no_form_field_names_someone_outside_the_places(limited, monkeypatch, fields):
+    db, user, client = limited
+    monkeypatch.setattr(documents, "_run_generation", lambda *args: None)
+    perm_service.set_user_override(db, user.id, "books.create", "grant")
+    # The record being corrected is about G3, so only G3 may stay on it.
+    book = _record_about(db, user, "G3")
+    db.commit()
+
+    def generate(**extra: object) -> int:
+        body = {"template_id": "HR Request Form", "employee_id": "G1", "fields": fields, **extra}
+        return client.post("/api/v1/documents/generate", json=body).status_code
+
+    assert generate() == 404
+    assert generate(revise_of_book_id=book.id) == 404
+    assert generate(fields={}, revise_of_book_id=book.id, employee_id="G3") == 202

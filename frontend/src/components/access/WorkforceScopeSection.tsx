@@ -16,12 +16,22 @@ import {
 import { DUTY_COVER_MANAGE_CAP } from '@/lib/dutyCover'
 import { dutyRosterQuery } from '@/lib/dutyRoster'
 import { postsForUnit, unitLabel, unitOptions } from '@/lib/dutyUnits'
-import { useKeptRead } from '@/lib/keptRead'
+import { refuse, useKeptRead } from '@/lib/keptRead'
 import { toast } from '@/lib/toast'
+import { lostAccess } from '@/pages/employees/useScopedRead'
+
+import { useReportEditState, type EditState } from './editState'
+
+/** Unsaved scope entries, with the version they were made against. */
+interface ScopeDraft extends Versioned<WorkforceScopeReplace> {
+  /** Someone else saved another scope meanwhile. */
+  conflict?: boolean
+}
 
 interface Props {
   user: AdminUserRead
   effective: ReadonlySet<string>
+  onEditState: (state: EditState) => void
 }
 
 type LocationScopeKind = Exclude<WorkforceScopeWrite['scope_kind'], 'organization'>
@@ -36,43 +46,42 @@ function scopeSetKey(entries: WorkforceScopeWrite[]): string {
   return entries.map(scopeKey).sort().join('\n')
 }
 
-export function WorkforceScopeSection({ user, effective }: Props): React.JSX.Element | null {
+export function WorkforceScopeSection({ user, effective, onEditState }: Props): React.JSX.Element | null {
   // Absences follow this scope too, whether they are read or recorded.
   const viewPeople = ['workforce.people.view', 'leaves.view', 'leaves.edit'].some((cap) => effective.has(cap))
   const manageCover = effective.has(DUTY_COVER_MANAGE_CAP)
   if (user.role === 'admin' || !(viewPeople || manageCover)) return null
-  return <WorkforceScopeEditor key={user.id} userId={user.id} viewPeople={viewPeople} manageCover={manageCover} />
+  return <WorkforceScopeEditor key={user.id} userId={user.id} viewPeople={viewPeople} manageCover={manageCover} onEditState={onEditState} />
 }
 
-function WorkforceScopeEditor({ userId, viewPeople, manageCover }: {
+function WorkforceScopeEditor({ userId, viewPeople, manageCover, onEditState }: {
   userId: number
   viewPeople: boolean
   manageCover: boolean
+  onEditState: (state: EditState) => void
 }): React.JSX.Element {
   const { t } = useTranslation()
   const headingId = useId()
   const queryClient = useQueryClient()
   const queryKey = ['user-workforce-scopes', userId] as const
-  const [draft, setDraft] = useState<Versioned<WorkforceScopeReplace> | null>(null)
-  const [conflict, setConflict] = useState(false)
+  /** `undefined` follows what is saved. */
+  const [draft, setDraft] = useState<ScopeDraft>()
   const [kind, setKind] = useState<LocationScopeKind>('department')
   const [department, setDepartment] = useState('')
   const [unit, setUnit] = useState('')
   const [post, setPost] = useState('')
-  const scopesQuery = useQuery({
+  const scopesRead = useKeptRead({
     queryKey,
     queryFn: () => api.getUserWorkforceScopes(userId),
   })
-  const scopesRead = useKeptRead(scopesQuery)
-  // Refused, not merely unavailable: the unsaved choices go with the saved ones.
-  if (scopesRead.failed && draft !== null) {
-    setDraft(null)
-    setConflict(false)
-  }
-  const snapshot = scopesRead.failed ? undefined : draft ?? scopesRead.data
+  const { query: scopesQuery, refused } = scopesRead
+  const dirty = draft !== undefined && scopeSetKey(draft.data.scopes ?? []) !== scopeSetKey(scopesRead.data?.data.scopes ?? [])
+  // Saved after all, or refused: nothing here is unsaved any more.
+  if (draft !== undefined && (refused || !dirty)) setDraft(undefined)
+  const snapshot: ScopeDraft | undefined = draft ?? scopesRead.data
+  const conflict = snapshot?.conflict === true
   const scopes = snapshot?.data.scopes ?? []
   const organization = scopes.some((entry) => entry.scope_kind === 'organization')
-  const dirty = scopeSetKey(scopes) !== scopeSetKey(scopesRead.data?.data.scopes ?? [])
   const locationsQuery = useQuery({
     ...dutyRosterQuery,
     staleTime: 60_000,
@@ -97,17 +106,16 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover }: {
     const latest = await scopesQuery.refetch()
     if (!latest.isError && latest.data) {
       const etag = latest.data.etag
-      setDraft((current) => current ? { ...current, etag } : current)
+      setDraft((current) => current && { ...current, etag })
     }
   }
   const mutation = useMutation({
-    mutationFn: (next: Versioned<WorkforceScopeReplace>) =>
+    mutationFn: (next: ScopeDraft) =>
       api.replaceUserWorkforceScopes(userId, next.etag, next.data),
     retry: false,
     onSuccess: async (saved) => {
       queryClient.setQueryData(queryKey, saved)
-      setDraft(null)
-      setConflict(false)
+      setDraft(undefined)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey }),
         queryClient.invalidateQueries({ queryKey: ['workforce'] }),
@@ -116,17 +124,21 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover }: {
     },
     onError: async (error) => {
       if (error instanceof ApiError && (error.status === 409 || error.status === 412 || error.code === 'WORKFORCE_VERSION_CONFLICT')) {
-        setConflict(true)
+        setDraft((current) => current && { ...current, conflict: true })
         await refreshConflict()
         toast.error(t('access.permissions.scope.conflict'))
       } else {
         toast.error(apiErrorMessage(error))
+        if (!lostAccess(error)) return
+        setDraft(undefined)
+        void refuse(queryClient, queryKey, error)
       }
     },
   })
+  useReportEditState(mutation.isPending ? 'saving' : dirty ? 'unsaved' : 'clean', onEditState)
 
   const changeScopes = (next: WorkforceScopeWrite[]): void => {
-    if (snapshot) setDraft({ etag: snapshot.etag, data: { scopes: next } })
+    if (snapshot) setDraft({ ...snapshot, data: { scopes: next } })
   }
   const chooseOrganization = (wholeOrganization: boolean): void => {
     changeScopes(wholeOrganization
@@ -323,10 +335,7 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover }: {
                 type="button"
                 variant="outline"
                 disabled={mutation.isPending || scopesQuery.isFetching || scopesQuery.isError}
-                onClick={() => {
-                  setDraft(null)
-                  setConflict(false)
-                }}
+                onClick={() => setDraft(undefined)}
                 className="min-h-11"
               >
                 {t('access.permissions.scope.discard')}

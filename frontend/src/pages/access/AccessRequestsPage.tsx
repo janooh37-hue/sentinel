@@ -54,6 +54,7 @@ import {
   type AuditEntryRead,
 } from '@/lib/api'
 import { approversQuery, managersQuery } from '@/lib/signerQueries'
+import { authUsersQuery } from '@/lib/accessQueries'
 import { useAuth } from '@/lib/authContext'
 import { copyToClipboard } from '@/lib/clipboard'
 import { useKeptRead } from '@/lib/keptRead'
@@ -1156,7 +1157,12 @@ function CreateAccountPanel({
 // Page
 // ---------------------------------------------------------------------------
 
+/** Unsaved choices belong to the administrator who made them, not to the next account. */
 export function AccessRequestsPage(): React.JSX.Element {
+  return <AccessRequestsWorkspace key={useAuth().user?.id} />
+}
+
+function AccessRequestsWorkspace(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const isMobile = useIsMobile()
   const tabsRef = useRef<HTMLDivElement>(null)
@@ -1192,17 +1198,14 @@ export function AccessRequestsPage(): React.JSX.Element {
   const [busyUserId, setBusyUserId] = useState<number | undefined>(undefined)
   const [showCreatePanel, setShowCreatePanel] = useState(false)
 
-  const usersQuery = useQuery({
-    queryKey: ['auth-users'],
-    queryFn: () => api.listAuthUsers(),
-  })
+  const usersRead = useKeptRead(authUsersQuery)
+  const usersQuery = usersRead.query
   const auditQuery = useQuery({
     queryKey: ['auth-audit'],
     queryFn: () => api.listAuthAudit(80),
     enabled: tab === 'history',
   })
 
-  const usersRead = useKeptRead(usersQuery)
   const users = useMemo(() => usersRead.data ?? [], [usersRead.data])
   const { pending, active, suspended } = useMemo(
     () => ({
@@ -1332,7 +1335,13 @@ export function AccessRequestsPage(): React.JSX.Element {
 
   // Defensive: route already admin-gates, but if a non-admin reaches here the
   // /auth/users call 403s — show a clean notice instead of an error toast loop.
-  if (usersQuery.isError && usersQuery.error instanceof ApiError && usersQuery.error.status === 403) {
+  if (usersRead.refused) {
+    // A dialog left open would come back with the person it was about.
+    if (rejectTarget) setRejectTarget(null)
+    if (resetTarget) setResetTarget(null)
+    if (roleTarget) setRoleTarget(null)
+    if (linkTarget) setLinkTarget(null)
+    if (disableTarget) setDisableTarget(null)
     return (
       <div className="flex flex-1 items-center justify-center bg-background p-8">
         <EmptyState icon={Lock} message={t('access.notAuthorized')} />

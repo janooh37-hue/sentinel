@@ -12,6 +12,13 @@ export function placeKey(place: EmployeePlace): string {
   return JSON.stringify([place.site, place.duty_unit, place.duty_post])
 }
 
+/** Whether two limits are the same, in any order; null is everyone. */
+export function samePlaces(a: readonly EmployeePlace[] | null, b: readonly EmployeePlace[] | null): boolean {
+  if (a === null || b === null) return a === b
+  const keys = (places: readonly EmployeePlace[]): string => places.map(placeKey).sort().join()
+  return keys(a) === keys(b)
+}
+
 /** Whether choosing `outer` already includes everyone at `inner`. */
 export function covers(outer: EmployeePlace, inner: EmployeePlace): boolean {
   return outer.site === inner.site

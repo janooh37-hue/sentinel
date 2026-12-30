@@ -16,6 +16,7 @@ import {
   type SubmitterCreate,
 } from '@/lib/api'
 import { approversQuery, managersQuery } from '@/lib/signerQueries'
+import { authUsersQuery } from '@/lib/accessQueries'
 import { CapabilityGate } from '@/components/shell/CapabilityGate'
 import { useAuth } from '@/lib/authContext'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -435,10 +436,7 @@ function AccessRequestsSection(): React.JSX.Element {
   const { t } = useTranslation()
   const navigate = useNavigate()
 
-  const { data: users, isError, refetch } = useQuery({
-    queryKey: ['auth-users'],
-    queryFn: () => api.listAuthUsers(),
-  })
+  const { data: users, isError, refetch } = useQuery(authUsersQuery)
   const pendingCount = (users ?? []).filter((u) => u.status === 'pending').length
 
   return (

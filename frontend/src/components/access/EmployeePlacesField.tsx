@@ -1,5 +1,5 @@
-import { useId, useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, MapPin, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -7,13 +7,17 @@ import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
+import { authUsersQuery } from '@/lib/accessQueries'
 import { api, apiErrorMessage, type AdminUserRead, type EmployeePlace } from '@/lib/api'
-import { chosenEmployees, covers, placeKey, placeOf, placeTree, togglePlace, type PlaceNode } from '@/lib/employeePlaces'
+import { chosenEmployees, covers, placeKey, placeOf, placeTree, samePlaces, togglePlace, type PlaceNode } from '@/lib/employeePlaces'
 import { unitLabel } from '@/lib/dutyUnits'
-import { useKeptRead } from '@/lib/keptRead'
+import { refuse, useKeptRead } from '@/lib/keptRead'
 import { searchKey } from '@/lib/searchKey'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+import { lostAccess } from '@/pages/employees/useScopedRead'
+
+import { useReportEditState, type EditState } from './editState'
 
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
@@ -21,6 +25,8 @@ interface FieldProps {
   /** Null is every employee. */
   value: EmployeePlace[] | null
   onChange: (value: EmployeePlace[] | null) => void
+  /** Access to the places ended: drop what was chosen and not saved. */
+  onRefused: () => void
   /** The employee this account belongs to; always included in the list. */
   employeeId: string | null
   /** The Employees page is not limited, so say so to whoever leaves it on. */
@@ -29,11 +35,11 @@ interface FieldProps {
 }
 
 /** Whose names an account may choose: everyone, or the staff of given places of work. */
-export function EmployeePlacesField({ value, onChange, employeeId, seesEmployeesPage, disabled = false }: FieldProps): React.JSX.Element {
+export function EmployeePlacesField({ value, onChange, onRefused, employeeId, seesEmployeesPage, disabled = false }: FieldProps): React.JSX.Element {
   const { t } = useTranslation()
   const baseId = useId()
   const limited = value !== null
-  // Switching to everyone and back keeps the places already picked.
+  // Switching to everyone and back keeps the places already picked; nothing else does.
   const [kept, setKept] = useState<EmployeePlace[]>(value ?? [])
 
   return (
@@ -61,7 +67,16 @@ export function EmployeePlacesField({ value, onChange, employeeId, seesEmployees
         ))}
       </fieldset>
       {limited ? (
-        <PlaceChooser value={value} onChange={onChange} employeeId={employeeId} disabled={disabled} />
+        <PlaceChooser
+          value={value}
+          onChange={onChange}
+          onRefused={() => {
+            setKept([])
+            onRefused()
+          }}
+          employeeId={employeeId}
+          disabled={disabled}
+        />
       ) : null}
       {limited && seesEmployeesPage ? (
         <p className="text-xs leading-relaxed text-muted-foreground">{t('access.places.employeesPage')}</p>
@@ -70,17 +85,25 @@ export function EmployeePlacesField({ value, onChange, employeeId, seesEmployees
   )
 }
 
-function PlaceChooser({ value, onChange, employeeId, disabled }: {
+function PlaceChooser({ value, onChange, onRefused, employeeId, disabled }: {
   value: EmployeePlace[]
   onChange: (value: EmployeePlace[]) => void
+  onRefused: () => void
   employeeId: string | null
   disabled: boolean
 }): React.JSX.Element {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
-  const placesQuery = useQuery({ queryKey: ['employee-places'], queryFn: api.listPlacesOfWork, staleTime: 60_000 })
-  const { data: offered, failed, refreshFailed } = useKeptRead(placesQuery)
+  const { query: placesQuery, data: offered, failed, refused, refreshFailed } = useKeptRead({
+    queryKey: ['employee-places'],
+    queryFn: () => api.listPlacesOfWork(),
+    staleTime: 60_000,
+  })
+  const dropDraft = useEffectEvent(onRefused)
+  useEffect(() => {
+    if (refused) dropDraft()
+  }, [refused])
   const tree = useMemo(() => placeTree(offered ?? []), [offered])
   const own = useMemo(() => placeOf(offered ?? [], employeeId), [employeeId, offered])
   const needle = searchKey(query)
@@ -181,7 +204,7 @@ function PlaceChooser({ value, onChange, employeeId, disabled }: {
         </ul>
       ) : null}
       <p role="status" className="text-sm font-medium text-foreground">
-        {value.length === 0 ? t('access.places.none') : t('access.places.total', { count: total })}
+        {value.length === 0 && employeeId !== null ? t('access.places.none') : t('access.places.total', { count: total })}
       </p>
       <div className="rounded-xl border border-hairline bg-surface">
         <div className="flex min-h-11 items-center gap-2.5 border-b border-hairline px-3">
@@ -213,48 +236,60 @@ function matches(node: PlaceNode, needle: string, nameOf: (place: EmployeePlace)
   return searchKey(nameOf(node.place)).includes(needle) || node.children.some((child) => matches(child, needle, nameOf))
 }
 
-function keyOf(places: EmployeePlace[] | null): string {
-  return places === null ? '' : `:${places.map(placeKey).sort().join()}`
-}
-
 /** The same choice for an existing account, saved on its own. */
-export function EmployeePlacesSection({ user, seesEmployeesPage }: { user: AdminUserRead; seesEmployeesPage: boolean }): React.JSX.Element | null {
+export function EmployeePlacesSection({ user, seesEmployeesPage, onEditState }: {
+  user: AdminUserRead
+  seesEmployeesPage: boolean
+  onEditState: (state: EditState) => void
+}): React.JSX.Element {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [draft, setDraft] = useState<EmployeePlace[] | null>(user.employee_places)
-  // A newer saved limit replaces the choice on screen, unless it was edited here.
-  const [saved, setSaved] = useState(user.employee_places)
-  if (keyOf(saved) !== keyOf(user.employee_places)) {
-    setSaved(user.employee_places)
-    if (keyOf(draft) === keyOf(saved)) setDraft(user.employee_places)
+  const { queryKey } = authUsersQuery
+  const saved = user.employee_places
+  /** `undefined` follows what is saved. */
+  const [draft, setDraft] = useState<EmployeePlace[] | null>()
+  const dirty = draft !== undefined && !samePlaces(draft, saved)
+  if (draft !== undefined && !dirty) setDraft(undefined)
+  // A new field for every edit that ended, so it remembers nothing of the last one.
+  const [edit, setEdit] = useState(0)
+  const endEdit = (): void => {
+    setDraft(undefined)
+    setEdit((current) => current + 1)
   }
   const mutation = useMutation({
     mutationFn: (places: EmployeePlace[] | null) => api.setEmployeePlaces(user.id, places),
     onSuccess: async (updated) => {
-      setDraft(updated.employee_places)
-      queryClient.setQueryData<AdminUserRead[]>(['auth-users'], (users) => users?.map((item) => (item.id === updated.id ? updated : item)))
-      await queryClient.invalidateQueries({ queryKey: ['auth-users'] })
+      queryClient.setQueryData(queryKey, (users) => users?.map((item) => (item.id === updated.id ? updated : item)))
+      endEdit()
+      await queryClient.invalidateQueries({ queryKey })
       toast.success(t('access.places.saved'))
     },
-    onError: (error) => toast.error(apiErrorMessage(error)),
+    onError: (error) => {
+      toast.error(apiErrorMessage(error))
+      if (!lostAccess(error)) return
+      endEdit()
+      void refuse(queryClient, queryKey, error)
+    },
   })
-  if (!canLimitEmployees(user.role)) return null
-  const dirty = keyOf(draft) !== keyOf(user.employee_places)
+  useReportEditState(mutation.isPending ? 'saving' : dirty ? 'unsaved' : 'clean', onEditState)
+  const value = draft === undefined ? saved : draft
   return (
     <div className="mb-5 border-b border-hairline pb-5">
       <EmployeePlacesField
-        value={draft}
+        key={edit}
+        value={value}
         onChange={setDraft}
+        onRefused={() => setDraft(undefined)}
         employeeId={user.employee_id}
         seesEmployeesPage={seesEmployeesPage}
         disabled={mutation.isPending}
       />
       {dirty || mutation.isPending ? (
         <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-          <Button type="button" variant="ghost" disabled={mutation.isPending} onClick={() => setDraft(user.employee_places)} className="min-h-11">
+          <Button type="button" variant="ghost" disabled={mutation.isPending} onClick={endEdit} className="min-h-11">
             {t('common.cancel')}
           </Button>
-          <Button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate(draft)} className="min-h-11">
+          <Button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate(value)} className="min-h-11">
             {t(mutation.isPending ? 'access.places.saving' : 'access.places.save')}
           </Button>
         </div>

@@ -1,5 +1,4 @@
 import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
 
 import { api, type CapabilityRead } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
@@ -86,6 +85,8 @@ export interface CapabilityCatalog {
   status: 'loading' | 'error' | 'ready'
   /** With `status: 'error'`: `entries` still holds the last loaded catalog. */
   refreshFailed: boolean
+  /** With `status: 'error'`: access to the catalog ended. */
+  refused: boolean
   refetch: () => Promise<unknown>
   entries: readonly CapabilityRead[]
   byId: ReadonlyMap<string, CapabilityRead>
@@ -96,13 +97,12 @@ export function useCapabilityCatalog(): CapabilityCatalog {
   const { status: authStatus, user } = useAuth()
   // Scoped roles cannot fetch the full catalog or widen their fixed ceilings.
   const scoped = scopedRoleOf(user) !== null
-  const query = useQuery({
+  const { query, data, refused, refreshFailed } = useKeptRead({
     queryKey: capabilityCatalogKey(user?.id ?? 0),
     queryFn: async () => validateCatalog(await api.listCapabilities()),
     enabled: authStatus === 'authed' && user != null && !scoped,
     staleTime: 5 * 60_000,
   })
-  const { data, refreshFailed } = useKeptRead(query)
   const entries = data ?? EMPTY_CATALOG
   const byId = useMemo(
     () => new Map(entries.map((entry) => [entry.id, entry])),
@@ -112,6 +112,7 @@ export function useCapabilityCatalog(): CapabilityCatalog {
 
   return {
     status,
+    refused,
     refreshFailed,
     refetch: query.refetch,
     entries,

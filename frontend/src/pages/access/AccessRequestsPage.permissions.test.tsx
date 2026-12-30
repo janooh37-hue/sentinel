@@ -29,6 +29,7 @@ const ROLE_DEFAULTS = [
   'books.category.13/1', 'books.writecategory.13/1', 'books.category.12/1', 'books.writecategory.12/1',
 ]
 
+import { createQueryCache } from '@/lib/deviceCache'
 import i18n from '@/lib/i18n'
 import { api, ApiError, type AdminUserRead } from '@/lib/api'
 import { toast } from '@/lib/toast'
@@ -76,6 +77,7 @@ function renderRow(target: AdminUserRead) {
 
 function queryClient(): QueryClient {
   return new QueryClient({
+    queryCache: createQueryCache(),
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
   })
 }
@@ -322,10 +324,25 @@ describe('Fleet reporter role choices', () => {
   })
 })
 
+it('closes a dialog about a person for good once the accounts are refused', async () => {
+  vi.mocked(api.listAuthUsers).mockResolvedValue([user({ status: 'pending' })])
+  const client = queryClient()
+  renderPage('/', client)
+  await userEvent.click((await screen.findAllByRole('button', { name: i18n.t('access.pending.reject') }))[0]!)
+  expect(await screen.findByRole('dialog')).toBeVisible()
+  vi.mocked(api.listAuthUsers).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'x'))
+  await act(() => client.invalidateQueries({ queryKey: ['auth-users'] }))
+  expect(await screen.findByText(i18n.t('access.notAuthorized'))).toBeVisible()
+  vi.mocked(api.listAuthUsers).mockResolvedValue([user({ status: 'pending' })])
+  await act(() => client.invalidateQueries({ queryKey: ['auth-users'] }))
+  expect(await screen.findByText('Test User')).toBeVisible()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
 describe('Access chosen with the account', () => {
-  async function startCreating(): Promise<void> {
+  async function startCreating(client = queryClient()): Promise<void> {
     vi.spyOn(api, 'createAuthUser').mockResolvedValue({ user: user(), temporary_password: 'temp-pass' })
-    renderPage()
+    renderPage('/', client)
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }))
     await userEvent.type(screen.getByRole('textbox', { name: i18n.t('auth.email') }), 'new@example.com')
     await userEvent.click(screen.getByRole('checkbox', { name: 'No employee link' }))
@@ -433,6 +450,39 @@ describe('Access chosen with the account', () => {
     expect(limited).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'No employee link' })).toBeChecked()
     expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled()
+  })
+
+  it.each([
+    ['role-permissions', () => vi.mocked(api.getRolePermissions)],
+    ['capability-catalog', () => vi.mocked(api.listCapabilities)],
+    ['user-permissions', () => vi.mocked(api.getUserPermissions)],
+    ['employee-places', () => vi.mocked(api.listPlacesOfWork)],
+  ] as const)('starts a new account over once %s is refused', async (key, read) => {
+    const limit = { site: 'al_wathba_1', duty_unit: null, duty_post: null } as const
+    vi.mocked(api.listAuthUsers).mockResolvedValue([user({ employee_places: [limit] })])
+    vi.spyOn(api, 'listPlacesOfWork').mockResolvedValue([{ ...limit, employee_ids: ['G9'] }])
+    vi.spyOn(api, 'getUserPermissions').mockResolvedValue({
+      user_id: 42, role: 'operator', is_admin: false, role_defaults: ROLE_DEFAULTS, overrides: {}, ceiling: null,
+      effective: ROLE_DEFAULTS, temporary: [],
+    })
+    const client = queryClient()
+    await startCreating(client)
+    const start = () => screen.findByRole('combobox', { name: 'Start from' })
+    await userEvent.selectOptions(await start(), 'Test User')
+    await userEvent.click(within(await screen.findByRole('region', { name: 'Email tab' })).getByRole('switch'))
+    await screen.findByRole('checkbox', { name: /Wathba 1/ })
+    const good = read().getMockImplementation()!
+    read().mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'x'))
+    await act(() => client.invalidateQueries({ queryKey: [key] }))
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: /Wathba 1/ })).not.toBeInTheDocument())
+    read().mockImplementation(good as never)
+    await act(() => client.invalidateQueries({ queryKey: [key] }))
+
+    // Not the copied person without their limit: the plain role, as at first.
+    expect(await start()).toHaveValue('role')
+    expect(await screen.findByRole('radio', { name: 'All employees' })).toBeChecked()
+    await submit()
+    expect(vi.mocked(api.createAuthUser).mock.calls[0]![0]).toMatchObject({ permissions: [], employee_places: null })
   })
 
   it('approves a request with the chosen access', async () => {

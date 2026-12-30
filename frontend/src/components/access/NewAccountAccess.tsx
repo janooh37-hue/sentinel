@@ -8,6 +8,7 @@ import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { EmptyState } from '@/components/ui/empty-state'
 import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { authUsersQuery, userPermissionsQuery } from '@/lib/accessQueries'
 import { api, type EmployeePlace, type InitialPermission, type UserRole } from '@/lib/api'
 import { useKeptRead } from '@/lib/keptRead'
 import {
@@ -43,32 +44,36 @@ export function useNewAccountAccess(role: UserRole, employeeId: string | null, e
   const [edits, setEdits] = useState<readonly PermissionChange[]>([])
   const [places, setPlaces] = useState<EmployeePlace[] | null>(null)
   const [editedRole, setEditedRole] = useState(role)
-  if (editedRole !== role) {
-    // Another role is another starting point; edits made against the old one do not carry over.
-    setEditedRole(role)
+  const startOver = (): void => {
     setStart(START_ROLE)
     setEdits([])
     setPlaces(null)
   }
+  if (editedRole !== role) {
+    // Another role is another starting point; edits made against the old one do not carry over.
+    setEditedRole(role)
+    startOver()
+  }
 
   const catalog = useCapabilityCatalog()
-  const roleQuery = useQuery({
+  const roleRead = useKeptRead({
     queryKey: ['role-permissions', role],
     queryFn: () => api.getRolePermissions(role),
     enabled: load,
   })
-  const roleRead = useKeptRead(roleQuery)
   const templatesQuery = useQuery({ queryKey: ['templates'], queryFn: api.listTemplates, staleTime: Infinity, enabled: load })
-  const usersQuery = useQuery({ queryKey: ['auth-users'], queryFn: api.listAuthUsers, enabled: load })
+  const usersRead = useKeptRead({ ...authUsersQuery, enabled: load })
   const sourceId = start === START_ROLE || start === START_LEDGER ? null : Number(start)
-  const sourceQuery = useQuery({
-    queryKey: ['user-permissions', sourceId],
-    queryFn: () => api.getUserPermissions(sourceId!),
+  const sourceRead = useKeptRead({
+    ...userPermissionsQuery(sourceId ?? 0),
     enabled: load && sourceId !== null,
   })
-  const sourceRead = useKeptRead(sourceQuery)
+  // Not an outage: access ended, so nothing chosen with it stays. A copied limit without
+  // its person would read as "everyone", so the starting point goes too.
+  const refused = roleRead.refused || usersRead.refused || sourceRead.refused || catalog.refused
+  if (refused && (start !== START_ROLE || edits.length > 0 || places !== null)) startOver()
   const catalogReady = catalog.status === 'ready' || catalog.refreshFailed
-  const people = (usersQuery.data ?? []).filter(
+  const people = (usersRead.data ?? []).filter(
     (user) => user.status === 'active' && (user.role === 'operator' || user.role === 'manager'),
   )
 
@@ -90,9 +95,9 @@ export function useNewAccountAccess(role: UserRole, employeeId: string | null, e
   const failed = roleRead.failed || (catalog.status === 'error' && !catalog.refreshFailed) || (sourceId !== null && sourceRead.failed)
   const stale = roleRead.refreshFailed || catalog.refreshFailed || (sourceId !== null && sourceRead.refreshFailed)
   const reload = (): void => {
-    void roleQuery.refetch()
+    void roleRead.query.refetch()
     void queryClient.invalidateQueries({ queryKey: ['capability-catalog'] })
-    if (sourceId !== null) void sourceQuery.refetch()
+    if (sourceId !== null) void sourceRead.query.refetch()
   }
 
   const section = isAdmin ? (
@@ -149,6 +154,7 @@ export function useNewAccountAccess(role: UserRole, employeeId: string | null, e
             key={`${role}:${start}`}
             value={places}
             onChange={setPlaces}
+            onRefused={startOver}
             employeeId={employeeId}
             seesEmployeesPage={access.effective.has('employees.view')}
           />
