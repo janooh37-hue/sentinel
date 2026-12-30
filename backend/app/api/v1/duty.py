@@ -41,9 +41,11 @@ def transfer(
     user: Annotated[User, Depends(require_capability("documents.generate"))],
     _transfer: Annotated[User, Depends(require_capability("documents.duty_transfer"))],
 ) -> DutyTransferResult:
-    employee_place_service.require_selectable(
-        db, user, *(move.employee_id for move in payload.moves)
-    )
+    # Whoever edits employees may move anyone from the Employees page, letter or not.
+    if not perm_service.has_capability(db, user, "employees.edit"):
+        employee_place_service.require_selectable(
+            db, user, *(move.employee_id for move in payload.moves)
+        )
     return duty_service.transfer(
         db,
         moves=payload.moves,

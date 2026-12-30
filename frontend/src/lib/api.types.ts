@@ -1030,6 +1030,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/employees/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Employee Suggestions
+         * @description Places and positions in use, suggested on the Employees page. Names nobody.
+         */
+        get: operations["list_employee_suggestions_api_v1_employees_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/employees/completeness": {
         parameters: {
             query?: never;
@@ -14038,6 +14058,10 @@ export interface components {
             submitted_by_name?: string | null;
             /** Submitted By Name Ar */
             submitted_by_name_ar?: string | null;
+            /** Submitted By Title */
+            submitted_by_title?: string | null;
+            /** Submitted By Title Ar */
+            submitted_by_title_ar?: string | null;
             /** Submitted By G */
             submitted_by_g?: string | null;
             /** Created By User Id */
@@ -17511,6 +17535,22 @@ export interface components {
             ledger_count: number;
             /** Tenure Years */
             tenure_years: number;
+        };
+        /**
+         * EmployeeSuggestion
+         * @description One combination of place and position in use, without who holds it.
+         */
+        EmployeeSuggestion: {
+            /** Department */
+            department: string | null;
+            /** Duty Unit */
+            duty_unit: string | null;
+            /** Duty Post */
+            duty_post: string | null;
+            /** Position */
+            position: string | null;
+            /** Position Ar */
+            position_ar: string | null;
         };
         /**
          * EmployeeTrainingItem
@@ -30330,6 +30370,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeNationalityOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_employee_suggestions_api_v1_employees_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeSuggestion"][];
                 };
             };
             /** @description Validation Error */

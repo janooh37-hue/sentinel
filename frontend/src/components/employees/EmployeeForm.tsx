@@ -30,7 +30,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import type { EmployeeLookupItem, EmployeeRead } from '@/lib/api'
+import type { EmployeeRead, EmployeeSuggestion } from '@/lib/api'
 import { OFFICE_UNIT, isFemaleStaff, postsForUnit, unitLabel, unitOptions } from '@/lib/dutyUnits'
 import { englishPosition, positionOptions } from '@/lib/positions'
 import { ExtractionDropzone } from '@/components/extraction/ExtractionDropzone'
@@ -109,11 +109,11 @@ export interface NumberHolder {
   name_ar: string | null
 }
 
-const NO_ROSTER: readonly EmployeeLookupItem[] = []
+const NO_SUGGESTIONS: readonly EmployeeSuggestion[] = []
 
 interface BaseProps {
   /** Units and posts already in use, suggested for a new employee. */
-  roster?: readonly EmployeeLookupItem[]
+  suggestions?: readonly EmployeeSuggestion[]
   numberHolder?: NumberHolder | null
   initial?: Partial<EmployeeRead>
   /** Pre-seed the scan panel from an injected extraction (intake flow). */
@@ -206,7 +206,7 @@ function normalized(value: unknown): string {
 }
 
 export function EmployeeForm(props: Props): React.JSX.Element {
-  const { mode, roster = NO_ROSTER, numberHolder = null, initial, initialExtraction, onCancel, submitting = false, onChangesChange } = props
+  const { mode, suggestions = NO_SUGGESTIONS, numberHolder = null, initial, initialExtraction, onCancel, submitting = false, onChangesChange } = props
   const onSubmit = props.onSubmit as (values: EmployeeFormSubmitValues) => Promise<void> | void
   const { t, i18n } = useTranslation()
   const [defaults] = useState(() => initial ? fromInitial(initial) : blankDefaults())
@@ -500,11 +500,11 @@ export function EmployeeForm(props: Props): React.JSX.Element {
             <>
               <Field id="duty_unit" label={fld('duty_unit')} error={errFor('duty_unit')}>
                 <Input id="duty_unit" dir={values.duty_unit ? 'auto' : undefined} list="duty-unit-options" autoComplete="off" maxLength={128} placeholder={t('dutyLocations.field.unitPlaceholder')} {...register('duty_unit')} />
-                <datalist id="duty-unit-options">{unitOptions(roster).map((unit) => <option key={unit} value={unit} label={unitLabel(unit, t)} />)}</datalist>
+                <datalist id="duty-unit-options">{unitOptions(suggestions).map((unit) => <option key={unit} value={unit} label={unitLabel(unit, t)} />)}</datalist>
               </Field>
               <Field id="duty_post" label={fld('duty_post')}>
                 <Input id="duty_post" dir={values.duty_post ? 'auto' : undefined} list="duty-post-options" autoComplete="off" maxLength={128} placeholder={t('dutyLocations.field.postPlaceholder')} {...register('duty_post')} />
-                <datalist id="duty-post-options">{postsForUnit(roster, normalized(values.duty_unit)).map((post) => <option key={post} value={post} />)}</datalist>
+                <datalist id="duty-post-options">{postsForUnit(suggestions, normalized(values.duty_unit)).map((post) => <option key={post} value={post} />)}</datalist>
               </Field>
             </>
           )}
@@ -521,7 +521,7 @@ export function EmployeeForm(props: Props): React.JSX.Element {
           )}
           <Field id="position" label={fld('position')}>
             <Input id="position" list="position-options" autoComplete="off" {...register('position')} />
-            <datalist id="position-options">{positionOptions(roster, 'en').map((title) => <option key={title} value={title} />)}</datalist>
+            <datalist id="position-options">{positionOptions(suggestions, 'en').map((title) => <option key={title} value={title} />)}</datalist>
           </Field>
           <Field id="position_ar" label={fld('position_ar')}>
             <Input
@@ -538,7 +538,7 @@ export function EmployeeForm(props: Props): React.JSX.Element {
                 },
               })}
             />
-            <datalist id="position-ar-options">{positionOptions(roster, 'ar').map((title) => <option key={title} value={title} />)}</datalist>
+            <datalist id="position-ar-options">{positionOptions(suggestions, 'ar').map((title) => <option key={title} value={title} />)}</datalist>
           </Field>
           <Field id="doj" label={fld('doj')}>
             <Input id="doj" type="date" {...register('doj')} className="font-mono" />

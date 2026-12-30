@@ -637,6 +637,8 @@ class BookRead(ORMBase):
     submitted_by_user_id: int | None = None
     submitted_by_name: str | None = None
     submitted_by_name_ar: str | None = None
+    submitted_by_title: str | None = None
+    submitted_by_title_ar: str | None = None
     submitted_by_g: str | None = None
     # Immutable original creator (books.created_by_user_id); distinct from the
     # submitter, who is only set on submit and reset on revision.

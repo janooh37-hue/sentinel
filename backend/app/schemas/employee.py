@@ -274,6 +274,16 @@ class EmployeeLookupResponse(BaseModel):
     offset: int
 
 
+class EmployeeSuggestion(ORMBase):
+    """One combination of place and position in use, without who holds it."""
+
+    department: str | None
+    duty_unit: str | None
+    duty_post: str | None
+    position: str | None
+    position_ar: str | None
+
+
 class EmployeeNationalityOut(BaseModel):
     """One choosable country for an employee's nationality (canonical Arabic is stored)."""
 

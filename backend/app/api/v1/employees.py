@@ -70,6 +70,7 @@ from app.schemas.employee import (
     EmployeeLookupResponse,
     EmployeeNationalityOut,
     EmployeeRead,
+    EmployeeSuggestion,
     EmployeeUpdate,
 )
 from app.schemas.employee_bulk import (
@@ -365,6 +366,15 @@ def list_employee_nationalities(
         for item in NATIONALITIES
         if item.selectable
     ]
+
+
+@router.get("/suggestions", response_model=list[EmployeeSuggestion])
+def list_employee_suggestions(
+    db: Annotated[Session, Depends(get_db)],
+    _user: Annotated[User, Depends(require_capability("employees.view"))],
+) -> list[EmployeeSuggestion]:
+    """Places and positions in use, suggested on the Employees page. Names nobody."""
+    return employee_service.list_suggestions(db)
 
 
 @router.get("/completeness", response_model=CompletenessSummaryOut)
@@ -680,6 +690,9 @@ def create_employee_absences(
     user: Annotated[User, Depends(require_capability("leaves.edit"))],
 ) -> AbsenceCreateResult:
     absence_service.employee_in_reach(db, user, employee_id)
+    # An absence already on record may run on after the person moves.
+    if not absence_service.continues_absence(db, employee_id, payload.start_date):
+        employee_place_service.require_selectable(db, user, employee_id)
     result = absence_service.add_range(
         db,
         employee_id,

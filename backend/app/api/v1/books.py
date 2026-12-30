@@ -44,6 +44,7 @@ from app.db.models import (
     BookRevisionAccess,
     BookVersion,
     Document,
+    Employee,
     Manager,
     User,
 )
@@ -1454,6 +1455,11 @@ def _build_book_detail(db: Session, row: Book) -> BookRead:
     item.subject = book_service.derive_subject(row)
     item.submitted_by_name = book_service.submitter_name(db, row)
     item.submitted_by_g = book_service.submitter_g_number(db, row)
+    if row.submitted_by_user_id is not None:
+        titles = book_service.resolve_titles_by_ids(db, {row.submitted_by_user_id})
+        item.submitted_by_title, item.submitted_by_title_ar = titles.get(
+            row.submitted_by_user_id, (None, None)
+        )
     if row.created_by_user_id is not None:
         creator = db.get(User, row.created_by_user_id)
         if creator is not None:
@@ -1941,8 +1947,20 @@ def get_version_fields(
     elif current.id != version_id:
         raise AppError("FORBIDDEN", "You do not have access to this revision.", http_status=403)
     version = next(item for item in row.versions if item.id == version_id)
-    # ``_signing`` is the generation-time signing snapshot, not an editable field.
-    return {"fields": {k: v for k, v in (version.fields or {}).items() if k != "_signing"}}
+    # Who the Record already names, for a user whose lists no longer hold them.
+    named = db.execute(
+        select(Employee.id, Employee.name_en, Employee.name_ar).where(
+            Employee.id.in_(employee_place_service.named_by(row))
+        )
+    )
+    return {
+        # ``_signing`` is the generation-time signing snapshot, not an editable field.
+        "fields": {k: v for k, v in (version.fields or {}).items() if k != "_signing"},
+        "employees": [
+            {"id": employee_id, "name_en": name_en, "name_ar": name_ar}
+            for employee_id, name_en, name_ar in named
+        ],
+    }
 
 
 @router.get(

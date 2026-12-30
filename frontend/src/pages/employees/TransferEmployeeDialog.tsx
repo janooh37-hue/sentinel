@@ -13,7 +13,7 @@ import { useNavigate } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage, type DutyTransferResult, type EmployeeRead } from '@/lib/api'
-import { dutyRosterQuery } from '@/lib/dutyRoster'
+import { employeeSuggestionsQuery } from '@/lib/employeeSuggestions'
 import { unitLabel, unitOptions, postsForUnit } from '@/lib/dutyUnits'
 import { buildTransferRequest } from '@/pages/dutyLocations/transferRequest'
 import { loadTransferDefaults, saveTransferDefaults } from '@/pages/dutyLocations/transferDefaults'
@@ -48,10 +48,9 @@ export function TransferEmployeeDialog({ open, employee, onOpenChange }: Props):
   const [post, setPost] = useState(employee.duty_post ?? '')
   const [issueLetter, setIssueLetter] = useState(true)
 
-  // Roster fetch only feeds the unit/post combobox suggestions.
-  const { data: all = [] } = useQuery({ ...dutyRosterQuery, enabled: open })
-  const units = unitOptions(all)
-  const posts = postsForUnit(all, unit.trim())
+  const { data: suggestions = [] } = useQuery({ ...employeeSuggestionsQuery, enabled: open })
+  const units = unitOptions(suggestions)
+  const posts = postsForUnit(suggestions, unit.trim())
 
   const [initial] = useState(loadTransferDefaults)
   const methods = useForm<{ recipient_id: number | null; manager_id: number | null; cc: string[] }>({

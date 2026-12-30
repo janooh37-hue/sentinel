@@ -42,6 +42,7 @@ from app.schemas.employee import (
     WORKING_STATUSES,
     EmployeeCreate,
     EmployeeSearchMatch,
+    EmployeeSuggestion,
     EmployeeUpdate,
     validate_status_end_date,
     validate_transfer_fields,
@@ -889,6 +890,19 @@ def _ascii_lower(value: str) -> str:
     return value.translate(
         str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
     )
+
+
+def list_suggestions(db: Session) -> list[EmployeeSuggestion]:
+    """Each combination of place and position in use, once."""
+    columns = (
+        Employee.department,
+        Employee.duty_unit,
+        Employee.duty_post,
+        Employee.position,
+        Employee.position_ar,
+    )
+    rows = db.execute(select(*columns).distinct().order_by(*columns))
+    return [EmployeeSuggestion.model_validate(row) for row in rows]
 
 
 def get_employee(db: Session, employee_id: str) -> Employee:

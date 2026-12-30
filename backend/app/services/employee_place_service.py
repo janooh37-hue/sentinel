@@ -45,6 +45,14 @@ def selectable_clause(user: User) -> ColumnElement[bool] | None:
     return or_(false(), *legs)
 
 
+def selectable_among(db: Session, user: User, employee_ids: Collection[str]) -> set[str]:
+    """The given employees without those outside the user's places."""
+    clause = selectable_clause(user)
+    if clause is None or not employee_ids:
+        return set(employee_ids)
+    return set(db.scalars(select(Employee.id).where(Employee.id.in_(employee_ids), clause)).all())
+
+
 def require_selectable(
     db: Session, user: User, *employee_ids: str | None, keeping: Collection[str | None] = ()
 ) -> None:
@@ -52,13 +60,8 @@ def require_selectable(
 
     ``keeping`` holds the employees the record being changed already names, so it stays
     editable after they move."""
-    clause = selectable_clause(user)
-    if clause is None:
-        return
     chosen = [value for value in employee_ids if value is not None and value not in keeping]
-    if not chosen:
-        return
-    allowed = set(db.scalars(select(Employee.id).where(Employee.id.in_(chosen), clause)).all())
+    allowed = selectable_among(db, user, chosen)
     for employee_id in chosen:
         if employee_id not in allowed:
             raise NotFoundError(

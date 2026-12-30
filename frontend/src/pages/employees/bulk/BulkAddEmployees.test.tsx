@@ -10,7 +10,7 @@ import { BulkAddEmployees } from './BulkAddEmployees'
 
 vi.mock('@/lib/api', async (original) => ({
   ...await original<typeof import('@/lib/api')>(),
-  api: { readEmployeeList: vi.fn(), uploadEmployeeList: vi.fn(), checkEmployeeList: vi.fn(), addEmployeeList: vi.fn(), lookupEmployees: vi.fn(), downloadEmployeeListTemplate: vi.fn() },
+  api: { readEmployeeList: vi.fn(), uploadEmployeeList: vi.fn(), checkEmployeeList: vi.fn(), addEmployeeList: vi.fn(), lookupEmployees: vi.fn(), listEmployeeSuggestions: vi.fn(), downloadEmployeeListTemplate: vi.fn() },
 }))
 
 function person(row: number, extra: Partial<EmployeeBulkRow> = {}): EmployeeBulkRow {
@@ -40,6 +40,7 @@ beforeEach(async () => {
   vi.resetAllMocks()
   vi.mocked(api.checkEmployeeList).mockImplementation(async (rows) => ({ rows: [...rows] }))
   vi.mocked(api.lookupEmployees).mockResolvedValue({ items: [], total: 0, limit: 500, offset: 0 })
+  vi.mocked(api.listEmployeeSuggestions).mockResolvedValue([])
   await i18n.changeLanguage('en')
 })
 
@@ -677,4 +678,14 @@ it('can untick someone who moved to the people to fix', async () => {
   await screen.findByRole('heading', { name: '1 person needs fixing' })
   await userEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
   expect(screen.getByRole('form', { name: 'Set where all 2 people are based' })).toBeInTheDocument()
+})
+
+it('suggests every place in use for a list, not only those of the staff its reader may choose', async () => {
+  vi.mocked(api.listEmployeeSuggestions).mockResolvedValue([
+    { department: 'Department X', duty_unit: 'Unit X', duty_post: 'Post X', position: null, position_ar: null },
+  ])
+  open()
+  await review([person(1)])
+  await waitFor(() => expect(document.querySelector('option[value="Unit X"]')).toBeInTheDocument())
+  expect(document.querySelector('option[value="Department X"]')).toBeInTheDocument()
 })

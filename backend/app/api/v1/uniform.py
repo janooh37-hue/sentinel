@@ -113,7 +113,7 @@ def returns(db: _Db, user: _View, employee_id: str | None = None) -> list[s.Unif
 
 @router.post("/returns", response_model=s.UniformReturnRead, status_code=201)
 def create_return(payload: s.UniformReturnCreate, db: _Db, user: _Edit) -> s.UniformReturnRead:
-    employee_place_service.require_selectable(db, user, payload.employee_id)
+    # Not limited by place: it only takes back what the person already holds.
     data = payload.model_dump()
     data["lines"] = [service.ReturnLineIn(**line) for line in data["lines"]]
     row = service.create_return(db, **data, actor=user.email, actor_user_id=user.id)

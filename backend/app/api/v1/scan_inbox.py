@@ -39,20 +39,37 @@ _INLINE_SAFE_TYPES = frozenset(
 router = APIRouter(prefix="/scan-inbox", tags=["scan-inbox"])
 
 
+#: Still waiting for the operator to choose where the scan goes.
+_UNFILED_STATES = frozenset({"awaiting_confirmation", "unrouted"})
+
+
+def _suggested_ids(row: ScanInbox) -> set[str]:
+    """The employees OCR proposes for a scan."""
+    ids = {candidate["employee_id"] for candidate in row.candidates or []}
+    if row.proposed_employee_id is not None:
+        ids.add(row.proposed_employee_id)
+    return ids
+
+
 def _to_item(
     db: Session,
+    user: User,
     row: ScanInbox,
     *,
     entries: dict[int, LedgerEntry] | None = None,
     employees: dict[str, Employee] | None = None,
+    selectable: set[str] | None = None,
 ) -> ScanInboxItem:
     """Map a ScanInbox ORM row to the response schema.
 
     ``entries``/``employees`` are optional id→row maps: when the caller has
     batch-fetched them (the list endpoint), we read from the maps instead of
     issuing a ``db.get`` per row (avoids the N+1). Single-row callers omit them
-    and fall back to a direct lookup.
+    and fall back to a direct lookup. ``selectable`` likewise holds the proposed
+    employees the caller may choose; an unfiled scan offers no others.
     """
+    if selectable is None:
+        selectable = employee_place_service.selectable_among(db, user, _suggested_ids(row))
     sender = subject = None
     if row.ledger_entry_id is not None:
         entry = (
@@ -73,7 +90,7 @@ def _to_item(
         if emp is not None:
             name_en = emp.name_en
             name_ar = getattr(emp, "name_ar", None)
-    return ScanInboxItem(
+    item = ScanInboxItem(
         id=row.id,
         created_at=row.created_at,
         source=row.source,
@@ -94,8 +111,21 @@ def _to_item(
         email_subject=subject,
         error_detail=row.error_detail,
         fields=row.fields or {},
-        candidates=row.candidates or [],
+        candidates=[c for c in row.candidates or [] if c["employee_id"] in selectable],
     )
+    if (
+        row.state in _UNFILED_STATES
+        and row.proposed_employee_id is not None
+        and row.proposed_employee_id not in selectable
+    ):
+        item.proposed_employee_id = None
+        item.proposed_employee_name_en = item.proposed_employee_name_ar = None
+        item.match_score = None
+        if item.proposed_route == "employee_doc":
+            # Confirming it would be refused: it is matched by hand instead.
+            item.proposed_route = None
+            item.confidence_tier = "manual"
+    return item
 
 
 @router.get("", response_model=ScanInboxList)
@@ -122,7 +152,13 @@ def list_scan_inbox(
         if emp_ids
         else {}
     )
-    items = [_to_item(db, r, entries=entries, employees=employees) for r in rows]
+    selectable = employee_place_service.selectable_among(
+        db, user, {employee_id for r in rows for employee_id in _suggested_ids(r)}
+    )
+    items = [
+        _to_item(db, user, r, entries=entries, employees=employees, selectable=selectable)
+        for r in rows
+    ]
     return ScanInboxList(items=items, total=len(items))
 
 
@@ -183,7 +219,10 @@ def confirm_item(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("documents.scan"))],
 ) -> ScanInboxItem:
-    return _to_item(db, scan_inbox_service.confirm(db, item_id, user=user))
+    item = scan_inbox_service.get_item(db, item_id, user=user)
+    if item.proposed_route == "employee_doc":
+        employee_place_service.require_selectable(db, user, item.proposed_employee_id)
+    return _to_item(db, user, scan_inbox_service.confirm(db, item_id, user=user))
 
 
 @router.post("/{item_id}/route", response_model=ScanInboxItem)
@@ -196,6 +235,7 @@ def route_item(
     employee_place_service.require_selectable(db, user, body.employee_id)
     return _to_item(
         db,
+        user,
         scan_inbox_service.route_item(
             db, item_id, user=user, employee_id=body.employee_id, book_id=body.book_id
         ),
@@ -208,7 +248,7 @@ def dismiss_item(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("documents.scan"))],
 ) -> ScanInboxItem:
-    return _to_item(db, scan_inbox_service.dismiss(db, item_id, user=user))
+    return _to_item(db, user, scan_inbox_service.dismiss(db, item_id, user=user))
 
 
 @router.post("/{item_id}/undo", response_model=ScanInboxItem)
@@ -217,4 +257,4 @@ def undo_item(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("documents.scan"))],
 ) -> ScanInboxItem:
-    return _to_item(db, scan_inbox_service.undo(db, item_id, user=user))
+    return _to_item(db, user, scan_inbox_service.undo(db, item_id, user=user))

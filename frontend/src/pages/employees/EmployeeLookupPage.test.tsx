@@ -4,7 +4,7 @@ import { KeyboardShortcutsProvider } from '@/lib/keyboardShortcuts'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { MemoryRouter, parsePath, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
-import { api, type DashboardSummary, type EmployeeActivityItemRead, type EmployeeListItem } from '@/lib/api'
+import { api, type DashboardSummary, type EmployeeActivityItemRead, type EmployeeListItem, type EmployeeSuggestion } from '@/lib/api'
 import { getRecentEmployees, recordRecentEmployee } from '@/lib/employeeRecents'
 import { toast } from '@/lib/toast'
 import en from '@/locales/en.json'
@@ -63,6 +63,7 @@ vi.mock('@/lib/api', async (orig) => {
     ...real,
     api: {
       ...real.api,
+      listEmployeeSuggestions: vi.fn().mockResolvedValue([]),
       getDashboardSummary: vi.fn().mockResolvedValue(dashboardSummary),
       createEmployee: vi.fn().mockResolvedValue({ id: 'G9999' }),
       listEmployees: vi.fn(),
@@ -85,8 +86,9 @@ vi.mock('@/lib/useCapabilities', () => ({
 
 // Mock EmployeeForm to keep the test light while preserving its first focus target.
 vi.mock('@/components/employees/EmployeeForm', () => ({
-  EmployeeForm: ({ mode, onCancel }: { mode: string; onCancel: () => void }) => (
+  EmployeeForm: ({ mode, onCancel, suggestions = [] }: { mode: string; onCancel: () => void; suggestions?: EmployeeSuggestion[] }) => (
     <form data-testid="employee-form" data-mode={mode}>
+      {suggestions.map((place) => <p key={place.duty_unit}>{place.duty_unit}</p>)}
       <label htmlFor="first-create-field">First create field</label>
       <input id="first-create-field" />
       <button type="button" onClick={onCancel}>cancel-create</button>
@@ -393,6 +395,15 @@ describe('EmployeeLookupPage', () => {
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'cancel-create' }))
     expect(await screen.findByRole('button', { name: activity.leave })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('suggests every place in use, not only those of the staff its reader may choose', async () => {
+    canCreate = true
+    vi.mocked(api.listEmployeeSuggestions).mockResolvedValueOnce([
+      { department: null, duty_unit: 'Unit X', duty_post: null, position: null, position_ar: null },
+    ])
+    setup('/employees?create=1')
+    expect(await screen.findByText('Unit X')).toBeInTheDocument()
   })
 
   it('opens from ?create=1 and cancelling removes create from the URL', async () => {

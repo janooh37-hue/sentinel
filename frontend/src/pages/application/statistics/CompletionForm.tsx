@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { RecordEmployeesContext } from '@/components/application/recordEmployees'
 import { EmployeePicker } from '../EmployeePicker'
 import { NationalityPicker } from './RegisterPickers'
 import { WINGS } from './registerModel'
@@ -144,10 +145,14 @@ export function CompletionForm({
             <span className="ms-0.5 text-destructive">*</span>
           </Label>
           <div role="group" aria-labelledby={reporterLabelId}>
-            <EmployeePicker
-              selectedId={reporterId || null}
-              onSelect={(id) => setReporterId(id ?? '')}
-            />
+            <RecordEmployeesContext.Provider value={sourceEntry.reporter_id && sourceEntry.reporter_name
+              ? [{ id: sourceEntry.reporter_id, name_en: sourceEntry.reporter_name }]
+              : []}>
+              <EmployeePicker
+                selectedId={reporterId || null}
+                onSelect={(id) => setReporterId(id ?? '')}
+              />
+            </RecordEmployeesContext.Provider>
           </div>
         </div>
       </div>

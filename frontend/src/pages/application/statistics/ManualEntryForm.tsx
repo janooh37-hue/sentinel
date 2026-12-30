@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { RecordEmployeesContext } from '@/components/application/recordEmployees'
 import { EmployeePicker } from '../EmployeePicker'
 import { NationalityPicker } from './RegisterPickers'
 import { WINGS } from './registerModel'
@@ -201,10 +202,14 @@ export function ManualEntryForm({
         <div className="space-y-1.5">
           <Label id={reporterLabelId}>{t('inmateStats.manualForm.reporter')}</Label>
           <div role="group" aria-labelledby={reporterLabelId}>
-            <EmployeePicker
-              selectedId={reporterId || null}
-              onSelect={(id) => setReporterId(id ?? '')}
-            />
+            <RecordEmployeesContext.Provider value={entry?.reporter_id && entry.reporter_name
+              ? [{ id: entry.reporter_id, name_en: entry.reporter_name }]
+              : []}>
+              <EmployeePicker
+                selectedId={reporterId || null}
+                onSelect={(id) => setReporterId(id ?? '')}
+              />
+            </RecordEmployeesContext.Provider>
           </div>
           <p className="text-xs text-muted-foreground">
             {t('inmateStats.manualForm.reporterHint')}

@@ -20,14 +20,16 @@ from app.db.models import (
     Employee,
     InmateViolationManualRow,
     ItemPermit,
+    ScanInbox,
     User,
+    UserWorkforceScope,
     Vehicle,
     VehicleFine,
     VehicleSite,
 )
 from app.db.session import get_db
 from app.main import create_app
-from app.services import perm_service, vehicle_service
+from app.services import perm_service, scan_inbox_service, vehicle_service
 
 OFFICE = "الدوام الرسمي"
 MESSENGERS = "فرع الأمن والحراسة - إرساليات"
@@ -150,27 +152,37 @@ def test_a_person_outside_the_places_cannot_be_used_by_number(world):
     assert [r.text.replace("G2", "G404") for r in refused] == [r.text for r in missing]
 
 
-def test_a_correction_keeps_the_employee_it_names(world, monkeypatch):
-    db, user, _admin = world
-    monkeypatch.setattr(documents, "_run_generation", lambda *args: None)
-    for capability in ("books.edit", "books.create"):
-        perm_service.set_user_override(db, user.id, capability, "grant")
+def _record_about(db, user: User, g: str, fields: dict[str, object] | None = None) -> Book:
+    """A filed form about ``g``, open to a correction."""
     db.add(BookCategory(id="HR", prefix="HR"))
     book = Book(
         category_id="HR",
         ref_number="HR-1",
         subject="HR Request Form",
-        employee_id="G2",
+        employee_id=g,
         created_by_user_id=user.id,
     )
     db.add(book)
     db.flush()
     version = BookVersion(
-        book_id=book.id, version_no=1, template_id="HR Request Form", fields={}, status="none"
+        book_id=book.id,
+        version_no=1,
+        template_id="HR Request Form",
+        fields=fields or {},
+        status="none",
     )
     db.add(version)
     db.flush()
     book.current_version_id = version.id
+    return book
+
+
+def test_a_correction_keeps_the_employee_it_names(world, monkeypatch):
+    db, user, _admin = world
+    monkeypatch.setattr(documents, "_run_generation", lambda *args: None)
+    for capability in ("books.edit", "books.create"):
+        perm_service.set_user_override(db, user.id, capability, "grant")
+    book = _record_about(db, user, "G2")
     user.employee_places = [MESSENGERS_PLACE]
     db.commit()
     client = _client(db, user)
@@ -336,10 +348,6 @@ WRITES = {
         {"employee_id": "$", "leave_type": "National Service", "start_date": DAY, "end_date": DAY},
     ),
     "issue": ("/uniform/issues", {"employee_id": "$", "lines": [{"item_id": 1, "qty": 1}]}),
-    "uniform return": (
-        "/uniform/returns",
-        {"employee_id": "$", "lines": [{"item_id": 1, "qty": 1, "condition": "reusable"}]},
-    ),
     "scan": ("/scan-inbox/1/route", {"employee_id": "$"}),
     "vault": (
         "/ledger/entries/1/attachments/0/send-to-vault",
@@ -460,3 +468,218 @@ def test_a_saved_record_keeps_its_employee_and_takes_no_other_outsider(limited):
     for change in changes:
         # Kept, refused, moved to someone inside; then the way back is closed too.
         assert [change(g) for g in ("G2", "G3", "G1", "G2")] == [200, 404, 200, 404]
+
+
+def _move(db, g: str, **place: str | None) -> None:
+    for key, value in place.items():
+        setattr(db.get(Employee, g), key, value)
+    db.commit()
+
+
+def test_uniform_is_taken_back_from_someone_who_moved_away(limited):
+    db, _user, client = limited
+
+    def post(path: str, **body: object) -> Response:
+        return client.post(f"/api/v1/uniform{path}", json=body)
+
+    item = post(
+        "/items", name_en="Polo", name_ar="Polo", group_key="guard", drawing="polo", sizes=["M"]
+    ).json()
+    line = {"item_id": item["id"], "size_id": item["sizes"][0]["id"], "qty": 1}
+    received = post("/receipts", received_on=DAY, lines=[{"size_id": line["size_id"], "qty": 5}])
+    assert received.status_code == 201, received.text
+    issued = post("/issues", employee_id="G1", lines=[line])
+    assert issued.status_code == 201, issued.text
+    _move(db, "G1", duty_unit=None, duty_post=None)
+
+    assert post("/issues", employee_id="G1", lines=[line]).status_code == 404
+    back = [{**line, "condition": "reusable"}]
+    assert post("/returns", employee_id="G1", lines=back).status_code == 201
+    # Someone who holds nothing has nothing to take back.
+    assert post("/returns", employee_id="G2", lines=back).status_code == 422
+
+
+def test_a_new_absence_is_refused_outside_the_places_but_a_recorded_one_stays_editable(limited):
+    db, user, client = limited
+    perm_service.set_user_override(db, user.id, "leaves.edit", "grant")
+    db.add(
+        UserWorkforceScope(user_id=user.id, scope_kind="organization", created_by_user_id=user.id)
+    )
+    for g in ("G1", "G2"):
+        db.get(Employee, g).doj = date(2020, 1, 1)
+    db.commit()
+
+    def record(g: str, start: str, end: str) -> int:
+        body = {"start_date": start, "end_date": end, "note": None}
+        return client.post(f"/api/v1/employees/{g}/absences", json=body).status_code
+
+    assert record("G2", DAY, DAY) == 404
+    assert record("G1", DAY, DAY) == 201
+    _move(db, "G1", duty_post="elsewhere")
+
+    # A separate absence is a new choice; the open one still runs on.
+    assert record("G1", "2026-11-13", "2026-11-13") == 404
+    assert record("G1", "2026-11-11", "2026-11-11") == 201
+    span = {
+        "start_date": DAY,
+        "end_date": "2026-11-11",
+        "new_start_date": DAY,
+        "new_end_date": DAY,
+        "note": "x",
+    }
+    episodes = "/api/v1/employees/G1/absences/episodes"
+    assert client.put(episodes, json=span).status_code == 200
+    removed = client.delete(
+        "/api/v1/employees/G1/absences", params={"start_date": DAY, "end_date": DAY}
+    )
+    assert removed.status_code == 204
+
+
+def test_whoever_edits_employees_transfers_anyone(limited):
+    db, user, client = limited
+    db.get(Employee, "G5").duty_unit = None  # A first posting needs no letter.
+    db.commit()
+
+    def transfer() -> int:
+        moves = [{"employee_id": "G5", "to_unit": COMPANY}]
+        return client.post("/api/v1/duty/transfer", json={"moves": moves}).status_code
+
+    assert transfer() == 404
+    perm_service.set_user_override(db, user.id, "employees.edit", "grant")
+    assert transfer() == 200
+
+
+def test_the_employees_page_suggests_every_place_without_naming_anyone(limited):
+    db, user, client = limited
+    _move(db, "G4", department="Security", position="Guard", position_ar="حارس")
+    perm_service.set_user_override(db, user.id, "employees.view", "deny")
+    assert client.get("/api/v1/employees/suggestions").status_code == 403
+
+    perm_service.set_user_override(db, user.id, "employees.view", "grant")
+    response = client.get("/api/v1/employees/suggestions")
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    assert {
+        "department": "Security",
+        "duty_unit": COMPANY,
+        "duty_post": "ليوان",
+        "position": "Guard",
+        "position_ar": "حارس",
+    } in rows
+    assert {(r["duty_unit"], r["duty_post"]) for r in rows} >= {
+        (OFFICE, "الأحوال"),
+        (COMPANY, "ليوان"),
+    }
+    assert "Person" not in response.text
+
+
+@pytest.fixture()
+def scans(limited, monkeypatch):
+    """Two scans OCR matched to G2, who is outside the places, and one to G1."""
+    db, user, client = limited
+    monkeypatch.setattr(scan_inbox_service, "_apply_file", lambda *args, **kwargs: None)
+
+    def scan(state: str, route: str | None, g: str) -> ScanInbox:
+        row = ScanInbox(
+            source="email_attachment",
+            owner_user_id=user.id,
+            file_path="scan_inbox/x.pdf",
+            filename="x.pdf",
+            state=state,
+            confidence_tier="confirm",
+            proposed_route=route,
+            proposed_employee_id=g,
+            candidates=[
+                {"employee_id": c, "name_en": f"Person {c}", "name_ar": None, "score": 0.8}
+                for c in ("G1", "G2")
+            ],
+        )
+        db.add(row)
+        return row
+
+    rows = (
+        scan("awaiting_confirmation", "employee_doc", "G2"),
+        scan("awaiting_confirmation", "employee_doc", "G1"),
+        scan("auto_filed", "employee_doc", "G2"),
+    )
+    db.commit()
+    return db, client, [row.id for row in rows]
+
+
+def test_a_scan_is_not_confirmed_onto_someone_outside_the_places(scans):
+    db, client, (outside, inside, _filed) = scans
+    refused = client.post(f"/api/v1/scan-inbox/{outside}/confirm")
+    assert refused.status_code == 404
+    assert refused.json()["error"]["code"] == "EMPLOYEE_NOT_FOUND"
+    assert db.get(ScanInbox, outside).state == "awaiting_confirmation"
+    assert client.post(f"/api/v1/scan-inbox/{inside}/confirm").status_code == 200
+
+
+def test_a_scan_offers_only_people_the_user_may_choose(scans):
+    _db, client, (outside, inside, filed) = scans
+    items = {item["id"]: item for item in client.get("/api/v1/scan-inbox").json()["items"]}
+    assert [c["employee_id"] for c in items[outside]["candidates"]] == ["G1"]
+    assert items[outside]["proposed_employee_id"] is None
+    assert items[outside]["proposed_employee_name_en"] is None
+    assert items[outside]["proposed_route"] is None
+    assert items[inside]["proposed_employee_name_en"] == "Person G1"
+    # Already filed: it still says where.
+    assert items[filed]["proposed_employee_name_en"] == "Person G2"
+
+
+def test_a_message_preview_names_nobody_outside_the_places(limited):
+    db, user, client = limited
+    book = _record_about(db, user, "G2", {"_signing": {"notify_employee": True}})
+    db.commit()
+
+    def preview(g: str, **extra: int) -> Response:
+        body = {
+            "template_id": "HR Request Form",
+            "employee_id": g,
+            "fields": {"doc_selections": ["Salary Certificate"]},
+            **extra,
+        }
+        return client.post("/api/v1/notify/preview", json=body)
+
+    assert "Person G1" in preview("G1").text
+    refused = preview("G2")
+    assert refused.status_code == 404
+    assert refused.text.replace("G2", "G404") == preview("G404").text
+    # The record being corrected is already about G2, not about G3.
+    assert "Person G2" in preview("G2", revise_of_book_id=book.id).text
+    assert preview("G3", revise_of_book_id=book.id).status_code == 404
+
+
+def test_a_record_open_for_correction_names_the_people_on_it(limited):
+    db, user, client = limited
+    book = _record_about(db, user, "G2", {"signer_id": "G3", "_signing": {}})
+    db.commit()
+    assert client.get("/api/v1/employees/lookup/G2").status_code == 404
+
+    response = client.get(f"/api/v1/books/{book.id}/versions/{book.current_version_id}/fields")
+    assert response.status_code == 200, response.text
+    assert response.json()["fields"] == {"signer_id": "G3"}
+    assert sorted(response.json()["employees"], key=lambda person: person["id"]) == [
+        {"id": "G2", "name_en": "Person G2", "name_ar": None},
+        {"id": "G3", "name_en": "Person G3", "name_ar": None},
+    ]
+
+
+def test_a_record_carries_the_position_of_whoever_prepared_it(limited):
+    db, user, client = limited
+    colleague = User(
+        email="c@example.test",
+        password_hash="x",
+        role="operator",
+        status="active",
+        employee_id="G3",
+    )
+    db.add(colleague)
+    db.flush()
+    book = _record_about(db, user, "G1")
+    book.submitted_by_user_id = colleague.id
+    _move(db, "G3", name_ar="الاسم", position="Clerk", position_ar="كاتب")
+
+    read = client.get(f"/api/v1/books/{book.id}").json()
+    assert (read["submitted_by_name_ar"], read["submitted_by_title"]) == ("الاسم", "Clerk")
+    assert read["submitted_by_title_ar"] == "كاتب"

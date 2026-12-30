@@ -225,6 +225,7 @@ export type EmployeeListResponse = Omit<
 export type EmployeeLookupItem = components['schemas']['EmployeeLookupItem']
 export type EmployeeLookupRead = components['schemas']['EmployeeLookupRead']
 export type EmployeeLookupResponse = components['schemas']['EmployeeLookupResponse']
+export type EmployeeSuggestion = components['schemas']['EmployeeSuggestion']
 export type EmployeeCreate = components['schemas']['EmployeeCreate']
 export type EmployeeBulkRow = components['schemas']['EmployeeBulkRow']
 export type EmployeeBulkCheck = components['schemas']['EmployeeBulkCheck']
@@ -1009,6 +1010,11 @@ export interface ImportedDocRead {
 }
 // `your_step_kind` is now in the generated schema (gen:api, Task 8); drop the
 // hand-narrowed augment so the wider `string | null` from the schema stays intact.
+export interface BookVersionFields {
+  fields: Record<string, unknown>
+  /** Everyone the record already names, even outside the reader's own lists. */
+  employees: Pick<EmployeeLookupItem, 'id' | 'name_en' | 'name_ar'>[]
+}
 export type BookRead = components['schemas']['BookRead'] & {
   doc_manager_user_id?: number | null
   doc_manager_name?: string | null
@@ -1754,6 +1760,8 @@ export const api = {
     request<CompletenessSummaryOut>('GET', '/employees/completeness'),
   listEmployeeNationalities: () =>
     request<EmployeeNationality[]>('GET', '/employees/nationalities'),
+  listEmployeeSuggestions: () =>
+    request<EmployeeSuggestion[]>('GET', '/employees/suggestions'),
   createEmployee: (payload: EmployeeCreate) =>
     request<EmployeeRead>('POST', '/employees', payload),
   downloadEmployeeListTemplate: (): Promise<Blob> =>
@@ -2707,8 +2715,8 @@ export const api = {
     request<BookRead>('GET', `/books/by-ref/${encodeURIComponent(ref)}`),
   /** GET /books/{id}/versions/{vid}/fields — raw stored fields for revise-mode
    * prefill (the detail payload only exposes has_fields). */
-  getBookVersionFields: (bookId: number, versionId: number): Promise<{ fields: Record<string, unknown> }> =>
-    request<{ fields: Record<string, unknown> }>('GET', `/books/${bookId}/versions/${versionId}/fields`),
+  getBookVersionFields: (bookId: number, versionId: number): Promise<BookVersionFields> =>
+    request<BookVersionFields>('GET', `/books/${bookId}/versions/${versionId}/fields`),
   createBook: (body: BookCreate) => request<BookRead>('POST', '/books', body),
   deriveBook: (id: number, body: BookDeriveRequest) =>
     request<WordSessionRead>('POST', `/books/${id}/derive`, body),

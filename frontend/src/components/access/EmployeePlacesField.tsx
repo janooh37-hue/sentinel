@@ -209,23 +209,32 @@ function matches(node: PlaceNode, needle: string, nameOf: (place: EmployeePlace)
   return searchKey(nameOf(node.place)).includes(needle) || node.children.some((child) => matches(child, needle, nameOf))
 }
 
+function keyOf(places: EmployeePlace[] | null): string {
+  return places === null ? '' : `:${places.map(placeKey).sort().join()}`
+}
+
 /** The same choice for an existing account, saved on its own. */
 export function EmployeePlacesSection({ user, seesEmployeesPage }: { user: AdminUserRead; seesEmployeesPage: boolean }): React.JSX.Element | null {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<EmployeePlace[] | null>(user.employee_places)
+  // A newer saved limit replaces the choice on screen, unless it was edited here.
+  const [saved, setSaved] = useState(user.employee_places)
+  if (keyOf(saved) !== keyOf(user.employee_places)) {
+    setSaved(user.employee_places)
+    if (keyOf(draft) === keyOf(saved)) setDraft(user.employee_places)
+  }
   const mutation = useMutation({
     mutationFn: (places: EmployeePlace[] | null) => api.setEmployeePlaces(user.id, places),
-    onSuccess: async (saved) => {
-      setDraft(saved.employee_places)
-      queryClient.setQueryData<AdminUserRead[]>(['auth-users'], (users) => users?.map((item) => (item.id === saved.id ? saved : item)))
+    onSuccess: async (updated) => {
+      setDraft(updated.employee_places)
+      queryClient.setQueryData<AdminUserRead[]>(['auth-users'], (users) => users?.map((item) => (item.id === updated.id ? updated : item)))
       await queryClient.invalidateQueries({ queryKey: ['auth-users'] })
       toast.success(t('access.places.saved'))
     },
     onError: (error) => toast.error(apiErrorMessage(error)),
   })
   if (!canLimitEmployees(user.role)) return null
-  const keyOf = (places: EmployeePlace[] | null): string => (places === null ? '' : `:${places.map(placeKey).sort().join()}`)
   const dirty = keyOf(draft) !== keyOf(user.employee_places)
   return (
     <div className="mb-5 border-b border-hairline pb-5">
