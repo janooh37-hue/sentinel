@@ -1399,6 +1399,8 @@
       "starts": "Starts {{date}}",
       "permitTime": "Permit time: {{period}}",
       "sendForApproval": "Send for approval",
+      "sendToSigner": "Send to manager",
+      "chooseSigner": "Choose a signing manager who has a login account.",
       "ends": "Ends {{date}}"
     },
     "person": {
@@ -1591,6 +1593,7 @@
       "vehicles_removed": "Vehicles not in the letter",
       "changed": "Other details in the letter: <old>{{old}}</old> becomes <new>{{new}}</new>",
       "moved": "The letter or the permit changed meanwhile. Check the list again.",
+      "managerInWord": "This letter was edited in Word, so its manager can only be changed there. Open it in Word, replace the name and title at the end with the new manager's, as written in Settings → Managers, and save it. Then choose that manager under Send for approval.",
       "unread": "Not taken from the letter, check it and use Edit",
       "update": "Update permit from letter",
       "keepsLetter": "The letter and its approval stay as they are. Attached scans stay with their entries.",
@@ -4323,7 +4326,7 @@
       "forwardHint": "Choose a branch manager to continue the approval chain.",
       "note": "Note (optional)",
       "noCandidatesTitle": "No eligible branch managers",
-      "noCandidatesBody": "Ask an administrator to grant approval access to another active account.",
+      "noCandidatesBody": "Only branch managers who can approve are listed. Ask an administrator to check the branch manager’s designation or signing title, and their approval access.",
       "forwarded": "Forwarded to branch manager",
       "lineManager": "Line manager",
       "stale": "Record or employee data changed. Reload before continuing.",
@@ -4651,6 +4654,7 @@
       "selectBranchManager": "Select a branch manager…",
       "branchApproverRequired": "Choose a branch manager first.",
       "branchApproverDistinct": "Branch Manager and Project Manager must be different accounts.",
+      "branchApproverNotEligible": "Choose an active branch manager who can approve.",
       "approverNotEligible": "Choose an active account that is allowed to approve.",
       "sequentialSignerHint": "The Branch Manager signs first, then the Project Manager.",
       "branchNotes": "Branch Manager notes (optional)",
@@ -5102,6 +5106,7 @@
       "manageTemplatesHint": "The shared library — rename templates when needed.",
       "noTemplates": "No templates in the library yet",
       "renameTemplate": "Rename",
+      "managerRequired": "Choose the signing manager.",
       "managerWithTemplate": "Used for approval and the signature placement — the template's printed closing stays as-is.",
       "baseTemplate": {
         "text": "General Book — text",
@@ -7152,6 +7157,7 @@
   "errors": {
     "generic": "Something went wrong",
     "network": "Could not reach the server",
+    "managerInactive": "The chosen signing manager is no longer active. Choose another manager.",
     "forbidden": {
       "docxLockedAfterSigning": "This document is signed, so its editable Word file is locked.",
       "secretClearance": "Secret clearance is required for Secret records.",
@@ -7167,7 +7173,7 @@
       "serviceForbidden": "Fleet accounts write General Books only from the vehicle pages.",
       "lineManagerNotApplicable": "Only fleet reporter accounts have a line manager.",
       "lineManagerNotEligible": "Choose another active account that can approve records.",
-      "branchApproverNotEligible": "Choose an active approver other than the author and the line manager.",
+      "branchApproverNotEligible": "Choose an active branch manager other than the author and the line manager.",
       "notLineManagerStage": "This record is no longer waiting for your approval as line manager. Reload to see its current stage.",
       "routeForbidden": "This page isn't available for your account.",
       "scopeFixed": "This account's role has a fixed set of permissions. It can't be widened for one user.",
@@ -8011,6 +8017,7 @@
     "recipientNamePlaceholder": "Recipient name",
     "recipientNameArPlaceholder": "Name (Arabic, optional)",
     "pickerLoadError": "Could not load list",
+    "signerDropped": "The manager filled in here can no longer sign this paper. Choose another manager.",
     "groups": {
       "Applicant": "Applicant",
       "Manager": "Manager",

@@ -53,6 +53,7 @@ import {
   type AdminUserRead,
   type AuditEntryRead,
 } from '@/lib/api'
+import { approversQuery, managersQuery } from '@/lib/signerQueries'
 import { authUsersQuery } from '@/lib/accessQueries'
 import { useAuth } from '@/lib/authContext'
 import { copyToClipboard } from '@/lib/clipboard'
@@ -577,16 +578,8 @@ function LineManagerPicker({
   const { has } = useCapabilities()
   const canManage = has('users.manage')
   const qc = useQueryClient()
-  const candidatesQuery = useQuery({
-    queryKey: ['books', 'approvers'],
-    queryFn: () => api.listApprovers(),
-    enabled: canManage,
-  })
-  const managersQuery = useQuery({
-    queryKey: ['managers'],
-    queryFn: () => api.listManagers(),
-    enabled: canManage,
-  })
+  const candidatesQuery = useQuery({ ...approversQuery, enabled: canManage })
+  const managerRowsQuery = useQuery({ ...managersQuery, enabled: canManage })
   const mutation = useMutation({
     mutationFn: (managerId: number | null) => api.setLineManager(target.id, managerId),
     onSuccess: () => {
@@ -599,7 +592,7 @@ function LineManagerPicker({
   if (!canManage) return null
 
   const activeManagerUserIds = new Set(
-    (managersQuery.data ?? []).filter((manager) => manager.active).map((manager) => manager.user_id),
+    (managerRowsQuery.data ?? []).filter((manager) => manager.active).map((manager) => manager.user_id),
   )
   const candidates = (candidatesQuery.data ?? []).filter(
     (candidate) => candidate.id !== target.id && activeManagerUserIds.has(candidate.id),
@@ -618,7 +611,7 @@ function LineManagerPicker({
       <span id={labelId} className="font-medium text-muted-foreground">
         {t('access.lineManager.label')}
       </span>
-      {candidatesQuery.isSuccess && managersQuery.isSuccess ? (
+      {candidatesQuery.isSuccess && managerRowsQuery.isSuccess ? (
         <Select
           value={target.line_manager_user_id == null ? 'none' : String(target.line_manager_user_id)}
           onValueChange={(value) => mutation.mutate(value === 'none' ? null : Number(value))}
@@ -639,9 +632,9 @@ function LineManagerPicker({
       ) : (
         <span className="text-foreground"><bdi>{currentName}</bdi></span>
       )}
-      {(candidatesQuery.isError || managersQuery.isError) && (
+      {(candidatesQuery.isError || managerRowsQuery.isError) && (
         <span role="alert" className="text-destructive-text">
-          {apiErrorMessage(candidatesQuery.error ?? managersQuery.error)}
+          {apiErrorMessage(candidatesQuery.error ?? managerRowsQuery.error)}
         </span>
       )}
     </div>

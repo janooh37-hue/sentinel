@@ -90,6 +90,8 @@ class TemplateField(BaseModel):
     # fixed-shape tables and every non-table field.
     columns: list[dict[str, str]] | None = None
     max_rows: int | None = None
+    # manager_picker only: the paper is signed by a branch manager, so list no one else.
+    branch_managers_only: bool = False
     # items_table only: the catalog whose items the Code cell offers as picks.
     # Free text stays allowed; absent means a plain text cell.
     item_catalog: Literal["store"] | None = None
@@ -160,6 +162,9 @@ def get_template_fields(template_id: str) -> TemplateDetailResponse:
     meta = _build_meta(template_id, entry)
     raw_fields: list[dict[str, Any]] = entry.get("fields", [])
     fields = [TemplateField(**f) for f in raw_fields]
+    for field in fields:
+        if field.type == "manager_picker":
+            field.branch_managers_only = template_id in form_policy.BRANCH_SIGNED_FORMS
     attachment_slots = [
         AttachmentSlotRead(**asdict(slot)) for slot in form_policy.attachment_slots_of(template_id)
     ]

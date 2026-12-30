@@ -62,7 +62,8 @@ function installApi(
   const fetchApi = vi.fn(async (url: string, init?: RequestInit): Promise<Response> => {
     const path = new URL(url, 'https://sentinel.test')
     if (path.pathname === CAPABILITIES) return Response.json(capabilities)
-    if (path.pathname === '/api/v1/general-book/recipients' || path.pathname === '/api/v1/managers') return Response.json([])
+    if (path.pathname === '/api/v1/general-book/recipients') return Response.json([])
+    if (path.pathname === '/api/v1/managers') return Response.json([{ id: 5, name_en: 'Active Manager', active: true }])
     if (path.pathname === '/api/v1/books/42') return Response.json({ approval_state: 'none', versions: [] })
     if (path.pathname === API && (!init?.method || init.method === 'GET')) {
       return Response.json(path.searchParams.get('state') === 'ended' ? [] : createdCovers)
@@ -501,8 +502,11 @@ describe('temporary duty cover service', () => {
     expect(api.assignments.at(-1)).toMatchObject({ to_department: 'Patrols' })
   })
 
-  it('issues one letter with the remembered defaults and keeps SavedRecordActions visible on the list', async () => {
-    localStorage.setItem(coverLetterDefaultsKey(SESSION.id), JSON.stringify({ recipientId: 3, managerId: 5, cc: ['Operations'] }))
+  it.each([
+    ['still active', 5, 5],
+    ['deactivated since', 4, null],
+  ])('issues one letter with the remembered defaults, their manager %s, and keeps SavedRecordActions visible on the list', async (_, remembered, sent) => {
+    localStorage.setItem(coverLetterDefaultsKey(SESSION.id), JSON.stringify({ recipientId: 3, managerId: remembered, cc: ['Operations'] }))
     const api = installApi(LETTER_CAPS, {
       letterResult: { book_id: 42, ref: '12/1/GSSG/42', document_id: 6, moved: [] },
     })
@@ -516,7 +520,7 @@ describe('temporary duty cover service', () => {
     setDateOrTime(region('sharedTiming'), 'lastDay', '2026-12-08')
     await user.click(screen.getByRole('button', { name: coverLabel('assignCount', { count: 1 }) }))
     expect(await screen.findByText(/Reference.*12\/1\/GSSG\/42/)).toBeVisible()
-    expect(api.assignments.at(-1)?.letter).toEqual({ recipient_id: 3, manager_id: 5, cc: ['Operations'] })
+    expect(api.assignments.at(-1)?.letter).toEqual({ recipient_id: 3, manager_id: sent, cc: ['Operations'] })
   })
 
   it('never sends the previous account’s letter recipients after switching users', async () => {

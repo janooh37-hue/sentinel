@@ -30,6 +30,7 @@ from app.services import (
     sms_client,
     sms_templates,
 )
+from tests.conftest import make_branch_manager
 
 
 @pytest.fixture()
@@ -355,6 +356,7 @@ def test_approved_revision_preview_matches_deduplicated_send(
     branch = User(email="branch@preview.test", password_hash="x", role="manager", status="active")
     api_db.add(branch)
     api_db.commit()
+    make_branch_manager(api_db, branch)
 
     def generate(**kwargs):
         result = document_service.generate_document(

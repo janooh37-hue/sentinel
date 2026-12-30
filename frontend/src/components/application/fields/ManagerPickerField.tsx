@@ -1,20 +1,20 @@
 /**
  * ManagerPickerField — searchable combobox for manager selection.
  *
- * Fetches GET /api/v1/managers via TanStack Query. An empty-string value
+ * The list and what may be chosen from it come from `useOfferedManagers`. An empty value
  * means "no manager" (cell left blank in the generated form). This is
  * intentional: it is NOT the same as "use the default manager".
  */
 
 import { useEffect, useId, useRef, useState } from 'react'
-import { Controller, useFormContext } from 'react-hook-form'
+import { Controller, useFormContext, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
-import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
-import { api } from '@/lib/api'
+import { SignerListError } from '@/components/books/SignerListError'
+import { useOfferedManagers } from '@/components/books/useSigner'
 import type { ManagerRead } from '@/lib/api'
 import type { FieldProps } from '../types'
 
@@ -23,7 +23,8 @@ export function ManagerPickerField({
   label_en,
   label_ar,
   required,
-}: FieldProps): React.JSX.Element {
+  branchManagersOnly = false,
+}: FieldProps & { branchManagersOnly?: boolean }): React.JSX.Element {
   const { i18n, t } = useTranslation()
   const isAr = i18n.language.startsWith('ar')
   const label = isAr ? label_ar : label_en
@@ -36,23 +37,32 @@ export function ManagerPickerField({
 
   const {
     control,
+    setValue,
+    setError,
+    clearErrors,
     formState: { errors },
   } = useFormContext()
 
-  const { data: managers = [], isLoading, isError: isPickerError } = useQuery<ManagerRead[]>({
-    queryKey: ['managers'],
-    queryFn: () => api.listManagers(),
-    staleTime: 5 * 60 * 1000,
+  const value: unknown = useWatch({ control, name })
+  const signer = useOfferedManagers({
+    value: typeof value === 'number' ? value : null,
+    branchOnly: branchManagersOnly,
+    // Nobody did this, so it does not ask for an answer, only says what happened.
+    onDrop: () => {
+      setValue(name, null)
+      setError(name, { type: 'dropped', message: t('application.signerDropped') })
+    },
   })
-
+  const offered = signer.options
+  const hint = required ? undefined : t('application.managerPickerHint')
   const q = query.toLowerCase()
   const filtered = query.trim()
-    ? managers.filter(
+    ? offered.filter(
         (m) =>
           (m.name_en ?? '').toLowerCase().includes(q) ||
           (m.name_ar ?? '').toLowerCase().includes(q),
       )
-    : managers
+    : offered
 
   const error = (errors[name] as { message?: string } | undefined)?.message
 
@@ -79,10 +89,15 @@ export function ManagerPickerField({
         control={control}
         name={name}
         render={({ field }) => {
-          const selectedManager = managers.find((m) => m.id === field.value) ?? null
+          const selectedManager = offered.find((m) => m.id === field.value) ?? null
 
+          /** A person's own choice answers whatever the field was marked for. */
+          const choose = (id: number | null): void => {
+            clearErrors(name)
+            field.onChange(id)
+          }
           const commit = (m: ManagerRead): void => {
-            field.onChange(m.id)
+            choose(m.id)
             setOpen(false)
             setQuery('')
             setActiveIndex(-1)
@@ -145,7 +160,7 @@ export function ManagerPickerField({
                     setActiveIndex(-1)
                   }}
                   onKeyDown={onKeyDown}
-                  title={t('application.managerPickerHint')}
+                  title={hint}
                 />
                 {field.value && (
                   <Button
@@ -153,7 +168,7 @@ export function ManagerPickerField({
                     variant="secondary"
                     size="sm"
                     onClick={() => {
-                      field.onChange(null)
+                      choose(null)
                       setQuery('')
                     }}
                     aria-label={t('application.clearManager')}
@@ -169,7 +184,7 @@ export function ManagerPickerField({
                   role="listbox"
                   className="absolute z-50 mt-1 max-h-56 w-full overflow-auto rounded-md border border-border bg-surface py-1 shadow-md"
                 >
-                  {isLoading ? (
+                  {signer.loading ? (
                     <div className="px-3 py-2 text-sm text-muted-foreground">
                       {t('common.loading')}
                     </div>
@@ -211,12 +226,8 @@ export function ManagerPickerField({
           )
         }}
       />
-      {isPickerError && (
-        <span role="alert" className="text-xs text-destructive">
-          {t('application.pickerLoadError')}
-        </span>
-      )}
-      <p className="text-xs text-muted-foreground">{t('application.managerPickerHint')}</p>
+      <SignerListError list={signer} />
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       {error && (
         <span role="alert" className="text-xs text-destructive">
           {error}

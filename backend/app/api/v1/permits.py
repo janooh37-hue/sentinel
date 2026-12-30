@@ -51,6 +51,7 @@ from app.schemas.permit import (
     PermitRead,
     PermitRenew,
     PermitRevoke,
+    PermitSubmitApproval,
     PermitSuggestions,
     PermitSummary,
     PermitUpdate,
@@ -276,6 +277,7 @@ def renew_permit(
             permit_id,
             validity=payload.validity,
             reason=payload.reason,
+            manager_id=payload.manager_id,
             actor=user.email,
         )
         return permit_service.to_read(row, db=db, user=user)
@@ -304,10 +306,13 @@ def submit_permit_approval(
     permit_id: int,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
+    payload: PermitSubmitApproval | None = None,
 ) -> PermitRead:
-    """Send the permit's 1/5 letter into the book approval chain."""
+    """Send the permit's 1/5 letter to the chosen manager for approval."""
     with record_lock("permit", permit_id):
-        row = permit_service.submit_permit_book(db, permit_id, actor=user.email)
+        row = permit_service.submit_permit_book(
+            db, permit_id, manager_id=payload.manager_id if payload else None, actor=user.email
+        )
         return permit_service.to_read(row, db=db, user=user)
 
 

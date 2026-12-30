@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import datetime
 
 import pytest
@@ -169,7 +168,7 @@ def test_word_report_is_authorised_by_service_alone_and_stays_private(word_env: 
     _assert_visibility(env, env.other_reporter, [report], set())
 
 
-def test_vehicle_letter_fleet_draft_does_not_inherit_operator_auto_signing(
+def test_vehicle_letters_are_never_signed_by_the_hidden_default_manager(
     fleet_env: FleetEnv, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     env = fleet_env
@@ -181,17 +180,10 @@ def test_vehicle_letter_fleet_draft_does_not_inherit_operator_auto_signing(
     settings_service.update_settings(env.db, AppSettingsUpdate(default_manager_id=manager.id))
     assert manager_service.signature_str(env.db, manager) == str(signature)
 
-    fleet = fines_letter(env, env.reporter)
-    operator = fines_letter(env, env.operator)
-    _assert_unsubmitted(fleet)
-    assert operator.approval_state == "approved"
-    assert operator.submitted_by_user_id is None
-    assert operator.approval_steps == []
-    assert operator.doc_manager_id == manager.id
-    assert operator.versions[-1].manager_sig_embedded is True
+    for author in (env.reporter, env.operator):
+        _assert_unsubmitted(fines_letter(env, author))
     audits = env.db.scalars(select(AuditLog).where(AuditLog.action == "auto_sign_embed")).all()
-    assert [row.entity_id for row in audits] == [str(operator.id)]
-    assert json.loads(audits[0].payload)["signing_manager_id"] == manager.id
+    assert audits == []
 
 
 def test_mileage_log_by_fleet_reporter_starts_unsigned(fleet_env: FleetEnv) -> None:

@@ -1486,56 +1486,20 @@ def _make_violation_row(
     )
 
 
-# ---------------------------------------------------------------------------
-# Manager resolution (Phase 14 — identity-aware signer fallback)
-# ---------------------------------------------------------------------------
+def _signer_record(db: Session, user_id: int, *, prefer_arabic: bool) -> dict[str, str | None]:
+    """The manager block of a signer who has no ``Manager`` row: their own name and position."""
+    from app.services import book_service
 
-
-def resolve_manager(
-    db: Session,
-    *,
-    explicit_manager_id: int | None,
-) -> Manager | None:
-    """Pick the Manager row to sign a document.
-
-    Order:
-      1. Explicit ``explicit_manager_id`` from the request.
-      2. Manager matching the EmailAccount.linked_employee_id (by Manager.employee_id
-         if that column exists, else by case-insensitive Manager.name_en ==
-         Employee.name_en).
-      3. Settings.default_manager_id (legacy behaviour).
-    """
-    from sqlalchemy import func, select
-
-    from app.db.models import EmailAccount
-    from app.services import settings_service
-
-    if explicit_manager_id is not None:
-        return db.get(Manager, explicit_manager_id)
-
-    account = db.execute(select(EmailAccount).where(EmailAccount.id == 1)).scalar_one_or_none()
-    if account is not None and account.linked_employee_id:
-        # Try Manager.employee_id match first (if that column exists on Manager).
-        manager_col_emp = getattr(Manager, "employee_id", None)
-        if manager_col_emp is not None:
-            row = db.execute(
-                select(Manager).where(manager_col_emp == account.linked_employee_id)
-            ).scalar_one_or_none()
-            if row is not None:
-                return row
-        # Fallback: match by name.
-        emp = db.get(Employee, account.linked_employee_id)
-        if emp is not None and emp.name_en:
-            row = db.execute(
-                select(Manager).where(func.lower(Manager.name_en) == emp.name_en.lower())
-            ).scalar_one_or_none()
-            if row is not None:
-                return row
-
-    default_id = settings_service.get_settings(db).default_manager_id
-    if default_id is not None:
-        return db.get(Manager, default_id)
-    return None
+    user = db.get_one(User, user_id)
+    employee = db.get(Employee, user.employee_id) if user.employee_id else None
+    positions = [employee.position, employee.position_ar] if employee is not None else []
+    if prefer_arabic:
+        positions.reverse()
+    return {
+        "name_en": book_service.resolve_user_name_by_id(db, user_id),
+        "name_ar": employee.name_ar if employee is not None else None,
+        "title": next(filter(None, positions), None),
+    }
 
 
 def _build_template_data(
@@ -1549,11 +1513,14 @@ def _build_template_data(
     submitter_id: int | None,
     embed_signature: dict[str, bool] | None,
     current_user: User | None,
+    signed_by_user_id: int | None = None,
 ) -> dict[str, Any]:
     """Assemble the docxtpl ``data`` dict (employee fields, manager, submitter,
     embed-flag handling). Assembles template data; reads app settings (signature
     appearance) via the DB session. Extracted from generate_document so the
-    signing path reuses identical token assembly."""
+    signing path reuses identical token assembly.
+
+    ``signed_by_user_id`` names the final signer when there is no ``manager_id``."""
     embed_signature = embed_signature or {}
     embed_mgr = bool(embed_signature.get("manager", False))
     embed_emp = bool(embed_signature.get("employee", False))
@@ -1660,23 +1627,27 @@ def _build_template_data(
                 if interviewer_sig is not None:
                     data["interviewer_sig_path"] = interviewer_sig
 
-    # Explicit manager_id is validated; absence falls through to identity-aware
-    # resolver (linked employee → default_manager_id). resolve_manager may
-    # still return None (e.g. unconfigured), in which case the hand-sign /
-    # template-default path applies.
-    if manager_id is not None and db.get(Manager, manager_id) is None:
+    # Only the chosen manager is named: with none, the paper is a draft that
+    # names nobody until someone signs it.
+    manager = db.get(Manager, manager_id) if manager_id is not None else None
+    if manager_id is not None and manager is None:
         raise NotFoundError(
             "MANAGER_NOT_FOUND",
             f"Manager {manager_id} does not exist",
             id=manager_id,
         )
 
-    # A scoped role never resolves a manager at save time (drafts keep a
-    # blank manager slot; the approver is assigned only at submit) — even
-    # explicit_manager_id=None would otherwise fall through to the legacy
-    # linked-mailbox/default-manager chain.
-    is_scoped_generator = current_user is not None and is_scoped_role(current_user)
-    manager = None if is_scoped_generator else resolve_manager(db, explicit_manager_id=manager_id)
+    # These forms render the manager as an Arabic signature block, so the
+    # Arabic name reads correctly beside the Arabic designation.
+    prefer_arabic = template_id in CLASSIFIED_BOOK_FORMS or template_id in (
+        "Leave Permit Form",
+        "Administrative Leave Form",
+        "Inmate Conduct Violations",
+        "Material Request Form (Arabic)",
+        "Warning Form",
+        "Resignation Letter",
+    )
+    manager_record: dict[str, str | None] | None = None
     if manager is not None:
         manager_record = {
             "name_en": manager.name_en,
@@ -1684,24 +1655,16 @@ def _build_template_data(
             "title": manager.title,
             "sig_path": manager_service.signature_str(db, manager),
         }
+    elif signed_by_user_id is not None:
+        manager_record = _signer_record(db, signed_by_user_id, prefer_arabic=prefer_arabic)
+    if manager_record is not None:
         from app.core import manager_override
 
         manager_override.apply(
             data,
             manager_record,
             embed=embed_mgr,
-            # These forms render the manager as an Arabic signature block, so the
-            # Arabic name reads correctly beside the Arabic designation.
-            prefer_arabic=(
-                template_id in CLASSIFIED_BOOK_FORMS
-                or template_id
-                in (
-                    "Leave Permit Form",
-                    "Administrative Leave Form",
-                    "Inmate Conduct Violations",
-                    "Material Request Form (Arabic)",
-                )
-            ),
+            prefer_arabic=prefer_arabic,
         )
     else:
         # No manager picked — never inject a manager sig path the caller didn't
@@ -2174,7 +2137,7 @@ def generate_document(
     flag stays caller-controlled). Committed generations then land in the
     truthful per-path state: auto → ``approved`` (when a manager signature
     actually embedded), scan → ``awaiting_scan``, in_app → auto-submitted
-    ``pending`` when a default manager exists.
+    ``pending`` when the chosen manager has an active account.
 
     ``attachments`` are appended to previews without consuming staged files.
     Required slots (``form_policy.attachment_slots_of``) block only commits.
@@ -2323,6 +2286,7 @@ def generate_document(
                 http_status=409,
             )
     is_scoped_author = is_inmate_reporter or is_chain_author
+    signer = manager_service.effective_signer(db, manager_id, template_id=template_id)
 
     is_personnel = form_meta.get("category", "personnel") == "personnel"
 
@@ -2824,18 +2788,17 @@ def generate_document(
     # both revise scenarios (so a returned Material Request auto-resubmits,
     # a revised Violation goes back to awaiting_scan, an auto form
     # re-approves). ``chain`` books keep the existing none → submit flow,
-    # and so does an ``in_app`` book when no default manager is set (the
-    # Submit dialog takes over, preselecting the default).
+    # and so does an ``in_app`` book whose operator picked no manager with a
+    # login account: the signer is chosen in the Submit dialog, never here.
     # ------------------------------------------------------------------
     if commit and _logged_book is not None and _state_version is not None and is_scoped_author:
-        # Scoped role: no approval steps, no signature, no default-manager
-        # resolution — Book/version stay "none" (their creation default),
+        # Scoped role: no approval steps, no signature, no manager —
+        # Book/version stay "none" (their creation default),
         # including a revision. The approver is assigned only at submit time.
         _logged_book.doc_manager_id = None
         db.flush()
     if commit and _logged_book is not None and _state_version is not None and not is_scoped_author:
-        _doc_mgr = resolve_manager(db, explicit_manager_id=manager_id)
-        _logged_book.doc_manager_id = _doc_mgr.id if _doc_mgr is not None else None
+        _logged_book.doc_manager_id = signer.id if signer is not None else None
         if signing_path == "auto" and embed_mgr:
             _logged_book.approval_state = "approved"
             _state_version.status = "approved"
@@ -2844,7 +2807,6 @@ def generate_document(
             # at generation with no per-document sign action. Leave a trail of
             # consent-by-policy — attribute the embed to the generating user AND
             # the signing manager so an auto-signed record is auditable.
-            _auto_mgr = _doc_mgr
             db.add(
                 AuditLog(
                     actor=(current_user.employee_id if current_user is not None else None),
@@ -2859,11 +2821,9 @@ def generate_document(
                             "generated_by_user_id": (
                                 current_user.id if current_user is not None else None
                             ),
-                            "signing_manager_id": (_auto_mgr.id if _auto_mgr is not None else None),
+                            "signing_manager_id": (signer.id if signer is not None else None),
                             "signing_manager_name": (
-                                (_auto_mgr.name_en or _auto_mgr.name_ar)
-                                if _auto_mgr is not None
-                                else None
+                                (signer.name_en or signer.name_ar) if signer is not None else None
                             ),
                         }
                     ),
@@ -2891,15 +2851,10 @@ def generate_document(
             _state_version.status = "awaiting_scan"
         elif signing_path == "in_app":
             assignee_id: int | None = None
-            if _doc_mgr is not None and _doc_mgr.user_id is not None:
-                linked = db.get(User, _doc_mgr.user_id)
+            if signer is not None and signer.user_id is not None:
+                linked = db.get(User, signer.user_id)
                 if linked is not None and linked.status == "active":
                     assignee_id = linked.id
-            if assignee_id is None:
-                default_mgr = db.execute(
-                    select(User).where(User.is_default_manager.is_(True), User.status == "active")
-                ).scalar_one_or_none()
-                assignee_id = default_mgr.id if default_mgr is not None else None
             if assignee_id is not None:
                 submitted_at = datetime.now(UTC).replace(tzinfo=None)
                 _state_version.approval_steps.append(
@@ -3320,8 +3275,8 @@ def _sign_authored_docx(
     keep_together = template_id in _KEEP_MANAGER_BLOCK_TOGETHER_TEMPLATES
     manager_title = None
     if keep_together:
-        manager_title = (linked_manager.title if linked_manager is not None else None) or (
-            DEFAULT_MANAGER_TITLE
+        manager_title = (
+            linked_manager.title if linked_manager is not None else DEFAULT_MANAGER_TITLE
         )
 
     _appearance = settings_service.get_settings(db)
@@ -3444,8 +3399,8 @@ def render_signed_artifact(
     A version with a frozen snapshot prints the text its unsigned paper printed,
     except the manager block: it is read now from the final signer's ``Manager``
     row (the one the book names, if it is theirs), or from the book's manager
-    when they have none. A re-render without a new signature prints that block as
-    it was signed.
+    when they have none, or names the signer themselves when neither exists. A
+    re-render without a new signature prints that block as it was signed.
 
     Reuses the version's stored ``template_id`` + ``fields`` + the book's
     employee. Does NOT allocate a ref, Book, or new version — this is a derived
@@ -3555,6 +3510,7 @@ def render_signed_artifact(
         submitter_id=submitter_id,
         embed_signature=embed_signature,
         current_user=None,
+        signed_by_user_id=signer_user_id if final else None,
     )
     frozen = replay_render_inputs(signing, data)
     if frozen is not None:

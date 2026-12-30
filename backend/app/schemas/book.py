@@ -529,6 +529,8 @@ class BookDeriveRequest(BaseModel):
     confidentiality: BookConfidentiality | None = None
     attach_reference: bool = True
     classification_code: str | None = None
+    # Signing manager printed on the new letter.
+    manager_id: int | None = None
 
 
 class BookLinkCreate(BaseModel):
@@ -762,6 +764,8 @@ class ApproverOptionRead(BaseModel):
     name_ar: str | None = None
     # True for the admin-set default manager — the picker preselects them.
     is_default: bool = False
+    # A branch stage lists these accounts only.
+    is_branch_manager: bool = False
 
 
 # ---------------------------------------------------------------------------

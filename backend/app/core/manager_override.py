@@ -20,10 +20,7 @@ Rules (mirroring v3):
       'sig_path': str|None, …}``.
   * If picked:
       - ``manager_name`` ← English name, falling back to Arabic.
-      - ``manager_title`` ← picked record's ``title`` if non-blank
-        (Round 2 — Fix A; was previously always the
-        ``DEFAULT_MANAGER_TITLE`` constant because the override never wrote
-        this key).
+      - ``manager_title`` ← picked record's ``title``, blank when it has none.
       - ``sig1_path`` ← signature path when ``embed=True`` AND the file
         exists on disk; otherwise removed. Round 2 — Fix E inverted the
         semantics: default behaviour is now NO embed (op signs by hand),
@@ -52,25 +49,18 @@ def apply(
     """Apply manager override rules to `base_data`. See module docstring."""
     if manager_record:
         if prefer_arabic:
-            name = (
-                manager_record.get("name_ar") or manager_record.get("name_en") or ""
-            ).strip()
+            name = (manager_record.get("name_ar") or manager_record.get("name_en") or "").strip()
         else:
-            name = (
-                manager_record.get("name_en") or manager_record.get("name_ar") or ""
-            ).strip()
+            name = (manager_record.get("name_en") or manager_record.get("name_ar") or "").strip()
         # A manager IS resolved here, so the signer line must never be blank:
         # fall back to the default name when the picked record carried no name.
         from app.core.constants import DEFAULT_MANAGER_NAME
 
         base_data["manager_name"] = name or DEFAULT_MANAGER_NAME
 
-        # Round 2 — Fix A: propagate the picked manager's title when present.
-        # `_adapt_common` setdefault(DEFAULT_MANAGER_TITLE) used to always win
-        # because nothing wrote `manager_title` before the adapter ran.
-        title = (manager_record.get("title") or "").strip()
-        if title:
-            base_data["manager_title"] = title
+        # Always the picked manager's own title, blank when they have none: the
+        # adapters' default designation belongs to nobody in particular.
+        base_data["manager_title"] = (manager_record.get("title") or "").strip()
 
         sig = manager_record.get("sig_path") or ""
         if embed and sig and Path(sig).exists():

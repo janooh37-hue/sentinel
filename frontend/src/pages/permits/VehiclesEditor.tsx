@@ -11,7 +11,7 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { EMIRATES } from './emirates'
 import { rosterInputCls } from './PeopleEditor'
-import { accessGuard } from './lostAccess'
+import { accessGuard } from '@/lib/lostAccess'
 import { RosterSuggestions, RosterTools } from './RosterTools'
 import { ScanSlot } from './ScanSlot'
 import {

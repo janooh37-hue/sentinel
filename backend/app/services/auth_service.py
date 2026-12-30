@@ -478,7 +478,7 @@ def set_default_manager(
     """Set or clear the single-holder default-manager flag (spec 2026-06-11 §5).
 
     Enabling requires an active account that holds ``books.approve`` and has an
-    uploaded signature (the in_app auto-submit assigns this user as signer);
+    uploaded signature (the approval dialogs preselect this user as signer);
     any previous holder is cleared in the same transaction.
     """
     user = _require_user(db, user_id)

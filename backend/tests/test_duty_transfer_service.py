@@ -38,9 +38,18 @@ def test_transfer_forwards_letter_metadata_and_moves(db_session, admin_user, mon
     captured = {}
 
     def fake_generate(
-        db, *, employee_id, template_id, fields, current_user, commit, classification_code
+        db,
+        *,
+        employee_id,
+        template_id,
+        fields,
+        manager_id,
+        current_user,
+        commit,
+        classification_code,
     ):
         captured["template_id"] = template_id
+        captured["manager_id"] = manager_id
         captured["fields"] = fields
         captured["classification_code"] = classification_code
         return types.SimpleNamespace(book_id=7, ref_number="1/12/GSSG/106", document_id=9)
@@ -61,7 +70,7 @@ def test_transfer_forwards_letter_metadata_and_moves(db_session, admin_user, mon
     assert captured["classification_code"] == "12/1"
     assert captured["fields"]["subject"] == "النقل"
     assert captured["fields"]["recipient_id"] == 3
-    assert captured["fields"]["manager_id"] == 5
+    assert captured["manager_id"] == 5
     assert captured["fields"]["cc"] == ["مدراء الأفرع"]
     # من column captured the PRE-move location
     assert "السرية الخامسة - تفتيش" in captured["fields"]["body"]
@@ -193,7 +202,15 @@ def test_transfer_mixed_assignment_mints_book(db_session, admin_user, monkeypatc
     captured = {}
 
     def fake_generate(
-        db, *, employee_id, template_id, fields, current_user, commit, classification_code
+        db,
+        *,
+        employee_id,
+        template_id,
+        fields,
+        manager_id,
+        current_user,
+        commit,
+        classification_code,
     ):
         captured["fields"] = fields
         return types.SimpleNamespace(book_id=11, ref_number="R-11", document_id=22)
@@ -223,7 +240,15 @@ def test_transfer_moves_each_employee_to_its_own_destination(db_session, admin_u
     captured = {}
 
     def fake_generate(
-        db, *, employee_id, template_id, fields, current_user, commit, classification_code
+        db,
+        *,
+        employee_id,
+        template_id,
+        fields,
+        manager_id,
+        current_user,
+        commit,
+        classification_code,
     ):
         captured["fields"] = fields
         return types.SimpleNamespace(book_id=1, ref_number="R-1", document_id=2)

@@ -17,6 +17,9 @@ import { toast } from '@/lib/toast'
 import { api, apiErrorMessage, ApiError, type PermitRead, type PermitValidityPeriod } from '@/lib/api'
 import { PermitDocumentVersions } from './PermitDocumentVersions'
 import { PermitSendButton } from './PermitSendButton'
+import { SendForApprovalPanel } from './SendForApprovalPanel'
+import { SigningManagerSelect } from '@/components/books/SigningManagerSelect'
+import { useSigningManager } from '@/components/books/useSigner'
 import { RowDocButton } from './RowDocButton'
 import {
   DialogRoot,
@@ -50,7 +53,8 @@ import { ValidityPicker } from './ValidityPicker'
 import { useLeaveGuard } from './useLeaveGuard'
 import { LetterChangesNotice } from './LetterChangesNotice'
 import { attachScans, lastChange } from './attachScans'
-import { SessionEnded, forThisAccount, forget, forgetPermit, isGone, lostAccess, readWhileAllowed } from './lostAccess'
+import { lostAccess } from '@/lib/lostAccess'
+import { SessionEnded, forThisAccount, forget, forgetPermit, isGone, readWhileAllowed } from './lostAccess'
 import { RosterSuggestions } from './RosterTools'
 import { VehicleFields } from './VehiclesEditor'
 import {
@@ -118,6 +122,13 @@ export function PermitDetailDialog({
   >(null)
   const [renewValidity, setRenewValidity] = useState<PermitValidityPeriod>({ value: 1, unit: 'month' })
   const [renewReason, setRenewReason] = useState('')
+  // Starts over with each opening of the panel.
+  const renewSigner = useSigningManager({
+    stored: permit?.manager_id ?? null,
+    owner: `${permitId}-${renewOpen}`,
+    enabled: renewOpen,
+  })
+  const [sendOpen, setSendOpen] = useState(false)
   const [revokeReason, setRevokeReason] = useState('')
   // On by default: the renewal lets the same people in for the next period.
   const [revokeRenewal, setRevokeRenewal] = useState(true)
@@ -135,6 +146,7 @@ export function PermitDetailDialog({
       setPasted('')
       setRenewOpen(false)
       setRenewReason('')
+      setSendOpen(false)
     }
   }
   const suggestId = useId()
@@ -200,6 +212,7 @@ export function PermitDetailDialog({
     mutationFn: () => forThisAccount(qc, () => api.renewPermit(permitId, {
       validity: renewValidity,
       reason: renewReason.trim() || undefined,
+      manager_id: renewSigner.value ?? undefined,
     })),
     onSuccess: (renewal) => {
       invalidate()
@@ -231,9 +244,10 @@ export function PermitDetailDialog({
   })
 
   const submitApproval = useMutation({
-    mutationFn: () => forThisAccount(qc, () => api.submitPermitApproval(permitId)),
+    mutationFn: (managerId: number) => forThisAccount(qc, () => api.submitPermitApproval(permitId, managerId)),
     onSuccess: () => {
       invalidate()
+      setSendOpen(false)
       toast.success(t('permits.approval.sentToast'))
     },
     onError: onErr,
@@ -475,6 +489,15 @@ export function PermitDetailDialog({
                 )}
               </div>
 
+              {sendOpen && canSend && (
+                <SendForApprovalPanel
+                  managerId={permit.manager_id ?? null}
+                  pending={submitApproval.isPending}
+                  onSend={(managerId) => submitApproval.mutate(managerId)}
+                  onCancel={() => setSendOpen(false)}
+                />
+              )}
+
               {/* Renew panel */}
               {renewOpen && canEdit && !isRevoked && permit.renewed_by_id == null && (
                 <div ref={renewPanel} className="flex flex-col gap-2 rounded-lg border border-border p-3">
@@ -499,13 +522,20 @@ export function PermitDetailDialog({
                       onChange={(e) => setRenewReason(e.target.value)}
                     />
                   </label>
+                  <SigningManagerSelect
+                    label={t('books.approval.signingManager')}
+                    signer={renewSigner}
+                    required
+                    disabled={renew.isPending}
+                    unroutableHint={t('permits.form.sendForApprovalUnroutable')}
+                  />
                   <div className="flex justify-end gap-2">
                     <Button type="button" variant="ghost" onClick={() => setRenewOpen(false)}>
                       {t('common.cancel')}
                     </Button>
                     <Button
                       type="button"
-                      disabled={!renewEnd || renew.isPending}
+                      disabled={!renewEnd || renewSigner.missing || renew.isPending}
                       onClick={() => renew.mutate()}
                     >
                       {t('permits.renew.save')}
@@ -939,15 +969,19 @@ export function PermitDetailDialog({
                 {canSend && (
                   <Button
                     type="button"
-                    disabled={submitApproval.isPending}
-                    onClick={() => submitApproval.mutate()}
+                    aria-expanded={sendOpen}
+                    onClick={() => {
+                      setSendOpen((open) => !open)
+                      setRenewOpen(false)
+                      setRevokeOpen(false)
+                    }}
                   >
                     <Send className="me-1.5 h-4 w-4" aria-hidden />
                     {t('permits.detail.sendForApproval')}
                   </Button>
                 )}
                 {canEdit && (
-                  <Button type="button" variant="outline" onClick={() => onEdit(permit)}>
+                  <Button type="button" variant="outline" onClick={() => { setSendOpen(false); onEdit(permit) }}>
                     {t('permits.actions.edit')}
                   </Button>
                 )}
@@ -960,6 +994,7 @@ export function PermitDetailDialog({
                       setRenewReason('')
                       setRenewOpen((v) => !v)
                       setRevokeOpen(false)
+                      setSendOpen(false)
                     }}
                   >
                     {t('permits.actions.renew')}
@@ -972,6 +1007,7 @@ export function PermitDetailDialog({
                     onClick={() => {
                       setRevokeOpen((v) => !v)
                       setRenewOpen(false)
+                      setSendOpen(false)
                     }}
                   >
                     {t('permits.actions.revoke')}

@@ -159,7 +159,6 @@ def test_classified_paper_keeps_recipient_manager_and_submitter(env):
 
 
 def test_paper_without_a_manager_names_the_signer(env):
-    settings_service.get_settings(env.db).default_manager_id = None
     env.signer.role = "admin"
     env.db.commit()
     book = generate_book(env, fields={"subject": "s", "body": "<p>b</p>"}, current_user=env.signer)
@@ -265,8 +264,7 @@ def test_signing_replays_the_generation_inputs(env, renders):
 
 
 def fleet_paper_corrected_by_admin(env: FleetEnv, default: Manager) -> Book:
-    """A returned fleet paper an editor corrected: it names the default manager."""
-    settings_service.update_settings(env.db, AppSettingsUpdate(default_manager_id=default.id))
+    """A returned fleet paper an editor corrected and made out to ``default``."""
     book = fleet_submit(env, general_book(env, env.reporter), env.reporter)
     book_service.decide_step(
         env.db,
@@ -276,7 +274,7 @@ def fleet_paper_corrected_by_admin(env: FleetEnv, default: Manager) -> Book:
         decision="returned",
         note="fix",
     )
-    general_book(env, env.admin, revise_of_book_id=book.id)
+    general_book(env, env.admin, revise_of_book_id=book.id, manager_id=default.id)
     return fleet_submit(env, env.book(book.id), env.reporter)
 
 
@@ -327,7 +325,7 @@ def test_title_edit_of_the_assigned_manager_reaches_the_signed_paper(fleet_env):
 
 
 def test_inmate_paper_names_the_manager_assigned_at_submit(env, monkeypatch):
-    default = Manager(name_en="Default", name_ar="المدير الافتراضي")
+    default = Manager(name_en="Default", name_ar="المدير الافتراضي", title="مدير فرع آخر")
     env.db.add_all([default, BookCategory(id="INV", prefix="INV")])
     env.db.add(Employee(id="G-REP", name_en="Reporter"))
     reporter = User(
@@ -339,7 +337,6 @@ def test_inmate_paper_names_the_manager_assigned_at_submit(env, monkeypatch):
     )
     env.db.add(reporter)
     env.db.commit()
-    settings_service.update_settings(env.db, AppSettingsUpdate(default_manager_id=default.id))
     monkeypatch.setattr(
         book_service, "resolve_inmate_report_manager", lambda db: (env.signer, env.manager)
     )
@@ -382,8 +379,13 @@ def test_inmate_paper_names_the_manager_assigned_at_submit(env, monkeypatch):
         decision="returned",
         note="fix",
     )
-    # An editor corrects the returned paper; it now names the default manager.
-    report(env.signer, extra={"reporter_id": "G-REP"}, revise_of_book_id=book.id)
+    # An editor corrects the returned paper and makes it out to another manager.
+    report(
+        env.signer,
+        extra={"reporter_id": "G-REP"},
+        revise_of_book_id=book.id,
+        manager_id=default.id,
+    )
     env.db.refresh(book)
     reporter_submits()
     finish_signing(env, book)

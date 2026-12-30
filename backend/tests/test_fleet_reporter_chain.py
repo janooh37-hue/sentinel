@@ -7,6 +7,7 @@ from httpx import Response
 
 from app.db.models import Book, BookVersion
 from app.services import book_service
+from tests.conftest import make_branch_manager
 from tests.fleet_support import (
     FleetEnv,
     current_version_id,
@@ -429,14 +430,17 @@ def test_branch_candidates_exclude_author_and_line_and_require_current_assignee(
     assert ids.isdisjoint(
         {env.reporter.id, env.line.id, env.operator.id, env.other_reporter.id, env.admin.id}
     )
+    url = f"/api/v1/books/{book.id}/branch-candidates"
+    # A signer who is no branch manager is not listed, and cannot be forwarded to.
     set_signer_rows(env, env.admin, 1)
-    ids = {
-        candidate["id"]
-        for candidate in env.client(env.line)
-        .get(f"/api/v1/books/{book.id}/branch-candidates")
-        .json()
-    }
-    assert env.admin.id in ids
+    assert env.admin.id not in {c["id"] for c in env.client(env.line).get(url).json()}
+    refused = env.client(env.line).post(
+        f"/api/v1/books/{book.id}/forward-to-branch",
+        json={"version_id": current_version_id(book), "branch_approver_user_id": env.admin.id},
+    )
+    _assert_error(refused, 422, "BRANCH_APPROVER_NOT_ELIGIBLE")
+    make_branch_manager(env.db, env.admin)
+    assert env.admin.id in {c["id"] for c in env.client(env.line).get(url).json()}
     for candidate in candidates:
         assert {"id", "name", "name_ar", "is_default"} <= candidate.keys()
     response = env.client(env.branch).get(f"/api/v1/books/{book.id}/branch-candidates")

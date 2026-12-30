@@ -40,6 +40,7 @@ SIGNING_PATHS: dict[str, SigningPath] = {
     "Violation Form": "scan",
     "Acknowledgment Form": "scan",
     "Warning Form": "scan",
+    "Resignation Letter": "scan",
     "Passport Release List": "scan",
     "Work ID Release List": "scan",
     "UAE ID Release List": "scan",
@@ -47,6 +48,9 @@ SIGNING_PATHS: dict[str, SigningPath] = {
 
 # These chain forms require a branch approval before the project manager.
 BRANCH_MANAGER_STAGE_FORMS = frozenset({"Administrative Leave Form"})
+
+# These papers are signed by a branch manager, so their pickers list no one else.
+BRANCH_SIGNED_FORMS = frozenset({"Inmate Conduct Violations"})
 
 # Generated leave forms whose Leave row can stay Pending (and its employee
 # message held) until the manager signs through the approval chain. Whether a

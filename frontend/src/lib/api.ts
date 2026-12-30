@@ -1014,6 +1014,8 @@ export interface BookVersionFields {
   fields: Record<string, unknown>
   /** Everyone the record already names, even outside the reader's own lists. */
   employees: Pick<EmployeeLookupItem, 'id' | 'name_en' | 'name_ar'>[]
+  /** The signing manager the record names. */
+  manager_id?: number | null
 }
 export type BookRead = components['schemas']['BookRead'] & {
   doc_manager_user_id?: number | null
@@ -1288,6 +1290,8 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   PERMIT_ROSTER_CHANGED: 'permits.form.rosterChanged',
   PERMIT_LETTER_MOVED: 'permits.letterChanges.moved',
   PERMIT_NUMBER_TAKEN: 'permits.form.numberTaken',
+  PERMIT_LETTER_EDITED_IN_WORD: 'permits.letterChanges.managerInWord',
+  MANAGER_INACTIVE: 'errors.managerInactive',
   EMPLOYEE_CHANGED: 'employees.editPage.changedMeanwhile',
   TEMPLATE_SESSION_NOT_FOUND: 'books.word.templateSessionNotFound',
   STAGED_ATTACHMENT_MISSING: 'application.attachments.stagedMissing',
@@ -1915,8 +1919,8 @@ export const api = {
   revokePermit: (id: number, body: { reason?: string; include_renewal?: boolean }) =>
     request<PermitRead>('POST', `/permits/${id}/revoke`, body),
   /** POST /permits/{id}/submit-approval — send the 1/5 letter into the approval chain. */
-  submitPermitApproval: (id: number) =>
-    request<PermitRead>('POST', `/permits/${id}/submit-approval`),
+  submitPermitApproval: (id: number, managerId: number) =>
+    request<PermitRead>('POST', `/permits/${id}/submit-approval`, { manager_id: managerId }),
   deletePermit: (id: number) => request<void>('DELETE', `/permits/${id}`),
   /** Add people with one new letter version, so the letter is approved again once. */
   addPermitPeople: (id: number, people: PermitPersonCreate[]) =>
@@ -1952,8 +1956,8 @@ export const api = {
     request<ItemPermitRead>('POST', '/item-permits', body),
   updateItemPermit: (id: number, body: ItemPermitUpdate) =>
     request<ItemPermitRead>('PATCH', `/item-permits/${id}`, body),
-  submitItemPermitApproval: (id: number) =>
-    request<ItemPermitRead>('POST', `/item-permits/${id}/submit-approval`),
+  submitItemPermitApproval: (id: number, managerId: number) =>
+    request<ItemPermitRead>('POST', `/item-permits/${id}/submit-approval`, { manager_id: managerId }),
   deleteItemPermit: (id: number) => request<void>('DELETE', `/item-permits/${id}`),
 
   // Per-person UAE ID scan.

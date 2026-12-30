@@ -20,6 +20,7 @@ from app.schemas.item_permit import (
     ItemPermitUpdate,
     ItemPermitZone,
 )
+from app.schemas.permit import PermitSubmitApproval
 from app.services import employee_place_service, item_permit_service
 
 router = APIRouter(prefix="/item-permits", tags=["item-permits"])
@@ -95,9 +96,12 @@ def submit_item_permit_approval(
     permit_id: int,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
+    payload: PermitSubmitApproval | None = None,
 ) -> ItemPermitRead:
-    """Send the permit's 1/5 letter into the book approval chain."""
-    row = item_permit_service.submit_item_permit_book(db, permit_id, user=user)
+    """Send the permit's 1/5 letter to the chosen manager for approval."""
+    row = item_permit_service.submit_item_permit_book(
+        db, permit_id, manager_id=payload.manager_id if payload else None, user=user
+    )
     return item_permit_service.to_read(row, db=db, user=user)
 
 

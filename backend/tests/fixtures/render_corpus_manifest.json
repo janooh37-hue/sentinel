@@ -160,7 +160,7 @@
       "form": "Security Permit",
       "paper": "protect",
       "template": "backend/templates/GSSG-GS_300-003_Security_Permit.docx",
-      "template_sha256": "123d24ed819bb8ba320a3bffc2064aa9ccded544797fb55722afcd4d394da7ca",
+      "template_sha256": "80e5ed81591acc3158512d10da9e9cc29198e03d4847de24cf21d13299620031",
       "docx_text_sha256": "e9713ae2bc983c4c2e2e28217b8efef9d5cf8fe0ddcaa1d037bc31691eb0fb14"
     },
     {
@@ -188,29 +188,29 @@
       "form": "Resignation Declaration",
       "paper": "protect",
       "template": "backend/templates/GSSG-HR_300-010_Employee_Resignation_Form_.docx",
-      "template_sha256": "35993766556d0f120a4af836116ad2feaf6f061383e99bca7a051d7f07288abe",
-      "docx_text_sha256": "4076f1dc368e32c21fcf4895dedc7cf1a6fe85a2a98d76c6178b40ba4238ffca"
+      "template_sha256": "a046f3afea9d07c73ef2c96dbd4ade145deeb687e42dfd1b5f97f1690f4beb76",
+      "docx_text_sha256": "6f837e93ca0d0625e65b64849b0cd705610e6e552e9d9c6c42f0547f39d1e164"
     },
     {
       "form": "Resignation Declaration",
       "paper": "gssg",
       "template": "backend/templates/gssg/GSSG-HR_300-010_Employee_Resignation_Form_.docx",
-      "template_sha256": "4f734385b322798a0a9ef3a663a863eaccb8d31c27c62d456327d37833a4ce5b",
-      "docx_text_sha256": "a082f7982287bb928cd7057ae1b8ac2015bfae724de400c9a43d0e64e9f4f09e"
+      "template_sha256": "48f9a8bc964ce969aad64764fcee7105238c82a5e8399903f5cd15f29a4c3b95",
+      "docx_text_sha256": "9aef06d8fa2d30692d9aaa2594c437c46969b44535c44d2d20aef28fcfed05c3"
     },
     {
       "form": "Resignation Letter",
       "paper": "protect",
       "template": "backend/templates/GSSG-HR_301-010_Employee_Resignation_Form_.docx",
-      "template_sha256": "e1d209ff5d43f1f3f61187ed3b9c7acd621ab7f622fb0ccd0848dea16e911fe1",
-      "docx_text_sha256": "f0d41042228a26c8ae84a8136a5c84a2141a1efff829d7f42bc157eaaf2d8ceb"
+      "template_sha256": "d50b0c02d66c2597be50ed5ba261745772e86533644099ae66a7d1e532ab0a56",
+      "docx_text_sha256": "171fa4a67105e0bc74475585f24dccb9c58c275a48e06d8228030017b47ab4fc"
     },
     {
       "form": "Resignation Letter",
       "paper": "gssg",
       "template": "backend/templates/gssg/GSSG-HR_301-010_Employee_Resignation_Form_.docx",
-      "template_sha256": "1f208e1ef5f4d01d48d2b4e501e3a20285d93aa90ea8c8fd7c5ec23ffedec552",
-      "docx_text_sha256": "75449e1b1289abfe3280c18054dc522ce9383ac6d2ed5fb598ae00912a216724"
+      "template_sha256": "31837ac70cfba3088cac7d907793274b6c920b32e54d3884b2e99a4f36dd7fb5",
+      "docx_text_sha256": "6e484c46e81282fbab34af1ed12b58b552767b2409ad3b2c2b3d18024fb56902"
     },
     {
       "form": "Leave Undertaking",
@@ -258,15 +258,15 @@
       "form": "Warning Form",
       "paper": "protect",
       "template": "backend/templates/GSSG-NAT_301-004_Warning_Form.docx",
-      "template_sha256": "6528491dcba3499ecc87d4ff6a29d6c1313058a8eb797c582cdefc330b2ab964",
-      "docx_text_sha256": "ba2bf93e5d9d7d5f3a8c4229048c27fe76f4d752a6ca6d311bf4fecccbb689ef"
+      "template_sha256": "407c79e5afafbe98058a008c0545f2a0b58deb1a30de6b7e22e51dbdd51ef935",
+      "docx_text_sha256": "18ceb9625a014283e2faf023cacddb7cd20e29f19e90cda6f30eb03deb371d18"
     },
     {
       "form": "Warning Form",
       "paper": "gssg",
       "template": "backend/templates/gssg/GSSG-NAT_301-004_Warning_Form.docx",
-      "template_sha256": "7204ad42000293ffb08e9661da83ce84d0c7c51e90af99a94bf16075dac8f265",
-      "docx_text_sha256": "58757eb6480302cc0dc18840d7f57803608696311637a472b869fbe3e6051b51"
+      "template_sha256": "768af4a8e39bed8d6620c5f3d2a4119202876976f6cfdf7779317bfc50c1ea65",
+      "docx_text_sha256": "9d79516d1020b34c7236b7193c0b315bd4b83a8fad380d5db4c05369310a6aa9"
     },
     {
       "form": "Passport Release List",
@@ -328,15 +328,15 @@
       "form": "Inmate Conduct Violations",
       "paper": "protect",
       "template": "backend/templates/GSSG-NAT_300-005_Inmate_Conduct_Violations.docx",
-      "template_sha256": "1008fc1bc3519ced8064811bb0c622d445d21f83f7f741cab5c35832307d7dcf",
-      "docx_text_sha256": "e1b965df0c0c0fcafd0b8cf75499727783b4444e193e085116ea829fc2dcde0b"
+      "template_sha256": "370b3e4da36f76e313e71bda27f50a8d2e6bff9224183d85ff1d6cfdef2d031e",
+      "docx_text_sha256": "7fbdd803e0dd5f36162169546955a836ee5d9d8e190492db415a8529a9970c5a"
     },
     {
       "form": "Inmate Conduct Violations",
       "paper": "gssg",
       "template": "backend/templates/gssg/GSSG-NAT_300-005_Inmate_Conduct_Violations.docx",
-      "template_sha256": "cd0c7dd55ccda572266f2e364d78c2579cf927bf4fdc3fff4ac0f50db4b19a6b",
-      "docx_text_sha256": "9daa59e217b409842db5a3b7ce5d634786643934a7f20f0d36fdd015062d4ee9"
+      "template_sha256": "82735886eb63efb95ce40e29105d10a878da54ec753ca83d277bd68bb3f6a28b",
+      "docx_text_sha256": "17e7d76512a858c868c08091fc14012339bf7a1540238719eded7f01f14f75d9"
     },
     {
       "form": "Vehicle Fines",

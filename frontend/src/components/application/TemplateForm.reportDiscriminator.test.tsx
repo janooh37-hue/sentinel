@@ -42,6 +42,7 @@ vi.mock('./fields/EmployeePickerField', () => ({
 
 // Mock api (used indirectly via hooks inside TemplateForm).
 vi.mock('@/lib/api', () => ({
+  ApiError: class extends Error {},
   api: {
     listWordTemplates: vi.fn().mockResolvedValue([]),
     listManagers: vi.fn().mockResolvedValue([]),

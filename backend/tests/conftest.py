@@ -50,3 +50,29 @@ def make_user(db: Session, *, role="operator", status="active", email="u@x.ae") 
     db.commit()
     db.refresh(u)
     return u
+
+
+def make_branch_manager(db: Session, user: User) -> None:
+    """Give the account's employee the Branch Manager designation, from 2020 on."""
+    from datetime import date
+
+    from app.db.models import Employee, TimesheetDesignation, TimesheetRosterAssignment
+
+    designation = db.query(TimesheetDesignation).filter_by(system_key="branch_manager").first()
+    if designation is None:
+        designation = TimesheetDesignation(
+            system_key="branch_manager", name_en="Branch Manager", name_ar="مدير فرع", rank_order=4
+        )
+        db.add(designation)
+    if user.employee_id is None:
+        user.employee_id = f"G-BR{user.id}"
+        db.add(Employee(id=user.employee_id, name_en="Branch Holder", status="Active"))
+    db.flush()
+    db.add(
+        TimesheetRosterAssignment(
+            employee_id=user.employee_id,
+            designation_id=designation.id,
+            effective_from=date(2020, 1, 1),
+        )
+    )
+    db.commit()

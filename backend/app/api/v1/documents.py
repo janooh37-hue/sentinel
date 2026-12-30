@@ -62,6 +62,7 @@ from app.services import (
     book_service,
     document_service,
     employee_place_service,
+    manager_service,
     notify_dispatch,
     perm_service,
     signature_placement_service,
@@ -437,6 +438,19 @@ def generate_document(
         *employee_place_service.chosen_employees(payload.employee_id, payload.fields),
         keeping=already_named,
     )
+    if not is_scoped_role(user):
+        # Refused now, not as a failed job (which re-checks it). A revision that leaves
+        # the manager out keeps the paper's; an explicit null names nobody.
+        omitted = "manager_id" not in payload.model_fields_set
+        signer = manager_service.effective_signer(
+            db,
+            payload.manager_id,
+            stored=revise_book.doc_manager_id if omitted and revise_book is not None else None,
+            template_id=payload.template_id,
+        )
+        payload = payload.model_copy(
+            update={"manager_id": signer.id if signer is not None else None}
+        )
     # Refuse a duplicate of a live record's leave now, with its reference number,
     # rather than as a failed job (the job re-checks it).
     document_service.plan_gated_leave(

@@ -49,7 +49,7 @@ beforeEach(async () => {
   gates.canApprove = true
   await i18n.changeLanguage('en')
   vi.mocked(api.getBook).mockResolvedValue(pendingBook)
-  vi.mocked(api.listBranchCandidates).mockResolvedValue([{ id: 9, name: 'Branch manager', name_ar: 'مدير الفرع', is_default: false }])
+  vi.mocked(api.listBranchCandidates).mockResolvedValue([{ id: 9, name: 'Branch manager', name_ar: 'مدير الفرع', is_default: false, is_branch_manager: true }])
   vi.mocked(api.forwardToBranch).mockResolvedValue({ ...pendingBook, can_forward_to_branch: false })
 })
 

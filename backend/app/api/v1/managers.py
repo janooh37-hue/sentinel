@@ -30,16 +30,20 @@ from app.services import manager_service
 router = APIRouter(prefix="/managers", tags=["managers"])
 
 
-def _read(db: Session, row: Manager) -> ManagerRead:
+def _read(db: Session, row: Manager, branch_user_ids: set[int] | None = None) -> ManagerRead:
+    if branch_user_ids is None:
+        branch_user_ids = manager_service.branch_manager_user_ids(db)
     item = ManagerRead.model_validate(row)
     item.user_name = manager_service.manager_user_name(db, row)
     item.has_signature = manager_service.has_signature(db, row)
+    item.is_branch_manager = manager_service.is_branch_manager(row, branch_user_ids)
     return item
 
 
 @router.get("", response_model=list[ManagerRead])
 def list_managers(db: Annotated[Session, Depends(get_db)]) -> list[ManagerRead]:
-    return [_read(db, r) for r in manager_service.list_managers(db)]
+    branch_user_ids = manager_service.branch_manager_user_ids(db)
+    return [_read(db, r, branch_user_ids) for r in manager_service.list_managers(db)]
 
 
 @router.post("", response_model=ManagerRead, status_code=status.HTTP_201_CREATED)

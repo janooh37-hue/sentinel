@@ -1,11 +1,10 @@
 /**
  * ItemPermitFormDialog — issue (or edit) an item-entry permit: the materials an
- * employee may bring into a zone. Create also picks the signing manager and
- * whether to send the generated 1/5 letter for approval straight away.
+ * employee may bring into a zone, and the manager who signs its letter. Create
+ * also picks whether to send the generated 1/5 letter for approval straight away.
  */
-import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { Check, Plus, Trash2 } from 'lucide-react'
@@ -22,6 +21,8 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { RecordEmployeesContext } from '@/components/application/recordEmployees'
+import { SigningManagerSelect } from '@/components/books/SigningManagerSelect'
+import { useSigningManager } from '@/components/books/useSigner'
 import { NotifyEmployeeToggle as ToggleRow } from '@/components/notify/NotifyEmployeeToggle'
 import { EmployeePicker } from '@/pages/application/EmployeePicker'
 import { permitEditNotice, reportPermitEdit } from './permitEdit'
@@ -62,7 +63,6 @@ const schema = z.object({
     )
     .min(1)
     .max(50),
-  manager_id: z.number().nullable(),
   send_for_approval: z.boolean(),
 })
 type FormInput = z.input<typeof schema>
@@ -76,7 +76,6 @@ const defaults = (permit?: ItemPermitRead | null): FormInput => ({
   items: permit?.items.map((i) => ({ name: i.name, quantity: i.quantity })) ?? [
     { name: '', quantity: 1 },
   ],
-  manager_id: permit?.manager_id ?? null,
   // On by default: a new permit should reach its signing manager without a second step.
   send_for_approval: true,
 })
@@ -89,12 +88,12 @@ interface Props {
   onSaved?: (permit: ItemPermitRead) => void
 }
 
-export function ItemPermitFormDialog({
-  open,
-  permit,
-  onOpenChange,
-  onSaved,
-}: Props): React.JSX.Element {
+export function ItemPermitFormDialog(props: Props): React.JSX.Element | null {
+  // Mounted per opening, so a reopen starts clean or from the record's current values.
+  return props.open ? <ItemPermitForm key={props.permit?.id ?? 'new'} {...props} /> : null
+}
+
+function ItemPermitForm({ permit, onOpenChange, onSaved }: Props): React.JSX.Element {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const isEdit = Boolean(permit)
@@ -103,31 +102,14 @@ export function ItemPermitFormDialog({
     control,
     register,
     handleSubmit,
-    reset,
     formState: { errors },
   } = useForm<FormInput, unknown, Values>({
     resolver: zodResolver(schema),
     defaultValues: defaults(permit),
   })
   const { fields, append, remove } = useFieldArray({ control, name: 'items' })
-  const managerId = useWatch({ control, name: 'manager_id' })
   const sendForApproval = useWatch({ control, name: 'send_for_approval' })
-
-  // Re-seed each time the dialog opens so a reopen starts clean (create) or
-  // from the record's current values (edit).
-  useEffect(() => {
-    if (open) reset(defaults(permit))
-  }, [open, permit, reset])
-
-  // Managers list (only needed in create mode; skip in edit)
-  const { data: managers } = useQuery({
-    queryKey: ['managers-list'],
-    queryFn: () => api.listManagers(),
-    enabled: !isEdit,
-    staleTime: 60_000,
-  })
-  // The approval chain reaches the manager through his linked login account.
-  const canRoute = Boolean(managers?.find((m) => m.id === managerId)?.user_id)
+  const signer = useSigningManager({ stored: permit?.manager_id ?? null, owner: 'form' })
 
   const mutation = useMutation({
     mutationFn: (v: Values): Promise<ItemPermitRead> => {
@@ -139,10 +121,13 @@ export function ItemPermitFormDialog({
         items: v.items,
       }
       return permit
-        ? api.updateItemPermit(permit.id, body)
+        ? api.updateItemPermit(
+            permit.id,
+            signer.changed ? { ...body, manager_id: signer.value } : body,
+          )
         : api.createItemPermit({
             ...body,
-            manager_id: v.manager_id,
+            manager_id: signer.value,
             send_for_approval: v.send_for_approval,
           })
     },
@@ -162,7 +147,7 @@ export function ItemPermitFormDialog({
     message ? <p className="text-xs text-destructive">{t(message)}</p> : null
 
   return (
-    <DialogRoot open={open} onOpenChange={onOpenChange}>
+    <DialogRoot open onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader className="pe-12">
           <DialogTitle className="text-base">
@@ -305,23 +290,14 @@ export function ItemPermitFormDialog({
               })}
             </div>
 
-            {/* Signing manager — create only */}
-            {!isEdit && (
-              <label className="flex flex-col gap-1.5">
-                <span className="text-xs text-muted-foreground">{t('permits.form.signingManager')}</span>
-                <select
-                  className={inputCls}
-                  {...register('manager_id', { setValueAs: (v) => (v ? Number(v) : null) })}
-                >
-                  <option value="">—</option>
-                  {managers?.filter((m) => m.active).map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name_en ?? m.name_ar ?? m.title ?? String(m.id)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            {/* The chain routes via the manager's login account. Without one
+                the letter silently stays a draft — say so before it happens. */}
+            <SigningManagerSelect
+              label={t('permits.form.signingManager')}
+              signer={signer}
+              required={isEdit}
+              unroutableHint={!isEdit && sendForApproval ? t('permits.form.sendForApprovalUnroutable') : undefined}
+            />
 
             {/* Send for approval — on by default; off holds the letter as a draft */}
             {!isEdit && (
@@ -338,13 +314,6 @@ export function ItemPermitFormDialog({
                     />
                   )}
                 />
-                {/* The chain routes via the manager's login account. Without one
-                    the letter silently stays a draft — say so before it happens. */}
-                {sendForApproval && !canRoute && (
-                  <p className="text-[0.75em] text-warning">
-                    {t('permits.form.sendForApprovalUnroutable')}
-                  </p>
-                )}
               </div>
             )}
           </div>
@@ -358,7 +327,7 @@ export function ItemPermitFormDialog({
             <Button type="button" variant="ghost" className={footerButtonCls} onClick={() => onOpenChange(false)}>
               {t('common.cancel')}
             </Button>
-            <Button type="submit" className={footerButtonCls} disabled={mutation.isPending}>
+            <Button type="submit" className={footerButtonCls} disabled={mutation.isPending || signer.missing}>
               {isEdit ? t('permits.items.form.save') : t('permits.items.form.create')}
             </Button>
           </div>

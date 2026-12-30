@@ -12,6 +12,8 @@ import { useCapabilities } from '@/lib/useCapabilities'
 import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle } from '@/components/ui/dialog'
 import { ClassificationField } from '@/components/application/fields/ClassificationField'
 import { ConfidentialitySelect } from './ConfidentialitySelect'
+import { SigningManagerSelect } from './SigningManagerSelect'
+import { useSigningManager } from './useSigner'
 import { deriveLevels } from './derive-levels'
 
 interface Props {
@@ -47,6 +49,7 @@ function Body({ book, kind, close }: Pick<Props, 'book' | 'kind'> & { close: () 
   const [level, setLevel] = useState<Confidentiality>(book.confidentiality)
   const [attached, setAttached] = useState(true)
   const [classification, setClassification] = useState<string | null>(book.classification_code ?? null)
+  const signer = useSigningManager({ stored: null, owner: `${book.id}-${kind}` })
   const allowedLevels = deriveLevels(book.confidentiality, attached)
   const selectedLevel = allowedLevels.includes(level) ? level : book.confidentiality
   const title = t(kind === 'reply' ? 'books.thread.reply' : 'books.thread.createFrom')
@@ -56,6 +59,7 @@ function Body({ book, kind, close }: Pick<Props, 'book' | 'kind'> & { close: () 
       confidentiality: selectedLevel,
       attach_reference: attached,
       classification_code: classification,
+      manager_id: signer.value,
     }),
     onMutate: () => toast.loading(t('books.word.opening')),
     onSuccess: (res, _vars, toastId) => {
@@ -85,6 +89,7 @@ function Body({ book, kind, close }: Pick<Props, 'book' | 'kind'> & { close: () 
           }} />
           {t('books.thread.attachOriginal')}
         </label>
+        <SigningManagerSelect label={t('books.approval.signingManager')} signer={signer} disabled={mutation.isPending} />
         {!book.classification_code && (
           <fieldset disabled={mutation.isPending}>
             <ClassificationField name="derive-classification" label_en={t('books.thread.classification')} label_ar={t('books.thread.classification')} required value={classification} onChange={setClassification} isAllowed={(code) => canWriteCategory(has, code)} />
@@ -93,7 +98,7 @@ function Body({ book, kind, close }: Pick<Props, 'book' | 'kind'> & { close: () 
       </div>
       <footer className="flex flex-wrap justify-end gap-2.5 border-t border-hairline px-4 py-3">
         <button type="button" onClick={close} className="min-h-10 rounded-lg border border-hairline px-4 py-2 text-[0.84em] text-muted-foreground hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{t('common.cancel')}</button>
-        <button type="button" disabled={mutation.isPending || !classification} aria-busy={mutation.isPending || undefined} onClick={() => mutation.mutate()} className="min-h-10 rounded-lg bg-primary px-4 py-2 text-[0.84em] font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40">{title}</button>
+        <button type="button" disabled={mutation.isPending || !classification || signer.value === null} aria-busy={mutation.isPending || undefined} onClick={() => mutation.mutate()} className="min-h-10 rounded-lg bg-primary px-4 py-2 text-[0.84em] font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40">{title}</button>
       </footer>
     </DialogContent>
   )

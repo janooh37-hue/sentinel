@@ -40,4 +40,5 @@ class ManagerRead(ORMBase):
     user_id: int | None = None
     user_name: str | None = None
     has_signature: bool = False
+    is_branch_manager: bool = False
     # `sig_path` (a filesystem path) is intentionally NOT exposed.

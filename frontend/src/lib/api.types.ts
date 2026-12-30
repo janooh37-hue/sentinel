@@ -5540,8 +5540,8 @@ export interface paths {
         };
         /**
          * List Branch Candidates
-         * @description Accounts the pending line manager may forward to: active approvers other
-         *     than the author and the line manager.
+         * @description Branch managers the pending line manager may forward to: active approvers
+         *     other than the author and the line manager.
          */
         get: operations["list_branch_candidates_api_v1_books__book_id__branch_candidates_get"];
         put?: never;
@@ -7827,7 +7827,7 @@ export interface paths {
         put?: never;
         /**
          * Submit Permit Approval
-         * @description Send the permit's 1/5 letter into the book approval chain.
+         * @description Send the permit's 1/5 letter to the chosen manager for approval.
          */
         post: operations["submit_permit_approval_api_v1_permits__permit_id__submit_approval_post"];
         delete?: never;
@@ -8060,7 +8060,7 @@ export interface paths {
         put?: never;
         /**
          * Submit Item Permit Approval
-         * @description Send the permit's 1/5 letter into the book approval chain.
+         * @description Send the permit's 1/5 letter to the chosen manager for approval.
          */
         post: operations["submit_item_permit_approval_api_v1_item_permits__permit_id__submit_approval_post"];
         delete?: never;
@@ -12026,6 +12026,11 @@ export interface components {
              * @default false
              */
             is_default: boolean;
+            /**
+             * Is Branch Manager
+             * @default false
+             */
+            is_branch_manager: boolean;
         };
         /** ArchiveListing */
         ArchiveListing: {
@@ -13763,6 +13768,8 @@ export interface components {
             attach_reference: boolean;
             /** Classification Code */
             classification_code?: string | null;
+            /** Manager Id */
+            manager_id?: number | null;
         };
         /**
          * BookEditSessionRead
@@ -20466,6 +20473,11 @@ export interface components {
              * @default false
              */
             has_signature: boolean;
+            /**
+             * Is Branch Manager
+             * @default false
+             */
+            is_branch_manager: boolean;
         };
         /**
          * ManagerUpdate
@@ -21723,6 +21735,8 @@ export interface components {
             validity: components["schemas"]["PermitValidityPeriod"];
             /** Reason */
             reason?: string | null;
+            /** Manager Id */
+            manager_id?: number | null;
         };
         /**
          * PermitRevoke
@@ -21736,6 +21750,14 @@ export interface components {
              * @default false
              */
             include_renewal: boolean;
+        };
+        /**
+         * PermitSubmitApproval
+         * @description POST /permits/{id}/submit-approval and /item-permits/{id}/submit-approval.
+         */
+        PermitSubmitApproval: {
+            /** Manager Id */
+            manager_id?: number | null;
         };
         /**
          * PermitSuggestions
@@ -21800,6 +21822,8 @@ export interface components {
             purpose?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Manager Id */
+            manager_id?: number | null;
             /** People */
             people?: components["schemas"]["PermitPersonSave"][];
             /** Vehicles */
@@ -25319,6 +25343,11 @@ export interface components {
             }[] | null;
             /** Max Rows */
             max_rows?: number | null;
+            /**
+             * Branch Managers Only
+             * @default false
+             */
+            branch_managers_only: boolean;
             /** Item Catalog */
             item_catalog?: "store" | null;
         };
@@ -45155,7 +45184,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PermitSubmitApproval"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -45899,7 +45932,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PermitSubmitApproval"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

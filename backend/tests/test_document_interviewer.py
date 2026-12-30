@@ -25,7 +25,6 @@ def test_exit_interviewer_is_independent_and_signature_is_opt_in(
         "get_settings",
         lambda _db: SimpleNamespace(signature_size_mm=20, signature_boldness=1),
     )
-    monkeypatch.setattr(document_service, "resolve_manager", lambda *_args, **_kwargs: None)
 
     def build(embed_interviewer):
         return document_service._build_template_data(

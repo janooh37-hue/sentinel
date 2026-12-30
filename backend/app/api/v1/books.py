@@ -1960,6 +1960,8 @@ def get_version_fields(
             {"id": employee_id, "name_en": name_en, "name_ar": name_ar}
             for employee_id, name_en, name_ar in named
         ],
+        # The picked manager is kept on the record, not in ``fields``.
+        "manager_id": row.doc_manager_id if current is None else None,
     }
 
 
@@ -2268,8 +2270,8 @@ def list_branch_candidates(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("books.approve"))],
 ) -> list[ApproverOptionRead]:
-    """Accounts the pending line manager may forward to: active approvers other
-    than the author and the line manager."""
+    """Branch managers the pending line manager may forward to: active approvers
+    other than the author and the line manager."""
     return book_service.branch_candidates(db, book_id, user_id=user.id)
 
 

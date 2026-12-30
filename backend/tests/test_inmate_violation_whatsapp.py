@@ -112,7 +112,12 @@ def _manager_user(db: Session) -> tuple[User, Manager]:
     sig = get_settings().data_dir / "mgr_sig.png"
     Image.new("RGBA", (80, 40), (0, 0, 0, 255)).save(sig)
     mgr = Manager(
-        name_en="Manager", name_ar="المدير", sig_path=str(sig), active=True, user_id=user.id
+        name_en="Manager",
+        name_ar="المدير",
+        title="مدير فرع شؤون النزلاء",
+        sig_path=str(sig),
+        active=True,
+        user_id=user.id,
     )
     db.add(mgr)
     db.commit()

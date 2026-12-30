@@ -15,6 +15,7 @@ import {
   type AppSettingsUpdate,
   type SubmitterCreate,
 } from '@/lib/api'
+import { approversQuery, managersQuery } from '@/lib/signerQueries'
 import { authUsersQuery } from '@/lib/accessQueries'
 import { CapabilityGate } from '@/components/shell/CapabilityGate'
 import { useAuth } from '@/lib/authContext'
@@ -238,14 +239,8 @@ function DefaultsSection({
   onUpdate: (u: AppSettingsUpdate) => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const { data: approvers } = useQuery({
-    queryKey: ['books', 'approvers'],
-    queryFn: () => api.listApprovers(),
-  })
-  const { data: managers } = useQuery({
-    queryKey: ['managers'],
-    queryFn: () => api.listManagers(),
-  })
+  const { data: approvers } = useQuery(approversQuery)
+  const { data: managers } = useQuery(managersQuery)
   const managerCounts = new Map<number, number>()
   for (const manager of managers ?? []) {
     if (manager.active && manager.user_id != null) {
