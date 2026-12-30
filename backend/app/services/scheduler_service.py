@@ -813,7 +813,7 @@ _KIND_META: dict[str, str] = {
     "scan": "/scan-inbox",
     "email": "/ledger/email",
     "scanback": "/scan-back",
-    "inbox": "/ledger?tab=books&scope=incoming",
+    "inbox": "/ledger?tab=books&box=inbox",
     "monthly_review": notification_service.MONTHLY_TASKS_URL,
     "monthly_approval": notification_service.MONTHLY_TASKS_URL,
 }

@@ -4272,6 +4272,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/book-post/source/{book_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Source */
+        get: operations["source_api_v1_book_post_source__book_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/book-post/source/{book_id}/open": {
         parameters: {
             query?: never;
@@ -22490,6 +22507,7 @@ export interface components {
              * @default false
              */
             previous: boolean;
+            record?: components["schemas"]["PostRecord"] | null;
             /** Body Html */
             body_html: string;
             /** Files */
@@ -22761,6 +22779,7 @@ export interface components {
              * @default false
              */
             previous: boolean;
+            record?: components["schemas"]["PostRecord"] | null;
             /** Body Html */
             body_html: string;
             /** Files */
@@ -22895,6 +22914,47 @@ export interface components {
         PostRecall: {
             /** User Ids */
             user_ids: number[];
+        };
+        /**
+         * PostRecord
+         * @description The official Record this correspondence delivers, sent from Records.
+         */
+        PostRecord: {
+            /** Book Id */
+            book_id: number | null;
+            /** Ref */
+            ref: string | null;
+            /**
+             * Confidentiality
+             * @default general
+             * @enum {string}
+             */
+            confidentiality: "general" | "personal" | "secret" | "directed";
+            /**
+             * Urgent
+             * @default false
+             */
+            urgent: boolean;
+            /**
+             * Purpose
+             * @enum {string}
+             */
+            purpose: "info" | "action" | "reply" | "circulate";
+            /**
+             * Recipients
+             * @default 0
+             */
+            recipients: number;
+            /**
+             * Opened
+             * @default 0
+             */
+            opened: number;
+            /**
+             * Done
+             * @default 0
+             */
+            done: number;
         };
         /** PostReplyAudience */
         PostReplyAudience: {
@@ -23105,6 +23165,7 @@ export interface components {
              * @default false
              */
             previous: boolean;
+            record?: components["schemas"]["PostRecord"] | null;
         };
         /** PostSeen */
         PostSeen: {
@@ -23117,6 +23178,11 @@ export interface components {
             revision: number;
             /** Permits */
             permits: components["schemas"]["PostPermit"][];
+        };
+        /** PostSource */
+        PostSource: {
+            /** Post Id */
+            post_id: number | null;
         };
         /** PostTrack */
         PostTrack: {
@@ -37921,13 +37987,13 @@ export interface operations {
     mailbox_api_v1_book_post_get: {
         parameters: {
             query?: {
-                scope?: "inbox" | "sent" | "drafts" | "done" | "all" | "archived";
+                scope?: "inbox" | "sent" | "drafts" | "done" | "all";
                 q?: string;
                 start?: string | null;
                 end?: string | null;
                 offset?: number;
                 limit?: number;
-                workspace?: ("department" | "previous" | "review" | "team" | "archived") | null;
+                workspace?: ("department" | "review" | "team" | "archived") | null;
                 department?: string | null;
                 folder_id?: number | null;
             };
@@ -38036,6 +38102,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    source_api_v1_book_post_source__book_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostSource"];
+                };
             };
             /** @description Validation Error */
             422: {

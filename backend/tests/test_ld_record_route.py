@@ -18,6 +18,7 @@ from app.schemas.ld_folders import FolderCondition, FolderRuleWrite
 from app.schemas.ld_tasks import BulkAction, LedgerBulkRequest
 from app.services import (
     book_post_legacy,
+    book_post_read,
     book_post_service,
     book_send_service,
     ld_flow,
@@ -95,6 +96,12 @@ def test_returned_record_requires_renewed_review_of_the_current_version(
         recipient_ids=[target.id],
         level="directed",
     )
+    assert book_post_read.source_post(db, sender, book.id) == post.id
+    # Without its link, the correspondence no longer stands for the Record.
+    book_post_service.save(db, sender, draft.model_copy(update={"book_ids": []}), post.id)
+    db.commit()
+    assert book_post_read.source_post(db, sender, book.id) is None
+    draft.revision = post.revision
     book_post_service.save(db, sender, draft, post.id)
     db.commit()
     assert not flow.permits
@@ -111,6 +118,19 @@ def test_returned_record_requires_renewed_review_of_the_current_version(
     db.commit()
     api.as_user("C")
     assert api.client.get(f"{API}/books/{book.id}").status_code == 200
+
+    # One item: its state in the Ledger and in Records never disagree.
+    opened = api.client.post(f"{API}/book-post/{post.id}/open").json()
+    assert opened["record"]["book_id"] == book.id and opened["record"]["purpose"] == "info"
+    assert book_send_service.unread_received_count(db, target) == 0
+    _listing(api, {"directed"}, "received")
+    assert (
+        api.client.post(f"{API}/book-post/{post.id}/done", json={"value": True}).status_code == 204
+    )
+    _listing(api, {"directed"}, "done")
+    assert api.client.delete(f"{API}/books/{book.id}/inbox/done").status_code == 200
+    inbox = api.client.get(f"{API}/book-post?workspace=department&scope=inbox").json()
+    assert [(row["id"], row["done_at"]) for row in inbox["items"]] == [(post.id, None)]
 
 
 @pytest.mark.parametrize("approve_forward", [True, False], ids=["released", "in-review"])

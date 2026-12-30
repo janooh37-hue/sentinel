@@ -165,7 +165,7 @@ def archived_at(
 ) -> datetime | None:
     if pref is not None and pref.archived_at is not None:
         return pref.archived_at
-    if post.source_book_id is not None and delivery is not None and delivery.legacy_id is not None:
+    if delivery is not None and delivery.legacy_id is not None:
         return db.scalar(
             select(BookRecipient.archived_at).where(BookRecipient.id == delivery.legacy_id)
         )
@@ -176,10 +176,8 @@ def _mirror_preference(db: Session, row: BookRecipient) -> LedgerPostPreference 
     return db.scalar(
         select(LedgerPostPreference)
         .join(PostDelivery, PostDelivery.post_id == LedgerPostPreference.post_id)
-        .join(BookPost, BookPost.id == PostDelivery.post_id)
         .where(
             PostDelivery.legacy_id == row.id,
-            BookPost.source_book_id == row.book_id,
             LedgerPostPreference.user_id == row.user_id,
         )
     )
@@ -195,7 +193,7 @@ def set_record_archive(db: Session, row: BookRecipient, value: bool) -> None:
 def set_post_archive(
     db: Session, user_id: int, post: BookPost, delivery: PostDelivery | None, value: bool
 ) -> None:
-    if post.source_book_id is not None and delivery is not None and delivery.legacy_id is not None:
+    if delivery is not None and delivery.legacy_id is not None:
         row = db.get_one(BookRecipient, delivery.legacy_id)
         row.archived_at = utcnow() if value else None
         if value:
@@ -220,6 +218,50 @@ def personal_archive_clause(
     )
 
 
+def receipt_done() -> ColumnElement[bool]:
+    """Done on the Record alone: reviewed sends once kept the two apart.
+
+    Shared work is completed by its handler, never by one recipient's Record.
+    """
+    return and_(
+        exists(
+            select(1)
+            .select_from(BookRecipient)
+            .where(BookRecipient.id == PostDelivery.legacy_id, BookRecipient.done_at.is_not(None))
+            .correlate(PostDelivery)
+        ),
+        ~exists(
+            select(1)
+            .select_from(LedgerTaskRecipient)
+            .where(LedgerTaskRecipient.delivery_id == PostDelivery.id)
+            .correlate(PostDelivery)
+        ),
+    )
+
+
+def personal_done_times(
+    db: Session, user: User, deliveries: Sequence[PostDelivery]
+) -> dict[int, datetime | None]:
+    """Return effective completion by post ID for this actor's listed deliveries."""
+    times = {row.post_id: row.done_at for row in deliveries}
+    pending = [row.id for row in deliveries if row.done_at is None and row.legacy_id is not None]
+    if pending:
+        times.update(
+            db.execute(
+                select(PostDelivery.post_id, BookRecipient.done_at)
+                .join(BookRecipient, BookRecipient.id == PostDelivery.legacy_id)
+                .where(
+                    PostDelivery.id.in_(pending),
+                    PostDelivery.user_id == user.id,
+                    receipt_done(),
+                )
+            )
+            .tuples()
+            .all()
+        )
+    return times
+
+
 def queue_ids(
     db: Session,
     user: User,
@@ -241,15 +283,12 @@ def queue_ids(
     delivered = select(PostDelivery.post_id).where(*_received(user.id, mine))
     personal_archive = or_(
         personal_archive_clause(user.id, PostDelivery.post_id),
-        # Only an unreviewed Record send is the same item in both views.
-        # A routed task and its resulting Record retain independent status.
+        # A Record send is one item here and in Records.
         exists(
             select(1)
             .select_from(BookRecipient)
-            .join(BookPost, BookPost.source_book_id == BookRecipient.book_id)
             .where(
                 BookRecipient.id == PostDelivery.legacy_id,
-                BookPost.id == PostDelivery.post_id,
                 BookRecipient.archived_at.is_not(None),
             )
             .correlate(PostDelivery)
@@ -281,10 +320,10 @@ def queue_ids(
         shared = _audience(selected, "completed")
         if workspace == "team":
             return query.where(shared)
-        independent = PostDelivery.done_at.is_not(None)
+        independent = or_(PostDelivery.done_at.is_not(None), receipt_done())
     else:
         shared = _audience(selected, "active")
-        independent = PostDelivery.done_at.is_(None)
+        independent = and_(PostDelivery.done_at.is_(None), ~receipt_done())
     return query.where(or_(shared, and_(~matching_department, independent)))
 
 
@@ -311,13 +350,7 @@ def _post_pref_match() -> tuple[ColumnElement[bool], ...]:
 def post_read_at_expr() -> ColumnElement[datetime | None]:
     match = _post_pref_match()
     value = select(LedgerPostPreference.read_at).where(*match).correlate(PostDelivery)
-    # Dossier opens mark the Record receipt, not the correspondence audit.
-    # Routed work can also have a legacy_id but retains its own read state.
-    source = (
-        select(BookPost.id)
-        .where(BookPost.id == PostDelivery.post_id, BookPost.source_book_id.is_not(None))
-        .correlate(PostDelivery)
-    )
+    # Opening the paper in Records marks its receipt, not the correspondence audit.
     receipt = (
         select(record_read_at_expr())
         .select_from(BookRecipient)
@@ -326,7 +359,7 @@ def post_read_at_expr() -> ColumnElement[datetime | None]:
     )
     return case(
         (value.exists(), value.scalar_subquery()),
-        (and_(PostDelivery.legacy_id.is_not(None), source.exists()), receipt.scalar_subquery()),
+        (PostDelivery.legacy_id.is_not(None), receipt.scalar_subquery()),
         else_=PostDelivery.read_at,
     )
 
@@ -405,13 +438,12 @@ def opened_post(db: Session, user: User, post: BookPost) -> None:
     if pref is not None:
         pref.read_overridden = False
         pref.read_at = None
-    if post.source_book_id is not None:
-        delivery = recipient(db, user, post.id)
-        if delivery is not None and delivery.legacy_id is not None:
-            record = db.get(LedgerRecordPreference, delivery.legacy_id)
-            if record is not None:
-                record.read_overridden = False
-                record.read_at = None
+    delivery = recipient(db, user, post.id)
+    if delivery is not None and delivery.legacy_id is not None:
+        record = db.get(LedgerRecordPreference, delivery.legacy_id)
+        if record is not None:
+            record.read_overridden = False
+            record.read_at = None
 
 
 def clear_mirror_read_override(db: Session, row: BookRecipient) -> None:

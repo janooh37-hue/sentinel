@@ -3,6 +3,8 @@ import { useMutation } from '@tanstack/react-query'
 import { ArrowLeft, Check, ChevronDown, Forward, Loader2, Reply, ReplyAll, Undo2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { PurposeMark } from '@/components/books/PurposeMark'
+import { SendRecordDialog } from '@/components/books/SendRecordDialog'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/lib/authContext'
 import { parseUtcMs } from '@/lib/time'
@@ -14,6 +16,8 @@ import { PostReaderTracking } from './PostReaderTracking'
 import { PostFileActivity } from './PostFileActivity'
 import { PostReviewActions } from './PostReviewActions'
 import { PostRouteHistory } from './PostRouteHistory'
+import { SentRecord } from './SentRecord'
+import { useSentRecord } from './useSentRecord'
 import { useLedgerDirectory, type LedgerDirectory } from '../org/directory'
 import { WorkingCopies } from '../copies/WorkingCopies'
 import { postApi, type PostDetail, type PostMessage } from './postApi'
@@ -41,6 +45,10 @@ function Reader({ post, onClose, onCompose, onChange, canSend, toolbar }: PostRe
   const { can_reply: canReply, can_reply_all: canReplyAll, can_forward: canForward } = post.reply
   const canCompose = !!onCompose && canSend && !post.revoked && post.state === 'released'
   const done = post.done_at !== null
+  const record = useSentRecord(post)
+  const [sending, setSending] = useState(false)
+  // Forwarding a sent Record is the same send as from its Records menu.
+  const resend = record.book?.can_send ?? false
   const fileActivity = post.sender.id === user?.id && (
     post.files.length > 0 || post.routing?.versions.some((version) => version.files.length > 0)
   )
@@ -55,9 +63,9 @@ function Reader({ post, onClose, onCompose, onChange, canSend, toolbar }: PostRe
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-hairline bg-surface-raised px-3 py-2 sm:px-5">
         {onClose && (
-          <Button type="button" size="sm" variant="ghost" className={actionClass} onClick={onClose}>
+          <Button type="button" size="sm" variant="ghost" className={cn(actionClass, 'max-sm:w-11 max-sm:px-0')} onClick={onClose}>
             <ArrowLeft className="size-4 shrink-0 rtl:rotate-180" aria-hidden />
-            {t('back')}
+            <span className="max-sm:sr-only">{t('back')}</span>
           </Button>
         )}
         {toolbar}
@@ -74,8 +82,8 @@ function Reader({ post, onClose, onCompose, onChange, canSend, toolbar }: PostRe
             {t('reply')}
           </Button>
         )}
-        {canCompose && canForward && (
-          <Button type="button" size="sm" variant="outline" className={actionClass} onClick={() => onCompose?.('forward')}>
+        {(resend || (canCompose && canForward)) && (
+          <Button type="button" size="sm" variant="outline" className={actionClass} disabled={record.pending} onClick={() => resend ? setSending(true) : onCompose?.('forward')}>
             <Forward className="size-4 shrink-0 rtl:-scale-x-100" aria-hidden />
             {t('forward')}
           </Button>
@@ -132,6 +140,8 @@ function Reader({ post, onClose, onCompose, onChange, canSend, toolbar }: PostRe
                 <bdi>{post.subject || t('noSubject')}</bdi>
               </h2>
               <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                {post.record && <PurposeMark purpose={post.record.purpose} className="text-foreground" />}
+                {post.record?.ref && <bdi dir="ltr" className="font-mono text-sm font-medium text-foreground tabular-nums">{post.record.ref}</bdi>}
                 {post.ref && (
                   <span className="[overflow-wrap:anywhere]">
                     <span className="sr-only">{t('reference')} </span>
@@ -140,7 +150,7 @@ function Reader({ post, onClose, onCompose, onChange, canSend, toolbar }: PostRe
                     </bdi>
                   </span>
                 )}
-                {!post.previous && (
+                {!post.previous && post.routing && (
                   <>
                     <span className={cn('font-semibold', post.state === 'review' ? 'text-primary-text' : 'text-foreground')}>
                       {routeT(`state.${post.state}`)}
@@ -157,6 +167,7 @@ function Reader({ post, onClose, onCompose, onChange, canSend, toolbar }: PostRe
             </header>
             <div className="border-t border-hairline pt-5">
               <PostReaderContent message={post} />
+              <SentRecord record={record} />
             </div>
             <PostRouteHistory post={post} directory={directory.data} />
             {post.routing && post.state !== 'draft' && <WorkingCopies postId={post.id} revision={post.revision} onChange={onChange} />}
@@ -170,6 +181,7 @@ function Reader({ post, onClose, onCompose, onChange, canSend, toolbar }: PostRe
             )}
         </div>
       </article>
+      {resend && record.book && <SendRecordDialog book={record.book} open={sending} onOpenChange={setSending} />}
     </div>
   )
 }

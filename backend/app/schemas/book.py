@@ -11,7 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_f
 from app.core.form_kind import resolve_service, word_draft_service
 from app.core.stationery import Stationery
 from app.schemas._base import ORMBase
+from app.schemas.book_post import BookConfidentiality as BookConfidentiality
 from app.schemas.book_post import PostPermit
+from app.schemas.book_post import SendPurpose as SendPurpose
 from app.schemas.notify import NotifyMessageRead
 
 # Direction must be one of these two values.
@@ -23,10 +25,6 @@ BookStampStyle = Literal[
     "Bold Top-Right Corner",
     "Watermark Style",
 ]
-
-# Record level (Book.confidentiality) and direct-send purpose.
-BookConfidentiality = Literal["general", "personal", "secret", "directed"]
-SendPurpose = Literal["info", "action", "reply", "circulate"]
 
 
 # ---------------------------------------------------------------------------

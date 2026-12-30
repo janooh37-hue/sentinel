@@ -171,7 +171,7 @@ accessible name.
   the oldest submission and signer; tall/list show real approval-log rows.
 - **Sent to me:** keeps unread, incoming/outgoing and purpose summaries.
   Tall/list use the existing received-books query; rows open the supported
-  `/ledger?tab=books&scope=incoming&book=<id>` overlay. Purpose counts describe
+  `/ledger?tab=books&box=inbox&book=<id>` overlay. Purpose counts describe
   the received set, not the unread count.
 - **My drafts:** `my_records.drafts`, all months, links to
   `/books?mine=1&drafts=1`. All sizes intentionally remain summary-only: the

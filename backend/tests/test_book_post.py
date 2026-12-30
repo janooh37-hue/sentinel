@@ -209,12 +209,100 @@ def test_inbox_includes_record_delivery_once_with_correspondence(mail):
     ref = db.get(LedgerPostReference, post.id)
     ref.previous = True
     db.commit()
-    assert mail.call("GET", inbox)["total"] == 1
-    assert mail.call("GET", "?workspace=previous&scope=inbox")["items"][0]["id"] == post.id
+    assert mail.call("GET", inbox)["total"] == 2
     ref.previous = False
     book.confidentiality = "secret"
     db.commit()
     assert mail.call("GET", inbox + "&q=INB-1")["total"] == 0
+
+
+@pytest.mark.parametrize("previous", [False, True], ids=["new", "backfilled"])
+def test_record_send_is_findable_in_every_box_of_the_primary_department(mail, previous):
+    db = mail.db
+    db.add(BookCategory(id="INB", prefix="INB"))
+    book = Book(
+        category_id="INB",
+        ref_number="INB-2",
+        subject="Gate proposal",
+        priority="High",
+        created_by_user_id=mail.actor.id,
+    )
+    db.add(book)
+    db.commit()
+    book_send_service.send(
+        db,
+        mail.actor,
+        book,
+        user_ids=[mail.users[1].id, mail.users[2].id],
+        purpose="action",
+        note="Please act",
+        make_directed=False,
+    )
+    post = db.scalars(select(BookPost).where(BookPost.source_book_id == book.id)).one()
+    db.get(LedgerPostReference, post.id).previous = previous
+    db.commit()
+
+    def ids(box, department):
+        return [
+            row["id"]
+            for row in mail.call("GET", f"?{box}&department={department}".replace(" ", "%20"))[
+                "items"
+            ]
+        ]
+
+    sent, archived = "workspace=department&scope=sent", "workspace=archived&scope=all"
+    assert ids(sent, "Desk 0") == [post.id]
+    assert ids(archived, "Desk 0") == []
+    assert mail.call("GET", f"/source/{book.id}") == {"post_id": post.id}
+
+    mail.use(1)
+    assert ids("workspace=department&scope=inbox", "Desk 1") == [post.id]
+    assert mail.call("GET", f"/source/{book.id}") == {"post_id": post.id}
+    received = mail.call("POST", f"/{post.id}/open")["record"]
+    assert received == {
+        "book_id": book.id,
+        "ref": "INB-2",
+        "confidentiality": "general",
+        "urgent": True,
+        "purpose": "action",
+        "recipients": 0,
+        "opened": 0,
+        "done": 0,
+    }
+    # Before one shared status, an opening could leave the Record receipt unread.
+    receipt = db.scalars(select(BookRecipient).where(BookRecipient.user_id == mail.actor.id)).one()
+    receipt.read_at = None
+    db.commit()
+    mail.call("POST", f"/{post.id}/open")
+    db.refresh(receipt)
+    assert receipt.read_at is not None
+    assert mail.call("GET", "?workspace=department&scope=inbox")["unread"] == 0
+    mail.call("POST", f"/{post.id}/done", 204, json={"value": True})
+    assert ids("workspace=department&scope=done", "Desk 1") == [post.id]
+    # Completion once differed too: either side counts, and a change repairs both.
+    delivery = db.scalars(select(PostDelivery).where(PostDelivery.user_id == mail.actor.id)).one()
+    delivery.done_at = None
+    db.commit()
+    assert ids("workspace=department&scope=inbox", "Desk 1") == []
+    done = mail.call("GET", "?workspace=department&scope=done&department=Desk%201")["items"]
+    assert [row["done_at"] is not None for row in done] == [True]
+    mail.call("POST", f"/{post.id}/done", 204, json={"value": False})
+    db.refresh(receipt)
+    assert receipt.done_at is None
+    assert ids("workspace=department&scope=inbox", "Desk 1") == [post.id]
+    delivery.done_at = book_post_common.now()
+    db.commit()
+    mail.call("POST", f"/{post.id}/done", 204, json={"value": True})
+    db.refresh(receipt)
+    assert receipt.done_at is not None
+    ld_tasks.archive_personally(db, mail.actor, post, True)
+    db.commit()
+    assert ids(archived, "Desk 1") == [post.id]
+
+    row = mail.use(0).call("GET", f"?{sent}")["items"][0]["record"]
+    assert (row["recipients"], row["opened"], row["done"]) == (2, 1, 1)
+    # Someone outside the send learns nothing from the lookup.
+    assert mail.use(3).call("GET", f"/source/{book.id}") == {"post_id": None}
 
 
 def test_private_draft_autosave_version_and_required_subject(mail):
@@ -248,8 +336,7 @@ def test_history_views_private_reply_and_cascading_recall(mail):
     original = historical_mail(mail, [1, 2])
     root = original["id"]
     alias = mail.db.get(BookPost, root).ref
-    assert mail.call("GET", f"?workspace=previous&scope=sent&q={alias}")["total"] == 1
-    assert mail.call("GET", f"?workspace=department&scope=sent&q={alias}")["total"] == 0
+    assert mail.call("GET", f"?workspace=department&scope=sent&q={alias}")["total"] == 1
     assert {r["ref"] for r in original["tracking"]} == {original["ref"]}
     mail.use(1).call("GET", f"/{root}")
     assert mail.call("GET")["unread"] == 1

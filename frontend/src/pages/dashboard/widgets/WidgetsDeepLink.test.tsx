@@ -195,8 +195,8 @@ it('removes undo-pending records from previews', async () => {
 
 it('keeps incoming/outgoing routing links, real purposes and supported record overlay', async () => {
   mount(<InboxWidget tier="list" rows={2} />)
-  expect(await screen.findByRole('link', { name: /Received 0/ })).toHaveAttribute('href', '/ledger?tab=books&scope=incoming&book=50')
-  expect(screen.getByRole('link', { name: 'Sent: 4' })).toHaveAttribute('href', '/ledger?tab=books&scope=outgoing')
+  expect(await screen.findByRole('link', { name: /Received 0/ })).toHaveAttribute('href', '/ledger?tab=books&box=inbox&book=50')
+  expect(screen.getByRole('link', { name: 'Sent: 4' })).toHaveAttribute('href', '/ledger?tab=books&box=sent')
   expect(screen.getByRole('list', { name: 'Received by purpose' })).toHaveTextContent('2')
   expect(api.listBooks).toHaveBeenCalledWith({ inbox: 'received', sort: '-date', limit: 2 })
 })
@@ -204,8 +204,8 @@ it('keeps incoming/outgoing routing links, real purposes and supported record ov
 it('keeps outgoing correspondence reachable when nothing was received', async () => {
   vi.mocked(api.getInboxSummary).mockResolvedValue({ ...INBOX, unread: 0, received: 0, sent: 5 })
   mount(<InboxWidget tier="summary" rows={0} />)
-  expect(await screen.findByRole('link', { name: 'Sent: 5' })).toHaveAttribute('href', '/ledger?tab=books&scope=outgoing')
-  expect(screen.getByRole('link', { name: 'Open Books Ledger' })).toHaveAttribute('href', '/ledger?tab=books&scope=incoming')
+  expect(await screen.findByRole('link', { name: 'Sent: 5' })).toHaveAttribute('href', '/ledger?tab=books&box=sent')
+  expect(screen.getByRole('link', { name: 'Open Books Ledger' })).toHaveAttribute('href', '/ledger?tab=books&box=inbox')
 })
 
 it('uses the own-drafts count and same filtered destination at every tier', async () => {
@@ -224,7 +224,7 @@ it.each(['en', 'ar'])('links empty record widgets directly to their destinations
   vi.mocked(api.getApprovalSummary).mockResolvedValue({ ...APPROVALS, sent: { count: 0 }, returned_count: 0 })
   for (const [Component, key, to] of [
     [MyDraftsWidget, 'drafts', '/services'],
-    [InboxWidget, 'inbox', '/ledger?tab=books&scope=incoming'],
+    [InboxWidget, 'inbox', '/ledger?tab=books&box=inbox'],
     [SentApprovalsWidget, 'sent_approvals', approvalQueueUrl({ tab: 'sent', status: 'pending', sort: 'newest', page: 1 })],
     [UnreadMailWidget, 'ledger', '/ledger/email'],
   ] as const) {
