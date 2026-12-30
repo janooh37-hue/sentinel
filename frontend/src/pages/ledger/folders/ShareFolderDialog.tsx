@@ -8,8 +8,8 @@ import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/c
 import { Input } from '@/components/ui/input'
 import { api, type BookFolderRead, type BookFolderShareOption } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
-import { toastFolderError } from './useBookFolders'
-import { FOLDERS } from './folders/folderApi'
+import { toastFolderError } from '../useBookFolders'
+import { FOLDERS } from './folderApi'
 
 const KEY = 'ledger.booksDesk.folders'
 const CHECK_ROW = 'flex min-h-11 cursor-pointer items-center gap-2.5 border-b border-hairline px-3 py-2 last:border-b-0 hover:bg-surface-tinted'

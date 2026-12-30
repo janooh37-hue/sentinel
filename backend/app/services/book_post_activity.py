@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import NotFoundError
 from app.db.ld_flow import LedgerFlow, LedgerPostReference
+from app.db.ld_tasks import LedgerTaskRecipient
 from app.db.models import Book, BookPost, BookRecipient, PostDelivery, PostNotice, PostView, User
 from app.schemas.book_post import (
     PostNoticeKind,
@@ -35,6 +36,8 @@ def _active_delivery(post_id: int, user_id: int) -> ColumnElement[bool]:
 
 def tracking(db: Session, user: User, post: BookPost) -> list[PostTrack]:
     """A sender sees the full tree; a recipient sees only their own branch."""
+    from app.services import ld_tasks
+
     flow = policy.get_flow(db, post.id)
     recall_owner = flow is not None and policy.recall_holder(db, post, flow) == user.id
     owner = user.id == post.sender_id or recall_owner
@@ -75,10 +78,13 @@ def tracking(db: Session, user: User, post: BookPost) -> list[PostTrack]:
             PostDelivery.id.label("delivery_id"),
             PostDelivery.user_id,
             PostDelivery.read_at,
-            PostDelivery.done_at,
+            func.coalesce(
+                PostDelivery.done_at, case((ld_tasks.receipt_done(), BookRecipient.done_at))
+            ).label("done_at"),
             PostDelivery.revoked_at,
         )
         .join(PostDelivery, PostDelivery.post_id == BookPost.id)
+        .outerjoin(BookRecipient, BookRecipient.id == PostDelivery.legacy_id)
         .outerjoin(LedgerPostReference, LedgerPostReference.post_id == BookPost.id)
         .where(scope)
         .order_by(BookPost.updated_at, BookPost.id, PostDelivery.id)
@@ -191,6 +197,25 @@ def sent(db: Session, user: User, post: BookPost, *, omit_ids: set[int] | None =
             db.add(PostNotice(user_id=uid, post_id=post.id, kind=kind))
 
 
+def settle_receipt(db: Session, delivery_id: int) -> None:
+    """Complete a Record receipt whose own correspondence was completed earlier."""
+    match = db.execute(
+        select(BookRecipient, PostDelivery.done_at)
+        .join(PostDelivery, PostDelivery.legacy_id == BookRecipient.id)
+        .where(
+            PostDelivery.id == delivery_id,
+            PostDelivery.done_at.is_not(None),
+            BookRecipient.done_at.is_(None),
+            BookRecipient.revoked_at.is_(None),
+            ~exists(select(1).where(LedgerTaskRecipient.delivery_id == delivery_id)),
+        )
+    ).one_or_none()
+    if match is not None:
+        receipt, done_at = match
+        receipt.done_at = done_at
+        receipt.read_at = receipt.read_at or done_at
+
+
 def opened(
     db: Session,
     user: User,
@@ -217,6 +242,7 @@ def opened(
         delivery_id = db.scalar(select(PostDelivery.id).where(active))
         if delivery_id is not None:
             db.add(PostView(delivery_id=delivery_id, viewed_at=viewed_at, book_id=book_id))
+            settle_receipt(db, delivery_id)
         return
     # Claim the first open atomically; two tabs can poll the same unread delivery.
     first = db.execute(
@@ -233,17 +259,20 @@ def opened(
     if delivery is None:
         return
     db.add(PostView(delivery_id=delivery.id, viewed_at=viewed_at, book_id=book_id))
-    if first is not None:
-        if first.legacy_id is not None and post.source_book_id is not None:
-            db.execute(
-                update(BookRecipient)
-                .where(
-                    BookRecipient.id == first.legacy_id,
-                    BookRecipient.revoked_at.is_(None),
-                    BookRecipient.read_at.is_(None),
-                )
-                .values(read_at=viewed_at)
+    if delivery.legacy_id is not None:
+        # Not only on the first open: reviewed sends opened before the Ledger
+        # and Records shared one status still have an unread Record receipt.
+        db.execute(
+            update(BookRecipient)
+            .where(
+                BookRecipient.id == delivery.legacy_id,
+                BookRecipient.revoked_at.is_(None),
+                BookRecipient.read_at.is_(None),
             )
+            .values(read_at=viewed_at)
+        )
+        settle_receipt(db, delivery.id)
+    if first is not None:
         if flow is None:
             _notify(db, user.id, post, "opened", {post.sender_id: post.id})
         elif user.id != post.sender_id:
@@ -269,18 +298,22 @@ def done(db: Session, user: User, post: BookPost, value: bool) -> None:
             active, PostDelivery.done_at.is_(None) if value else PostDelivery.done_at.is_not(None)
         )
         .values(done_at=timestamp)
-        .returning(PostDelivery.id, PostDelivery.legacy_id)
+        .returning(PostDelivery.id)
     ).one_or_none()
-    if changed is None:
-        if db.scalar(select(PostDelivery.id).where(active)) is None:
-            raise NotFoundError("POST_NOT_FOUND", "Correspondence not found")
-        return
-    if changed.legacy_id is not None and post.source_book_id is not None:
+    delivery = db.execute(
+        select(PostDelivery.legacy_id, PostDelivery.done_at).where(active)
+    ).one_or_none()
+    if delivery is None:
+        raise NotFoundError("POST_NOT_FOUND", "Correspondence not found")
+    if delivery.legacy_id is not None:
+        # Also when the delivery already agreed: the Record may still differ.
         db.execute(
             update(BookRecipient)
-            .where(BookRecipient.id == changed.legacy_id, BookRecipient.revoked_at.is_(None))
-            .values(done_at=timestamp)
+            .where(BookRecipient.id == delivery.legacy_id, BookRecipient.revoked_at.is_(None))
+            .values(done_at=delivery.done_at)
         )
+    if changed is None:
+        return
     if value and user.id != post.sender_id:
         if flow is None:
             _notify(db, user.id, post, "done", {post.sender_id: post.id})

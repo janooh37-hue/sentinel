@@ -27,6 +27,7 @@ export const postApi = {
   people: () => request<Schema['RecipientCandidateRead'][]>('GET', `${base}/people`),
   detail: (id: number) => request<PostDetail>('GET', `${base}/${id}`),
   open: (id: number) => request<PostDetail>('POST', `${base}/${id}/open`),
+  sourceOf: (id: number) => request<Schema['PostSource']>('GET', `${base}/source/${id}`),
   source: (id: number) => request<void>('POST', `${base}/source/${id}/open`),
   save: (id: number | null, draft: PostDraft) =>
     id === null ? request<PostDetail>('POST', drafts, draft) : request<PostDetail>('PUT', `${drafts}/${id}`, draft),

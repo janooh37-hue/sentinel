@@ -164,7 +164,7 @@ describe('WordSessionPage in Arabic', () => {
   })
 
   describe('started by New book on the Ledger Books desk', () => {
-    const fromFolder = { booksLedgerReturn: { scope: 'incoming', folder: 3, sort: 'ref' } }
+    const fromFolder = { booksLedgerReturn: { box: 'inbox', folder: 3 } }
     const finished = { ...book, versions: [{ template_id: 'General Book', pdf_url: '/final.pdf', docx_url: '/final.docx' }] } as BookRead
 
     async function finish(state: unknown): Promise<void> {
@@ -184,7 +184,7 @@ describe('WordSessionPage in Arabic', () => {
 
     it('returns to the same folder with the finished book open', async () => {
       await finish(fromFolder)
-      expect(await screen.findByLabelText('destination')).toHaveTextContent('/ledger?tab=books&folder=3&sort=ref&book=42')
+      expect(await screen.findByLabelText('destination')).toHaveTextContent('/ledger?tab=books&folder=3&book=42')
       expect(toast.success).toHaveBeenCalledWith(ar.books.word.finished, { id: 'loading-toast', reference: session.ref_number })
     })
 
@@ -228,15 +228,15 @@ describe('WordSessionPage in Arabic', () => {
 
     it('returns to the same folder, without a book, after discarding', async () => {
       await discard(fromFolder)
-      expect(await screen.findByLabelText('destination')).toHaveTextContent(/^\/ledger\?tab=books&folder=3&sort=ref$/)
+      expect(await screen.findByLabelText('destination')).toHaveTextContent(/^\/ledger\?tab=books&folder=3$/)
       expect(api.discardWordSession).toHaveBeenCalledWith(42)
     })
 
     it('discards onto the desk entry already in history instead of adding a second one', async () => {
       window.history.replaceState({ idx: 1 }, '')
       try {
-        await discard(fromFolder, ['/ledger?tab=books&sort=ref&folder=3'])
-        expect(await screen.findByLabelText('destination')).toHaveTextContent(/^\/ledger\?tab=books&sort=ref&folder=3$/)
+        await discard(fromFolder, ['/ledger?folder=3&tab=books'])
+        expect(await screen.findByLabelText('destination')).toHaveTextContent(/^\/ledger\?folder=3&tab=books$/)
       } finally {
         window.history.replaceState(null, '')
       }
@@ -259,7 +259,7 @@ describe('WordSessionPage in Arabic', () => {
 
     it.each([
       ['a path instead of a desk place', { booksLedgerReturn: '/settings' }],
-      ['a place that smuggles another page', { booksLedgerReturn: { scope: 'incoming', folder: '3&tab=email', sort: '-date' } }],
+      ['a place that smuggles another page', { booksLedgerReturn: { box: 'inbox', folder: '3&tab=email' } }],
     ])('ignores %s and stays on the finished record', async (_label, state) => {
       await finish(state)
       expect(await screen.findByText('saved:42')).toBeVisible()

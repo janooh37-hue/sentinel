@@ -60,12 +60,12 @@ beforeEach(() => {
 
 describe('Books URL state', () => {
   it.each([
-    ['received', 'incoming'],
-    ['sent', 'outgoing'],
+    ['received', 'inbox'],
+    ['sent', 'sent'],
     ['archived', 'archived'],
-  ])('replaces legacy inbox=%s with the Ledger Books scope before fetching records', async (inbox, scope) => {
+  ])('replaces legacy inbox=%s with the Books Ledger box before fetching records', async (inbox, box) => {
     setup(`/books?inbox=${inbox}`)
-    await waitFor(() => expect(screen.getByTestId('url')).toHaveTextContent(`/ledger?tab=books&scope=${scope}`))
+    await waitFor(() => expect(screen.getByTestId('url')).toHaveTextContent(`/ledger?tab=books&box=${box}`))
     expect(api.listBooks).not.toHaveBeenCalled()
     expect(api.getBookFacets).not.toHaveBeenCalled()
     await userEvent.click(screen.getByText('back'))

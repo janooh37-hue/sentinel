@@ -57,6 +57,20 @@ def visible_book_ids(db: Session, user: User) -> Select[int]:
     return _type_visible_books(db, user).where(book_service.full_read_access_clause(db, user))
 
 
+def sent_book_ids(db: Session, user: User) -> Select[int]:
+    """Live Records the caller may open, for the send that delivered them.
+
+    Unlike a link, a direct send is itself the grant: it opens that one Record
+    over a record-type denial, exactly as Records does (ADR 0006)."""
+    if not _can_use_post(db, user):
+        return select(Book.id).where(false())
+    return select(Book.id).where(
+        Book.deleted_at.is_(None),
+        Book.voided_at.is_(None),
+        book_service.full_read_access_clause(db, user),
+    )
+
+
 def permitted_reference_posts(db: Session, user: User, q: str) -> Select[int]:
     # Search on a live revision grant is delivery-local, not a record-wide grant.
     permit = func.json_each(PostDelivery.permits).table_valued("value")
@@ -483,7 +497,24 @@ def _subject(link: _ReadableLink) -> str | None:
 
 
 def links(db: Session, user: User, post: BookPost) -> list[PostLink]:
-    return links_for_pins(db, user, post, _read_pins(db, post))
+    pins = _read_pins(db, post)
+    result = links_for_pins(db, user, post, pins)
+    sent = post.source_book_id
+    if sent is None or sent not in pins:
+        return result
+    position = list(pins).index(sent)
+    if result[position].access == "restricted":
+        # The send is this Record's own grant, over a record-type denial.
+        book = db.scalar(select(Book).where(Book.id == sent, Book.id.in_(sent_book_ids(db, user))))
+        if book is not None:
+            result[position] = PostLink(
+                book_id=sent,
+                version_id=pins[sent],
+                ref=book.ref_number,
+                subject=book.subject,
+                access="full",
+            )
+    return result
 
 
 def links_for_pins(

@@ -131,7 +131,7 @@ describe('permission-aware navigation', () => {
       },
       'sig:scanback': { caps: ['books.view', 'books.edit'], to: '/scan-back' },
       'sig:ledgerUnread': { cap: 'ledger.view', to: '/ledger/email' },
-      'sig:inbox': { cap: 'books.ledger', to: '/ledger?tab=books&scope=incoming' },
+      'sig:inbox': { cap: 'books.ledger', to: '/ledger?tab=books&box=inbox' },
     })
   })
 

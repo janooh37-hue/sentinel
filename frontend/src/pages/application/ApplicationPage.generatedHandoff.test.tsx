@@ -752,7 +752,7 @@ describe('ApplicationPage generated handoff reset', () => {
 })
 
 describe('ApplicationPage New book from the Ledger Books desk', () => {
-  const fromFolder = { booksLedgerReturn: { scope: 'incoming', folder: 3, sort: '-date' } }
+  const fromFolder = { booksLedgerReturn: { box: 'inbox', folder: 3 } }
 
   function HistoryProbe(): React.JSX.Element {
     const location = useLocation()
@@ -780,7 +780,7 @@ describe('ApplicationPage New book from the Ledger Books desk', () => {
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <MemoryRouter
-          initialEntries={['/ledger?tab=books&folder=3&sort=-date', { pathname: `/services/${templateId === 'Report' ? 'report' : 'general_book'}`, state }]}
+          initialEntries={['/ledger?folder=3&tab=books', { pathname: `/services/${templateId === 'Report' ? 'report' : 'general_book'}`, state }]}
           initialIndex={1}
         >
           <Routes>
@@ -813,7 +813,7 @@ describe('ApplicationPage New book from the Ledger Books desk', () => {
     await reserve(user)
     expect(JSON.parse(screen.getByLabelText('router state').textContent ?? '')).toEqual(fromFolder)
     await user.click(screen.getByRole('button', { name: 'browser back' }))
-    expect(screen.getByLabelText('location')).toHaveTextContent('/ledger?tab=books&folder=3')
+    expect(screen.getByLabelText('location')).toHaveTextContent('/ledger?folder=3&tab=books')
   })
 
   it('cancels back to the desk place from the form', async () => {
@@ -830,7 +830,7 @@ describe('ApplicationPage New book from the Ledger Books desk', () => {
     try {
       openService('General Book', fromFolder)
       await user.click(await screen.findByRole('button', { name: en.ledger.booksDesk.backToList }))
-      expect(screen.getByLabelText('location')).toHaveTextContent(/^\/ledger\?tab=books&folder=3&sort=-date$/)
+      expect(screen.getByLabelText('location')).toHaveTextContent(/^\/ledger\?folder=3&tab=books$/)
     } finally {
       window.history.replaceState(null, '')
     }

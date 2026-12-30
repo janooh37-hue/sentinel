@@ -15595,8 +15595,7 @@
                 "sent",
                 "drafts",
                 "done",
-                "all",
-                "archived"
+                "all"
               ],
               "type": "string",
               "default": "inbox",
@@ -15680,7 +15679,6 @@
                 {
                   "enum": [
                     "department",
-                    "previous",
                     "review",
                     "team",
                     "archived"
@@ -15862,6 +15860,53 @@
         "security": [
           {
             "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/book-post/source/{book_id}": {
+      "get": {
+        "tags": [
+          "Books Ledger"
+        ],
+        "summary": "Source",
+        "operationId": "source_api_v1_book_post_source__book_id__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostSource"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Book Id"
+            }
           }
         ]
       }
@@ -78335,6 +78380,16 @@
             "title": "Previous",
             "default": false
           },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PostRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "body_html": {
             "type": "string",
             "title": "Body Html"
@@ -79167,6 +79222,16 @@
             "title": "Previous",
             "default": false
           },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PostRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "body_html": {
             "type": "string",
             "title": "Body Html"
@@ -79466,6 +79531,81 @@
           "user_ids"
         ],
         "title": "PostRecall"
+      },
+      "PostRecord": {
+        "properties": {
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref"
+          },
+          "confidentiality": {
+            "type": "string",
+            "enum": [
+              "general",
+              "personal",
+              "secret",
+              "directed"
+            ],
+            "title": "Confidentiality",
+            "default": "general"
+          },
+          "urgent": {
+            "type": "boolean",
+            "title": "Urgent",
+            "default": false
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "info",
+              "action",
+              "reply",
+              "circulate"
+            ],
+            "title": "Purpose"
+          },
+          "recipients": {
+            "type": "integer",
+            "title": "Recipients",
+            "default": 0
+          },
+          "opened": {
+            "type": "integer",
+            "title": "Opened",
+            "default": 0
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "book_id",
+          "ref",
+          "purpose"
+        ],
+        "title": "PostRecord",
+        "description": "The official Record this correspondence delivers, sent from Records."
       },
       "PostReplyAudience": {
         "properties": {
@@ -80078,6 +80218,16 @@
             "type": "boolean",
             "title": "Previous",
             "default": false
+          },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PostRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -80138,6 +80288,26 @@
           "permits"
         ],
         "title": "PostSend"
+      },
+      "PostSource": {
+        "properties": {
+          "post_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Post Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "post_id"
+        ],
+        "title": "PostSource"
       },
       "PostTrack": {
         "properties": {
