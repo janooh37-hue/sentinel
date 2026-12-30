@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { booksLedgerHref, canStartLedgerBook, createdRecordState, ledgerReturnState, readCreatedRecord, readLedgerReturn } from './booksLedgerReturn'
 
-const CAPS = ['books.view', 'documents.generate', 'books.service.General Book', 'books.create', 'books.edit']
+const CAPS = ['books.ledger', 'documents.generate', 'books.service.General Book', 'books.create', 'books.edit']
 const holding = (caps: readonly string[]) => (capability: string) => caps.includes(capability)
 const operator = { scoped_role: null }
 
@@ -48,7 +48,8 @@ describe('New book from the Books desk', () => {
 
   it('returns nowhere for a user who cannot open the desk', () => {
     const state = ledgerReturnState({ scope: 'incoming', folder: 3, sort: '-date' })
-    expect(readLedgerReturn(state, holding(CAPS.filter((cap) => cap !== 'books.view')), operator)).toBeNull()
+    expect(readLedgerReturn(state, holding(CAPS.filter((cap) => cap !== 'books.ledger')), operator)).toBeNull()
+    expect(readLedgerReturn(state, holding(['books.view', 'documents.generate', 'books.service.General Book', 'books.create', 'books.edit']), operator)).toBeNull()
     expect(readLedgerReturn(state, holding(CAPS), { scoped_role: 'inmate_reporter' })).toBeNull()
   })
 

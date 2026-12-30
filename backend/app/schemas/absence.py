@@ -85,6 +85,8 @@ class AbsenceRegisterRowRead(BaseModel):
 
 class AbsenceRegisterRead(BaseModel):
     rows: list[AbsenceRegisterRowRead]
+    limited: bool
+    """Whether absences of people outside the viewer's scope are left out."""
 
 
 __all__ = [

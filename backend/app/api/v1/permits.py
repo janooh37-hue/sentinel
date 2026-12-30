@@ -5,8 +5,11 @@ Routes (all under ``/api/v1``):
   GET    /permits/summary               — dashboard-tile counts
   GET    /permits/detailed              — full records (people+vehicles) for print
   POST   /permits                       — issue a permit
+  GET    /permits/suggestions           — wording already used, for the form
   GET    /permits/{id}                  — detail (with people)
-  PATCH  /permits/{id}                  — edit header fields
+  PATCH  /permits/{id}                  — edit header, people and vehicles
+  GET    /permits/{id}/letter-changes   — how a Word-edited letter differs
+  POST   /permits/{id}/letter-changes   — take the letter's people and vehicles
   POST   /permits/{id}/renew            — issue the renewal as a new permit
   POST   /permits/{id}/revoke           — revoke early
   POST   /permits/{id}/submit-approval  — send the 1/5 letter for approval
@@ -24,6 +27,7 @@ Naming note: unrelated to ``/permissions`` (RBAC). Capability gates use the
 from __future__ import annotations
 
 import mimetypes
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -39,14 +43,18 @@ from app.db.models import User
 from app.db.session import get_db
 from app.schemas.permit import (
     PermitCreate,
+    PermitLetterChanges,
+    PermitLetterError,
     PermitListResponse,
     PermitPeopleCreate,
     PermitPersonCreate,
     PermitRead,
     PermitRenew,
     PermitRevoke,
+    PermitSuggestions,
     PermitSummary,
     PermitUpdate,
+    PermitUpdated,
     PermitVehicleCreate,
     PermitVehicleUpdate,
     PermitVisitCreate,
@@ -54,7 +62,7 @@ from app.schemas.permit import (
     PersonIdScan,
     VehicleLicenceScan,
 )
-from app.services import permit_service
+from app.services import permit_letter_sync, permit_service
 
 router = APIRouter(prefix="/permits", tags=["permits"])
 
@@ -195,6 +203,14 @@ def scan_emirates_id(
     return permit_service.scan_emirates_id(upload.file.read())
 
 
+@router.get("/suggestions", response_model=PermitSuggestions)
+def permit_suggestions(
+    db: Annotated[Session, Depends(get_db)],
+    _user: Annotated[User, Depends(require_capability("permits.view"))],
+) -> PermitSuggestions:
+    return permit_service.suggestions(db)
+
+
 @router.get("/{permit_id}", response_model=PermitRead)
 def get_permit(
     permit_id: int,
@@ -205,15 +221,45 @@ def get_permit(
     return permit_service.to_read(row, db=db, user=user)
 
 
-@router.patch("/{permit_id}", response_model=PermitRead)
+@router.patch("/{permit_id}", response_model=PermitUpdated)
 def update_permit(
     permit_id: int,
     payload: PermitUpdate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
-) -> PermitRead:
+) -> PermitUpdated:
+    error = None
     with record_lock("permit", permit_id):
-        row = permit_service.update_permit(db, permit_id, payload, actor=user.email)
+        try:
+            row = permit_service.update_permit(db, permit_id, payload, actor=user.email)
+        except permit_service.PermitLetterNotMadeError as exc:
+            row = permit_service.get_permit(db, permit_id)
+            error = PermitLetterError(code=exc.code, message=exc.message)
+        read = permit_service.to_read(row, db=db, user=user)
+        return PermitUpdated(**read.model_dump(), letter_error=error)
+
+
+@router.get("/{permit_id}/letter-changes", response_model=PermitLetterChanges)
+def get_letter_changes(
+    permit_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_capability("permits.edit"))],
+) -> PermitLetterChanges:
+    row = permit_service.get_permit(db, permit_id)
+    return permit_letter_sync.letter_changes(db, row, user=user)
+
+
+@router.post("/{permit_id}/letter-changes", response_model=PermitRead)
+def apply_letter_changes(
+    permit_id: int,
+    token: str,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_capability("permits.edit"))],
+) -> PermitRead:
+    """Update the permit from its letter, if the changes are still those of ``token``.
+    The letter and its approval stay as they are."""
+    with record_lock("permit", permit_id):
+        row = permit_letter_sync.apply_letter(db, permit_id, user=user, token=token)
         return permit_service.to_read(row, db=db, user=user)
 
 
@@ -321,10 +367,19 @@ def upload_person_document(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
+    fill: bool = True,
+    seen_at: datetime | None = None,
 ) -> PermitRead:
     data = upload.file.read()
     row = permit_service.attach_person_document(
-        db, permit_id, person_id, upload.filename or "uae-id", data, actor=user.email
+        db,
+        permit_id,
+        person_id,
+        upload.filename or "uae-id",
+        data,
+        fill=fill,
+        seen_at=seen_at,
+        actor=user.email,
     )
     return permit_service.to_read(row, db=db, user=user)
 
@@ -388,10 +443,19 @@ def upload_vehicle_document(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
+    fill: bool = True,
+    seen_at: datetime | None = None,
 ) -> PermitRead:
     data = upload.file.read()
     row = permit_service.attach_vehicle_document(
-        db, permit_id, vehicle_id, upload.filename or "licence", data, actor=user.email
+        db,
+        permit_id,
+        vehicle_id,
+        upload.filename or "licence",
+        data,
+        fill=fill,
+        seen_at=seen_at,
+        actor=user.email,
     )
     return permit_service.to_read(row, db=db, user=user)
 
@@ -415,11 +479,12 @@ def upload_permit_document(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("permits.edit"))],
     upload: Annotated[UploadFile, File(alias="file")],
+    seen_at: datetime | None = None,
 ) -> PermitRead:
     data = upload.file.read()
     with record_lock("permit", permit_id):
         row = permit_service.attach_document(
-            db, permit_id, upload.filename or "permit", data, actor=user.email
+            db, permit_id, upload.filename or "permit", data, seen_at=seen_at, actor=user.email
         )
         return permit_service.to_read(row, db=db, user=user)
 

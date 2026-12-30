@@ -1,13 +1,21 @@
 import { render, screen } from '@testing-library/react'
 import i18n from 'i18next'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AbsenceRegisterRowRead } from '@/lib/api'
 import ar from '@/locales/ar.json'
 import en from '@/locales/en.json'
 
 import { AbsenceEmailDialog } from './AbsenceEmailDialog'
+
+const caps = vi.hoisted(() => ({ denied: new Set<string>() }))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({
+    has: (cap: string) =>
+      cap !== 'ledger.send' && cap !== 'ledger.view' ? true : !caps.denied.has(cap),
+  }),
+}))
 
 const ROWS: AbsenceRegisterRowRead[] = [
   {
@@ -37,12 +45,13 @@ const ROWS: AbsenceRegisterRowRead[] = [
 function renderDialog(rows: AbsenceRegisterRowRead[]) {
   return render(
     <MemoryRouter>
-      <AbsenceEmailDialog open rows={rows} onOpenChange={() => undefined} />
+      <AbsenceEmailDialog open rows={rows} confirmAccess={async () => true} onOpenChange={() => undefined} />
     </MemoryRouter>,
   )
 }
 
 beforeEach(async () => {
+  caps.denied.clear()
   i18n.addResourceBundle('ar', 'translation', ar, true, true)
   await i18n.changeLanguage('en')
 })
@@ -78,7 +87,7 @@ describe('AbsenceEmailDialog accessibility', () => {
 
     view.rerender(
       <MemoryRouter>
-        <AbsenceEmailDialog open rows={ROWS} onOpenChange={() => undefined} />
+        <AbsenceEmailDialog open rows={ROWS} confirmAccess={async () => true} onOpenChange={() => undefined} />
       </MemoryRouter>,
     )
     expect(
@@ -95,12 +104,19 @@ describe('AbsenceEmailDialog accessibility', () => {
 
     view.rerender(
       <MemoryRouter>
-        <AbsenceEmailDialog open rows={ROWS} onOpenChange={() => undefined} />
+        <AbsenceEmailDialog open rows={ROWS} confirmAccess={async () => true} onOpenChange={() => undefined} />
       </MemoryRouter>,
     )
     expect(
       screen.getByRole('checkbox', { name: 'مرفق مخالفتان موقّعتان من قبلهما' }),
     ).toBeInTheDocument()
+  })
+
+  it.each(['ledger.send', 'ledger.view'])('is not rendered without %s', (missing) => {
+    caps.denied.add(missing)
+    renderDialog(ROWS)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open in email' })).not.toBeInTheDocument()
   })
 
   it('defines matching case-row keys and every used plural category', () => {

@@ -156,6 +156,8 @@ def test_every_schema_with_a_timestamp_inherits_the_tagging() -> None:
     exempt = {
         "SetPermissionRequest",
         "CrashReportPayload",
+        "EmployeeUpdate",
+        "PermitUpdate",
         "PermitVisitCreate",
         "VehicleMovementCheckOutCreate",
         "VehicleMovementReturnCreate",

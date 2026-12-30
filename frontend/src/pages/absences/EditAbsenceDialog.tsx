@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
@@ -12,12 +12,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import { api, apiErrorMessage } from '@/lib/api'
+import { api } from '@/lib/api'
+import { lostAccess } from '@/pages/employees/useScopedRead'
 import type { AbsenceRegisterRowRead } from '@/lib/api'
 
 interface Props {
   open: boolean
-  row: AbsenceRegisterRowRead | null
+  row: AbsenceRegisterRowRead
+  onError: (error: unknown) => void
   onOpenChange: (open: boolean) => void
   onSaved: (employeeId: string) => void
 }
@@ -27,20 +29,19 @@ export function EditAbsenceDialog({
   row,
   onOpenChange,
   onSaved,
+  onError,
 }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const [start, setStart] = useState(row?.start_date ?? '')
-  const [end, setEnd] = useState(row?.end_date ?? '')
-  const [note, setNote] = useState(row?.notes ?? '')
-
-  useEffect(() => {
-    if (open && row) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setStart(row.start_date)
-      setEnd(row.end_date)
-      setNote(row.notes ?? '')
-    }
-  }, [open, row])
+  // The parent keys the draft by episode and removes it on loss of access.
+  const [start, setStart] = useState(row.start_date)
+  const [end, setEnd] = useState(row.end_date)
+  const [note, setNote] = useState(row.notes ?? '')
+  const focusedField = useRef<string | null>(null)
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   const mutation = useMutation({
     mutationFn: (targetRow: AbsenceRegisterRowRead) =>
@@ -68,24 +69,36 @@ export function EditAbsenceDialog({
         )
       }
 
+      if (mounted.current) onOpenChange(false)
       onSaved(targetRow.employee_id)
-      onOpenChange(false)
     },
-    onError: (error) => toast.error(apiErrorMessage(error)),
+    onError: (error) => {
+      // Close before resetting the register unmounts this draft, unless Back already did.
+      if (mounted.current && lostAccess(error)) onOpenChange(false)
+      onError(error)
+    },
   })
-
-  if (!row) {
-    return <DialogRoot open={false} onOpenChange={onOpenChange} />
-  }
 
   const displayName = i18n.language.startsWith('ar')
     ? (row.employee_name_ar?.trim() || row.employee_name_en?.trim() || '')
     : (row.employee_name_en?.trim() || row.employee_name_ar?.trim() || '')
-  const canSave = !!row && start <= end && !mutation.isPending
+  const canSave = start <= end && !mutation.isPending
 
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent
+        onFocusCapture={({ target }) => {
+          focusedField.current = target instanceof HTMLInputElement ? target.id : null
+        }}
+        onOpenAutoFocus={(event) => {
+          // The register hides the editor while it checks access on a tab switch.
+          const field = focusedField.current && document.getElementById(focusedField.current)
+          if (field) {
+            event.preventDefault()
+            field.focus()
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t('absences.edit.title')}</DialogTitle>
           <DialogDescription>{t('absences.edit.description')}</DialogDescription>

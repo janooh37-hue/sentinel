@@ -161,6 +161,10 @@ class EmployeeUpdate(BaseModel):
     # non-working employee back to work or swaps Active <-> Loaned (defaults to
     # today). Never stored on the employee row; `end_date` still clears on reactivation.
     effective_date: date | None = None
+    # Write-only: the employee's updated_at as the editor loaded the record.
+    # When it differs from the current row the edit is refused before any write.
+    # Never stored on the employee row.
+    seen_at: datetime | None = None
     site: EmployeeSite | None = None
     department: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)
     position: str | None = Field(default=None, max_length=_SHORT_TEXT_MAX)

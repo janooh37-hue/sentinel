@@ -24,7 +24,8 @@ import { AlertTriangle, ChevronRight, Clock3, FilePlus, Mail, UserRound } from '
 
 import { DutyCoverActivity } from '@/components/employees/DutyCoverActivity'
 import { api } from '@/lib/api'
-import type { EmployeeDetailRead, EmployeeStatus } from '@/lib/api'
+import type { EmployeeStatus } from '@/lib/api'
+import { useScopedRead } from '@/pages/employees/useScopedRead'
 import { canViewDutyCover } from '@/lib/dutyCover'
 import { formatDutyCoverActivityInstant } from '@/lib/dutyCoverActivity'
 import { pickEmployeeName } from '@/lib/employeeName'
@@ -85,15 +86,6 @@ export function ContextPersonCard({ employeeId, onNavigate, onEmail }: Props): R
   const { data: emp } = useQuery({
     queryKey: ['employee', employeeId],
     queryFn: () => api.getEmployee(employeeId),
-  })
-  // Full detail (facts · expiry · activity) — fetched lazily only on open. The
-  // `['employee-detail', id]` key is shared with the panel/old sibling card so
-  // TanStack de-dupes across cards.
-  const { data, isLoading, isError, isFetching, isFetchedAfterMount } = useQuery({
-    queryKey: ['employee-detail', employeeId],
-    queryFn: () => api.getEmployeeDetail(employeeId),
-    enabled: open,
-    refetchOnMount: canReadCover ? 'always' : true,
   })
 
   const dateFmt = useMemo(
@@ -156,10 +148,9 @@ export function ContextPersonCard({ employeeId, onNavigate, onEmail }: Props): R
       </button>
 
       {open && <PersonDetail
-        data={data}
-        isLoading={isLoading}
-        isError={isError}
-        showCover={canReadCover && isFetchedAfterMount && !isFetching}
+        employeeId={employeeId}
+        showCover={canReadCover}
+        showAbsences={has('leaves.view')}
         dateFmt={dateFmt}
         activityFmt={activityFmt}
         onNavigate={onNavigate}
@@ -170,10 +161,9 @@ export function ContextPersonCard({ employeeId, onNavigate, onEmail }: Props): R
 }
 
 interface PersonDetailProps {
-  data: EmployeeDetailRead | undefined
-  isLoading: boolean
-  isError: boolean
+  employeeId: string
   showCover: boolean
+  showAbsences: boolean
   dateFmt: Intl.DateTimeFormat
   activityFmt: Intl.DateTimeFormat
   onNavigate?: (page: NavPage, id?: string) => void
@@ -182,10 +172,9 @@ interface PersonDetailProps {
 
 /** The expanded card body — only mounted once the card is open. */
 function PersonDetail({
-  data,
-  isLoading,
-  isError,
+  employeeId,
   showCover,
+  showAbsences,
   dateFmt,
   activityFmt,
   onNavigate,
@@ -193,7 +182,11 @@ function PersonDetail({
 }: PersonDetailProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
 
-  if (isLoading) {
+  const { data, isPending, isError } = useScopedRead(
+    ['employee-detail', employeeId],
+    (signal) => api.getEmployeeDetail(employeeId, signal),
+  )
+  if (isPending) {
     return (
       <div className="px-3.5 pb-3.5">
         <Skeleton className="h-12 w-full" />
@@ -210,7 +203,9 @@ function PersonDetail({
   const emp = data.employee
   const tone = STATUS_TONE[emp.status] ?? 'active'
   const alert = expiryAlert(emp)
-  const activity = (showCover ? data.recent_activity : data.recent_activity.filter((item) => item.kind !== 'duty_cover')).slice(0, 5)
+  const activity = data.recent_activity.filter((item) =>
+    (showCover || item.kind !== 'duty_cover') && (showAbsences || item.kind !== 'absence'),
+  ).slice(0, 5)
 
   const joined = emp.doj
     ? `${dateFmt.format(new Date(emp.doj))} · ${t('ledger.outlook.facts.years', { count: data.stats.tenure_years })}`

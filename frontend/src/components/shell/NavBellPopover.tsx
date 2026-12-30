@@ -21,6 +21,7 @@ import { bookPostNoticesKey, notificationCountsOptions } from '@/hooks/useNotifi
 import { api, apiErrorMessage, type ApprovalSummaryResponse, type InmateAwaitingMonth, type NotificationCounts } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { FEEDBACK_MANAGE_CAP, FEEDBACK_MINE_KEY } from '@/lib/feedback'
+import { BOOKS_LEDGER_CAP, EMAIL_CAP, RECORDS_CAP } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useApprovalSummary } from '@/lib/useApprovalSummary'
@@ -94,6 +95,7 @@ export function NavBellPopover({ phone = false }: NavBellPopoverProps): React.JS
 
 interface BellSignals {
   canViewBooks: boolean
+  canUseBooksLedger: boolean
   canEditBooks: boolean
   canViewLeaves: boolean
   canViewLedger: boolean
@@ -123,11 +125,12 @@ function DefaultNavBellPopover({ phone }: { phone: boolean }): React.JSX.Element
 function useDefaultBellSignals(): BellSignals {
   const { isAdmin } = useIdentity()
   const { has } = useCapabilities()
-  const canViewBooks = has('books.view')
+  const canViewBooks = has(RECORDS_CAP)
+  const canUseBooksLedger = has(BOOKS_LEDGER_CAP)
   const canEditBooks = has('books.edit')
   const canViewExpiry = has('expiry.view')
   const canViewLeaves = has('leaves.view')
-  const canViewLedger = has('ledger.view')
+  const canViewLedger = has(EMAIL_CAP)
   const canScanDocuments = has('documents.scan')
 
   // Admins also see pending access requests here (the "missing notification").
@@ -163,11 +166,11 @@ function useDefaultBellSignals(): BellSignals {
   const flags = useFlagCount(canViewLedger)
   const scanBack = useScanBack('mine', canViewBooks && canEditBooks)
   const scanBackCount = scanBack.count
-  const inbox = useInboxSummary(canViewBooks)
+  const inbox = useInboxSummary(canUseBooksLedger)
   const awaitingReturn = canViewLeaves ? returns.data?.count ?? 0 : 0
   const scanInbox = canScanDocuments ? scans.data?.total ?? 0 : 0
   const followUps = canViewLedger ? flags.data?.count ?? 0 : 0
-  const inboxUnread = canViewBooks ? inbox.data?.unread ?? 0 : 0
+  const inboxUnread = canUseBooksLedger ? inbox.data?.unread ?? 0 : 0
 
   // #31 — assignment-aware approvals summary. Never gated behind
   // books.approve: a review-only user's late feedback is just as actionable
@@ -183,7 +186,7 @@ function useDefaultBellSignals(): BellSignals {
     feeds: [
       approvalSummaryQuery,
       ...(canOpenRegister ? [violationMonthsQuery] : []),
-      ...(canViewBooks ? [inbox] : []),
+      ...(canUseBooksLedger ? [inbox] : []),
       ...(scanBack.enabled ? [scanBack] : []),
       ...(canViewLedger ? [flags] : []),
       ...(isAdmin ? [pendingQuery] : []),
@@ -191,7 +194,7 @@ function useDefaultBellSignals(): BellSignals {
       ...(canScanDocuments ? [scans] : []),
       ...(canViewExpiry ? [expiryQuery] : []),
     ],
-    canViewBooks, canEditBooks, canViewLeaves, canViewLedger, canScanDocuments,
+    canViewBooks, canUseBooksLedger, canEditBooks, canViewLeaves, canViewLedger, canScanDocuments,
     pendingRequests, violationMonths: register?.months, awaitingViolationMonths,
     expiryUrgent, expired: canViewExpiry ? expiryQuery.data?.expired ?? 0 : 0,
     awaitingReturn, scanInbox, followUps, scanBackCount, inboxUnread,
@@ -214,7 +217,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const panelRef = useRef<HTMLDivElement>(null)
   const decisionsOnly = signals === undefined
   const {
-    canViewBooks = false, canEditBooks = false, canViewLeaves = false,
+    canViewBooks = false, canUseBooksLedger = false, canEditBooks = false, canViewLeaves = false,
     canViewLedger = false, canScanDocuments = false,
     violationMonths, approvalSummary, approvalsAvailable = false,
   } = signals ?? {}
@@ -264,7 +267,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const postNoticesQuery = useQuery({
     queryKey: [...bookPostNoticesKey, postAfterId],
     queryFn: () => api.getBookPostNotices(postAfterId),
-    enabled: canViewBooks && (open || postAfterId !== undefined),
+    enabled: canUseBooksLedger && (open || postAfterId !== undefined),
     refetchInterval: 15_000,
   })
   const afterId = cleared?.mailAfterId
@@ -275,7 +278,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const feeds = open ? [
     ...(signals?.feeds ?? []),
     ...(canViewLedger ? [recentQuery, unreadCount] : []),
-    ...(canViewBooks ? [postNoticesQuery] : []),
+    ...(canUseBooksLedger ? [postNoticesQuery] : []),
     allDecisions,
     ...(after ? [arrivals] : []),
   ] : []
@@ -292,9 +295,9 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const feedbackMine = visible('mine', mine)
   const awaitingApproval = visible('approvals', signals?.awaitingApproval)
   const moreDecisions = Math.max(0, decisionTotal - decisions.length)
-  const postNotices = canViewBooks ? postNoticesQuery.data?.items ?? [] : []
-  const postTotal = canViewBooks ? postNoticesQuery.data?.total ?? 0 : 0
-  const postBadgeCount = !canViewBooks || postAfterId !== undefined || postNoticesQuery.dataUpdatedAt > countsQuery.dataUpdatedAt
+  const postNotices = canUseBooksLedger ? postNoticesQuery.data?.items ?? [] : []
+  const postTotal = canUseBooksLedger ? postNoticesQuery.data?.total ?? 0 : 0
+  const postBadgeCount = !canUseBooksLedger || postAfterId !== undefined || postNoticesQuery.dataUpdatedAt > countsQuery.dataUpdatedAt
     ? postTotal
     : countsQuery.data?.bookPost ?? postTotal
   const morePostNotices = Math.max(0, postTotal - postNotices.length)
@@ -328,7 +331,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const markAllMutation = useMutation({
     mutationFn: () => Promise.all([
       ...(canViewLedger ? [api.markAllLedgerRead()] : []),
-      ...(canViewBooks ? [api.markBookPostNoticesSeen([])] : []),
+      ...(canUseBooksLedger ? [api.markBookPostNoticesSeen([])] : []),
       api.markDecisionsSeen(),
     ]),
     onSuccess: () => {
@@ -336,7 +339,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
         void qc.invalidateQueries({ queryKey: ['ledger'] })
         void qc.invalidateQueries({ queryKey: ledgerUnreadCountKey })
       }
-      if (canViewBooks) void qc.invalidateQueries({ queryKey: bookPostNoticesKey })
+      if (canUseBooksLedger) void qc.invalidateQueries({ queryKey: bookPostNoticesKey })
       void qc.invalidateQueries({ queryKey: ['notifications', 'decisions'] })
       if (!decisionsOnly) void qc.invalidateQueries({ queryKey: notificationCountsOptions.queryKey })
       void qc.invalidateQueries({ queryKey: ['books', 'approval-log'] })
@@ -379,7 +382,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     followUps + scanBackCount + awaitingViolationMonths + inboxUnread + feedbackInbox + feedbackMine
   const hasNothing = previewUnread + decisionTotal + postTotal + reminders === 0
   const hasHidden = cleared && (
-    (canViewBooks && postNoticesQuery.data?.has_earlier) ||
+    (canUseBooksLedger && postNoticesQuery.data?.has_earlier) ||
     rawUnread > previewUnread || (after && (allDecisions.data?.total ?? 0) > decisionTotal) ||
     mine > feedbackMine ||
     (signals && (
@@ -414,7 +417,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
             </h3>
             <div className="flex flex-wrap items-center gap-x-3">
               {!decisionsQuery.isError && !(canViewLedger && recentQuery.isError) &&
-                !(canViewBooks && postNoticesQuery.isError) && (previewUnread > 0 || decisionTotal > 0 || postTotal > 0) && (
+                !(canUseBooksLedger && postNoticesQuery.isError) && (previewUnread > 0 || decisionTotal > 0 || postTotal > 0) && (
                 <button
                   type="button"
                   onClick={() => markAllMutation.mutate()}
@@ -545,7 +548,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
           )}
 
           {/* Records sent to me (direct send), unread */}
-          {inboxUnread > 0 && (
+          {canUseBooksLedger && inboxUnread > 0 && (
             <button
               type="button"
               onClick={() => {
@@ -721,7 +724,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
               type="button"
               onClick={() => {
                 setOpen(false)
-                navigate('/ledger?tab=email', { state: { ledgerView: 'followups' } })
+                navigate('/ledger/email', { state: { ledgerView: 'followups' } })
               }}
               className="flex w-full items-center gap-3 border-b border-hairline px-4 py-3 @max-[13rem]:flex-wrap @max-[13rem]:px-3 text-start transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
@@ -888,7 +891,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
                       type="button"
                       onClick={() => {
                         setOpen(false)
-                        navigate(`/ledger?mail=${item.id}`)
+                        navigate(`/ledger/email?mail=${item.id}`)
                       }}
                       className="flex w-full items-start gap-3 px-4 py-3 @max-[13rem]:flex-wrap @max-[13rem]:px-3 text-start transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
@@ -969,7 +972,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
             )}
             {canViewLedger ? (
               <Link
-                to="/ledger?tab=email"
+                to="/ledger/email"
                 onClick={() => setOpen(false)}
                 className="flex items-center justify-between gap-2 px-4 py-2.5 text-sm text-primary transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:outline-none pointer-coarse:min-h-[44px]"
               >

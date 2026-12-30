@@ -21,6 +21,7 @@ from app.db.models import (
     Leave,
     LedgerEntry,
     UserPermission,
+    UserWorkforceScope,
     Violation,
 )
 from app.db.session import get_db
@@ -209,6 +210,13 @@ def test_leave_rights_hide_leaves_and_absences_and_violation_rights_hide_violati
             UserPermission(user_id=neither.id, capability="leaves.view", effect="deny"),
             UserPermission(user_id=neither.id, capability="violations.view", effect="deny"),
         ]
+    )
+    db.commit()
+
+    db.add(
+        UserWorkforceScope(
+            user_id=env.clerk.id, created_by_user_id=env.admin.id, scope_kind="organization"
+        )
     )
     db.commit()
 

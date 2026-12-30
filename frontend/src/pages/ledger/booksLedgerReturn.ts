@@ -8,6 +8,7 @@
  */
 import type { BookSortKey, SessionUser } from '@/lib/api'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
+import { BOOKS_LEDGER_CAP } from '@/lib/paperAccess'
 import { scopedRoleOf } from '@/lib/scopedRole'
 
 import type { Scope } from './BooksRail'
@@ -33,13 +34,13 @@ const SCOPES: readonly unknown[] = ['incoming', 'done', 'outgoing', 'archived'] 
 const SORT = /^-?(date|ref|subject|purpose|confidentiality|status)$/
 
 /**
- * New book needs the desk (as LedgerPage grants it: `books.view`, no scoped
- * role), the General Book service, and the Word path end to end:
- * `books.create` reserves the reference, `books.edit` opens and finishes the
- * Word session.
+ * New book needs the Books Ledger desk (`books.ledger`, no scoped role), the
+ * General Book service, and the Word path end to end: `books.create` reserves
+ * the reference, `books.edit` opens and finishes the Word session.
  */
 export function canStartLedgerBook(has: Has, user: User): boolean {
   return scopedRoleOf(user) === null
+    && has(BOOKS_LEDGER_CAP)
     && isQuickActionAllowed(LEDGER_BOOK_SERVICE, has)
     && has('books.create')
     && has('books.edit')
@@ -59,7 +60,7 @@ export function ledgerReturnState(place: BooksLedgerPlace): { [STATE_KEY]: Books
  * carries anything but a desk place, or the user may not open the desk.
  */
 export function readLedgerReturn(state: unknown, has: Has, user: User): BooksLedgerPlace | null {
-  if (!has('books.view') || scopedRoleOf(user) !== null || typeof state !== 'object' || state === null) return null
+  if (!has(BOOKS_LEDGER_CAP) || scopedRoleOf(user) !== null || typeof state !== 'object' || state === null) return null
   const raw: unknown = (state as Record<string, unknown>)[STATE_KEY]
   if (typeof raw !== 'object' || raw === null) return null
   if ('draftId' in raw) {

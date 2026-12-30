@@ -18,6 +18,7 @@ import { AlertOctagon, AlertTriangle, CalendarClock, Clock } from 'lucide-react'
 
 import { api, type ExpiryItem } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -28,6 +29,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { hasResult } from '@/lib/queryFailure'
 import { cn } from '@/lib/utils'
 import { courseName, TRAINING_VIEW_CAP, trainingHref } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -208,12 +210,16 @@ export function ExpiryPage(): React.JSX.Element {
           </Select>
 
           {/* Result count */}
-          {query.isSuccess && (
+          {hasResult(query) && (
             <span role="status" className="ms-auto px-1 text-sm tabular-nums text-muted-foreground">
               {t('expiry.filters.results', { total: rows.length })}
             </span>
           )}
         </div>
+
+        {query.isError && hasResult(query) && (
+          <DashboardAlert className="mb-3" message={t('common.refreshFailed')} onRetry={query.refetch} />
+        )}
 
         {/* ───── List ───── */}
         <div className="overflow-hidden rounded-lg border border-hairline bg-surface">
@@ -231,7 +237,7 @@ export function ExpiryPage(): React.JSX.Element {
                 </div>
               ))}
             </div>
-          ) : query.isError ? (
+          ) : !hasResult(query) ? (
             <EmptyState
               icon={CalendarClock}
               message={t('common.loadError')}

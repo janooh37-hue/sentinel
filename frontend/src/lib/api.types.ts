@@ -591,6 +591,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/roles/{role}/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Role Permissions
+         * @description What the role starts with, so access can be set before the account exists.
+         */
+        get: operations["get_role_permissions_api_v1_auth_roles__role__permissions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/users/{user_id}/permissions": {
         parameters: {
             query?: never;
@@ -4457,9 +4477,8 @@ export interface paths {
         };
         /**
          * List Classifications
-         * @description Return the full government classification list. Gated on ``books.view``
-         *     like the rest of the register: an operator default, so every role holds it,
-         *     but a per-user deny must actually deny.
+         * @description Return the full government classification list, for anyone who can open
+         *     papers; a per-user deny must actually deny.
          */
         get: operations["list_classifications_api_v1_books_classifications_get"];
         put?: never;
@@ -7645,6 +7664,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/permits/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Permit Suggestions */
+        get: operations["permit_suggestions_api_v1_permits_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/permits/{permit_id}": {
         parameters: {
             query?: never;
@@ -7662,6 +7698,28 @@ export interface paths {
         head?: never;
         /** Update Permit */
         patch: operations["update_permit_api_v1_permits__permit_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/permits/{permit_id}/letter-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Letter Changes */
+        get: operations["get_letter_changes_api_v1_permits__permit_id__letter_changes_get"];
+        put?: never;
+        /**
+         * Apply Letter Changes
+         * @description Update the permit from its letter, if the changes are still those of ``token``.
+         *     The letter and its approval stay as they are.
+         */
+        post: operations["apply_letter_changes_api_v1_permits__permit_id__letter_changes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/permits/{permit_id}/renew": {
@@ -11277,6 +11335,8 @@ export interface components {
         AbsenceRegisterRead: {
             /** Rows */
             rows: components["schemas"]["AbsenceRegisterRowRead"][];
+            /** Limited */
+            limited: boolean;
         };
         /**
          * AbsenceRegisterRowRead
@@ -11486,6 +11546,8 @@ export interface components {
             items: components["schemas"]["ActivityStatementItemRead"][];
             /** Truncated */
             truncated: boolean;
+            /** Absences Withheld */
+            absences_withheld: boolean;
         };
         /**
          * AddressBookContactCreate
@@ -11546,6 +11608,8 @@ export interface components {
              * @enum {string}
              */
             role: "operator" | "manager" | "admin" | "inmate_reporter" | "fleet_reporter";
+            /** Permissions */
+            permissions?: components["schemas"]["InitialPermission"][];
         };
         /**
          * AdminUserCreateResult
@@ -11819,6 +11883,8 @@ export interface components {
             role: string;
             /** Employee Id */
             employee_id: string | null;
+            /** Permissions */
+            permissions?: components["schemas"]["InitialPermission"][] | null;
         };
         /** ApprovedViolationImportRead */
         ApprovedViolationImportRead: {
@@ -12683,6 +12749,18 @@ export interface components {
             adjustments?: components["schemas"]["AttendanceAdjustmentRead"][];
             /** Adjustment Audit */
             adjustment_audit?: components["schemas"]["AttendanceAdjustmentAuditRead"][];
+        };
+        /**
+         * AttendanceDayPage
+         * @description One day of the register, and how far its punches can be trusted.
+         */
+        AttendanceDayPage: {
+            /** Items */
+            items: components["schemas"]["AttendanceDayRowRead"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Punches Fresh Through */
+            punches_fresh_through?: string | null;
         };
         /** AttendanceDayRowRead */
         AttendanceDayRowRead: {
@@ -15152,13 +15230,6 @@ export interface components {
             /** Staffing Status */
             staffing_status?: ("adequate" | "deficient" | "indeterminate") | null;
         };
-        /** CursorPage[AttendanceDayRowRead] */
-        CursorPage_AttendanceDayRowRead_: {
-            /** Items */
-            items: components["schemas"]["AttendanceDayRowRead"][];
-            /** Next Cursor */
-            next_cursor?: string | null;
-        };
         /** CursorPage[AttendanceExceptionRead] */
         CursorPage_AttendanceExceptionRead_: {
             /** Items */
@@ -17436,6 +17507,8 @@ export interface components {
             transfer_return_date?: string | null;
             /** Effective Date */
             effective_date?: string | null;
+            /** Seen At */
+            seen_at?: string | null;
             /** Site */
             site?: ("al_wathba_1" | "al_wathba_2") | null;
             /** Department */
@@ -19118,6 +19191,19 @@ export interface components {
             revision: number;
             /** Items */
             items: components["schemas"]["IncludedPaperProposal"][];
+        };
+        /**
+         * InitialPermission
+         * @description One difference from the role's defaults, set with the account itself.
+         */
+        InitialPermission: {
+            /** Capability */
+            capability: string;
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "grant" | "deny";
         };
         /** InmateViolationGroupIn */
         InmateViolationGroupIn: {
@@ -21232,6 +21318,51 @@ export interface components {
              */
             send_for_approval: boolean;
         };
+        /**
+         * PermitLetterChanges
+         * @description GET /permits/{id}/letter-changes — how a letter edited in Word differs from the
+         *     permit. Each list names the people or vehicles. All empty: nothing to update.
+         */
+        PermitLetterChanges: {
+            /** People Added */
+            people_added?: string[];
+            /** People Changed */
+            people_changed?: components["schemas"]["PermitLetterEdit"][];
+            /** People Removed */
+            people_removed?: string[];
+            /** Vehicles Added */
+            vehicles_added?: string[];
+            /** Vehicles Changed */
+            vehicles_changed?: components["schemas"]["PermitLetterEdit"][];
+            /** Vehicles Removed */
+            vehicles_removed?: string[];
+            /** Replaced */
+            replaced?: components["schemas"]["PermitLetterEdit"][];
+            /** Unread */
+            unread?: string[];
+            /**
+             * Token
+             * @default
+             */
+            token: string;
+        };
+        /**
+         * PermitLetterEdit
+         * @description An entry as the permit has it, and as the letter would make it.
+         */
+        PermitLetterEdit: {
+            /** Old */
+            old: string;
+            /** New */
+            new: string;
+        };
+        /** PermitLetterError */
+        PermitLetterError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
         /** PermitListItem */
         PermitListItem: {
             /** Id */
@@ -21374,6 +21505,22 @@ export interface components {
             /** Id Doc Name */
             id_doc_name?: string | null;
         };
+        /**
+         * PermitPersonSave
+         * @description A person in a permit edit: a new one, or with ``id`` one already on the permit.
+         */
+        PermitPersonSave: {
+            /** Id */
+            id?: number | null;
+            /** Name */
+            name: string;
+            /** Uae Id */
+            uae_id?: string | null;
+            /** Nationality */
+            nationality?: string | null;
+            /** Role */
+            role?: string | null;
+        };
         /** PermitRead */
         PermitRead: {
             /** Id */
@@ -21490,6 +21637,22 @@ export interface components {
             include_renewal: boolean;
         };
         /**
+         * PermitSuggestions
+         * @description GET /permits/suggestions — wording already used on permits, most used first.
+         */
+        PermitSuggestions: {
+            /** Nationality */
+            nationality: string[];
+            /** Role */
+            role: string[];
+            /** Make Model */
+            make_model: string[];
+            /** Colour */
+            colour: string[];
+            /** Plate Category */
+            plate_category: string[];
+        };
+        /**
          * PermitSummary
          * @description Dashboard-tile counts for the register.
          */
@@ -21519,7 +21682,10 @@ export interface components {
         };
         /**
          * PermitUpdate
-         * @description PATCH /permits/{id} — edit header fields (not the lifecycle status).
+         * @description PATCH /permits/{id} — edit the header, people and vehicles with one new letter.
+         *
+         *     ``people`` and ``vehicles`` carry only new and changed entries. Removals are named,
+         *     so an entry someone else added meanwhile is never dropped by leaving it out.
          */
         PermitUpdate: {
             /** Company */
@@ -21533,6 +21699,113 @@ export interface components {
             purpose?: string | null;
             /** Notes */
             notes?: string | null;
+            /** People */
+            people?: components["schemas"]["PermitPersonSave"][];
+            /** Vehicles */
+            vehicles?: components["schemas"]["PermitVehicleSave"][];
+            /** Remove People */
+            remove_people?: number[];
+            /** Remove Vehicles */
+            remove_vehicles?: number[];
+            /** Seen At */
+            seen_at?: string | null;
+        };
+        /**
+         * PermitUpdated
+         * @description The saved permit, and why its new letter could not be made if it could not.
+         */
+        PermitUpdated: {
+            /** Id */
+            id: number;
+            /** Permit No */
+            permit_no?: string | null;
+            /** Company */
+            company: string;
+            /** Zones */
+            zones: ("green" | "red" | "work_residence")[];
+            access_areas?: components["schemas"]["PermitAccessAreas"] | null;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            validity: components["schemas"]["PermitValidityRead"];
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "revoked";
+            /** Purpose */
+            purpose?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Revoked At */
+            revoked_at?: string | null;
+            /** Revoke Reason */
+            revoke_reason?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Updated At */
+            updated_at?: string | null;
+            /**
+             * Derived Status
+             * @default active
+             * @enum {string}
+             */
+            derived_status: "active" | "upcoming" | "expiring" | "expired" | "revoked";
+            /**
+             * Duration Days
+             * @default 0
+             */
+            duration_days: number;
+            /** Days Remaining */
+            days_remaining?: number | null;
+            /**
+             * People Count
+             * @default 0
+             */
+            people_count: number;
+            /**
+             * Vehicle Count
+             * @default 0
+             */
+            vehicle_count: number;
+            /** Document Name */
+            document_name?: string | null;
+            /** Manager Id */
+            manager_id?: number | null;
+            /**
+             * Letter Missing
+             * @default false
+             */
+            letter_missing: boolean;
+            /** Book Id */
+            book_id?: number | null;
+            /** Book Ref */
+            book_ref?: string | null;
+            /** Approval State */
+            approval_state?: string | null;
+            /** Renewed From Id */
+            renewed_from_id?: number | null;
+            /** Renewed From No */
+            renewed_from_no?: string | null;
+            /** Renewed By Id */
+            renewed_by_id?: number | null;
+            /** Renewed By No */
+            renewed_by_no?: string | null;
+            /** People */
+            people?: components["schemas"]["PermitPersonRead"][];
+            /** Vehicles */
+            vehicles?: components["schemas"]["PermitVehicleRead"][];
+            letter_error?: components["schemas"]["PermitLetterError"] | null;
         };
         /** PermitValidityPeriod */
         PermitValidityPeriod: {
@@ -21608,6 +21881,32 @@ export interface components {
             removed_at?: string | null;
             /** License Doc Name */
             license_doc_name?: string | null;
+        };
+        /**
+         * PermitVehicleSave
+         * @description A vehicle in a permit edit: a new one, or with ``id`` one already on the permit.
+         */
+        PermitVehicleSave: {
+            /** Plate No */
+            plate_no?: string | null;
+            /** Plate Emirate */
+            plate_emirate?: string | null;
+            /** Make Model */
+            make_model?: string | null;
+            /** Driver Name */
+            driver_name?: string | null;
+            /** Colour */
+            colour?: string | null;
+            /** Vehicle Type */
+            vehicle_type?: string | null;
+            /** Plate Category */
+            plate_category?: string | null;
+            /** Traffic No */
+            traffic_no?: string | null;
+            /** Reg Expiry */
+            reg_expiry?: string | null;
+            /** Id */
+            id?: number | null;
         };
         /**
          * PermitVehicleUpdate
@@ -22906,6 +23205,18 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * RolePermissionRead
+         * @description What a role starts with, for setting access before the account exists.
+         */
+        RolePermissionRead: {
+            /** Role */
+            role: string;
+            /** Role Defaults */
+            role_defaults: string[];
+            /** Ceiling */
+            ceiling: string[] | null;
+        };
         /** RosterRowRead */
         RosterRowRead: {
             /** Employee Id */
@@ -23186,6 +23497,8 @@ export interface components {
              * @default band
              */
             lock_layout: string;
+            /** Device Cache Key */
+            device_cache_key?: string | null;
         };
         /**
          * SetLineManagerRequest
@@ -25833,6 +26146,10 @@ export interface components {
             overrides: {
                 [key: string]: string;
             };
+            /** Temporary */
+            temporary: string[];
+            /** Ceiling */
+            ceiling: string[] | null;
         };
         /** VapidKeyOut */
         VapidKeyOut: {
@@ -29068,6 +29385,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_role_permissions_api_v1_auth_roles__role__permissions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: "operator" | "manager" | "admin" | "inmate_reporter" | "fleet_reporter";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolePermissionRead"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -38672,7 +39020,7 @@ export interface operations {
     list_books_api_v1_books_get: {
         parameters: {
             query?: {
-                category_id?: string | null;
+                category_id?: string[] | null;
                 service_id?: string | null;
                 direction?: string | null;
                 approval_state?: string | null;
@@ -44324,6 +44672,35 @@ export interface operations {
             };
         };
     };
+    permit_suggestions_api_v1_permits_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermitSuggestions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     get_permit_api_v1_permits__permit_id__get: {
         parameters: {
             query?: never;
@@ -44398,6 +44775,70 @@ export interface operations {
                 "application/json": components["schemas"]["PermitUpdate"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermitUpdated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_letter_changes_api_v1_permits__permit_id__letter_changes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                permit_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermitLetterChanges"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    apply_letter_changes_api_v1_permits__permit_id__letter_changes_post: {
+        parameters: {
+            query: {
+                token: string;
+            };
+            header?: never;
+            path: {
+                permit_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -44658,7 +45099,10 @@ export interface operations {
     };
     upload_person_document_api_v1_permits__permit_id__people__person_id__document_post: {
         parameters: {
-            query?: never;
+            query?: {
+                fill?: boolean;
+                seen_at?: string | null;
+            };
             header?: never;
             path: {
                 permit_id: number;
@@ -44831,7 +45275,10 @@ export interface operations {
     };
     upload_vehicle_document_api_v1_permits__permit_id__vehicles__vehicle_id__document_post: {
         parameters: {
-            query?: never;
+            query?: {
+                fill?: boolean;
+                seen_at?: string | null;
+            };
             header?: never;
             path: {
                 permit_id: number;
@@ -44900,7 +45347,9 @@ export interface operations {
     };
     upload_permit_document_api_v1_permits__permit_id__document_post: {
         parameters: {
-            query?: never;
+            query?: {
+                seen_at?: string | null;
+            };
             header?: never;
             path: {
                 permit_id: number;
@@ -51317,7 +51766,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CursorPage_AttendanceDayRowRead_"];
+                    "application/json": components["schemas"]["AttendanceDayPage"];
                 };
             };
             /** @description Validation Error */

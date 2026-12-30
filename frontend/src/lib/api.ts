@@ -39,7 +39,7 @@ export type CompletenessSummaryOut = components['schemas']['CompletenessSummaryO
 // `api.types.ts` exports only `paths` and `components`, so every named type here
 // is a local re-export, matching the convention above.
 export type AttendanceDayRow = components['schemas']['AttendanceDayRowRead']
-export type AttendanceDayPage = components['schemas']['CursorPage_AttendanceDayRowRead_']
+export type AttendanceDayPage = components['schemas']['AttendanceDayPage']
 export type EmployeeAttendanceRange = components['schemas']['EmployeeAttendanceRangeRead']
 export type OfficeHolidayCalendarRead = components['schemas']['OfficeHolidayCalendarRead']
 export type OfficeHolidayCalendarWrite = components['schemas']['OfficeHolidayCalendarWrite']
@@ -60,7 +60,6 @@ export interface CompanyStatsParams {
 export type EmployeeAttendanceHistory = components['schemas']['EmployeeAttendanceHistoryRead']
 export type EmployeeAttendanceHistoryDay =
   components['schemas']['EmployeeAttendanceHistoryDayRead']
-export type WorkforceIntegrationStatus = components['schemas']['IntegrationStatusRead']
 export type WorkforceAccess = components['schemas']['WorkforceAccessRead']
 export type WorkforceScopeWrite = components['schemas']['WorkforceScopeWrite']
 export type WorkforceScopeReplace = components['schemas']['WorkforceScopeReplace']
@@ -328,6 +327,9 @@ export type VehicleLicenceScan = components['schemas']['VehicleLicenceScan']
 export type PersonIdScan = components['schemas']['PersonIdScan']
 
 export type PermitUpdate = components['schemas']['PermitUpdate']
+export type PermitUpdated = PermitRead & Pick<components['schemas']['PermitUpdated'], 'letter_error'>
+export type PermitLetterChanges = Required<components['schemas']['PermitLetterChanges']>
+export type PermitSuggestions = components['schemas']['PermitSuggestions']
 export type PermitSummary = components['schemas']['PermitSummary']
 /** Unexpired permits the operator has to act on, or whose letter awaits the manager. */
 export type PermitLetterFilter = 'attention' | 'pending'
@@ -621,6 +623,8 @@ export interface SessionUser {
   has_signature: boolean
   idle_lock_seconds: number
   lock_layout: string
+  /** Key for `lib/deviceCache`; only `/auth/me` and `/auth/login` send it. */
+  device_cache_key?: string | null
 }
 
 export interface RegisterResult {
@@ -659,6 +663,13 @@ export interface AdminUserCreateRequest {
   employee_id: string | null
   display_name?: string | null
   role: UserRole
+  /** Differences from the role, saved with the account itself. */
+  permissions: InitialPermission[]
+}
+
+export interface InitialPermission {
+  capability: string
+  effect: PermissionEffect
 }
 
 export interface AdminUserCreateResult {
@@ -728,6 +739,16 @@ export interface UserPermissionRead {
   effective: string[]
   role_defaults: string[]
   overrides: Record<string, PermissionEffect>
+  /** Held only until a set time. */
+  temporary: string[]
+  /** The most a fixed-scope role can hold; null when the role has no ceiling. */
+  ceiling: string[] | null
+}
+
+export interface RolePermissionRead {
+  role: UserRole
+  role_defaults: string[]
+  ceiling: string[] | null
 }
 
 // Phase 07 — Ledger
@@ -1251,12 +1272,17 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   ACCOUNT_DISABLED: 'auth.errDisabled',
   ACCOUNT_LOCKED: 'auth.errLocked',
   DOCX_LOCKED_AFTER_SIGNING: 'errors.forbidden.docxLockedAfterSigning',
+  PERMIT_ROSTER_CHANGED: 'permits.form.rosterChanged',
+  PERMIT_LETTER_MOVED: 'permits.letterChanges.moved',
+  PERMIT_NUMBER_TAKEN: 'permits.form.numberTaken',
+  EMPLOYEE_CHANGED: 'employees.editPage.changedMeanwhile',
   TEMPLATE_SESSION_NOT_FOUND: 'books.word.templateSessionNotFound',
   STAGED_ATTACHMENT_MISSING: 'application.attachments.stagedMissing',
   WORD_EXTERNAL_CONTENT: 'books.word.externalContent',
   WORD_FILE_UNREADABLE: 'books.word.fileUnreadable',
   SECRET_CLEARANCE_REQUIRED: 'errors.forbidden.secretClearance',
   RECORD_TYPE_FORBIDDEN: 'errors.forbidden.recordType',
+  ABSENCE_OUTSIDE_SCOPE: 'errors.forbidden.absenceScope',
   INCLUDED_PAPERS_CREATOR_ONLY: 'errors.forbidden.includedPapersCreatorOnly',
   WORD_SESSION_NOT_OWNER: 'errors.forbidden.wordSessionNotOwner',
   INMATE_REPORTER_IDENTITY_MISMATCH: 'errors.forbidden.signerMismatch',
@@ -1598,7 +1624,12 @@ export interface ListEmployeeActivityParams {
 function qs(params: Record<string, unknown>): string {
   const usp = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== '') usp.set(k, String(v))
+    if (v === undefined || v === '') continue
+    if (Array.isArray(v)) {
+      for (const item of v) {
+        if (item !== undefined && item !== '') usp.append(k, String(item))
+      }
+    } else usp.set(k, String(v))
   }
   const s = usp.toString()
   return s ? `?${s}` : ''
@@ -1627,8 +1658,8 @@ export const api = {
   listEmployeeActivity: (params: ListEmployeeActivityParams = {}) =>
     request<EmployeeActivityListRead>('GET', `/employees/activity${qs({ ...params })}`),
   getEmployee: (id: string) => request<EmployeeRead>('GET', `/employees/${encodeURIComponent(id)}`),
-  listAttendanceDay: (params: ListAttendanceDayParams) =>
-    request<AttendanceDayPage>('GET', `/workforce/attendance/day${qs({ ...params })}`),
+  listAttendanceDay: (params: ListAttendanceDayParams, signal: AbortSignal) =>
+    request<AttendanceDayPage>('GET', `/workforce/attendance/day${qs({ ...params })}`, undefined, signal),
   getCompanyStats: (params: CompanyStatsParams) =>
     request<CompanyStats>('GET', `/workforce/attendance/company-stats${qs({ ...params })}`),
   fetchCompanyStatsExport: (
@@ -1679,8 +1710,6 @@ export const api = {
       payload,
       requireEtag(etag),
     ),
-  getWorkforceIntegrationStatus: () =>
-    request<WorkforceIntegrationStatus>('GET', '/workforce/integration/status'),
   getWorkforceAccess: () => request<WorkforceAccess>('GET', '/workforce/access/me'),
   getUserWorkforceScopes: (userId: number) =>
     requestVersioned<WorkforceScopeReplace>('GET', `/workforce/access/users/${userId}/scopes`),
@@ -1702,13 +1731,15 @@ export const api = {
       'GET',
       `/workforce/employees/${encodeURIComponent(employeeId)}/attendance/history${qs({ ...params })}`,
     ),
-  getEmployeeDetail: (id: string) =>
-    request<EmployeeDetailRead>('GET', `/employees/${encodeURIComponent(id)}/detail`),
+  getEmployeeDetail: (id: string, signal?: AbortSignal) =>
+    request<EmployeeDetailRead>('GET', `/employees/${encodeURIComponent(id)}/detail`, undefined, signal),
   /** Omit `from_date` for "from the start of the record". */
-  getActivityStatement: (employeeId: string, params: { from_date?: string; to_date?: string }) =>
+  getActivityStatement: (employeeId: string, params: { from_date?: string; to_date?: string }, signal?: AbortSignal) =>
     request<ActivityStatement>(
       'GET',
       `/employees/${encodeURIComponent(employeeId)}/statement/activity${qs({ ...params })}`,
+      undefined,
+      signal,
     ),
   createStatementPrint: (employeeId: string, payload: StatementPrintCreate) =>
     request<StatementPrint>('POST', `/employees/${encodeURIComponent(employeeId)}/statement/prints`, payload),
@@ -1760,10 +1791,12 @@ export const api = {
   // --- absences (employee sub-resource; record-only, no document) ---
   listEmployeeAbsences: (employeeId: string) =>
     request<AbsenceRead[]>('GET', `/employees/${encodeURIComponent(employeeId)}/absences`),
-  listEmployeeAbsenceEpisodes: (employeeId: string) =>
+  listEmployeeAbsenceEpisodes: (employeeId: string, signal?: AbortSignal) =>
     request<AbsenceRecordRead>(
       'GET',
       `/employees/${encodeURIComponent(employeeId)}/absences/episodes`,
+      undefined,
+      signal,
     ),
   createEmployeeAbsences: (employeeId: string, body: AbsenceCreate) =>
     request<AbsenceCreateResult>(
@@ -1782,7 +1815,8 @@ export const api = {
       `/employees/${encodeURIComponent(employeeId)}/absences/episodes`,
       body,
     ),
-  listAbsenceRegister: () => request<AbsenceRegisterRead>('GET', '/absences/episodes'),
+  listAbsenceRegister: (signal?: AbortSignal) =>
+    request<AbsenceRegisterRead>('GET', '/absences/episodes', undefined, signal),
 
   // --- leaves (Phase 06 — standalone collection) ---
   listLeaves: (params: {
@@ -1852,7 +1886,15 @@ export const api = {
   getPermit: (id: number) => request<PermitRead>('GET', `/permits/${id}`),
   createPermit: (body: PermitCreate) => request<PermitRead>('POST', '/permits', body),
   updatePermit: (id: number, body: PermitUpdate) =>
-    request<PermitRead>('PATCH', `/permits/${id}`, body),
+    request<PermitUpdated>('PATCH', `/permits/${id}`, body),
+  /** How a letter edited in Word differs from the permit; all empty when it does not. */
+  getPermitLetterChanges: (id: number) =>
+    request<PermitLetterChanges>('GET', `/permits/${id}/letter-changes`),
+  /** Take the letter's people and vehicles. The letter and its approval stay as they are. */
+  applyPermitLetterChanges: (id: number, token: string) =>
+    request<PermitRead>('POST', `/permits/${id}/letter-changes${qs({ token })}`),
+  /** Wording already used on permits, offered while typing. */
+  permitSuggestions: () => request<PermitSuggestions>('GET', '/permits/suggestions'),
   renewPermit: (id: number, body: PermitRenew) =>
     request<PermitRead>('POST', `/permits/${id}/renew`, body),
   revokePermit: (id: number, body: { reason?: string; include_renewal?: boolean }) =>
@@ -1874,10 +1916,10 @@ export const api = {
   updatePermitVehicle: (id: number, vehicleId: number, body: Partial<PermitVehicleCreate>) =>
     request<PermitRead>('PATCH', `/permits/${id}/vehicles/${vehicleId}`, body),
   /** Upload (or replace) the scanned paper permit. */
-  uploadPermitDocument: (id: number, file: File) => {
+  uploadPermitDocument: (id: number, file: File, seen_at?: string) => {
     const form = new FormData()
     form.append('file', file)
-    return multipart<PermitRead>(`/permits/${id}/document`, form)
+    return multipart<PermitRead>(`/permits/${id}/document${qs({ seen_at })}`, form)
   },
   removePermitDocument: (id: number) =>
     request<PermitRead>('DELETE', `/permits/${id}/document`),
@@ -1900,19 +1942,20 @@ export const api = {
   deleteItemPermit: (id: number) => request<void>('DELETE', `/item-permits/${id}`),
 
   // Per-person UAE ID scan.
-  uploadPersonDocument: (id: number, personId: number, file: File) => {
+  /** `fill` off: attach only, because the caller has read the scan and shown what it says. */
+  uploadPersonDocument: (id: number, personId: number, file: File, fill = true, seen_at?: string) => {
     const form = new FormData()
     form.append('file', file)
-    return multipart<PermitRead>(`/permits/${id}/people/${personId}/document`, form)
+    return multipart<PermitRead>(`/permits/${id}/people/${personId}/document${qs({ fill, seen_at })}`, form)
   },
   fetchPersonDocumentBlob: (id: number, personId: number): Promise<Blob> =>
     fetchPermitBlob(`/permits/${id}/people/${personId}/document`),
 
   // Per-vehicle licence (mulkiya) scan.
-  uploadVehicleDocument: (id: number, vehicleId: number, file: File) => {
+  uploadVehicleDocument: (id: number, vehicleId: number, file: File, fill = true, seen_at?: string) => {
     const form = new FormData()
     form.append('file', file)
-    return multipart<PermitRead>(`/permits/${id}/vehicles/${vehicleId}/document`, form)
+    return multipart<PermitRead>(`/permits/${id}/vehicles/${vehicleId}/document${qs({ fill, seen_at })}`, form)
   },
   fetchVehicleDocumentBlob: (id: number, vehicleId: number): Promise<Blob> =>
     fetchPermitBlob(`/permits/${id}/vehicles/${vehicleId}/document`),
@@ -2617,7 +2660,7 @@ export const api = {
 
   // --- books (Phase 05) ---
   listBooks: (params: {
-    category_id?: string
+    category_id?: string | string[]
     service_id?: string
     direction?: 'incoming' | 'outgoing'
     approval_state?: 'none' | 'pending' | 'awaiting_scan' | 'approved' | 'returned' | 'rejected'
@@ -3308,8 +3351,8 @@ export const api = {
    * it is never retained or shown again after this call returns. */
   createAuthUser: (body: AdminUserCreateRequest) =>
     request<AdminUserCreateResult>('POST', '/auth/users', body),
-  approveAuthUser: (id: number, role: string, employee_id: string | null) =>
-    request<AdminUserRead>('POST', `/auth/users/${id}/approve`, { role, employee_id }),
+  approveAuthUser: (id: number, role: string, employee_id: string | null, permissions: InitialPermission[]) =>
+    request<AdminUserRead>('POST', `/auth/users/${id}/approve`, { role, employee_id, permissions }),
   rejectAuthUser: (id: number, reason?: string | null) =>
     request<AdminUserRead>('POST', `/auth/users/${id}/reject`, { reason }),
   resetAuthPassword: (id: number, password: string) =>
@@ -3347,6 +3390,9 @@ export const api = {
   /** A user's effective caps + overrides (admin-only). */
   getUserPermissions: (id: number) =>
     request<UserPermissionRead>('GET', `/auth/users/${id}/permissions`),
+  /** What a role starts with, before the account exists. */
+  getRolePermissions: (role: UserRole) =>
+    request<RolePermissionRead>('GET', `/auth/roles/${role}/permissions`),
   /** Set/clear one per-user override (effect null = revert to role default). */
   setUserPermission: (id: number, capability: string, effect: PermissionEffect | null) =>
     request<UserPermissionRead>('PUT', `/auth/users/${id}/permissions`, {

@@ -81,6 +81,43 @@ function railLabels(): string[] {
     .map((button) => button.textContent ?? '')
 }
 
+test('people on the second page of the roster are listed too', async () => {
+  const firstPage = Array.from({ length: 500 }, (_, index) => ({
+    id: `G4${index}`, name_en: `First Page ${index}`, name_ar: null,
+    duty_unit: 'السرية الثانية', duty_post: null, status: 'Active',
+  }))
+  const secondPage = [
+    ...Array.from({ length: 41 }, (_, index) => ({
+      id: `G5${index}`, name_en: `Second Page ${index}`, name_ar: null,
+      duty_unit: UNIT, duty_post: null, status: 'Active',
+    })),
+    { id: 'G599', name_en: 'Late Forty Two', name_ar: null, duty_unit: UNIT, duty_post: 'Gate', status: 'Active' },
+  ]
+  vi.mocked(api.lookupEmployees).mockImplementation(async ({ offset = 0 } = {}) =>
+    ({ items: offset === 0 ? firstPage : secondPage, total: 542, limit: 500, offset }) as never)
+  renderPage()
+
+  const unitButton = await screen.findByRole('button', { name: new RegExp(`${UNIT}42`) })
+  await userEvent.click(unitButton)
+  expect(await screen.findByLabelText('Select Late Forty Two')).toBeInTheDocument()
+  expect(railLabels()).toContain('السرية الثانية500')
+  expect(api.lookupEmployees).toHaveBeenCalledWith({ limit: 500, offset: 500 })
+})
+
+test('a failed later roster page shows the load error and no partial roster', async () => {
+  const firstPage = Array.from({ length: 500 }, (_, index) => ({
+    id: `G4${index}`, name_en: `First Page ${index}`, name_ar: null,
+    duty_unit: UNIT, duty_post: null, status: 'Active',
+  }))
+  vi.mocked(api.lookupEmployees)
+    .mockResolvedValueOnce({ items: firstPage, total: 542, limit: 500, offset: 0 } as never)
+    .mockRejectedValueOnce(new Error('page 2 failed'))
+  renderPage()
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Couldn't load the roster/)
+  expect(screen.queryByLabelText('Select First Page 0')).not.toBeInTheDocument()
+  expect(api.lookupEmployees).toHaveBeenCalledWith({ limit: 500, offset: 500 })
+})
 test('people past the first page of the roster are listed too', async () => {
   const late = { id: 'T0012', name_en: 'Late Seven', name_ar: null, duty_unit: 'العنصر النسائي', duty_post: null, status: 'Active' }
   vi.mocked(api.lookupEmployees).mockImplementation(async ({ offset = 0 } = {}) =>

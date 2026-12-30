@@ -1483,6 +1483,61 @@
         ]
       }
     },
+    "/api/v1/auth/roles/{role}/permissions": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Get Role Permissions",
+        "description": "What the role starts with, so access can be set before the account exists.",
+        "operationId": "get_role_permissions_api_v1_auth_roles__role__permissions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RolePermissionRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "operator",
+                "manager",
+                "admin",
+                "inmate_reporter",
+                "fleet_reporter"
+              ],
+              "type": "string",
+              "title": "Role"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/auth/users/{user_id}/permissions": {
       "get": {
         "tags": [
@@ -16584,7 +16639,7 @@
           "books"
         ],
         "summary": "List Classifications",
-        "description": "Return the full government classification list. Gated on ``books.view``\nlike the rest of the register: an operator default, so every role holds it,\nbut a per-user deny must actually deny.",
+        "description": "Return the full government classification list, for anyone who can open\npapers; a per-user deny must actually deny.",
         "operationId": "list_classifications_api_v1_books_classifications_get",
         "responses": {
           "200": {
@@ -18160,7 +18215,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 },
                 {
                   "type": "null"
@@ -27967,6 +28025,42 @@
         ]
       }
     },
+    "/api/v1/permits/suggestions": {
+      "get": {
+        "tags": [
+          "permits"
+        ],
+        "summary": "Permit Suggestions",
+        "operationId": "permit_suggestions_api_v1_permits_suggestions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermitSuggestions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/permits/{permit_id}": {
       "get": {
         "tags": [
@@ -28035,7 +28129,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PermitRead"
+                  "$ref": "#/components/schemas/PermitUpdated"
                 }
               }
             }
@@ -28102,6 +28196,108 @@
             "schema": {
               "type": "integer",
               "title": "Permit Id"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/permits/{permit_id}/letter-changes": {
+      "get": {
+        "tags": [
+          "permits"
+        ],
+        "summary": "Get Letter Changes",
+        "operationId": "get_letter_changes_api_v1_permits__permit_id__letter_changes_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermitLetterChanges"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "permit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Permit Id"
+            }
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "permits"
+        ],
+        "summary": "Apply Letter Changes",
+        "description": "Update the permit from its letter, if the changes are still those of ``token``.\nThe letter and its approval stay as they are.",
+        "operationId": "apply_letter_changes_api_v1_permits__permit_id__letter_changes_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermitRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "permit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Permit Id"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
             }
           }
         ]
@@ -28501,6 +28697,33 @@
               "type": "integer",
               "title": "Person Id"
             }
+          },
+          {
+            "name": "fill",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Fill"
+            }
+          },
+          {
+            "name": "seen_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seen At"
+            }
           }
         ]
       },
@@ -28813,6 +29036,33 @@
               "type": "integer",
               "title": "Vehicle Id"
             }
+          },
+          {
+            "name": "fill",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Fill"
+            }
+          },
+          {
+            "name": "seen_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seen At"
+            }
           }
         ]
       },
@@ -28938,6 +29188,23 @@
             "schema": {
               "type": "integer",
               "title": "Permit Id"
+            }
+          },
+          {
+            "name": "seen_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Seen At"
             }
           }
         ]
@@ -39775,7 +40042,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CursorPage_AttendanceDayRowRead_"
+                  "$ref": "#/components/schemas/AttendanceDayPage"
                 }
               }
             }
@@ -43056,11 +43323,16 @@
             },
             "type": "array",
             "title": "Rows"
+          },
+          "limited": {
+            "type": "boolean",
+            "title": "Limited"
           }
         },
         "type": "object",
         "required": [
-          "rows"
+          "rows",
+          "limited"
         ],
         "title": "AbsenceRegisterRead"
       },
@@ -44018,6 +44290,10 @@
           "truncated": {
             "type": "boolean",
             "title": "Truncated"
+          },
+          "absences_withheld": {
+            "type": "boolean",
+            "title": "Absences Withheld"
           }
         },
         "type": "object",
@@ -44026,7 +44302,8 @@
           "from_date",
           "to_date",
           "items",
-          "truncated"
+          "truncated",
+          "absences_withheld"
         ],
         "title": "ActivityStatementRead"
       },
@@ -44166,6 +44443,14 @@
             ],
             "title": "Role",
             "default": "operator"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/InitialPermission"
+            },
+            "type": "array",
+            "maxItems": 400,
+            "title": "Permissions"
           }
         },
         "type": "object",
@@ -45142,6 +45427,21 @@
               }
             ],
             "title": "Employee Id"
+          },
+          "permissions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/InitialPermission"
+                },
+                "type": "array",
+                "maxItems": 400
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permissions"
           }
         },
         "type": "object",
@@ -48024,6 +48324,47 @@
           "organization_snapshot_state"
         ],
         "title": "AttendanceCaseRead"
+      },
+      "AttendanceDayPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AttendanceDayRowRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "punches_fresh_through": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Punches Fresh Through"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "AttendanceDayPage",
+        "description": "One day of the register, and how far its punches can be trusted."
       },
       "AttendanceDayRowRead": {
         "properties": {
@@ -55516,34 +55857,6 @@
         ],
         "title": "CurrentShiftRead"
       },
-      "CursorPage_AttendanceDayRowRead_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/AttendanceDayRowRead"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "title": "CursorPage[AttendanceDayRowRead]"
-      },
       "CursorPage_AttendanceExceptionRead_": {
         "properties": {
           "items": {
@@ -62494,6 +62807,18 @@
             ],
             "title": "Effective Date"
           },
+          "seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen At"
+          },
           "site": {
             "anyOf": [
               {
@@ -67524,6 +67849,31 @@
           "items"
         ],
         "title": "IncludedPapersRequest"
+      },
+      "InitialPermission": {
+        "properties": {
+          "capability": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Capability"
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "grant",
+              "deny"
+            ],
+            "title": "Effect"
+          }
+        },
+        "type": "object",
+        "required": [
+          "capability",
+          "effect"
+        ],
+        "title": "InitialPermission",
+        "description": "One difference from the role's defaults, set with the account itself."
       },
       "InmateViolationGroupIn": {
         "properties": {
@@ -74163,6 +74513,111 @@
         "title": "PermitCreate",
         "description": "POST /permits — issue a new permit."
       },
+      "PermitLetterChanges": {
+        "properties": {
+          "people_added": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "People Added"
+          },
+          "people_changed": {
+            "items": {
+              "$ref": "#/components/schemas/PermitLetterEdit"
+            },
+            "type": "array",
+            "title": "People Changed"
+          },
+          "people_removed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "People Removed"
+          },
+          "vehicles_added": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Vehicles Added"
+          },
+          "vehicles_changed": {
+            "items": {
+              "$ref": "#/components/schemas/PermitLetterEdit"
+            },
+            "type": "array",
+            "title": "Vehicles Changed"
+          },
+          "vehicles_removed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Vehicles Removed"
+          },
+          "replaced": {
+            "items": {
+              "$ref": "#/components/schemas/PermitLetterEdit"
+            },
+            "type": "array",
+            "title": "Replaced"
+          },
+          "unread": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unread"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "PermitLetterChanges",
+        "description": "GET /permits/{id}/letter-changes — how a letter edited in Word differs from the\npermit. Each list names the people or vehicles. All empty: nothing to update."
+      },
+      "PermitLetterEdit": {
+        "properties": {
+          "old": {
+            "type": "string",
+            "title": "Old"
+          },
+          "new": {
+            "type": "string",
+            "title": "New"
+          }
+        },
+        "type": "object",
+        "required": [
+          "old",
+          "new"
+        ],
+        "title": "PermitLetterEdit",
+        "description": "An entry as the permit has it, and as the letter would make it."
+      },
+      "PermitLetterError": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "PermitLetterError"
+      },
       "PermitListItem": {
         "properties": {
           "id": {
@@ -74547,6 +75002,69 @@
         ],
         "title": "PermitPersonRead"
       },
+      "PermitPersonSave": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "uae_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uae Id"
+          },
+          "nationality": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nationality"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "PermitPersonSave",
+        "description": "A person in a permit edit: a new one, or with ``id`` one already on the permit."
+      },
       "PermitRead": {
         "properties": {
           "id": {
@@ -74891,6 +75409,55 @@
         "title": "PermitRevoke",
         "description": "POST /permits/{id}/revoke — end a permit before its expiry."
       },
+      "PermitSuggestions": {
+        "properties": {
+          "nationality": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Nationality"
+          },
+          "role": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Role"
+          },
+          "make_model": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Make Model"
+          },
+          "colour": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Colour"
+          },
+          "plate_category": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Plate Category"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nationality",
+          "role",
+          "make_model",
+          "colour",
+          "plate_category"
+        ],
+        "title": "PermitSuggestions",
+        "description": "GET /permits/suggestions — wording already used on permits, most used first."
+      },
       "PermitSummary": {
         "properties": {
           "active": {
@@ -75017,12 +75584,361 @@
               }
             ],
             "title": "Notes"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PermitPersonSave"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "People"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/PermitVehicleSave"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Vehicles"
+          },
+          "remove_people": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Remove People"
+          },
+          "remove_vehicles": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Remove Vehicles"
+          },
+          "seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen At"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "PermitUpdate",
-        "description": "PATCH /permits/{id} — edit header fields (not the lifecycle status)."
+        "description": "PATCH /permits/{id} — edit the header, people and vehicles with one new letter.\n\n``people`` and ``vehicles`` carry only new and changed entries. Removals are named,\nso an entry someone else added meanwhile is never dropped by leaving it out."
+      },
+      "PermitUpdated": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "permit_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permit No"
+          },
+          "company": {
+            "type": "string",
+            "title": "Company"
+          },
+          "zones": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "green",
+                "red",
+                "work_residence"
+              ]
+            },
+            "type": "array",
+            "title": "Zones"
+          },
+          "access_areas": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PermitAccessAreas"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "validity": {
+            "$ref": "#/components/schemas/PermitValidityRead"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "revoked"
+            ],
+            "title": "Status"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "revoke_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoke Reason"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "derived_status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "upcoming",
+              "expiring",
+              "expired",
+              "revoked"
+            ],
+            "title": "Derived Status",
+            "default": "active"
+          },
+          "duration_days": {
+            "type": "integer",
+            "title": "Duration Days",
+            "default": 0
+          },
+          "days_remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Remaining"
+          },
+          "people_count": {
+            "type": "integer",
+            "title": "People Count",
+            "default": 0
+          },
+          "vehicle_count": {
+            "type": "integer",
+            "title": "Vehicle Count",
+            "default": 0
+          },
+          "document_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Name"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
+          },
+          "letter_missing": {
+            "type": "boolean",
+            "title": "Letter Missing",
+            "default": false
+          },
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "book_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Ref"
+          },
+          "approval_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval State"
+          },
+          "renewed_from_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewed From Id"
+          },
+          "renewed_from_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewed From No"
+          },
+          "renewed_by_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewed By Id"
+          },
+          "renewed_by_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewed By No"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PermitPersonRead"
+            },
+            "type": "array",
+            "title": "People"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/PermitVehicleRead"
+            },
+            "type": "array",
+            "title": "Vehicles"
+          },
+          "letter_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PermitLetterError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "company",
+          "zones",
+          "start_date",
+          "validity",
+          "end_date",
+          "status",
+          "created_at"
+        ],
+        "title": "PermitUpdated",
+        "description": "The saved permit, and why its new letter could not be made if it could not."
       },
       "PermitValidityPeriod": {
         "properties": {
@@ -75332,6 +76248,132 @@
           "created_at"
         ],
         "title": "PermitVehicleRead"
+      },
+      "PermitVehicleSave": {
+        "properties": {
+          "plate_no": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate No"
+          },
+          "plate_emirate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Emirate"
+          },
+          "make_model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Make Model"
+          },
+          "driver_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driver Name"
+          },
+          "colour": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour"
+          },
+          "vehicle_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Type"
+          },
+          "plate_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate Category"
+          },
+          "traffic_no": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traffic No"
+          },
+          "reg_expiry": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reg Expiry"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "title": "PermitVehicleSave",
+        "description": "A vehicle in a permit edit: a new one, or with ``id`` one already on the permit."
       },
       "PermitVehicleUpdate": {
         "properties": {
@@ -79076,6 +80118,43 @@
         ],
         "title": "RevokeRevisionAccessRequest"
       },
+      "RolePermissionRead": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "role_defaults": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Role Defaults"
+          },
+          "ceiling": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "role_defaults",
+          "ceiling"
+        ],
+        "title": "RolePermissionRead",
+        "description": "What a role starts with, for setting access before the account exists."
+      },
       "RosterRowRead": {
         "properties": {
           "employee_id": {
@@ -80048,6 +81127,17 @@
             "type": "string",
             "title": "Lock Layout",
             "default": "band"
+          },
+          "device_cache_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Cache Key"
           }
         },
         "type": "object",
@@ -80086,7 +81176,7 @@
               "$ref": "#/components/schemas/SetPermissionRequest"
             },
             "type": "array",
-            "maxItems": 200,
+            "maxItems": 400,
             "minItems": 1,
             "title": "Items"
           }
@@ -88979,6 +90069,27 @@
             },
             "type": "object",
             "title": "Overrides"
+          },
+          "temporary": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Temporary"
+          },
+          "ceiling": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling"
           }
         },
         "type": "object",
@@ -88988,7 +90099,9 @@
           "is_admin",
           "effective",
           "role_defaults",
-          "overrides"
+          "overrides",
+          "temporary",
+          "ceiling"
         ],
         "title": "UserPermissionRead",
         "description": "A user's effective capabilities + the per-capability override state.\n\n``effective`` is the resolved set (role defaults ± overrides). ``overrides``\nmaps capability id → ``grant``/``deny`` for the rows the admin has set.\n``role_defaults`` is the user's role preset, so the UI can show\ninherited-vs-overridden."

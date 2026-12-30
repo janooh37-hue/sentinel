@@ -33,6 +33,7 @@ const LETTER_CAPS = [
   'books.service.General Book',
   'books.servicerecords.General Book',
   'books.category.12/1',
+  'books.writecategory.12/1',
 ]
 const SALEM: DutyCoverEmployee = {
   employee_id: 'G4107', name_en: 'Salem Saif', name_ar: 'سالم سيف',

@@ -14,7 +14,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_capability
+from app.api.deps import get_current_user, require_capability, require_paper_access
 from app.config import get_settings
 from app.db.models import User
 from app.db.session import get_db
@@ -153,7 +153,7 @@ def preview(
 ) -> dict[str, Any]:
     if payload.employee_id is not None:
         require_capability("documents.generate")(user=user, db=db)
-        require_capability("books.view")(user=user, db=db)
+        require_paper_access(user=user, db=db)
         book_service.require_record_type_access(
             db,
             user,

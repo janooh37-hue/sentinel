@@ -6,23 +6,15 @@
  */
 
 import { useCallback, useEffect } from 'react'
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { closeFeedbackForm } from '@/components/feedback/feedbackFormStore'
+import { forgetAccountData } from '@/lib/accountData'
 import { api, ApiError, type SessionUser } from '@/lib/api'
 import { AUTH_KEY, AuthContext, type AuthContextValue, type AuthStatus } from '@/lib/authContext'
+import { closeDeviceCache, openDeviceCache } from '@/lib/deviceCache'
 import { adoptDraftOwner, draftSession, endDraftSession, SESSION_KEY } from '@/lib/formDrafts'
-import { purgePdfCaches } from '@/lib/pdfCachePurge'
 import { logoutWithPush, withPushDeviceLock } from '@/lib/push'
 import { markActivity } from '@/lib/useLockState'
-
-
-/** Drops what was read for one account, so that the next does not see it. */
-function forgetAccountData(queryClient: QueryClient): void {
-  queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'auth-me' })
-  closeFeedbackForm()
-  purgePdfCaches()
-}
 
 export function AuthProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const queryClient = useQueryClient()
@@ -46,12 +38,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
         if (!signal.aborted) {
           answered(me.id)
           adoptDraftOwner(me.id, askedAt)
+          // Before the answer is published, so the first screen finds its data.
+          const first = queryClient.getQueryData(AUTH_KEY) === undefined
+          await openDeviceCache(queryClient, me.device_cache_key, { restore: first, signal })
         }
         return me
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           if (!signal.aborted) {
             answered()
+            closeDeviceCache()
             endDraftSession(undefined, askedAt)
           }
           return null
@@ -88,6 +84,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
       forgetAccountData(queryClient)
       adoptDraftOwner(me.id)
       queryClient.setQueryData(AUTH_KEY, me)
+      void openDeviceCache(queryClient, me.device_cache_key, { restore: false })
       return me
     }),
     [queryClient],

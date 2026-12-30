@@ -9,6 +9,7 @@ import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle
 import { useAuth } from '@/lib/authContext'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
+import { BOOKS_LEDGER_CAP } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useUrlOverlay } from '@/lib/urlState'
 import { cn } from '@/lib/utils'
@@ -224,6 +225,6 @@ function DirectWorkspace({ userId, navigation }: { userId: number; navigation: R
 export function DirectDesk({ navigation }: { navigation: ReactNode }) {
   const { status, user } = useAuth()
   const { has } = useCapabilities()
-  if (status !== 'authed' || !user || scopedRoleOf(user) !== null || !has('books.view')) return null
+  if (status !== 'authed' || !user || scopedRoleOf(user) !== null || !has(BOOKS_LEDGER_CAP)) return null
   return <DirectWorkspace navigation={navigation} key={user.id} userId={user.id} />
 }

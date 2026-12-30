@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 
+import { canOpenPapers } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useUrlOverlay } from '@/lib/urlState'
 import {
@@ -48,6 +49,7 @@ import { DocumentsTab } from './tabs/DocumentsTab'
 import { eligibleFiledPdfs } from './tabs/profilePdfNaming'
 import { LeavesTab } from './tabs/LeavesTab'
 import { sendingPoll } from '@/lib/smsDelivery'
+import { useScopedRead } from './useScopedRead'
 import { MessagesTab } from './tabs/MessagesTab'
 import { ProfileTab } from './tabs/ProfileTab'
 import { TrainingTab } from './tabs/TrainingTab'
@@ -136,9 +138,12 @@ export function EmployeeDetailPage(): React.JSX.Element {
   const docOverlay = useUrlOverlay('doc')
   const canViewUniform = has('uniform.view')
   const canViewTraining = has(TRAINING_VIEW_CAP)
+  const canViewAbsences = has('leaves.view')
   // A shared link to a hidden tab opens the profile instead.
   const requestedTab = tabFromSearch(searchParams)
-  const tab = (requestedTab === 'uniform' && !canViewUniform) || (requestedTab === 'training' && !canViewTraining)
+  const tab = (requestedTab === 'uniform' && !canViewUniform)
+    || (requestedTab === 'training' && !canViewTraining)
+    || (requestedTab === 'absences' && !canViewAbsences)
     ? 'profile'
     : requestedTab
   const rawOpenId = searchParams.get('open')
@@ -197,12 +202,11 @@ export function EmployeeDetailPage(): React.JSX.Element {
     void navigate('/employees', { state: { focusEmployeeSearch: true } })
   })
 
-  const { data, isPending, error, refetch } = useQuery({
-    queryKey: ['employee-detail', id],
-    queryFn: () => api.getEmployeeDetail(id!),
-    enabled: !!id,
-    refetchInterval: (query) => sendingPoll(query.state.data?.recent_sms, query.state.error),
-  })
+  const { snapshot: data, data: current, isPending, error, refetch } = useScopedRead(
+    ['employee-detail', id, 'profile'],
+    (signal) => api.getEmployeeDetail(id!, signal),
+    (detail, failure) => sendingPoll(detail?.recent_sms, failure),
+  )
   const {
     data: vaultTree,
     isLoading: vaultLoading,
@@ -251,7 +255,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
     }
   }, [data?.employee])
 
-  if (isPending) {
+  if (isPending && !data) {
     return (
       <div className="mx-auto max-w-[1180px] px-4 py-6 text-muted-foreground md:px-8">
         {t('common.loading')}
@@ -266,7 +270,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
   const name = pickEmployeeName(data.employee, i18n.language)
   const canEdit = has('employees.edit')
   const canChangeId = has('employees.change_id')
-  const canCreateDoc = has('documents.generate') && has('books.view')
+  const canCreateDoc = has('documents.generate') && canOpenPapers(has)
   const canAddLeave = isQuickActionAllowed('Leave Application Form', has)
   const hasMobileActions = canCreateDoc || canAddLeave || canEdit || canChangeId
   const statusText = statusDetailText(t, data.employee)
@@ -496,7 +500,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
               counts={{
                 documents: documentsChipCount,
                 leaves: leavesBadge,
-                absences: data.stats.absence_days,
+                absences: current?.stats.absence_days ?? null,
                 violations: data.stats.violations,
                 // The chip carries no count: the number that matters is per day,
                 // and the tab body owns the month it is showing.
@@ -506,6 +510,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
               }}
               onChange={handleTabChange}
               showTraining={canViewTraining}
+              showAbsences={canViewAbsences}
               showUniform={canViewUniform}
             />
             <div id="employee-tab-panel" role="tabpanel" aria-labelledby={`employee-tab-${tab}`} tabIndex={0}>

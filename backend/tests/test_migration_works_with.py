@@ -1,4 +1,4 @@
-"""0154 keeps the shifts of female staff who already work with a company."""
+"""0155 keeps the shifts of female staff who already work with a company."""
 
 from pathlib import Path
 
@@ -6,7 +6,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
 
-_PREVIOUS = "0153_durable_notifications"
+_PREVIOUS = "0154_books_ledger_capability"
 _OLD, _GONE = "2026-01-01 00:00:00.000000", "2026-02-01 00:00:00.000000"
 
 
@@ -48,7 +48,7 @@ def test_upgrade_gives_female_staff_the_company_whose_shifts_they_work(tmp_path,
                     effective_to=ends, created_by_user_id=1, created_at=_OLD, updated_by_user_id=1,
                     updated_at=_OLD,
                 )  # fmt: skip
-    command.upgrade(config, "0154_works_with")
+    command.upgrade(config, "0155_works_with")
     with engine.connect() as db:
         kept = dict(db.execute(text("SELECT id, works_with FROM employees")).all())
     assert kept == {"T1": company, "T2": None, "T3": None, "T4": None, "T5": None}

@@ -56,6 +56,7 @@ from app.core.form_kind import (
     word_draft_service,
 )
 from app.core.form_policy import BRANCH_MANAGER_STAGE_FORMS
+from app.core.permissions import WRITE_CATEGORY_CAP_PREFIX
 from app.core.record_categories import (
     LEGACY_CATEGORY_RECORD_CATEGORY,
     SERVICE_RECORD_CATEGORY,
@@ -628,7 +629,7 @@ def _confidentiality_allows(
     db: Session, user: User, book: Book, *, existing: bool, write: bool = False
 ) -> bool:
     """Python mirror of ``_confidentiality_clause``. ``existing`` is the
-    pre-confidentiality verdict (books.view + record type [+ reporter matrix])."""
+    pre-confidentiality verdict (paper access + record type [+ reporter matrix])."""
     if user.role == ADMIN_ROLE:
         return existing
     level = book.confidentiality
@@ -678,17 +679,60 @@ def user_visibility_clause(db: Session, user: User) -> ColumnElement[bool] | Non
     """SQL clause for the records ``user`` may open: denied services/categories,
     the inmate-reporter matrix, and the record level (``_confidentiality_clause``).
     ``None`` only for an admin with nothing denied."""
+    if own_papers_only(db, user):
+        return _confidentiality_clause(db, user, _paper_access_clause(db, user))
+    return record_policy_clause(db, user)
+
+
+def record_policy_clause(db: Session, user: User) -> ColumnElement[bool] | None:
+    """SQL: the record type and level rules alone, whatever page the user has.
+
+    For a surface with its own capability and its own claim to the row, such as a
+    person's own email. ``None`` only for an admin with nothing denied."""
     type_ok = _record_type_clause(db, user)
     if user.role == ADMIN_ROLE:
         return type_ok
     return _confidentiality_clause(db, user, type_ok if type_ok is not None else true())
 
 
+def own_papers_only(db: Session, user: User) -> bool:
+    """Books Ledger without Records: only papers written by, sent to or assigned
+    to the user. With neither, the routes are closed (``require_paper_access``)."""
+    return (
+        not is_scoped_role(user)
+        and not perm_service.has_capability(db, user, "books.view")
+        and perm_service.has_capability(db, user, "books.ledger")
+    )
+
+
+def _paper_access_clause(db: Session, user: User) -> ColumnElement[bool]:
+    """SQL: the Records open to ``user`` before the record level and direct sends.
+
+    ``books.view`` opens the register; Books Ledger alone opens only what the
+    user wrote. Denied record types stay hidden either way. Python mirror:
+    ``_has_paper_access`` with ``assert_record_type_visible``."""
+    record_types = _record_type_clause(db, user)
+    type_ok = record_types if record_types is not None else true()
+    if is_scoped_role(user) or perm_service.has_capability(db, user, "books.view"):
+        return type_ok
+    if perm_service.has_capability(db, user, "books.ledger"):
+        return and_(Book.created_by_user_id == user.id, type_ok)
+    return false()
+
+
+def _has_paper_access(db: Session, user: User, book: Book) -> bool:
+    """Python mirror of ``_paper_access_clause``, without the record types."""
+    return perm_service.has_capability(db, user, "books.view") or (
+        not is_scoped_role(user)
+        and book.created_by_user_id == user.id
+        and perm_service.has_capability(db, user, "books.ledger")
+    )
+
+
 def full_read_access_clause(db: Session, user: User) -> ColumnElement[bool]:
     """SQL mirror of ``resolve_book_read_access`` granting every revision.
 
-    Unlike ``user_visibility_clause`` it applies ``books.view`` exactly as the
-    read gate does, so a direct send still opens a general Record without it.
+    A direct send still opens a general Record without ``books.view``.
     Deleted Records and revision-scoped access are the caller's to add.
     """
     if is_scoped_role(user) and not perm_service.has_capability(db, user, "books.view"):
@@ -702,10 +746,7 @@ def full_read_access_clause(db: Session, user: User) -> ColumnElement[bool]:
         return _confidentiality_clause(db, user, fleet_types)
     if is_scoped_role(user):
         return _confidentiality_clause(db, user, _scoped_visibility_clause(user))
-    type_ok: ColumnElement[bool] = false()
-    if perm_service.has_capability(db, user, "books.view"):
-        record_types = _record_type_clause(db, user)
-        type_ok = record_types if record_types is not None else true()
+    type_ok = _paper_access_clause(db, user)
     if user.role == ADMIN_ROLE:
         return type_ok
     return _confidentiality_clause(db, user, type_ok)
@@ -782,7 +823,14 @@ def document_visibility_clause(db: Session, user: User) -> ColumnElement[bool] |
     type_ok = and_(*clauses) if clauses else None
     if user.role == ADMIN_ROLE:
         return type_ok
-    level_ok = _confidentiality_clause(db, user, true())
+    # The type rules above cover a register reader; Books Ledger alone is held to
+    # the papers it may open, whichever document leads there.
+    own_only = own_papers_only(db, user)
+    # A Record without a creator compares as NULL, which must read as "not theirs".
+    level_ok = func.coalesce(
+        _confidentiality_clause(db, user, _paper_access_clause(db, user) if own_only else true()),
+        false(),
+    )
     owner_document = aliased(Document)
 
     def owning_book_matches(condition: ColumnElement[bool]) -> ColumnElement[bool]:
@@ -807,6 +855,10 @@ def document_visibility_clause(db: Session, user: User) -> ColumnElement[bool] |
 
     not_hidden = not_(owning_book_matches(not_(level_ok)))
     visible = not_hidden if type_ok is None else and_(type_ok, not_hidden)
+    if own_only:
+        visible = and_(
+            visible, or_(owning_book_matches(true()), Document.created_by_user_id == user.id)
+        )
     if is_scoped_role(user):
         return visible
     received = owning_book_matches(and_(active_recipient_clause(user.id), level_ok))
@@ -842,7 +894,13 @@ def require_record_type_access(
         f"books.service.{gate}" not in caps
         for gate in record_services(service_id=service_id, category_id=category_id)
     )
-    if category_denied or service_denied:
+    # Only a General Book is written under a chosen classification.
+    write_denied = (
+        service_id == "General Book"
+        and classification_code is not None
+        and f"{WRITE_CATEGORY_CAP_PREFIX}{classification_code}" not in caps
+    )
+    if category_denied or service_denied or write_denied:
         raise AppError(
             "RECORD_TYPE_FORBIDDEN",
             "You don't have access to this record type.",
@@ -850,11 +908,26 @@ def require_record_type_access(
         )
 
 
-def assert_record_type_visible(db: Session, user: User, row: Book) -> None:
-    """Raise the stable 403 when ``row`` belongs to a denied record type."""
-    denied_services, denied_categories = perm_service.denied_record_types(db, user)
-    if not denied_services and not denied_categories:
+def require_write_category(
+    db: Session, user: User, row: Book, *, service_id: str | None = None
+) -> None:
+    """Refuse rewriting a General Book in a category the user may not write in.
+
+    A revision keeps the Record's own classification, whatever the request says.
+    ``service_id`` is what the revision writes, which may turn a form into one."""
+    code = row.classification_code
+    if (
+        code is None
+        or perm_service.has_capability(db, user, f"{WRITE_CATEGORY_CAP_PREFIX}{code}")
+        or "General Book" not in (service_id, _record_service(db, row))
+    ):
         return
+    raise AppError(
+        "RECORD_TYPE_FORBIDDEN", "You don't have access to this record type.", http_status=403
+    )
+
+
+def _record_service(db: Session, row: Book) -> str:
     newest = max(row.versions, key=lambda version: version.version_no, default=None)
     draft_service = (
         word_draft_service(row.category_id, row.ref_number, row.classification_code)
@@ -862,13 +935,20 @@ def assert_record_type_visible(db: Session, user: User, row: Book) -> None:
         else None
     )
     if draft_service is not None and has_active_edit_session(db, row.id):
-        service_id = draft_service
-    else:
-        service_id = resolve_service(
-            row.subject,
-            newest.template_id if newest is not None else None,
-            versioned=newest is not None,
-        )
+        return draft_service
+    return resolve_service(
+        row.subject,
+        newest.template_id if newest is not None else None,
+        versioned=newest is not None,
+    )
+
+
+def assert_record_type_visible(db: Session, user: User, row: Book) -> None:
+    """Raise the stable 403 when ``row`` belongs to a denied record type."""
+    denied_services, denied_categories = perm_service.denied_record_types(db, user)
+    if not denied_services and not denied_categories:
+        return
+    service_id = _record_service(db, row)
     gate_categories = record_gate_categories(
         service_id=service_id,
         classification_code=row.classification_code,
@@ -933,8 +1013,7 @@ def resolve_book_read_access(
             )
         allowed_ids = frozenset({current_id}) if current_id is not None else frozenset()
         return BookReadAccess(True, allowed_ids, current_id)
-    has_view = perm_service.has_capability(db, user, "books.view")
-    existing = has_view
+    existing = _has_paper_access(db, user, book)
     record_type_error: AppError | None = None
     if existing:
         try:
@@ -1004,7 +1083,7 @@ def require_full_book_access(db: Session, user: User, row: Book, *, write: bool 
 
     Never satisfied by an assignment.
     """
-    has_view = perm_service.has_capability(db, user, "books.view")
+    has_view = _has_paper_access(db, user, row)
     record_type_error: AppError | None = None
     if has_view:
         try:
@@ -1293,8 +1372,12 @@ def require_scoped_word_access(db: Session, user: User, book_id: int) -> Book:
     return require_inmate_report_word_access(db, user, book_id)
 
 
-def require_revise_access(db: Session, user: User, book: Book | None) -> BookVersion | None:
-    """Require revise authority; ``None`` skips only the non-reporter book check."""
+def require_revise_access(
+    db: Session, user: User, book: Book | None, *, service_id: str | None = None
+) -> BookVersion | None:
+    """Require revise authority; ``None`` skips only the non-reporter book check.
+
+    ``service_id`` is the service the revision is written with, when it is known."""
     if user.role == INMATE_REPORTER_ROLE:
         if book is None:
             raise NotFoundError("BOOK_NOT_FOUND", "Record not found")
@@ -1302,7 +1385,9 @@ def require_revise_access(db: Session, user: User, book: Book | None) -> BookVer
     if user.role == FLEET_REPORTER_ROLE:
         if book is None:
             raise NotFoundError("BOOK_NOT_FOUND", "Record not found")
-        return require_fleet_write_access(db, user, book, action="revise")
+        version = require_fleet_write_access(db, user, book, action="revise")
+        require_write_category(db, user, book, service_id=service_id)
+        return version
     if not perm_service.has_capability(db, user, "books.edit"):
         raise AppError(
             "FORBIDDEN",
@@ -1312,6 +1397,7 @@ def require_revise_access(db: Session, user: User, book: Book | None) -> BookVer
         )
     if book is not None:
         require_full_book_access(db, user, book, write=True)
+        require_write_category(db, user, book, service_id=service_id)
     return None
 
 
@@ -1516,7 +1602,7 @@ def list_books(
     db: Session,
     *,
     user: User | None = None,
-    category_id: str | None = None,
+    category_id: str | Collection[str] | None = None,
     service_id: str | None = None,
     direction: str | None = None,
     approval_state: str | None = None,
@@ -1568,12 +1654,15 @@ def list_books(
         stmt = stmt.where(inbox_clause(user, inbox))
 
     if category_id is not None:
-        category_clause = (
-            record_category_in_clause({category_id})
-            if get_classification(category_id) is not None
-            else Book.category_id == category_id
-        )
-        stmt = stmt.where(category_clause)
+        category_ids = {category_id} if isinstance(category_id, str) else set(category_id)
+        if category_ids:
+            category_clauses: list[ColumnElement[bool]] = [
+                Book.category_id.in_(sorted(category_ids))
+            ]
+            classified = {cid for cid in category_ids if get_classification(cid) is not None}
+            if classified:
+                category_clauses.append(record_category_in_clause(classified))
+            stmt = stmt.where(or_(*category_clauses))
 
     if service_id is not None:
         stmt = stmt.where(service_clause(service_id))
@@ -4079,7 +4168,7 @@ def approval_summary(db: Session, user: User) -> ApprovalSummaryResponse:
     can_sign = perm_service.has_capability(db, user, "books.approve")
     signature_rows = _approval_worklist(db, user, kind="approver", status="pending")
     review_rows = _approval_worklist(db, user, kind="reviewer", status="pending")
-    can_view_sent = perm_service.has_capability(db, user, "books.view")
+    can_view_sent = perm_service.can_open_papers(db, user)
     submitted = _sent_counts(db, user) if can_view_sent else {}
     sent_total = submitted.get("pending", 0)
     sent_items: list[ApprovalLogItem] = []

@@ -39,6 +39,7 @@ interface Props {
   onChange: (next: Tab) => void
   /** The Training chip needs `training.view`. */
   showTraining?: boolean
+  showAbsences?: boolean
   /** The Uniform chip is a peer tab only for users holding `uniform.view`. */
   showUniform?: boolean
 }
@@ -61,12 +62,14 @@ export function EmployeeTabChips({
   counts,
   onChange,
   showTraining = false,
+  showAbsences = false,
   showUniform = false,
 }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const list = useRef<HTMLDivElement>(null)
   const [focused, setFocused] = useState<Tab | null>(null)
-  const tabs = ORDER.filter((tab) => (tab !== 'training' || showTraining) && (tab !== 'uniform' || showUniform))
+  const tabs = ORDER.filter((tab) => (tab !== 'training' || showTraining)
+    && (tab !== 'uniform' || showUniform) && (tab !== 'absences' || showAbsences))
   const tabStop = focused && tabs.includes(focused) ? focused : active
 
   useLayoutEffect(() => {

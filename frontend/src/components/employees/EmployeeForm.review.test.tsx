@@ -41,7 +41,8 @@ describe('EmployeeForm review', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm and save' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
-    expect(onSubmit.mock.calls[0][0]).toMatchObject({ department: 'Administration', effective_date: null })
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ department: 'Administration' })
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('effective_date')
   })
 
   it('requires a fresh valid review after editing a reviewed value', async () => {
@@ -164,5 +165,61 @@ describe('EmployeeForm review', () => {
     fireEvent.change(id, { target: { value: 'G0100' } })
     rerender(form({ number: 'G0100', id: 'G0200', name_en: 'Salem Ahmed', name_ar: null }))
     expect(screen.getByRole('alert')).toHaveTextContent('whose number is now \u2068G0200\u2069')
+  })
+})
+
+describe('EmployeeForm edit patches', () => {
+  const withSeen = {
+    ...initial,
+    contact: '0501234567',
+    updated_at: '2026-12-01T10:00:00',
+  }
+
+  it('submits only the changed contact with the mounted seen_at', async () => {
+    const onSubmit = vi.fn()
+    render(<EmployeeForm mode="edit" initial={withSeen} onSubmit={onSubmit} />)
+    fireEvent.change(document.getElementById('contact')!, { target: { value: '0509999999' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm and save' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).toEqual({
+      contact: '0509999999',
+      seen_at: '2026-12-01T10:00:00',
+    })
+  })
+
+  it('sends an explicit clear as null', async () => {
+    const onSubmit = vi.fn()
+    render(<EmployeeForm mode="edit" initial={withSeen} onSubmit={onSubmit} />)
+    fireEvent.change(document.getElementById('contact')!, { target: { value: '' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm and save' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).toEqual({
+      contact: null,
+      seen_at: '2026-12-01T10:00:00',
+    })
+  })
+
+  it('does not refresh seen_at from a background refetch of initial', async () => {
+    const onSubmit = vi.fn()
+    const { rerender } = render(
+      <EmployeeForm mode="edit" initial={withSeen} onSubmit={onSubmit} />,
+    )
+    rerender(
+      <EmployeeForm
+        mode="edit"
+        initial={{ ...withSeen, contact: '0507654321', updated_at: '2026-12-02T10:00:00' }}
+        onSubmit={onSubmit}
+      />,
+    )
+    fireEvent.change(document.getElementById('contact')!, { target: { value: '0509999999' } })
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm and save' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+    expect(onSubmit.mock.calls[0][0]).toEqual({
+      contact: '0509999999',
+      seen_at: '2026-12-01T10:00:00',
+    })
   })
 })

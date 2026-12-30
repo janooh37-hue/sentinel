@@ -36,9 +36,10 @@ import { useIsMobile } from '@/lib/useIsMobile'
 import { ATTENDANCE_ROSTER_CAPS } from '@/lib/workforceAttendance'
 import { DEFAULT_IDLE_LOCK_SECONDS, useLockState } from '@/lib/useLockState'
 import { type Page, PAGE_PATHS, buildPagePath } from '@/lib/pageNav'
+import { BOOKS_LEDGER_CAP, EMAIL_CAP, RECORDS_CAP } from '@/lib/paperAccess'
 import { serviceHref } from '@/lib/quickActions'
 import { scopedRoleOf, scopedRouteAllowed } from '@/lib/scopedRole'
-import { canOpenServiceCatalog, canUseDocumentServices, DOCUMENT_SERVICE_CAPS } from '@/lib/servicePermissions'
+import { canOpenServiceCatalog, canUseDocumentServices } from '@/lib/servicePermissions'
 import {
   loadAbsencesPage,
   loadArmoryPage,
@@ -53,6 +54,7 @@ import {
   loadCompanyStatsPage,
   loadDashboardPage,
   loadDutyLocationsPage,
+  loadEmailPage,
   loadFridayDutyPage,
   loadEmployeeDetailPage,
   loadEmployeeEditPage,
@@ -95,6 +97,7 @@ import {
 } from '@/lib/routeLoaders'
 import { useNotificationStream } from '@/hooks/useNotificationStream'
 import { useReportClientErrors } from '@/lib/reportClientErrors'
+import { createQueryCache } from '@/lib/deviceCache'
 import { TopProgressBar } from './components/refresh/TopProgressBar'
 import { useRefreshHotkeys } from './hooks/useRefreshHotkeys'
 import { ScanBackDock } from './pages/scanBack/ScanBackDock'
@@ -136,6 +139,7 @@ const StoreMovementsPage = lazy(loadStoreMovementsPage)
 const UniformPage = lazy(() => import('@/pages/assets/uniform/UniformPage').then(m => ({ default: m.UniformPage })))
 const ArmoryPage = lazy(loadArmoryPage)
 const LedgerPage = lazy(loadLedgerPage)
+const EmailPage = lazy(loadEmailPage)
 const SettingsPage = lazy(loadSettingsPage)
 const DashboardPage = lazy(loadDashboardPage)
 const AttendancePage = lazy(loadAttendancePage)
@@ -177,6 +181,7 @@ const MyFeedbackDetailPage = lazy(() => import('@/pages/feedback/MyFeedbackDetai
 export const DEFAULT_QUERY_STALE_TIME = 60_000
 
 const queryClient = new QueryClient({
+  queryCache: createQueryCache(),
   defaultOptions: {
     queries: {
       retry: 1,
@@ -215,9 +220,35 @@ function DashboardRoute(): React.JSX.Element {
   return <DashboardPage onNavigate={navigatePage} />
 }
 
-function LedgerRoute(): React.JSX.Element {
+function EmailRoute(): React.JSX.Element {
   const navigatePage = useNavigatePage()
-  return <LedgerPage onNavigate={navigatePage} />
+  return <EmailPage onNavigate={navigatePage} />
+}
+
+/** Legacy Ledger links and email-only users land on `/ledger/email` before the Books Ledger gate. */
+function LedgerRoute(): React.JSX.Element {
+  const location = useLocation()
+  const { has, isLoading } = useCapabilities()
+  const params = new URLSearchParams(location.search)
+  const tab = params.get('tab')
+  const wantsEmail = tab === 'email' || (tab !== 'books' && (params.has('mail') || params.has('action')))
+  const emailOnly = !isLoading && has(EMAIL_CAP) && !has(BOOKS_LEDGER_CAP)
+  if (wantsEmail || emailOnly) {
+    params.delete('tab')
+    const search = params.toString()
+    return (
+      <Navigate
+        replace
+        to={{ pathname: '/ledger/email', search: search ? `?${search}` : '', hash: location.hash }}
+        state={location.state}
+      />
+    )
+  }
+  return (
+    <RequireCapability cap={BOOKS_LEDGER_CAP}>
+      <LedgerPage />
+    </RequireCapability>
+  )
 }
 
 function DutyLocationsRoute(): React.JSX.Element {
@@ -240,10 +271,10 @@ function ServicesRoute({ scoped }: { scoped: boolean }): React.JSX.Element {
   if (allowed) return <ApplicationPage />
 
   return (
-    <RequireCapability cap={DOCUMENT_SERVICE_CAPS[0]}>
-      <RequireCapability cap={DOCUMENT_SERVICE_CAPS[1]}>
+    <RequireCapability cap="documents.generate">
+      <RequireAnyCapability caps={[RECORDS_CAP, BOOKS_LEDGER_CAP]}>
         <ApplicationPage />
-      </RequireCapability>
+      </RequireAnyCapability>
     </RequireCapability>
   )
 }
@@ -749,12 +780,13 @@ function Shell(): React.JSX.Element {
                 path="/holdings/store/movements"
                 element={<RequireCapability cap="store.view"><StoreMovementsPage /></RequireCapability>}
               />
+              <Route path="/ledger" element={<LedgerRoute />} />
               <Route
-                path="/ledger"
+                path="/ledger/email"
                 element={
-                  <RequireAnyCapability caps={['ledger.view', 'books.view']}>
-                    <LedgerRoute />
-                  </RequireAnyCapability>
+                  <RequireCapability cap={EMAIL_CAP}>
+                    <EmailRoute />
+                  </RequireCapability>
                 }
               />
               <Route

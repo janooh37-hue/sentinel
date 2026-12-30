@@ -52,12 +52,14 @@ import {
   type AdminUserCreateResult,
   type AdminUserRead,
   type AuditEntryRead,
+  type InitialPermission,
 } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { copyToClipboard } from '@/lib/clipboard'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { useNewAccountAccess } from '@/components/access/NewAccountAccess'
 import { PermissionRequestsTab } from '@/components/access/PermissionRequestsTab'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -336,7 +338,7 @@ function RequestCard({
 }: {
   req: AdminUserRead
   approving: boolean
-  onApprove: (role: Role, employeeId: string | null) => void
+  onApprove: (role: Role, employeeId: string | null, permissions: InitialPermission[]) => void
   onReject: () => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -347,7 +349,8 @@ function RequestCard({
   // verification. A real search result or explicit "no link" must be chosen.
   const [employeeId, setEmployeeId] = useState<string | null>(null)
   const [noLink, setNoLink] = useState(false)
-  const canApprove = !open || noLink || employeeId !== null
+  const { permissions, section: accessSection } = useNewAccountAccess(role, open)
+  const linkChosen = noLink || employeeId !== null
 
   function selectEmployee(id: string | null): void {
     setEmployeeId(id)
@@ -443,8 +446,11 @@ function RequestCard({
           </button>
           <button
             type="button"
-            disabled={approving || !canApprove}
-            onClick={() => (open ? onApprove(role, noLink ? null : employeeId) : setOpen(true))}
+            disabled={approving || (open && (!linkChosen || permissions === null))}
+            onClick={() => {
+              if (!open) setOpen(true)
+              else if (permissions !== null) onApprove(role, noLink ? null : employeeId, permissions)
+            }}
             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-[0.82em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-60 pointer-coarse:min-h-[44px] md:flex-none"
           >
             {approving ? (
@@ -523,6 +529,7 @@ function RequestCard({
               {t('access.create.noEmployee')}
             </label>
           </div>
+          {accessSection}
         </div>
       )}
     </div>
@@ -993,7 +1000,8 @@ function CreateAccountPanel({
     onError: (e) => setFieldError(apiErrorMessage(e)),
   })
 
-  const canSubmit = email.trim().length > 0 && (noEmployee || employeeId !== null)
+  const { permissions, section: accessSection } = useNewAccountAccess(role)
+  const canSubmit = email.trim().length > 0 && (noEmployee || employeeId !== null) && permissions !== null
 
   function selectEmployee(id: string | null): void {
     setEmployeeId(id)
@@ -1006,13 +1014,14 @@ function CreateAccountPanel({
 
   function submit(e: React.FormEvent): void {
     e.preventDefault()
-    if (!canSubmit || createMut.isPending) return
+    if (!canSubmit || permissions === null || createMut.isPending) return
     setFieldError(null)
     createMut.mutate({
       email: email.trim(),
       employee_id: noEmployee ? null : employeeId,
       display_name: displayNameInput.trim() || null,
       role,
+      permissions,
     })
   }
 
@@ -1122,6 +1131,7 @@ function CreateAccountPanel({
             {t('access.create.noEmployee')}
           </label>
         </div>
+        {accessSection}
         {fieldError && (
           <div className="flex items-center gap-1.5 text-[0.82em] text-accent" role="alert">
             <AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.8} />
@@ -1212,8 +1222,12 @@ export function AccessRequestsPage(): React.JSX.Element {
   }
 
   const approveMut = useMutation({
-    mutationFn: ({ id, role, employeeId }: { id: number; role: Role; employeeId: string | null }) =>
-      api.approveAuthUser(id, role, employeeId),
+    mutationFn: ({ id, role, employeeId, permissions }: {
+      id: number
+      role: Role
+      employeeId: string | null
+      permissions: InitialPermission[]
+    }) => api.approveAuthUser(id, role, employeeId, permissions),
     onMutate: ({ id }) => setApprovingId(id),
     onSuccess: (u) => {
       toast.success(t('access.toast.approved', { name: displayName(u) }))
@@ -1409,8 +1423,8 @@ export function AccessRequestsPage(): React.JSX.Element {
                       key={req.id}
                       req={req}
                       approving={approvingId === req.id}
-                      onApprove={(role, employeeId) =>
-                        approveMut.mutate({ id: req.id, role, employeeId })
+                      onApprove={(role, employeeId, permissions) =>
+                        approveMut.mutate({ id: req.id, role, employeeId, permissions })
                       }
                       onReject={() => setRejectTarget(req)}
                     />

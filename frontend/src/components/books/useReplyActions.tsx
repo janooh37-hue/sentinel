@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { CopyPlus, Reply } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/lib/authContext'
+import { canOpenPapers, canWriteCategory } from '@/lib/paperAccess'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import type { BookRead } from '@/lib/api'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -22,10 +23,10 @@ export function useReplyActions(book: BookRead | null | undefined, openOverlay?:
   // original keeps its classification; an unclassified one takes the classification
   // picked in the dialog, which offers only the categories the user may create in.
   const canCreateInCategory = book?.classification_code
-    ? has(`books.category.${book.classification_code}`)
-    : RECORD_CATEGORY_CODES.some((code) => has(`books.category.${code}`))
+    ? canWriteCategory(has, book.classification_code)
+    : RECORD_CATEGORY_CODES.some((code) => canWriteCategory(has, code))
   const canCreateGeneralBook = has('books.service.General Book') && canCreateInCategory
-  if (!book || !user || scopedRoleOf(user) !== null || book.access_scope !== 'full' || !has('books.create') || !has('books.view') || !canCreateGeneralBook) return { actions: [], dialog: null }
+  if (!book || !user || scopedRoleOf(user) !== null || book.access_scope !== 'full' || !has('books.create') || !canOpenPapers(has) || !canCreateGeneralBook) return { actions: [], dialog: null }
   return {
     actions: [
       { key: 'reply', label: t('books.thread.reply'), icon: <Reply className="h-4 w-4 rtl:-scale-x-100" aria-hidden />, onSelect: () => openOverlay ? openOverlay('reply') : setSelection({ bookId: book.id, kind: 'reply' }) },

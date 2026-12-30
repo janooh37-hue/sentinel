@@ -90,10 +90,10 @@ function FolderNameEditor({ name, pending, onChange, onSave, onCancel }: {
   )
 }
 
-export function BooksRail({ scope, folderId, switcher, onSelectScope, onSelectFolder }: {
+export function BooksRail({ scope, folderId, header, onSelectScope, onSelectFolder }: {
   scope: Scope | null
   folderId: number | null
-  switcher?: ReactNode
+  header?: ReactNode
   onSelectScope: (scope: Scope) => void
   onSelectFolder: (id: number) => void
 }): React.JSX.Element {
@@ -207,7 +207,7 @@ export function BooksRail({ scope, folderId, switcher, onSelectScope, onSelectFo
 
   return (
     <nav ref={navRef} dir={i18n.dir()} aria-label={t(`${KEY}.navigation`)} className="flex h-full min-h-0 w-[236px] shrink-0 flex-col gap-0.5 overflow-y-auto border-e border-rail-line bg-rail p-3 text-rail-text">
-      {switcher ? <div className="mb-3">{switcher}</div> : null}
+      {header ? <div className="mb-3">{header}</div> : null}
       {SCOPES.map((value) => <FolderButton
         key={value}
         icon={<ScopeIcon scope={value} />}

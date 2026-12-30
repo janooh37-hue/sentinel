@@ -341,8 +341,8 @@ export function DutyLocationsPage(): React.JSX.Element {
 
       {/* Sticky selection bar + cross-unit review tray. Gated on the RESOLVED
           selection, not the raw id set: a refetch can drop an id from the
-          roster window (deleted elsewhere, or pushed past limit:500), and a bar
-          reading "0 selected" over a dead Transfer button is worse than none. */}
+          roster (deleted elsewhere, or no longer returned by the server), and a
+          bar reading "0 selected" over a dead Transfer button is worse than none. */}
       {canUsePermanent && selectedEmployees.length > 0 && (
         <SelectionTray
           employees={selectedEmployees}

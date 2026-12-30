@@ -32,6 +32,7 @@ from app.core.vehicle_certificates import Profile
 from app.db.models import (
     Book,
     Employee,
+    User,
     Vehicle,
     VehicleAccident,
     VehicleFile,
@@ -1688,14 +1689,27 @@ def maintenance_request_read(
     return result
 
 
-def list_maintenance_requests(db: Session, vehicle_id: int) -> list[VehicleMaintenanceRequestRead]:
+def list_maintenance_requests(
+    db: Session, vehicle_id: int, *, user: User
+) -> list[VehicleMaintenanceRequestRead]:
+    """The vehicle's requests; a letter ``user`` cannot open is reported as absent."""
+    from app.services import permit_service
+
     get_vehicle(db, vehicle_id)
     rows = db.scalars(
         select(VehicleMaintenanceRequest)
         .where(VehicleMaintenanceRequest.vehicle_id == vehicle_id)
         .order_by(VehicleMaintenanceRequest.created_at.desc(), VehicleMaintenanceRequest.id.desc())
-    )
-    return [maintenance_request_read(db, row) for row in rows]
+    ).all()
+    letters = permit_service.readable_books(db, (row.book_id for row in rows), user)
+    result = []
+    for row in rows:
+        letter = letters.get(row.book_id) if row.book_id is not None else None
+        item = VehicleMaintenanceRequestRead.model_validate(row)
+        item.book_id = letter.id if letter is not None else None
+        item.ref_number = letter.ref_number if letter is not None else None
+        result.append(item)
+    return result
 
 
 def create_maintenance(

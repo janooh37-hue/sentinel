@@ -6,7 +6,6 @@
  * exceptions come first. Verified rows stay muted so they never compete.
  */
 
-import { Clock3 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { unitLabel } from '@/lib/dutyUnits'
 
@@ -40,7 +39,6 @@ interface Props {
   operationalDate: string
   now: Date
   graceMinutes?: number
-  freshThrough?: string | null
   onOpenEmployee: (employeeId: string) => void
 }
 
@@ -49,7 +47,6 @@ export function RegisterView({
   operationalDate,
   now,
   graceMinutes,
-  freshThrough,
   onOpenEmployee,
 }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -245,15 +242,6 @@ export function RegisterView({
                 )
               })}
             </div>
-
-            <footer className="flex flex-wrap items-center gap-2 border-t border-hairline px-4 py-2 text-[0.7em] text-muted-foreground">
-              <Clock3 aria-hidden className="h-3.5 w-3.5 shrink-0" />
-              <span className="isolate-bidi">
-                {freshThrough
-                  ? t('attendance.register.source', { through: siteTime(freshThrough) })
-                  : t('attendance.register.sourceUnknown')}
-              </span>
-            </footer>
           </section>
         )
       })}

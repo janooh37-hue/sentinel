@@ -30,7 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api._responses import maybe_base64
-from app.api.deps import get_current_user, require_capability
+from app.api.deps import get_current_user, require_capability, require_paper_access
 from app.api.errors import AppError, ValidationFailedError
 from app.core import form_policy
 from app.core.classifications import CLASSIFICATIONS
@@ -190,7 +190,7 @@ def _signed_pdf_url_of(v: BookVersion) -> str | None:
 @categories_router.get("", response_model=list[BookCategoryRead])
 def list_book_categories(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_capability("books.view"))],
+    user: Annotated[User, Depends(require_paper_access)],
 ) -> list[BookCategoryRead]:
     rows = book_service.list_book_categories(db, user)
     return [BookCategoryRead.model_validate(r) for r in rows]
@@ -203,11 +203,10 @@ def list_book_categories(
 
 @router.get("/classifications", response_model=ClassificationListResponse)
 def list_classifications(
-    _user: Annotated[User, Depends(require_capability("books.view"))],
+    _user: Annotated[User, Depends(require_paper_access)],
 ) -> ClassificationListResponse:
-    """Return the full government classification list. Gated on ``books.view``
-    like the rest of the register: an operator default, so every role holds it,
-    but a per-user deny must actually deny."""
+    """Return the full government classification list, for anyone who can open
+    papers; a per-user deny must actually deny."""
     return ClassificationListResponse(
         items=[
             ClassificationRead(
@@ -225,7 +224,7 @@ def list_classifications(
 @router.get("/facets", response_model=BookFacetsResponse)
 def book_facets(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_capability("books.view"))],
+    user: Annotated[User, Depends(require_paper_access)],
     created_by_me: bool = False,
     inbox: book_service.InboxFilter | None = None,
 ) -> BookFacetsResponse:
@@ -479,7 +478,7 @@ def create_word_session(
         info = _create_fleet_word_report(db, user, payload)
     else:
         _require_word_capability(db, user, "books.create")
-        _require_word_capability(db, user, "books.view")
+        require_paper_access(user, db)
         service_id = "Report" if payload.signer_employee_id is not None else "General Book"
         _require_record_type_access(
             db,
@@ -534,7 +533,7 @@ def create_word_session(
 @router.get("/folders", response_model=list[BookFolderRead])
 def list_book_folders(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_capability("books.view"))],
+    user: Annotated[User, Depends(require_paper_access)],
     book_id: int | None = None,
 ) -> list[BookFolderRead]:
     return book_folder_service.list_folders(db, user, book_id=book_id)
@@ -544,7 +543,7 @@ def list_book_folders(
 def create_book_folder(
     body: BookFolderCreate,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_capability("books.view"))],
+    user: Annotated[User, Depends(require_paper_access)],
 ) -> BookFolderRead:
     return book_folder_service.create_folder(db, user, name=body.name, team=body.team)
 
@@ -552,7 +551,7 @@ def create_book_folder(
 @router.get("/folders/share-options", response_model=BookFolderShareOptions)
 def book_folder_share_options(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_capability("books.view"))],
+    user: Annotated[User, Depends(require_paper_access)],
 ) -> BookFolderShareOptions:
     return book_folder_service.share_options(db, user)
 
@@ -562,7 +561,7 @@ def update_book_folder_shares(
     folder_id: int,
     body: BookFolderSharesUpdate,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_capability("books.view"))],
+    user: Annotated[User, Depends(require_paper_access)],
 ) -> BookFolderRead:
     return book_folder_service.update_shares(db, user, folder_id, body)
 
@@ -572,7 +571,7 @@ def rename_book_folder(
     folder_id: int,
     body: BookFolderUpdate,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_capability("books.view"))],
+    user: Annotated[User, Depends(require_paper_access)],
 ) -> BookFolderRead:
     return book_folder_service.rename_folder(db, user, folder_id, name=body.name)
 
@@ -581,7 +580,7 @@ def rename_book_folder(
 def delete_book_folder(
     folder_id: int,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_capability("books.view"))],
+    user: Annotated[User, Depends(require_paper_access)],
 ) -> Response:
     book_folder_service.delete_folder(db, user, folder_id)
     return Response(status_code=204)
@@ -592,7 +591,7 @@ def add_book_to_folder(
     book_id: int,
     folder_id: int,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_capability("books.view"))],
+    user: Annotated[User, Depends(require_paper_access)],
 ) -> Response:
     book_folder_service.file_book(db, user, book_id, folder_id)
     return Response(status_code=204)
@@ -603,7 +602,7 @@ def remove_book_from_folder(
     book_id: int,
     folder_id: int,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_capability("books.view"))],
+    user: Annotated[User, Depends(require_paper_access)],
 ) -> Response:
     book_folder_service.file_book(db, user, book_id, folder_id, remove=True)
     return Response(status_code=204)
@@ -624,7 +623,7 @@ def derive_book(
     level = payload.confidentiality or original.confidentiality
     book_service.require_confidentiality_clearance(db, user, level)
     _require_word_capability(db, user, "books.create")
-    _require_word_capability(db, user, "books.view")
+    require_paper_access(user, db)
     _require_record_type_access(
         db,
         user,
@@ -695,7 +694,10 @@ def finish_word_session(
         book_service.require_scoped_word_access(db, user, book_id)
     else:
         _require_word_capability(db, user, "books.edit")
-        _require_full_book(db, user, book_id, write=True)
+        # The category may have been denied after the session opened.
+        book_service.require_write_category(
+            db, user, _require_full_book(db, user, book_id, write=True)
+        )
     row = word_book_service.finish_word_session(db, user=user, book_id=book_id)
     return _build_book_response(db, row, user)
 
@@ -783,7 +785,9 @@ def reopen_word_session(
         book_service.require_scoped_word_access(db, user, book_id)
     else:
         _require_word_capability(db, user, "books.edit")
-        _require_full_book(db, user, book_id, write=True)
+        book_service.require_write_category(
+            db, user, _require_full_book(db, user, book_id, write=True)
+        )
     info = word_book_service.reopen_word_session(db, user=user, book_id=book_id)
     return WordSessionRead(
         book_id=info.book_id,
@@ -874,8 +878,8 @@ def _fill_draft_fields(
 @router.get("", response_model=BookListResponse)
 def list_books(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_capability("books.view"))],
-    category_id: str | None = None,
+    user: Annotated[User, Depends(require_paper_access)],
+    category_id: Annotated[list[str] | None, Query()] = None,
     service_id: str | None = None,
     direction: str | None = None,
     approval_state: str | None = None,
@@ -1109,16 +1113,6 @@ _SENT_STATUSES = frozenset(
 )
 
 
-def _require_sent_scope(db: Session, user: User) -> None:
-    if not perm_service.has_capability(db, user, "books.view"):
-        raise AppError(
-            "FORBIDDEN",
-            "Missing capability: books.view",
-            http_status=403,
-            details={"capability": "books.view"},
-        )
-
-
 @router.get("/approval-log", response_model=ApprovalLogResponse)
 def get_approval_log(
     db: Annotated[Session, Depends(get_db)],
@@ -1147,7 +1141,7 @@ def get_approval_log(
                 "kind is only valid for scope=received",
                 http_status=422,
             )
-        _require_sent_scope(db, user)
+        require_paper_access(user, db)
         resolved_status = status if status is not None else "all"
         if resolved_status not in _SENT_STATUSES:
             raise AppError(
@@ -1208,7 +1202,7 @@ def get_approval_log_neighbors(
     if scope == "sent":
         if kind is not None:
             raise AppError("BAD_KIND", "kind is only valid for scope=received", http_status=422)
-        _require_sent_scope(db, user)
+        require_paper_access(user, db)
     position, total, previous, following = book_service.approval_log_neighbors(
         db,
         user=user,
@@ -1254,7 +1248,7 @@ def list_reviewer_candidates(
 @router.get("/recipient-candidates", response_model=list[RecipientCandidateRead])
 def list_recipient_candidates(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_capability("books.view"))],
+    user: Annotated[User, Depends(require_paper_access)],
     confidentiality: BookConfidentiality | None = None,
 ) -> list[RecipientCandidateRead]:
     return [
@@ -1273,7 +1267,7 @@ def list_recipient_candidates(
 @router.get("/inbox/summary", response_model=InboxSummaryRead)
 def get_inbox_summary(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_capability("books.view"))],
+    user: Annotated[User, Depends(require_paper_access)],
 ) -> InboxSummaryRead:
     return book_send_service.inbox_summary(db, user)
 
@@ -2025,7 +2019,7 @@ def create_book(
     payload: BookCreate,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(require_capability("books.create"))],
-    _viewer: Annotated[User, Depends(require_capability("books.view"))],
+    _viewer: Annotated[User, Depends(require_paper_access)],
 ) -> BookRead:
     # Direct creation persists v1 with template_id=NULL, so read-time
     # classification is always Other regardless of the subject text.

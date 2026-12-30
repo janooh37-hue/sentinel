@@ -135,9 +135,9 @@ describe('armory locale contract', () => {
     }
   })
 
-  it('labels the Armory permission domain with the Armory name', () => {
-    expect(en.access.permissions.domains.armory).toBe('Armory')
-    expect(ar.access.permissions.domains.armory).toBe('خزنة السلاح')
+  it('labels the Armory permission group with the Armory name', () => {
+    expect(en.access.permissions.groups.armory).toBe('Armory')
+    expect(ar.access.permissions.groups.armory).toBe('خزنة السلاح')
   })
 
   it('ships no mockup preview copy, old-style placeholders or dashes', () => {

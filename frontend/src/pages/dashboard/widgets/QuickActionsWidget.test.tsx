@@ -55,8 +55,11 @@ describe('quick actions', () => {
     }
   })
 
-  it.each(['books.view', 'documents.generate'])('offers Services without service links when %s is denied', (denied) => {
-    const frame = mount('summary', 2, 1, 4, (cap) => cap !== denied)
+  it.each<[string, Set<string>]>([
+    ['books.view and books.ledger', new Set(['books.view', 'books.ledger'])],
+    ['documents.generate', new Set(['documents.generate'])],
+  ])('offers Services without service links when %s is denied', (_, denied) => {
+    const frame = mount('summary', 2, 1, 4, (cap) => !denied.has(cap))
     expect(frame.getAllByRole('link')).toHaveLength(1)
     expect(frame.getByRole('link')).toHaveAttribute('href', '/services')
     expect(frame.getByText(i18n.t('dashboard.widgets.quickActions.empty'))).toBeVisible()

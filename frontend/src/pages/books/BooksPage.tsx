@@ -26,13 +26,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, ChevronRight, Stamp, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
-import { api } from '@/lib/api'
-import type { BookRead } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
+import type { BookListResponse, BookRead } from '@/lib/api'
 import { copyToClipboard } from '@/lib/clipboard'
 import { addToBasket } from '@/lib/emailBasket'
 import { buildRecordBasketItem } from './recordsBasket'
@@ -48,19 +48,19 @@ import { BookStatusChips } from '@/components/books/BookStatusChips'
 import { WordSessionActions } from '@/components/books/BookWordActions'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { canSendEmail } from '@/lib/paperAccess'
 import { useAuth } from '@/lib/authContext'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { useFocusTrap } from '@/lib/useFocusTrap'
 import { cn } from '@/lib/utils'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { RefreshButton } from '@/components/refresh/RefreshButton'
 import {
   DEFAULT_BOOKS_FILTERS,
   hasActiveFilters,
-  inCategories,
-  matchesBookFilters,
-  matchesDesktopSearchRow,
+  matchesLocalSearch,
   type BooksFilters,
 } from './booksFiltersUtils'
 import { booksFacetsKey, useMyRecordsCount } from './useMyRecordsCount'
@@ -83,6 +83,33 @@ import { newRecordHref } from './newRecordHref'
 import { useSearchParam } from '@/lib/urlState'
 
 const PANE_SIZE_STORAGE_KEY = 'gssg.books.pane.size'
+const BOOKS_PAGE_SIZE = 500
+
+/** Concatenate loaded pages, dropping rows duplicated across an offset page boundary. */
+function mergeBookPages(pages: BookListResponse[] | undefined): BookRead[] {
+  const seen = new Set<number>()
+  const rows: BookRead[] = []
+  for (const page of pages ?? []) {
+    for (const row of page.items) {
+      if (seen.has(row.id)) continue
+      seen.add(row.id)
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function nextPageOffset(
+  lastPage: BookListResponse,
+  _allPages: BookListResponse[],
+  lastOffset: number,
+): number | undefined {
+  const offset = lastPage.offset ?? lastOffset
+  const loaded = offset + lastPage.items.length
+  return lastPage.total != null && lastPage.items.length > 0 && loaded < lastPage.total
+    ? loaded
+    : undefined
+}
 
 /** Pane column widths per size (the grid's third track; collapsed is a strip). */
 const PANE_WIDTH: Record<PaneSize, string> = {
@@ -146,6 +173,7 @@ function BooksRegister(): React.JSX.Element {
   const isInmateReporter = scopedRoleOf(user) === 'inmate_reporter'
   const canDelete = has('books.delete')
   const canSubmit = has('books.submit')
+  const canSendMail = !isScopedRole && canSendEmail(has)
   const navigate = useNavigate()
   const location = useLocation()
   const isMobile = useIsMobile()
@@ -273,7 +301,7 @@ function BooksRegister(): React.JSX.Element {
   // Multi-select for the bulk actions (Add to email / Delete), book ids.
   const [selectedForBasket, setSelectedForBasket] = useState<Set<number>>(new Set())
   const [highlightedId, setHighlightedId] = useState<number | null>(null)
-  // Server-side scopes shared by the facets, list and search fetches.
+  const queryClient = useQueryClient()
   const serverScope = {
     ...(mine ? { created_by_me: true } : {}),
   }
@@ -285,59 +313,71 @@ function BooksRegister(): React.JSX.Element {
     queryKey: booksFacetsKey(mine),
     queryFn: () => api.getBookFacets(serverScope),
   })
-  const { count: myRecordsCount } = useMyRecordsCount({ enabled: !isInmateReporter })
+  const { count: myRecordsCount, query: myRecordsQuery } = useMyRecordsCount({ enabled: !isInmateReporter })
 
+  // Every list and search request carries the full filter set: filtering here
+  // would only ever see the rows already loaded.
+  const serverFilterParams = useMemo<Parameters<typeof api.listBooks>[0]>(() => {
+    const params: Parameters<typeof api.listBooks>[0] = {}
+    if (mine) params.created_by_me = true
+    if (filters.serviceId !== 'all') params.service_id = filters.serviceId
+    if (filters.direction !== 'all') params.direction = filters.direction
+    if (filters.categoryIds.length > 0) params.category_id = filters.categoryIds
+    if (filters.fromDate) params.from_date = filters.fromDate
+    if (filters.toDate) params.to_date = filters.toDate
+    if (filters.drafts) params.drafts = true
+    else if (filters.status !== 'all') params.approval_state = filters.status
+    return params
+  }, [mine, filters.serviceId, filters.direction, filters.categoryIds, filters.fromDate, filters.toDate, filters.drafts, filters.status])
 
   // Dashboard links must filter before the server's 500-row page window.
-  // Keep facets and non-mine list paths on their existing scopes.
-  const dashboardScope = mine ? {
-    ...(status === 'all' ? {} : { approval_state: status }),
-    ...(fromParam ? { from_date: fromParam } : {}),
-    ...(toParam ? { to_date: toParam } : {}),
-    ...(showDrafts ? { drafts: true } : {}),
-  } : {}
+  // Keep mine's load-all-pages behaviour on the dashboard-shaped filters.
   const dashboardFiltered = mine && (status !== 'all' || !!fromParam || !!toParam || showDrafts)
-  const fetchBooks = async (params: Parameters<typeof api.listBooks>[0]) => {
-    const first = await api.listBooks(params)
-    if (!dashboardFiltered) return first
+  const fetchPage = async (
+    params: Parameters<typeof api.listBooks>[0],
+    offset: number,
+  ): Promise<BookListResponse> => {
+    const first = await api.listBooks(
+      offset > 0
+        ? { ...params, limit: BOOKS_PAGE_SIZE, offset }
+        : { ...params, limit: BOOKS_PAGE_SIZE },
+    )
+    if (!dashboardFiltered || offset > 0) {
+      return { ...first, offset: first.offset ?? offset }
+    }
     const items = [...first.items]
     let total = first.total
     while (items.length < total) {
-      const next = await api.listBooks({ ...params, offset: items.length })
+      const next = await api.listBooks({ ...params, limit: BOOKS_PAGE_SIZE, offset: items.length })
       if (next.items.length === 0) break
       items.push(...next.items)
       total = next.total
     }
-    return { ...first, items, total }
+    return { ...first, items, total, offset }
   }
-  // ── Data: one server-scoped fetch; both branches filter client-side ────────
+
   // `serviceParam` (`?service=`) is the single source for the service scope: the
   // desktop rail, the desktop Service popover and the mobile Service popover all
-  // write it, so both layouts fetch the same server-side-scoped list. Without
-  // that, mobile filtered client-side over an unscoped 500-row window,
-  // undercounting services with more rows further back in the table (e.g. Leave
-  // Application Form: 276 true vs 230 visible).
-  const railScope = serviceParam
-  const listQuery = useQuery({
-    queryKey: ['books', 'all', railScope, mine, dashboardScope],
-    queryFn: () =>
-      fetchBooks({
-        limit: 500,
-        ...(railScope === 'all' ? {} : { service_id: railScope }),
-        ...serverScope,
-        ...dashboardScope,
-      }),
+  // write it, so both layouts fetch the same server-side-scoped list.
+  const listQuery = useInfiniteQuery({
+    queryKey: ['books', 'all', serverFilterParams],
+    queryFn: ({ pageParam }) => fetchPage(serverFilterParams, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: nextPageOffset,
+    placeholderData: keepPreviousData,
   })
+  const listRaw = useMemo(
+    () => mergeBookPages(listQuery.data?.pages),
+    [listQuery.data],
+  )
   // Rows whose delete is pending (6 s Undo window) are gone everywhere here —
   // desktop list, search results, pane pool and the rows handed to the phone list.
   const allRows: BookRead[] = useMemo(
-    () => (listQuery.data?.items ?? []).filter((row) => !pendingIds.has(row.id)),
-    [listQuery.data, pendingIds],
+    () => listRaw.filter((row) => !pendingIds.has(row.id)),
+    [listRaw, pendingIds],
   )
 
-  // ── Debounced server search (desktop, >= 2 chars) ───────────────────────────
-  // Keep the debounced term ready when switching layouts. The phone filters
-  // allRows locally; only desktop needs server results and body-hit snippets.
+  // ── Debounced server search (both layouts) ─────────────────────────────────
   const [debouncedSearch, setDebouncedSearch] = useState(search)
   const handleSearchChange = useCallback((val: string) => {
     setSearchParam(val || null)
@@ -346,19 +386,46 @@ function BooksRegister(): React.JSX.Element {
     const handle = window.setTimeout(() => setDebouncedSearch(search), 300)
     return () => window.clearTimeout(handle)
   }, [search])
-  const serverSearch = isDesktop ? debouncedSearch : ''
-  const serverSearchActive = serverSearch.trim().length >= 2
-  const searchQuery = useQuery({
-    queryKey: ['books', 'search', serverSearch, mine, dashboardScope],
-    queryFn: () => fetchBooks({ q: serverSearch, limit: 500, ...serverScope, ...dashboardScope }),
+  const serverSearch = debouncedSearch
+  const searching = search.trim() !== ''
+  const serverSearchActive = searching && serverSearch.trim() !== ''
+  const searchFilterParams = useMemo<Parameters<typeof api.listBooks>[0]>(
+    () => ({ ...serverFilterParams, q: serverSearch }),
+    [serverFilterParams, serverSearch],
+  )
+  const searchQuery = useInfiniteQuery({
+    queryKey: ['books', 'search', serverSearch, serverFilterParams],
+    queryFn: ({ pageParam }) => fetchPage(searchFilterParams, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: nextPageOffset,
     enabled: serverSearchActive,
     staleTime: 30_000,
+    placeholderData: keepPreviousData,
   })
-  const searchData = serverSearchActive ? searchQuery.data : undefined
-  const searchItems: BookRead[] | undefined = useMemo(
-    () => searchData?.items.filter((row) => !pendingIds.has(row.id)),
-    [searchData, pendingIds],
+  const searchItems: BookRead[] = useMemo(
+    () =>
+      mergeBookPages(searchQuery.data?.pages).filter(
+        (row) => !pendingIds.has(row.id),
+      ),
+    [searchQuery.data, pendingIds],
   )
+
+  // Drafts card (desktop): its own request, so that no filter, and no failure of
+  // the list, changes which drafts it knows.
+  const draftsParams = useMemo<Parameters<typeof api.listBooks>[0]>(
+    () => ({
+      ...(mine ? { created_by_me: true } : {}),
+      ...(filters.serviceId !== 'all' ? { service_id: filters.serviceId } : {}),
+      drafts: true,
+    }),
+    [mine, filters.serviceId],
+  )
+  const draftsQuery = useQuery({
+    queryKey: ['books', 'drafts', draftsParams],
+    queryFn: () => api.listBooks({ ...draftsParams, limit: BOOKS_PAGE_SIZE }),
+    enabled: isDesktop,
+    placeholderData: keepPreviousData,
+  })
 
   const categoriesQuery = useQuery({
     queryKey: ['book-categories'],
@@ -396,14 +463,51 @@ function BooksRegister(): React.JSX.Element {
     return () => window.clearTimeout(handle)
   }, [highlightedId])
 
-  // ── Mobile: client-side filtering with the old server-side predicates ──────
-
-  // Predicate lives in booksFiltersUtils.ts (single source of truth, unit-tested
-  // directly) so this ordering can't drift out of sync with the desktop paths again.
-  const mobileRows: BookRead[] = useMemo(
-    () => allRows.filter((row) => matchesBookFilters(row, filters)),
-    [allRows, filters],
+  // Access ended while the page was open: nothing read before may stay, here or
+  // in the cache. Asking for the capabilities again lets the route close itself.
+  const pageQueries = [listQuery, searchQuery, draftsQuery, facetsQuery, myRecordsQuery]
+  const refused = pageQueries.some(
+    ({ error }) => error instanceof ApiError && (error.status === 401 || error.status === 403),
   )
+  useEffect(() => {
+    if (!refused) return
+    const records = { queryKey: ['books'] }
+    // Requests under way first: their answers must not put anything back.
+    void queryClient.cancelQueries(records).then(() => {
+      queryClient.removeQueries({ ...records, type: 'inactive' })
+      for (const query of queryClient.getQueryCache().findAll(records)) {
+        // A refused query keeps its error, which keeps the page closed. Any other
+        // goes back to "not loaded": "loaded, without data" breaks its readers.
+        if (query.state.status === 'error') query.setState({ ...query.state, data: undefined, dataUpdatedAt: 0 })
+        else query.reset()
+      }
+      // The shell reads some of them too (approval counts) and may still do so.
+      void queryClient.refetchQueries({
+        ...records,
+        type: 'active',
+        predicate: ({ queryKey }) => !['all', 'search', 'drafts', 'facets'].includes(String(queryKey[1])),
+      })
+    })
+    void queryClient.invalidateQueries({ queryKey: ['my-capabilities'] })
+  }, [refused, queryClient])
+
+  // Until the first answer of a search, it narrows the rows already loaded.
+  const searchReady = serverSearchActive && searchQuery.data !== undefined
+  const searchFailed = serverSearchActive && !searchReady && searchQuery.isError
+  // Answered for exactly what is typed, not for the search before it.
+  const searchSettled = searchReady && search === debouncedSearch && !searchQuery.isPlaceholderData
+  const searchPending = searching && !searchSettled && !searchFailed
+  const localQuery = searchReady ? '' : search.trim()
+  const displayedRows: BookRead[] = useMemo(() => {
+    if (refused) return []
+    const source = searchReady ? searchItems : allRows
+    const rows = localQuery
+      ? source.filter((row) => matchesLocalSearch(row, localQuery))
+      : source
+    // Newest first, always: RecordsList groups *adjacent* dates.
+    return [...rows].sort((a, b) => b.created_at.localeCompare(a.created_at))
+  }, [allRows, searchItems, searchReady, localQuery, refused])
+  const mobileRows = displayedRows
 
   const hasFilters = hasActiveFilters(filters)
 
@@ -434,52 +538,47 @@ function BooksRegister(): React.JSX.Element {
   )
 
   // Draft books (is_draft && !voided_at) — shown in the group card above the list
-  const draftBooks: BookRead[] = useMemo(
-    () => allRows.filter((r) => r.is_draft && !r.voided_at),
-    [allRows],
-  )
+  const draftBooks: BookRead[] = useMemo(() => {
+    if (refused) return []
+    const source = draftsQuery.data?.items ?? []
+    return source.filter((r) => r.is_draft && !r.voided_at && !pendingIds.has(r.id))
+  }, [draftsQuery.data, pendingIds, refused])
 
-  // Newest first, always: the list is grouped by day, so rows must arrive sorted.
-  const desktopRows: BookRead[] = useMemo(() => {
-    // Category / direction / date come from the Filters popover (the phone's
-    // BooksFilterBar writes the same URL params).
-    const passesAdvanced = (row: BookRead): boolean => {
-      if (filters.categoryIds.length > 0 && !inCategories(row, filters.categoryIds)) return false
-      if (filters.direction !== 'all' && row.direction !== filters.direction) return false
-      const day = row.created_at.slice(0, 10)
-      if (filters.fromDate && day < filters.fromDate) return false
-      if (filters.toDate && day > filters.toDate) return false
-      return true
-    }
-    // When a debounced server search is active (>= 2 chars), use server results
-    // (which carry search_snippet on body-hit rows) instead of client filtering.
-    if (searchItems) {
-      // The debounced search hits the server unscoped by service, so (unlike
-      // the main list query below) this branch still needs a client guard.
-      return searchItems
-        .filter((row) => matchesDesktopSearchRow(row, { railService, showDrafts, spineState }) && passesAdvanced(row))
-        .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    }
-    // The server already scoped allRows to railService (listQuery), so no
-    // service filter is needed here.
-    const q = search.trim().toLowerCase()
-    const filtered = allRows.filter((row) => {
-      if (!passesAdvanced(row)) return false
-      if (showDrafts) return row.is_draft && !row.voided_at
-      if (spineState !== 'all' && row.approval_state !== spineState) return false
-      if (q && !`${row.ref_number} ${row.subject ?? ''}`.toLowerCase().includes(q)) return false
-      return true
-    })
-    // Sort desc by created_at defensively — RecordsList groups *adjacent* dates,
-    // so unsorted input would split a day into duplicate sections (key collision).
-    // `filtered` is already a copy; never mutate allRows.
-    return filtered.sort((a, b) => b.created_at.localeCompare(a.created_at))
-  }, [allRows, filters, spineState, railService, search, showDrafts, searchItems])
+  const desktopRows = displayedRows
   const desktopRowIds = useMemo(() => desktopRows.map((row) => row.id), [desktopRows])
 
   const selectedBook = useMemo(() => {
-    return searchItems?.find((r) => r.id === selectedId) ?? allRows.find((r) => r.id === selectedId) ?? null
-  }, [allRows, selectedId, searchItems])
+    if (refused) return null
+    return (
+      displayedRows.find((r) => r.id === selectedId) ??
+      allRows.find((r) => r.id === selectedId) ??
+      null
+    )
+  }, [allRows, displayedRows, refused, selectedId])
+
+  const activeQuery = searchReady ? searchQuery : listQuery
+  const isRefreshing = activeQuery.isPlaceholderData || searchPending
+  // "No match" is only said once the server has answered.
+  const listPending =
+    !refused &&
+    ((!searching && listQuery.isPending) || (isRefreshing && displayedRows.length === 0))
+  const listFailed =
+    refused || (searching ? searchFailed : listQuery.isError && listQuery.data === undefined)
+  // The rows stay when only refreshing them failed; a further page that would
+  // not load is reported in the footer instead.
+  const refreshFailed =
+    !listFailed && !isRefreshing && activeQuery.isError && !activeQuery.isFetchNextPageError
+  const retryList = (): void => {
+    if (!refused) {
+      void (searchFailed ? searchQuery : activeQuery).refetch()
+      return
+    }
+    // Any of them may be the one refused, and all were emptied; the page opens
+    // once none is refused. A query not in use now matters only if it failed.
+    for (const query of pageQueries) {
+      if (query.isError || query.isEnabled) void query.refetch()
+    }
+  }
   // Selection alone (auto-select, deep link, Back) never opens the preview.
   const drawerOpen = drawerTier && paneOpen && selectedBook !== null
 
@@ -579,6 +678,7 @@ function BooksRegister(): React.JSX.Element {
   }
 
   const handleAddToEmail = useCallback(async () => {
+    if (!canSendMail) return
     const results = await Promise.allSettled(selectedRows.map((row) => buildRecordBasketItem(row)))
     let added = 0
     for (const r of results) {
@@ -592,12 +692,13 @@ function BooksRegister(): React.JSX.Element {
     } else {
       toast(t('basket.tray.alreadyIn', { kind: t('basket.add') }))
     }
-  }, [selectedRows, t])
+  }, [selectedRows, t, canSendMail])
 
   // Single-record "Add to email" from the record pane (same enrichment as the
   // bulk multi-select; toasts added / already-in / not-found).
   const handleAddOneToEmail = useCallback(
     async (book: BookRead) => {
+      if (!canSendMail) return
       const item = await buildRecordBasketItem(book)
       if (!item) {
         toast.error(t('basket.addError'))
@@ -609,7 +710,7 @@ function BooksRegister(): React.JSX.Element {
         toast(t('basket.tray.alreadyIn', { kind: t('basket.add') }))
       }
     },
-    [t],
+    [t, canSendMail],
   )
 
   // ── Keyboard: J/K move the selection, Enter opens, Ctrl+Enter opens in a new
@@ -679,7 +780,7 @@ function BooksRegister(): React.JSX.Element {
     !returnPending &&
     selectionGone &&
     firstRowId !== null &&
-    (search.trim().length < 2 || (search === debouncedSearch && !searchQuery.isLoading)) &&
+    (!searching || (searchSettled && !searchQuery.isFetching)) &&
     (selectedId === null || !desktopRows.some((r) => r.id === selectedId))
   useEffect(() => {
     // A deep link that is bouncing to the record page (declared above, so it has
@@ -721,6 +822,41 @@ function BooksRegister(): React.JSX.Element {
       }
     />
   )
+
+  const refreshNotice = refreshFailed && (
+    <DashboardAlert className="m-2 shrink-0" message={t('books.list.refreshFailed')} onRetry={retryList} />
+  )
+  // Rows waiting out their Undo are already gone from the list and its numbers.
+  const loadedRows = mergeBookPages(activeQuery.data?.pages)
+  const hiddenRows = loadedRows.filter((row) => pendingIds.has(row.id)).length
+  const listFooter =
+    localQuery === '' && activeQuery.hasNextPage && !activeQuery.isPlaceholderData ? (
+      <div
+        data-testid="books-list-footer"
+        className="flex flex-wrap items-center justify-center gap-2 border-t border-hairline px-3.5 py-2.5 text-[0.75em] text-muted-foreground"
+      >
+        {activeQuery.isFetchNextPageError ? (
+          <span role="alert">{t('common.loadError')}</span>
+        ) : (
+          <span>
+            {t('books.list.showingNewest', {
+              shown: loadedRows.length - hiddenRows,
+              total: (activeQuery.data?.pages.at(-1)?.total ?? 0) - hiddenRows,
+            })}
+          </span>
+        )}
+        <button
+          type="button"
+          disabled={activeQuery.isFetchingNextPage}
+          onClick={() => void activeQuery.fetchNextPage()}
+          className="inline-flex min-h-8 items-center rounded-full border border-hairline bg-surface-tinted px-3 text-[0.95em] font-semibold text-foreground transition-colors hover:border-primary hover:text-primary disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+        >
+          {activeQuery.isFetchingNextPage
+            ? t('common.loading')
+            : t(activeQuery.isFetchNextPageError ? 'common.retry' : 'books.list.loadMore')}
+        </button>
+      </div>
+    ) : null
 
   const paneProps = {
     nav: buildNav,
@@ -860,23 +996,42 @@ function BooksRegister(): React.JSX.Element {
                   </button>
                 )}
               </div>
-              {listQuery.isPending ? (
+              {listPending ? (
                 <div className="flex flex-col">
                   {Array.from({ length: 8 }).map((_, i) => (
                     <SkeletonRow key={i} cols={4} />
                   ))}
                 </div>
-              ) : listQuery.isError ? (
+              ) : listFailed ? (
                 <div className="py-12">
                   <EmptyState
                     icon={BookOpen}
                     message={t('common.loadError')}
                     actionLabel={t('common.retry')}
-                    onAction={() => void listQuery.refetch()}
+                    onAction={retryList}
                   />
                 </div>
               ) : (
                 <>
+                  {refreshNotice}
+                  {isRefreshing && (
+                    <div
+                      role="status"
+                      aria-busy="true"
+                      data-testid="books-list-loading"
+                      className="shrink-0 border-b border-hairline"
+                    >
+                      <span className="sr-only">{t('common.loading')}</span>
+                      <SkeletonRow cols={4} />
+                    </div>
+                  )}
+                  {draftsQuery.isError && !refused && (
+                    <DashboardAlert
+                      className="m-2 shrink-0"
+                      message={t('books.list.draftsFailed')}
+                      onRetry={draftsQuery.refetch}
+                    />
+                  )}
                   {/* Drafts group card — dashed border, raised bg, above the list */}
                   {draftBooks.length > 0 && !showDrafts && (
                     <div className="shrink-0 border-b border-hairline bg-surface-raised px-3 py-2.5">
@@ -942,13 +1097,15 @@ function BooksRegister(): React.JSX.Element {
                           </small>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleAddToEmail()}
-                        className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 motion-reduce:transition-none pointer-coarse:min-h-11"
-                      >
-                        {t('basket.addN', { count: selectedRows.length })}
-                      </button>
+                      {canSendMail && (
+                        <button
+                          type="button"
+                          onClick={() => void handleAddToEmail()}
+                          className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 motion-reduce:transition-none pointer-coarse:min-h-11"
+                        >
+                          {t('basket.addN', { count: selectedRows.length })}
+                        </button>
+                      )}
                       {canDelete && (
                         <button
                           type="button"
@@ -978,6 +1135,7 @@ function BooksRegister(): React.JSX.Element {
                     scrollerRef={scrollerRef}
                     empty={listEmpty}
                     isScopedRole={isScopedRole}
+                    footer={listFooter}
                     // Beside the inline preview too; the modal drawer covers the list.
                     rowMenu={drawerOpen ? undefined : rowMenu.itemsFor}
                     onRowMenuOpen={(book) => {
@@ -1094,14 +1252,17 @@ function BooksRegister(): React.JSX.Element {
             )}
           </div>
 
+          {refreshNotice}
           <BooksMobileList
-            isPending={listQuery.isPending}
-            isError={listQuery.isError}
-            onRetry={() => void listQuery.refetch()}
+            isPending={listPending}
+            isError={listFailed}
+            onRetry={retryList}
             rows={mobileRows}
             hasFilters={hasFilters}
             isAr={isAr}
             isScopedRole={isScopedRole}
+            isRefreshing={isRefreshing}
+            footer={listFooter}
             mine={isScopedRole ? mineToggle : undefined}
             newRecordPath={newRecordHref(scopedRoleOf(user) === 'inmate_reporter')}
             canSubmit={canSubmit}

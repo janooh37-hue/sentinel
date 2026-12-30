@@ -12,7 +12,7 @@
  *      rather than implying absence.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18n from 'i18next'
 import { createMemoryRouter, Route, RouterProvider, Routes, useLocation } from 'react-router-dom'
@@ -226,6 +226,98 @@ describe('AttendancePage', () => {
     }
   })
 
+  it('says once under the title how far BioTime was read, dated when that was not today', async () => {
+    // The day's own answer, for a reviewer who cannot open the integration settings.
+    hasCapability.mockImplementation((cap) => cap !== 'workforce.integration.manage')
+    listAttendanceDay.mockResolvedValue({ items: DAY_ROWS, next_cursor: null, punches_fresh_through: '2026-08-19T11:40:00Z' })
+    const { unmount } = renderPage()
+    expect(screen.queryByText(/BioTime mirror/)).not.toBeInTheDocument()
+    expect(await screen.findByText(/BioTime mirror/)).toHaveTextContent(/fresh through 15:40$/)
+    expect(await screen.findAllByTestId('attendance-register-unit')).toHaveLength(2)
+    unmount()
+
+    listAttendanceDay.mockResolvedValue({ items: DAY_ROWS, next_cursor: null, punches_fresh_through: '2026-08-18T12:26:00Z' })
+    const yesterday = renderPage('/employees/attendance?view=board')
+    expect(await screen.findByText(/BioTime mirror/)).toHaveTextContent(/fresh through 18 Aug 16:26$/)
+    yesterday.unmount()
+
+    await i18n.changeLanguage('ar')
+    try {
+      renderPage()
+      expect(await screen.findByText(/مرآة BioTime/)).toHaveTextContent(/محدث حتى 18 أغسطس 16:26$/)
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+  })
+
+  it('keeps the last answer while another day loads, and drops it when a refresh fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-08-19T12:00:00Z') })
+    listAttendanceDay.mockResolvedValueOnce({ items: DAY_ROWS, next_cursor: null, punches_fresh_through: '2026-08-19T11:40:00Z' })
+    renderPage()
+    expect(await screen.findByText(/BioTime mirror/)).toHaveTextContent(/fresh through 15:40$/)
+
+    // The mirror moves on whichever day is open.
+    listAttendanceDay
+      .mockResolvedValueOnce({ items: [], next_cursor: null, punches_fresh_through: '2026-08-19T11:50:00Z' })
+      .mockRejectedValue(new Error('offline'))
+    fireEvent.change(screen.getByLabelText('Choose day'), { target: { value: '2026-08-12' } })
+    expect(screen.getByText(/BioTime mirror/)).toHaveTextContent(/fresh through 15:40$/)
+    await waitFor(() => expect(screen.getByText(/BioTime mirror/)).toHaveTextContent(/fresh through 15:50$/))
+    // Back to the first day, still cached with its older answer.
+    fireEvent.change(screen.getByLabelText('Choose day'), { target: { value: '2026-08-19' } })
+    await screen.findAllByTestId('attendance-register-unit')
+    expect(listAttendanceDay).toHaveBeenCalledTimes(2)
+    expect(screen.getByText(/BioTime mirror/)).toHaveTextContent(/fresh through 15:50$/)
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    await waitFor(() => expect(screen.getByText(/BioTime mirror/)).toHaveTextContent(/freshness unknown$/))
+  })
+
+  it.each([true, false])('ignores a late response from a day we left (next read succeeds: %s)', async (success) => {
+    let release!: () => void
+    const older = new Promise<void>((resolve) => { release = resolve })
+    const day = { items: DAY_ROWS, next_cursor: null }
+    listAttendanceDay.mockImplementationOnce(async () => {
+      await older
+      return { ...day, punches_fresh_through: '2026-08-19T11:40:00Z' }
+    })
+    if (success) listAttendanceDay.mockResolvedValueOnce({ ...day, punches_fresh_through: '2026-08-19T11:50:00Z' })
+    else listAttendanceDay.mockRejectedValueOnce(new Error('offline'))
+    listAttendanceDay.mockResolvedValue({ ...day, punches_fresh_through: '2026-08-19T11:55:00Z' })
+    renderPage()
+    await waitFor(() => expect(listAttendanceDay).toHaveBeenCalledTimes(1))
+    fireEvent.change(screen.getByLabelText('Choose day'), { target: { value: '2026-08-18' } })
+    expect(await screen.findByText(/BioTime mirror/)).toHaveTextContent(success ? /15:50$/ : /freshness unknown$/)
+    vi.advanceTimersByTime(1000)
+    await act(async () => { release() })
+    fireEvent.change(screen.getByLabelText('Choose day'), { target: { value: '2026-08-19' } })
+    await waitFor(() => expect(screen.getByText(/BioTime mirror/)).toHaveTextContent(/15:55$/))
+  })
+
+  it('refreshes both the mirror and settled exceptions on an older day', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-08-19T12:00:00Z') })
+    const day = { items: DAY_ROWS, next_cursor: null }
+    listAttendanceDay.mockResolvedValueOnce({ ...day, punches_fresh_through: '2026-08-19T11:40:00Z' })
+    renderPage('/employees/attendance?date=2026-08-12')
+    expect(await screen.findByText(/BioTime mirror/)).toHaveTextContent(/15:40$/)
+    const review = /Review Ahmed Ali.*Morning.*G-9001/
+    await screen.findByRole('button', { name: review })
+    listAttendanceDay.mockResolvedValue({ ...day, punches_fresh_through: '2026-08-19T11:50:00Z' })
+    listAttendanceExceptions.mockResolvedValue({ items: [], next_cursor: null })
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    await waitFor(() => expect(screen.getByText(/BioTime mirror/)).toHaveTextContent(/15:50$/))
+    await waitFor(() => expect(screen.queryByRole('button', { name: review })).toBeNull())
+    expect(registerText()).toContain('Ahmed Ali')
+  })
+
+  it.each([
+    ['nothing was read yet', () => listAttendanceDay.mockResolvedValue({ items: DAY_ROWS, next_cursor: null, punches_fresh_through: null })],
+    ['the day failed to load', () => listAttendanceDay.mockRejectedValue(new Error('offline'))],
+  ])('says the freshness is unknown when %s', async (_case, arrange) => {
+    arrange()
+    renderPage()
+    expect(await screen.findByText(/BioTime mirror/)).toHaveTextContent(/freshness unknown$/)
+  })
+
   it('prints the filtered register with one action', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
@@ -298,12 +390,12 @@ describe('AttendancePage', () => {
   it.each(['next-day button', 'ArrowRight'])('returns to the default date and stops at today with %s', async (method) => {
     const user = userEvent.setup()
     renderPage('/employees/attendance?date=2026-08-18')
-    await waitFor(() => expect(listAttendanceDay).toHaveBeenCalledWith({ operational_date: '2026-08-18', limit: 500 }))
+    await waitFor(() => expect(listAttendanceDay).toHaveBeenCalledWith({ operational_date: '2026-08-18', limit: 500 }, expect.any(AbortSignal)))
     const nextDay = screen.getByRole('button', { name: 'Next day' })
     const stepForward = () => method === 'ArrowRight' ? user.keyboard('{ArrowRight}') : user.click(nextDay)
 
     await stepForward()
-    await waitFor(() => expect(listAttendanceDay).toHaveBeenCalledWith({ operational_date: '2026-08-19', limit: 500 }))
+    await waitFor(() => expect(listAttendanceDay).toHaveBeenCalledWith({ operational_date: '2026-08-19', limit: 500 }, expect.any(AbortSignal)))
     expect(routeParams().has('date')).toBe(false)
 
     await stepForward()

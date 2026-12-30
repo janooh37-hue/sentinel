@@ -180,11 +180,11 @@ accessible name.
 - **Unread mail:** count and rows come from owner-scoped `unread_mail`, gated
   by `ledger.view`; linked Records the caller cannot read are excluded from
   both the count and preview before the row limit.
-  View all opens `/ledger?tab=email`; rows open `/ledger?mail=<id>`.
+  View all opens `/email`; rows open `/email?mail=<id>`.
   Email sync is the footer, not a separate widget. Its received-today value
-  is explicitly separate from unread. Sync now requires `ledger.view` and
-  refreshes dashboard, email-account and ledger caches; Configure requires
-  `settings.view`. Sync failure offers an inline retry.
+  is explicitly separate from unread. Sync now and Configure require
+  `email.manage`. Sync now refreshes dashboard, email-account and ledger caches;
+  Configure also requires `settings.view`. Sync failure offers an inline retry.
 
 ---
 
@@ -352,7 +352,7 @@ never an employee URL with a nullable employee id.
 and counterparty truncate inside `min-w-0 flex-1`; the entry-date label
 uses an isolated Western-digit date. A small primary dot indicates unread
 mail, not a fabricated incoming/outgoing breakdown. Rows link to
-`/ledger?mail=<id>`, which selects the Email tab and opens the mail overlay.
+`/email?mail=<id>`, which opens the mail overlay.
 
 #### Row navigation
 

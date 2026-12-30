@@ -23,6 +23,8 @@ import type { TFunction } from 'i18next'
 import { ApiError, api, apiErrorMessage, type EmailSyncStatus } from '@/lib/api'
 import { parseUtcMs } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { useCapabilities } from '@/lib/useCapabilities'
+import { EMAIL_MANAGE_CAP } from '@/lib/paperAccess'
 
 interface SyncStatusStripProps {
   status: EmailSyncStatus | undefined
@@ -43,10 +45,11 @@ function agoLabel(t: TFunction, iso: string | null | undefined): string {
   return t('ledger.outlook.sync.daysAgo', { count: Math.floor(min / 1440) })
 }
 
-export function SyncStatusStrip({ status }: SyncStatusStripProps): React.JSX.Element {
+export function SyncStatusStrip({ status }: SyncStatusStripProps): React.JSX.Element | null {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { has } = useCapabilities()
 
   const syncing = status?.syncing ?? false
   const enabled = status?.enabled ?? true // optimistic until first payload
@@ -70,6 +73,8 @@ export function SyncStatusStrip({ status }: SyncStatusStripProps): React.JSX.Ele
       toast.error(apiErrorMessage(err))
     },
   })
+
+  if (!has(EMAIL_MANAGE_CAP)) return null
 
   const busy = syncing || syncMutation.isPending
 

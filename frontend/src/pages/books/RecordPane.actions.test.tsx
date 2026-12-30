@@ -106,6 +106,18 @@ describe('RecordPane footer', () => {
     getBook.mockRejectedValue(new Error('no detail'))
   })
 
+  it.each(['ledger.send', 'ledger.view'])('does not offer Add to email in More without %s', async (missing) => {
+    gates.caps = new Set([
+      'books.view', 'books.ledger', 'books.edit', 'books.submit', 'books.approve', 'books.delete',
+      'books.override_state', 'documents.scan', 'documents.generate',
+      ...(missing === 'ledger.send' ? ['ledger.view'] : ['ledger.send']),
+    ])
+    getBook.mockResolvedValue(makeBook({ approval_state: 'none' }))
+    renderPane(makeBook({ approval_state: 'none' }))
+    await userEvent.click(await screen.findByRole('button', { name: /More/ }))
+    expect(screen.queryByRole('menuitem', { name: /Add to email/ })).not.toBeInTheDocument()
+  })
+
   it('adds supporting pages from the preview bar; Word and the separate returned scan stay in More', async () => {
     getBook.mockResolvedValue(makeBook({
       approval_state: 'pending', original_creator_user_id: 7,
@@ -248,6 +260,7 @@ describe('RecordPane footer', () => {
     gates.caps.add('books.view')
     gates.caps.add('books.service.General Book')
     gates.caps.add('books.category.15/1')
+    gates.caps.add('books.writecategory.15/1')
     gates.role = 'operator'
     renderPane(makeBook())
     await userEvent.click(await screen.findByRole('button', { name: /More/ }))

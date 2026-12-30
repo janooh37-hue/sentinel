@@ -18,8 +18,10 @@ over decoration* (`PRODUCT.md`).
 | Capability catalog: id, domain, bilingual label and description, `sensitive`, `requestable` | `backend/app/core/permissions.py::CAPABILITIES` |
 | Role presets | `ROLE_DEFAULTS` in the same file; startup seeding adds missing rows to `role_permissions` and never deletes |
 | Effective set: role defaults + dynamic families − denies + grants; admin gets everything | `backend/app/services/perm_service.py::effective_caps` |
-| Dynamic families: granted by default, deny-only, one toggle per item | `books.service.<service>` (create), `books.servicerecords.<service>` (see records), `books.category.<code>` (see records in one of the 15 record categories) |
+| Dynamic families: granted by default, deny-only, one toggle per item | `books.service.<service>` (create), `books.servicerecords.<service>` (see records), `books.category.<code>` (see records in one of the 15 record categories), `books.writecategory.<code>` (write a General Book in that category; never affects reading) |
+| Paper access: `books.view` (whole register) or `books.ledger` (only papers written by, sent to or assigned to the person) | `require_paper_access`, `perm_service.can_open_papers`, `canOpenPapers`; rules in `docs/permissions-enforcement.md` §11 |
 | Record visibility: every axis must allow the record (AND), then confidentiality | `book_service.user_visibility_clause` (SQL) and `assert_record_type_visible` (Python mirror); change both together |
+| Permission editor | `frontend/src/lib/permissionGroups.ts` places every id under its service; a test fails for an unplaced static id |
 | Backend gate | `Depends(require_capability(id))`; `perm_service.has_capability` only when the required id depends on runtime state |
 | Frontend gate | `useCapabilities().has(id)` in a component; `<RequireCapability cap>` on a route; `<CapabilityGate cap>` as a JSX wrapper |
 

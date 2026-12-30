@@ -1,6 +1,6 @@
 # Permissions — how enforcement actually works
 
-**Date:** 2026-08-12 · updated 2026-08-24 for the granular capability split (§7) · 2026-11-09 for the single record-category axis (§8) · 2026-11-16 for scoped roles (§9)
+**Date:** 2026-08-12 · updated 2026-08-24 for the granular capability split (§7) · 2026-11-09 for the single record-category axis (§8) · 2026-11-16 for scoped roles (§9) · 2026-12-28 for Books Ledger without Records (§11)
 **Scope:** how a capability check reaches a request, and which routes are gated by what.
 **Audit tool:** `backend/scripts/audit_capability_gates.py` (re-run any time; it reads the
 tree, so it can't go stale).
@@ -16,9 +16,9 @@ this model see `docs/superpowers/specs/2026-06-25-permissions-overhaul-design.md
 
 `backend/app/core/permissions.py`
 
-- `CAPABILITIES` defines 74 static capabilities. `perm_service.dynamic_capability_ids()`
-  adds 103 recognized IDs (44 service, 44 service-record and 15 record-category),
-  for **177 total**. Recognized does not mean granted by default.
+- `CAPABILITIES` defines 77 static capabilities. `perm_service.dynamic_capability_ids()`
+  adds 118 recognized IDs (44 service, 44 service-record, 15 record-category and 15
+  General Book write-category), for **195 total**. Recognized does not mean granted by default.
   The `description` is user-facing (it drives the admin permission editor and the
   request UI). Since the 2026-08-23 granular split (§7) every id is atomic — the six
   old bundled ids (`employees.edit` in its old wide sense, `leaves.edit`,
@@ -30,11 +30,11 @@ this model see `docs/superpowers/specs/2026-06-25-permissions-overhaul-design.md
 
 | Role | Preset IDs | Scope |
 | --- | ---: | --- |
-| `operator` | 19 | Daily work and workforce self-view |
-| `manager` | 45 | Operator access without workforce self-view, plus management permissions |
-| `admin` | 74 | `ALL_CAPABILITIES`; effective access includes all 103 dynamic IDs |
+| `operator` | 21 | Daily work and workforce self-view |
+| `manager` | 48 | Operator access without workforce self-view, plus management permissions |
+| `admin` | 77 | `ALL_CAPABILITIES`; effective access includes all 118 dynamic IDs |
 | `inmate_reporter` | 9 | Inmate Conduct reporting |
-| `fleet_reporter` | 18 | Fleet hub and vehicle papers |
+| `fleet_reporter` | 20 | Fleet hub and vehicle papers |
 
 **Admin-only by default, but delegable.** `books.override_state` (added 2026-08-14) is
 in no preset except `admin`'s `ALL_CAPABILITIES`, so only an admin holds it out of the
@@ -62,11 +62,12 @@ disable them. The recipient still needs an eligible account. Oversight covers se
 messages only, checks linked Record visibility and the shared version again at
 open, and logs access separately from participant read and file receipts.
 
-**Books Ledger messages.** Non-scoped employees with `books.view` can send and receive
+**Books Ledger messages.** Non-scoped employees with `books.ledger` can send and receive
 internal correspondence. Drafts are private. A forward carries correspondence and files
 along its delivery path; tracking shows forwarding notes but not private reply text.
 Linking a book does not send the record or grant Records access. A full reader can
-explicitly permit a recipient to view only the attached revision of a Directed book.
+explicitly permit a recipient to view only the attached revision of a Directed book, or
+of a General book when the recipient has no `books.view`.
 This permit cannot override a service or category denial, Secret clearance, or a
 withdrawn record. Other recipients see only a restricted attachment notice. Recall
 withdraws the selected deliveries and their dependent forwards, including permits;
@@ -554,9 +555,13 @@ Additional rows grant organization, department, duty-unit, or duty-post scope;
 admins implicitly have organization scope. Attendance capabilities alone do not
 widen a non-admin user's employee scope.
 
-Grant scope from **Permissions > user > Attendance scope**. The section requires
-`users.manage` and is shown when the selected user holds `workforce.people.view`
-or `workforce.duty_cover.manage`.
+The same scope covers absences: `leaves.view` and `leaves.edit` show and change
+only the absences of the employees in it. The monthly time sheet is not limited.
+
+Grant scope from **Permissions > user > Attendance and absence scope**. The
+section requires `users.manage` and is shown when the selected user holds
+`workforce.people.view`, `workforce.duty_cover.manage`, `leaves.view` or
+`leaves.edit`.
 The API is `GET` / `PUT /api/v1/workforce/access/users/{user_id}/scopes`: read the
 current collection and its `ETag`, then send that value as `If-Match` with the
 replacement scope list. A stale version is rejected rather than overwriting
@@ -572,7 +577,7 @@ grants count; a temporary grant never creates standing organization scope, even
 before it expires. Existing narrower scope assignments remain unchanged; the
 fixed-scope inmate and fleet reporters are excluded.
 
-**Friday Duty.** In **Permissions studio → Services**, View (`friday_duty.view`)
+**Friday Duty.** In **Permissions studio → Duty & attendance**, View (`friday_duty.view`)
 allows staff to read and download issued site-wide rosters, including previous
 issued revisions. It does not reveal proposals or drafts. Manage
 (`friday_duty.manage`) includes those reads and lets staff prepare, preview,
@@ -584,7 +589,7 @@ the operator or manager role by default.
 a supervisor with `workforce.duty_cover.manage` can find eligible employees by name
 or G number within their home-post scope, and assign several of them to one receiving
 location at once. Every employee in a batch must be within that scope; if any one is
-refused, nothing is saved. In **Permissions studio → Services**, enable
+refused, nothing is saved. In **Permissions studio → Duty & attendance**, enable
 **Manage temporary duty cover**, then select the supervisor's home locations
 in the scope editor above. A self-only scope does not authorize assignments.
 Extend, return and cancel are in the same temporary cover service.
@@ -593,6 +598,60 @@ The receiving supervisor may handle
 attendance under their existing attendance permissions, not move the employee
 on to another post. The optional General Book letter, one per batch with the
 employees in the order the supervisor chose, requires `documents.generate`,
-`books.view`, General Book creation and record access, and category `12/1`;
+paper access (§11), General Book creation and record access, and category `12/1`;
 without them the letter option is hidden. Temporary duty never changes the employee's
 employment status or permanent posting.
+
+## 11. Books Ledger, Records and Email are separate (2026-12-28)
+
+Books Ledger and Email are tabs of one Ledger page and menu entry; each keeps its own permission.
+
+`books.view` used to open the Records page, Books Ledger and document creation
+together, so nobody could be given the ledger without the whole register.
+
+| Capability | Opens |
+| --- | --- |
+| `books.view` | The Records page: browse and search the register |
+| `books.ledger` | Books Ledger: correspondence, Direct, desk folders, received and sent books |
+| `ledger.view` and the other `ledger.*` ids, `email.manage` | The Email tab of Ledger (`/ledger/email`) and the person's mailbox |
+
+**Paper access.** Opening or creating a single paper needs `books.view` **or**
+`books.ledger` (`core.permissions.PAPER_ACCESS_CAPS`): `deps.require_paper_access` on a
+route, `perm_service.can_open_papers` inside a service, `canOpenPapers` in the frontend.
+Creation also needs `documents.generate` and the service. The gate opens the route only.
+
+**Which papers.** Without `books.view`, a person opens only what they wrote, were sent, or
+were assigned. The rule is `book_service._paper_access_clause` (SQL) and
+`_has_paper_access` (Python); change both together. Denied services and record categories
+still hide their own papers. Lists, counts, facets, folders, search, documents and
+document counts all follow it. A received paper is read-only. An unfiled preview has no
+Record to answer for it, so it opens only for the person who generated it
+(`documents.created_by_user_id`).
+
+A person's own email stays theirs: a linked Record they can no longer open does not hide the
+message, unless its type or level is denied (`ledger_service.related_book_visible`).
+
+A General book **linked** in a message is not a send, so a recipient without `books.view`
+sees a restricted notice unless the sender confirms a limited view for that delivery, as for
+a Directed book (`book_post_access._permit_levels`).
+
+**Write categories.** `books.writecategory.<code>` limits the categories a person may write a
+General Book in. It is granted by default, deny-only, and never affects reading.
+`require_record_type_access` requires it with `books.category.<code>` whenever a General
+Book's classification is chosen, including letters written by other features (duty transfer
+`12/1`, vehicle maintenance `11/1`, the leave report `6/1`). A revision, a reopened Word
+session and a published working copy answer to the Record's own classification
+(`book_service.require_write_category`). A category hidden in Records cannot be written.
+
+**Access before the first sign-in.** `POST /auth/users` and `POST /auth/users/{id}/approve`
+take `permissions`, the differences from the role. They are saved in the same transaction as
+the account, so a refused permission creates nothing. Approval replaces any earlier overrides.
+`GET /auth/roles/{role}/permissions` returns what a role starts with. Copying another person
+leaves out temporary grants, Secret clearance and the attendance scope.
+
+**Migration `0154_books_ledger_capability`** copies every role row and user override of
+`books.view` to `books.ledger` with the same effect and expiry, so nobody's access changes.
+Scoped roles never use Books Ledger and are left out.
+
+**Tests:** `backend/tests/test_books_ledger_access.py`,
+`test_account_permissions_at_creation.py`, `test_migration_books_ledger_capability.py`.
