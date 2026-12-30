@@ -1394,16 +1394,33 @@ def require_author_access(db: Session, user: User, book: Book | None = None) -> 
         )
 
 
-def require_unchanged(db: Session, book: Book, state: str, version_id: int | None) -> None:
+def revision_token(book: Book) -> tuple[object, ...]:
+    """What a revision starts from. A draft saved in place keeps its version and gets
+    a new document, so both count."""
+    latest = book.versions[-1] if book.versions else None
+    return (
+        book.approval_state,
+        latest.id if latest is not None else None,
+        latest.document_id if latest is not None else None,
+        book.confidentiality,
+        book.deleted_at,
+        book.voided_at,
+        list(book.merged_attachment_paths or []),
+    )
+
+
+def require_unchanged(db: Session, book: Book, started_from: tuple[object, ...]) -> None:
     """Take the write lock and refuse a revision whose paper moved on meanwhile.
 
-    A revision reads the paper, then converts it, which takes seconds. A decision or
-    another revision saved in between must not end up on a text nobody approved."""
+    A revision reads the paper, then converts it, which takes seconds. A decision saved
+    in between must not end up on a text nobody approved, and another save must not be
+    lost. ``started_from`` is the paper's ``revision_token`` before the conversion."""
     begin_immediate_if_idle(db)
     db.refresh(book)
     db.expire(book, ["versions"])
-    latest = book.versions[-1].id if book.versions else None
-    if (book.approval_state, latest) != (state, version_id):
+    if book.versions:
+        db.refresh(book.versions[-1])
+    if revision_token(book) != started_from:
         raise AppError(
             "BOOK_CHANGED",
             "This record changed while it was being saved. Reload it and try again.",
@@ -5497,6 +5514,7 @@ __all__ = [
     "resolve_doc_manager_user",
     "resolve_inmate_report_manager",
     "resolve_user_name_by_id",
+    "revision_token",
     "revoke_revision_access",
     "service_clause",
     "services_clause",

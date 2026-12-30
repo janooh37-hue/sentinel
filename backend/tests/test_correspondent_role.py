@@ -7,6 +7,7 @@ the department's shared correspondence; a supervisor does.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from alembic import command
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import create_engine, select, text
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, object_session, sessionmaker
 
 from app.api.v1 import documents as documents_api
 from app.core import signature as signature_core
@@ -29,6 +30,7 @@ from app.db.models import (
     BookCategory,
     BookEditSession,
     BookPost,
+    Document,
     Employee,
     PostDelivery,
     User,
@@ -406,23 +408,81 @@ def test_attaches_files_only_while_writing(
     assert len(env.book(int(book_id)).merged_attachment_paths or []) == 1
 
 
-@pytest.mark.parametrize("path", ["app", "word"])
-def test_a_decision_made_during_a_revision_is_not_moved_to_the_new_text(
-    env: FleetEnv, guard: User, monkeypatch: pytest.MonkeyPatch, path: str
+def _approve(book: Book) -> None:
+    book.approval_state = book.versions[-1].status = "approved"
+
+
+def _save_draft(book: Book) -> None:
+    """Another save of the same unsent draft: same version, new document."""
+    db = object_session(book)
+    assert db is not None
+    document = Document(
+        template_id="General Book",
+        ref_number=book.ref_number,
+        docx_path="other.docx",
+        submission_id="other",
+        role="primary",
+    )
+    db.add(document)
+    db.flush()
+    book.versions[-1].document_id = document.id
+    book.versions[-1].fields = {"subject": "Saved first"}
+
+
+def _restrict(book: Book) -> None:
+    book.confidentiality = "secret"
+
+
+def _discard_word(book: Book) -> None:
+    db = object_session(book)
+    assert db is not None
+    db.query(BookEditSession).filter_by(book_id=book.id).update({"state": "discarded"})
+
+
+@pytest.mark.parametrize(
+    ("path", "change", "code"),
+    [
+        ("app", _approve, "BOOK_CHANGED"),
+        ("app", _save_draft, "BOOK_CHANGED"),
+        ("app", _restrict, "BOOK_CHANGED"),
+        ("word", _approve, "BOOK_CHANGED"),
+        ("word", _save_draft, "BOOK_CHANGED"),
+        ("word", _discard_word, "NO_ACTIVE_SESSION"),
+    ],
+)
+def test_a_change_made_during_a_revision_is_neither_lost_nor_moved_to_the_new_text(
+    env: FleetEnv,
+    guard: User,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    change: Callable[[Book], None],
+    code: str,
 ) -> None:
     book = general_book(env, guard, "15/1")
-    book_id, version_id = book.id, book.versions[-1].id
+    book_id = book.id
     client = env.client(guard)
+    saved: list[tuple[object, ...]] = []
 
-    def approve_meanwhile(_: Path) -> None:
+    def snapshot(row: Book) -> tuple[object, ...]:
+        latest = row.versions[-1]
+        return (
+            row.approval_state,
+            row.confidentiality,
+            latest.id,
+            latest.document_id,
+            latest.fields,
+        )
+
+    def meanwhile(_: Path) -> None:
         with Session(env.db.get_bind()) as other:
             row = other.get(Book, book_id)
             assert row is not None
-            row.approval_state = row.versions[-1].status = "approved"
+            change(row)
             other.commit()
+            saved.append(snapshot(row))
 
     if path == "app":
-        monkeypatch.setattr(document_service, "convert_docx_to_pdf", approve_meanwhile)
+        monkeypatch.setattr(document_service, "convert_docx_to_pdf", meanwhile)
         started = client.post(
             f"{API}/documents/generate",
             json={
@@ -436,7 +496,7 @@ def test_a_decision_made_during_a_revision_is_not_moved_to_the_new_text(
         )
         assert started.status_code == 202, started.text
         job = client.get(f"{API}/jobs/{started.json()['job_id']}").json()
-        assert (job["status"], job["error_code"]) == ("failed", "BOOK_CHANGED")
+        assert (job["status"], job["error_code"]) == ("failed", code)
     else:
         working = env.settings.data_dir / "working.docx"
         docx.Document().save(str(working))
@@ -451,15 +511,14 @@ def test_a_decision_made_during_a_revision_is_not_moved_to_the_new_text(
             )
         )
         env.db.commit()
-        monkeypatch.setattr(word_book_service, "convert_docx_to_pdf", approve_meanwhile)
+        monkeypatch.setattr(word_book_service, "convert_docx_to_pdf", meanwhile)
         finished = client.post(f"{API}/books/{book_id}/word-sessions/finish")
-        assert (finished.status_code, _code(finished)) == (409, "BOOK_CHANGED")
+        assert finished.status_code == 409, finished.text
+        assert _code(finished) == code
         assert working.is_file()
     env.db.rollback()
     env.db.expire_all()
-    current = env.book(book_id)
-    assert (current.approval_state, current.versions[-1].id) == ("approved", version_id)
-    assert current.versions[-1].fields.get("subject") != "Changed"
+    assert [snapshot(env.book(book_id))] == saved
 
 
 def test_word_session_of_another_author_stays_closed(env: FleetEnv, guard: User) -> None:

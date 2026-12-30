@@ -835,7 +835,7 @@ def finish_word_session(
     # reopened in Word must not come back relabelled a General Book. Only a
     # first finish has no prior version, and then the ref prefix decides.
     prior = book.versions[-1] if book.versions else None
-    started_from = (book.approval_state, prior.id if prior is not None else None)
+    started_from = book_service.revision_token(book)
     template_id = (
         prior.template_id
         if prior is not None and prior.template_id
@@ -886,7 +886,12 @@ def finish_word_session(
             http_status=409,
         )
     try:
-        book_service.require_unchanged(db, book, *started_from)
+        book_service.require_unchanged(db, book, started_from)
+        db.refresh(session)
+        if session.state != "active":
+            raise AppError(
+                "NO_ACTIVE_SESSION", "No active editing session for this book", http_status=409
+            )
     except AppError:
         db.rollback()  # The Word session and its saved file stay for another try.
         artifact_service.cleanup_created(artifact, allowed_root=out_dir)
