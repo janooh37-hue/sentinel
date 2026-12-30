@@ -110,9 +110,9 @@ def test_threshold_days_and_fourteen_day_followup_send_one_count_only_push(
     assert inactive.id != viewer.id and no_cap.id != viewer.id
     messages = pushes[0]["messages"]
     assert messages["en"][0] == "GSSG Manager"
-    assert "Documents due a reminder: 4" in messages["en"][1]
+    assert "With 30, 14, 7 or 0 days left: 4" in messages["en"][1]
     assert "Follow-ups without news for 14 days: 1" in messages["en"][1]
-    assert "الوثائق المستحقة للتذكير: 4" in messages["ar"][1]
+    assert "الباقي عليها 30 أو 14 أو 7 أيام أو تنتهي اليوم: 4" in messages["ar"][1]
     assert "المتابعات بلا جديد منذ 14 يومًا: 1" in messages["ar"][1]
     assert "Private Employee" not in messages["en"][1]
     assert "G0" not in messages["en"][1]

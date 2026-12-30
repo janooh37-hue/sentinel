@@ -75,13 +75,13 @@ def _messages(documents: int, followups: int) -> dict[str, tuple[str, str]]:
         "en": (
             _TITLE,
             "Document expiry\n"
-            f"Documents due a reminder: {documents} · "
+            f"With 30, 14, 7 or 0 days left: {documents} · "
             f"Follow-ups without news for 14 days: {followups}",
         ),
         "ar": (
             _TITLE,
             "انتهاء صلاحية الوثائق\n"
-            f"الوثائق المستحقة للتذكير: {documents} · "
+            f"الباقي عليها 30 أو 14 أو 7 أيام أو تنتهي اليوم: {documents} · "
             f"المتابعات بلا جديد منذ 14 يومًا: {followups}",
         ),
     }

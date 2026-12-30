@@ -292,6 +292,36 @@ describe('ExpiryBoard', () => {
     expect(screen.getByRole('region', { name: 'Needs action' })).toHaveTextContent('Ali Hassan')
   })
 
+  it('does not call a lost reply a refusal', async () => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(board())
+    vi.mocked(api.sendAnnouncement).mockRejectedValue(new TypeError('Failed to fetch'))
+    const user = userEvent.setup()
+    renderBoard()
+
+    await user.click(await screen.findByRole('button', { name: 'Tell employee' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send' }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Could not confirm')))
+    expect(api.setExpiryStage).not.toHaveBeenCalled()
+  })
+
+  it('restarts the no-news count when a reminder is sent', async () => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(board({ items: [card({ stage: 'told', no_news_days: 11 })] }))
+    vi.mocked(api.sendAnnouncement).mockResolvedValue({
+      announcement_id: null, sent: 1, failed: 0, results: [],
+      direct_results: [{ employee_id: 'G1', employee_name: 'Ali Hassan', ok: true, fell_back: false }],
+    })
+    const user = userEvent.setup()
+    renderBoard()
+
+    await user.click(await screen.findByRole('button', { name: 'Remind' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send' }))
+
+    await waitFor(() => expect(api.setExpiryStage).toHaveBeenCalledWith(
+      expect.objectContaining({ seen_stage: 'told', stage: 'told' }),
+    ))
+  })
+
   it('moves the card to Employee told only when the send was accepted', async () => {
     vi.mocked(api.getExpiryBoard).mockResolvedValue(board())
     vi.mocked(api.sendAnnouncement).mockResolvedValue({
@@ -351,7 +381,7 @@ describe('ExpiryBoard', () => {
     renderBoard()
 
     expect(await screen.findByRole('region', { name: 'أُبلغ الموظف' })).toBeInTheDocument()
-    expect(screen.getByText('متأخر: 2 يومًا')).toBeInTheDocument()
+    expect(screen.getByText('متأخر: يومان')).toBeInTheDocument()
     expect(screen.getByText('لا جديد منذ 9 يومًا')).toBeInTheDocument()
     expect(screen.getByText(/الهوية الإماراتية/)).toBeInTheDocument()
   })

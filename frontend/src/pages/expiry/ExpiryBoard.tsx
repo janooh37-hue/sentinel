@@ -133,7 +133,8 @@ export function ExpiryBoard({
   })
 
   function moveCard(card: ExpiryBoardCard, target: ExpiryActiveStage, silent = false): void {
-    if (card.stage === 'renewed' || card.stage === target) return
+    // A reminder keeps the stage but restarts its "no news" count.
+    if (card.stage === 'renewed' || (card.stage === target && !silent)) return
     stageMutation.mutate({
       card,
       expiryDate: card.expiry_date,
@@ -154,7 +155,9 @@ export function ExpiryBoard({
         const outcome = response.direct_results?.find((row) => row.employee_id === card.employee_id)
         return { accepted: outcome?.ok === true, error: outcome?.error ?? null }
       } catch (error) {
-        return { accepted: false, error: apiErrorMessage(error) }
+        // No reply is not a refusal: the message may have gone out.
+        const refused = error instanceof ApiError && error.status > 0 && error.status < 500
+        return { accepted: false, error: refused ? apiErrorMessage(error) : t('expiry.board.sendUnknown') }
       }
     },
     onSuccess: (result, card) => {
@@ -255,8 +258,8 @@ export function ExpiryBoard({
                       card.days_remaining === 0
                         ? t('expiry.board.dueToday')
                         : late
-                          ? t('expiry.board.daysLate', { days })
-                          : t('expiry.board.daysLeft', { days })
+                          ? t('expiry.board.daysLate', { count: days })
+                          : t('expiry.board.daysLeft', { count: days })
                     const dayTone = late
                       ? 'bg-accent-soft text-destructive-text'
                       : card.days_remaining <= 30

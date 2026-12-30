@@ -15,6 +15,7 @@ from datetime import UTC, date, datetime
 from typing import cast
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, NotFoundError
@@ -169,7 +170,8 @@ def board(db: Session, *, today: date | None = None, within: int = 90) -> Expiry
             closed_at = row.closed_at
             closed_day = _local_date(closed_at)
             age = (today - closed_day).days
-            if 0 <= age <= 30 and current is not None and current != row.expiry_date:
+            # An earlier date is a correction of a typing error, not a renewal.
+            if 0 <= age <= 30 and current is not None and current > row.expiry_date:
                 previous = renewed.get(key)
                 if previous is None or closed_at >= cast(datetime, previous.closed_at):
                     renewed[key] = row
@@ -232,7 +234,8 @@ def board(db: Session, *, today: date | None = None, within: int = 90) -> Expiry
             )
         )
     for key, row in renewed.items():
-        if key in active:
+        # Renewed to a date already due again: the card to act on is enough.
+        if key in seen:
             continue
         employee = by_id.get(key[0])
         if employee is None:
@@ -347,7 +350,12 @@ def change_stage(
             ),
         )
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two people moved the same card out of Needs action at once.
+        db.rollback()
+        raise ConflictError("EXPIRY_STAGE_CHANGED", "The card moved since it was shown.") from None
     return ExpiryStageOut(
         employee_id=employee_id,
         doc_type=doc_type,

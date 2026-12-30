@@ -192,6 +192,25 @@ def test_changed_expiry_closes_into_renewed_for_30_days(db_session: Session) -> 
     assert all(card.employee_id != "G10" for card in out.items)
 
 
+def test_a_corrected_date_is_not_a_renewal_and_a_short_one_shows_once(db_session: Session) -> None:
+    user = make_user(db_session, role="manager")
+    old = _TODAY + timedelta(days=40)
+    earlier = _employee(db_session, "G11", uae=old)
+    short = _employee(db_session, "G12", uae=old)
+    for employee_id in ("G11", "G12"):
+        _followup(db_session, user.id, employee_id, "uae_id", old)
+    earlier.uae_id_expiry = _TODAY + timedelta(days=4)
+    short.uae_id_expiry = _TODAY + timedelta(days=60)
+    db_session.commit()
+
+    out = expiry_board_service.board(db_session, today=_TODAY, within=90)
+
+    assert [(c.employee_id, c.stage) for c in out.items] == [
+        ("G11", "needs_action"),
+        ("G12", "needs_action"),
+    ]
+
+
 def test_missing_dates_returns_every_working_employee_without_cutting(
     db_session: Session,
 ) -> None:
