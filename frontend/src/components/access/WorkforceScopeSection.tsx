@@ -16,6 +16,7 @@ import {
 import { DUTY_COVER_MANAGE_CAP } from '@/lib/dutyCover'
 import { dutyRosterQuery } from '@/lib/dutyRoster'
 import { postsForUnit, unitLabel, unitOptions } from '@/lib/dutyUnits'
+import { useKeptRead } from '@/lib/keptRead'
 import { toast } from '@/lib/toast'
 
 interface Props {
@@ -62,10 +63,16 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover }: {
     queryKey,
     queryFn: () => api.getUserWorkforceScopes(userId),
   })
-  const snapshot = draft ?? scopesQuery.data
+  const scopesRead = useKeptRead(scopesQuery)
+  // Refused, not merely unavailable: the unsaved choices go with the saved ones.
+  if (scopesRead.failed && draft !== null) {
+    setDraft(null)
+    setConflict(false)
+  }
+  const snapshot = scopesRead.failed ? undefined : draft ?? scopesRead.data
   const scopes = snapshot?.data.scopes ?? []
   const organization = scopes.some((entry) => entry.scope_kind === 'organization')
-  const dirty = scopeSetKey(scopes) !== scopeSetKey(scopesQuery.data?.data.scopes ?? [])
+  const dirty = scopeSetKey(scopes) !== scopeSetKey(scopesRead.data?.data.scopes ?? [])
   const locationsQuery = useQuery({
     ...dutyRosterQuery,
     staleTime: 60_000,
@@ -167,7 +174,7 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover }: {
       ) : null}
       {scopesQuery.isError && !conflict ? (
         <div className="mt-3">
-          <p role="alert" className="text-sm text-destructive-text">{t('access.permissions.scope.loadError')}</p>
+          <p role="alert" className="text-sm text-destructive-text">{t(scopesRead.refreshFailed ? 'common.refreshFailed' : 'access.permissions.scope.loadError')}</p>
           <Button type="button" variant="ghost" onClick={() => void scopesQuery.refetch()}>
             {t('access.permissions.scope.retry')}
           </Button>

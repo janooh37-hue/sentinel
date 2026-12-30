@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -62,11 +62,12 @@ function renderSection(capabilities = ['workforce.people.view'], user = target) 
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <WorkforceScopeSection user={user} effective={new Set(capabilities)} />
     </QueryClientProvider>,
   )
+  return client
 }
 
 beforeEach(async () => {
@@ -325,5 +326,37 @@ describe('Attendance scope', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save scope' })).toBeDisabled()
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
+  })
+
+  it('keeps unsaved additions through an outage and removes the editor once access is refused', async () => {
+    const user = userEvent.setup()
+    const client = renderSection()
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Department' }), 'Operations')
+    await user.click(screen.getByRole('button', { name: 'Add scope' }))
+    const refresh = (status: number) => {
+      fetchMock.mockImplementation(async () => new Response(
+        JSON.stringify({ error: { code: 'X', message: 'x', details: {} } }), { status },
+      ))
+      return act(() => client.invalidateQueries({ queryKey: ['user-workforce-scopes'] }))
+    }
+    const added = () => screen.queryByRole('button', { name: 'Remove Department · Operations' })
+
+    await refresh(503)
+    expect(await screen.findByText("Couldn't refresh. Showing the last loaded data.")).toBeVisible()
+    expect(added()).toBeInTheDocument()
+
+    await refresh(403)
+    await waitFor(() => expect(added()).not.toBeInTheDocument())
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save scope' })).not.toBeInTheDocument()
+    expect(screen.getByText(i18n.t('access.permissions.scope.loadError'))).toBeVisible()
+    await refresh(503)
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+
+    // Access again: the saved scope, not the dropped additions.
+    mockScopes()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Self only')).toBeVisible()
+    expect(added()).not.toBeInTheDocument()
   })
 })
