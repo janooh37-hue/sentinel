@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react'
-import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, MapPin, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -7,16 +7,17 @@ import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
+import { authUsersQuery } from '@/lib/accessQueries'
 import { api, apiErrorMessage, type AdminUserRead, type EmployeePlace } from '@/lib/api'
 import { chosenEmployees, covers, placeKey, placeOf, placeTree, samePlaces, togglePlace, type PlaceNode } from '@/lib/employeePlaces'
 import { unitLabel } from '@/lib/dutyUnits'
-import { useKeptRead } from '@/lib/keptRead'
+import { refuse, useKeptRead } from '@/lib/keptRead'
 import { searchKey } from '@/lib/searchKey'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 import { lostAccess } from '@/pages/employees/useScopedRead'
 
-import type { Draft } from './useDrafts'
+import { useReportEditState, type EditState } from './editState'
 
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
@@ -226,52 +227,54 @@ function matches(node: PlaceNode, needle: string, nameOf: (place: EmployeePlace)
   return searchKey(nameOf(node.place)).includes(needle) || node.children.some((child) => matches(child, needle, nameOf))
 }
 
-/** The same choice for an existing account, saved on its own. The parent keeps the draft. */
-export function EmployeePlacesSection({ user, seesEmployeesPage, draft }: {
+/** The same choice for an existing account, saved on its own. */
+export function EmployeePlacesSection({ user, seesEmployeesPage, onEditState }: {
   user: AdminUserRead
   seesEmployeesPage: boolean
-  draft: Draft<EmployeePlace[] | null>
-}): React.JSX.Element | null {
+  onEditState: (state: EditState) => void
+}): React.JSX.Element {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const mutationKey = ['employee-places-write', user.id]
+  const { queryKey } = authUsersQuery
+  const saved = user.employee_places
+  /** `undefined` follows what is saved. */
+  const [draft, setDraft] = useState<EmployeePlace[] | null>()
+  const dirty = draft !== undefined && !samePlaces(draft, saved)
+  if (draft !== undefined && !dirty) setDraft(undefined)
   const mutation = useMutation({
-    mutationKey,
     mutationFn: (places: EmployeePlace[] | null) => api.setEmployeePlaces(user.id, places),
     onSuccess: async (updated) => {
-      queryClient.setQueryData<AdminUserRead[]>(['auth-users'], (users) => users?.map((item) => (item.id === updated.id ? updated : item)))
-      draft.set(undefined)
-      await queryClient.invalidateQueries({ queryKey: ['auth-users'] })
+      queryClient.setQueryData(queryKey, (users) => users?.map((item) => (item.id === updated.id ? updated : item)))
+      setDraft(undefined)
+      await queryClient.invalidateQueries({ queryKey })
       toast.success(t('access.places.saved'))
     },
     onError: (error) => {
       toast.error(apiErrorMessage(error))
-      // Perhaps this administrator's own access ended: ask again.
-      if (lostAccess(error)) void queryClient.invalidateQueries({ queryKey: ['auth-users'] })
+      if (!lostAccess(error)) return
+      setDraft(undefined)
+      void refuse(queryClient, queryKey, error)
     },
   })
-  // A save goes on when another person is opened in between.
-  const saving = useIsMutating({ mutationKey }) > 0
-  if (!canLimitEmployees(user.role)) return null
-  const saved = user.employee_places
-  const value = draft.value === undefined ? saved : draft.value
+  useReportEditState(mutation.isPending ? 'saving' : dirty ? 'unsaved' : 'clean', onEditState)
+  const value = draft === undefined ? saved : draft
   return (
     <div className="mb-5 border-b border-hairline pb-5">
       <EmployeePlacesField
         value={value}
-        onChange={(next) => draft.set(samePlaces(next, saved) ? undefined : next)}
-        onRefused={() => draft.set(undefined)}
+        onChange={setDraft}
+        onRefused={() => setDraft(undefined)}
         employeeId={user.employee_id}
         seesEmployeesPage={seesEmployeesPage}
-        disabled={saving}
+        disabled={mutation.isPending}
       />
-      {saving || !samePlaces(value, saved) ? (
+      {dirty || mutation.isPending ? (
         <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-          <Button type="button" variant="ghost" disabled={saving} onClick={() => draft.set(undefined)} className="min-h-11">
+          <Button type="button" variant="ghost" disabled={mutation.isPending} onClick={() => setDraft(undefined)} className="min-h-11">
             {t('common.cancel')}
           </Button>
-          <Button type="button" disabled={saving} onClick={() => mutation.mutate(value)} className="min-h-11">
-            {t(saving ? 'access.places.saving' : 'access.places.save')}
+          <Button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate(value)} className="min-h-11">
+            {t(mutation.isPending ? 'access.places.saving' : 'access.places.save')}
           </Button>
         </div>
       ) : null}

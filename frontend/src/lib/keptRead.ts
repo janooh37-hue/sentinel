@@ -1,4 +1,4 @@
-import { useQuery, type DefaultError, type QueryKey, type UseQueryOptions, type UseQueryResult } from '@tanstack/react-query'
+import { useQuery, type DefaultError, type QueryClient, type QueryKey, type UseQueryOptions, type UseQueryResult } from '@tanstack/react-query'
 
 import { lostAccess } from '@/pages/employees/useScopedRead'
 
@@ -30,4 +30,14 @@ export function useKeptRead<TFetched, TData = TFetched, TKey extends QueryKey = 
     failed: query.isError && data === undefined,
     refreshFailed: query.isError && data !== undefined,
   }
+}
+
+/** A refused write says the same as a refused read of what it changes: forget the value,
+ *  then ask again. Only a new answer shows it; an outage does not bring it back. */
+export async function refuse(client: QueryClient, queryKey: QueryKey, error: Error): Promise<void> {
+  // First, or a read already under way could put back what it began with.
+  await client.cancelQueries({ queryKey, exact: true })
+  client.getQueryCache().find({ queryKey, exact: true })
+    ?.setState({ data: undefined, dataUpdatedAt: 0, status: 'error', error })
+  await client.invalidateQueries({ queryKey, exact: true })
 }

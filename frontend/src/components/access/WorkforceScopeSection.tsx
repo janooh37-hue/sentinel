@@ -1,10 +1,9 @@
-import { useEffect, useEffectEvent, useId, useState } from 'react'
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useId, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { workforceScopesQuery } from '@/lib/accessQueries'
 import {
   api,
   ApiError,
@@ -17,14 +16,14 @@ import {
 import { DUTY_COVER_MANAGE_CAP } from '@/lib/dutyCover'
 import { dutyRosterQuery } from '@/lib/dutyRoster'
 import { postsForUnit, unitLabel, unitOptions } from '@/lib/dutyUnits'
-import { useKeptRead } from '@/lib/keptRead'
+import { refuse, useKeptRead } from '@/lib/keptRead'
 import { toast } from '@/lib/toast'
 import { lostAccess } from '@/pages/employees/useScopedRead'
 
-import type { Draft } from './useDrafts'
+import { useReportEditState, type EditState } from './editState'
 
 /** Unsaved scope entries, with the version they were made against. */
-export interface ScopeDraft extends Versioned<WorkforceScopeReplace> {
+interface ScopeDraft extends Versioned<WorkforceScopeReplace> {
   /** Someone else saved another scope meanwhile. */
   conflict?: boolean
 }
@@ -32,8 +31,7 @@ export interface ScopeDraft extends Versioned<WorkforceScopeReplace> {
 interface Props {
   user: AdminUserRead
   effective: ReadonlySet<string>
-  /** Kept by the parent, so that opening another person keeps it. */
-  draft: Draft<ScopeDraft>
+  onEditState: (state: EditState) => void
 }
 
 type LocationScopeKind = Exclude<WorkforceScopeWrite['scope_kind'], 'organization'>
@@ -48,57 +46,39 @@ function scopeSetKey(entries: WorkforceScopeWrite[]): string {
   return entries.map(scopeKey).sort().join('\n')
 }
 
-/** Whether a draft would change the saved scope: what Save offers, and the list marks. */
-// eslint-disable-next-line react-refresh/only-export-components
-export function scopeChanged(draft: ScopeDraft | undefined, saved: Versioned<WorkforceScopeReplace> | undefined): boolean {
-  return draft !== undefined && scopeSetKey(draft.data.scopes ?? []) !== scopeSetKey(saved?.data.scopes ?? [])
+export function WorkforceScopeSection({ user, effective, onEditState }: Props): React.JSX.Element | null {
+  // Absences follow this scope too, whether they are read or recorded.
+  const viewPeople = ['workforce.people.view', 'leaves.view', 'leaves.edit'].some((cap) => effective.has(cap))
+  const manageCover = effective.has(DUTY_COVER_MANAGE_CAP)
+  if (user.role === 'admin' || !(viewPeople || manageCover)) return null
+  return <WorkforceScopeEditor key={user.id} userId={user.id} viewPeople={viewPeople} manageCover={manageCover} onEditState={onEditState} />
 }
 
-/** What a scope is for: seeing people, whose absences follow it too, and managing cover. */
-function scopeUses(user: AdminUserRead, effective: ReadonlySet<string>): { viewPeople: boolean; manageCover: boolean } {
-  const applies = user.role !== 'admin'
-  return {
-    viewPeople: applies && ['workforce.people.view', 'leaves.view', 'leaves.edit'].some((cap) => effective.has(cap)),
-    manageCover: applies && effective.has(DUTY_COVER_MANAGE_CAP),
-  }
-}
-
-// eslint-disable-next-line react-refresh/only-export-components
-export function hasWorkforceScope(user: AdminUserRead, effective: ReadonlySet<string>): boolean {
-  const { viewPeople, manageCover } = scopeUses(user, effective)
-  return viewPeople || manageCover
-}
-
-export function WorkforceScopeSection({ user, effective, draft }: Props): React.JSX.Element | null {
-  const { viewPeople, manageCover } = scopeUses(user, effective)
-  if (!(viewPeople || manageCover)) return null
-  return <WorkforceScopeEditor key={user.id} userId={user.id} viewPeople={viewPeople} manageCover={manageCover} draft={draft} />
-}
-
-function WorkforceScopeEditor({ userId, viewPeople, manageCover, draft: { value: draft, set: setDraft } }: {
+function WorkforceScopeEditor({ userId, viewPeople, manageCover, onEditState }: {
   userId: number
   viewPeople: boolean
   manageCover: boolean
-  draft: Draft<ScopeDraft>
+  onEditState: (state: EditState) => void
 }): React.JSX.Element {
   const { t } = useTranslation()
   const headingId = useId()
   const queryClient = useQueryClient()
-  const { queryKey } = workforceScopesQuery(userId)
+  const queryKey = ['user-workforce-scopes', userId] as const
+  /** `undefined` follows what is saved. */
+  const [draft, setDraft] = useState<ScopeDraft>()
   const [kind, setKind] = useState<LocationScopeKind>('department')
   const [department, setDepartment] = useState('')
   const [unit, setUnit] = useState('')
   const [post, setPost] = useState('')
-  const scopesRead = useKeptRead(workforceScopesQuery(userId))
+  const scopesRead = useKeptRead({
+    queryKey,
+    queryFn: () => api.getUserWorkforceScopes(userId),
+  })
   const { query: scopesQuery, refused } = scopesRead
-  // Refused, not merely unavailable: the unsaved choices go with the saved ones.
-  const dropDraft = useEffectEvent(() => setDraft(undefined))
-  useEffect(() => {
-    if (refused) dropDraft()
-  }, [refused])
-  const dirty = !refused && scopeChanged(draft, scopesRead.data)
-  // A draft already saved, though its answer was lost, gives way to the newer version.
-  const snapshot: ScopeDraft | undefined = refused ? undefined : dirty || draft?.conflict ? draft : scopesRead.data
+  const dirty = draft !== undefined && scopeSetKey(draft.data.scopes ?? []) !== scopeSetKey(scopesRead.data?.data.scopes ?? [])
+  // Saved after all, or refused: nothing here is unsaved any more.
+  if (draft !== undefined && (refused || !dirty)) setDraft(undefined)
+  const snapshot: ScopeDraft | undefined = draft ?? scopesRead.data
   const conflict = snapshot?.conflict === true
   const scopes = snapshot?.data.scopes ?? []
   const organization = scopes.some((entry) => entry.scope_kind === 'organization')
@@ -129,9 +109,7 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover, draft: { value:
       setDraft((current) => current && { ...current, etag })
     }
   }
-  const mutationKey = ['workforce-scope-write', userId]
   const mutation = useMutation({
-    mutationKey,
     mutationFn: (next: ScopeDraft) =>
       api.replaceUserWorkforceScopes(userId, next.etag, next.data),
     retry: false,
@@ -151,18 +129,16 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover, draft: { value:
         toast.error(t('access.permissions.scope.conflict'))
       } else {
         toast.error(apiErrorMessage(error))
-        // Perhaps this administrator's own access ended: ask again.
-        if (lostAccess(error)) void queryClient.invalidateQueries({ queryKey })
+        if (!lostAccess(error)) return
+        setDraft(undefined)
+        void refuse(queryClient, queryKey, error)
       }
     },
   })
-  // A save goes on when another person is opened in between.
-  const saving = useIsMutating({ mutationKey }) > 0
+  useReportEditState(mutation.isPending ? 'saving' : dirty ? 'unsaved' : 'clean', onEditState)
 
   const changeScopes = (next: WorkforceScopeWrite[]): void => {
-    if (!snapshot) return
-    const changed: ScopeDraft = { ...snapshot, data: { scopes: next } }
-    setDraft(conflict || scopeChanged(changed, scopesRead.data) ? changed : undefined)
+    if (snapshot) setDraft({ ...snapshot, data: { scopes: next } })
   }
   const chooseOrganization = (wholeOrganization: boolean): void => {
     changeScopes(wholeOrganization
@@ -220,7 +196,7 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover, draft: { value:
         scopesQuery.isError ? null : <Skeleton className="mt-4 h-24 w-full rounded-lg" />
       ) : (
         <div className="mt-4 space-y-4">
-          <fieldset disabled={saving} className="space-y-2">
+          <fieldset disabled={mutation.isPending} className="space-y-2">
             <legend className="sr-only">{title}</legend>
             <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
               <input
@@ -255,7 +231,7 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover, draft: { value:
                       <Button
                         type="button"
                         variant="ghost"
-                        disabled={saving}
+                        disabled={mutation.isPending}
                         aria-label={t('access.permissions.scope.remove', { name: scopeLabel(entry) })}
                         onClick={() => changeScopes(scopes.filter((item) => scopeKey(item) !== scopeKey(entry)))}
                         className="min-h-11 shrink-0"
@@ -276,7 +252,7 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover, draft: { value:
               ) : locationsQuery.isPending ? (
                 <p role="status" className="text-sm text-muted-foreground">{t('access.permissions.scope.locationsLoading')}</p>
               ) : (
-                <fieldset disabled={saving} className="grid min-w-0 gap-3 sm:grid-cols-2">
+                <fieldset disabled={mutation.isPending} className="grid min-w-0 gap-3 sm:grid-cols-2">
                   <legend className="sr-only">{t('access.permissions.scope.add')}</legend>
                   <label className="grid min-w-0 gap-1.5 text-xs font-semibold text-muted-foreground">
                     {t('access.permissions.scope.type')}
@@ -358,7 +334,7 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover, draft: { value:
               <Button
                 type="button"
                 variant="outline"
-                disabled={saving || scopesQuery.isFetching || scopesQuery.isError}
+                disabled={mutation.isPending || scopesQuery.isFetching || scopesQuery.isError}
                 onClick={() => setDraft(undefined)}
                 className="min-h-11"
               >
@@ -367,11 +343,11 @@ function WorkforceScopeEditor({ userId, viewPeople, manageCover, draft: { value:
             ) : null}
             <Button
               type="button"
-              disabled={!dirty || saving || scopesQuery.isFetching || scopesQuery.isError}
+              disabled={!dirty || mutation.isPending || scopesQuery.isFetching || scopesQuery.isError}
               onClick={() => mutation.mutate(snapshot)}
               className="min-h-11"
             >
-              {saving ? t('access.permissions.scope.saving') : t('access.permissions.scope.save')}
+              {mutation.isPending ? t('access.permissions.scope.saving') : t('access.permissions.scope.save')}
             </Button>
           </div>
         </div>

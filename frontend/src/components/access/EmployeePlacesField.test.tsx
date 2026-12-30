@@ -8,17 +8,16 @@ import { createQueryCache } from '@/lib/deviceCache'
 import i18n from '@/lib/i18n'
 
 import { EmployeePlacesSection } from './EmployeePlacesField'
-import { useDrafts } from './useDrafts'
 
 const everyone = 'All employees'
 const limited = 'Only employees from chosen places of work'
 const site: EmployeePlace = { site: 'al_wathba_1', duty_unit: null, duty_post: null }
 
-function Section({ places }: { places: EmployeePlace[] | null }): React.JSX.Element {
+const onEditState = vi.fn()
+function section(places: EmployeePlace[] | null): React.JSX.Element {
   const user = { id: 42, role: 'operator', employee_id: 'G42', employee_places: places } as AdminUserRead
-  return <EmployeePlacesSection user={user} seesEmployeesPage={false} draft={useDrafts<EmployeePlace[] | null>().of(42)} />
+  return <EmployeePlacesSection user={user} seesEmployeesPage={false} onEditState={onEditState} />
 }
-const section = (places: EmployeePlace[] | null) => <Section places={places} />
 
 function open(places: EmployeePlace[] | null) {
   const client = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })

@@ -17,12 +17,6 @@ export const userPermissionsQuery = (userId: number) => queryOptions({
   meta: { dropOnRefusal: true },
 })
 
-export const workforceScopesQuery = (userId: number) => queryOptions({
-  queryKey: ['user-workforce-scopes', userId],
-  queryFn: () => api.getUserWorkforceScopes(userId),
-  meta: { dropOnRefusal: true },
-})
-
 export const permissionRequestsQuery = queryOptions({
   queryKey: ['permission-requests'],
   queryFn: () => api.listPermissionRequests(),

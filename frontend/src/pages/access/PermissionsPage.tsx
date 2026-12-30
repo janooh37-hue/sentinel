@@ -1,36 +1,33 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useIsMutating, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, Eye, Search, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 
 import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { canLimitEmployees, EmployeePlacesSection } from '@/components/access/EmployeePlacesField'
 import { ServicePermissionsEditor } from '@/components/access/ServicePermissionsEditor'
-import { useDrafts } from '@/components/access/useDrafts'
-import { hasWorkforceScope, scopeChanged, WorkforceScopeSection, type ScopeDraft } from '@/components/access/WorkforceScopeSection'
+import type { EditState } from '@/components/access/editState'
+import { WorkforceScopeSection } from '@/components/access/WorkforceScopeSection'
 import { ServiceArtwork, type ServiceArtworkId } from '@/components/ui/service-artwork'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   api,
-  ApiError,
   apiErrorMessage,
   type AdminUserRead,
-  type EmployeePlace,
   type PermissionRequestRead,
   type TemplateMeta,
   type UserPermissionRead,
 } from '@/lib/api'
-import { authUsersQuery, permissionRequestsQuery, userPermissionsQuery, workforceScopesQuery } from '@/lib/accessQueries'
+import { authUsersQuery, permissionRequestsQuery, userPermissionsQuery } from '@/lib/accessQueries'
 import { useAuth } from '@/lib/authContext'
 import { QUICK_ACTION_IDS } from '@/lib/dashboardLayout'
 import { DUTY_COVER_READ_CAPS } from '@/lib/dutyCover'
-import { samePlaces } from '@/lib/employeePlaces'
 import { FRIDAY_DUTY_READ_CAPS } from '@/lib/fridayDutyAccess'
-import { useKeptRead } from '@/lib/keptRead'
+import { refuse, useKeptRead } from '@/lib/keptRead'
 import { BOOKS_LEDGER_CAP, canOpenPapers, EMAIL_CAP, RECORDS_CAP } from '@/lib/paperAccess'
 import { applyPermissionChanges, type AccessState, type PermissionChange } from '@/lib/permissionGroups'
 import {
@@ -41,6 +38,7 @@ import {
 import { cn } from '@/lib/utils'
 import { artworkForTemplate, emojiForTemplate } from '@/pages/application/formEmoji'
 import { lostAccess } from '@/pages/employees/useScopedRead'
+import { useDiscardGuard } from '@/pages/training/useDiscardGuard'
 
 interface PageBlueprintItem {
   key: string
@@ -392,6 +390,23 @@ function RequestStrip({
   )
 }
 
+/** The person's own limits. Opening someone else, or leaving, asks before unsaved ones go. */
+function PersonLimits({ user, effective }: { user: AdminUserRead; effective: ReadonlySet<string> }): React.JSX.Element {
+  const [places, setPlaces] = useState<EditState>('clean')
+  const [scope, setScope] = useState<EditState>('clean')
+  const states = [places, scope]
+  const guard = useDiscardGuard(states.includes('unsaved'), states.includes('saving'), () => {})
+  return (
+    <>
+      {canLimitEmployees(user.role) ? (
+        <EmployeePlacesSection user={user} seesEmployeesPage={effective.has('employees.view')} onEditState={setPlaces} />
+      ) : null}
+      <WorkforceScopeSection user={user} effective={effective} onEditState={setScope} />
+      {guard.confirm}
+    </>
+  )
+}
+
 /** Unsaved edits belong to the administrator who made them, not to the next account. */
 export function PermissionsPage(): React.JSX.Element {
   return <PermissionsWorkspace key={useAuth().user?.id} />
@@ -400,6 +415,7 @@ export function PermissionsPage(): React.JSX.Element {
 function PermissionsWorkspace(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
+  const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedUserParam = searchParams.get('user')
   const requestedUserId = requestedUserParam === null ? null : Number(requestedUserParam)
@@ -454,29 +470,6 @@ function PermissionsWorkspace(): React.JSX.Element {
     enabled: selectedUser != null,
   })
   const permissions = permissionsRead.data
-  const placeDrafts = useDrafts<EmployeePlace[] | null>()
-  const scopeDrafts = useDrafts<ScopeDraft>()
-  // An outage keeps unsaved edits. A refusal ends them all; a person who no longer exists, theirs.
-  const personGone = permissionsRead.query.error instanceof ApiError && permissionsRead.query.error.status === 404
-  if (usersRead.refused || capabilityCatalog.refused || (permissionsRead.refused && !personGone)) {
-    if (placeDrafts.ids.length > 0) placeDrafts.clear()
-    if (scopeDrafts.ids.length > 0) scopeDrafts.clear()
-  } else if (personGone && selectedId !== null) {
-    if (placeDrafts.of(selectedId).value !== undefined) placeDrafts.of(selectedId).set(undefined)
-    if (scopeDrafts.of(selectedId).value !== undefined) scopeDrafts.of(selectedId).set(undefined)
-  }
-  // What is saved for everyone with a scope draft, as last read; the open editor asks.
-  const scopedIds = scopeDrafts.ids
-  const savedScopes = useQueries({ queries: scopedIds.map((id) => ({ ...workforceScopesQuery(id), enabled: false })) })
-  const scopedAccess = useQueries({ queries: scopedIds.map((id) => ({ ...userPermissionsQuery(id), enabled: false })) })
-  /** Marked exactly when their editor offers Save. */
-  const unsaved = (user: AdminUserRead): boolean => {
-    const places = placeDrafts.of(user.id).value
-    if (places !== undefined && canLimitEmployees(user.role) && !samePlaces(places, user.employee_places)) return true
-    const at = scopedIds.indexOf(user.id)
-    return at !== -1 && scopeChanged(scopeDrafts.of(user.id).value, savedScopes[at]?.data) &&
-      hasWorkforceScope(user, new Set(scopedAccess[at]?.data?.effective))
-  }
   const effective = useMemo(() => new Set(permissions?.effective ?? []), [permissions?.effective])
   const access = useMemo<AccessState | null>(
     () =>
@@ -610,9 +603,9 @@ function PermissionsWorkspace(): React.JSX.Element {
       return { previous, queryKey }
     },
     onError: (error, _variables, context) => {
+      if (context && lostAccess(error)) void refuse(queryClient, context.queryKey, error)
       // Not when a refusal emptied it meanwhile.
-      if (context?.previous) queryClient.setQueryData<UserPermissionRead>(context.queryKey, (current) => current && context.previous)
-      if (context && lostAccess(error)) void queryClient.invalidateQueries({ queryKey: context.queryKey })
+      else if (context?.previous) queryClient.setQueryData<UserPermissionRead>(context.queryKey, (current) => current && context.previous)
       toast.error(
         typeof error === 'object' && error !== null && 'code' in error
           ? apiErrorMessage(error)
@@ -651,7 +644,7 @@ function PermissionsWorkspace(): React.JSX.Element {
   ]
 
   const selectUser = (user: AdminUserRead): void => {
-    if (user.role === 'admin') return
+    if (user.role === 'admin' || user.id === selectedId) return
     setSearchParams({ user: String(user.id) }, { replace: true })
   }
 
@@ -784,9 +777,6 @@ function PermissionsWorkspace(): React.JSX.Element {
                           >
                             {t(`access.roleName.${user.role}`)}
                           </span>
-                          {unsaved(user) ? (
-                            <span className="ms-1.5 text-xs text-warning">{t('access.permissions.unsaved')}</span>
-                          ) : null}
                           {adminUser ? (
                             <span className="ms-1 text-[0.62em] text-muted-foreground">
                               {t('access.permissions.mirror.adminNote')}
@@ -873,13 +863,8 @@ function PermissionsWorkspace(): React.JSX.Element {
                   </div>
 
                   <div className="p-5 sm:p-6">
-                    <EmployeePlacesSection
-                      key={`places-${selectedUser.id}`}
-                      user={selectedUser}
-                      seesEmployeesPage={effective.has('employees.view')}
-                      draft={placeDrafts.of(selectedUser.id)}
-                    />
-                    <WorkforceScopeSection user={selectedUser} effective={effective} draft={scopeDrafts.of(selectedUser.id)} />
+                    {/* Every navigation was asked about, so it starts afresh, even back to the same person. */}
+                    <PersonLimits key={`${selectedUser.id}:${location.key}`} user={selectedUser} effective={effective} />
                     {access ? (
                       <ServicePermissionsEditor
                         key={selectedUser.id}

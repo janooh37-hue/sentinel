@@ -10370,7 +10370,6 @@
       "off": "متوقف",
       "onCount": "المفعّل {{on}} من {{total}}",
       "changed": "مختلف عن الدور",
-      "unsaved": "تغييرات غير محفوظة",
       "changedCount_zero": "لا اختلاف عن الدور",
       "changedCount_one": "اختلاف واحد عن الدور",
       "changedCount_two": "اختلافان عن الدور",

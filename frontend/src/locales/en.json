@@ -9631,7 +9631,6 @@
       "off": "Off",
       "onCount": "{{on}} of {{total}} on",
       "changed": "Different from the role",
-      "unsaved": "Unsaved changes",
       "changedCount_one": "{{count}} different from the role",
       "changedCount_other": "{{count}} different from the role",
       "resetGroup": "Reset to the role",
