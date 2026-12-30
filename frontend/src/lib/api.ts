@@ -225,6 +225,7 @@ export type EmployeeListResponse = Omit<
 export type EmployeeLookupItem = components['schemas']['EmployeeLookupItem']
 export type EmployeeLookupRead = components['schemas']['EmployeeLookupRead']
 export type EmployeeLookupResponse = components['schemas']['EmployeeLookupResponse']
+export type EmployeeSuggestion = components['schemas']['EmployeeSuggestion']
 export type EmployeeCreate = components['schemas']['EmployeeCreate']
 export type EmployeeBulkRow = components['schemas']['EmployeeBulkRow']
 export type EmployeeBulkCheck = components['schemas']['EmployeeBulkCheck']
@@ -656,7 +657,13 @@ export interface AdminUserRead {
   /** The approving account for a `fleet_reporter`; null for other roles.
    * Set via `api.setLineManager`. */
   line_manager_user_id: number | null
+  /** Places of work whose employees this account may choose; null is everyone. */
+  employee_places: EmployeePlace[] | null
 }
+
+/** A site, a unit there (`duty_unit`), or one duty location in it (`duty_post`). */
+export type EmployeePlace = Required<components['schemas']['EmployeePlace']>
+export type PlaceOfWork = Required<components['schemas']['PlaceOfWorkRead']>
 
 export interface AdminUserCreateRequest {
   email: string
@@ -665,6 +672,7 @@ export interface AdminUserCreateRequest {
   role: UserRole
   /** Differences from the role, saved with the account itself. */
   permissions: InitialPermission[]
+  employee_places: EmployeePlace[] | null
 }
 
 export interface InitialPermission {
@@ -1002,6 +1010,11 @@ export interface ImportedDocRead {
 }
 // `your_step_kind` is now in the generated schema (gen:api, Task 8); drop the
 // hand-narrowed augment so the wider `string | null` from the schema stays intact.
+export interface BookVersionFields {
+  fields: Record<string, unknown>
+  /** Everyone the record already names, even outside the reader's own lists. */
+  employees: Pick<EmployeeLookupItem, 'id' | 'name_en' | 'name_ar'>[]
+}
 export type BookRead = components['schemas']['BookRead'] & {
   doc_manager_user_id?: number | null
   doc_manager_name?: string | null
@@ -1747,6 +1760,8 @@ export const api = {
     request<CompletenessSummaryOut>('GET', '/employees/completeness'),
   listEmployeeNationalities: () =>
     request<EmployeeNationality[]>('GET', '/employees/nationalities'),
+  listEmployeeSuggestions: () =>
+    request<EmployeeSuggestion[]>('GET', '/employees/suggestions'),
   createEmployee: (payload: EmployeeCreate) =>
     request<EmployeeRead>('POST', '/employees', payload),
   downloadEmployeeListTemplate: (): Promise<Blob> =>
@@ -2700,8 +2715,8 @@ export const api = {
     request<BookRead>('GET', `/books/by-ref/${encodeURIComponent(ref)}`),
   /** GET /books/{id}/versions/{vid}/fields — raw stored fields for revise-mode
    * prefill (the detail payload only exposes has_fields). */
-  getBookVersionFields: (bookId: number, versionId: number): Promise<{ fields: Record<string, unknown> }> =>
-    request<{ fields: Record<string, unknown> }>('GET', `/books/${bookId}/versions/${versionId}/fields`),
+  getBookVersionFields: (bookId: number, versionId: number): Promise<BookVersionFields> =>
+    request<BookVersionFields>('GET', `/books/${bookId}/versions/${versionId}/fields`),
   createBook: (body: BookCreate) => request<BookRead>('POST', '/books', body),
   deriveBook: (id: number, body: BookDeriveRequest) =>
     request<WordSessionRead>('POST', `/books/${id}/derive`, body),
@@ -3351,8 +3366,11 @@ export const api = {
    * it is never retained or shown again after this call returns. */
   createAuthUser: (body: AdminUserCreateRequest) =>
     request<AdminUserCreateResult>('POST', '/auth/users', body),
-  approveAuthUser: (id: number, role: string, employee_id: string | null, permissions: InitialPermission[]) =>
-    request<AdminUserRead>('POST', `/auth/users/${id}/approve`, { role, employee_id, permissions }),
+  approveAuthUser: (id: number, body: Pick<AdminUserCreateRequest, 'role' | 'employee_id' | 'permissions' | 'employee_places'>) =>
+    request<AdminUserRead>('POST', `/auth/users/${id}/approve`, body),
+  listPlacesOfWork: () => request<PlaceOfWork[]>('GET', '/auth/employee-places'),
+  setEmployeePlaces: (id: number, places: EmployeePlace[] | null) =>
+    request<AdminUserRead>('PUT', `/auth/users/${id}/employee-places`, { places }),
   rejectAuthUser: (id: number, reason?: string | null) =>
     request<AdminUserRead>('POST', `/auth/users/${id}/reject`, { reason }),
   resetAuthPassword: (id: number, password: string) =>

@@ -140,6 +140,7 @@ import {
 } from './resignationDate'
 import { differs, held, paperValues, snapshot, type FormSnapshot } from './draftChange'
 import { FieldDefaultContext, FieldLoadingContext } from '@/components/application/fieldDefaults'
+import { RecordEmployeesContext, type RecordEmployee } from '@/components/application/recordEmployees'
 
 type InmateEntryMode = 'create' | 'upload' | 'stats'
 
@@ -365,6 +366,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   // The company form picked by hand; undefined until touched, so a revision
   // starts from the choice made on the version it corrects.
   const [pickedStationery, setPickedStationery] = useState<StationeryId | null>()
+  // Whom the revision just filed names; the form stays open about them.
+  const [filedEmployees, setFiledEmployees] = useState<readonly RecordEmployee[]>([])
   // General Book plain-path body-mode toggle (M5-1: editor hidden, word-only).
   // 'word' = body written in Word; kept typed so revert is one char change.
   const [chosenBodyMode, setBodyMode] = useState<'editor' | 'word'>('word')
@@ -717,16 +720,22 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     queryKey: ['books', reviseBookId, 'revise-fields'],
     enabled: reviseBookId !== null && !!reviseBookQuery.data,
     staleTime: Infinity,
-    queryFn: async (): Promise<{ fields: Record<string, unknown>; stationery: StationeryId | null } | null> => {
+    queryFn: async (): Promise<{
+      fields: Record<string, unknown>
+      stationery: StationeryId | null
+      employees: RecordEmployee[]
+    } | null> => {
       const versions = reviseBookQuery.data?.versions ?? []
       const latest = versions[versions.length - 1]
       if (!latest) return null
-      const { fields } = await api.getBookVersionFields(reviseBookId!, latest.id)
+      const { fields, employees } = await api.getBookVersionFields(reviseBookId!, latest.id)
       const { _stationery, ...rest } = fields as Record<string, unknown>
-      return { fields: rest, stationery: (_stationery as StationeryId | undefined) ?? null }
+      return { fields: rest, stationery: (_stationery as StationeryId | undefined) ?? null, employees }
     },
   })
   const reviseFields = reviseFieldsQuery.data?.fields ?? null
+  const recordEmployees = reviseFieldsQuery.data?.employees ?? filedEmployees
+  const employeeOnForm = employeeQuery.data ?? recordEmployees.find((employee) => employee.id === selectedEmployee)
   const stationery = pickedStationery === undefined ? reviseFieldsQuery.data?.stationery ?? null : pickedStationery
   const { data: paperRules } = useFormPapers({ enabled: !scoped }) // A scoped role may not read them and gets no choice.
   // Left to the numbers, a release list follows the people on it: its form is
@@ -1198,10 +1207,11 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
           setReviseParam(null)
           // Its fields go with it; the form still on screen keeps the choice.
           setPickedStationery(stationery)
+          setFiledEmployees(recordEmployees)
         }
       }
     },
-    [qc, selectedTemplate, t, i18n.language, setReviseParam, onRevisionFiled, reviseBookId, stationery, ledgerReturn, navigate,
+    [qc, selectedTemplate, t, i18n.language, setReviseParam, onRevisionFiled, reviseBookId, stationery, recordEmployees, ledgerReturn, navigate,
       removeSentDraft, settleDraft, retireOutdatedPreview],
   )
 
@@ -1868,6 +1878,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
               </div>
 
               {/* Tab content */}
+              <RecordEmployeesContext.Provider value={recordEmployees}>
               {activeTab === 'notification' && selectedTemplate && (
                 <ServiceNotificationTab service={selectedTemplate} />
               )}
@@ -2099,7 +2110,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                     />
                   )}
 
-                  {lastSaved && canSendMail && !isAdminCategory && selectedEmployee && employeeQuery.data && (
+                  {lastSaved && canSendMail && !isAdminCategory && selectedEmployee && employeeOnForm && (
                     <div className="mt-4 flex justify-end">
                       <Button
                         type="button"
@@ -2123,8 +2134,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                             docId: lastSaved.docId,
                             ref: lastSaved.ref,
                             employeeId: selectedEmployee,
-                            nameEn: employeeQuery.data.name_en ?? '',
-                            nameAr: employeeQuery.data.name_ar ?? null,
+                            nameEn: employeeOnForm.name_en,
+                            nameAr: employeeOnForm.name_ar ?? null,
                             formKind: selectedTemplate,
                             classificationCode: isGeneralBookForm
                               ? classificationCode
@@ -2152,6 +2163,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                   )}
                 </div>
               )}
+              </RecordEmployeesContext.Provider>
             </section>
           </div>
         )}

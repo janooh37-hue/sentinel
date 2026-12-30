@@ -715,7 +715,16 @@ def test_upgrade_mirrors_historical_branches_without_inventing_views(tmp_path: P
     try:
         command.upgrade(config, "0134_document_owner_index")
         with Session(engine) as db:
-            ids = [make_user(db, email=f"user{i}@example.test").id for i in range(6)]
+            # Plain SQL: the model maps ``users`` columns that later revisions add.
+            ids = [
+                db.connection()
+                .exec_driver_sql(
+                    "INSERT INTO users(email,password_hash) VALUES(?,'x')",
+                    (f"user{i}@example.test",),
+                )
+                .lastrowid
+                for i in range(6)
+            ]
             db.connection().exec_driver_sql(
                 "INSERT INTO book_recipients(book_id,user_id,sent_by_user_id,purpose,created_at) VALUES(1,?,?, 'info', ?)",
                 [

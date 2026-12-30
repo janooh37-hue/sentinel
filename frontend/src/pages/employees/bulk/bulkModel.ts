@@ -1,4 +1,4 @@
-import type { EmployeeBulkRow, EmployeeLookupItem } from '@/lib/api'
+import type { EmployeeBulkRow, EmployeeSuggestion } from '@/lib/api'
 import { postsForUnit, unitOptions } from '@/lib/dutyUnits'
 import { formatDmy } from '@/lib/formatDmy'
 
@@ -74,10 +74,10 @@ export function allCorrections(row: EmployeeBulkRow, draft: BulkDraft = {}): Bul
 }
 
 /** Places already in use, to pick instead of typing a second spelling. */
-export function placeOptions(roster: readonly EmployeeLookupItem[], unit: string): Record<(typeof PLACE_FIELDS)[number], string[]> {
+export function placeOptions(suggestions: readonly EmployeeSuggestion[], unit: string): Record<(typeof PLACE_FIELDS)[number], string[]> {
   return {
-    department: [...new Set(roster.map((person) => person.department?.trim() ?? ''))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ar')),
-    duty_unit: unitOptions(roster),
-    duty_post: postsForUnit(roster, unit.trim()),
+    department: [...new Set(suggestions.map((person) => person.department?.trim() ?? ''))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ar')),
+    duty_unit: unitOptions(suggestions),
+    duty_post: postsForUnit(suggestions, unit.trim()),
   }
 }

@@ -577,6 +577,36 @@ grants count; a temporary grant never creates standing organization scope, even
 before it expires. Existing narrower scope assignments remain unchanged; the
 fixed-scope inmate and fleet reporters are excluded.
 
+**Employees an account may choose.** `users.employee_places` limits the employee lists in
+Reports and the other services to places of work: a site, a unit there, or one duty location
+(`employee_place_service`). Null is everyone, and the person's own record is always
+included. It is separate from the workforce scope above: it changes neither attendance nor the
+Employees page, which `employees.view` still opens in full. The shared and vehicle lookups,
+and every save that takes an employee from them (service forms and their message preview,
+Reports, vehicles, item permits, training, uniform issues, leaves, new absences, duty
+transfer, scans routed or confirmed to an employee, vault filing and the inmate register),
+answer `EMPLOYEE_NOT_FOUND` for someone outside it. A record that already names an employee
+may keep them, and gives their name itself, since the lookup refuses them; so may an absence
+that runs on from a recorded one. Scan Inbox leaves out proposed employees the account may
+not choose. The employee an email is linked to is only a label, limited in the list alone,
+so a reply about someone else still goes out.
+
+Not limited:
+
+- Work on what is already recorded: uniform returns (`POST /uniform/returns` takes back only
+  what the person holds), and editing or removing an absence (workforce scope).
+- Work from the Employees page: profiles, `POST /duty/transfer` for a holder of
+  `employees.edit`, `POST /expiry/review` and `POST /expiry/renew`. Its unit, post and
+  position suggestions come from `GET /employees/suggestions` (`employees.view`), which
+  names nobody.
+- `POST /submitters` (`submitters.manage`).
+- Areas with their own staff list: temporary duty cover (workforce scope), the armoury, the
+  time sheet, Friday Duty and WhatsApp messages.
+
+An administrator sets it with the account, on approval,
+or later with `PUT /auth/users/{id}/employee-places`. A new employee picker must read one of
+those lookups, and its save must call `require_selectable`.
+
 **Friday Duty.** In **Permissions studio → Duty & attendance**, View (`friday_duty.view`)
 allows staff to read and download issued site-wide rosters, including previous
 issued revisions. It does not reveal proposals or drafts. Manage
@@ -647,7 +677,8 @@ session and a published working copy answer to the Record's own classification
 take `permissions`, the differences from the role. They are saved in the same transaction as
 the account, so a refused permission creates nothing. Approval replaces any earlier overrides.
 `GET /auth/roles/{role}/permissions` returns what a role starts with. Copying another person
-leaves out temporary grants, Secret clearance and the attendance scope.
+leaves out temporary grants, Secret clearance and the attendance scope; the places of work
+(§10) are copied.
 
 **Migration `0154_books_ledger_capability`** copies every role row and user override of
 `books.view` to `books.ledger` with the same effect and expiry, so nobody's access changes.

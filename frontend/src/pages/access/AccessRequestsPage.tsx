@@ -52,13 +52,15 @@ import {
   type AdminUserCreateResult,
   type AdminUserRead,
   type AuditEntryRead,
-  type InitialPermission,
 } from '@/lib/api'
+import { authUsersQuery } from '@/lib/accessQueries'
 import { useAuth } from '@/lib/authContext'
 import { copyToClipboard } from '@/lib/clipboard'
+import { useKeptRead } from '@/lib/keptRead'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { useNewAccountAccess } from '@/components/access/NewAccountAccess'
 import { PermissionRequestsTab } from '@/components/access/PermissionRequestsTab'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -81,6 +83,8 @@ import {
 } from '@/components/ui/select'
 import { EmployeePicker } from '@/pages/application/EmployeePicker'
 
+/** What an approval sets with the account. */
+type ApproveBody = Parameters<typeof api.approveAuthUser>[1]
 type Role = 'admin' | 'manager' | 'operator' | 'inmate_reporter' | 'fleet_reporter'
 type TabId = 'pending' | 'active' | 'suspended' | 'history' | 'permission-requests'
 
@@ -338,7 +342,7 @@ function RequestCard({
 }: {
   req: AdminUserRead
   approving: boolean
-  onApprove: (role: Role, employeeId: string | null, permissions: InitialPermission[]) => void
+  onApprove: (body: ApproveBody) => void
   onReject: () => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -349,7 +353,7 @@ function RequestCard({
   // verification. A real search result or explicit "no link" must be chosen.
   const [employeeId, setEmployeeId] = useState<string | null>(null)
   const [noLink, setNoLink] = useState(false)
-  const { permissions, section: accessSection } = useNewAccountAccess(role, open)
+  const { permissions, employeePlaces, section: accessSection } = useNewAccountAccess(role, employeeId, open)
   const linkChosen = noLink || employeeId !== null
 
   function selectEmployee(id: string | null): void {
@@ -449,7 +453,9 @@ function RequestCard({
             disabled={approving || (open && (!linkChosen || permissions === null))}
             onClick={() => {
               if (!open) setOpen(true)
-              else if (permissions !== null) onApprove(role, noLink ? null : employeeId, permissions)
+              else if (permissions !== null) {
+                onApprove({ role, employee_id: noLink ? null : employeeId, permissions, employee_places: employeePlaces })
+              }
             }}
             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-[0.82em] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-60 pointer-coarse:min-h-[44px] md:flex-none"
           >
@@ -1000,7 +1006,7 @@ function CreateAccountPanel({
     onError: (e) => setFieldError(apiErrorMessage(e)),
   })
 
-  const { permissions, section: accessSection } = useNewAccountAccess(role)
+  const { permissions, employeePlaces, section: accessSection } = useNewAccountAccess(role, employeeId)
   const canSubmit = email.trim().length > 0 && (noEmployee || employeeId !== null) && permissions !== null
 
   function selectEmployee(id: string | null): void {
@@ -1022,6 +1028,7 @@ function CreateAccountPanel({
       display_name: displayNameInput.trim() || null,
       role,
       permissions,
+      employee_places: employeePlaces,
     })
   }
 
@@ -1157,7 +1164,12 @@ function CreateAccountPanel({
 // Page
 // ---------------------------------------------------------------------------
 
+/** Unsaved choices belong to the administrator who made them, not to the next account. */
 export function AccessRequestsPage(): React.JSX.Element {
+  return <AccessRequestsWorkspace key={useAuth().user?.id} />
+}
+
+function AccessRequestsWorkspace(): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const isMobile = useIsMobile()
   const tabsRef = useRef<HTMLDivElement>(null)
@@ -1193,17 +1205,15 @@ export function AccessRequestsPage(): React.JSX.Element {
   const [busyUserId, setBusyUserId] = useState<number | undefined>(undefined)
   const [showCreatePanel, setShowCreatePanel] = useState(false)
 
-  const usersQuery = useQuery({
-    queryKey: ['auth-users'],
-    queryFn: () => api.listAuthUsers(),
-  })
+  const usersRead = useKeptRead(authUsersQuery)
+  const usersQuery = usersRead.query
   const auditQuery = useQuery({
     queryKey: ['auth-audit'],
     queryFn: () => api.listAuthAudit(80),
     enabled: tab === 'history',
   })
 
-  const users = useMemo(() => usersQuery.data ?? [], [usersQuery.data])
+  const users = useMemo(() => usersRead.data ?? [], [usersRead.data])
   const { pending, active, suspended } = useMemo(
     () => ({
       pending: users.filter((u) => u.status === 'pending'),
@@ -1222,12 +1232,7 @@ export function AccessRequestsPage(): React.JSX.Element {
   }
 
   const approveMut = useMutation({
-    mutationFn: ({ id, role, employeeId, permissions }: {
-      id: number
-      role: Role
-      employeeId: string | null
-      permissions: InitialPermission[]
-    }) => api.approveAuthUser(id, role, employeeId, permissions),
+    mutationFn: ({ id, body }: { id: number; body: ApproveBody }) => api.approveAuthUser(id, body),
     onMutate: ({ id }) => setApprovingId(id),
     onSuccess: (u) => {
       toast.success(t('access.toast.approved', { name: displayName(u) }))
@@ -1337,7 +1342,13 @@ export function AccessRequestsPage(): React.JSX.Element {
 
   // Defensive: route already admin-gates, but if a non-admin reaches here the
   // /auth/users call 403s — show a clean notice instead of an error toast loop.
-  if (usersQuery.isError && usersQuery.error instanceof ApiError && usersQuery.error.status === 403) {
+  if (usersRead.refused) {
+    // A dialog left open would come back with the person it was about.
+    if (rejectTarget) setRejectTarget(null)
+    if (resetTarget) setResetTarget(null)
+    if (roleTarget) setRoleTarget(null)
+    if (linkTarget) setLinkTarget(null)
+    if (disableTarget) setDisableTarget(null)
     return (
       <div className="flex flex-1 items-center justify-center bg-background p-8">
         <EmptyState icon={Lock} message={t('access.notAuthorized')} />
@@ -1397,13 +1408,17 @@ export function AccessRequestsPage(): React.JSX.Element {
           <TabButton active={tab === 'permission-requests'} count={null} label={t(isMobile ? 'access.permReq.tabShort' : 'access.permReq.tab')} onClick={() => setTab('permission-requests')} />
         </div>
 
+        {usersRead.refreshFailed && (
+          <DashboardAlert className="mb-4" message={t('common.refreshFailed')} onRetry={usersQuery.refetch} />
+        )}
+
         {usersQuery.isPending && tab !== 'history' && tab !== 'permission-requests' ? (
           <div className="space-y-3">
             {[1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-20 w-full rounded-2xl" />
             ))}
           </div>
-        ) : usersQuery.isError && tab !== 'history' && tab !== 'permission-requests' ? (
+        ) : usersRead.failed && tab !== 'history' && tab !== 'permission-requests' ? (
           <EmptyState icon={Inbox} message={t('access.loadError')} className="py-12"
             actionLabel={t('common.retry')} onAction={() => void usersQuery.refetch()} />
         ) : (
@@ -1423,8 +1438,8 @@ export function AccessRequestsPage(): React.JSX.Element {
                       key={req.id}
                       req={req}
                       approving={approvingId === req.id}
-                      onApprove={(role, employeeId, permissions) =>
-                        approveMut.mutate({ id: req.id, role, employeeId, permissions })
+                      onApprove={(body) =>
+                        approveMut.mutate({ id: req.id, body })
                       }
                       onReject={() => setRejectTarget(req)}
                     />

@@ -486,6 +486,26 @@ describe('ApplicationPage generated handoff reset', () => {
     expect(await screen.findByRole('combobox', { name: 'Company form' })).toHaveValue('protect')
   })
 
+  it('names the person on a returned form the user may no longer choose, and still adds it to an email', async () => {
+    mobile.value = true
+    mockedApi.getEmployeeLookup.mockRejectedValue(new ApiError(404, 'EMPLOYEE_NOT_FOUND', 'Not found'))
+    mockedApi.getBook.mockResolvedValue({ id: 42, versions: [{ id: 9 }] } as never)
+    mockedApi.getBookVersionFields.mockResolvedValue({
+      fields: { notes: 'Revised' },
+      employees: [{ id: 'G1', name_en: 'Moved Person', name_ar: null }],
+    })
+    const user = userEvent.setup()
+    renderPage('/services/demo?employee_id=G1&revise=42')
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('Revised'))
+    await startPendingSave(user)
+    expect(await screen.findByText('Moved Person')).toBeVisible()
+    await act(async () => jobStatusState.handlers.get('job-2')?.(completedSavedJob('job-2')))
+
+    expect(await screen.findByRole('button', { name: en.basket.add })).toBeVisible()
+    expect(screen.getByText('Moved Person')).toBeVisible()
+    expect(screen.queryByText(en.application.employeePicker.selectedLoadError)).not.toBeInTheDocument()
+  })
+
   it('says when the company form choice did not load, and offers it after a retry', async () => {
     const user = userEvent.setup()
     mockedApi.getFormPapers.mockRejectedValue(new Error('503'))

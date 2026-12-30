@@ -34,6 +34,7 @@ from app.schemas.notify import (
 from app.services import (
     book_service,
     document_service,
+    employee_place_service,
     message_template_service,
     notify_dispatch,
     sms_templates,
@@ -160,6 +161,7 @@ def preview(
             category_id=document_service.record_category_for_template(payload.template_id),
             service_id=document_service.effective_document_service(payload.template_id),
         )
+    revise_book = None
     if payload.revise_of_book_id is not None:
         from app.db.models import Book
 
@@ -167,6 +169,9 @@ def preview(
         if revise_book is not None and revise_book.deleted_at is not None:
             revise_book = None
         book_service.require_revise_access(db, user, revise_book)
+    employee_place_service.require_selectable(
+        db, user, payload.employee_id, keeping=employee_place_service.named_by(revise_book)
+    )
     return message_template_service.preview(db, payload)
 
 

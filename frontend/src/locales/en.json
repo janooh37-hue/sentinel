@@ -9360,7 +9360,7 @@
       "startRole": "{{role}} role",
       "startLedger": "Books Ledger and General Book only",
       "startPerson": "Same as another person",
-      "copyHint": "Temporary access, Secret clearance and the attendance scope are not copied.",
+      "copyHint": "Temporary access, Secret clearance and the attendance scope are not copied. Their places of work are.",
       "ledgerHint": "No Records page and no Email. Choose the General Book categories below.",
       "adminAccess": "An admin always has full access."
     },
@@ -9463,7 +9463,8 @@
         "disable": "Disabled",
         "reactivate": "Restored",
         "password_setup": "Password set up",
-        "set_line_manager": "Line manager changed"
+        "set_line_manager": "Line manager changed",
+        "set_employee_places": "Employee list changed"
       }
     },
     "reject": {
@@ -9657,6 +9658,28 @@
       "selectAll": "All",
       "selectNone": "None",
       "serviceOtherHint": "Manual register entries, unfinished Word drafts and retired forms."
+    },
+    "places": {
+      "title": "Employees this person can choose",
+      "hint": "In Reports and every other service that asks for an employee.",
+      "everyone": "All employees",
+      "limited": "Only employees from chosen places of work",
+      "addOwn": "Add their own place:",
+      "chosen": "Chosen places",
+      "remove": "Remove {{place}}",
+      "none": "No place chosen yet. Until you choose one, the list shows only their own name.",
+      "total_one": "{{count}} employee will be listed",
+      "total_other": "{{count}} employees will be listed",
+      "search": "Search places of work and duty locations…",
+      "list": "Places of work",
+      "staff_one": "{{count}} employee",
+      "staff_other": "{{count}} employees",
+      "showLocations": "Duty locations in {{place}}",
+      "employeesPage": "The Employees page is still on for this person and shows everyone.",
+      "loadError": "Couldn't load the places of work.",
+      "save": "Save places",
+      "saving": "Saving…",
+      "saved": "Employee list saved."
     }
   },
   "whatsapp": {

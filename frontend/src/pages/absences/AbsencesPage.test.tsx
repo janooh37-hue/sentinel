@@ -335,8 +335,10 @@ describe('AbsencesPage', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     fireEvent.click(retry)
     await screen.findByText('no call')
+    // The router renders a navigation as a transition, which may follow the register.
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/absences'))
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.queryByDisplayValue('Private draft')).toBeNull()
-    expect(screen.getByTestId('location').textContent).toBe('/absences')
   })
 
   it.each(['saved', 'denied'])('does not go back twice when a pending edit is %s', async (outcome) => {

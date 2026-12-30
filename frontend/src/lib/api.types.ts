@@ -635,6 +635,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/employee-places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Places Of Work
+         * @description The places an account's employee lists can be limited to.
+         */
+        get: operations["list_places_of_work_api_v1_auth_employee_places_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/users/{user_id}/employee-places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Employee Places
+         * @description Limit the employees an account may choose to these places of work.
+         */
+        put: operations["set_employee_places_api_v1_auth_users__user_id__employee_places_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/users/{user_id}/permissions/bulk": {
         parameters: {
             query?: never;
@@ -845,7 +885,7 @@ export interface paths {
         };
         /**
          * Lookup Employees
-         * @description Search employee identities for services without granting profile access.
+         * @description Search the employees the caller may choose, without granting profile access.
          */
         get: operations["lookup_employees_api_v1_employees_lookup_get"];
         put?: never;
@@ -982,6 +1022,26 @@ export interface paths {
          * @description The country catalog an employee's nationality is chosen from (reference data).
          */
         get: operations["list_employee_nationalities_api_v1_employees_nationalities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Employee Suggestions
+         * @description Places and positions in use, suggested on the Employees page. Names nobody.
+         */
+        get: operations["list_employee_suggestions_api_v1_employees_suggestions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -11610,6 +11670,8 @@ export interface components {
             role: "operator" | "manager" | "admin" | "inmate_reporter" | "fleet_reporter";
             /** Permissions */
             permissions?: components["schemas"]["InitialPermission"][];
+            /** Employee Places */
+            employee_places?: components["schemas"]["EmployeePlace"][] | null;
         };
         /**
          * AdminUserCreateResult
@@ -11654,6 +11716,8 @@ export interface components {
             password_change_required: boolean;
             /** Line Manager User Id */
             line_manager_user_id?: number | null;
+            /** Employee Places */
+            employee_places?: components["schemas"]["EmployeePlace"][] | null;
         };
         /** AnnouncementOut */
         AnnouncementOut: {
@@ -11885,6 +11949,8 @@ export interface components {
             employee_id: string | null;
             /** Permissions */
             permissions?: components["schemas"]["InitialPermission"][] | null;
+            /** Employee Places */
+            employee_places?: components["schemas"]["EmployeePlace"][] | null;
         };
         /** ApprovedViolationImportRead */
         ApprovedViolationImportRead: {
@@ -13992,6 +14058,10 @@ export interface components {
             submitted_by_name?: string | null;
             /** Submitted By Name Ar */
             submitted_by_name_ar?: string | null;
+            /** Submitted By Title */
+            submitted_by_title?: string | null;
+            /** Submitted By Title Ar */
+            submitted_by_title_ar?: string | null;
             /** Submitted By G */
             submitted_by_g?: string | null;
             /** Created By User Id */
@@ -17320,6 +17390,21 @@ export interface components {
             /** Aliases */
             aliases: string[];
         };
+        /**
+         * EmployeePlace
+         * @description A site, a unit there, or one duty location in that unit.
+         */
+        EmployeePlace: {
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
+            /** Duty Unit */
+            duty_unit?: string | null;
+            /** Duty Post */
+            duty_post?: string | null;
+        };
         /** EmployeeRead */
         EmployeeRead: {
             /** Id */
@@ -17450,6 +17535,22 @@ export interface components {
             ledger_count: number;
             /** Tenure Years */
             tenure_years: number;
+        };
+        /**
+         * EmployeeSuggestion
+         * @description One combination of place and position in use, without who holds it.
+         */
+        EmployeeSuggestion: {
+            /** Department */
+            department: string | null;
+            /** Duty Unit */
+            duty_unit: string | null;
+            /** Duty Post */
+            duty_post: string | null;
+            /** Position */
+            position: string | null;
+            /** Position Ar */
+            position_ar: string | null;
         };
         /**
          * EmployeeTrainingItem
@@ -22001,6 +22102,23 @@ export interface components {
             /** Nationality */
             nationality?: string | null;
         };
+        /**
+         * PlaceOfWorkRead
+         * @description A place of work and the employees recorded exactly there.
+         */
+        PlaceOfWorkRead: {
+            /**
+             * Site
+             * @enum {string}
+             */
+            site: "al_wathba_1" | "al_wathba_2";
+            /** Duty Unit */
+            duty_unit?: string | null;
+            /** Duty Post */
+            duty_post?: string | null;
+            /** Employee Ids */
+            employee_ids: string[];
+        };
         /** PostDetail */
         PostDetail: {
             /** Id */
@@ -23499,6 +23617,11 @@ export interface components {
             lock_layout: string;
             /** Device Cache Key */
             device_cache_key?: string | null;
+        };
+        /** SetEmployeePlacesRequest */
+        SetEmployeePlacesRequest: {
+            /** Places */
+            places: components["schemas"]["EmployeePlace"][] | null;
         };
         /**
          * SetLineManagerRequest
@@ -29494,6 +29617,70 @@ export interface operations {
             };
         };
     };
+    list_places_of_work_api_v1_auth_employee_places_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceOfWorkRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    set_employee_places_api_v1_auth_users__user_id__employee_places_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetEmployeePlacesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     set_user_permissions_bulk_api_v1_auth_users__user_id__permissions_bulk_put: {
         parameters: {
             query?: never;
@@ -30183,6 +30370,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeNationalityOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_employee_suggestions_api_v1_employees_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeSuggestion"][];
                 };
             };
             /** @description Validation Error */

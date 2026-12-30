@@ -1642,6 +1642,105 @@
         ]
       }
     },
+    "/api/v1/auth/employee-places": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "List Places Of Work",
+        "description": "The places an account's employee lists can be limited to.",
+        "operationId": "list_places_of_work_api_v1_auth_employee_places_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlaceOfWorkRead"
+                  },
+                  "title": "Response List Places Of Work Api V1 Auth Employee Places Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/users/{user_id}/employee-places": {
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Set Employee Places",
+        "description": "Limit the employees an account may choose to these places of work.",
+        "operationId": "set_employee_places_api_v1_auth_users__user_id__employee_places_put",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetEmployeePlacesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/auth/users/{user_id}/permissions/bulk": {
       "put": {
         "tags": [
@@ -2408,7 +2507,7 @@
           "employees"
         ],
         "summary": "Lookup Employees",
-        "description": "Search employee identities for services without granting profile access.",
+        "description": "Search the employees the caller may choose, without granting profile access.",
         "operationId": "lookup_employees_api_v1_employees_lookup_get",
         "responses": {
           "200": {
@@ -2768,6 +2867,47 @@
                     "$ref": "#/components/schemas/EmployeeNationalityOut"
                   },
                   "title": "Response List Employee Nationalities Api V1 Employees Nationalities Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/employees/suggestions": {
+      "get": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "List Employee Suggestions",
+        "description": "Places and positions in use, suggested on the Employees page. Names nobody.",
+        "operationId": "list_employee_suggestions_api_v1_employees_suggestions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EmployeeSuggestion"
+                  },
+                  "title": "Response List Employee Suggestions Api V1 Employees Suggestions Get"
                 }
               }
             }
@@ -44451,6 +44591,21 @@
             "type": "array",
             "maxItems": 400,
             "title": "Permissions"
+          },
+          "employee_places": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EmployeePlace"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Places"
           }
         },
         "type": "object",
@@ -44578,6 +44733,21 @@
               }
             ],
             "title": "Line Manager User Id"
+          },
+          "employee_places": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EmployeePlace"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Places"
           }
         },
         "type": "object",
@@ -45442,6 +45612,21 @@
               }
             ],
             "title": "Permissions"
+          },
+          "employee_places": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EmployeePlace"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Places"
           }
         },
         "type": "object",
@@ -51983,6 +52168,28 @@
               }
             ],
             "title": "Submitted By Name Ar"
+          },
+          "submitted_by_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By Title"
+          },
+          "submitted_by_title_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By Title Ar"
           },
           "submitted_by_g": {
             "anyOf": [
@@ -62095,6 +62302,51 @@
         "title": "EmployeeNationalityOut",
         "description": "One choosable country for an employee's nationality (canonical Arabic is stored)."
       },
+      "EmployeePlace": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "al_wathba_1",
+              "al_wathba_2"
+            ],
+            "title": "Site"
+          },
+          "duty_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Unit"
+          },
+          "duty_post": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Post"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "site"
+        ],
+        "title": "EmployeePlace",
+        "description": "A site, a unit there, or one duty location in that unit."
+      },
       "EmployeeRead": {
         "properties": {
           "id": {
@@ -62587,6 +62839,75 @@
           "tenure_years"
         ],
         "title": "EmployeeStatsRead"
+      },
+      "EmployeeSuggestion": {
+        "properties": {
+          "department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
+          },
+          "duty_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Unit"
+          },
+          "duty_post": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Post"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "position_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Ar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "department",
+          "duty_unit",
+          "duty_post",
+          "position",
+          "position_ar"
+        ],
+        "title": "EmployeeSuggestion",
+        "description": "One combination of place and position in use, without who holds it."
       },
       "EmployeeTrainingItem": {
         "properties": {
@@ -76675,6 +76996,59 @@
         "title": "PersonIdScan",
         "description": "OCR pre-fill result for an Emirates ID."
       },
+      "PlaceOfWorkRead": {
+        "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "al_wathba_1",
+              "al_wathba_2"
+            ],
+            "title": "Site"
+          },
+          "duty_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Unit"
+          },
+          "duty_post": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duty Post"
+          },
+          "employee_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Employee Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "site",
+          "employee_ids"
+        ],
+        "title": "PlaceOfWorkRead",
+        "description": "A place of work and the employees recorded exactly there."
+      },
       "PostDetail": {
         "properties": {
           "id": {
@@ -81149,6 +81523,30 @@
         ],
         "title": "SessionUser",
         "description": "The signed-in user, shaped for the frontend auth context."
+      },
+      "SetEmployeePlacesRequest": {
+        "properties": {
+          "places": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EmployeePlace"
+                },
+                "type": "array",
+                "maxItems": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Places"
+          }
+        },
+        "type": "object",
+        "required": [
+          "places"
+        ],
+        "title": "SetEmployeePlacesRequest"
       },
       "SetLineManagerRequest": {
         "properties": {

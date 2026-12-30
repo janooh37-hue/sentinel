@@ -19,6 +19,7 @@ import { toast } from '@/lib/toast'
 import { Check, Clock, Inbox, X } from 'lucide-react'
 
 import { api, type PermissionRequestRead, apiErrorMessage } from '@/lib/api'
+import { permissionRequestsQuery } from '@/lib/accessQueries'
 import {
   localizeCapability,
   type LocalizedCapabilityText,
@@ -210,10 +211,7 @@ export function PermissionRequestsTab(): React.JSX.Element {
   const [decidingId, setDecidingId] = useState<number | null>(null)
   const catalog = useCapabilityCatalog()
 
-  const requestsQuery = useQuery({
-    queryKey: ['permission-requests'],
-    queryFn: () => api.listPermissionRequests(),
-  })
+  const requestsQuery = useQuery(permissionRequestsQuery)
 
   function invalidate(): void {
     void qc.invalidateQueries({ queryKey: ['permission-requests'] })

@@ -8,10 +8,11 @@ for an internal IONOS-only roster.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.employee_site import EmployeeSite
 from app.schemas._base import ORMBase
 
 
@@ -90,6 +91,36 @@ class RegisterResult(BaseModel):
     user: SessionUser | None = None
 
 
+class EmployeePlace(BaseModel):
+    """A site, a unit there, or one duty location in that unit."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    site: EmployeeSite
+    duty_unit: str | None = Field(default=None, min_length=1, max_length=128)
+    duty_post: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def _post_needs_its_unit(self) -> EmployeePlace:
+        if self.duty_post is not None and self.duty_unit is None:
+            raise ValueError("a duty location needs its unit")
+        return self
+
+
+#: Null is every employee; an empty list is only the person's own record.
+EmployeePlaces = Annotated[list[EmployeePlace], Field(max_length=200)] | None
+
+
+class PlaceOfWorkRead(EmployeePlace):
+    """A place of work and the employees recorded exactly there."""
+
+    employee_ids: list[str]
+
+
+class SetEmployeePlacesRequest(BaseModel):
+    places: EmployeePlaces
+
+
 class AdminUserRead(ORMBase):
     id: int
     email: str
@@ -105,6 +136,8 @@ class AdminUserRead(ORMBase):
     password_change_required: bool = False
     # Fleet reporters only: the admin-set approving account (not the org supervisor).
     line_manager_user_id: int | None = None
+    # Whose names this account may choose in services.
+    employee_places: EmployeePlaces = None
 
 
 class InitialPermission(BaseModel):
@@ -122,6 +155,7 @@ class AdminUserCreateRequest(BaseModel):
     display_name: str | None = Field(default=None, max_length=256)
     role: Literal["operator", "manager", "admin", "inmate_reporter", "fleet_reporter"] = "operator"
     permissions: list[InitialPermission] = Field(default_factory=list, max_length=400)
+    employee_places: EmployeePlaces = None
 
 
 class AdminUserCreateResult(BaseModel):
@@ -144,6 +178,7 @@ class ApproveRequest(BaseModel):
     employee_id: str | None = Field(max_length=16)
     # Replaces every override the account has; omit to leave them untouched.
     permissions: list[InitialPermission] | None = Field(default=None, max_length=400)
+    employee_places: EmployeePlaces = None
 
 
 class SetRoleRequest(BaseModel):

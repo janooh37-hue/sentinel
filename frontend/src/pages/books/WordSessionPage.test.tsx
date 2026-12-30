@@ -46,7 +46,8 @@ const book: BookRead = {
   confidentiality: 'general', can_send: true, can_change_confidentiality: true,
   can_forward_to_branch: false,
   can_rebuild_vehicle_letter: false,
-  submitted_by_name: 'SAEED ALHARBI', submitted_by_g: 'G1234',
+  submitted_by_name: 'SAEED ALHARBI', submitted_by_name_ar: 'سعيد الحربي', submitted_by_g: 'G1234',
+  submitted_by_title: 'Clerk', submitted_by_title_ar: 'كاتب',
 }
 
 function Destination(): React.JSX.Element {
@@ -70,7 +71,8 @@ beforeEach(() => {
   vi.spyOn(api, 'getWordSession').mockResolvedValue(session)
   vi.spyOn(api, 'getWordSaveStatus').mockResolvedValue({ last_put_at: null })
   vi.spyOn(api, 'listBookClassifications').mockResolvedValue({ items: [{ code: '1/5', tab: 5, name_ar: 'الإدارة', name_en: 'Administration', unit_ar: 'الموارد البشرية' }] })
-  vi.spyOn(api, 'getEmployeeLookup').mockResolvedValue({ id: 'G1234', name_en: 'SAEED ALHARBI', name_ar: 'سعيد الحربي', position: 'Clerk', position_ar: 'كاتب', status: 'Active', nationality: '', passport_no: '', uae_id_no: null, uae_id_expiry: null, has_photo: false })
+  // Refused for a preparer outside the places this user may choose from.
+  vi.spyOn(api, 'getEmployeeLookup').mockRejectedValue(new ApiError(404, 'EMPLOYEE_NOT_FOUND', 'Not found'))
 })
 
 describe('WordSessionPage in Arabic', () => {
