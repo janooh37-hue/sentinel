@@ -239,12 +239,13 @@ export function PostDesk({ direct, settings }: {
   const mine = directory.data?.mine ?? []
   // Belonging to a department lets a person write for it; only these share its inbox.
   const shared = directory.data?.inbox ?? []
-  const personal = mine.length > 0 && shared.length === 0
+  // Routing administrators manage department folders without sharing an inbox.
+  const personal = !!directory.data && shared.length === 0 && !has('books.routing_admin')
   const box = LEDGER_BOXES.find(key => key === params.get('box') && !(personal && key === 'team')) ?? 'inbox'
   const requested = params.get('department')
   // A missing filter follows current membership. An explicit empty filter is All.
   const department = requested === '' ? null : requested && shared.includes(requested) ? requested : shared[0] ?? null
-  const folder = Number(params.get('filing')) || null
+  const folder = personal ? null : Number(params.get('filing')) || null
   const recordFolder = !folder && /^[1-9]\d*$/.test(params.get('folder') ?? '') ? Number(params.get('folder')) : null
   const [search, setSearch] = useState('')
   const [q, setQ] = useState('')
