@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { ApiError, apiErrorMessage } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { BOOKS_LEDGER_CAP } from '@/lib/paperAccess'
+import { parseUtcMs } from '@/lib/time'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { orgApi, type AdminData } from './adminApi'
@@ -121,7 +122,7 @@ function SettingsAudit({ userId, data }: { userId: number; data: AdminData }) {
                   <p className="break-words text-muted-foreground"><bdi>{person ? personName(person, ar) : department ? departmentName(department, ar) : designation ? designationName(designation, ar) : target}</bdi></p>
                 </div>
                 {row.actor && <bdi className="break-words" dir="auto">{row.actor}</bdi>}
-                <time className="text-start text-xs text-muted-foreground tabular-nums sm:text-end" dateTime={row.at}><bdi dir="ltr">{auditDate.format(new Date(`${row.at}Z`))}</bdi></time>
+                <time className="text-start text-xs text-muted-foreground tabular-nums sm:text-end" dateTime={row.at}><bdi dir="ltr">{auditDate.format(parseUtcMs(row.at))}</bdi></time>
               </li>
             )
           })}
