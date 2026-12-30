@@ -4,7 +4,9 @@ import { KeyboardShortcutsProvider } from '@/lib/keyboardShortcuts'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { MemoryRouter, parsePath, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
-import { api, type DashboardSummary, type EmployeeActivityItemRead, type EmployeeListItem } from '@/lib/api'
+import { api, ApiError, type DashboardSummary, type EmployeeActivityItemRead, type EmployeeListItem } from '@/lib/api'
+import { createQueryCache } from '@/lib/deviceCache'
+import { dutyRosterQuery } from '@/lib/dutyRoster'
 import { getRecentEmployees, recordRecentEmployee } from '@/lib/employeeRecents'
 import { toast } from '@/lib/toast'
 import en from '@/locales/en.json'
@@ -66,6 +68,7 @@ vi.mock('@/lib/api', async (orig) => {
       getDashboardSummary: vi.fn().mockResolvedValue(dashboardSummary),
       createEmployee: vi.fn().mockResolvedValue({ id: 'G9999' }),
       listEmployees: vi.fn(),
+      lookupEmployees: vi.fn().mockResolvedValue({ items: [], total: 0 }),
       listEmployeeActivity: vi.fn(),
       getEmployeesCompleteness: vi.fn(),
       getExpiry: vi.fn(),
@@ -85,8 +88,9 @@ vi.mock('@/lib/useCapabilities', () => ({
 
 // Mock EmployeeForm to keep the test light while preserving its first focus target.
 vi.mock('@/components/employees/EmployeeForm', () => ({
-  EmployeeForm: ({ mode, onCancel }: { mode: string; onCancel: () => void }) => (
+  EmployeeForm: ({ mode, onCancel, roster = [] }: { mode: string; onCancel: () => void; roster?: { duty_post: string }[] }) => (
     <form data-testid="employee-form" data-mode={mode}>
+      <output data-testid="suggestions">{roster.map((person) => person.duty_post).join()}</output>
       <label htmlFor="first-create-field">First create field</label>
       <input id="first-create-field" />
       <button type="button" onClick={onCancel}>cancel-create</button>
@@ -103,8 +107,8 @@ vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info:
 function setup(
   initialPath = '/employees',
   initialState?: Record<string, unknown>,
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[{ ...parsePath(initialPath), state: initialState ?? null }]}>
@@ -170,6 +174,20 @@ describe('EmployeeLookupPage', () => {
       first_incomplete_id: 'G4400',
     })
     Element.prototype.scrollIntoView = scrollIntoView
+  })
+
+  it.each([[403, ''], [401, ''], [500, 'North gate']])('after a %s, suggests "%s" from the cached roster', async (status, suggested) => {
+    canCreate = true
+    const qc = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
+    qc.setQueryData(dutyRosterQuery.queryKey, [{ ...abdulla, duty_unit: 'North', duty_post: 'North gate' }])
+    let answer!: (error: ApiError) => void
+    vi.mocked(api.lookupEmployees).mockReturnValueOnce(new Promise((_, reject) => { answer = reject }))
+    setup('/employees?create=1', undefined, qc)
+    expect(await screen.findByTestId('suggestions')).toHaveTextContent('North gate')
+    answer(new ApiError(status, 'REFUSED', 'Refused'))
+    await waitFor(() => expect(qc.getQueryState(dutyRosterQuery.queryKey)?.status).toBe('error'))
+    await waitFor(() => expect(screen.getByTestId('suggestions').textContent).toBe(suggested))
+    expect(qc.getQueryData(dutyRosterQuery.queryKey) === undefined).toBe(suggested === '')
   })
 
   it('opens a search result in the activity view, records it, and restores the directory from the search clear button', async () => {

@@ -5,11 +5,10 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import cast
 
 from sqlalchemy import ColumnElement, delete, func, select
-from sqlalchemy import case as sql_case
 from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, NotFoundError, ValidationFailedError
@@ -314,6 +313,7 @@ class _Rotation:
         ).all()
         self.staff = [(employee, member) for employee, member, _ in staff]
         self.eligible = {employee.id for employee, _, eligible_now in staff if eligible_now}
+        self.on_company = self._on_company(start, end)
         self.conflicts = _conflicts(db, start, end, [employee.id for employee, _ in self.staff])
         self.leave: dict[tuple[date, str], str] = {}
         for leave in db.scalars(
@@ -339,27 +339,9 @@ class _Rotation:
             employee.end_date.is_(None) | (employee.end_date >= start)
         )
         home_unit = func.trim(employee.duty_unit)
-        opens = friday_window(end)[0]
-        # Female staff on a company's shifts follow that rotation, not the office groups.
-        # Their crew on that day decides; without one yet, whom they are to work with.
-        crew_then = (
-            select(WorkCrew.code)
-            .join(WorkCrewMembership, WorkCrew.id == WorkCrewMembership.crew_id)
-            .where(
-                WorkCrewMembership.employee_id == employee.id,
-                WorkCrewMembership.effective_from <= opens,
-                WorkCrewMembership.effective_to.is_(None)
-                | (WorkCrewMembership.effective_to > opens),
-            )
-            .limit(1)
-            .scalar_subquery()
-        )
-        planned = sql_case(
-            (func.coalesce(employee.works_with, OFFICE_UNIT) == OFFICE_UNIT, OFFICE_CREW_CODE),
-            else_="",
-        )
-        office_crew = func.coalesce(crew_then, planned) == OFFICE_CREW_CODE
-        office = (home_unit == OFFICE_UNIT) | ((home_unit == FEMALE_STAFF_UNIT) & office_crew)
+        # Female staff on a company's shifts are left out Friday by Friday (`_on_company`).
+        office_units = (OFFICE_UNIT, FEMALE_STAFF_UNIT)
+        office = home_unit.in_(office_units)
         working = employee.status.in_(WORKING_STATUSES)
         if not _recording(end):
             return serving & office & working
@@ -401,15 +383,54 @@ class _Rotation:
         grouped = employee.id.in_(select(m.FridayMember.employee_id)) | employee.id.in_(
             self.changes
         )
-        then_office = employee.id.in_([key for key, was in units.items() if was == OFFICE_UNIT]) | (
-            employee.id.in_([key for key, was in units.items() if was == FEMALE_STAFF_UNIT])
-            & office_crew
-        )
+        then_office = employee.id.in_([key for key, was in units.items() if was in office_units])
         still_office = office & (employee.id.not_in(units) | then_office)
         served = working | employee.end_date.is_not(None) | then_office
         return serving & (
             ((still_office | then_office) & grouped & served) | (still_office & working)
         )
+
+    def _on_company(self, start: date, end: date) -> set[tuple[date, str]]:
+        """Fridays on which female staff follow a company's shifts, not the office groups."""
+        women = {
+            employee.id: employee.works_with
+            for employee, _ in self.staff
+            if self.units.get(employee.id, (employee.duty_unit or "").strip()) == FEMALE_STAFF_UNIT
+        }
+        if not women:
+            return set()
+        crews: dict[str, list[tuple[datetime, datetime | None, str]]] = defaultdict(list)
+        membership = WorkCrewMembership
+        for employee_id, starts, ends, code in self.db.execute(
+            select(
+                membership.employee_id,
+                membership.effective_from,
+                membership.effective_to,
+                WorkCrew.code,
+            )
+            .join(WorkCrew, WorkCrew.id == membership.crew_id)
+            .where(
+                membership.employee_id.in_(women),
+                membership.effective_from <= friday_window(end)[0],
+                membership.effective_to.is_(None)
+                | (membership.effective_to > friday_window(start)[0]),
+            )
+        ):
+            crews[employee_id].append((starts, ends, code))
+        result = set()
+        day = upcoming(start)
+        while day <= end:
+            opens = friday_window(day)[0]
+            for employee_id, works_with in women.items():
+                # Their crew on that day decides; without one, whom they are to work with.
+                office = (works_with or OFFICE_UNIT) == OFFICE_UNIT
+                for starts, ends, code in crews[employee_id]:
+                    if starts <= opens and (ends is None or ends > opens):
+                        office = code == OFFICE_CREW_CODE
+                if not office:
+                    result.add((day, employee_id))
+            day += _WEEK
+        return result
 
     def propose(self, day: date, *, calendar: bool = False) -> FridayWeek:
         group = _group(day)
@@ -442,6 +463,7 @@ class _Rotation:
             )
             if not kept and (
                 eid not in self.eligible
+                or (day, eid) in self.on_company
                 or (emp.doj and emp.doj > day)
                 or (emp.end_date and emp.end_date < day)
             ):

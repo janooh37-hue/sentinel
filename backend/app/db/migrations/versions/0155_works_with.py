@@ -41,7 +41,8 @@ def upgrade() -> None:
             "ORDER BY m.effective_from"
         )
     ).all()
-    for employee_id, code in dict(crews).items():
+    latest = {row.employee_id: row.code for row in crews}
+    for employee_id, code in latest.items():
         if code in _COMPANIES:
             conn.execute(
                 sa.text("UPDATE employees SET works_with = :company WHERE id = :id"),

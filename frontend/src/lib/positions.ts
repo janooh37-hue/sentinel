@@ -1,6 +1,5 @@
 /** Positions offered when adding staff, and the order staff are listed in. */
 import type { EmployeeLookupItem } from './api'
-import { pickPosition } from './employeePosition'
 
 /** Offered before anyone holds them, highest first. */
 const POSITIONS = [
@@ -52,15 +51,17 @@ function rank(person: Titled): number {
   return at < 0 ? RANKS.length : at
 }
 
-/** Staff under their position, highest first. Key `''` holds those without one. */
+/** Staff under their saved position, highest first. Key `''` holds those without one. */
 export function groupByPosition<T extends Titled>(people: Iterable<T>, language: string): Map<string, T[]> {
-  const groups = new Map<string, T[]>()
+  const groups = new Map<string, { title: string; people: T[] }>()
   const ranked = [...people].map((person) => ({ person, at: rank(person) })).sort((a, b) => a.at - b.at)
   for (const { person } of ranked) {
-    const title = known(person)?.[language === 'ar' ? 'ar' : 'en'] ?? pickPosition(person, language) ?? person.position_ar ?? ''
-    const group = groups.get(title.trim())
-    if (group) group.push(person)
-    else groups.set(title.trim(), [person])
+    const [saved, other] = language === 'ar' ? [person.position_ar, person.position] : [person.position, person.position_ar]
+    // The standard name only stands in for a missing one.
+    const title = saved?.trim() || known(person)?.[language === 'ar' ? 'ar' : 'en'] || other?.trim() || ''
+    const group = groups.get(plain(title))
+    if (group) group.people.push(person)
+    else groups.set(plain(title), { title, people: [person] })
   }
-  return groups
+  return new Map([...groups.values()].map((group) => [group.title, group.people]))
 }
