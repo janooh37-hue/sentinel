@@ -57,6 +57,7 @@ export function DutyLocationActivity({ item }: { item: DutyLocationActivityValue
         <bdi dir="auto">{from || t('employees.activity.dutyLocation.unassigned')}</bdi>
         <Arrow />
         <span>{t(departureTarget)}</span>
+        {item.to_site && <span>· <bdi>{siteName(item.to_site)}</bdi></span>}
       </>
     )
   } else {

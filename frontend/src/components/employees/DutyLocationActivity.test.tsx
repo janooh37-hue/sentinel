@@ -81,6 +81,11 @@ describe('DutyLocationActivity', () => {
     expect(screen.getByText('Al Wathba 1 / Second company')).toBeInTheDocument()
   })
 
+  it('names the new site when someone leaves and changes site together', () => {
+    render(<DutyLocationActivity item={{ event_type: 'service_end', from_unit: 'Security', from_site: 'al_wathba_2', to_site: 'al_wathba_1' }} />)
+    expect(screen.getByTestId('duty-location-movement')).toHaveTextContent(/Al Wathba 2 \/ Security.*Ended service.*Al Wathba 1/)
+  })
+
   it('names both sites when someone returns at the other site', () => {
     render(<DutyLocationActivity item={{ event_type: 'reinstatement', to_unit: 'Security', from_site: 'al_wathba_2', to_site: 'al_wathba_1' }} />)
     expect(screen.getByText('Reinstated')).toBeInTheDocument()
