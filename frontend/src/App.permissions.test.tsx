@@ -124,6 +124,7 @@ vi.mock('@/lib/routeLoaders', async () => {
     <Link to="/services/general_book">General Book</Link>
   </> }),
   loadApprovalsPage: () => Promise.resolve({ default: () => <div>approvals-page</div> }),
+  loadSignRunPage: () => Promise.resolve({ default: () => <div>sign-run-page</div> }),
   loadAttendancePage: () => Promise.resolve({ default: () => <div>attendance-page</div> }),
   loadCompanyStatsPage: () => Promise.resolve({ default: () => <div>company-stats-page</div> }),
   loadDebugConsolePage: () => Promise.resolve({ default: () => <div>debug-console-page</div> }),
@@ -456,6 +457,14 @@ describe('App route capability gates', () => {
     expect(await screen.findByText('approvals-page')).toBeVisible()
   })
 
+  it('renders /books/approvals/run for an authenticated user with no capabilities — same rule as approvals', async () => {
+    window.history.pushState({}, '', '/books/approvals/run')
+    render(<App />)
+
+    expect(await screen.findByText('sign-run-page')).toBeVisible()
+    expect(screen.queryByText("You don't have access to this page")).not.toBeInTheDocument()
+  })
+
   it('renders an assigned-record route for an authenticated user without book capabilities', async () => {
     window.history.pushState({}, '', '/books/42')
     render(<App />)
@@ -690,7 +699,7 @@ describe('App scoped role routes', () => {
     expect(useNotificationStream).toHaveBeenLastCalledWith(stream, { pushEnabled: push })
   })
 
-  it.each(['/employees', '/settings', '/vehicles/42', '/ledger', '/books/approvals'])('redirects a fleet reporter away from %s', async (path) => {
+  it.each(['/employees', '/settings', '/vehicles/42', '/ledger', '/books/approvals', '/books/approvals/run'])('redirects a fleet reporter away from %s', async (path) => {
     sessionState.scoped_role = 'fleet_reporter'
     // Even stale/broader capability data cannot widen the scoped shell.
     capabilityState.allowed = new Set(['employees.view', 'settings.view', 'ledger.view', 'books.view'])

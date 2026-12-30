@@ -132,6 +132,7 @@ function renderPage(initialEntry = '/books/approvals') {
         <MemoryRouter initialEntries={[initialEntry]}>
           <Routes>
             <Route path="/books/approvals" element={<ApprovalsPage />} />
+            <Route path="/books/approvals/run" element={<div data-testid="sign-run-page" />} />
             <Route path="/books/:id" element={<div data-testid="record-page" />} />
           </Routes>
           <LocationProbe />
@@ -179,6 +180,47 @@ it('does not show a submitter outcome marker on Received rows', async () => {
   renderPage('/books/approvals?tab=received&kind=sign')
   await screen.findByTestId('approval-row')
   expect(screen.queryByText('New')).not.toBeInTheDocument()
+})
+
+ describe('ApprovalsPage signing run entry', () => {
+  it('shows Start signing for pending signature work and opens the run with the worklist URL', async () => {
+    vi.mocked(api.getApprovalSummary).mockResolvedValue(summary())
+    vi.mocked(api.listApprovalLog).mockResolvedValue({
+      items: [row({})],
+      total: 1,
+      limit: 100,
+      offset: 0,
+    })
+    renderPage('/books/approvals?tab=received&kind=sign&status=pending')
+    const start = await screen.findByRole('button', { name: 'Start signing' })
+    await userEvent.click(start)
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('/books/approvals/run'),
+    )
+    expect(screen.getByTestId('sign-run-page')).toBeInTheDocument()
+    expect(JSON.parse(screen.getByTestId('location-state').textContent ?? 'null')).toEqual({
+      from: '/books/approvals?tab=received&kind=sign&status=pending&sort=newest&page=1',
+    })
+  })
+
+  it('hides Start signing when there is no pending signature work', async () => {
+    vi.mocked(api.getApprovalSummary).mockResolvedValue(
+      summary({
+        signature: { count: 0, oldest: null },
+        review: { count: 1, oldest: null },
+        available_received_kinds: ['approver', 'reviewer'],
+      }),
+    )
+    vi.mocked(api.listApprovalLog).mockResolvedValue({
+      items: [row({})],
+      total: 1,
+      limit: 100,
+      offset: 0,
+    })
+    renderPage('/books/approvals?tab=received&kind=review&status=pending')
+    await screen.findByTestId('approval-row')
+    expect(screen.queryByRole('button', { name: 'Start signing' })).not.toBeInTheDocument()
+  })
 })
 
 describe('ApprovalsPage generic landing + URL canonicalization', () => {

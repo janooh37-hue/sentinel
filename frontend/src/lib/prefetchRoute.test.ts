@@ -9,6 +9,8 @@ const routeMocks = vi.hoisted(() => ({
   vehicleDetail: vi.fn(() => Promise.resolve()),
   dutyCover: vi.fn(() => Promise.resolve()),
   application: vi.fn(() => Promise.resolve()),
+  approvals: vi.fn(() => Promise.resolve()),
+  signRun: vi.fn(() => Promise.resolve()),
 }))
 
 vi.mock('@/lib/routeLoaders', async (importOriginal) => {
@@ -19,6 +21,8 @@ vi.mock('@/lib/routeLoaders', async (importOriginal) => {
     loadVehicleDetailPage: routeMocks.vehicleDetail,
     loadTemporaryDutyServicePage: routeMocks.dutyCover,
     loadApplicationPage: routeMocks.application,
+    loadApprovalsPage: routeMocks.approvals,
+    loadSignRunPage: routeMocks.signRun,
   }
 })
 
@@ -39,5 +43,12 @@ describe('prefetchRouteForPath', () => {
 
     expect(routeMocks.dutyCover).toHaveBeenCalledOnce()
     expect(routeMocks.application).not.toHaveBeenCalled()
+  })
+
+  it('prefetches the signing run chunk instead of the approvals worklist chunk', () => {
+    prefetchRouteForPath('/books/approvals/run')
+
+    expect(routeMocks.signRun).toHaveBeenCalledOnce()
+    expect(routeMocks.approvals).not.toHaveBeenCalled()
   })
 })
