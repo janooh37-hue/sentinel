@@ -1394,17 +1394,32 @@ def require_author_access(db: Session, user: User, book: Book | None = None) -> 
         )
 
 
+def edits_only_own_papers(db: Session, user: User) -> bool:
+    """``books.author`` without ``books.edit``. Denying ``books.author`` to a role that
+    starts with it takes editing away, never the rules that come with it."""
+    return not perm_service.has_capability(db, user, "books.edit") and (
+        perm_service.has_capability(db, user, "books.author")
+        or "books.author" in default_caps_for_role(user.role)
+    )
+
+
 def signs_only_own_reports(db: Session, user: User) -> bool:
     """The user's Reports always carry their own name and signature: every scoped
-    role, and anyone who edits only their own papers. Denying ``books.author`` to
-    such a role takes editing away, never this rule."""
-    return is_scoped_role(user) or (
-        not perm_service.has_capability(db, user, "books.edit")
-        and (
-            perm_service.has_capability(db, user, "books.author")
-            or "books.author" in default_caps_for_role(user.role)
+    role, and anyone who edits only their own papers."""
+    return is_scoped_role(user) or edits_only_own_papers(db, user)
+
+
+def require_included_papers_access(db: Session, user: User) -> None:
+    """Included papers belong to a paper's creator, but someone who edits only their
+    own papers attaches files while writing: a later change would alter a paper that
+    is already signed without a new approval."""
+    if edits_only_own_papers(db, user):
+        raise AppError(
+            "FORBIDDEN",
+            "Missing capability: books.edit",
+            http_status=403,
+            details={"capability": "books.edit"},
         )
-    )
 
 
 def require_revise_access(
@@ -5433,6 +5448,7 @@ __all__ = [
     "delete_book",
     "detach_attachment",
     "document_visibility_clause",
+    "edits_only_own_papers",
     "full_read_access_clause",
     "get_book",
     "get_book_by_ref",
@@ -5457,6 +5473,7 @@ __all__ = [
     "replace_attachment",
     "replace_signed_copy",
     "require_author_access",
+    "require_included_papers_access",
     "require_revise_access",
     "resolve_attachment_path",
     "resolve_doc_manager_user",

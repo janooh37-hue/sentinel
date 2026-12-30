@@ -72,7 +72,7 @@ import { BookStatusChips } from '@/components/books/BookStatusChips'
 import { RecordActionDialogs, type RecordDialogKind } from '@/components/books/RecordActionDialogs'
 import { RecordRecipientsPanel } from '@/components/books/RecordRecipientsPanel'
 import { useEmailViaOutlook } from '@/components/books/useEmailViaOutlook'
-import { canSendEmail } from '@/lib/paperAccess'
+import { canSendEmail, editsOnlyOwnPapers } from '@/lib/paperAccess'
 import { useReplyActions } from '@/components/books/useReplyActions'
 import { useInboxActions } from '@/components/books/useInboxActions'
 import { useVehicleLetterRebuild } from '@/components/books/useVehicleLetterRebuild'
@@ -392,6 +392,7 @@ export function RecordPane({
   const hasDocument = currentBookDocId(actionBook) !== undefined || Boolean(actionBook.imported_doc?.pdf_url)
   const canManageIncludedPapers =
     !isScopedRole &&
+    !editsOnlyOwnPapers(has) &&
     canMutateCurrent &&
     currentVersion?.document_id != null &&
     !actionBook.voided_at &&

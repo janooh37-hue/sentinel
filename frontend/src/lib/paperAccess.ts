@@ -31,8 +31,8 @@ export function canAuthorBook(
   return book?.can_write === true && (has('books.edit') || book.can_author === true)
 }
 
-/** Reports by someone who edits only their own papers always carry their own name. */
-export function signsOnlyOwnReports(has: (capability: string) => boolean): boolean {
+/** Their Reports always carry their own name, and they attach files only while writing. */
+export function editsOnlyOwnPapers(has: (capability: string) => boolean): boolean {
   return has('books.author') && !has('books.edit')
 }
 

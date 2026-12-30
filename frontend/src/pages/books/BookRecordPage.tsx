@@ -42,7 +42,7 @@ import {
   type BookAnnotationRead,
 } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
-import { BOOKS_LEDGER_CAP, canAuthorBook, canOpenPapers, RECORDS_CAP } from '@/lib/paperAccess'
+import { BOOKS_LEDGER_CAP, canAuthorBook, canOpenPapers, editsOnlyOwnPapers, RECORDS_CAP } from '@/lib/paperAccess'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useDecisionNotices } from '@/lib/useDecisionNotices'
@@ -451,6 +451,7 @@ function BookRecordPageBody(): React.JSX.Element {
     : (book?.imported_doc?.pdf_url ?? null)
   const canManageIncludedPapers =
     !isScopedRole &&
+    !editsOnlyOwnPapers(has) &&
     book !== undefined &&
     canMutateCurrent &&
     current?.document_id != null &&

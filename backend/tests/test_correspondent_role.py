@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
+import pymupdf
 import pytest
 from alembic import command
 from fastapi.testclient import TestClient
@@ -323,9 +324,70 @@ def test_cannot_approve_or_replace_a_signature_on_their_own_paper(
     ]
     assert [response.status_code for response in attempts] == [403] * len(attempts)
     assert env.book(book.id).approval_state != "approved"
-    # Their own paper's included pages stay theirs to manage; only the PDF is missing here.
-    papers = client.put(f"{base}/included-papers", json={"revision": 0, "items": []})
-    assert _code(papers) == "INCLUDED_PAPERS_PDF_MISSING"
+
+
+@pytest.mark.parametrize("signed", [False, True])
+def test_attaches_files_only_while_writing(
+    env: FleetEnv, guard: User, monkeypatch: pytest.MonkeyPatch, signed: bool
+) -> None:
+    def one_page(docx: Path) -> Path:  # Stands in for Word.
+        with pymupdf.open() as pdf:
+            pdf.new_page()
+            pdf.save(docx.with_suffix(".pdf"))
+        return docx.with_suffix(".pdf")
+
+    monkeypatch.setattr(document_service, "convert_docx_to_pdf", one_page)
+    client = env.client(guard)
+    image = env.settings.data_dir.parent / "photo.png"
+    Image.new("RGB", (40, 40), "white").save(image)
+
+    def generate(name: str, **revision: int) -> list[str]:
+        staged = client.post(
+            f"{API}/documents/attachments/stage",
+            files={"file": (name, image.read_bytes(), "image/png")},
+        )
+        assert staged.status_code == 200, staged.text
+        response = client.post(
+            f"{API}/documents/generate",
+            json={
+                "template_id": "General Book",
+                "employee_id": None,
+                "fields": {"subject": "s", "body": "<p>b</p>"},
+                "classification_code": "15/1",
+                "attachments": [
+                    {
+                        "source": "staged",
+                        "staged_token": staged.json()["token"],
+                        "original_name": name,
+                    }
+                ],
+                "commit": True,
+                **revision,
+            },
+        )
+        assert response.status_code == 202, response.text
+        job = client.get(f"{API}/jobs/{response.json()['job_id']}").json()
+        assert job["status"] == "done", job
+        env.db.commit()
+        env.db.expire_all()
+        book = env.book(job["book_id"])
+        return [
+            str(book.id),
+            *(paper["original_name"] for paper in book.merged_attachment_paths or []),
+        ]
+
+    book_id, *created = generate("first.png")
+    assert created == ["first.png"]
+    assert generate("second.png", revise_of_book_id=int(book_id)) == [book_id, "second.png"]
+
+    if signed:
+        book = env.book(int(book_id))
+        book.approval_state = book.versions[-1].status = "approved"
+        env.db.commit()
+    url, change = f"{API}/books/{book_id}/included-papers", {"revision": 0, "items": []}
+    for response in (client.put(url, json=change), client.post(f"{url}/preview", json=change)):
+        assert (response.status_code, _code(response)) == (403, "FORBIDDEN")
+    assert len(env.book(int(book_id)).merged_attachment_paths or []) == 1
 
 
 def test_word_session_of_another_author_stays_closed(env: FleetEnv, guard: User) -> None:

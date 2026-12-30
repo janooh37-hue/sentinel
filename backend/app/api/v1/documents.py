@@ -393,7 +393,7 @@ def generate_document(
             "This role revises only its own General Books here.",
             http_status=403,
         )
-    if not is_scoped_role(user) and book_service.signs_only_own_reports(db, user):
+    if book_service.edits_only_own_papers(db, user):
         # Their Report is the Word Report, signed as themselves. A rendered one names
         # anyone, and a General Book written over it would drop their name.
         revised = db.get(Book, payload.revise_of_book_id) if payload.revise_of_book_id else None

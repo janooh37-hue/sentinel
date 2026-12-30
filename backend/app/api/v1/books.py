@@ -1834,6 +1834,7 @@ def preview_included_papers(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
 ) -> IncludedPapersPreviewRead:
+    book_service.require_included_papers_access(db, user)
     _require_full_book(db, user, book_id)
     package = included_papers_service.preview_package(
         db,
@@ -1861,6 +1862,7 @@ def save_included_papers(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_current_user)],
 ) -> BookRead:
+    book_service.require_included_papers_access(db, user)
     _require_full_book(db, user, book_id, write=True)
     package = included_papers_service.save_package(
         db,

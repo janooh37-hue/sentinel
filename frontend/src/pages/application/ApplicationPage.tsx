@@ -105,7 +105,7 @@ import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { OwnReportSigner } from '@/components/application/OwnReportSigner'
 import { canViewFridayDuty, fridayDutyHref } from '@/lib/fridayDutyAccess'
-import { RECORDS_CAP, canOpenPapers, canSendEmail, canWriteCategory, signsOnlyOwnReports } from '@/lib/paperAccess'
+import { RECORDS_CAP, canOpenPapers, canSendEmail, canWriteCategory, editsOnlyOwnPapers } from '@/lib/paperAccess'
 import { canUseDocumentServices } from '@/lib/servicePermissions'
 import { useIsMobile } from '@/lib/useIsMobile'
 
@@ -502,7 +502,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     schema.needs_manager = false
   }
   // Their Report carries their own name and signature: nothing to pick or switch off.
-  const ownSigner = selectedTemplate === 'Report' && signsOnlyOwnReports(has) ? operator ?? null : null
+  const ownSigner = selectedTemplate === 'Report' && editsOnlyOwnPapers(has) ? operator ?? null : null
   if (schema && ownSigner) {
     schema.fields = schema.fields.filter((field) => field.id !== 'signer_id' && field.id !== 'sign')
   }

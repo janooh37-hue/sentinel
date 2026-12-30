@@ -706,7 +706,10 @@ approver and reviewer pickers. The rule is `book_service.may_author`; `deps.requ
 opens a route and `require_author_access` decides the paper. `BookRead.can_author` carries the
 answer to the frontend (`canAuthorBook`). Attachments, the signed copy, scan-back and shared
 addressees stay on `books.edit`, which could otherwise approve the author's own paper with
-any upload. Included papers follow their own rule: the creator manages them.
+any upload. Included papers, which other creators manage on their own papers, are closed to
+them as well (`require_included_papers_access`), since a change there alters a signed paper
+without a new approval. They attach files when creating a paper, or when revising a General
+Book in the app editor.
 
 **Own name.** A Report by someone with `books.author` and without `books.edit`
 (`book_service.signs_only_own_reports`, with every scoped role) is signed by their linked

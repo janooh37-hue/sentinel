@@ -139,6 +139,19 @@ describe('RecordPane footer', () => {
     expect(await screen.findByRole('dialog', { name: /Included papers/ })).toBeVisible()
   })
 
+  it('offers no supporting pages to an author who attaches files only while writing', async () => {
+    gates.caps = new Set(['documents.generate', 'books.author', 'books.submit', 'books.ledger'])
+    getBook.mockResolvedValue(makeBook({
+      approval_state: 'approved', original_creator_user_id: 7, can_author: true,
+      versions: [{ id: 11, version_no: 1, document_id: 5, docx_url: '/5.docx', pdf_url: '/5.pdf', approval_steps: [] }],
+    }))
+    renderPane(makeBook({ approval_state: 'approved' }))
+    await userEvent.click(await screen.findByRole('button', { name: /More/ }))
+    expect(await screen.findByRole('menuitem', { name: /Edit in Word/ })).toBeVisible()
+    expect(screen.queryByRole('menuitem', { name: /Add pages to PDF/ })).toBeNull()
+    expect(within(screen.getByTestId('viewer')).queryByRole('button', { name: 'viewer: add pages to PDF' })).toBeNull()
+  })
+
   it('offers no supporting pages from the preview to a reader who does not own the record', async () => {
     getBook.mockResolvedValue(makeBook({
       approval_state: 'pending', original_creator_user_id: 99,
