@@ -20,6 +20,7 @@ from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.worksheet import Worksheet
 
 from app.core.attendance_verdict import RowState, parse_instant, shown_arrival
+from app.core.duty import unit_label
 from app.core.report_xlsx import WorkbookLanguage, add_sheet, append_row, make_view_only
 
 _SITE = ZoneInfo("Asia/Dubai")
@@ -274,7 +275,7 @@ def build_attendance_register_workbook(
             (
                 day,
                 _WEEKDAYS[day.weekday()][at],
-                row["duty_unit"],
+                unit_label(row["duty_unit"], language),
                 shift(row["shift_code"]),
                 row["duty_post"],
                 row["employee_id"],
@@ -326,7 +327,10 @@ def build_attendance_register_workbook(
     )
     for key, day in (("from", from_date), ("to", to_date)):
         summary.cell(append_row(summary, (label(key), day)), 2).number_format = _DATE_FORMAT
-    append_row(summary, (label("company"), filters.duty_unit or label("all_companies")))
+    company = (
+        unit_label(filters.duty_unit, language) if filters.duty_unit else label("all_companies")
+    )
+    append_row(summary, (label("company"), company))
     append_row(summary, (label("shift"), shift(filters.shift_code) or label("all_shifts")))
     append_row(
         summary, (label("row_status"), ("، " if at else ", ").join(states) or label("all_rows"))

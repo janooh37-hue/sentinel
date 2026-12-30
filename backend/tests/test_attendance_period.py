@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.core.attendance_register_xlsx import RegisterFilters, build_attendance_register_workbook
+from app.core.duty import FEMALE_STAFF_UNIT
+from app.core.report_xlsx import WorkbookLanguage
 from app.db.models import Employee, User
 from app.services import attendance_period_service, perm_service, sheet_pdf_service
 from tests.factories.attendance import AttendanceDayFixture, build_attendance_day, local, utc_naive
@@ -195,6 +197,27 @@ def test_the_workbook_shows_a_punch_before_its_evaluation(
         logo=Path("missing.png"),
     )
     assert load_workbook(BytesIO(content)).worksheets[0]["H5"].value == shown
+
+
+@pytest.mark.parametrize(("language", "shown"), [("en", "Female Staff"), ("ar", FEMALE_STAFF_UNIT)])
+def test_the_workbook_names_the_unit_in_its_own_language(
+    client: TestClient, language: WorkbookLanguage, shown: str
+) -> None:
+    late = _get(client, state="late")["items"][0]
+    row = {**late, "operational_date": DAY, "first_in_at": None, "final_out_at": None}
+    row |= {"duty_unit": FEMALE_STAFF_UNIT, "first_punch_at": None}
+    content = build_attendance_register_workbook(
+        [(row, "late", 17)],
+        from_date=DAY,
+        to_date=DAY,
+        filters=RegisterFilters(duty_unit=FEMALE_STAFF_UNIT),
+        language=language,
+        created_at=clock.utcnow(),
+        logo=Path("missing.png"),
+    )
+    register, summary = load_workbook(BytesIO(content)).worksheets
+    assert register["C5"].value == shown
+    assert summary["B4"].value == shown
 
 
 def test_the_workbook_names_temporary_duty_and_the_exact_leave(client: TestClient) -> None:
