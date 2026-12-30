@@ -147,6 +147,13 @@ export interface ExpirySummary {
   urgent: number
 }
 
+export type ExpiryBoardCard = components['schemas']['ExpiryBoardCardOut']
+export type ExpiryBoardOut = components['schemas']['ExpiryBoardOut']
+export type ExpiryBoardMissing = components['schemas']['ExpiryMissingDateOut']
+export type ExpiryStageIn = components['schemas']['ExpiryStageIn']
+export type ExpiryStageOut = components['schemas']['ExpiryStageOut']
+export type ExpiryActiveStage = ExpiryStageIn['stage']
+
 // Phase 09 — Migration
 export interface MigrationStatus {
   has_db: boolean
@@ -3446,6 +3453,10 @@ export const api = {
   // --- expiry (Phase B) ---
   getExpiry: (within = 90, type: 'all' | 'uae_id' | 'passport' | 'training' = 'all') =>
     request<ExpiryItem[]>('GET', `/expiry${qs({ within, type })}`),
+  getExpiryBoard: (within = 90) =>
+    request<ExpiryBoardOut>('GET', `/expiry/board${qs({ within })}`),
+  setExpiryStage: (body: ExpiryStageIn) =>
+    request<ExpiryStageOut>('PUT', '/expiry/stage', body),
   getExpirySummary: () => request<ExpirySummary>('GET', '/expiry/summary'),
   reviewRenewal: (item: ExpiryItem, file: File, signal?: AbortSignal) =>
     multipart<components['schemas']['ExpiryReview']>('/expiry/review', renewalForm(item, file), 'POST', signal),

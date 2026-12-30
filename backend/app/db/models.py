@@ -140,6 +140,46 @@ class Employee(Base):
     )
 
 
+class ExpiryFollowup(Base):
+    """One employee document's renewal chase, valid only while its date matches.
+
+    ``stage`` is an active stage only (``told`` or ``with_authority``); a row
+    whose employee expiry date has moved on is closed lazily (``closed_at``)
+    and appears as Renewed for 30 days. Needs action means no active row.
+    """
+
+    __tablename__ = "expiry_followups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    )
+    doc_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    expiry_date: Mapped[date] = mapped_column(Date, nullable=False)
+    stage: Mapped[str] = mapped_column(String(16), nullable=False)
+    stage_since: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    updated_by_user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("doc_type IN ('uae_id', 'passport')", name="ck_expiry_followups_doc_type"),
+        CheckConstraint("stage IN ('told', 'with_authority')", name="ck_expiry_followups_stage"),
+        UniqueConstraint(
+            "employee_id",
+            "doc_type",
+            "expiry_date",
+            name="uq_expiry_followups_employee_doc_date",
+        ),
+        Index("ix_expiry_followups_employee_doc", "employee_id", "doc_type"),
+    )
+
+
 class EmployeeFormerId(Base):
     """Append-only number corrections; ownership follows the employee's live ID."""
 
@@ -4760,6 +4800,7 @@ __all__ = [
     "EmailAccount",
     "Employee",
     "EmployeeFormerId",
+    "ExpiryFollowup",
     "FeedbackBrief",
     "FeedbackEvent",
     "FeedbackRelation",

@@ -6941,6 +6941,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/expiry/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Expiry Board
+         * @description Renewal stages for working employees' Emirates ID and passport only.
+         */
+        get: operations["expiry_board_api_v1_expiry_board_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/expiry/stage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Expiry Stage
+         * @description Move one renewal card after checking its date and the stage seen.
+         */
+        put: operations["set_expiry_stage_api_v1_expiry_stage_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/expiry/summary": {
         parameters: {
             query?: never;
@@ -17875,6 +17915,52 @@ export interface components {
             /** Plate Label */
             plate_label: string;
         };
+        /** ExpiryBoardCardOut */
+        ExpiryBoardCardOut: {
+            /** Employee Id */
+            employee_id: string;
+            /** Name En */
+            name_en: string;
+            /** Name Ar */
+            name_ar?: string | null;
+            /**
+             * Doc Type
+             * @enum {string}
+             */
+            doc_type: "uae_id" | "passport";
+            /**
+             * Expiry Date
+             * Format: date
+             */
+            expiry_date: string;
+            /** Days Remaining */
+            days_remaining: number;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "needs_action" | "told" | "with_authority" | "renewed";
+            /** Stage Since */
+            stage_since?: string | null;
+            /** No News Days */
+            no_news_days?: number | null;
+            /** Has Usable Phone */
+            has_usable_phone: boolean;
+            /**
+             * Message Language
+             * @enum {string}
+             */
+            message_language: "ar" | "en";
+            /** Message Text */
+            message_text: string;
+        };
+        /** ExpiryBoardOut */
+        ExpiryBoardOut: {
+            /** Items */
+            items: components["schemas"]["ExpiryBoardCardOut"][];
+            /** Missing */
+            missing: components["schemas"]["ExpiryMissingDateOut"][];
+        };
         /** ExpiryItemOut */
         ExpiryItemOut: {
             /** Employee Id */
@@ -17896,6 +17982,20 @@ export interface components {
             /** Course Name */
             course_name?: string | null;
         };
+        /** ExpiryMissingDateOut */
+        ExpiryMissingDateOut: {
+            /** Employee Id */
+            employee_id: string;
+            /** Name En */
+            name_en: string;
+            /** Name Ar */
+            name_ar?: string | null;
+            /**
+             * Doc Type
+             * @enum {string}
+             */
+            doc_type: "uae_id" | "passport";
+        };
         /** ExpiryReview */
         ExpiryReview: {
             /** Expiry */
@@ -17909,6 +18009,53 @@ export interface components {
             today: string;
             /** Digest */
             digest: string;
+        };
+        /** ExpiryStageIn */
+        ExpiryStageIn: {
+            /** Employee Id */
+            employee_id: string;
+            /**
+             * Doc Type
+             * @enum {string}
+             */
+            doc_type: "uae_id" | "passport";
+            /**
+             * Expiry Date
+             * Format: date
+             */
+            expiry_date: string;
+            /**
+             * Seen Stage
+             * @enum {string}
+             */
+            seen_stage: "needs_action" | "told" | "with_authority";
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "needs_action" | "told" | "with_authority";
+        };
+        /** ExpiryStageOut */
+        ExpiryStageOut: {
+            /** Employee Id */
+            employee_id: string;
+            /**
+             * Doc Type
+             * @enum {string}
+             */
+            doc_type: "uae_id" | "passport";
+            /**
+             * Expiry Date
+             * Format: date
+             */
+            expiry_date: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "needs_action" | "told" | "with_authority";
+            /** Stage Since */
+            stage_since?: string | null;
         };
         /** ExpirySummaryOut */
         ExpirySummaryOut: {
@@ -43445,6 +43592,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExpiryItemOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    expiry_board_api_v1_expiry_board_get: {
+        parameters: {
+            query?: {
+                within?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpiryBoardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    set_expiry_stage_api_v1_expiry_stage_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpiryStageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpiryStageOut"];
                 };
             };
             /** @description Validation Error */

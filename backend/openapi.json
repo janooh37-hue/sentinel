@@ -25671,6 +25671,104 @@
         ]
       }
     },
+    "/api/v1/expiry/board": {
+      "get": {
+        "tags": [
+          "expiry"
+        ],
+        "summary": "Expiry Board",
+        "description": "Renewal stages for working employees' Emirates ID and passport only.",
+        "operationId": "expiry_board_api_v1_expiry_board_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpiryBoardOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "within",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 3650,
+              "minimum": 0,
+              "default": 90,
+              "title": "Within"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/expiry/stage": {
+      "put": {
+        "tags": [
+          "expiry"
+        ],
+        "summary": "Set Expiry Stage",
+        "description": "Move one renewal card after checking its date and the stage seen.",
+        "operationId": "set_expiry_stage_api_v1_expiry_stage_put",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpiryStageIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpiryStageOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/expiry/summary": {
       "get": {
         "tags": [
@@ -64127,6 +64225,132 @@
         ],
         "title": "EvgVehicleOption"
       },
+      "ExpiryBoardCardOut": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "name_en": {
+            "type": "string",
+            "title": "Name En"
+          },
+          "name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ar"
+          },
+          "doc_type": {
+            "type": "string",
+            "enum": [
+              "uae_id",
+              "passport"
+            ],
+            "title": "Doc Type"
+          },
+          "expiry_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Expiry Date"
+          },
+          "days_remaining": {
+            "type": "integer",
+            "title": "Days Remaining"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "needs_action",
+              "told",
+              "with_authority",
+              "renewed"
+            ],
+            "title": "Stage"
+          },
+          "stage_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage Since"
+          },
+          "no_news_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No News Days"
+          },
+          "has_usable_phone": {
+            "type": "boolean",
+            "title": "Has Usable Phone"
+          },
+          "message_language": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "en"
+            ],
+            "title": "Message Language"
+          },
+          "message_text": {
+            "type": "string",
+            "title": "Message Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "employee_id",
+          "name_en",
+          "doc_type",
+          "expiry_date",
+          "days_remaining",
+          "stage",
+          "has_usable_phone",
+          "message_language",
+          "message_text"
+        ],
+        "title": "ExpiryBoardCardOut"
+      },
+      "ExpiryBoardOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExpiryBoardCardOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/ExpiryMissingDateOut"
+            },
+            "type": "array",
+            "title": "Missing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "missing"
+        ],
+        "title": "ExpiryBoardOut"
+      },
       "ExpiryItemOut": {
         "properties": {
           "employee_id": {
@@ -64198,6 +64422,44 @@
         ],
         "title": "ExpiryItemOut"
       },
+      "ExpiryMissingDateOut": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "name_en": {
+            "type": "string",
+            "title": "Name En"
+          },
+          "name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ar"
+          },
+          "doc_type": {
+            "type": "string",
+            "enum": [
+              "uae_id",
+              "passport"
+            ],
+            "title": "Doc Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "employee_id",
+          "name_en",
+          "doc_type"
+        ],
+        "title": "ExpiryMissingDateOut"
+      },
       "ExpiryReview": {
         "properties": {
           "expiry": {
@@ -64241,6 +64503,104 @@
           "digest"
         ],
         "title": "ExpiryReview"
+      },
+      "ExpiryStageIn": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "doc_type": {
+            "type": "string",
+            "enum": [
+              "uae_id",
+              "passport"
+            ],
+            "title": "Doc Type"
+          },
+          "expiry_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Expiry Date"
+          },
+          "seen_stage": {
+            "type": "string",
+            "enum": [
+              "needs_action",
+              "told",
+              "with_authority"
+            ],
+            "title": "Seen Stage"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "needs_action",
+              "told",
+              "with_authority"
+            ],
+            "title": "Stage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "employee_id",
+          "doc_type",
+          "expiry_date",
+          "seen_stage",
+          "stage"
+        ],
+        "title": "ExpiryStageIn"
+      },
+      "ExpiryStageOut": {
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "title": "Employee Id"
+          },
+          "doc_type": {
+            "type": "string",
+            "enum": [
+              "uae_id",
+              "passport"
+            ],
+            "title": "Doc Type"
+          },
+          "expiry_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Expiry Date"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "needs_action",
+              "told",
+              "with_authority"
+            ],
+            "title": "Stage"
+          },
+          "stage_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage Since"
+          }
+        },
+        "type": "object",
+        "required": [
+          "employee_id",
+          "doc_type",
+          "expiry_date",
+          "stage"
+        ],
+        "title": "ExpiryStageOut"
       },
       "ExpirySummaryOut": {
         "properties": {
