@@ -117,6 +117,7 @@ def test_backup_restores_referenced_durable_files_without_keys(tmp_path):
         "vehicle_photos/car.jpg": b"synthetic vehicle photo",
         "permit_documents/id.jpg": b"synthetic permit identity copy",
         "approval_signatures/signature.png": b"synthetic approval signature",
+        "store_files/note.pdf": b"synthetic delivery note",
         "editing/draft.docx": b"synthetic unfiled draft",
     }
     for name, payload in payloads.items():

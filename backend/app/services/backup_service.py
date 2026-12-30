@@ -60,6 +60,7 @@ _FILE_SUBDIRS: tuple[str, ...] = (
     "armory_files",
     "permit_documents",
     "approval_signatures",
+    "store_files",
     # Word drafts that were not filed yet exist nowhere else.
     "editing",
 )

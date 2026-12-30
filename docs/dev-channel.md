@@ -36,7 +36,7 @@ Start an edit from the current master. The lock keeps previous Word and Excel ve
 ## Restore a backup
 
 1. On GSSGLT, confirm **C:** is protected with BitLocker in an **elevated** PowerShell window: `manage-bde -status C:`. Require `Protection Status: Protection On` and `Percentage Encrypted: 100.0%`. Stop if this cannot be confirmed. Do not transfer HR data before this check.
-2. Copy a completed `gssg-backup-YYYYMMDD-HHMMSS` directory made by `app.services.backup_service` from GSSGIT to GSSGLT using a protected channel. Never copy the live `gssg.db`, its WAL sidecars, the production `.env`, `.email_key`, or `.vapid_key`. The backup contains a consistent SQLite snapshot and the record file trees.
+2. Copy a completed `gssg-backup-YYYYMMDD-HHMMSS` directory made by `app.services.backup_service` from GSSGIT to GSSGLT using a protected channel. Never copy the live `gssg.db`, its WAL sidecars, the production `.env`, `.email_key`, or `.vapid_key`. The backup contains a consistent SQLite snapshot and the record file trees. A nightly copy from `data\backups\nightly` holds the database alone.
 3. Stop the dev backend. For a refresh, first move aside or remove the *old dev data directory* after checking its path; a changed branch may have advanced its Alembic revision. The command below refuses to overwrite any existing directory, including an empty one. In PowerShell on GSSGLT (replace only `$backup` with the actual copied backup path):
 
    ```powershell
@@ -49,7 +49,7 @@ Start an edit from the current master. The lock keeps previous Word and Excel ve
        Copy-Item -LiteralPath (Join-Path $backup 'gssg.db') -Destination $devData -ErrorAction Stop
        foreach ($name in 'vault', 'book_attachments', 'ledger_attachments', 'signatures', 'output', 'leave_certificates', 'training_certificates',
                          'book_packages', 'signature_artifacts', 'book_templates', 'vehicle_files', 'vehicle_photos',
-                         'armory_files', 'permit_documents', 'approval_signatures', 'editing') {
+                         'armory_files', 'permit_documents', 'approval_signatures', 'store_files', 'editing') {
            $source = Join-Path $backup $name
            if (Test-Path -LiteralPath $source -PathType Container) {
                Copy-Item -LiteralPath $source -Destination $devData -Recurse -ErrorAction Stop
