@@ -168,6 +168,21 @@ describe('ExpiryBoard', () => {
     expect(add).toHaveAttribute('href', '/employees/G5/edit')
   })
 
+  it.each([
+    ['the renewal was recorded', () => Promise.resolve(board({ items: [card({ stage: 'renewed', expiry_date: '2029-01-09', days_remaining: 741 })] }))],
+    ['the card moved on', () => Promise.resolve(board({ items: [card({ stage: 'with_authority' })] }))],
+    ['the board cannot be read', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('does not send an open message when %s meanwhile', async (_case, later) => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValueOnce(board()).mockImplementation(later)
+    const user = userEvent.setup()
+    renderBoard()
+    await user.click(await screen.findByRole('button', { name: 'Tell employee' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledOnce())
+    expect(api.sendAnnouncement).not.toHaveBeenCalled()
+    expect(api.setExpiryStage).not.toHaveBeenCalled()
+  })
+
   it('shows names as plain text to a viewer who cannot open employees', async () => {
     vi.mocked(api.getExpiryBoard).mockResolvedValue(
       board({ missing: [{ employee_id: 'G5', name_en: 'Missing Person', name_ar: null, doc_type: 'passport' }] }),

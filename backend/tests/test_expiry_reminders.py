@@ -213,6 +213,32 @@ def test_nothing_is_sent_when_it_cannot_be_recorded(
     assert len(pushes) == 1
 
 
+def test_a_busy_database_does_not_cost_an_undelivered_person_the_day(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _viewer(db_session, "viewer@x.ae")
+    _employee(db_session, "G1", uae=_TODAY + timedelta(days=7))
+    attempts: list[int] = []
+
+    def offline(_db: Session, user_id: int, *_args: Any) -> PushOutcome:
+        attempts.append(user_id)
+        return PushOutcome(unreachable=1)
+
+    prune = expiry_reminder_service.push_service.prune_sent
+    busy = iter([True])
+
+    def busy_once(*args: Any) -> None:
+        if next(busy, False):
+            raise OperationalError("delete", {}, Exception("database is locked"))
+        prune(*args)
+
+    monkeypatch.setattr(expiry_reminder_service.push_service, "deliver_to_user", offline)
+    monkeypatch.setattr(expiry_reminder_service.push_service, "prune_sent", busy_once)
+    for _hour in range(2):
+        assert expiry_reminder_service.send_due_reminders(db_session, today=_TODAY).failed == 1
+    assert len(attempts) == 2
+
+
 def test_scheduler_reports_failure_and_registers_at_0920_dubai(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

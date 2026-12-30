@@ -152,6 +152,21 @@ export function ExpiryBoard({
 
   const sendMutation = useMutation({
     mutationFn: async (card: ExpiryBoardCard): Promise<{ accepted: boolean; error: string | null }> => {
+      // Someone may have recorded the renewal while this message was open: ask before sending.
+      let latest: ExpiryBoardCard | undefined
+      try {
+        const fresh = await queryClient.fetchQuery({
+          queryKey: ['expiry', 'board', within],
+          queryFn: () => api.getExpiryBoard(within),
+          staleTime: 0,
+        })
+        latest = fresh.items.find((item) => renewalKey(item) === renewalKey(card))
+      } catch {
+        return { accepted: false, error: null }
+      }
+      if (!latest?.has_usable_phone || latest.stage !== card.stage || latest.message_text !== card.message_text) {
+        return { accepted: false, error: t('expiry.board.messageClosed') }
+      }
       const form = new FormData()
       form.append('employee_ids', card.employee_id)
       form.append('text', card.message_text)

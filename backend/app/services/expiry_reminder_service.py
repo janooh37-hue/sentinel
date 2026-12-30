@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.clock import ORGANIZATION_TIMEZONE
@@ -86,6 +87,16 @@ def _messages(documents: int, followups: int) -> dict[str, tuple[str, str]]:
     return {"en": (_TITLE, "\n".join(en)), "ar": (_TITLE, "\n".join(ar))}
 
 
+def _allow_retry(db: Session, user_id: int) -> None:
+    """Nothing arrived, so the next hourly run may try this person again."""
+    try:
+        push_service.prune_sent(db, user_id, _SENT_KIND, set())
+    except OperationalError:
+        # Another writer was busy: once more, or the whole day would be lost.
+        db.rollback()
+        push_service.prune_sent(db, user_id, _SENT_KIND, set())
+
+
 def send_due_reminders(db: Session, *, today: date) -> ExpiryReminderResult:
     """Send one count-only push per expiry-viewer on a threshold day, once a day."""
     # Follow every due document from today, so that its renewal is noticed later.
@@ -106,7 +117,7 @@ def send_due_reminders(db: Session, *, today: date) -> ExpiryReminderResult:
             push_service.mark_sent(db, user_id, _SENT_KIND, [ref])
             outcome = push_service.deliver_to_user(db, user_id, messages, _URL)
             if not outcome.delivered and not outcome.uncertain:
-                push_service.prune_sent(db, user_id, _SENT_KIND, set())
+                _allow_retry(db, user_id)
         except Exception:
             db.rollback()
             log.exception("expiry reminders: push failed for user %s", user_id)
