@@ -206,8 +206,11 @@ def test_scheduler_retries_before_writing_and_reports_streak_and_freshness_recov
         assert state.window_until == NOW.replace(tzinfo=None)
         assert api_db.scalar(select(AttendancePunch)) is None
 
-    assert len(delays) == 3
-    assert reads == [reads[0]] * 6
+    # The live window and the independent sweep each retry once per run.
+    assert len(delays) == 6
+    live_read, sweep_read = reads[0], reads[2]
+    assert reads == [live_read, live_read, sweep_read, sweep_read] * 3
+    assert sweep_read["end_time"] == "2026-08-17 15:40:00"
     failures = [record for record in caplog.records if "punches sync failed" in record.getMessage()]
     assert [record.levelno for record in failures] == [
         logging.WARNING,
@@ -224,8 +227,9 @@ def test_scheduler_retries_before_writing_and_reports_streak_and_freshness_recov
     assert state.fresh_through == checked_at.replace(tzinfo=None)
     assert state.window_until is None
     assert len(api_db.scalars(select(AttendancePunch)).all()) == 1
-    assert reads[-2] == reads[0]
-    assert reads[-1]["end_time"] == "2026-08-17 16:30:00"
+    resumed, live, swept = reads[-3:]
+    assert (resumed, swept) == (live_read, sweep_read)
+    assert live["end_time"] == "2026-08-17 16:30:00"
     assert "sync recovered after_failures=3" in caplog.text
     assert "punch freshness recovered lag_seconds=0" in caplog.text
 
@@ -432,3 +436,87 @@ def test_scheduler_reports_a_durable_evaluation_failure_without_logging_the_erro
     assert "code=EVALUATION_FAILED failed=1 elapsed_ms=" in caplog.text
     assert PRIVATE not in caplog.text
     assert not any(record.exc_info for record in caplog.records)
+
+
+@pytest.mark.parametrize(
+    ("broken", "error"),
+    [
+        (None, "TERMINAL_STALE"),
+        ("/iclock/api/terminals/", "PROVIDER_SYNC_FAILED"),
+        ("/personnel/api/employees/", "TERMINAL_STALE"),
+    ],
+    ids=["clock-offline", "clock-list-fails", "people-fail"],
+)
+def test_scheduler_imports_scans_biotime_already_holds_when_other_reads_fail(
+    api_db, scheduler_sessions, monkeypatch, caplog, broken, error
+):
+    fresh = (NOW - timedelta(hours=3)).replace(tzinfo=None)
+    api_db.add(AttendanceSyncState(provider="biotime", stream="punches", fresh_through=fresh))
+    api_db.commit()
+    checked_at = NOW
+    pages = []
+
+    def handler(request):
+        if request.url.path == broken:
+            return httpx.Response(503)
+        if request.url.path == "/iclock/api/terminals/":
+            return _ok(request, data=[{"sn": "clock", "last_activity": "2026-08-17 13:00:00"}])
+        if request.method == "POST" or request.url.path == "/personnel/api/employees/":
+            return _ok(request)
+        page = int(request.url.params["page"])
+        pages.append(page)
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {
+                        "id": page,
+                        "emp": 1,
+                        "punch_time": f"2026-08-16 0{page}:00:00",
+                        "terminal_sn": "clock",
+                    }
+                ],
+                "next": "?page=2" if page == 1 else None,
+            },
+        )
+
+    monkeypatch.setattr(scheduler_service, "datetime", SimpleNamespace(now=lambda tz: checked_at))
+    monkeypatch.setattr(
+        scheduler_service,
+        "_load_workforce_configuration",
+        lambda _: SimpleNamespace(
+            integration_enabled=True,
+            initial_backfill_start_at=BACKFILL_START - timedelta(days=30),
+            punch_retention_days=30,
+            stale_after_minutes=60,
+        ),
+    )
+    monkeypatch.setattr(
+        scheduler_service,
+        "_resolve_verified_attendance_provider",
+        lambda **_: _provider(handler, serials=["clock"]),
+    )
+    caplog.set_level(logging.INFO)
+    # The clock problem must still be reported as a failed run.
+    assert not scheduler_service._run_workforce_attendance_sync()
+    assert "punches=None swept=2" in caplog.text
+    checked_at += timedelta(minutes=50)
+    scheduler_service._run_workforce_attendance_sync()
+    assert pages == [1, 2]
+    checked_at += timedelta(minutes=10)
+    scheduler_service._run_workforce_attendance_sync()
+    assert pages == [1, 2, 1, 2]
+
+    # Slow failures that spend the whole run still leave the sweep one page.
+    monkeypatch.setattr(scheduler_service, "_ATTENDANCE_CATCHUP_SECONDS", 0)
+    checked_at += timedelta(minutes=60)
+    scheduler_service._run_workforce_attendance_sync()
+    assert pages[4:] == [1]
+    checked_at += timedelta(minutes=10)
+    scheduler_service._run_workforce_attendance_sync()
+    assert pages[4:] == [1, 2]
+
+    api_db.expire_all()
+    assert set(api_db.scalars(select(AttendancePunch.external_event_id))) == {"1", "2"}
+    live = api_db.get(AttendanceSyncState, ("biotime", "punches"))
+    assert live.fresh_through == fresh and live.last_error_code == error

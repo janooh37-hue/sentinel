@@ -534,7 +534,7 @@ def _sync_attendance_stream(
     backfill_start: datetime,
     stale_after_minutes: int,
 ) -> tuple[int | None, bool]:
-    """Commit one page or recorded failure; signal outstanding live punch work."""
+    """Commit one page or recorded failure; signal outstanding work."""
     started = monotonic()
     failure: (
         attendance_sync_service.ProviderSyncFailedError
@@ -556,6 +556,10 @@ def _sync_attendance_stream(
                 if stream == "people":
                     imported = attendance_sync_service.sync_people(
                         session, provider=provider, now=now
+                    )
+                elif stream == attendance_sync_service.PUNCH_SWEEP_STREAM:
+                    imported = attendance_sync_service.sweep_recent_punches(
+                        session, provider=provider, now=now, backfill_start=backfill_start
                     )
                 elif stream == attendance_sync_service.PUNCH_REPLAY_STREAM:
                     imported = attendance_sync_service.reconcile_punches(
@@ -618,7 +622,7 @@ def _sync_attendance_stream(
             elapsed_ms,
         )
     if stream != "punches":
-        return imported, False
+        return imported, imported is not None and unfinished
 
     lag = _punch_freshness_lag(freshness, at=now)
     _report_punch_freshness(
@@ -663,6 +667,7 @@ def _run_workforce_attendance_sync() -> bool:
                 stale_after_minutes=configuration.stale_after_minutes,
             )
             live_total = 0
+            swept_total = 0
             replayed: int | None = 0
             deadline = started + _ATTENDANCE_CATCHUP_SECONDS
             for _ in range(_MAX_LIVE_PUNCH_PAGES):
@@ -679,26 +684,48 @@ def _run_workforce_attendance_sync() -> bool:
                 if not more or monotonic() >= deadline:
                     break
             punches = live_total if count is not None else None
-            if punches is not None and people is not None and not more and monotonic() < deadline:
-                floor = max(
-                    configuration.initial_backfill_start_at,
-                    now - timedelta(days=configuration.punch_retention_days),
+            floor = max(
+                configuration.initial_backfill_start_at,
+                now - timedelta(days=configuration.punch_retention_days),
+            )
+            # Runs whatever the other streams returned: an offline clock must
+            # not hide scans that BioTime already received. One page is always
+            # tried, or slow failures above could use up every run.
+            while True:
+                count, unswept = _sync_attendance_stream(
+                    provider,
+                    stream=attendance_sync_service.PUNCH_SWEEP_STREAM,
+                    now=now,
+                    backfill_start=floor,
+                    stale_after_minutes=configuration.stale_after_minutes,
                 )
-                if floor < now - attendance_sync_service.MAX_PUNCH_WINDOW:
-                    replayed, _ = _sync_attendance_stream(
-                        provider,
-                        stream=attendance_sync_service.PUNCH_REPLAY_STREAM,
-                        now=now,
-                        backfill_start=floor,
-                        stale_after_minutes=configuration.stale_after_minutes,
-                    )
+                swept_total += count or 0
+                if count is None or not unswept or monotonic() >= deadline:
+                    break
+            swept = swept_total if count is not None else None
+            if (
+                punches is not None
+                and people is not None
+                and not more
+                and monotonic() < deadline
+                and floor < now - attendance_sync_service.MAX_PUNCH_WINDOW
+            ):
+                replayed, _ = _sync_attendance_stream(
+                    provider,
+                    stream=attendance_sync_service.PUNCH_REPLAY_STREAM,
+                    now=now,
+                    backfill_start=floor,
+                    stale_after_minutes=configuration.stale_after_minutes,
+                )
         finally:
             provider.close()
-        if people is not None or punches is not None:
+        if any(count is not None for count in (people, punches, swept)):
             log.info(
-                "scheduler: workforce attendance sync people=%s punches=%s replayed=%s elapsed_ms=%d",
+                "scheduler: workforce attendance sync people=%s punches=%s swept=%s replayed=%s "
+                "elapsed_ms=%d",
                 people,
                 punches,
+                swept,
                 replayed,
                 int((monotonic() - started) * 1000),
             )
@@ -709,7 +736,7 @@ def _run_workforce_attendance_sync() -> bool:
         )
         return False
     else:
-        return people is not None and punches is not None and replayed is not None
+        return None not in (people, punches, swept, replayed)
     finally:
         _attendance_sync_lock.release()
 
