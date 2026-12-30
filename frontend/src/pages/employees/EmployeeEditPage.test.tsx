@@ -151,6 +151,30 @@ describe('dedicated employee edit page', () => {
     expect(screen.queryByText(/changes were not saved/i)).not.toBeInTheDocument()
   })
 
+  it('moves to the review and the not-saved notice however late they are drawn, and again on a second refusal', async () => {
+    vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+    vi.mocked(api.updateEmployee).mockRejectedValue(new ApiError(409, 'EMPLOYEE_CHANGED', 'Changed meanwhile'))
+    renderPage()
+    const contact = await screen.findByRole('textbox', { name: 'Contact' })
+    fireEvent.change(contact, { target: { value: '0509999999' } })
+    // A busy device can run the next frame before React has drawn what it has to focus.
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => { run(0); return 0 })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      const heading = await screen.findByRole('heading', { name: 'Review changes before saving' })
+      await waitFor(() => expect(heading).toHaveFocus())
+      const confirm = screen.getByRole('button', { name: 'Confirm and save' })
+      fireEvent.click(confirm)
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+      confirm.focus()
+      fireEvent.click(confirm)
+      await waitFor(() => expect(api.updateEmployee).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+    } finally {
+      frame.mockRestore()
+    }
+  })
+
   it('requires the reason and matching number, then replaces the edit URL and shows confirmation', async () => {
     vi.mocked(api.getEmployeeDetail).mockImplementation(async (id) => ({ ...detail, employee: id === 'G200' ? { ...employee, id: 'G200', former_ids: ['G099', 'G100'] } : employee }) as never)
     renderPage()
