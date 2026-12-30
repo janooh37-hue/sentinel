@@ -4,21 +4,24 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api, ApiError, type AdminUserRead, type EmployeePlace } from '@/lib/api'
+import { createQueryCache } from '@/lib/deviceCache'
 import i18n from '@/lib/i18n'
 
 import { EmployeePlacesSection } from './EmployeePlacesField'
+import { useDrafts } from './useDrafts'
 
 const everyone = 'All employees'
 const limited = 'Only employees from chosen places of work'
 const site: EmployeePlace = { site: 'al_wathba_1', duty_unit: null, duty_post: null }
 
-function section(places: EmployeePlace[] | null): React.JSX.Element {
+function Section({ places }: { places: EmployeePlace[] | null }): React.JSX.Element {
   const user = { id: 42, role: 'operator', employee_id: 'G42', employee_places: places } as AdminUserRead
-  return <EmployeePlacesSection user={user} seesEmployeesPage={false} />
+  return <EmployeePlacesSection user={user} seesEmployeesPage={false} draft={useDrafts<EmployeePlace[] | null>().of(42)} />
 }
+const section = (places: EmployeePlace[] | null) => <Section places={places} />
 
 function open(places: EmployeePlace[] | null) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
   const view = render(section(places), {
     wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   })
@@ -105,4 +108,21 @@ it('keeps the list and the search through a failed refresh, and drops them when 
   vi.mocked(api.listPlacesOfWork).mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'x'))
   await refresh()
   expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+})
+
+it('forgets the refused places, and what was chosen from them, for good', async () => {
+  const { client, rerender } = open([])
+  await userEvent.click(await screen.findByRole('checkbox', { name: /Wathba 1/i }))
+  expect(screen.getByRole('button', { name: 'Save places' })).toBeEnabled()
+
+  vi.mocked(api.listPlacesOfWork).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'x'))
+  await act(() => client.invalidateQueries({ queryKey: ['employee-places'] }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Save places' })).not.toBeInTheDocument())
+
+  // An outage, and the list opened anew.
+  vi.mocked(api.listPlacesOfWork).mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'x'))
+  rerender(section(null))
+  rerender(section([]))
+  expect(await screen.findByText("Couldn't load the places of work.")).toBeVisible()
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
 })

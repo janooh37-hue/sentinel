@@ -19,6 +19,7 @@ import { toast } from '@/lib/toast'
 
 import { bookPostNoticesKey, notificationCountsOptions } from '@/hooks/useNotificationStream'
 import { api, apiErrorMessage, type ApprovalSummaryResponse, type InmateAwaitingMonth, type NotificationCounts } from '@/lib/api'
+import { authUsersQuery } from '@/lib/accessQueries'
 import { useAuth } from '@/lib/authContext'
 import { FEEDBACK_MANAGE_CAP, FEEDBACK_MINE_KEY } from '@/lib/feedback'
 import { BOOKS_LEDGER_CAP, EMAIL_CAP, RECORDS_CAP } from '@/lib/paperAccess'
@@ -135,8 +136,7 @@ function useDefaultBellSignals(): BellSignals {
 
   // Admins also see pending access requests here (the "missing notification").
   const pendingQuery = useQuery({
-    queryKey: ['auth-users'],
-    queryFn: () => api.listAuthUsers(),
+    ...authUsersQuery,
     enabled: isAdmin,
     staleTime: 30_000,
     refetchInterval: 5 * 60_000, // not covered by the SSE counts

@@ -27,8 +27,9 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 
 vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => false }))
 
+const viewer = vi.hoisted(() => ({ id: 1 }))
 vi.mock('@/lib/authContext', () => ({
-  useAuth: () => ({ status: 'authed', user: { id: 1 } }),
+  useAuth: () => ({ status: 'authed', user: { id: viewer.id } }),
 }))
 
 // Write failures surface through the toast adapter; mocking it lets the rollback test
@@ -36,6 +37,8 @@ vi.mock('@/lib/authContext', () => ({
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 import { toast } from '@/lib/toast'
+
+import { createQueryCache } from '@/lib/deviceCache'
 
 import { PermissionsPage } from './PermissionsPage'
 import {
@@ -261,16 +264,18 @@ function renderPage(
 ) {
   configure(perms, options)
   const client = new QueryClient({
+    queryCache: createQueryCache(),
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  const view = render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[options.entry ?? '/permissions?user=42']}>
         <PermissionsPage />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   )
-  return { client, ...view }
+  const view = render(tree())
+  return { client, tree, ...view }
 }
 
 // The desktop mirror is no longer mounted with the workspace: it only appears
@@ -558,7 +563,113 @@ describe('PermissionsPage', () => {
       expect(screen.queryByRole('radio', { name: limited })).not.toBeInTheDocument()
       await refresh(503)
       expect(screen.queryByRole('radio', { name: limited })).not.toBeInTheDocument()
+
+      // Access again: the saved choices, not the dropped ones.
+      configure()
+      await act(() => client.invalidateQueries({ queryKey }))
+      expect(within(await places()).getByRole('radio', { name: 'All employees' })).toBeChecked()
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
     })
+  })
+
+  describe('unsaved places and scope', () => {
+    const other = { ...operator, id: 43, email: 'other@example.com', display_name: 'Omar Saleh', name_en: 'Omar Saleh' }
+    const places = () => screen.findByRole('region', { name: 'Employees this person can choose' })
+    const scope = () => screen.findByRole('region', { name: 'Attendance and absence scope' })
+    const limited = 'Only employees from chosen places of work'
+    const open = (name: RegExp) => userEvent.click(within(screen.getByRole('group', { name: 'Choose who to edit' })).getByRole('button', { name }))
+
+    beforeEach(() => vi.mocked(api.listPlacesOfWork).mockResolvedValue([]))
+    afterEach(() => { viewer.id = 1 })
+
+    async function editBoth() {
+      await userEvent.click(within(await places()).getByRole('radio', { name: limited }))
+      await userEvent.click(await within(await scope()).findByRole('radio', { name: 'Whole organization' }))
+    }
+
+    it('stay with their person while another is opened, and are marked', async () => {
+      renderPage(permissionFixture(), { users: [operator, other], requests: [] })
+      await editBoth()
+      await open(/Omar Saleh/)
+      expect(within(await places()).getByRole('radio', { name: 'All employees' })).toBeChecked()
+      expect(await within(await scope()).findByRole('radio', { name: 'Whole organization' })).not.toBeChecked()
+      expect(screen.getByRole('button', { name: /Mariam Hassan.*Unsaved changes/ })).toBeVisible()
+      expect(screen.getByRole('button', { name: /Omar Saleh/ })).not.toHaveTextContent('Unsaved changes')
+
+      await open(/Mariam Hassan/)
+      expect(within(await places()).getByRole('radio', { name: limited })).toBeChecked()
+      expect(await within(await scope()).findByRole('radio', { name: 'Whole organization' })).toBeChecked()
+      await userEvent.click(within(await places()).getByRole('radio', { name: 'All employees' }))
+      await userEvent.click(within(await scope()).getByRole('radio', { name: 'Self and selected locations' }))
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    })
+
+    it('finish saving after another person is opened', async () => {
+      const answer = createDeferred<AdminUserRead>()
+      vi.mocked(api.setEmployeePlaces).mockReturnValue(answer.promise)
+      renderPage(permissionFixture(), { users: [operator, other], requests: [] })
+      await userEvent.click(within(await places()).getByRole('radio', { name: limited }))
+      await userEvent.click(screen.getByRole('button', { name: 'Save places' }))
+      await open(/Omar Saleh/)
+      await open(/Mariam Hassan/)
+      // Still on its way: nothing may be changed under it.
+      expect(within(await places()).getByRole('radio', { name: limited })).toBeDisabled()
+      vi.mocked(api.listAuthUsers).mockResolvedValue([{ ...operator, employee_places: [] }, other])
+      await act(async () => answer.resolve({ ...operator, employee_places: [] }))
+      await waitFor(() => expect(within(screen.getByRole('region', { name: 'Employees this person can choose' })).getByRole('radio', { name: limited })).toBeEnabled())
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    })
+
+    it('end when another administrator signs in on the open page', async () => {
+      const { rerender, tree } = renderPage(permissionFixture(), { requests: [] })
+      await editBoth()
+      viewer.id = 2
+      rerender(tree())
+      expect(within(await places()).getByRole('radio', { name: 'All employees' })).toBeChecked()
+      expect(await within(await scope()).findByRole('radio', { name: 'Whole organization' })).not.toBeChecked()
+    })
+
+    it('do not limit someone who became an administrator', async () => {
+      const { client } = renderPage(permissionFixture(), { users: [operator, other], requests: [] })
+      await userEvent.click(within(await places()).getByRole('radio', { name: limited }))
+      vi.mocked(api.listAuthUsers).mockResolvedValue([{ ...operator, role: 'inmate_reporter' }, other])
+      await act(() => client.invalidateQueries({ queryKey: ['auth-users'] }))
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Employees this person can choose' })).not.toBeInTheDocument())
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    })
+  })
+
+  it('drops every account read that is refused, for all later visits', async () => {
+    vi.mocked(api.listPlacesOfWork).mockResolvedValue([])
+    const { client, unmount, tree } = renderPage(permissionFixture(), { users: [{ ...operator, employee_places: [] }] })
+    await screen.findByRole('searchbox', { name: 'Search places of work and duty locations…' })
+    const keys = ['auth-users', 'user-permissions', 'capability-catalog', 'user-workforce-scopes', 'employee-places', 'permission-requests']
+    const cached = () => keys.filter((key) => client.getQueriesData({ queryKey: [key] }).some(([, data]) => data !== undefined))
+    await waitFor(() => expect(cached()).toEqual(keys))
+    const reads = [api.listAuthUsers, api.getUserPermissions, api.listCapabilities, api.getUserWorkforceScopes, api.listPlacesOfWork, api.listPermissionRequests]
+    const fail = (status: number) => reads.forEach((read) => vi.mocked(read).mockRejectedValue(new ApiError(status, 'x', 'x')))
+    fail(403)
+    await act(() => client.invalidateQueries())
+    await waitFor(() => expect(cached()).toEqual([]))
+    unmount()
+    fail(503)
+    render(tree())
+    expect(await screen.findByText("Couldn't load permissions.")).toBeVisible()
+    expect(screen.queryByText('Mariam Hassan')).not.toBeInTheDocument()
+  })
+
+  it('does not bring back permissions refused while a change was being saved', async () => {
+    const save = createDeferred<UserPermissionRead>()
+    const { client } = renderPage(permissionFixture(), { requests: [] })
+    const email = await screen.findByRole('region', { name: 'Email tab' })
+    vi.mocked(api.setUserPermissionsBulk).mockReturnValue(save.promise)
+    await userEvent.click(within(email).getByRole('switch', { name: 'Open Email' }))
+    vi.mocked(api.getUserPermissions).mockRejectedValue(new ApiError(403, 'x', 'x'))
+    await act(() => client.invalidateQueries({ queryKey: ['user-permissions'] }))
+    await act(async () => save.reject(new ApiError(500, 'x', 'x')))
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(client.getQueryData(['user-permissions', operator.id])).toBeUndefined()
+    expect(await screen.findByText("Couldn't load permissions.")).toBeVisible()
   })
 
   it.each([false, true])('shows the attendance scope while the person can see absences on mobile=%s', async (mobile) => {

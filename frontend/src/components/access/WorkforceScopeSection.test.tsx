@@ -4,8 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AdminUserRead, EmployeeLookupItem, WorkforceScopeWrite } from '@/lib/api'
+import { createQueryCache } from '@/lib/deviceCache'
 import i18n from '@/lib/i18n'
-import { WorkforceScopeSection } from './WorkforceScopeSection'
+import { useDrafts } from './useDrafts'
+import { WorkforceScopeSection, type ScopeDraft } from './WorkforceScopeSection'
 import { toast } from '@/lib/toast'
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -60,11 +62,15 @@ function mockScopes(initialScopes: WorkforceScopeWrite[] = [], locations = roste
 
 function renderSection(capabilities = ['workforce.people.view'], user = target) {
   const client = new QueryClient({
+    queryCache: createQueryCache(),
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
+  function Section(): React.JSX.Element {
+    return <WorkforceScopeSection user={user} effective={new Set(capabilities)} draft={useDrafts<ScopeDraft>().of(user.id)} />
+  }
   render(
     <QueryClientProvider client={client}>
-      <WorkforceScopeSection user={user} effective={new Set(capabilities)} />
+      <Section />
     </QueryClientProvider>,
   )
   return client
