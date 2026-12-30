@@ -14,14 +14,14 @@ const limited = 'Only employees from chosen places of work'
 const site: EmployeePlace = { site: 'al_wathba_1', duty_unit: null, duty_post: null }
 
 const onEditState = vi.fn()
-function section(places: EmployeePlace[] | null): React.JSX.Element {
-  const user = { id: 42, role: 'operator', employee_id: 'G42', employee_places: places } as AdminUserRead
+function section(places: EmployeePlace[] | null, employeeId: string | null = 'G42'): React.JSX.Element {
+  const user = { id: 42, role: 'operator', employee_id: employeeId, employee_places: places } as AdminUserRead
   return <EmployeePlacesSection user={user} seesEmployeesPage={false} onEditState={onEditState} />
 }
 
-function open(places: EmployeePlace[] | null) {
+function open(places: EmployeePlace[] | null, employeeId?: string | null) {
   const client = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
-  const view = render(section(places), {
+  const view = render(section(places, employeeId), {
     wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   })
   return { client, ...view }
@@ -124,4 +124,78 @@ it('forgets the refused places, and what was chosen from them, for good', async 
   rerender(section([]))
   expect(await screen.findByText("Couldn't load the places of work.")).toBeVisible()
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+})
+
+describe('the places remembered while everyone is chosen', () => {
+  const choose = (name: string) => userEvent.click(screen.getByRole('radio', { name }))
+  const place = () => screen.findByRole('checkbox', { name: /Wathba 1/i })
+  const pick = async () => {
+    await choose(limited)
+    await userEvent.click(await place())
+  }
+
+  it('come back when the choice is only switched', async () => {
+    open(null)
+    await pick()
+    await choose(everyone)
+    await choose(limited)
+    expect(await place()).toBeChecked()
+  })
+
+  it('are forgotten when the change is cancelled', async () => {
+    open(null)
+    await pick()
+    await choose(everyone)
+    await choose(limited)
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await choose(limited)
+    expect(await place()).not.toBeChecked()
+  })
+
+  it('are forgotten when the save is refused', async () => {
+    open(null)
+    await pick()
+    await choose(everyone)
+    await choose(limited)
+    vi.spyOn(api, 'setEmployeePlaces').mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'x'))
+    await userEvent.click(screen.getByRole('button', { name: 'Save places' }))
+    await waitFor(() => expect(screen.getByRole('radio', { name: everyone })).toBeChecked())
+    await choose(limited)
+    expect(await place()).not.toBeChecked()
+  })
+
+  it('are forgotten when the places are refused', async () => {
+    const { client } = open(null)
+    await pick()
+    await choose(everyone)
+    await choose(limited)
+    vi.mocked(api.listPlacesOfWork).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'x'))
+    await act(() => client.invalidateQueries({ queryKey: ['employee-places'] }))
+    await waitFor(() => expect(screen.getByRole('radio', { name: everyone })).toBeChecked())
+    vi.mocked(api.listPlacesOfWork).mockResolvedValue([{ ...site, employee_ids: ['G1'] }])
+    await choose(limited)
+    expect(await place()).not.toBeChecked()
+  })
+})
+
+describe('with no place chosen', () => {
+  const status = async (employeeId: string | null, language: 'en' | 'ar') => {
+    await i18n.changeLanguage(language)
+    open([], employeeId)
+    return screen.findByRole('status')
+  }
+
+  it.each([
+    ['en', 'No place chosen yet. Until you choose one, the list shows only their own name.'],
+    ['ar', 'لم يُحدَّد أي موقع بعد. إلى أن تحدد موقعًا، لا يظهر في القائمة سوى اسمه.'],
+  ] as const)('promises an employee their own name (%s)', async (language, text) => {
+    expect(await status('G42', language)).toHaveTextContent(text)
+  })
+
+  it.each([
+    ['en', '0 employees will be listed'],
+    ['ar', 'لن يظهر أي موظف في القائمة'],
+  ] as const)('says nobody is listed for an account without an employee (%s)', async (language, text) => {
+    expect(await status(null, language)).toHaveTextContent(text)
+  })
 })

@@ -39,7 +39,7 @@ export function EmployeePlacesField({ value, onChange, onRefused, employeeId, se
   const { t } = useTranslation()
   const baseId = useId()
   const limited = value !== null
-  // Switching to everyone and back keeps the places already picked.
+  // Switching to everyone and back keeps the places already picked; nothing else does.
   const [kept, setKept] = useState<EmployeePlace[]>(value ?? [])
 
   return (
@@ -67,7 +67,16 @@ export function EmployeePlacesField({ value, onChange, onRefused, employeeId, se
         ))}
       </fieldset>
       {limited ? (
-        <PlaceChooser value={value} onChange={onChange} onRefused={onRefused} employeeId={employeeId} disabled={disabled} />
+        <PlaceChooser
+          value={value}
+          onChange={onChange}
+          onRefused={() => {
+            setKept([])
+            onRefused()
+          }}
+          employeeId={employeeId}
+          disabled={disabled}
+        />
       ) : null}
       {limited && seesEmployeesPage ? (
         <p className="text-xs leading-relaxed text-muted-foreground">{t('access.places.employeesPage')}</p>
@@ -195,7 +204,7 @@ function PlaceChooser({ value, onChange, onRefused, employeeId, disabled }: {
         </ul>
       ) : null}
       <p role="status" className="text-sm font-medium text-foreground">
-        {value.length === 0 ? t('access.places.none') : t('access.places.total', { count: total })}
+        {value.length === 0 && employeeId !== null ? t('access.places.none') : t('access.places.total', { count: total })}
       </p>
       <div className="rounded-xl border border-hairline bg-surface">
         <div className="flex min-h-11 items-center gap-2.5 border-b border-hairline px-3">
@@ -241,18 +250,24 @@ export function EmployeePlacesSection({ user, seesEmployeesPage, onEditState }: 
   const [draft, setDraft] = useState<EmployeePlace[] | null>()
   const dirty = draft !== undefined && !samePlaces(draft, saved)
   if (draft !== undefined && !dirty) setDraft(undefined)
+  // A new field for every edit that ended, so it remembers nothing of the last one.
+  const [edit, setEdit] = useState(0)
+  const endEdit = (): void => {
+    setDraft(undefined)
+    setEdit((current) => current + 1)
+  }
   const mutation = useMutation({
     mutationFn: (places: EmployeePlace[] | null) => api.setEmployeePlaces(user.id, places),
     onSuccess: async (updated) => {
       queryClient.setQueryData(queryKey, (users) => users?.map((item) => (item.id === updated.id ? updated : item)))
-      setDraft(undefined)
+      endEdit()
       await queryClient.invalidateQueries({ queryKey })
       toast.success(t('access.places.saved'))
     },
     onError: (error) => {
       toast.error(apiErrorMessage(error))
       if (!lostAccess(error)) return
-      setDraft(undefined)
+      endEdit()
       void refuse(queryClient, queryKey, error)
     },
   })
@@ -261,6 +276,7 @@ export function EmployeePlacesSection({ user, seesEmployeesPage, onEditState }: 
   return (
     <div className="mb-5 border-b border-hairline pb-5">
       <EmployeePlacesField
+        key={edit}
         value={value}
         onChange={setDraft}
         onRefused={() => setDraft(undefined)}
@@ -270,7 +286,7 @@ export function EmployeePlacesSection({ user, seesEmployeesPage, onEditState }: 
       />
       {dirty || mutation.isPending ? (
         <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-          <Button type="button" variant="ghost" disabled={mutation.isPending} onClick={() => setDraft(undefined)} className="min-h-11">
+          <Button type="button" variant="ghost" disabled={mutation.isPending} onClick={endEdit} className="min-h-11">
             {t('common.cancel')}
           </Button>
           <Button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate(value)} className="min-h-11">
