@@ -1,9 +1,11 @@
 """Behavioral coverage for automatic backup allocation and retention."""
 
 import json
+import os
 import shutil
 import sqlite3
-from datetime import datetime
+from contextlib import closing
+from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
 import pytest
@@ -77,7 +79,7 @@ def test_cli_failure_keeps_completed_backups_and_removes_partial_copy(tmp_path, 
     data_dir = tmp_path / "data"
     dest = data_dir / "backups" / "auto"
     data_dir.mkdir()
-    (data_dir / "gssg.db").write_bytes(b"source")
+    sqlite3.connect(data_dir / "gssg.db").close()
     for stamp in ("20260917-020000", "20260918-020000", "20260919-020000", "20260920-020000"):
         _completed_backup(dest, stamp)
 
@@ -112,6 +114,11 @@ def test_backup_restores_referenced_durable_files_without_keys(tmp_path):
         "vehicle_files/evidence.jpg": b"synthetic vehicle attachment",
         "armory_files/signed.pdf": b"synthetic signed paper",
         "training_certificates/certificate.pdf": b"synthetic training certificate",
+        "vehicle_photos/car.jpg": b"synthetic vehicle photo",
+        "permit_documents/id.jpg": b"synthetic permit identity copy",
+        "approval_signatures/signature.png": b"synthetic approval signature",
+        "store_files/note.pdf": b"synthetic delivery note",
+        "editing/draft.docx": b"synthetic unfiled draft",
     }
     for name, payload in payloads.items():
         file = data / name
@@ -241,3 +248,103 @@ def test_migration_state_fails_closed_on_unrecognized_schema(tmp_path, capsys):
     db.close()
     assert backup_service.run_cli(["--migration-state", "--data-dir", str(tmp_path)]) == 1
     assert "state unknown" in capsys.readouterr().err
+
+
+def _seed_database(data: Path, revision: str = "a_newer_version") -> None:
+    data.mkdir(exist_ok=True)
+    with sqlite3.connect(data / "gssg.db") as db:
+        db.execute("CREATE TABLE alembic_version (version_num TEXT NOT NULL)")
+        db.execute("INSERT INTO alembic_version VALUES (?)", (revision,))
+    db.close()
+
+
+class _October(datetime):
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> datetime:
+        return datetime(2026, 10, 1, 22, 30, tzinfo=tz)
+
+
+def test_nightly_copies_only_the_database_and_keeps_a_week(tmp_path, monkeypatch):
+    monkeypatch.setattr(backup_service, "datetime", _October)
+    # The revision is unknown to this code: the night after a rollback still counts.
+    _seed_database(tmp_path)
+    (tmp_path / "vault").mkdir()
+    (tmp_path / "vault" / "passport.pdf").write_bytes(b"synthetic")
+    nightly = tmp_path / "backups" / "nightly"
+    for day in range(1, 9):
+        _completed_backup(nightly, f"202609{day:02d}-020000-000000-x")
+    snapshots = tmp_path / "backups" / "pre-switch"
+    _completed_backup(snapshots, "20260901-020000-000000-x")
+
+    assert backup_service.run_cli(["--database-only", "--data-dir", str(tmp_path)]) == 0
+
+    names = sorted(_backup_names(nightly))
+    assert len(names) == 7
+    assert "gssg-backup-20260902-020000-000000-x" not in names
+    newest = nightly / names[-1]
+    assert not (newest / "vault").exists()
+    with sqlite3.connect(newest / "gssg.db") as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [
+            ("a_newer_version",)
+        ]
+    db.close()
+    assert len(_backup_names(snapshots)) == 1
+
+
+@pytest.mark.parametrize("options", [["--database-only"], ["--keep", "2"]])
+def test_a_scheduled_copy_never_fills_the_disk(tmp_path, monkeypatch, capsys, options):
+    _seed_database(tmp_path)
+    history = tmp_path / "backups" / ("nightly" if "--database-only" in options else "auto")
+    for day in (1, 2):
+        _completed_backup(history, f"2026090{day}-020000")
+    before = _backup_names(history)
+    usage = shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(
+        backup_service.shutil,
+        "disk_usage",
+        lambda _path: usage._replace(free=backup_service._RESERVED_BYTES),
+    )
+
+    assert backup_service.run_cli([*options, "--data-dir", str(tmp_path)]) == 1
+
+    assert _backup_names(history) == before
+    assert "not enough disk space" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("options", [["--database-only"], []])
+def test_the_space_check_counts_changes_still_in_the_wal(tmp_path, monkeypatch, capsys, options):
+    with closing(sqlite3.connect(tmp_path / "gssg.db")) as live:
+        live.execute("PRAGMA journal_mode = WAL")
+        live.execute("PRAGMA wal_autocheckpoint = 0")
+        live.execute("CREATE TABLE alembic_version (version_num TEXT NOT NULL)")
+        live.execute("INSERT INTO alembic_version VALUES ('0001')")
+        live.execute("CREATE TABLE blob (data BLOB)")
+        live.execute("INSERT INTO blob VALUES (zeroblob(2097152))")
+        live.commit()
+        on_disk = (tmp_path / "gssg.db").stat().st_size
+        assert on_disk < 2**20
+        usage = shutil.disk_usage(tmp_path)
+        free = backup_service._RESERVED_BYTES + 2**20
+        monkeypatch.setattr(
+            backup_service.shutil, "disk_usage", lambda _path: usage._replace(free=free)
+        )
+
+        assert backup_service.run_cli([*options, "--data-dir", str(tmp_path)]) == 1
+
+    assert "not enough disk space" in capsys.readouterr().err
+
+
+def test_nightly_clears_a_copy_cut_off_by_a_power_failure_but_not_a_running_one(tmp_path):
+    _seed_database(tmp_path)
+    nightly = tmp_path / "backups" / "nightly"
+    dead, running = nightly / ".pending-dead", nightly / ".pending-running"
+    for partial in (dead, running):
+        partial.mkdir(parents=True)
+        (partial / "gssg.db").write_bytes(b"partial")
+    three_hours_ago = (datetime.now() - timedelta(hours=3)).timestamp()
+    os.utime(dead, (three_hours_ago, three_hours_ago))
+
+    assert backup_service.run_cli(["--database-only", "--data-dir", str(tmp_path)]) == 0
+
+    assert not dead.exists()
+    assert running.is_dir()

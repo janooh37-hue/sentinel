@@ -481,6 +481,14 @@ export function splitByShift(rows: readonly AttendanceRow[]): Array<[string, Att
   })
 }
 
+const SHIFT_ORDER: readonly string[] = ['morning', 'noon', 'night', 'office_day', 'friday_duty']
+
+export function orderedShifts(codes: Iterable<string>): string[] {
+  const present = new Set(codes)
+  const ordered = SHIFT_ORDER.filter((code) => present.delete(code))
+  return ordered.concat([...present].sort())
+}
+
 export interface PostSummary {
   /** People expected to appear: headcount minus approved leave. */
   due: number
