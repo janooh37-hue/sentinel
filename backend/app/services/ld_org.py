@@ -220,7 +220,7 @@ def _shares_inbox(
         designation_level(definitions, designation)
     ]:
         return False
-    return perm_service.get_user_overrides(db, user.id).get("books.ledger_team") != "deny"
+    return not perm_service.is_denied(db, user, "books.ledger_team")
 
 
 def _designations(db: Session) -> dict[str, LedgerDesignation]:

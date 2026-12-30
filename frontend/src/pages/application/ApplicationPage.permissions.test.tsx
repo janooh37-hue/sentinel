@@ -138,6 +138,7 @@ function renderPage(entry = '/services', scopedRole: 'inmate_reporter' | 'fleet_
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/services/:slug?" element={<ApplicationPage />} />
+          <Route path="/books/5" element={<div>Record 5</div>} />
           <Route path="/friday-duty" element={<div>Friday roster destination</div>} />
         </Routes>
       </MemoryRouter>
@@ -351,6 +352,12 @@ describe('ApplicationPage service permissions', () => {
     expect(screen.getByRole('heading', { name: 'Report' })).toBeVisible()
     expect(screen.getByText(/open Services on a PC with Microsoft Word/)).toBeVisible()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('sends an old Report revision address to its record, not to a second Report', () => {
+    capabilityState.allowed = new Set(['documents.generate', 'books.edit', 'books.service.Report'])
+    renderPage('/services/report?revise=5')
+    expect(screen.getByText('Record 5')).toBeVisible()
   })
 
   it('hands off only the authorized report URL on the phone, without query or fragment', async () => {

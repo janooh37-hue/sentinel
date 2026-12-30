@@ -105,7 +105,9 @@ everyone else    -> role defaults + applicable dynamic defaults + grants - denie
   manual migration, and an operator's own edits survive a restart.
 - **Per-user overrides** live in `user_permissions` as `grant` / `deny`. A `grant` may
   carry `expires_at` (the time-limited "grant once" path); expired grants are skipped at
-  resolve time rather than cleaned up.
+  resolve time and cleaned up by a scheduled sweep. A temporary grant of
+  `books.ledger_team` that replaced a denial (`restores_deny`) leaves the denial behind; `perm_service.is_denied` answers for access that
+  comes from a position instead of a capability.
 - **Non-overridable:** `_SENSITIVE_CAPS = {"users.manage", "system.admin"}` — admin-grade
   access comes from the role only, so no override can hand out a self-escalation path.
 - **Memoized per request:** the resolved set is cached on the `User` instance

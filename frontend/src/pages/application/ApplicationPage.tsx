@@ -33,7 +33,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ChevronDown, ChevronLeft, ChevronRight, Eye, Mail, Pencil, QrCode, RotateCcw, Search, ArrowRight, ArrowLeft } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { searchKey } from '@/lib/searchKey'
@@ -254,6 +254,9 @@ function StandardApplicationPage(): React.JSX.Element {
   // A saved revision drops `revise` from the address and stays on its form.
   const [filed, setFiled] = useState<{ place: string; revision: string } | null>(null)
   if (filed && (filed.place !== place || (revision && revision !== filed.revision))) setFiled(null)
+
+  // A Report is corrected in Word from its record; this form would start a second one.
+  if (slug?.toLowerCase() === 'report' && /^\d+$/.test(revision)) return <Navigate to={`/books/${revision}`} replace />
 
   // A new destination, employee, account or revision gets its own form, upload callbacks and jobs.
   return (

@@ -724,6 +724,7 @@ def test_migration_preserves_shared_correspondence(tmp_path: Path) -> None:
         assert read(team) == [("manager",), ("operator",)]
         # A copied denial would outlive the day the ledger is given back.
         assert read(overrides) == [("books.ledger", "deny")]
+        assert read("SELECT restores_deny FROM user_permissions") == [(0,)]
         # The role's own rows survive a downgrade and must not gain the inbox after it.
         with engine.begin() as db:
             db.execute(
@@ -759,6 +760,39 @@ def test_an_expired_inbox_grant_closes_before_it_is_swept(env: FleetEnv) -> None
     assert ld_org.inbox_departments(env.db, supervisor) == []
     perm_service.sweep_expired_grants(env.db)
     assert ld_org.inbox_departments(env.db, supervisor) == []
+
+
+@pytest.mark.parametrize(
+    ("position", "denied", "extended", "after"),
+    [
+        ("Supervisor", True, False, []),
+        ("Supervisor", True, True, []),
+        ("Supervisor", False, False, ["Security"]),  # From the position, never closed.
+        ("Security Guard", False, False, []),
+    ],
+)
+def test_the_end_of_a_temporary_grant_restores_what_was_there_before(
+    env: FleetEnv, position: str, denied: bool, extended: bool, after: list[str]
+) -> None:
+    db, cap = env.db, "books.ledger_team"
+    person = _person(db, "G8052", position)
+    db.commit()
+    if denied:
+        perm_service.set_user_override(db, person.id, cap, "deny")
+    until = utcnow() + timedelta(hours=1)
+    perm_service.set_user_override(db, person.id, cap, "grant", expires_at=until)
+    if extended:
+        perm_service.set_user_overrides(db, person.id, [(cap, "grant", until + timedelta(hours=1))])
+    assert ld_org.inbox_departments(db, person) == ["Security"]
+    row = db.get(UserPermission, (person.id, cap))
+    assert row is not None
+    row.expires_at = utcnow() - timedelta(minutes=1)
+    perm_service.commit_overrides(db, person.id)
+    assert ld_org.inbox_departments(db, person) == after
+    perm_service.sweep_expired_grants(db)
+    assert ld_org.inbox_departments(db, person) == after
+    # A person promoted later is closed out only by a real denial.
+    assert (perm_service.get_user_overrides(db, person.id).get(cap) == "deny") is denied
 
 
 def test_giving_the_ledger_back_restores_the_shared_inbox(env: FleetEnv) -> None:

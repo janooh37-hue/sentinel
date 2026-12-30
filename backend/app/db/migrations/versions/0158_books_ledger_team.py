@@ -5,6 +5,10 @@ of the person's department. Every role that carried it now carries
 ``books.ledger_team`` too, so nobody's access changes. Per-user overrides of
 ``books.ledger`` are not copied: it still closes and opens the whole ledger, and a
 copied denial would keep the shared part closed after the ledger is given back.
+
+``restores_deny`` marks a temporary grant that replaced a denial. Supervisors have the
+shared correspondence from their position, so without it the end of such a grant would
+open what the administrator had closed.
 """
 
 from collections.abc import Sequence
@@ -19,6 +23,10 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    op.add_column(
+        "user_permissions",
+        sa.Column("restores_deny", sa.Boolean(), nullable=False, server_default=sa.text("0")),
+    )
     # Correspondents exist only after a downgrade, which keeps their ``books.ledger``.
     op.execute(
         sa.text(
@@ -38,3 +46,4 @@ def downgrade() -> None:
                 f"DELETE FROM {table} WHERE capability IN ('books.ledger_team', 'books.author')"
             )
         )
+    op.drop_column("user_permissions", "restores_deny")
