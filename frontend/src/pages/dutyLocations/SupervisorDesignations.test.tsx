@@ -30,7 +30,7 @@ import { SupervisorDesignations } from './SupervisorDesignations'
 
 const DESIGNATION_ROW = {
   id: 1,
-  duty_unit: 'السرية الأولى',
+  site: 'al_wathba_1' as const, duty_unit: 'السرية الأولى',
   recipient_duty_post: 'مسؤول سرية',
   created_at: null,
 }
@@ -38,7 +38,7 @@ const DESIGNATION_ROW = {
 function renderSection(qc = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 60_000 } } })) {
   const view = render(
     <QueryClientProvider client={qc}>
-      <SupervisorDesignations unit="السرية الأولى" posts={['مسؤول سرية', 'جندي']} />
+      <SupervisorDesignations site="al_wathba_1" unit="السرية الأولى" posts={['مسؤول سرية', 'جندي']} />
     </QueryClientProvider>,
   )
   return { ...view, qc }
@@ -50,9 +50,25 @@ beforeEach(() => {
 })
 
 describe('SupervisorDesignations', () => {
-  it('lists the unit\'s configured designations', async () => {
+  it('lists the unit\'s configured designations, not those of its namesake at the other site', async () => {
+    vi.mocked(api.listDutySupervisors).mockResolvedValue([
+      DESIGNATION_ROW, { ...DESIGNATION_ROW, id: 2, site: 'al_wathba_2', recipient_duty_post: 'وكيل سرية' },
+    ])
     renderSection()
     expect(await screen.findByText('مسؤول سرية')).toBeInTheDocument()
+    expect(screen.queryByText('وكيل سرية')).not.toBeInTheDocument()
+  })
+
+  it('keeps typed text with its own site, and never offers it to the other', async () => {
+    const { rerender, qc } = renderSection()
+    const at = (site: 'al_wathba_1' | 'al_wathba_2') => rerender(
+      <QueryClientProvider client={qc}><SupervisorDesignations site={site} unit="السرية الأولى" posts={[]} /></QueryClientProvider>,
+    )
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'Gate' } })
+    at('al_wathba_2')
+    expect(screen.getByRole('combobox')).toHaveValue('')
+    at('al_wathba_1')
+    expect(screen.getByRole('combobox')).toHaveValue('Gate')
   })
 
   it('retries a transient gateway failure only once and offers manual recovery', async () => {
@@ -159,7 +175,7 @@ describe('SupervisorDesignations', () => {
   it('calls addDutySupervisor with unit + post when Add is clicked', async () => {
     vi.mocked(api.addDutySupervisor).mockResolvedValue({
       id: 2,
-      duty_unit: 'السرية الأولى',
+      site: 'al_wathba_1', duty_unit: 'السرية الأولى',
       recipient_duty_post: 'جندي',
       created_at: '2026-07-13T00:00:00',
     })
@@ -178,7 +194,7 @@ describe('SupervisorDesignations', () => {
 
     await waitFor(() =>
       expect(api.addDutySupervisor).toHaveBeenCalledWith(
-        expect.objectContaining({ duty_unit: 'السرية الأولى', recipient_duty_post: 'جندي' }),
+        expect.objectContaining({ site: 'al_wathba_1', duty_unit: 'السرية الأولى', recipient_duty_post: 'جندي' }),
       ),
     )
 

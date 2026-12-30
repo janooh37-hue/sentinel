@@ -1059,13 +1059,15 @@ def list_annual_overlapping(
     month_start: date,
     month_end: date,
     duty_unit: str | None = None,
+    site: str | None = None,
 ) -> list[Leave]:
     """Approved, non-deleted annual leaves overlapping [month_start, month_end].
 
     Overlap = start_date <= month_end AND end_date >= month_start. Annual-type
     and canonical-Approved filtering happen in Python (both are stored as
     inconsistent bilingual free-text, so an ORM equality filter is unsafe).
-    A unit-scoped read also loads each leave's employee from the unit join.
+    A unit-scoped read also loads each leave's employee from the unit join;
+    ``site`` narrows it to that unit at one site.
     """
     stmt = select(Leave).where(
         Leave.deleted_at.is_(None),
@@ -1078,6 +1080,8 @@ def list_annual_overlapping(
             .where(Employee.duty_unit == duty_unit)
             .options(contains_eager(Leave.employee))
         )
+        if site is not None:
+            stmt = stmt.where(Employee.site == site)
     stmt = stmt.order_by(Leave.employee_id, Leave.start_date)
     return [
         lv

@@ -20,6 +20,8 @@ import { toast } from '@/lib/toast'
 
 import { api, apiErrorMessage, type DutyTransferResult, type EmployeeLookupItem } from '@/lib/api'
 import { unitLabel, unitOptions, postsForUnit } from '@/lib/dutyUnits'
+import { EMPLOYEE_SITES, type EmployeeSite } from '@/lib/employeeSite'
+import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { buildTransferRequest } from './transferRequest'
 import { loadTransferDefaults, saveTransferDefaults } from './transferDefaults'
 import { RecipientPickerField } from '@/components/application/fields/RecipientPickerField'
@@ -40,11 +42,13 @@ import { pickEmployeeName } from '@/lib/employeeName'
 
 /** One employee's destination while the operator is still editing it. */
 interface Destination {
+  /** Empty keeps the employee at their current site. */
+  site: EmployeeSite | ''
   unit: string
   post: string
 }
 
-const EMPTY: Destination = { unit: '', post: '' }
+const EMPTY: Destination = { site: '', unit: '', post: '' }
 const FIELD =
   'h-9 rounded-md border border-input bg-surface px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
@@ -79,7 +83,15 @@ export function TransferDialog({
   const [dest, setDest] = useState<Record<string, Destination>>({})
 
   const units = unitOptions(allEmployees)
-  const bulkPosts = postsForUnit(allEmployees, bulk.unit.trim())
+  // Both sites hold the same units, so posts are suggested from the chosen site only.
+  const postsAt = (site: EmployeeSite, unit: string): string[] =>
+    postsForUnit(allEmployees.filter((e) => e.site === site), unit.trim())
+  // Without a chosen site everyone stays at theirs, so only posts that all of those have.
+  const [bulkSite, otherSite] = bulk.site ? [bulk.site] : [...new Set(employees.map((e) => e.site))]
+  const otherPosts = otherSite && postsAt(otherSite, bulk.unit)
+  const bulkPosts = bulkSite
+    ? postsAt(bulkSite, bulk.unit).filter((post) => !otherPosts || otherPosts.includes(post))
+    : []
 
   function setRow(id: string, patch: Partial<Destination>): void {
     setDest((prev) => ({ ...prev, [id]: { ...(prev[id] ?? EMPTY), ...patch } }))
@@ -87,7 +99,12 @@ export function TransferDialog({
 
   const moves = employees.map((e) => {
     const d = dest[e.id] ?? EMPTY
-    return { employeeId: e.id, toUnit: d.unit, toPost: d.post }
+    return {
+      employeeId: e.id,
+      toUnit: d.unit,
+      toPost: d.post,
+      toSite: d.site && d.site !== e.site ? d.site : undefined,
+    }
   })
   const missing = moves.filter((m) => !m.toUnit.trim()).length
 
@@ -152,7 +169,16 @@ export function TransferDialog({
               <span className="mb-2 block text-xs font-semibold text-muted-foreground">
                 {t('dutyLocations.transfer.bulkLabel')}
               </span>
-              <div className="grid gap-2.5 sm:grid-cols-[1fr_1fr_auto]">
+              <div className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+                <select
+                  value={bulk.site}
+                  aria-label={t('dutyLocations.transfer.destSite')}
+                  onChange={(e) => setBulk((b) => ({ ...b, site: e.target.value as Destination['site'], post: '' }))}
+                  className={NATIVE_SELECT}
+                >
+                  <option value="">{t('dutyLocations.transfer.sameSite')}</option>
+                  {EMPLOYEE_SITES.map((site) => <option key={site} value={site}>{t(`employees.site.${site}`)}</option>)}
+                </select>
                 <input
                   list={unitListId}
                   value={bulk.unit}
@@ -160,7 +186,7 @@ export function TransferDialog({
                   autoComplete="off"
                   aria-label={t('dutyLocations.transfer.destUnit')}
                   placeholder={t('dutyLocations.field.unitPlaceholder')}
-                  onChange={(e) => setBulk({ unit: e.target.value, post: '' })}
+                  onChange={(e) => setBulk((b) => ({ ...b, unit: e.target.value, post: '' }))}
                   className={FIELD}
                 />
                 <input
@@ -201,25 +227,36 @@ export function TransferDialog({
                     key={e.id}
                     className={cn(
                       'grid items-center gap-2.5 border-t border-hairline px-3 py-2.5 first:border-t-0',
-                      'sm:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,1fr)]',
+                      'sm:grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1fr)]',
                       !d.unit.trim() && 'bg-warning-soft',
                     )}
                   >
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span className="font-mono font-semibold text-primary">{e.id}</span>
-                      <span dir="auto">{name}</span>
+                    <div>
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span className="font-mono font-semibold text-primary">{e.id}</span>
+                        <span dir="auto">{name}</span>
+                      </div>
+                      {/* The label is translated, so it decides what dir="auto"
+                          resolves to — scope the isolation to the location value
+                          itself, the way AssignPopover and SelectionTray do. */}
+                      <div className="mt-0.5 text-xs text-muted-foreground">
+                        {t('dutyLocations.transfer.rowFrom')}: <bdi>{t(`employees.site.${e.site}`)}</bdi>
+                        {' · '}
+                        <span dir="auto">
+                          {e.duty_unit
+                            ? `${unitLabel(e.duty_unit, t)}${e.duty_post ? ` - ${e.duty_post}` : ''}`
+                            : t('dutyLocations.unassigned')}
+                        </span>
+                      </div>
                     </div>
-                    {/* The label is translated, so it decides what dir="auto"
-                        resolves to — scope the isolation to the location value
-                        itself, the way AssignPopover and SelectionTray do. */}
-                    <div className="text-xs text-muted-foreground">
-                      {t('dutyLocations.transfer.rowFrom')}:{' '}
-                      <span dir="auto">
-                        {e.duty_unit
-                          ? `${unitLabel(e.duty_unit, t)}${e.duty_post ? ` - ${e.duty_post}` : ''}`
-                          : t('dutyLocations.unassigned')}
-                      </span>
-                    </div>
+                    <select
+                      value={d.site || e.site}
+                      aria-label={t('dutyLocations.transfer.rowSiteAria', { name })}
+                      onChange={(ev) => setRow(e.id, { site: ev.target.value as EmployeeSite, post: '' })}
+                      className={NATIVE_SELECT}
+                    >
+                      {EMPLOYEE_SITES.map((site) => <option key={site} value={site}>{t(`employees.site.${site}`)}</option>)}
+                    </select>
                     <input
                       list={unitListId}
                       value={d.unit}
@@ -241,7 +278,7 @@ export function TransferDialog({
                       className={FIELD}
                     />
                     <datalist id={`${postListId}-${e.id}`}>
-                      {postsForUnit(allEmployees, d.unit.trim()).map((p) => (
+                      {postsAt(d.site || e.site, d.unit).map((p) => (
                         <option key={p} value={p} />
                       ))}
                     </datalist>

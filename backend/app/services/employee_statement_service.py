@@ -35,12 +35,13 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.employee_site import EmployeeSite
 from app.db import models
 from app.schemas._base import DUBAI
 from app.schemas.employee_activity import DUTY_LOCATION_EVENT_TYPES
@@ -252,6 +253,8 @@ def activity_statement(
             to_department=event.to_department,
             to_unit=event.to_unit,
             to_post=event.to_post,
+            from_site=cast("EmployeeSite | None", event.from_site),
+            to_site=cast("EmployeeSite | None", event.to_site),
             reason=event.reason,
         )
         pending_actor.append((item, event.actor_user_id))

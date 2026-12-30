@@ -240,6 +240,8 @@ def _duty_locations(
             DutyAssignmentEvent.to_department,
             DutyAssignmentEvent.to_unit,
             DutyAssignmentEvent.to_post,
+            DutyAssignmentEvent.from_site,
+            DutyAssignmentEvent.to_site,
             DutyAssignmentEvent.reason,
             Employee.id.label("employee_id"),
             Employee.name_en.label("employee_name_en"),
@@ -276,6 +278,8 @@ def _duty_locations(
             to_department=row.to_department,
             to_unit=row.to_unit,
             to_post=row.to_post,
+            from_site=row.from_site,
+            to_site=row.to_site,
             reason=row.reason,
         )
         for row in rows

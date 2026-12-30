@@ -49,7 +49,7 @@ const ROSTER = [
   { id: 'G4', name_en: 'Resigned Four', name_ar: null, duty_unit: UNIT, duty_post: 'Gate', status: 'Resigned' },
   { id: 'G5', name_en: 'Terminated Five', name_ar: null, duty_unit: null, duty_post: null, status: 'Terminated' },
   { id: 'G6', name_en: 'Transferred Six', name_ar: null, duty_unit: null, duty_post: null, status: 'Transferred' },
-]
+].map((person) => ({ ...person, site: 'al_wathba_2' }))
 
 beforeEach(async () => {
   grants.add('settings.edit')
@@ -83,15 +83,15 @@ function railLabels(): string[] {
 
 test('people on the second page of the roster are listed too', async () => {
   const firstPage = Array.from({ length: 500 }, (_, index) => ({
-    id: `G4${index}`, name_en: `First Page ${index}`, name_ar: null,
+    id: `G4${index}`, name_en: `First Page ${index}`, name_ar: null, site: 'al_wathba_2',
     duty_unit: 'السرية الثانية', duty_post: null, status: 'Active',
   }))
   const secondPage = [
     ...Array.from({ length: 41 }, (_, index) => ({
-      id: `G5${index}`, name_en: `Second Page ${index}`, name_ar: null,
+      id: `G5${index}`, name_en: `Second Page ${index}`, name_ar: null, site: 'al_wathba_2',
       duty_unit: UNIT, duty_post: null, status: 'Active',
     })),
-    { id: 'G599', name_en: 'Late Forty Two', name_ar: null, duty_unit: UNIT, duty_post: 'Gate', status: 'Active' },
+    { id: 'G599', name_en: 'Late Forty Two', name_ar: null, site: 'al_wathba_2', duty_unit: UNIT, duty_post: 'Gate', status: 'Active' },
   ]
   vi.mocked(api.lookupEmployees).mockImplementation(async ({ offset = 0 } = {}) =>
     ({ items: offset === 0 ? firstPage : secondPage, total: 542, limit: 500, offset }) as never)
@@ -123,9 +123,8 @@ test('people past the first page of the roster are listed too', async () => {
   vi.mocked(api.lookupEmployees).mockImplementation(async ({ offset = 0 } = {}) =>
     ({ items: offset === 0 ? ROSTER : [late], total: ROSTER.length + 1 }) as never)
   renderPage()
-  await userEvent.click(await screen.findByRole('button', { name: /Female Staff/ }))
+  await userEvent.click(await screen.findByRole('tab', { name: 'Female Staff 1' }))
   expect(await screen.findByLabelText('Select Late Seven')).toBeInTheDocument()
-  expect(railLabels()).toContain('Female Staff1')
 })
 
 test('female staff are listed by position, highest first, with their post', async () => {
@@ -148,7 +147,7 @@ test('female staff are listed by position, highest first, with their post', asyn
   expect(screen.getAllByText('Desk')).toHaveLength(2)
   await act(async () => { await i18n.changeLanguage('ar') })
   expect(screen.getByText('رئيس قسم النزيلات')).toBeInTheDocument()
-  expect(railLabels()).toContain('العنصر النسائي6')
+  expect(screen.getByRole('tab', { name: 'العنصر النسائي 6' })).toBeInTheDocument()
 })
 
 test('female staff keep their saved English position, beside others of the same rank', async () => {
@@ -180,6 +179,16 @@ test('departed staff get their own groups after Unassigned and leave the tallies
   expect(railLabels().find((label) => label.startsWith(UNIT))).toBe(`${UNIT}2`)
   expect(screen.getByText('Assigned: 2 / 3')).toBeInTheDocument()
   expect(screen.getByText('Unassigned: 1')).toBeInTheDocument()
+})
+
+test('female staff who leave stay in their own section', async () => {
+  const left = { id: 'T9', name_en: 'Left Nine', name_ar: null, site: 'al_wathba_2', duty_unit: null, unit_left: 'العنصر النسائي', duty_post: null, status: 'Resigned' }
+  vi.mocked(api.lookupEmployees).mockResolvedValue({ items: [...ROSTER, left], total: ROSTER.length + 1 } as never)
+  renderPage()
+  await userEvent.click(await screen.findByRole('button', { name: /Ended service/ }))
+  expect(screen.queryByText('Left Nine')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('tab', { name: /Female Staff/ }))
+  expect(await screen.findByText('Left Nine')).toBeInTheDocument()
 })
 
 test('a duty operator without settings access sees the roster but not supervisor settings', async () => {
