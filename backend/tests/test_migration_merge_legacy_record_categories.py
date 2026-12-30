@@ -61,7 +61,7 @@ OPT_IN_HR_SERVICES = frozenset(HR_SERVICES[11:])
 #: raise if a code path under test ever reads one.
 LATER_USER_COLUMNS = (
     User.line_manager_user_id,  # 0120_user_line_manager
-    User.employee_places,  # 0155_employee_places
+    User.employee_places,  # 0156_employee_places
 )
 
 

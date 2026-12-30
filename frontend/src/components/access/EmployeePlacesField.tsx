@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api, apiErrorMessage, type AdminUserRead, type EmployeePlace } from '@/lib/api'
 import { chosenEmployees, covers, placeKey, placeOf, placeTree, togglePlace, type PlaceNode } from '@/lib/employeePlaces'
+import { unitLabel } from '@/lib/dutyUnits'
 import { searchKey } from '@/lib/searchKey'
 import { toast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
@@ -83,9 +84,9 @@ function PlaceChooser({ value, onChange, employeeId, disabled }: {
   const needle = searchKey(query)
 
   const nameOf = (place: EmployeePlace): string =>
-    place.duty_post ?? place.duty_unit ?? t(`employees.site.${place.site}`)
+    place.duty_post ?? (place.duty_unit === null ? null : unitLabel(place.duty_unit, t)) ?? t(`employees.site.${place.site}`)
   const fullName = (place: EmployeePlace): string =>
-    [t(`employees.site.${place.site}`), place.duty_unit, place.duty_post].filter(Boolean).join(' · ')
+    [t(`employees.site.${place.site}`), unitLabel(place.duty_unit, t), place.duty_post].filter(Boolean).join(' · ')
   const toggle = (place: EmployeePlace): void => onChange(togglePlace(value, place))
 
   if (placesQuery.isError) {
