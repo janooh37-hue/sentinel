@@ -331,7 +331,7 @@ export function AttendancePrintSheet({
               <tr className="company-band">
                 <td colSpan={columns.length}>
                   <div className="company-shift">
-                    <b data-testid="attendance-print-unit" className="isolate-bidi">{unit}</b>
+                    <b data-testid="attendance-print-unit" className="isolate-bidi">{unitLabel(unit, t)}</b>
                     <Stats stats={stats} />
                   </div>
                 </td>

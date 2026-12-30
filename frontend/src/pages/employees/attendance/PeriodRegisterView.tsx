@@ -2,6 +2,7 @@
 import { useTranslation } from 'react-i18next'
 
 import type { AttendancePeriodRow } from '@/lib/api'
+import { unitLabel } from '@/lib/dutyUnits'
 
 import { registerDate } from './attendancePeriod'
 import { groupByUnitAndPost, type StateInput } from './attendanceModel'
@@ -12,7 +13,7 @@ export function PeriodRegisterView({ rows, input, onOpenEmployee }: {
   input: StateInput
   onOpenEmployee: (employeeId: string) => void
 }): React.JSX.Element {
-  const { i18n } = useTranslation()
+  const { t, i18n } = useTranslation()
   return (
     <div className="mt-3 grid gap-3">
       {[...groupByUnitAndPost(rows).keys()].map((unit) => {
@@ -33,7 +34,7 @@ export function PeriodRegisterView({ rows, input, onOpenEmployee }: {
             input={input}
             onOpenEmployee={onOpenEmployee}
             showDuty
-            heading={<h3 className="text-[0.95em] font-extrabold"><bdi dir="auto">{unit}</bdi></h3>}
+            heading={<h3 className="text-[0.95em] font-extrabold"><bdi dir="auto">{unitLabel(unit, t)}</bdi></h3>}
           />
         )
       })}

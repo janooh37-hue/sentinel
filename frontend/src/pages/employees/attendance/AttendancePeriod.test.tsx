@@ -116,6 +116,15 @@ it('prints every company of a period in one continuous list', async () => {
   ])
 })
 
+it('names the female staff unit in the language of the page, on screen and on paper', async () => {
+  const items = [row(1, '2026-12-01', 'العنصر النسائي', 'Sample Name')]
+  getAttendancePeriod.mockResolvedValue(register({ items, companies: ['العنصر النسائي'] }))
+  open(DECEMBER)
+
+  expect(await screen.findByRole('heading', { name: 'Female Staff' })).toBeInTheDocument()
+  expect(document.querySelector('.print-attendance [data-testid="attendance-print-unit"]')).toHaveTextContent('Female Staff')
+})
+
 it('prints late before absent inside a company, whatever the dates', async () => {
   const items = [row(1, '2026-12-01', 'Alpha', 'Absent First', true), row(2, '2026-12-05', 'Alpha', 'Late Second'), row(3, '2026-12-02', 'Bravo', 'Other Company')]
   getAttendancePeriod.mockResolvedValue(register({ items }))

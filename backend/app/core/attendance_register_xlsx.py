@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -184,6 +184,14 @@ def _site_time(value: datetime | None) -> datetime | None:
     return None if instant is None else instant.astimezone(_SITE).replace(tzinfo=None, second=0)
 
 
+def _worked(first: datetime | None, last: datetime | None) -> timedelta | None:
+    """Time on duty, to the nearest minute like the register's ``workedTime``."""
+    start, end = parse_instant(first), parse_instant(last)
+    if start is None or end is None or end <= start:
+        return None
+    return timedelta(minutes=(end - start + timedelta(seconds=30)) // timedelta(minutes=1))
+
+
 def _add_mast(sheet: Worksheet, lines: Sequence[str], logo: Path, *, rtl: bool) -> None:
     """The printed register's heading: PROTECT at the left edge, the title centred."""
     for row, (text, (height, font)) in enumerate(zip(lines, _MAST, strict=True), start=1):
@@ -261,7 +269,8 @@ def build_attendance_register_workbook(
     for row, state, late in sorted(rows, key=lambda entry: _STATE_ORDER[entry[1]]):
         count += 1
         day: date = row["operational_date"]
-        first, last = _site_time(shown_arrival(row)), _site_time(row["final_out_at"])
+        arrival, departure = shown_arrival(row), row["final_out_at"]
+        first, last = _site_time(arrival), _site_time(departure)
         status = _STATES[state][at]
         if state == "leave":
             other = (row["leave_label"] or "").strip().lower().removesuffix(" leave")
@@ -292,11 +301,10 @@ def build_attendance_register_workbook(
         previous = state
         for column in range(1, len(_COLUMNS) + 1):
             sheet.cell(number, column).border = line
-        worked = last - first if first and last and last > first else None
         for column, value, number_format in (
             (8, first, _INSTANT_FORMAT),
             (9, last, _INSTANT_FORMAT),
-            (10, worked, "[h]:mm"),
+            (10, _worked(arrival, departure), "[h]:mm"),
         ):
             if value is not None:
                 cell = sheet.cell(number, column, value)

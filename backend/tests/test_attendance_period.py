@@ -199,6 +199,24 @@ def test_the_workbook_shows_a_punch_before_its_evaluation(
     assert load_workbook(BytesIO(content)).worksheets[0]["H5"].value == shown
 
 
+def test_the_workbook_rounds_worked_time_like_the_register(client: TestClient) -> None:
+    late = _get(client, state="late")["items"][0]
+    row = {**late, "operational_date": DAY, "corrected": False, "first_punch_at": None}
+    row["first_in_at"] = utc_naive(local(DAY, time(5, 47, 50)))
+    row["final_out_at"] = utc_naive(local(DAY, time(13, 2, 10)))
+    content = build_attendance_register_workbook(
+        [(row, "late", 17)],
+        from_date=DAY,
+        to_date=DAY,
+        filters=RegisterFilters(),
+        language="en",
+        created_at=clock.utcnow(),
+        logo=Path("missing.png"),
+    )
+    sheet = load_workbook(BytesIO(content)).worksheets[0]
+    assert sheet["J5"].value == timedelta(hours=7, minutes=14)
+
+
 @pytest.mark.parametrize(("language", "shown"), [("en", "Female Staff"), ("ar", FEMALE_STAFF_UNIT)])
 def test_the_workbook_names_the_unit_in_its_own_language(
     client: TestClient, language: WorkbookLanguage, shown: str
