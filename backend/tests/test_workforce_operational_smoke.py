@@ -340,6 +340,12 @@ def test_late_directionless_upload_rechecks_already_settled_absence(seeded, db_s
         now=source.coverage,
         backfill_start=SHIFT_START - timedelta(hours=1),
     )
+    attendance_sync_service.sweep_recent_punches(
+        db_session,
+        provider=source,
+        now=source.coverage,
+        backfill_start=SHIFT_START - timedelta(hours=1),
+    )
     attendance_queue_service.drain_evaluation_queue(db_session, now=source.coverage)
     db_session.commit()
     assert db_session.scalars(
