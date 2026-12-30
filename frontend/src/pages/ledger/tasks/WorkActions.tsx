@@ -105,8 +105,8 @@ function WorkPanel({ postId, onChange }: Props) {
     : null
 
   return (
-    <section ref={returnFocusRef} tabIndex={-1} aria-labelledby={heading} className="shrink-0 border-b border-hairline bg-surface-raised text-sm">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 px-3 py-1 sm:px-5">
+    <section ref={returnFocusRef} tabIndex={-1} aria-labelledby={heading} className={departments.length ? 'shrink-0 border-b border-hairline bg-surface-raised text-sm' : 'shrink-0 text-sm'}>
+      <div className={departments.length ? 'flex min-w-0 flex-wrap items-center justify-between gap-x-3 px-3 py-1 sm:px-5' : undefined}>
         <h2 id={heading} className={departments.length ? 'font-semibold' : 'sr-only'}>{t('title')}</h2>
         {personal && (
           <Button type="button" variant="ghost" size="sm" className="ms-auto" disabled={mutation.isPending}

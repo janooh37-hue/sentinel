@@ -3,16 +3,34 @@
 from collections import defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 from html import escape
-from typing import Literal
+from typing import Literal, cast
 
-from sqlalchemy import ColumnElement, Select, and_, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, case, exists, func, or_, select
 from sqlalchemy.orm import Session, aliased, defer
 
 from app.api.errors import NotFoundError
 from app.core.clock import ORGANIZATION_TIMEZONE
 from app.db.ld_flow import LedgerFlow, LedgerFlowSharedFile, LedgerPostReference
-from app.db.models import Book, BookPost, Employee, PostAttachment, PostBook, PostDelivery, User
-from app.schemas.book_post import PostDetail, PostFile, PostList, PostMessage, PostRow
+from app.db.ld_record_route import RecordRoute
+from app.db.models import (
+    Book,
+    BookPost,
+    BookRecipient,
+    Employee,
+    PostAttachment,
+    PostBook,
+    PostDelivery,
+    User,
+)
+from app.schemas.book_post import (
+    PostDetail,
+    PostFile,
+    PostList,
+    PostMessage,
+    PostRecord,
+    PostRow,
+    SendPurpose,
+)
 from app.services import book_post_access as access
 from app.services import book_post_activity as activity
 from app.services import ld_flow_audience as audience
@@ -21,8 +39,8 @@ from app.services import ld_flow_policy as policy
 from app.services import ld_flow_projection as projection
 from app.services.book_post_common import people
 
-Scope = Literal["inbox", "sent", "drafts", "done", "all", "archived"]
-Workspace = Literal["department", "previous", "review", "team", "archived"]
+Scope = Literal["inbox", "sent", "drafts", "done", "all"]
+Workspace = Literal["department", "review", "team", "archived"]
 
 
 def get(db: Session, user: User, post_id: int) -> BookPost:
@@ -124,6 +142,100 @@ def _file_rows(db: Session, post_ids: list[int]) -> dict[int, list[PostFile]]:
     return result
 
 
+def _records(
+    db: Session,
+    user: User,
+    posts: list[BookPost],
+    deliveries: dict[int, list[PostDelivery]],
+) -> dict[int, PostRecord]:
+    """Describe direct and reviewed Record sends the same way."""
+    book_ids = {p.id: p.source_book_id for p in posts if p.source_book_id is not None}
+    purposes: dict[int, str] = {}
+    for route in db.scalars(
+        select(RecordRoute)
+        .join(
+            PostBook,
+            and_(PostBook.post_id == RecordRoute.post_id, PostBook.book_id == RecordRoute.book_id),
+        )
+        .where(RecordRoute.post_id.in_([p.id for p in posts if p.id not in book_ids]))
+    ):
+        book_ids[route.post_id] = route.book_id
+        purposes[route.post_id] = route.purpose
+    if not book_ids:
+        return {}
+    legacy_ids = [
+        d.legacy_id
+        for post_id in book_ids
+        for d in deliveries.get(post_id, ())
+        if d.legacy_id is not None
+    ]
+    sends = {
+        row.id: row
+        for row in db.scalars(select(BookRecipient).where(BookRecipient.id.in_(legacy_ids)))
+    }
+    refs = {
+        book_id: ref
+        for book_id, ref in db.execute(
+            select(Book.id, Book.ref_number).where(
+                Book.id.in_(set(book_ids.values())),
+                Book.id.in_(access.visible_book_ids(db, user)),
+            )
+        )
+    }
+    records: dict[int, PostRecord] = {}
+    for post in posts:
+        book_id = book_ids.get(post.id)
+        if book_id is None:
+            continue
+        rows = [
+            (d, sends.get(d.legacy_id) if d.legacy_id is not None else None)
+            for d in deliveries.get(post.id, ())
+        ]
+        purpose = purposes.get(post.id) or next(
+            (send.purpose for _, send in rows if send is not None), None
+        )
+        if purpose is None:
+            continue
+        active = (
+            [(d, send) for d, send in rows if d.revoked_at is None]
+            if post.sender_id == user.id
+            else []
+        )
+        records[post.id] = PostRecord(
+            book_id=book_id if book_id in refs else None,
+            ref=refs.get(book_id),
+            purpose=cast(SendPurpose, purpose),
+            recipients=len(active),
+            # Opening the paper in Records marks its receipt, not the message.
+            opened=sum(
+                d.read_at is not None or (send is not None and send.read_at is not None)
+                for d, send in active
+            ),
+            done=sum(
+                d.done_at is not None or (send is not None and send.done_at is not None)
+                for d, send in active
+            ),
+        )
+    return records
+
+
+def source_post(db: Session, user: User, book_id: int) -> int | None:
+    """The caller's own correspondence for a Record: received first, then sent."""
+    received = policy.active_received(db, user)
+    routed = select(RecordRoute.post_id).where(RecordRoute.book_id == book_id)
+    return db.scalar(
+        select(BookPost.id)
+        .where(
+            or_(BookPost.source_book_id == book_id, BookPost.id.in_(routed)),
+            BookPost.ref.is_not(None),
+            policy.visibility_clause(db, user),
+            or_(BookPost.sender_id == user.id, received),
+        )
+        .order_by(case((received, 0), else_=1), BookPost.updated_at.desc(), BookPost.id.desc())
+        .limit(1)
+    )
+
+
 def _rows(
     db: Session,
     user: User,
@@ -192,6 +304,7 @@ def _rows(
     attached = file_posts | set(
         db.scalars(select(PostBook.post_id).where(PostBook.post_id.in_(ids)))
     )
+    records = _records(db, user, posts, by_post)
     rows: list[PostRow] = []
     for p in posts:
         deliveries = by_post[p.id]
@@ -237,6 +350,7 @@ def _rows(
                 in (secret_reviewers if flow.level == "secret" else valid_reviewers)
                 else None,
                 previous=ref.previous if ref else False,
+                record=records.get(p.id),
             )
         )
     return rows
@@ -278,30 +392,11 @@ def _midnight(day: date) -> datetime:
     )
 
 
-def _workspace(workspace: Workspace | None) -> ColumnElement[bool] | None:
-    previous = exists(
-        select(1)
-        .where(LedgerPostReference.post_id == BookPost.id, LedgerPostReference.previous.is_(True))
-        .correlate(BookPost)
-    )
-    if workspace == "previous":
-        return previous
-    if workspace in ("department", "team", "archived"):
-        routed = or_(
-            BookPost.ref.is_(None),
-            exists(select(1).where(LedgerFlow.post_id == BookPost.id).correlate(BookPost)),
-        )
-        # A Record send already has an envelope. Keep backfilled threads in
-        # Previous and count current deliveries only once, before pagination.
-        if workspace != "team":
-            routed = or_(routed, BookPost.source_book_id.is_not(None))
-        return and_(~previous, routed)
-    return None
+def _department(db: Session, user: User, department: str) -> ColumnElement[bool]:
+    from app.services.ld_tasks_visibility import cutoffs
 
-
-def _department(department: str) -> ColumnElement[bool]:
     destinations = func.json_each(LedgerFlow.departments).table_valued("value")
-    return exists(
+    addressed = exists(
         select(1)
         .where(
             LedgerFlow.post_id == BookPost.id,
@@ -316,6 +411,18 @@ def _department(department: str) -> ColumnElement[bool]:
             ),
         )
         .correlate(BookPost)
+    )
+    if department != next(iter(cutoffs(db, user)), None):
+        return addressed
+    # A direct Record send has no department of its own. Like the Inbox, keep
+    # it with the primary one, or its sender could never find it again.
+    return or_(
+        addressed,
+        ~exists(
+            select(1)
+            .where(LedgerFlow.post_id == BookPost.id, LedgerFlow.department.is_not(None))
+            .correlate(BookPost)
+        ),
     )
 
 
@@ -367,7 +474,6 @@ def mailbox(
 
     visible = policy.visibility_clause(db, user)
     received = policy.active_received(db, user)
-    workspace_clause = _workspace(workspace)
     personal_archive = ld_tasks.personal_archive_clause(user.id, BookPost.id)
     sent = BookPost.sender_id == user.id
     editable = or_(
@@ -380,31 +486,25 @@ def mailbox(
     )
     if workspace == "review":
         membership = policy.review_visible(db, user)
-    elif workspace == "archived" or scope == "archived":
+    elif workspace == "archived":
         membership = visible
     elif scope == "drafts" and workspace != "team":
         membership = and_(sent, editable)
     elif scope == "sent" and workspace != "team":
-        origin = policy.origin_visible(db, user, department) if workspace != "previous" else sent
+        origin = policy.origin_visible(db, user, department)
         membership = and_(or_(sent, origin), BookPost.ref.is_not(None), ~personal_archive)
     elif scope == "all" and workspace != "team":
         membership = visible
     else:
         membership = received
     query = select(BookPost).where(visible, membership)
-    if workspace_clause is not None:
-        query = query.where(workspace_clause)
-    # Inbox and Done use delivery membership below, including personal mail
-    # without a destination department. Their unread counts use the same query.
-    if (
-        department is not None
-        and workspace != "previous"
-        and (workspace == "review" or scope not in ("inbox", "done"))
-    ):
-        query = query.where(_department(department))
+    # Inbox, Done and received archives use delivery membership below, including
+    # personal mail without a destination department. Unread counts do the same.
+    if department is not None and (workspace == "review" or scope not in ("inbox", "done")):
+        addressed = _department(db, user, department)
+        query = query.where(or_(received, addressed) if workspace == "archived" else addressed)
     if workspace != "review":
-        queue = "archived" if scope == "archived" else workspace or "department"
-        filtered = ld_tasks.queue_ids(db, user, queue, department, scope=scope)
+        filtered = ld_tasks.queue_ids(db, user, workspace or "department", department, scope=scope)
         if filtered is not None:
             query = query.where(BookPost.id.in_(filtered))
     if folder_id is not None:
@@ -465,7 +565,7 @@ def mailbox(
             )
         )
     unread = 0
-    if workspace in (None, "department", "previous"):
+    if workspace in (None, "department"):
         count_unread = (
             select(func.count())
             .select_from(BookPost)
@@ -482,8 +582,6 @@ def mailbox(
                 ),
             )
         )
-        if workspace_clause is not None:
-            count_unread = count_unread.where(workspace_clause)
         eligible = ld_tasks.queue_ids(
             db, user, workspace or "department", department, scope="inbox"
         )

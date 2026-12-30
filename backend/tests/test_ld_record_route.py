@@ -112,6 +112,19 @@ def test_returned_record_requires_renewed_review_of_the_current_version(
     api.as_user("C")
     assert api.client.get(f"{API}/books/{book.id}").status_code == 200
 
+    # One item: its state in the Ledger and in Records never disagree.
+    opened = api.client.post(f"{API}/book-post/{post.id}/open").json()
+    assert opened["record"]["book_id"] == book.id and opened["record"]["purpose"] == "info"
+    assert book_send_service.unread_received_count(db, target) == 0
+    _listing(api, {"directed"}, "received")
+    assert (
+        api.client.post(f"{API}/book-post/{post.id}/done", json={"value": True}).status_code == 204
+    )
+    _listing(api, {"directed"}, "done")
+    assert api.client.delete(f"{API}/books/{book.id}/inbox/done").status_code == 200
+    inbox = api.client.get(f"{API}/book-post?workspace=department&scope=inbox").json()
+    assert [(row["id"], row["done_at"]) for row in inbox["items"]] == [(post.id, None)]
+
 
 @pytest.mark.parametrize("approve_forward", [True, False], ids=["released", "in-review"])
 def test_directed_record_grant_is_not_a_general_forward_permission(

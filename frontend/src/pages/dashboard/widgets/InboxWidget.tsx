@@ -11,8 +11,8 @@ import { recordAge } from './recordWidgetTime'
 import type { WidgetProps } from './types'
 
 const PURPOSES = ['action', 'info', 'reply', 'circulate'] as const
-const RECEIVED_URL = '/ledger?tab=books&scope=incoming'
-const SENT_URL = '/ledger?tab=books&scope=outgoing'
+const RECEIVED_URL = '/ledger?tab=books&box=inbox'
+const SENT_URL = '/ledger?tab=books&box=sent'
 
 export function InboxWidget({ tier, rows }: WidgetProps): React.JSX.Element {
   const { t, i18n } = useTranslation()

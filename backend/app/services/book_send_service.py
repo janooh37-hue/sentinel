@@ -57,7 +57,7 @@ from app.services.ld_tasks_visibility import record_read_at_expr
 
 log = logging.getLogger(__name__)
 
-INBOX_SECTION_URL = "/ledger?tab=books&scope=incoming"
+INBOX_SECTION_URL = "/ledger?tab=books&box=inbox"
 
 
 def _now() -> datetime:

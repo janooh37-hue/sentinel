@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Folder, Search, Share2 } from 'lucide-react'
+import { Share2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { DialogRoot, DialogTrigger } from '@/components/ui/dialog'
@@ -7,11 +7,12 @@ import type { BookFolderRead } from '@/lib/api'
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { ShareFolderDialog } from './ShareFolderDialog'
-import { FOLDERS } from './folders/folderApi'
+import { FOLDERS } from './folderApi'
 
 const KEY = 'ledger.booksDesk.folders'
 
-export function BookFolderHeader({ folder, onFind }: { folder: BookFolderRead; onFind: () => void }): React.JSX.Element {
+/** Who can see the open Record folder; its name and count are the list's own heading. */
+export function RecordFolderHeader({ folder }: { folder: BookFolderRead }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const [sharing, setSharing] = useState(false)
   const isAr = i18n.language.startsWith('ar')
@@ -31,25 +32,10 @@ export function BookFolderHeader({ folder, onFind }: { folder: BookFolderRead; o
 
   return (
     <DialogRoot open={sharing} onOpenChange={setSharing}>
-      <header className="shrink-0 space-y-2 border-b border-hairline px-4 py-3 lg:px-6">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <Folder className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.8} aria-hidden />
-              <h2 className="min-w-0 break-words text-base font-semibold"><bdi>{folder.name}</bdi></h2>
-              <span className="text-xs text-muted-foreground">{t(`${KEY}.${folder.team ? 'teamLabel' : 'personalLabel'}`)}</span>
-              <span className="text-xs text-muted-foreground">{t(`${KEY}.bookCount`, { count: folder.count })}</span>
-            </div>
-            {folder.team && creator && <p className="mt-1 text-xs text-muted-foreground">{t(`${KEY}.createdBy`, { name: bidi(creator) })}</p>}
-          </div>
-          <Button size="sm" variant="outline" className="ms-auto pointer-coarse:min-h-11" onClick={onFind}>
-            <Search className="h-4 w-4" aria-hidden />{t(`${KEY}.find`)}
-          </Button>
-          {folder.team && folder.can_manage && (
-            <DialogTrigger asChild><Button variant="outline" size="sm"><Share2 className="h-3.5 w-3.5" aria-hidden />{t(`${KEY}.share`)}</Button></DialogTrigger>
-          )}
-        </div>
-        <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
+      <section aria-label={folder.name} className="flex shrink-0 flex-wrap items-start justify-between gap-2 border-b border-hairline px-3 py-2">
+        <p className="min-w-0 max-w-prose flex-1 basis-52 text-xs leading-relaxed text-muted-foreground">
+          <span className="font-medium text-foreground">{t(`${KEY}.${folder.team ? 'teamLabel' : 'personalLabel'}`)}</span>{' · '}
+          {folder.team && creator && <>{t(`${KEY}.createdBy`, { name: bidi(creator) })}{' · '}</>}
           {!folder.team ? t(`${KEY}.personalAudience`) : folder.parent_id != null || folder.retains_audience ? <>
             {t(`${FOLDERS}.${folder.parent_id != null ? 'recordInheritedAudience' : 'retainedAudience'}`)}{' '}{t(`${KEY}.bookVisibility`)}
           </> : folder.everyone ? t(`${KEY}.everyoneAudience`) : <>
@@ -59,8 +45,10 @@ export function BookFolderHeader({ folder, onFind }: { folder: BookFolderRead; o
             </span>{' '}{t(`${KEY}.bookVisibility`)}
           </>}
         </p>
-        <p className="text-sm text-foreground">{t(`${KEY}.existingOnly`)}</p>
-      </header>
+        {folder.team && folder.can_manage && (
+          <DialogTrigger asChild><Button variant="outline" size="sm" className="pointer-coarse:min-h-11"><Share2 className="h-3.5 w-3.5" aria-hidden />{t(`${KEY}.share`)}</Button></DialogTrigger>
+        )}
+      </section>
       {sharing && <ShareFolderDialog folder={folder} close={() => setSharing(false)} />}
     </DialogRoot>
   )

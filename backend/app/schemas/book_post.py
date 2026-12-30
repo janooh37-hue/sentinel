@@ -9,6 +9,7 @@ from app.db.ld_flow import PostLevel, PostPriority, PostState
 from app.schemas._base import ORMBase
 
 PostKind = Literal["new", "reply", "reply_all", "forward"]
+SendPurpose = Literal["info", "action", "reply", "circulate"]
 
 
 class PostPerson(BaseModel):
@@ -70,6 +71,22 @@ class PostDone(BaseModel):
     value: bool
 
 
+class PostRecord(BaseModel):
+    """The official Record this correspondence delivers, sent from Records."""
+
+    book_id: int | None  # None when the reader cannot open the Record.
+    ref: str | None
+    purpose: SendPurpose
+    # The sender's own progress; zero for everyone else.
+    recipients: int = 0
+    opened: int = 0
+    done: int = 0
+
+
+class PostSource(BaseModel):
+    post_id: int | None
+
+
 class PostRow(ORMBase):
     id: int
     ref: str | None
@@ -93,6 +110,7 @@ class PostRow(ORMBase):
     state: PostState = "released"
     reviewer_id: int | None = None
     previous: bool = False
+    record: PostRecord | None = None
 
 
 class PostList(BaseModel):

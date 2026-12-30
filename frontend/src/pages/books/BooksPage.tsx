@@ -154,9 +154,8 @@ export function BooksPage(): React.JSX.Element {
   const location = useLocation()
   if (params.has('inbox')) {
     const inbox = params.get('inbox')
-    const scope =
-      inbox === 'received' ? 'incoming' : inbox === 'sent' ? 'outgoing' : inbox === 'archived' ? 'archived' : null
-    if (scope) return <Navigate to={`/ledger?tab=books&scope=${scope}`} replace />
+    const box = inbox === 'received' ? 'inbox' : inbox === 'sent' || inbox === 'archived' ? inbox : null
+    if (box) return <Navigate to={`/ledger?tab=books&box=${box}`} replace />
     const next = new URLSearchParams(params)
     next.delete('inbox')
     return <Navigate to={{ pathname: '/books', search: next.toString(), hash: location.hash }} replace />

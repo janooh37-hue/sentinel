@@ -120,7 +120,7 @@ def _post_target(
         return target
 
     target.delivery = delivery
-    if post.source_book_id is not None and delivery.legacy_id is not None:
+    if delivery.legacy_id is not None:
         target.read_at = visibility.personal_read_times(db, user, [delivery])[post.id]
     else:
         target.read_at = (
@@ -200,12 +200,7 @@ def _apply(db: Session, user: User, target: _Target, action: BulkAction) -> None
     records, post = target.records, target.post
     match action:
         case "read" | "unread":
-            if (
-                post is not None
-                and post.source_book_id is not None
-                and target.delivery is not None
-                and target.delivery.legacy_id is not None
-            ):
+            if target.delivery is not None and target.delivery.legacy_id is not None:
                 records = (db.get_one(BookRecipient, target.delivery.legacy_id),)
             if records:
                 read_at = utcnow() if action == "read" else None

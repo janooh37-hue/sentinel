@@ -1,6 +1,6 @@
 /**
  * Shared query + toggle mutation for filing a record into personal/team folders.
- * Reused by `BookFolderMenu` (BooksRoutingDesk) and `FileInFolderDialog`.
+ * Reused by `BookFolderMenu` (RecordDossier) and `FileInFolderDialog`.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'

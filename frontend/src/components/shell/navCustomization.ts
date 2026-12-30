@@ -76,7 +76,7 @@ export const SIGNAL_ENTRIES: readonly DockEntry[] = [
     kind: 'signal',
     labelKey: 'books.inbox.sentToMe',
     Icon: FileInput,
-    to: '/ledger?tab=books&scope=incoming',
+    to: '/ledger?tab=books&box=inbox',
     cap: BOOKS_LEDGER_CAP,
     signal: 'inbox',
   },

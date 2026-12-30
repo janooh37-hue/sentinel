@@ -234,7 +234,7 @@ def opened(
         return
     db.add(PostView(delivery_id=delivery.id, viewed_at=viewed_at, book_id=book_id))
     if first is not None:
-        if first.legacy_id is not None and post.source_book_id is not None:
+        if first.legacy_id is not None:
             db.execute(
                 update(BookRecipient)
                 .where(
@@ -275,7 +275,7 @@ def done(db: Session, user: User, post: BookPost, value: bool) -> None:
         if db.scalar(select(PostDelivery.id).where(active)) is None:
             raise NotFoundError("POST_NOT_FOUND", "Correspondence not found")
         return
-    if changed.legacy_id is not None and post.source_book_id is not None:
+    if changed.legacy_id is not None:
         db.execute(
             update(BookRecipient)
             .where(BookRecipient.id == changed.legacy_id, BookRecipient.revoked_at.is_(None))

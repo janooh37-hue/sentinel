@@ -295,7 +295,8 @@ def test_record_forward_waits_for_line_manager_and_preserves_recall_holder(
         api.client.post(f"{API}/book-post/{post_id}/done", json={"value": True}).status_code == 204
     )
     receipt = api.client.get(path, params={"mark_read": False}).json()["my_inbox"]
-    assert receipt["read_at"] is None and receipt["done_at"] is None
+    assert receipt["read_at"] and receipt["done_at"]
+    assert api.client.get(f"{API}/notifications/counts").json()["inbox"] == 0
     assert api.client.get(path).status_code == 200
     delivered = api.client.get(f"{API}/book-post/{post_id}").json()
     assert delivered["sender"]["id"] == api.users["A"].id

@@ -1,8 +1,9 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Settings2 } from 'lucide-react'
 import { useCapabilities } from '@/lib/useCapabilities'
+import type { LedgerBox } from './booksLedgerReturn'
 import { useLedgerDirectory } from './org/directory'
 import { useLedgerTabs } from './useLedgerTabs'
 
@@ -36,8 +37,10 @@ function Administration({ oversight }: { oversight: boolean }) {
   )
 }
 
-/** Old folder, recipient and message links remain unambiguous without a workspace key. */
-export function LedgerChannels({ records }: { records: ReactNode }) {
+const BOX_OF_SCOPE: Record<string, LedgerBox> = { incoming: 'inbox', done: 'done', outgoing: 'sent', archived: 'archived' }
+
+/** One desk for every correspondence, wherever it was sent from. */
+export function LedgerChannels(): React.JSX.Element {
   const { t } = useTranslation()
   const { has } = useCapabilities()
   const switcher = useLedgerTabs()
@@ -46,12 +49,17 @@ export function LedgerChannels({ records }: { records: ReactNode }) {
   const directory = useLedgerDirectory(admin)
   const alerts = directory.data?.assignment_alerts
   const workspace = params.get('workspace')
-  const inMail = params.has('post') || params.has('box')
+  const scope = params.get('scope')
+  if (scope !== null || workspace === 'records') {
+    // Delivered push notifications and bookmarks still carry the former Record queues.
+    const next = new URLSearchParams(params)
+    for (const key of ['scope', 'sort', 'view', 'workspace']) next.delete(key)
+    if (!next.has('folder')) next.set('box', BOX_OF_SCOPE[scope ?? ''] ?? 'inbox')
+    return <Navigate to={{ search: `?${next}` }} replace />
+  }
+  const inMail = ['post', 'box', 'book', 'folder'].some(key => params.has(key))
   const inAdmin = !inMail && workspace === 'admin' && admin
   const inDirect = !inMail && workspace === 'direct'
-  const inRecords = !inMail && !inAdmin && !inDirect && (workspace === 'records'
-    || params.has('book') || params.has('scope') || params.has('folder') || params.has('sort'))
-  const bookOpen = inRecords && /^0*[1-9]\d*$/.test(params.get('book') ?? '')
   const settings = admin && <Link to={inAdmin ? '?tab=books' : '?tab=books&workspace=admin'}
     className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md px-2 text-start text-sm hover:bg-current/5"
     title={t(inAdmin ? 'ledger.desk.backToInbox' : 'ledger.desk.admin')}>
@@ -59,16 +67,16 @@ export function LedgerChannels({ records }: { records: ReactNode }) {
     <span className="max-sm:sr-only">{t(inAdmin ? 'ledger.desk.backToInbox' : 'ledger.desk.admin')}</span>
     {!inAdmin && !!alerts && <span className="rounded-full bg-muted px-1.5 text-xs font-semibold tabular-nums text-foreground">{alerts}</span>}
   </Link>
-  if (!inAdmin && !inRecords) {
+  if (!inAdmin) {
     return <Suspense fallback={<div role="status" className="p-5">{t('common.loading')}</div>}>
       <PostDesk key={inDirect ? 'direct' : 'mail'} direct={inDirect} settings={settings} />
     </Suspense>
   }
-  return <>
-    {!bookOpen && (switcher || settings) && <div className="flex shrink-0 items-center gap-2 bg-surface pe-3 text-muted-foreground shadow-[inset_0_-1px_var(--hairline)] sm:pe-5">
-      {switcher && <div className="min-w-0 flex-1 py-1 ps-3 sm:max-w-[236px] xl:self-stretch xl:border-e xl:border-hairline xl:bg-rail xl:px-3 xl:py-2">{switcher}</div>}
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="flex shrink-0 items-center gap-2 bg-surface px-3 py-1 text-muted-foreground shadow-[inset_0_-1px_var(--hairline)] sm:px-5">
+      {switcher && <div className="min-w-0 flex-1 sm:max-w-[236px]">{switcher}</div>}
       <div className="ms-auto">{settings}</div>
-    </div>}
-    {inAdmin ? <Administration oversight={directory.isSuccess && directory.data.direct_oversight} /> : records}
-  </>
+    </div>
+    <Administration oversight={directory.isSuccess && directory.data.direct_oversight} />
+  </div>
 }

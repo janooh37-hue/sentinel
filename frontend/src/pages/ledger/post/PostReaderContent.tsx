@@ -45,16 +45,20 @@ export function PostReaderContent({
 }): React.JSX.Element {
   const { t } = useTranslation('translation', { keyPrefix: 'ledger.post.read' })
   const Heading = nested ? 'h4' : 'h3'
+  // The reader shows the delivered Record itself, not a link to it.
+  const sent = nested ? null : message.record?.book_id ?? null
+  const links = sent === null ? message.links : message.links.filter((link) => link.book_id !== sent)
+  if (sent !== null && !message.body_html && !message.files.length && !links.length) return <></>
 
   return (
     <div className="space-y-5">
-      <PostReaderBody html={message.body_html} />
+      {(sent === null || message.body_html) && <PostReaderBody html={message.body_html} />}
       {message.files.length > 0 && <PostReaderFiles files={message.files} postId={message.id} contextId={contextId} nested={nested} />}
-      {message.links.length > 0 && (
+      {links.length > 0 && (
         <section>
           <Heading className="mb-2 text-sm font-semibold">{t('linkedBooks')}</Heading>
           <ul className="divide-y divide-hairline border-y border-hairline">
-            {message.links.map((link, index) => (
+            {links.map((link, index) => (
               <LinkedBook
                 key={`${link.book_id}:${link.version_id}:${index}`}
                 link={link}
