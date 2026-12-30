@@ -109,10 +109,10 @@ function WorkPanel({ postId, onChange }: Props) {
       <div className={departments.length ? 'flex min-w-0 flex-wrap items-center justify-between gap-x-3 px-3 py-1 sm:px-5' : undefined}>
         <h2 id={heading} className={departments.length ? 'font-semibold' : 'sr-only'}>{t('title')}</h2>
         {personal && (
-          <Button type="button" variant="ghost" size="sm" className="ms-auto" disabled={mutation.isPending}
+          <Button type="button" variant="ghost" size="sm" className={departments.length ? 'ms-auto' : 'max-sm:w-11 max-sm:px-0'} disabled={mutation.isPending}
             onClick={() => mutation.mutate({ archive: personal === 'archive' })}>
             {personal === 'archive' ? <Archive className="size-4" aria-hidden /> : <RotateCcw className="size-4 rtl:-scale-x-100" aria-hidden />}
-            {t(personal === 'archive' ? 'personalArchive' : 'personalRestore')}
+            <span className={departments.length ? undefined : 'max-sm:sr-only'}>{t(personal === 'archive' ? 'personalArchive' : 'personalRestore')}</span>
           </Button>
         )}
       </div>

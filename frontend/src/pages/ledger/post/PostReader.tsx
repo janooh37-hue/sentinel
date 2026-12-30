@@ -63,9 +63,9 @@ function Reader({ post, onClose, onCompose, onChange, canSend, toolbar }: PostRe
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-hairline bg-surface-raised px-3 py-2 sm:px-5">
         {onClose && (
-          <Button type="button" size="sm" variant="ghost" className={actionClass} onClick={onClose}>
+          <Button type="button" size="sm" variant="ghost" className={cn(actionClass, 'max-sm:w-11 max-sm:px-0')} onClick={onClose}>
             <ArrowLeft className="size-4 shrink-0 rtl:rotate-180" aria-hidden />
-            {t('back')}
+            <span className="max-sm:sr-only">{t('back')}</span>
           </Button>
         )}
         {toolbar}

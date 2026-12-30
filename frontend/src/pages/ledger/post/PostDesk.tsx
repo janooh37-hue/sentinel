@@ -73,13 +73,14 @@ function Envelope({ row, directory, own, selected, onOpen }: { row: PostRow; dir
       e.dataTransfer.effectAllowed = 'copy'
     }}
     className={cn('grid min-w-0 flex-1 cursor-pointer grid-cols-[0.5rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-s-[3px] px-3 py-3 text-start text-sm hover:bg-surface-tinted focus-visible:-outline-offset-2',
-      selected ? 'border-primary bg-primary/[0.08]' : 'border-transparent', unread && 'font-semibold')}>
+      selected ? 'border-primary! bg-primary/[0.08]' : 'border-transparent!', unread && 'font-semibold')}>
     <span>{unread && <span className="block size-1.5 rounded-full bg-primary"><span className="sr-only">{t(prefix + 'unread')}</span></span>}</span>
     <span className="truncate font-semibold">{own && <span className="font-normal text-muted-foreground">{t(prefix + 'to')} </span>}<bdi>{addressed || origin || t(prefix + 'noRecipient')}</bdi></span>
     <time dateTime={row.updated_at} dir="ltr" title={`${date.format(instant)} ${time.format(instant)}`} className="text-end text-xs font-normal tabular-nums text-muted-foreground">
       {date.format(instant) === date.format() ? time.format(instant) : date.format(instant)}
     </time>
-    <span className="col-span-2 col-start-2 truncate"><bdi>{row.subject || t(prefix + 'untitled')}</bdi></span>
+    {/* The subject keeps its own direction, so a long one is cut at its end, but lines up with the page. */}
+    <span dir="auto" className={cn('col-span-2 col-start-2 truncate', i18n.dir() === 'rtl' ? 'text-right' : 'text-left')}>{row.subject || t(prefix + 'untitled')}</span>
     <span className="col-span-2 col-start-2 flex min-w-0 items-center gap-2 text-xs font-normal text-muted-foreground">
       {row.priority === 'high' && <span className="font-semibold text-destructive-text">{t(desk + 'high')}</span>}
       {flag && flag !== 'released' && <span className="truncate font-medium text-primary">{t(desk + 'state.' + flag)}</span>}
@@ -174,8 +175,8 @@ function PostPage({ value, close, show, initial, expand, expanded, department }:
       toolbar={<>
         <Button variant="ghost" className="hidden size-11 xl:inline-flex" aria-label={t(desk + (expanded ? 'collapse' : 'expand'))} onClick={expand}><Expand aria-hidden className="size-4" /></Button>
         {!current.data.revoked && (current.data.record?.book_id
-          ? <FolderActions kind="record" ids={[current.data.record.book_id]} onChange={refresh} />
-          : !!current.data.department && !current.data.previous && <FolderActions kind="post" ids={[id]} onChange={refresh} />)}
+          ? <FolderActions compact kind="record" ids={[current.data.record.book_id]} onChange={refresh} />
+          : !!current.data.department && !current.data.previous && <FolderActions compact kind="post" ids={[id]} onChange={refresh} />)}
         {current.data.state === 'released' && <WorkActions postId={id} onChange={changed} />}
       </>} /> : <Compose draft={draft} source={writing ? (current.data ?? null) : (parent.data ?? null)} kind={draft?.kind ?? (writing ? mode : 'new')}
       linkMissed={!!created && !!draft && !createdBook && !draft.links.some(item => item.book_id === created.id)}
@@ -401,7 +402,7 @@ export function PostDesk({ direct, settings }: {
   </div>
   return <section className={layout} aria-label={t(prefix + 'title')}>
     {sidebar}
-    <div className={cn('min-h-0 min-w-0 flex-col border-e border-hairline', full ? 'hidden' : reading ? 'hidden xl:flex' : 'flex', 'flex-1 xl:w-[clamp(19rem,26vw,25rem)] xl:flex-none')}>
+    <div className={cn('min-h-0 min-w-0 flex-col border-hairline xl:border-e', full ? 'hidden' : reading ? 'hidden xl:flex' : 'flex', 'flex-1 xl:w-[clamp(19rem,26vw,25rem)] xl:flex-none')}>
       <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5">
         {navigation}
         <h2 className="hidden min-w-0 truncate text-base font-semibold xl:block"><bdi>{title}</bdi> <span className="ms-1 text-xs font-normal tabular-nums text-muted-foreground">{listing.data && total}</span></h2>

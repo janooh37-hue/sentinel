@@ -17,8 +17,8 @@ export function RecordRow({ book, selected, onOpen }: { book: BookRead; selected
   return <button type="button" data-book-id={book.id} aria-current={selected ? 'true' : undefined} onClick={onOpen}
     draggable onDragStart={(event) => startBookDrag(event, book.id, book.ref_number, subject, i18n.dir())}
     className={cn('grid min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-s-[3px] py-3 pe-3 ps-7 text-start text-sm hover:bg-surface-tinted focus-visible:-outline-offset-2',
-      selected ? 'border-primary bg-primary/[0.08]' : 'border-transparent')}>
-    <span className="truncate font-semibold"><bdi>{subject}</bdi></span>
+      selected ? 'border-primary! bg-primary/[0.08]' : 'border-transparent!')}>
+    <span dir="auto" className={cn('truncate font-semibold', i18n.dir() === 'rtl' ? 'text-right' : 'text-left')}>{subject}</span>
     <time dateTime={book.created_at} dir="ltr" className="text-xs tabular-nums text-muted-foreground">{formatDmy(book.created_at.slice(0, 10))}</time>
     <span className="col-span-2 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
       <bdi dir="ltr" className="shrink-0 font-mono">{book.ref_number}</bdi>

@@ -7,16 +7,25 @@ import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle
 import { bidi } from '@/lib/bidi'
 import { useAuth } from '@/lib/authContext'
 import { toast } from '@/lib/toast'
+import { cn } from '@/lib/utils'
 import { toastFolderError } from '../useBookFolders'
 import { FOLDERS, folderApi, folderSelect, invalidateFolderData, type FolderKind } from './folderApi'
 
-export function FolderActions({ kind, ids, onChange }: { kind: FolderKind; ids: number[]; onChange: () => void }): React.JSX.Element | null {
-  if (ids.length === 0) return null
-  const selected = [...new Set(ids)]
-  return <FilingPicker key={`${kind}:${selected.join(',')}`} kind={kind} ids={selected} onChange={onChange} />
+interface FolderActionsProps {
+  kind: FolderKind
+  ids: number[]
+  onChange: () => void
+  /** Icon only on phones, for a crowded toolbar. */
+  compact?: boolean
 }
 
-function FilingPicker({ kind, ids, onChange }: { kind: FolderKind; ids: number[]; onChange: () => void }): React.JSX.Element {
+export function FolderActions({ kind, ids, onChange, compact }: FolderActionsProps): React.JSX.Element | null {
+  if (ids.length === 0) return null
+  const selected = [...new Set(ids)]
+  return <FilingPicker key={`${kind}:${selected.join(',')}`} kind={kind} ids={selected} onChange={onChange} compact={compact} />
+}
+
+function FilingPicker({ kind, ids, onChange, compact }: FolderActionsProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const { user } = useAuth()
   const qc = useQueryClient()
@@ -43,7 +52,7 @@ function FilingPicker({ kind, ids, onChange }: { kind: FolderKind; ids: number[]
   return (
     <DialogRoot open={open} onOpenChange={(next) => { if (!file.isPending) setOpen(next) }}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="pointer-coarse:min-h-11"><FolderInput className="h-4 w-4 rtl:-scale-x-100" aria-hidden />{t(`${FOLDERS}.file`)}</Button>
+        <Button variant="outline" size="sm" className={cn('pointer-coarse:min-h-11', compact && 'max-sm:w-11 max-sm:px-0')}><FolderInput className="h-4 w-4 rtl:-scale-x-100" aria-hidden /><span className={compact ? 'max-sm:sr-only' : undefined}>{t(`${FOLDERS}.file`)}</span></Button>
       </DialogTrigger>
       <DialogContent dir={i18n.dir()}>
         <DialogHeader className="pe-14">
