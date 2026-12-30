@@ -206,8 +206,11 @@ def test_scheduler_retries_before_writing_and_reports_streak_and_freshness_recov
         assert state.window_until == NOW.replace(tzinfo=None)
         assert api_db.scalar(select(AttendancePunch)) is None
 
-    assert len(delays) == 3
-    assert reads == [reads[0]] * 6
+    # The live window and the independent sweep each retry once per run.
+    assert len(delays) == 6
+    live_read, sweep_read = reads[0], reads[2]
+    assert reads == [live_read, live_read, sweep_read, sweep_read] * 3
+    assert sweep_read["end_time"] == "2026-08-17 15:40:00"
     failures = [record for record in caplog.records if "punches sync failed" in record.getMessage()]
     assert [record.levelno for record in failures] == [
         logging.WARNING,
@@ -225,8 +228,8 @@ def test_scheduler_retries_before_writing_and_reports_streak_and_freshness_recov
     assert state.window_until is None
     assert len(api_db.scalars(select(AttendancePunch)).all()) == 1
     resumed, live, swept = reads[-3:]
-    assert resumed == reads[0]
-    assert live["end_time"] == swept["end_time"] == "2026-08-17 16:30:00"
+    assert (resumed, swept) == (live_read, sweep_read)
+    assert live["end_time"] == "2026-08-17 16:30:00"
     assert "sync recovered after_failures=3" in caplog.text
     assert "punch freshness recovered lag_seconds=0" in caplog.text
 
@@ -435,8 +438,17 @@ def test_scheduler_reports_a_durable_evaluation_failure_without_logging_the_erro
     assert not any(record.exc_info for record in caplog.records)
 
 
-def test_scheduler_imports_scans_biotime_already_holds_while_the_clock_is_offline(
-    api_db, scheduler_sessions, monkeypatch, caplog
+@pytest.mark.parametrize(
+    ("broken", "error"),
+    [
+        (None, "TERMINAL_STALE"),
+        ("/iclock/api/terminals/", "PROVIDER_SYNC_FAILED"),
+        ("/personnel/api/employees/", "TERMINAL_STALE"),
+    ],
+    ids=["clock-offline", "clock-list-fails", "people-fail"],
+)
+def test_scheduler_imports_scans_biotime_already_holds_when_other_reads_fail(
+    api_db, scheduler_sessions, monkeypatch, caplog, broken, error
 ):
     fresh = (NOW - timedelta(hours=3)).replace(tzinfo=None)
     api_db.add(AttendanceSyncState(provider="biotime", stream="punches", fresh_through=fresh))
@@ -445,6 +457,8 @@ def test_scheduler_imports_scans_biotime_already_holds_while_the_clock_is_offlin
     pages = []
 
     def handler(request):
+        if request.url.path == broken:
+            return httpx.Response(503)
         if request.url.path == "/iclock/api/terminals/":
             return _ok(request, data=[{"sn": "clock", "last_activity": "2026-08-17 13:00:00"}])
         if request.method == "POST" or request.url.path == "/personnel/api/employees/":
@@ -496,4 +510,4 @@ def test_scheduler_imports_scans_biotime_already_holds_while_the_clock_is_offlin
     api_db.expire_all()
     assert set(api_db.scalars(select(AttendancePunch.external_event_id))) == {"1", "2"}
     live = api_db.get(AttendanceSyncState, ("biotime", "punches"))
-    assert live.fresh_through == fresh and live.last_error_code == "TERMINAL_STALE"
+    assert live.fresh_through == fresh and live.last_error_code == error

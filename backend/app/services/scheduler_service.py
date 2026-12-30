@@ -688,9 +688,9 @@ def _run_workforce_attendance_sync() -> bool:
                 configuration.initial_backfill_start_at,
                 now - timedelta(days=configuration.punch_retention_days),
             )
-            # Runs without fresh punches too: an offline clock must not hide
-            # scans that BioTime already received.
-            unswept = people is not None
+            # Runs whatever the other streams returned: an offline clock must
+            # not hide scans that BioTime already received.
+            unswept = True
             while unswept and swept is not None and monotonic() < deadline:
                 count, unswept = _sync_attendance_stream(
                     provider,
@@ -716,7 +716,7 @@ def _run_workforce_attendance_sync() -> bool:
                 )
         finally:
             provider.close()
-        if people is not None or punches is not None:
+        if any(count is not None for count in (people, punches, swept)):
             log.info(
                 "scheduler: workforce attendance sync people=%s punches=%s swept=%s replayed=%s "
                 "elapsed_ms=%d",

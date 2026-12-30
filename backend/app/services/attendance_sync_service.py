@@ -513,15 +513,11 @@ def sweep_recent_punches(
     """Re-read one page of the week behind live coverage, at most once an hour.
 
     A clock can upload an outage's backlog long after coverage passed those
-    hours, then drop again. BioTime still holds the scans, so this must not wait
-    for the clock: it runs through TERMINAL_STALE and never certifies coverage.
+    hours, then drop again. BioTime still holds the scans, so this ignores the
+    state of every other stream and never certifies coverage.
     """
     live = db.get(AttendanceSyncState, (provider.code, "punches"))
     if live is None or live.fresh_through is None:
-        return 0
-    if live.last_error_code != TerminalStaleError.code and (
-        live.last_error_code or live.window_until
-    ):
         return 0
     state = _state(db, provider=provider.code, stream=PUNCH_SWEEP_STREAM)
     if state.window_until is None:
