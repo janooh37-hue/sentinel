@@ -1,10 +1,11 @@
 """Behavioral coverage for automatic backup allocation and retention."""
 
 import json
+import os
 import shutil
 import sqlite3
 from contextlib import closing
-from datetime import datetime, tzinfo
+from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 
 import pytest
@@ -78,7 +79,7 @@ def test_cli_failure_keeps_completed_backups_and_removes_partial_copy(tmp_path, 
     data_dir = tmp_path / "data"
     dest = data_dir / "backups" / "auto"
     data_dir.mkdir()
-    (data_dir / "gssg.db").write_bytes(b"source")
+    sqlite3.connect(data_dir / "gssg.db").close()
     for stamp in ("20260917-020000", "20260918-020000", "20260919-020000", "20260920-020000"):
         _completed_backup(dest, stamp)
 
@@ -330,3 +331,19 @@ def test_the_space_check_counts_changes_still_in_the_wal(tmp_path, monkeypatch, 
         assert backup_service.run_cli([*options, "--data-dir", str(tmp_path)]) == 1
 
     assert "not enough disk space" in capsys.readouterr().err
+
+
+def test_nightly_clears_a_copy_cut_off_by_a_power_failure_but_not_a_running_one(tmp_path):
+    _seed_database(tmp_path)
+    nightly = tmp_path / "backups" / "nightly"
+    dead, running = nightly / ".pending-dead", nightly / ".pending-running"
+    for partial in (dead, running):
+        partial.mkdir(parents=True)
+        (partial / "gssg.db").write_bytes(b"partial")
+    three_hours_ago = (datetime.now() - timedelta(hours=3)).timestamp()
+    os.utime(dead, (three_hours_ago, three_hours_ago))
+
+    assert backup_service.run_cli(["--database-only", "--data-dir", str(tmp_path)]) == 0
+
+    assert not dead.exists()
+    assert running.is_dir()

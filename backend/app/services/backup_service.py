@@ -34,7 +34,7 @@ import sqlite3
 import sys
 import tempfile
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TypedDict
 
@@ -69,6 +69,8 @@ _DEFAULT_KEEP = 14
 _NIGHTLY_KEEP = 7
 # Left free after a scheduled copy: an update stages a whole second version here.
 _RESERVED_BYTES = 3 * 1024**3
+# The scheduled task is stopped after two hours, so an older partial copy is dead.
+_ABANDONED_AFTER = timedelta(hours=2)
 _TIMESTAMP_FMT = "%Y%m%d-%H%M%S"
 
 
@@ -185,6 +187,14 @@ def _require_space(dest: Path, needed: int) -> None:
         )
 
 
+def _remove_abandoned(dest: Path) -> None:
+    """Free the space of copies that a power cut or a kill left unfinished."""
+    cutoff = (datetime.now(UTC) - _ABANDONED_AFTER).timestamp()
+    for partial in dest.glob(".pending-*"):
+        if partial.stat().st_mtime < cutoff:
+            shutil.rmtree(partial)
+
+
 def _nightly_copy(data_dir: Path, *, keep: int) -> Path:
     # Read without the code's own migration history: a copy is most needed when
     # the database and the installed version disagree.
@@ -196,6 +206,7 @@ def _nightly_copy(data_dir: Path, *, keep: int) -> Path:
         }
         needed = _database_bytes(connection)
     dest = data_dir / "backups" / "nightly"
+    _remove_abandoned(dest)
     _require_space(dest, needed)
     return _create_verified_copy(state, dest, keep=keep)
 
