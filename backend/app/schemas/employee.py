@@ -252,9 +252,13 @@ class EmployeeLookupItem(ORMBase):
     duty_unit: str | None = None
     duty_post: str | None = None
     works_with: ScheduleUnit | None = None
+    # Both sites hold the same units, so the duty roster lists each site apart.
+    site: EmployeeSite
     # The duty roster groups departed (Resigned/Terminated/Transferred) staff
     # apart from the units.
     status: str
+    #: The unit a departed employee left: leaving clears ``duty_unit``.
+    unit_left: str | None = None
 
 
 class EmployeeLookupRead(EmployeeLookupItem):

@@ -3,6 +3,9 @@
  * single assign/edit and a multi-select internal-transfer workflow that
  * generates a General Book transfer letter.
  *
+ * Al Wathba 1, Al Wathba 2 and the female staff each have a tab with units of
+ * their own: both sites hold the same units, and nobody is listed in two tabs.
+ *
  * Reached from the Services gallery (🚚 tile) and from the Employees section
  * tabs, and gated on `documents.generate` and `documents.duty_transfer` (the
  * route + the server). Groups the employee roster client-side via
@@ -40,6 +43,8 @@ import { useCapabilities } from '@/lib/useCapabilities'
 import {
   ENDED_SERVICE,
   FEMALE_STAFF_UNIT,
+  ROSTER_SECTIONS,
+  SCHEDULE_UNITS,
   TRANSFERRED,
   UNASSIGNED,
   departedGroup,
@@ -47,13 +52,19 @@ import {
   groupRoster,
   isDepartedKey,
   postsForUnit,
+  rosterSection,
+  sectionLabel,
+  sectionUnit,
   unitLabel,
   unitTallies,
+  type RosterSection,
 } from '@/lib/dutyUnits'
+import { DEFAULT_SITE } from '@/lib/employeeSite'
 import { groupByPosition } from '@/lib/positions'
 import { parseUtcMs } from '@/lib/time'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { UnitRail, type UnitRailItem } from './UnitRail'
 import { RosterTable, type RosterCoverNote } from './RosterTable'
 import { AssignPopover } from './AssignPopover'
@@ -83,12 +94,28 @@ export function DutyLocationsPage(): React.JSX.Element {
     [canUsePermanent, employeesQuery.data],
   )
 
-  const grouped = useMemo(() => groupRoster(employees), [employees])
   // Only working staff are posted, counted in the tallies or offered as
   // destination suggestions; departed staff are listed apart.
   const workingEmployees = useMemo(
     () => employees.filter((e) => departedGroup(e.status) === null),
     [employees],
+  )
+  const sectionCounts = useMemo(() => {
+    const counts: Record<RosterSection, number> = { al_wathba_1: 0, al_wathba_2: 0, female_staff: 0 }
+    for (const employee of workingEmployees) counts[rosterSection(employee)] += 1
+    return counts
+  }, [workingEmployees])
+
+  // Opens on the first section with someone in it, and stays there when people move.
+  const [chosenSection, setChosenSection] = useState<RosterSection | null>(null)
+  const firstSection = ROSTER_SECTIONS.find((key) => sectionCounts[key] > 0)
+  if (chosenSection === null && firstSection) setChosenSection(firstSection)
+  const section = chosenSection ?? firstSection ?? ROSTER_SECTIONS[0]
+  const isFemaleSection = section === 'female_staff'
+
+  const grouped = useMemo(
+    () => groupRoster(employees.filter((e) => rosterSection(e) === section), sectionUnit),
+    [employees, section],
   )
 
   // Selection (employee ids) — a transfer basket that spans units.
@@ -101,7 +128,7 @@ export function DutyLocationsPage(): React.JSX.Element {
 
   const railItems = useMemo<UnitRailItem[]>(
     () => [
-      ...unitTallies(grouped.units, t('dutyLocations.unassigned')).map((item) => ({ ...item, label: unitLabel(item.label, t) })),
+      ...unitTallies(grouped.units, t('dutyLocations.unassigned'), SCHEDULE_UNITS),
       ...departedTallies(grouped.departed, {
         [ENDED_SERVICE]: t('dutyLocations.endedService'),
         [TRANSFERRED]: t('dutyLocations.transferred'),
@@ -126,7 +153,7 @@ export function DutyLocationsPage(): React.JSX.Element {
     )
   }, [activeKey, railItems])
 
-  const totalEmployees = workingEmployees.length
+  const totalEmployees = sectionCounts[section]
   const unassigned = grouped.units.get(UNASSIGNED)
   const unassignedCount = unassigned
     ? [...unassigned.values()].reduce((a, l) => a + l.length, 0)
@@ -149,8 +176,7 @@ export function DutyLocationsPage(): React.JSX.Element {
     for (const cover of coverList.rows) {
       if (
         !cover.in_home_scope ||
-        parseUtcMs(cover.starts_at) > coverList.now ||
-        (cover.home_unit?.trim() || UNASSIGNED) !== resolvedActiveKey
+        parseUtcMs(cover.starts_at) > coverList.now
       ) {
         continue
       }
@@ -165,9 +191,9 @@ export function DutyLocationsPage(): React.JSX.Element {
       })
     }
     return notes
-  }, [activeIsDeparted, activePosts, canReadCovers, canUsePermanent, coverList.now, coverList.rows, i18n.language, resolvedActiveKey, t])
+  }, [activeIsDeparted, activePosts, canReadCovers, canUsePermanent, coverList.now, coverList.rows, i18n.language, t])
 
-  const byPosition = resolvedActiveKey === FEMALE_STAFF_UNIT
+  const byPosition = isFemaleSection && !activeIsDeparted
   const filteredGroups = useMemo(() => {
     const out = new Map<string, EmployeeLookupItem[]>()
     if (!activePosts) return out
@@ -197,6 +223,9 @@ export function DutyLocationsPage(): React.JSX.Element {
     railItems.find((r) => r.key === resolvedActiveKey)?.label ?? resolvedActiveKey ?? ''
   const activeUnitCount = railItems.find((r) => r.key === resolvedActiveKey)?.count ?? 0
   const activePostCount = activePosts ? activePosts.size : 0
+  // Female staff share one set of supervisors, whichever schedule they follow.
+  const settingsUnit = isFemaleSection ? FEMALE_STAFF_UNIT : resolvedActiveKey
+  const settingsSite = isFemaleSection ? DEFAULT_SITE : section
 
   function toggle(id: string, on: boolean): void {
     setSelected((prev) => {
@@ -254,8 +283,26 @@ export function DutyLocationsPage(): React.JSX.Element {
           <Skeleton className="h-[520px] w-full rounded-2xl" />
         )}
         {showPermanent && (
-          <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
-            <div className="grid grid-cols-1 md:grid-cols-[268px_minmax(0,1fr)]">
+          <Tabs
+            value={section}
+            onValueChange={(value) => setChosenSection(value as RosterSection)}
+            className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm"
+          >
+            <TabsList aria-label={t('dutyLocations.sections')} className="gap-0 px-1 sm:gap-2 sm:px-3">
+              {ROSTER_SECTIONS.map((key) => (
+                <TabsTrigger
+                  key={key}
+                  value={key}
+                  className="h-12 gap-2 px-2 font-semibold max-sm:h-16 max-sm:flex-1 max-sm:flex-col max-sm:justify-center max-sm:gap-1"
+                >
+                  <bdi>{sectionLabel(key, t)}</bdi>{' '}
+                  <span className="rounded-full bg-surface-tinted px-2 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+                    {sectionCounts[key]}
+                  </span>
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            <TabsContent value={section} className="mt-0 grid grid-cols-1 md:grid-cols-[268px_minmax(0,1fr)]">
               <UnitRail
                 units={railItems}
                 activeKey={resolvedActiveKey ?? ''}
@@ -324,18 +371,27 @@ export function DutyLocationsPage(): React.JSX.Element {
                 </div>
 
                 {/* Both settings panels require a real unit and settings.edit. */}
-                {resolvedActiveKey && resolvedActiveKey !== UNASSIGNED && !activeIsDeparted && (
+                {settingsUnit && resolvedActiveKey !== UNASSIGNED && !activeIsDeparted && (
                   <CapabilityGate cap="settings.edit">
+                    {isFemaleSection && (
+                      <p className="border-t border-hairline bg-surface-raised px-4 py-3 text-[0.82em] text-muted-foreground sm:px-5">
+                        {t('dutyLocations.femaleStaffSettings')}
+                      </p>
+                    )}
                     <SupervisorDesignations
-                      unit={resolvedActiveKey}
-                      posts={postsForUnit(workingEmployees, resolvedActiveKey)}
+                      unit={settingsUnit}
+                      site={settingsSite}
+                      posts={postsForUnit(
+                        workingEmployees.filter((e) => rosterSection(e) === section),
+                        settingsUnit,
+                      )}
                     />
-                    <LeaveDigestPanel key={resolvedActiveKey} unit={resolvedActiveKey} />
+                    <LeaveDigestPanel key={`${settingsSite}:${settingsUnit}`} unit={settingsUnit} site={settingsSite} />
                   </CapabilityGate>
                 )}
               </section>
-            </div>
-          </div>
+            </TabsContent>
+          </Tabs>
         )}
       </div>
 

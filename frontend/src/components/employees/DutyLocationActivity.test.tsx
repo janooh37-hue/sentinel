@@ -8,6 +8,8 @@ vi.mock('react-i18next', () => {
   const messages: Record<string, Record<string, string> | undefined> = {
       en: {
         'dutyLocations.femaleStaff': 'Female Staff',
+        'employees.site.al_wathba_1': 'Al Wathba 1',
+        'employees.site.al_wathba_2': 'Al Wathba 2',
         'employees.activity.dutyLocation.initial_placement': 'Initial placement',
         'employees.activity.dutyLocation.transfer': 'Transferred',
         'employees.activity.dutyLocation.unassigned': 'Unassigned',
@@ -69,6 +71,26 @@ describe('DutyLocationActivity', () => {
     render(<DutyLocationActivity item={{ event_type: 'transfer', from_unit: unit, from_post: 'Gate', to_unit: unit, to_post: 'Office' }} />)
     expect(screen.getByText('Female Staff / Gate')).toBeInTheDocument()
     expect(screen.getByText('Female Staff / Office')).toBeInTheDocument()
+  })
+
+  it('names both sites when someone moves to the same unit at the other site', () => {
+    render(<DutyLocationActivity item={{
+      event_type: 'transfer', from_unit: 'Second company', to_unit: 'Second company', from_site: 'al_wathba_2', to_site: 'al_wathba_1',
+    }} />)
+    expect(screen.getByText('Al Wathba 2 / Second company')).toBeInTheDocument()
+    expect(screen.getByText('Al Wathba 1 / Second company')).toBeInTheDocument()
+  })
+
+  it('names the new site when someone leaves and changes site together', () => {
+    render(<DutyLocationActivity item={{ event_type: 'service_end', from_unit: 'Security', from_site: 'al_wathba_2', to_site: 'al_wathba_1' }} />)
+    expect(screen.getByTestId('duty-location-movement')).toHaveTextContent(/Al Wathba 2 \/ Security.*Ended service.*Al Wathba 1/)
+  })
+
+  it('names both sites when someone returns at the other site', () => {
+    render(<DutyLocationActivity item={{ event_type: 'reinstatement', to_unit: 'Security', from_site: 'al_wathba_2', to_site: 'al_wathba_1' }} />)
+    expect(screen.getByText('Reinstated')).toBeInTheDocument()
+    expect(screen.getByText('Al Wathba 2')).toBeInTheDocument()
+    expect(screen.getByText('Al Wathba 1 / Security')).toBeInTheDocument()
   })
 
   it('identifies an initial placement when no historical origin was recorded', () => {

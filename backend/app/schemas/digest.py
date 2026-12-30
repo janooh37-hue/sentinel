@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from app.core.employee_site import DEFAULT_SITE, EmployeeSite
+
 
 class DigestPreview(BaseModel):
     duty_unit: str
@@ -13,6 +15,7 @@ class DigestPreview(BaseModel):
 
 class DigestSendRequest(BaseModel):
     duty_unit: str | None = None
+    site: EmployeeSite = DEFAULT_SITE  # the unit's site; unused without a unit
     repeat: bool = False  # the operator confirmed sending this month's digest again
 
 

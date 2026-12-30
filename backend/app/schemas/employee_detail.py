@@ -16,6 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.core.employee_site import EmployeeSite
 from app.schemas._base import ORMBase
 from app.schemas.employee import EmployeeRead
 from app.schemas.employee_activity import (
@@ -105,6 +106,8 @@ class ActivityItemRead(ORMBase):
     to_department: str | None = None
     to_unit: str | None = None
     to_post: str | None = None
+    from_site: EmployeeSite | None = None  # both only when the move changed site
+    to_site: EmployeeSite | None = None
     reason: str | None = None
     duty_cover: DutyCoverActivityRead | None = None
     # kind == "status" only (see EmployeeStatusEvent).

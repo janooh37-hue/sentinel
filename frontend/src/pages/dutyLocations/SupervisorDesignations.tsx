@@ -4,7 +4,7 @@
  * a given duty unit, with Add (combobox-backed) and Remove controls.
  *
  * Props:
- *  - unit: the active duty unit key (Arabic name).  Must not be UNASSIGNED.
+ *  - unit, site: the active duty unit key (Arabic name) at one site.  Must not be UNASSIGNED.
  *  - posts: candidate post strings for the <datalist> (from postsForUnit).
  *
  * Reads from / writes to the /duty-supervisors/ API (Task 3, Phase 2a).
@@ -24,10 +24,12 @@ import * as Schedule from 'effect/Schedule'
 import { Button } from '@/components/ui/button'
 import { api, ApiError, type DutySupervisorRead } from '@/lib/api'
 import { AUTH_KEY } from '@/lib/authContext'
+import type { EmployeeSite } from '@/lib/employeeSite'
 
 interface Props {
   /** Active duty unit (Arabic name). */
   unit: string
+  site: EmployeeSite
   /** Candidate post strings for the add-row datalist. */
   posts: string[]
 }
@@ -54,12 +56,15 @@ const loadDesignations = Effect.tryPromise({
   Effect.result,
 )
 
-export function SupervisorDesignations({ unit, posts }: Props): React.JSX.Element | null {
+export function SupervisorDesignations({ unit, site, posts }: Props): React.JSX.Element | null {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
-  const [designation, setDesignation] = useState('')
-  const [addError, setAddError] = useState<string | null>(null)
+  // Text belongs to the unit it was typed for: it waits there while another is open.
+  const place = `${site}:${unit}`
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({})
+  const [failedPlace, setFailedPlace] = useState<string | null>(null)
+  const designation = drafts[place] ?? ''
 
   // Denial belongs to this mount, not to a future editor with restored access.
   const [deniedStatus, setDeniedStatus] = useState<number | null>(null)
@@ -76,16 +81,16 @@ export function SupervisorDesignations({ unit, posts }: Props): React.JSX.Elemen
   const invalidate = () => void qc.invalidateQueries({ queryKey: DESIGNATIONS_KEY })
 
   const addMut = useMutation({
-    mutationFn: () =>
-      api.addDutySupervisor({ duty_unit: unit, recipient_duty_post: designation.trim() }),
-    onSuccess: () => {
-      setDesignation('')
-      setAddError(null)
+    mutationFn: (added: { place: string; site: EmployeeSite; unit: string; post: string }) =>
+      api.addDutySupervisor({ site: added.site, duty_unit: added.unit, recipient_duty_post: added.post }),
+    onSuccess: (_row, added) => {
+      setDrafts((all) => ({ ...all, [added.place]: '' }))
+      setFailedPlace(null)
       invalidate()
     },
-    onError: (error) => {
+    onError: (error, added) => {
       if (isDenied(error)) return
-      setAddError(t('dutySupervisors.addError'))
+      setFailedPlace(added.place)
       toast.error(t('dutySupervisors.addError'))
     },
   })
@@ -110,12 +115,12 @@ export function SupervisorDesignations({ unit, posts }: Props): React.JSX.Elemen
   }, [deniedStatus, qc])
 
   if (denial || deniedStatus !== null) return null
-  const unitDesignations = list.data?.filter((d) => d.duty_unit === unit)
+  const unitDesignations = list.data?.filter((d) => d.site === site && d.duty_unit === unit)
 
   function handleAdd(): void {
     const trimmed = designation.trim()
     if (!trimmed) return
-    addMut.mutate()
+    addMut.mutate({ place, site, unit, post: trimmed })
   }
 
   return (
@@ -183,7 +188,7 @@ export function SupervisorDesignations({ unit, posts }: Props): React.JSX.Elemen
               type="text"
               list={DATALIST_ID}
               value={designation}
-              onChange={(e) => setDesignation(e.target.value)}
+              onChange={(e) => setDrafts((all) => ({ ...all, [place]: e.target.value }))}
               placeholder={t('dutySupervisors.designation')}
               aria-label={t('dutySupervisors.designation')}
               dir="auto"
@@ -198,9 +203,9 @@ export function SupervisorDesignations({ unit, posts }: Props): React.JSX.Elemen
               {t('dutySupervisors.add')}
             </button>
           </div>
-          {addError && (
+          {failedPlace === place && (
             <p className="mt-1.5 text-[0.78em] text-destructive" dir="auto">
-              {addError}
+              {t('dutySupervisors.addError')}
             </p>
           )}
         </>

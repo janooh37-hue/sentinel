@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.employee_site import EmployeeSite
 from app.schemas._base import ORMBase
 from app.schemas.employee_activity import (
     DutyCoverActivityRead,
@@ -98,6 +99,8 @@ class ActivityStatementItemRead(ORMBase):
     to_department: str | None = None
     to_unit: str | None = None
     to_post: str | None = None
+    from_site: EmployeeSite | None = None  # both only when the move changed site
+    to_site: EmployeeSite | None = None
     reason: str | None = None
     duty_cover: DutyCoverActivityRead | None = None
     # status

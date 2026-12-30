@@ -10225,6 +10225,20 @@
               "type": "string",
               "title": "Duty Unit"
             }
+          },
+          {
+            "name": "site",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "al_wathba_1",
+                "al_wathba_2"
+              ],
+              "type": "string",
+              "default": "al_wathba_2",
+              "title": "Site"
+            }
           }
         ]
       }
@@ -43738,6 +43752,36 @@
             ],
             "title": "To Post"
           },
+          "from_site": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "al_wathba_1",
+                  "al_wathba_2"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Site"
+          },
+          "to_site": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "al_wathba_1",
+                  "al_wathba_2"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Site"
+          },
           "reason": {
             "anyOf": [
               {
@@ -44241,6 +44285,36 @@
             ],
             "title": "To Post"
           },
+          "from_site": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "al_wathba_1",
+                  "al_wathba_2"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Site"
+          },
+          "to_site": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "al_wathba_1",
+                  "al_wathba_2"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Site"
+          },
           "reason": {
             "anyOf": [
               {
@@ -44409,6 +44483,8 @@
           "to_department",
           "to_unit",
           "to_post",
+          "from_site",
+          "to_site",
           "reason",
           "duty_cover",
           "from_status",
@@ -57515,6 +57591,15 @@
             ],
             "title": "Duty Unit"
           },
+          "site": {
+            "type": "string",
+            "enum": [
+              "al_wathba_1",
+              "al_wathba_2"
+            ],
+            "title": "Site",
+            "default": "al_wathba_2"
+          },
           "repeat": {
             "type": "boolean",
             "title": "Repeat",
@@ -58811,6 +58896,15 @@
       },
       "DutySupervisorCreate": {
         "properties": {
+          "site": {
+            "type": "string",
+            "enum": [
+              "al_wathba_1",
+              "al_wathba_2"
+            ],
+            "title": "Site",
+            "default": "al_wathba_2"
+          },
           "duty_unit": {
             "type": "string",
             "maxLength": 128,
@@ -58837,6 +58931,14 @@
             "type": "integer",
             "title": "Id"
           },
+          "site": {
+            "type": "string",
+            "enum": [
+              "al_wathba_1",
+              "al_wathba_2"
+            ],
+            "title": "Site"
+          },
           "duty_unit": {
             "type": "string",
             "title": "Duty Unit"
@@ -58861,6 +58963,7 @@
         "type": "object",
         "required": [
           "id",
+          "site",
           "duty_unit",
           "recipient_duty_post",
           "created_at"
@@ -58892,6 +58995,22 @@
               }
             ],
             "title": "To Post"
+          },
+          "to_site": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "al_wathba_1",
+                  "al_wathba_2"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Site",
+            "description": "Null keeps the employee at their current site."
           }
         },
         "type": "object",
@@ -59843,6 +59962,36 @@
               }
             ],
             "title": "To Post"
+          },
+          "from_site": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "al_wathba_1",
+                  "al_wathba_2"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Site"
+          },
+          "to_site": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "al_wathba_1",
+                  "al_wathba_2"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Site"
           },
           "reason": {
             "anyOf": [
@@ -62110,9 +62259,28 @@
             ],
             "title": "Works With"
           },
+          "site": {
+            "type": "string",
+            "enum": [
+              "al_wathba_1",
+              "al_wathba_2"
+            ],
+            "title": "Site"
+          },
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "unit_left": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Left"
           }
         },
         "type": "object",
@@ -62120,6 +62288,7 @@
           "id",
           "name_en",
           "name_ar",
+          "site",
           "status"
         ],
         "title": "EmployeeLookupItem",
@@ -62220,9 +62389,28 @@
             ],
             "title": "Works With"
           },
+          "site": {
+            "type": "string",
+            "enum": [
+              "al_wathba_1",
+              "al_wathba_2"
+            ],
+            "title": "Site"
+          },
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "unit_left": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Left"
           },
           "nationality": {
             "anyOf": [
@@ -62280,6 +62468,7 @@
           "id",
           "name_en",
           "name_ar",
+          "site",
           "status",
           "nationality",
           "passport_no",
