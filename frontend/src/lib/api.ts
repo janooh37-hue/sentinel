@@ -1622,7 +1622,12 @@ export interface ListEmployeeActivityParams {
 function qs(params: Record<string, unknown>): string {
   const usp = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== '') usp.set(k, String(v))
+    if (v === undefined || v === '') continue
+    if (Array.isArray(v)) {
+      for (const item of v) {
+        if (item !== undefined && item !== '') usp.append(k, String(item))
+      }
+    } else usp.set(k, String(v))
   }
   const s = usp.toString()
   return s ? `?${s}` : ''
@@ -2653,7 +2658,7 @@ export const api = {
 
   // --- books (Phase 05) ---
   listBooks: (params: {
-    category_id?: string
+    category_id?: string | string[]
     service_id?: string
     direction?: 'incoming' | 'outgoing'
     approval_state?: 'none' | 'pending' | 'awaiting_scan' | 'approved' | 'returned' | 'rejected'

@@ -1602,7 +1602,7 @@ def list_books(
     db: Session,
     *,
     user: User | None = None,
-    category_id: str | None = None,
+    category_id: str | Collection[str] | None = None,
     service_id: str | None = None,
     direction: str | None = None,
     approval_state: str | None = None,
@@ -1654,12 +1654,15 @@ def list_books(
         stmt = stmt.where(inbox_clause(user, inbox))
 
     if category_id is not None:
-        category_clause = (
-            record_category_in_clause({category_id})
-            if get_classification(category_id) is not None
-            else Book.category_id == category_id
-        )
-        stmt = stmt.where(category_clause)
+        category_ids = {category_id} if isinstance(category_id, str) else set(category_id)
+        if category_ids:
+            category_clauses: list[ColumnElement[bool]] = [
+                Book.category_id.in_(sorted(category_ids))
+            ]
+            classified = {cid for cid in category_ids if get_classification(cid) is not None}
+            if classified:
+                category_clauses.append(record_category_in_clause(classified))
+            stmt = stmt.where(or_(*category_clauses))
 
     if service_id is not None:
         stmt = stmt.where(service_clause(service_id))

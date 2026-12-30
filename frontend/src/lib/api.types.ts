@@ -39005,7 +39005,7 @@ export interface operations {
     list_books_api_v1_books_get: {
         parameters: {
             query?: {
-                category_id?: string | null;
+                category_id?: string[] | null;
                 service_id?: string | null;
                 direction?: string | null;
                 approval_state?: string | null;
