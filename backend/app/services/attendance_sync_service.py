@@ -380,6 +380,8 @@ def sync_people(db: Session, *, provider: AttendanceProvider, now: datetime) -> 
 #: provider for its whole history in a single frozen window.
 MAX_PUNCH_WINDOW = timedelta(days=7)
 PUNCH_REPLAY_STREAM = "punch_replay"
+PUNCH_SWEEP_STREAM = "punch_sweep"
+PUNCH_SWEEP_INTERVAL = timedelta(hours=1)
 
 
 def _terminal_contact(provider: AttendanceProvider) -> datetime | None:
@@ -441,17 +443,11 @@ def _open_or_resume_punch_window(
         and state.last_error_code != TerminalStaleError.code
     ):
         # BioTime filters by scan time, not upload time. A clock can upload
-        # an hour's backlog alongside a current scan. Also replay quiet gaps
-        # and, once an hour, the entire recent window. A recovery from a clock
-        # outage reads only forward and can precede the rest of the backlog, so
-        # the sweep must come round again soon after whichever poll skipped it.
+        # an hour's backlog alongside a current scan, so also replay quiet
+        # gaps. `sweep_recent_punches` finds anything uploaded later than that.
         overlap = since - timedelta(minutes=DEFAULT_STALE_AFTER_MINUTES)
         if state.last_event_at is not None:
             overlap = min(overlap, _aware_utc(state.last_event_at))
-        if since.replace(minute=0, second=0, microsecond=0) != until.replace(
-            minute=0, second=0, microsecond=0
-        ):
-            overlap = until - MAX_PUNCH_WINDOW
         since = min(since, max(_aware_utc(backfill_start), until - MAX_PUNCH_WINDOW, overlap))
     state.window_since = _naive_utc(since)
     state.window_until = _naive_utc(until)
@@ -511,13 +507,45 @@ def _import_punch_facts(
     return imported
 
 
+def sweep_recent_punches(
+    db: Session, *, provider: AttendanceProvider, now: datetime, backfill_start: datetime
+) -> int:
+    """Re-read one page of the week behind live coverage, at most once an hour.
+
+    A clock can upload an outage's backlog long after coverage passed those
+    hours, then drop again. BioTime still holds the scans, so this ignores the
+    state of every other stream and never certifies coverage.
+    """
+    live = db.get(AttendanceSyncState, (provider.code, "punches"))
+    if live is None or live.fresh_through is None:
+        return 0
+    state = _state(db, provider=provider.code, stream=PUNCH_SWEEP_STREAM)
+    if state.window_until is None:
+        if state.last_success_at and _aware_utc(
+            state.last_success_at
+        ) + PUNCH_SWEEP_INTERVAL > _aware_utc(now):
+            return 0
+        until = _aware_utc(live.fresh_through)
+        since = max(_aware_utc(backfill_start), until - MAX_PUNCH_WINDOW)
+        if until <= since:
+            return 0
+        state.window_since, state.window_until = _naive_utc(since), _naive_utc(until)
+    count, exhausted = _import_replay_page(
+        db, provider=provider, state=state, live=live, now=now, floor=backfill_start
+    )
+    if exhausted:
+        state.window_since = state.window_until = None
+    db.flush()
+    return count
+
+
 def reconcile_punches(
     db: Session, *, provider: AttendanceProvider, now: datetime, backfill_start: datetime
 ) -> int:
     """Replay one older page, newest weeks first, without certifying live coverage.
 
     The scheduler supplies the later of the configured start and retention cutoff.
-    A finished sweep rests for a week; the normal live overlap covers recent scans.
+    A finished sweep rests for a week; `sweep_recent_punches` covers recent scans.
     """
     live = db.get(AttendanceSyncState, (provider.code, "punches"))
     if live is None or live.fresh_through is None or live.last_error_code or live.window_until:
@@ -527,7 +555,6 @@ def reconcile_punches(
     if upper <= floor:
         return 0
     state = _state(db, provider=provider.code, stream=PUNCH_REPLAY_STREAM)
-    persisted_now = _naive_utc(now)
     if state.window_until is None:
         if state.last_success_at and _aware_utc(
             state.last_success_at
@@ -537,34 +564,54 @@ def reconcile_punches(
         state.window_since = _naive_utc(max(floor, upper - MAX_PUNCH_WINDOW))
     assert state.window_since is not None
     since = _aware_utc(state.window_since)
-    until = _aware_utc(state.window_until)
-    state.last_attempt_at = persisted_now
-    if until <= floor:
+    if _aware_utc(state.window_until) <= floor:
+        state.last_attempt_at = _naive_utc(now)
         state.cursor = state.window_since = state.window_until = None
         _finish_success(state, now=now, imported_count=0)
         return 0
+    count, exhausted = _import_replay_page(
+        db, provider=provider, state=state, live=live, now=now, floor=floor
+    )
+    if exhausted:
+        if since > floor:
+            state.window_until = state.window_since
+            state.window_since = _naive_utc(max(floor, since - MAX_PUNCH_WINDOW))
+        else:
+            state.window_since = state.window_until = None
+    db.flush()
+    return count
 
+
+def _import_replay_page(
+    db: Session,
+    *,
+    provider: AttendanceProvider,
+    state: AttendanceSyncState,
+    live: AttendanceSyncState,
+    now: datetime,
+    floor: datetime,
+) -> tuple[int, bool]:
+    """Import one page of a frozen replay window and queue the days it changes."""
+    assert state.window_since is not None and state.window_until is not None
+    since, until = _aware_utc(state.window_since), _aware_utc(state.window_until)
+    stream = state.stream
+    persisted_now = _naive_utc(now)
+    state.last_attempt_at = persisted_now
     phase = "import"
     try:
         page = _read_page(
             lambda: provider.list_punches(cursor=state.cursor, since=since, until=until),
-            stream=PUNCH_REPLAY_STREAM,
+            stream=stream,
         )
         # Keep pagination frozen if retention moved between pages, but never
         # resurrect expired facts or accept rows outside the requested period.
-        lower = max(since, floor)
+        lower = max(since, _aware_utc(floor))
         items = [p for p in page.items if lower <= _aware_utc(p.occurred_at) <= until]
         with db.begin_nested():
             imported = _import_punch_facts(
                 db, provider=provider.code, items=items, seen_at=persisted_now
             )
             state.cursor = page.next_cursor
-            if page.exhausted:
-                if since > floor:
-                    state.window_until = state.window_since
-                    state.window_since = _naive_utc(max(floor, since - MAX_PUNCH_WINDOW))
-                else:
-                    state.window_since = state.window_until = None
             _finish_success(state, now=now, imported_count=len(imported))
             db.flush()
             phase = "enqueue"
@@ -572,17 +619,17 @@ def reconcile_punches(
                 _enqueue_imported_punch(db, punch=punch, now=now, previous_fresh=live.fresh_through)
             db.flush()
     except (ProviderSyncFailedError, ProviderContractDriftError) as exc:
-        _record_failure(db, state, exc, stream=PUNCH_REPLAY_STREAM)
+        _record_failure(db, state, exc, stream=stream)
         raise
     except Exception:
         failure = ProviderSyncFailedError(
-            PUNCH_REPLAY_STREAM,
+            stream,
             category="evaluation" if phase == "enqueue" else "import",
             phase=phase,
         )
-        _record_failure(db, state, failure, stream=PUNCH_REPLAY_STREAM)
+        _record_failure(db, state, failure, stream=stream)
         raise failure from None
-    return len(imported)
+    return len(imported), page.exhausted
 
 
 def sync_punches(
