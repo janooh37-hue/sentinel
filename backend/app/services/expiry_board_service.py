@@ -1,10 +1,11 @@
 """Renewals board: employee document follow-ups and stage changes.
 
 A follow-up applies only while the employee's current expiry equals its
-``expiry_date``. Changed dates close the row lazily on the next board read and
-appear as Renewed for 30 days — no employee edit path is hooked. ``closed_at``
-uses the employee's last update when it is after the follow-up was created,
-otherwise the moment the mismatch was observed.
+``expiry_date``. ``sync_followups`` runs with the daily reminder and on a board
+read: it opens a row for each document due within 90 days and closes the rows
+whose date has changed, so no employee edit path is hooked. ``closed_at`` uses
+the employee's last update when it is after the follow-up was opened, otherwise
+the moment the change was noticed.
 """
 
 from __future__ import annotations
@@ -15,7 +16,6 @@ from datetime import UTC, date, datetime
 from typing import cast
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.errors import ConflictError, NotFoundError
@@ -23,6 +23,7 @@ from app.config import get_settings
 from app.core.clock import ORGANIZATION_TIMEZONE, organization_today, utcnow
 from app.core.phone import normalize_phone
 from app.db.models import AuditLog, Employee, ExpiryFollowup, User
+from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee import WORKING_STATUSES
 from app.schemas.expiry import (
     ExpiryActiveStage,
@@ -38,6 +39,8 @@ _NEEDS_ACTION: ExpiryActiveStage = "needs_action"
 _TOLD: ExpiryActiveStage = "told"
 _WITH_AUTHORITY: ExpiryActiveStage = "with_authority"
 _RENEWED: ExpiryBoardStage = "renewed"
+# As far ahead as the board looks by default.
+_TRACK_DAYS = 90
 _BOARD_DOCS: tuple[DocType, DocType] = ("uae_id", "passport")
 
 _EXPIRY_FIELDS: dict[DocType, str] = {"uae_id": "uae_id_expiry", "passport": "passport_expiry"}
@@ -81,27 +84,69 @@ def _usable_phone(employee: Employee) -> bool:
     return normalize_phone(employee.contact, default_cc=get_settings().sms_country_code) is not None
 
 
-def reconcile_renewed(db: Session, *, now: datetime | None = None) -> int:
-    """Close open follow-ups whose employee expiry date has moved on."""
-    stamp = now or utcnow()
-    rows = list(db.scalars(select(ExpiryFollowup).where(ExpiryFollowup.closed_at.is_(None))))
-    if not rows:
-        return 0
-    employee_ids = {row.employee_id for row in rows}
+def _due(employee: Employee, today: date) -> list[tuple[DocType, date]]:
+    out: list[tuple[DocType, date]] = []
+    for doc_type in _BOARD_DOCS:
+        expiry = _expiry_of(employee, doc_type)
+        if expiry is not None and (expiry - today).days <= _TRACK_DAYS:
+            out.append((doc_type, expiry))
+    return out
+
+
+def _apply_followups(db: Session, *, today: date, now: datetime, dry_run: bool) -> bool:
+    """Close rows whose date moved on and open one for each due document."""
+    fresh = {"populate_existing": True}
     employees = {
-        employee.id: employee
-        for employee in db.scalars(select(Employee).where(Employee.id.in_(employee_ids)))
+        employee.id: employee for employee in db.scalars(select(Employee), execution_options=fresh)
     }
-    closed = 0
-    for row in rows:
-        employee = employees.get(row.employee_id)
-        if employee is None or _expiry_of(employee, cast(DocType, row.doc_type)) == row.expiry_date:
+    rows = {
+        (row.employee_id, row.doc_type, row.expiry_date): row
+        for row in db.scalars(select(ExpiryFollowup), execution_options=fresh)
+    }
+    changed = False
+    for row in rows.values():
+        if row.closed_at is not None:
             continue
-        changed_at = employee.updated_at if employee.updated_at is not None else None
-        row.closed_at = changed_at if changed_at and changed_at >= row.created_at else stamp
-        row.updated_at = stamp
-        closed += 1
-    return closed
+        employee = employees[row.employee_id]
+        if _expiry_of(employee, cast(DocType, row.doc_type)) == row.expiry_date:
+            continue
+        changed = True
+        if dry_run:
+            return True
+        # The employee's last save is the closest record of when the date changed.
+        row.closed_at = employee.updated_at if employee.updated_at >= row.created_at else now
+        row.updated_at = now
+    for employee in employees.values():
+        if employee.status not in WORKING_STATUSES:
+            continue
+        for doc_type, expiry in _due(employee, today):
+            known = rows.get((employee.id, doc_type, expiry))
+            if known is not None and known.closed_at is None:
+                continue
+            changed = True
+            if dry_run:
+                return True
+            if known is None:
+                known = ExpiryFollowup(
+                    employee_id=employee.id, doc_type=doc_type, expiry_date=expiry, created_at=now
+                )
+                db.add(known)
+            known.stage = _NEEDS_ACTION
+            known.stage_since = now
+            known.closed_at = None
+            known.updated_at = now
+    return changed
+
+
+def sync_followups(db: Session, *, today: date, now: datetime | None = None) -> None:
+    """Bring the follow-ups in line with the employees' current dates."""
+    stamp = now or utcnow()
+    if not _apply_followups(db, today=today, now=stamp, dry_run=True):
+        return
+    # Another viewer may be doing the same: decide again once the lock is held.
+    begin_immediate_if_idle(db)
+    _apply_followups(db, today=today, now=stamp, dry_run=False)
+    db.commit()
 
 
 @dataclass(frozen=True)
@@ -136,8 +181,7 @@ def _card_out(card: _Card) -> ExpiryBoardCardOut:
 def board(db: Session, *, today: date | None = None, within: int = 90) -> ExpiryBoardOut:
     """Working employees' ID/passport board: active stages plus recent renewals."""
     today = today or organization_today()
-    if reconcile_renewed(db):
-        db.commit()
+    sync_followups(db, today=today)
     employees = list(
         db.scalars(
             select(Employee)
@@ -165,7 +209,8 @@ def board(db: Session, *, today: date | None = None, within: int = 90) -> Expiry
             continue
         current = _expiry_of(employee, doc_type)
         if row.closed_at is None and current == row.expiry_date:
-            active[key] = row
+            if row.stage != _NEEDS_ACTION:
+                active[key] = row
         elif row.closed_at is not None:
             closed_at = row.closed_at
             closed_day = _local_date(closed_at)
@@ -285,7 +330,9 @@ def change_stage(
     stage: ExpiryActiveStage,
 ) -> ExpiryStageOut:
     """Apply a stage change after checking the date and seen stage still match."""
-    employee = db.get(Employee, employee_id)
+    # Two people can move the same card: read its stage only once the lock is held.
+    begin_immediate_if_idle(db)
+    employee = db.get(Employee, employee_id, populate_existing=True)
     if employee is None:
         raise NotFoundError("EMPLOYEE_NOT_FOUND", f"Employee {employee_id!r} does not exist")
     if employee.status not in WORKING_STATUSES:
@@ -298,7 +345,8 @@ def change_stage(
             ExpiryFollowup.employee_id == employee_id,
             ExpiryFollowup.doc_type == doc_type,
             ExpiryFollowup.expiry_date == expiry_date,
-        )
+        ),
+        execution_options={"populate_existing": True},
     )
     current_stage: ExpiryActiveStage = (
         cast(ExpiryActiveStage, row.stage)
@@ -309,30 +357,16 @@ def change_stage(
         raise ConflictError("EXPIRY_STAGE_CHANGED", "The card moved since it was shown.")
 
     now = utcnow()
-    stage_since: datetime | None = None
-    if stage == _NEEDS_ACTION:
-        if row is not None and row.closed_at is None:
-            db.delete(row)
-    else:
-        if row is None:
-            row = ExpiryFollowup(
-                employee_id=employee_id,
-                doc_type=doc_type,
-                expiry_date=expiry_date,
-                stage=stage,
-                stage_since=now,
-                updated_by_user_id=user.id,
-                created_at=now,
-                updated_at=now,
-            )
-            db.add(row)
-        else:
-            row.stage = stage
-            row.stage_since = now
-            row.closed_at = None
-            row.updated_by_user_id = user.id
-            row.updated_at = now
-        stage_since = now
+    if row is None:
+        row = ExpiryFollowup(
+            employee_id=employee_id, doc_type=doc_type, expiry_date=expiry_date, created_at=now
+        )
+        db.add(row)
+    row.stage = stage
+    row.stage_since = now
+    row.closed_at = None
+    row.updated_by_user_id = user.id
+    row.updated_at = now
     db.add(
         AuditLog(
             actor=user.employee_id or user.email,
@@ -350,19 +384,14 @@ def change_stage(
             ),
         )
     )
-    try:
-        db.commit()
-    except IntegrityError:
-        # Two people moved the same card out of Needs action at once.
-        db.rollback()
-        raise ConflictError("EXPIRY_STAGE_CHANGED", "The card moved since it was shown.") from None
+    db.commit()
     return ExpiryStageOut(
         employee_id=employee_id,
         doc_type=doc_type,
         expiry_date=expiry_date,
         stage=stage,
-        stage_since=stage_since,
+        stage_since=now,
     )
 
 
-__all__ = ["board", "change_stage", "reconcile_renewed"]
+__all__ = ["board", "change_stage", "sync_followups"]

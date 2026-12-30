@@ -143,9 +143,10 @@ class Employee(Base):
 class ExpiryFollowup(Base):
     """One employee document's renewal chase, valid only while its date matches.
 
-    ``stage`` is an active stage only (``told`` or ``with_authority``); a row
-    whose employee expiry date has moved on is closed lazily (``closed_at``)
-    and appears as Renewed for 30 days. Needs action means no active row.
+    A row is opened when a document comes within 90 days of expiry, so that its
+    renewal can be noticed however the new date is saved. A row whose employee
+    expiry date has moved on is closed (``closed_at``) and, when the new date is
+    later, appears as Renewed for 30 days.
     """
 
     __tablename__ = "expiry_followups"
@@ -158,8 +159,9 @@ class ExpiryFollowup(Base):
     expiry_date: Mapped[date] = mapped_column(Date, nullable=False)
     stage: Mapped[str] = mapped_column(String(16), nullable=False)
     stage_since: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
-    updated_by_user_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    # NULL while nobody has moved the card.
+    updated_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -169,7 +171,9 @@ class ExpiryFollowup(Base):
 
     __table_args__ = (
         CheckConstraint("doc_type IN ('uae_id', 'passport')", name="ck_expiry_followups_doc_type"),
-        CheckConstraint("stage IN ('told', 'with_authority')", name="ck_expiry_followups_stage"),
+        CheckConstraint(
+            "stage IN ('needs_action', 'told', 'with_authority')", name="ck_expiry_followups_stage"
+        ),
         UniqueConstraint(
             "employee_id",
             "doc_type",

@@ -7169,6 +7169,8 @@
       "noDateTitle": "No date recorded: {{total}}",
       "noDateHint": "Active staff missing an Emirates ID or passport expiry date.",
       "addDate": "Add date",
+      "newDate": "Enter new date",
+      "messageClosed": "The message was not sent: this card or your permissions changed. Check the card and open it again.",
       "addDateFor": "Add {{doc}} expiry for {{name}}",
       "emptyColumn": "Nothing here",
       "noCards": "No renewals in this window."

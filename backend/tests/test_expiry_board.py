@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.api.errors import ConflictError, NotFoundError
+from app.core.clock import organization_today
+from app.db.base import Base
 from app.db.models import AuditLog, Employee, ExpiryFollowup, User, UserPermission
 from app.db.session import get_db
 from app.main import create_app
@@ -201,6 +206,8 @@ def test_a_corrected_date_is_not_a_renewal_and_a_short_one_shows_once(db_session
         _followup(db_session, user.id, employee_id, "uae_id", old)
     earlier.uae_id_expiry = _TODAY + timedelta(days=4)
     short.uae_id_expiry = _TODAY + timedelta(days=60)
+    # Fixed times: the board below is read on a fixed day.
+    earlier.updated_at = short.updated_at = _at(_TODAY)
     db_session.commit()
 
     out = expiry_board_service.board(db_session, today=_TODAY, within=90)
@@ -212,6 +219,63 @@ def test_a_corrected_date_is_not_a_renewal_and_a_short_one_shows_once(db_session
     # Outside the chosen window only a real renewal is left to show.
     near = expiry_board_service.board(db_session, today=_TODAY, within=1)
     assert [(c.employee_id, c.stage) for c in near.items] == [("G12", "renewed")]
+
+
+def test_a_document_nobody_moved_still_shows_as_renewed(db_session: Session) -> None:
+    employee = _employee(db_session, "G13", passport=_TODAY + timedelta(days=10))
+    expiry_board_service.sync_followups(
+        db_session, today=_TODAY, now=_at(_TODAY - timedelta(days=5))
+    )
+    assert [c.stage for c in expiry_board_service.board(db_session, today=_TODAY).items] == [
+        "needs_action"
+    ]
+
+    employee.passport_expiry = _TODAY + timedelta(days=1800)
+    employee.updated_at = _at(_TODAY - timedelta(days=1))
+    db_session.commit()
+
+    out = expiry_board_service.board(db_session, today=_TODAY)
+    assert [(c.employee_id, c.stage) for c in out.items] == [("G13", "renewed")]
+
+
+def test_two_people_moving_one_card_cannot_both_succeed(tmp_path: Path) -> None:
+    engine = create_engine(
+        f"sqlite:///{(tmp_path / 'race.db').as_posix()}", connect_args={"timeout": 10}
+    )
+    Base.metadata.create_all(engine)
+    expiry = organization_today() + timedelta(days=10)
+    with Session(engine) as db:
+        make_user(db, role="manager")
+        _employee(db, "G20", uae=expiry)
+        db.commit()
+    start = threading.Barrier(2)
+
+    def move(stage: str) -> str:
+        with Session(engine) as db:
+            user = db.scalars(select(User)).one()
+            start.wait()
+            try:
+                expiry_board_service.change_stage(
+                    db,
+                    user=user,
+                    employee_id="G20",
+                    doc_type="uae_id",
+                    expiry_date=expiry,
+                    seen_stage="needs_action",
+                    stage=stage,  # type: ignore[arg-type]
+                )
+            except ConflictError:
+                return "conflict"
+            return stage
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(move, ("told", "with_authority")))
+    assert results.count("conflict") == 1
+    with Session(engine) as db:
+        assert db.scalars(select(ExpiryFollowup.stage)).all() == [
+            next(r for r in results if r != "conflict")
+        ]
+    engine.dispose()
 
 
 def test_missing_dates_returns_every_working_employee_without_cutting(
@@ -228,7 +292,7 @@ def test_missing_dates_returns_every_working_employee_without_cutting(
     }
 
 
-def test_stage_change_creates_moves_back_and_deletes_with_audit(db_session: Session) -> None:
+def test_stage_change_creates_and_moves_back_with_audit(db_session: Session) -> None:
     user = make_user(db_session, role="manager")
     expiry = _TODAY + timedelta(days=10)
     _employee(db_session, "G20", uae=expiry)
@@ -276,8 +340,9 @@ def test_stage_change_creates_moves_back_and_deletes_with_audit(db_session: Sess
         seen_stage="told",
         stage="needs_action",
     )
-    assert removed.stage == "needs_action" and removed.stage_since is None
-    assert db_session.scalar(select(ExpiryFollowup)) is None
+    assert removed.stage == "needs_action"
+    # The document is still followed, so that its renewal is noticed.
+    assert db_session.scalars(select(ExpiryFollowup.stage)).all() == ["needs_action"]
     audit = list(
         db_session.scalars(
             select(AuditLog).where(AuditLog.action == "expiry_followup_stage").order_by(AuditLog.id)

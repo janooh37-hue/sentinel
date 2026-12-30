@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Employee, ExpiryFollowup, UserPermission
 from app.services import expiry_reminder_service, scheduler_service
+from app.services.push_service import PushOutcome
 from tests.conftest import make_user
 
 _TODAY = date(2026, 12, 30)
@@ -54,16 +55,16 @@ def _deny(db: Session, user_id: int, capability: str) -> None:
 def _capture_pushes(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     pushes: list[dict[str, Any]] = []
 
-    def fake_send_to_user(
+    def fake_deliver(
         _db: Session,
         user_id: int,
         messages: dict[str, tuple[str, str]],
         url: str,
-    ) -> int:
+    ) -> PushOutcome:
         pushes.append({"user_id": user_id, "messages": messages, "url": url})
-        return 1
+        return PushOutcome(delivered=1)
 
-    monkeypatch.setattr(expiry_reminder_service.push_service, "send_to_user", fake_send_to_user)
+    monkeypatch.setattr(expiry_reminder_service.push_service, "deliver_to_user", fake_deliver)
     return pushes
 
 
@@ -148,26 +149,46 @@ def test_days_without_a_threshold_or_14_day_followup_send_nothing(
     assert pushes == []
 
 
-def test_a_failed_user_does_not_stop_the_others(
+def test_failures_are_reported_and_a_second_run_reaches_only_those_missed(
     db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    first = _viewer(db_session, "first@x.ae")
-    second = _viewer(db_session, "second@x.ae")
+    names = ("reached", "raised", "refused", "offline", "unanswered", "no_device")
+    users = {name: _viewer(db_session, f"{name}@x.ae").id for name in names}
     _employee(db_session, "G1", uae=_TODAY + timedelta(days=7))
+    answers: dict[int, PushOutcome | Exception] = {
+        users["reached"]: PushOutcome(delivered=1, rejected=1),
+        users["raised"]: RuntimeError("boom"),
+        users["refused"]: PushOutcome(rejected=1),
+        users["offline"]: PushOutcome(unreachable=2),
+        users["unanswered"]: PushOutcome(uncertain=1),
+        users["no_device"]: PushOutcome(),
+    }
     attempted: list[int] = []
 
-    def fake_send(_db: Session, user_id: int, _messages: Any, _url: str) -> int:
+    def fake_deliver(_db: Session, user_id: int, _messages: Any, _url: str) -> PushOutcome:
         attempted.append(user_id)
-        if user_id == first.id:
-            raise ConnectionError("push service unreachable")
-        return 1
+        answer = answers[user_id]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
-    monkeypatch.setattr(expiry_reminder_service.push_service, "send_to_user", fake_send)
+    monkeypatch.setattr(expiry_reminder_service.push_service, "deliver_to_user", fake_deliver)
 
-    result = expiry_reminder_service.send_due_reminders(db_session, today=_TODAY)
+    first = expiry_reminder_service.send_due_reminders(db_session, today=_TODAY)
+    assert (first.sent, first.failed) == (1, 3)
+    assert attempted == list(users.values())
 
-    assert result.sent == 1 and result.failed == 1
-    assert attempted == [first.id, second.id]
+    attempted.clear()
+    answers = dict.fromkeys(users.values(), PushOutcome(delivered=1))
+    second = expiry_reminder_service.send_due_reminders(db_session, today=_TODAY)
+    # The unanswered one may have arrived, so it is not sent twice.
+    assert attempted == [users[n] for n in ("raised", "refused", "offline", "no_device")]
+    assert (second.sent, second.failed) == (4, 0)
+
+    attempted.clear()
+    _employee(db_session, "G2", uae=_TODAY + timedelta(days=8))
+    expiry_reminder_service.send_due_reminders(db_session, today=_TODAY + timedelta(days=1))
+    assert len(attempted) == 6
 
 
 def test_scheduler_reports_failure_and_registers_at_0920_dubai(

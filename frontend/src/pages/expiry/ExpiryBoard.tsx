@@ -11,6 +11,7 @@ import { ArrowRightLeft, Clock, MessageSquare } from 'lucide-react'
 
 import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button-variants'
 import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -18,10 +19,12 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { api, ApiError, apiErrorMessage, type ExpiryActiveStage, type ExpiryBoardCard } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { hasResult } from '@/lib/queryFailure'
+import { OUTCOME_UNKNOWN } from '@/lib/smsDelivery'
 import { toast } from '@/lib/toast'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { BulkRenewal } from './BulkRenewal'
+import { matchesPerson } from './personSearch'
 
 const STAGES: readonly ExpiryBoardCard['stage'][] = [
   'needs_action',
@@ -63,7 +66,8 @@ export function ExpiryBoard({
     has('employees.edit') &&
     has('employees.vault.manage') &&
     has('documents.scan')
-  const [messageCard, setMessageCard] = useState<ExpiryBoardCard | null>(null)
+  const [messageKey, setMessageKey] = useState<string | null>(null)
+  const [messageClosed, setMessageClosed] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [dragOver, setDragOver] = useState<ExpiryBoardCard['stage'] | null>(null)
 
@@ -75,21 +79,18 @@ export function ExpiryBoard({
   const cards = useMemo(() => {
     let items = query.data?.items ?? []
     if (expiredOnly) items = items.filter((item) => item.days_remaining < 0)
-    if (search.trim()) {
-      const q = search.trim().toLowerCase()
-      items = items.filter(
-        (item) =>
-          item.name_en.toLowerCase().includes(q) ||
-          (item.name_ar?.toLowerCase().includes(q) ?? false) ||
-          item.employee_id.toLowerCase().includes(q),
-      )
-    }
-    return items
+    return items.filter((item) => matchesPerson(item, search))
   }, [query.data, expiredOnly, search])
   const byKey = useMemo(
     () => new Map(cards.map((card) => [renewalKey(card), card] as const)),
     [cards],
   )
+
+  // Always the card as the server last described it, never the copy that was clicked: a renewed
+  // document, a changed date or a withdrawn permission closes the message instead of sending it.
+  const messageCard = (messageKey !== null && canMoveStages && canBroadcast &&
+    query.data?.items.find((card) => renewalKey(card) === messageKey &&
+      (card.stage === 'needs_action' || card.stage === 'told') && card.has_usable_phone)) || null
 
   const stageMutation = useMutation({
     mutationFn: (input: StageMoveInput) =>
@@ -153,6 +154,9 @@ export function ExpiryBoard({
       try {
         const response = await api.sendAnnouncement(form)
         const outcome = response.direct_results?.find((row) => row.employee_id === card.employee_id)
+        if (outcome?.ok !== true && outcome?.error === OUTCOME_UNKNOWN) {
+          return { accepted: false, error: t('expiry.board.sendUnknown') }
+        }
         return { accepted: outcome?.ok === true, error: outcome?.error ?? null }
       } catch (error) {
         // No reply is not a refusal: the message may have gone out.
@@ -161,7 +165,7 @@ export function ExpiryBoard({
       }
     },
     onSuccess: (result, card) => {
-      setMessageCard(null)
+      setMessageKey(null)
       if (!result.accepted) {
         toast.error(result.error || t('expiry.board.sendFailed'))
         return
@@ -172,6 +176,12 @@ export function ExpiryBoard({
       }
     },
   })
+
+  // A message already on its way reports its own result.
+  if (!sendMutation.isPending && messageKey !== null && messageCard === null && query.data !== undefined) {
+    setMessageKey(null)
+    setMessageClosed(true)
+  }
 
   if (query.isPending) {
     return (
@@ -196,13 +206,19 @@ export function ExpiryBoard({
     )
   }
 
-  const missing = query.data?.missing ?? []
+  const missing = (query.data?.missing ?? []).filter((item) => matchesPerson(item, search))
 
   return (
     <div className="min-w-0">
       <p className="mb-3 text-sm text-muted-foreground">{t('expiry.board.trainingNote')}</p>
       {query.isError && (
         <DashboardAlert className="mb-3" message={t('common.refreshFailed')} onRetry={query.refetch} />
+      )}
+
+      {messageClosed && (
+        <p role="status" className="mb-3 rounded-md bg-warning-soft px-3 py-2 text-sm text-foreground">
+          {t('expiry.board.messageClosed')}
+        </p>
       )}
 
       <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-3 lg:grid lg:grid-cols-4 lg:overflow-visible">
@@ -337,7 +353,7 @@ export function ExpiryBoard({
                               type="button"
                               size="xs"
                               variant="secondary"
-                              onClick={() => setMessageCard(card)}
+                              onClick={() => { setMessageClosed(false); setMessageKey(key) }}
                               disabled={sendMutation.isPending}
                             >
                               <MessageSquare className="size-3.5" aria-hidden />
@@ -373,7 +389,16 @@ export function ExpiryBoard({
                               </DropdownMenuContent>
                             </DropdownMenu>
                           )}
-                          {canScanRenewal && card.stage !== 'renewed' && (
+                          {/* A scan replaces an expired document only. Before that, the new date is typed. */}
+                          {canMoveStages && card.stage !== 'renewed' && !(canScanRenewal && late) && (
+                            <Link
+                              to={`/employees/${encodeURIComponent(card.employee_id)}/edit`}
+                              className={buttonVariants({ variant: 'ghost', size: 'xs' })}
+                            >
+                              {t('expiry.board.newDate')}
+                            </Link>
+                          )}
+                          {canScanRenewal && late && card.stage !== 'renewed' && (
                             <Button
                               type="button"
                               size="xs"
@@ -425,7 +450,7 @@ export function ExpiryBoard({
                 <li key={`${item.employee_id}:${item.doc_type}`}>
                   <Link
                     to={href}
-                    aria-label={t('expiry.board.addDateFor', { doc, name })}
+                    aria-label={canMoveStages ? t('expiry.board.addDateFor', { doc, name }) : undefined}
                     className="flex min-h-10 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm text-foreground transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring pointer-coarse:min-h-[44px]"
                   >
                     <span className="min-w-0">
@@ -437,9 +462,11 @@ export function ExpiryBoard({
                         </bdi>
                       </span>
                     </span>
-                    <span className="shrink-0 text-xs font-medium text-primary">
-                      {t('expiry.board.addDate')}
-                    </span>
+                    {canMoveStages && (
+                      <span className="shrink-0 text-xs font-medium text-primary">
+                        {t('expiry.board.addDate')}
+                      </span>
+                    )}
                   </Link>
                 </li>
               )
@@ -451,7 +478,7 @@ export function ExpiryBoard({
       <DialogRoot
         open={messageCard !== null}
         onOpenChange={(open) => {
-          if (!open && !sendMutation.isPending) setMessageCard(null)
+          if (!open && !sendMutation.isPending) setMessageKey(null)
         }}
       >
         {messageCard && (
@@ -475,7 +502,7 @@ export function ExpiryBoard({
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => setMessageCard(null)}
+                onClick={() => setMessageKey(null)}
                 disabled={sendMutation.isPending}
               >
                 {t('common.cancel')}

@@ -35,6 +35,7 @@ import { courseName, TRAINING_VIEW_CAP, trainingHref } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { BulkRenewal } from './BulkRenewal'
 import { ExpiryBoard } from './ExpiryBoard'
+import { matchesPerson } from './personSearch'
 
 // ─── types ───────────────────────────────────────────────────────────────────
 
@@ -145,16 +146,7 @@ export function ExpiryPage(): React.JSX.Element {
       items = items.filter((i) => i.days_remaining < 0)
     }
     // Client-side search filter
-    if (search.trim()) {
-      const q = search.trim().toLowerCase()
-      items = items.filter(
-        (i) =>
-          i.name_en.toLowerCase().includes(q) ||
-          (i.name_ar?.toLowerCase().includes(q) ?? false) ||
-          i.employee_id.toLowerCase().includes(q),
-      )
-    }
-    return items
+    return items.filter((item) => matchesPerson(item, search))
   }, [query.data, windowOption.expiredOnly, search])
 
   return (

@@ -27,14 +27,17 @@ def upgrade() -> None:
         sa.Column("expiry_date", sa.Date(), nullable=False),
         sa.Column("stage", sa.String(length=16), nullable=False),
         sa.Column("stage_since", sa.DateTime(), nullable=False),
-        sa.Column("updated_by_user_id", sa.Integer(), nullable=False),
+        sa.Column("updated_by_user_id", sa.Integer(), nullable=True),
         sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.Column("updated_at", sa.DateTime(), nullable=False),
         sa.Column("closed_at", sa.DateTime(), nullable=True),
         sa.CheckConstraint(
             "doc_type IN ('uae_id', 'passport')", name="ck_expiry_followups_doc_type"
         ),
-        sa.CheckConstraint("stage IN ('told', 'with_authority')", name="ck_expiry_followups_stage"),
+        sa.CheckConstraint(
+            "stage IN ('needs_action', 'told', 'with_authority')",
+            name="ck_expiry_followups_stage",
+        ),
         sa.ForeignKeyConstraint(["employee_id"], ["employees.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["updated_by_user_id"], ["users.id"], ondelete="RESTRICT"),
         sa.PrimaryKeyConstraint("id"),

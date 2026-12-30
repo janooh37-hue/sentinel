@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.clock import ORGANIZATION_TIMEZONE
 from app.db.models import Employee, ExpiryFollowup, User
 from app.schemas.employee import WORKING_STATUSES
-from app.services import perm_service, push_service
+from app.services import expiry_board_service, perm_service, push_service
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +25,7 @@ _TITLE = "GSSG Manager"
 _URL = "/expiry?view=board"
 _THRESHOLD_DAYS = frozenset({30, 14, 7, 0})
 _FOLLOWUP_NEWS_DAYS = 14
+_SENT_KIND = "expiry"
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,11 @@ def _trigger_counts(db: Session, today: date) -> tuple[int, int]:
             if expiry is not None and (expiry - today).days in _THRESHOLD_DAYS:
                 documents += 1
     followups = 0
-    for row in db.scalars(select(ExpiryFollowup).where(ExpiryFollowup.closed_at.is_(None))):
+    for row in db.scalars(
+        select(ExpiryFollowup).where(
+            ExpiryFollowup.closed_at.is_(None), ExpiryFollowup.stage != "needs_action"
+        )
+    ):
         record_employee = by_id.get(row.employee_id)
         if record_employee is None:
             continue
@@ -88,24 +93,34 @@ def _messages(documents: int, followups: int) -> dict[str, tuple[str, str]]:
 
 
 def send_due_reminders(db: Session, *, today: date) -> ExpiryReminderResult:
-    """Send one count-only push per expiry-viewer on a threshold day."""
+    """Send one count-only push per expiry-viewer on a threshold day, once a day."""
+    # Follow every due document from today, so that its renewal is noticed later.
+    expiry_board_service.sync_followups(db, today=today)
     documents, followups = _trigger_counts(db, today)
     if documents == 0 and followups == 0:
         return ExpiryReminderResult(sent=0, failed=0, documents=0, followups=0)
     messages = _messages(documents, followups)
+    ref = today.isoformat()
     sent = 0
     failed = 0
     for user in recipients(db):
         user_id = user.id
         try:
-            delivered = push_service.send_to_user(db, user_id, messages, _URL)
+            if ref in push_service.sent_refs_by_kind(db, user_id).get(_SENT_KIND, set()):
+                continue
+            outcome = push_service.deliver_to_user(db, user_id, messages, _URL)
+            # An unanswered push may have arrived, so a second run leaves it alone.
+            if outcome.delivered or outcome.uncertain:
+                push_service.mark_sent(db, user_id, _SENT_KIND, [ref])
         except Exception:
             db.rollback()
             log.exception("expiry reminders: push failed for user %s", user_id)
             failed += 1
             continue
-        if delivered > 0:
+        if outcome.delivered:
             sent += 1
+        elif outcome.rejected or outcome.unreachable:
+            failed += 1
     return ExpiryReminderResult(sent=sent, failed=failed, documents=documents, followups=followups)
 
 
