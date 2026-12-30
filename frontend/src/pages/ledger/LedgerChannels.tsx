@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Settings2 } from 'lucide-react'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useLedgerDirectory } from './org/directory'
+import { useLedgerTabs } from './useLedgerTabs'
 
 const PostDesk = lazy(() => import('./post/PostDesk').then(m => ({ default: m.PostDesk })))
 
@@ -36,9 +37,10 @@ function Administration({ oversight }: { oversight: boolean }) {
 }
 
 /** Old folder, recipient and message links remain unambiguous without a workspace key. */
-export function LedgerChannels({ switcher, records }: { switcher?: ReactNode; records: ReactNode }) {
+export function LedgerChannels({ records }: { records: ReactNode }) {
   const { t } = useTranslation()
   const { has } = useCapabilities()
+  const switcher = useLedgerTabs()
   const [params] = useSearchParams()
   const admin = has('books.routing_admin')
   const directory = useLedgerDirectory(admin)
@@ -59,7 +61,7 @@ export function LedgerChannels({ switcher, records }: { switcher?: ReactNode; re
   </Link>
   if (!inAdmin && !inRecords) {
     return <Suspense fallback={<div role="status" className="p-5">{t('common.loading')}</div>}>
-      <PostDesk key={inDirect ? 'direct' : 'mail'} direct={inDirect} switcher={switcher} settings={settings} />
+      <PostDesk key={inDirect ? 'direct' : 'mail'} direct={inDirect} settings={settings} />
     </Suspense>
   }
   return <>

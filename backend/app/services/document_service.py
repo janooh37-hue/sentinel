@@ -168,8 +168,11 @@ def authorize_interactive_generation(
     """Authorize interactive publication before rendering or allocating references."""
     from app.services import book_service, perm_service
 
-    for capability in ("documents.generate", "books.view"):
-        if not perm_service.has_capability(db, user, capability):
+    for capability, held in (
+        ("documents.generate", perm_service.has_capability(db, user, "documents.generate")),
+        ("books.view", perm_service.can_open_papers(db, user)),
+    ):
+        if not held:
             raise AppError(
                 "FORBIDDEN",
                 f"Missing capability: {capability}",
@@ -987,6 +990,13 @@ def _require_owned_document_access(
         )
         return owning_version
     if is_scoped_role(user) or not perm_service.has_capability(db, user, "documents.generate"):
+        raise AppError(
+            "FORBIDDEN", "You don't have permission to access this document", http_status=403
+        )
+    if not perm_service.can_open_papers(db, user) or (
+        book_service.own_papers_only(db, user) and row.created_by_user_id != user.id
+    ):
+        # Unfiled previews are numbered in sequence; Books Ledger alone reaches only its own.
         raise AppError(
             "FORBIDDEN", "You don't have permission to access this document", http_status=403
         )
@@ -2355,7 +2365,12 @@ def generate_document(
         if record_access_user is not None:
             from app.services import book_service
 
-            book_service.require_revise_access(db, record_access_user, revise_book)
+            book_service.require_revise_access(
+                db,
+                record_access_user,
+                revise_book,
+                service_id=effective_document_service(template_id),
+            )
         if revise_book.approval_state not in (
             "returned",
             "rejected",
@@ -2639,6 +2654,7 @@ def generate_document(
         pdf_path=_rel(pdf_path),
         submission_id=submission_id,
         role="primary",
+        created_by_user_id=current_user.id if current_user is not None else None,
     )
     db.add(doc_row)
     db.flush()  # get doc_row.id without committing
@@ -3124,6 +3140,7 @@ def generate_document(
                 # Companion docs never get their own leave/violation row
                 leave_id=None,
                 violation_id=None,
+                created_by_user_id=current_user.id if current_user is not None else None,
             )
             db.add(comp_row)
             db.flush()

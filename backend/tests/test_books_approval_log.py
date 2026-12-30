@@ -564,7 +564,7 @@ def test_approval_log_neighbors_reports_position_and_adjacent_rows(api_db: Sessi
     assert missing["next"] is None
 
 
-def test_sent_scope_neighbors_requires_books_view(api_db: Session):
+def test_sent_scope_neighbors_requires_paper_access(api_db: Session):
     from app.db.models import UserPermission
 
     submitter = _user(api_db, "sent-neighbors@x.ae", "operator")
@@ -584,12 +584,9 @@ def test_sent_scope_neighbors_requires_books_view(api_db: Session):
         submitter=denied_submitter,
         approver=approver,
     )
-    api_db.add(
-        UserPermission(
-            user_id=denied_submitter.id,
-            capability="books.view",
-            effect="deny",
-        )
+    api_db.add_all(
+        UserPermission(user_id=denied_submitter.id, capability=capability, effect="deny")
+        for capability in ("books.view", "books.ledger")
     )
     api_db.commit()
 

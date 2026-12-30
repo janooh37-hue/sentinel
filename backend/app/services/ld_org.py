@@ -156,7 +156,7 @@ def direct_owner(db: Session, user: User) -> bool:
         and user.role == ADMIN_ROLE
         and binding == f"{user.id}:{user.created_at.isoformat()}"
         and perm_service.has_capability(db, user, "books.routing_admin")
-        and perm_service.has_capability(db, user, "books.view")
+        and perm_service.has_capability(db, user, "books.ledger")
     )
 
 
@@ -168,7 +168,7 @@ def eligible(db: Session, user: User) -> bool:
         employee is not None
         and employee.status in WORKING_STATUSES
         and (employee.duty_unit or "").strip() != ENDED_UNIT
-        and perm_service.has_capability(db, user, "books.view")
+        and perm_service.has_capability(db, user, "books.ledger")
     )
 
 
@@ -189,7 +189,7 @@ def eligible_people(db: Session, predicate: ColumnElement[bool] | None = None) -
     if predicate is not None:
         stmt = stmt.where(predicate)
     return [
-        user for user in db.scalars(stmt) if perm_service.has_capability(db, user, "books.view")
+        user for user in db.scalars(stmt) if perm_service.has_capability(db, user, "books.ledger")
     ]
 
 

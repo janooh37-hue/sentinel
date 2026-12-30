@@ -623,6 +623,8 @@ export interface SessionUser {
   has_signature: boolean
   idle_lock_seconds: number
   lock_layout: string
+  /** Key for `lib/deviceCache`; only `/auth/me` and `/auth/login` send it. */
+  device_cache_key?: string | null
 }
 
 export interface RegisterResult {
@@ -661,6 +663,13 @@ export interface AdminUserCreateRequest {
   employee_id: string | null
   display_name?: string | null
   role: UserRole
+  /** Differences from the role, saved with the account itself. */
+  permissions: InitialPermission[]
+}
+
+export interface InitialPermission {
+  capability: string
+  effect: PermissionEffect
 }
 
 export interface AdminUserCreateResult {
@@ -730,6 +739,16 @@ export interface UserPermissionRead {
   effective: string[]
   role_defaults: string[]
   overrides: Record<string, PermissionEffect>
+  /** Held only until a set time. */
+  temporary: string[]
+  /** The most a fixed-scope role can hold; null when the role has no ceiling. */
+  ceiling: string[] | null
+}
+
+export interface RolePermissionRead {
+  role: UserRole
+  role_defaults: string[]
+  ceiling: string[] | null
 }
 
 // Phase 07 — Ledger
@@ -1256,6 +1275,7 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   PERMIT_ROSTER_CHANGED: 'permits.form.rosterChanged',
   PERMIT_LETTER_MOVED: 'permits.letterChanges.moved',
   PERMIT_NUMBER_TAKEN: 'permits.form.numberTaken',
+  EMPLOYEE_CHANGED: 'employees.editPage.changedMeanwhile',
   TEMPLATE_SESSION_NOT_FOUND: 'books.word.templateSessionNotFound',
   STAGED_ATTACHMENT_MISSING: 'application.attachments.stagedMissing',
   WORD_EXTERNAL_CONTENT: 'books.word.externalContent',
@@ -1602,7 +1622,12 @@ export interface ListEmployeeActivityParams {
 function qs(params: Record<string, unknown>): string {
   const usp = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== '') usp.set(k, String(v))
+    if (v === undefined || v === '') continue
+    if (Array.isArray(v)) {
+      for (const item of v) {
+        if (item !== undefined && item !== '') usp.append(k, String(item))
+      }
+    } else usp.set(k, String(v))
   }
   const s = usp.toString()
   return s ? `?${s}` : ''
@@ -2633,7 +2658,7 @@ export const api = {
 
   // --- books (Phase 05) ---
   listBooks: (params: {
-    category_id?: string
+    category_id?: string | string[]
     service_id?: string
     direction?: 'incoming' | 'outgoing'
     approval_state?: 'none' | 'pending' | 'awaiting_scan' | 'approved' | 'returned' | 'rejected'
@@ -3327,8 +3352,8 @@ export const api = {
    * it is never retained or shown again after this call returns. */
   createAuthUser: (body: AdminUserCreateRequest) =>
     request<AdminUserCreateResult>('POST', '/auth/users', body),
-  approveAuthUser: (id: number, role: string, employee_id: string | null) =>
-    request<AdminUserRead>('POST', `/auth/users/${id}/approve`, { role, employee_id }),
+  approveAuthUser: (id: number, role: string, employee_id: string | null, permissions: InitialPermission[]) =>
+    request<AdminUserRead>('POST', `/auth/users/${id}/approve`, { role, employee_id, permissions }),
   rejectAuthUser: (id: number, reason?: string | null) =>
     request<AdminUserRead>('POST', `/auth/users/${id}/reject`, { reason }),
   resetAuthPassword: (id: number, password: string) =>
@@ -3366,6 +3391,9 @@ export const api = {
   /** A user's effective caps + overrides (admin-only). */
   getUserPermissions: (id: number) =>
     request<UserPermissionRead>('GET', `/auth/users/${id}/permissions`),
+  /** What a role starts with, before the account exists. */
+  getRolePermissions: (role: UserRole) =>
+    request<RolePermissionRead>('GET', `/auth/roles/${role}/permissions`),
   /** Set/clear one per-user override (effect null = revert to role default). */
   setUserPermission: (id: number, capability: string, effect: PermissionEffect | null) =>
     request<UserPermissionRead>('PUT', `/auth/users/${id}/permissions`, {

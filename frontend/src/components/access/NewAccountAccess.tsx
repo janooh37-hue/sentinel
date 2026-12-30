@@ -1,0 +1,147 @@
+import { useId, useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
+
+import { ServicePermissionsEditor } from '@/components/access/ServicePermissionsEditor'
+import { EmptyState } from '@/components/ui/empty-state'
+import { NATIVE_SELECT } from '@/components/ui/native-select'
+import { Skeleton } from '@/components/ui/skeleton'
+import { api, type InitialPermission, type UserRole } from '@/lib/api'
+import {
+  applyPermissionChanges,
+  copiedAccess,
+  ledgerWriterAccess,
+  permissionOverrides,
+  type AccessState,
+  type PermissionChange,
+} from '@/lib/permissionGroups'
+import { useCapabilityCatalog } from '@/lib/useCapabilityCatalog'
+import { cn } from '@/lib/utils'
+
+const START_ROLE = 'role'
+const START_LEDGER = 'ledger'
+
+/**
+ * The access an account is created or approved with. `permissions` is null until
+ * the role is loaded, so an account is never saved with access nobody saw.
+ */
+export function useNewAccountAccess(role: UserRole, enabled = true): {
+  permissions: InitialPermission[] | null
+  section: React.JSX.Element
+} {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const startId = useId()
+  const isAdmin = role === 'admin'
+  const load = enabled && !isAdmin
+  const [start, setStart] = useState(START_ROLE)
+  const [edits, setEdits] = useState<readonly PermissionChange[]>([])
+  const [editedRole, setEditedRole] = useState(role)
+  if (editedRole !== role) {
+    // Another role is another starting point; edits made against the old one do not carry over.
+    setEditedRole(role)
+    setStart(START_ROLE)
+    setEdits([])
+  }
+
+  const catalog = useCapabilityCatalog()
+  const roleQuery = useQuery({
+    queryKey: ['role-permissions', role],
+    queryFn: () => api.getRolePermissions(role),
+    enabled: load,
+  })
+  const templatesQuery = useQuery({ queryKey: ['templates'], queryFn: api.listTemplates, staleTime: Infinity, enabled: load })
+  const usersQuery = useQuery({ queryKey: ['auth-users'], queryFn: api.listAuthUsers, enabled: load })
+  const sourceId = start === START_ROLE || start === START_LEDGER ? null : Number(start)
+  const sourceQuery = useQuery({
+    queryKey: ['user-permissions', sourceId],
+    queryFn: () => api.getUserPermissions(sourceId!),
+    enabled: load && sourceId !== null,
+  })
+  const people = (usersQuery.data ?? []).filter(
+    (user) => user.status === 'active' && (user.role === 'operator' || user.role === 'manager'),
+  )
+
+  const access = useMemo<AccessState | null>(() => {
+    if (!roleQuery.data || catalog.status !== 'ready') return null
+    const roleDefaults = new Set(roleQuery.data.role_defaults)
+    let base: Set<string>
+    if (sourceId !== null) {
+      if (!sourceQuery.data) return null
+      base = copiedAccess(sourceQuery.data, catalog.entries, roleDefaults)
+    } else base = start === START_LEDGER ? ledgerWriterAccess(catalog.entries) : roleDefaults
+    return {
+      effective: applyPermissionChanges(base, edits, roleDefaults),
+      roleDefaults,
+      ceiling: roleQuery.data.ceiling === null ? null : new Set(roleQuery.data.ceiling),
+    }
+  }, [catalog.entries, catalog.status, edits, roleQuery.data, sourceId, sourceQuery.data, start])
+
+  const failed = roleQuery.isError || catalog.status === 'error' || (sourceId !== null && sourceQuery.isError)
+
+  const section = isAdmin ? (
+    <p className="text-[0.85em] text-muted-foreground">{t('access.create.adminAccess')}</p>
+  ) : (
+    <section aria-label={t('access.create.accessTitle')} className="flex flex-col gap-3 border-t border-hairline pt-4">
+      <div>
+        <h3 className="text-[0.95em] font-semibold text-foreground">{t('access.create.accessTitle')}</h3>
+        <p className="mt-0.5 text-[0.8em] text-muted-foreground">{t('access.create.accessHint')}</p>
+      </div>
+      {roleQuery.data?.ceiling === null ? (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={startId} className="text-[0.8em] font-medium text-foreground">{t('access.create.startFrom')}</label>
+          <select
+            id={startId}
+            value={start}
+            onChange={(event) => {
+              setStart(event.target.value)
+              setEdits([])
+            }}
+            className={cn(NATIVE_SELECT, 'h-11 w-full max-w-md')}
+          >
+            <option value={START_ROLE}>{t('access.create.startRole', { role: t(`access.roleName.${role}`) })}</option>
+            <option value={START_LEDGER}>{t('access.create.startLedger')}</option>
+            {people.length > 0 ? (
+              <optgroup label={t('access.create.startPerson')}>
+                {people.map((user) => (
+                  <option key={user.id} value={user.id}>{user.display_name || user.name_en || user.email}</option>
+                ))}
+              </optgroup>
+            ) : null}
+          </select>
+          {sourceId !== null || start === START_LEDGER ? (
+            <p className="text-[0.78em] text-muted-foreground">
+              {t(sourceId !== null ? 'access.create.copyHint' : 'access.create.ledgerHint')}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {failed ? (
+        <EmptyState
+          message={t('access.permissions.loadError')}
+          actionLabel={t('common.retry')}
+          onAction={() => {
+            void roleQuery.refetch()
+            void queryClient.invalidateQueries({ queryKey: ['capability-catalog'] })
+            if (sourceId !== null) void sourceQuery.refetch()
+          }}
+        />
+      ) : access === null ? (
+        <Skeleton className="h-64 w-full rounded-xl" />
+      ) : (
+        <ServicePermissionsEditor
+          access={access}
+          catalog={catalog.entries}
+          templates={templatesQuery.data?.items ?? []}
+          saving={false}
+          onChange={(changes) => setEdits((previous) => [...previous, ...changes])}
+        />
+      )}
+    </section>
+  )
+
+  return {
+    permissions: isAdmin ? [] : access === null || failed ? null : permissionOverrides(access.effective, access.roleDefaults),
+    section,
+  }
+}

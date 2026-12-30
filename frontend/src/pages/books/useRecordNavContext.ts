@@ -24,6 +24,8 @@ import type { NavigateFunction } from 'react-router-dom'
 
 import { APPROVALS_LOG_PATH, approvalRecordUrl } from '@/lib/approvals'
 import type { ApprovalContext } from '@/lib/approvals'
+import { RECORDS_CAP } from '@/lib/paperAccess'
+import { useCapabilities } from '@/lib/useCapabilities'
 import { useAwaitingQueue } from './useAwaitingQueue'
 import type { AwaitingQueue } from './useAwaitingQueue'
 
@@ -151,6 +153,7 @@ export function useRecordNavContext({
 }): RecordNavContext {
   const navigate = useNavigate()
   const location = useLocation()
+  const { has } = useCapabilities()
   const navState = isRecordNavState(location.state) ? location.state : null
 
   const approvalQueue = useAwaitingQueue(
@@ -171,8 +174,8 @@ export function useRecordNavContext({
       navigate(stripOpenParam(navState.from), { state })
       return
     }
-    navigate('/books')
-  }, [bookId, navState, navigate])
+    navigate(has(RECORDS_CAP) ? '/books' : '/ledger')
+  }, [bookId, has, navState, navigate])
 
   const step = useCallback(
     (id: number, nextVersionId?: number | null) => {

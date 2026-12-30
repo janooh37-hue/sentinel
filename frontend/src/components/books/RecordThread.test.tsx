@@ -153,12 +153,16 @@ describe('derive and reply actions', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it.each(['inmate_reporter', 'anonymous', 'assigned_revision', 'books.create', 'books.view'])(
+  it.each(['inmate_reporter', 'anonymous', 'assigned_revision', 'books.create', 'paper access'])(
     'hides actions and the derive dialog for %s',
     (denial) => {
       if (denial === 'inmate_reporter') auth.role = denial
       if (denial === 'anonymous') auth.authenticated = false
-      if (denial.startsWith('books.')) auth.denied.add(denial)
+      if (denial === 'books.create') auth.denied.add(denial)
+      if (denial === 'paper access') {
+        auth.denied.add('books.view')
+        auth.denied.add('books.ledger')
+      }
       const book: BookRead = denial === 'assigned_revision' ? { ...BOOK, access_scope: 'assigned_revision' } : BOOK
       const { view } = mount(<><Actions book={book} /><DeriveRecordDialog book={book} kind="reply" open onOpenChange={vi.fn()} /></>)
       expect(view.container).toBeEmptyDOMElement()
@@ -174,11 +178,18 @@ describe('derive and reply actions', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it.each(['books.service.General Book', 'books.category.1/1'])('hides Reply and Create from without %s, which the server requires to create the draft', (cap) => {
+  it.each(['books.service.General Book', 'books.category.1/1', 'books.writecategory.1/1'])('hides Reply and Create from without %s, which the server requires to create the draft', (cap) => {
     auth.denied.add(cap)
     mount(<Actions />)
     expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Create from' })).toBeNull()
+  })
+
+  it('offers Reply and Create from with books.ledger even without books.view', () => {
+    auth.denied.add('books.view')
+    mount(<Actions />)
+    expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create from' })).toBeInTheDocument()
   })
 
   it('offers Reply and Create from on an unclassified original while any category is creatable', () => {

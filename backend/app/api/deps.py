@@ -143,6 +143,27 @@ def require_capability(capability: str) -> Callable[..., User]:
     return _dep
 
 
+def require_paper_access(
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> User:
+    """403 unless the user has Records or Books Ledger (``PAPER_ACCESS_CAPS``).
+
+    Opens the route only; the record rules still decide each paper."""
+    if not perm_service.can_open_papers(db, user):
+        raise AppError(
+            "FORBIDDEN",
+            "Missing capability: books.view",
+            http_status=403,
+            details={"capability": "books.view"},
+        )
+    return user
+
+
+# A scoped role never holds books.ledger, so its route policy reads books.view.
+require_paper_access.required_capability = "books.view"  # type: ignore[attr-defined]
+
+
 __all__ = [
     "COOKIE_NAME",
     "get_current_user",
@@ -150,6 +171,7 @@ __all__ = [
     "require_admin",
     "require_admin_or_manager",
     "require_capability",
+    "require_paper_access",
     "route_capabilities",
     "settings_dep",
 ]

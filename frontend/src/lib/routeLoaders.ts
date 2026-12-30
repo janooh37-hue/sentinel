@@ -104,6 +104,8 @@ export const loadVehicleRenewalsPage = () =>
   }))
 export const loadLedgerPage = () =>
   import('@/pages/ledger/LedgerPage').then((m) => ({ default: m.LedgerPage }))
+export const loadEmailPage = () =>
+  import('@/pages/ledger/EmailPage').then((m) => ({ default: m.EmailPage }))
 export const loadSettingsPage = () =>
   withBothLanguages(import('@/pages/settings/SettingsPage')).then((m) => ({ default: m.SettingsPage }))
 export const loadDashboardPage = () =>

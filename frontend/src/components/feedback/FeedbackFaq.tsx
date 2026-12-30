@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { AppLockContext } from '@/lib/appLockContext'
 import { useAuth } from '@/lib/authContext'
 import { FEEDBACK_SOLUTIONS_KEY, feedbackApi } from '@/lib/feedback'
+import { canOpenPapers } from '@/lib/paperAccess'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useCapabilities } from '@/lib/useCapabilities'
 
@@ -34,7 +35,7 @@ export function FeedbackFaq({ search, onSearch }: {
   const locked = useContext(AppLockContext)
   const { user } = useAuth()
   const { has } = useCapabilities()
-  const recordHelp = !!user && !scopedRoleOf(user) && has('books.view')
+  const recordHelp = !!user && !scopedRoleOf(user) && canOpenPapers(has)
   const [assisting, setAssisting] = useState(false)
   const words = faqWords(search).map((word) => word.length > 3 ? word.replace(/ه$/, '') : word)
   const solutions = useQuery({

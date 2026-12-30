@@ -5,7 +5,7 @@ from datetime import datetime
 
 import pytest
 
-from app.db.models import Book, BookCategory, BookRecipient
+from app.db.models import Book, BookCategory, BookRecipient, UserPermission
 from app.services import notification_service as ns
 from app.services import scheduler_service as ss
 from app.services.notification_service import ActionableItem
@@ -70,20 +70,20 @@ def test_titles_are_app_name_in_both_languages():
 def test_email_single_names_sender_subject_preview_attachments():
     it = _item(
         "email",
-        url="/ledger",
+        url="/ledger/email",
         subject="Q2 vehicle inspection schedule",
         requester="Ahmed Al Mansoori",
         preview="Please confirm the attached dates by Thursday.",
         attachments=2,
     )
-    messages, url = ss._build_push("email", [it], "/ledger")
+    messages, url = ss._build_push("email", [it], "/ledger/email")
     body_en = messages["en"][1]
     assert "Ahmed Al Mansoori" in body_en
     assert "Q2 vehicle inspection schedule" in body_en
     assert "Please confirm the attached dates" in body_en
     assert "2 attachments" in body_en
     assert "unread email" not in body_en.lower()
-    assert url == "/ledger"  # deep-links to the message, not the section
+    assert url == "/ledger/email"  # deep-links to the message, not the section
     # Arabic body carries the same specifics + localized attachment line.
     body_ar = messages["ar"][1]
     assert "Ahmed Al Mansoori" in body_ar
@@ -92,7 +92,7 @@ def test_email_single_names_sender_subject_preview_attachments():
 
 def test_email_single_no_attachments_omits_line():
     it = _item("email", subject="Hello", requester="Sam", preview="hi", attachments=0)
-    body_en = ss._build_push("email", [it], "/ledger")[0]["en"][1]
+    body_en = ss._build_push("email", [it], "/ledger/email")[0]["en"][1]
     assert "attachment" not in body_en
 
 
@@ -101,11 +101,11 @@ def test_email_multiple_summarizes_and_names_latest():
         _item("email", ref="email:9", subject="Newest", requester="Latest Sender"),
         _item("email", ref="email:8", subject="Older", requester="Other"),
     ]
-    messages, url = ss._build_push("email", items, "/ledger")
+    messages, url = ss._build_push("email", items, "/ledger/email")
     assert messages["en"][1].startswith("2 new emails")
     assert "Latest Sender" in messages["en"][1]
     assert "Newest" in messages["en"][1]
-    assert url == "/ledger"  # several → section link
+    assert url == "/ledger/email"  # several → section link
 
 
 # --- approval / review ------------------------------------------------------
@@ -188,6 +188,21 @@ def test_inbox_multiple_summarizes_without_any_record_details():
     assert messages["en"][1] == "2 new records sent to you"
     assert messages["ar"][1] == "لديك معاملات جديدة · \u20662\u2069"
     assert url == section
+
+
+@pytest.mark.parametrize("effect", ["grant", "deny"])
+def test_several_received_records_open_a_page_the_reader_has(api_db, monkeypatch, effect):
+    user = make_user(api_db, role="manager")
+    api_db.add(UserPermission(user_id=user.id, capability="books.ledger", effect=effect))
+    api_db.commit()
+    items = [_item("inbox"), _item("inbox", ref="send:2")]
+    monkeypatch.setattr(ns, "actionable_items", lambda *a, **kw: items)
+    urls = []
+    monkeypatch.setattr(ss.push_service, "send_to_user", lambda *args: urls.append(args[3]))
+
+    ss._notify_user(api_db, user)
+
+    assert urls == [ss._KIND_META["inbox"] if effect == "grant" else items[0].url]
 
 
 @pytest.mark.parametrize("level", ["general", "personal", "secret", "directed"])

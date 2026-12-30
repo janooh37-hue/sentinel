@@ -48,7 +48,8 @@ vi.mock('@/lib/api', () => ({
   apiErrorMessage: (error: unknown) => String(error),
   ApiError: class ApiError extends Error {},
 }))
-vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => true }) }))
+const deniedCaps = vi.hoisted(() => new Set<string>())
+vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => !deniedCaps.has(cap) }) }))
 vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }))
 vi.mock('@/lib/useIsMobile', () => ({ useIsMobile: () => false }))
 vi.mock('./StatusSpine', () => ({ StatusSpine: () => null }))
@@ -121,7 +122,10 @@ function setWidth(px: number): void {
 }
 
 describe('Records page tiers', () => {
-  beforeEach(() => window.localStorage.clear())
+  beforeEach(() => {
+    window.localStorage.clear()
+    deniedCaps.clear()
+  })
   afterEach(() => vi.restoreAllMocks())
 
   it('full (≥ 80rem): inline pane, first row auto-selected', async () => {
@@ -266,6 +270,7 @@ describe('Records page selection that outlives its row', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+    deniedCaps.clear()
     resetList()
   })
 
@@ -280,6 +285,17 @@ describe('Records page selection that outlives its row', () => {
     await userEvent.click(screen.getByRole('button', { name: 'mine-chip' }))
     await waitFor(() => expect(screen.getByTestId('pane')).toHaveTextContent('1'))
     expect(openParam()).toBe('1')
+  })
+
+  it.each(['ledger.send', 'ledger.view'])('does not offer Add to email without %s', async (missing) => {
+    setWidth(1400)
+    deniedCaps.add(missing)
+    renderPage()
+    await waitFor(() => expect(document.querySelectorAll('[data-book-id]')).toHaveLength(3))
+    const boxes = screen.getAllByRole('checkbox')
+    await userEvent.click(boxes[0])
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Add to email/ })).not.toBeInTheDocument()
   })
 
   it('counts and deletes only the ticked rows still on screen', async () => {

@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Pencil, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
-import { api, type EmployeeBulkRow } from '@/lib/api'
+import type { EmployeeBulkRow } from '@/lib/api'
+import { dutyRosterQuery } from '@/lib/dutyRoster'
 import { BulkPlacePanel, type BulkPlace } from './BulkPlacePanel'
 import { BulkRowEditor } from './BulkRowEditor'
 import { FIX_FIELDS, PLACE_FIELDS, allCorrections, bulkRowName, changesUnit, isolate, keepHomeSite, placeInSiteBox, shownValue, type BulkDraft, type BulkField } from './bulkModel'
@@ -63,11 +64,7 @@ export function BulkReview({ rows, unsettled, unchecked, drafts, place, adding, 
   const { t, i18n } = useTranslation()
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set())
   // The duty roster's own query: it only feeds the place suggestions.
-  const { data } = useQuery({
-    queryKey: ['employees', 'lookup', { limit: 500 }],
-    queryFn: () => api.lookupEmployees({ limit: 500 }),
-  })
-  const roster = data?.items ?? []
+  const { data: roster = [] } = useQuery(dutyRosterQuery)
   const fix = rows.filter((row) => row.state === 'fix')
   const ready = rows.filter((row) => row.state === 'ready')
   const existing = rows.filter((row) => row.state === 'exists')

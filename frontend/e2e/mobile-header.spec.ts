@@ -772,7 +772,7 @@ async function expectSingleScrollOwner(h: Harness, panel: Locator, what: string)
     expect(ls.sh, `${what}: the list shows all of its rows`).toBeLessThanOrEqual(ls.ch + 1)
   }
 
-  const link = panel.locator('a[href*="/ledger"]')
+  const link = panel.locator('a[href*="/email"]')
   const markAll = panel.getByRole('button', { name: COPY[c.lang].markAll })
   hard(await link.count(), `${what}: "View all in inbox" renders`).toBe(1)
   hard(await markAll.count(), `${what}: "Mark all read" renders`).toBe(1)

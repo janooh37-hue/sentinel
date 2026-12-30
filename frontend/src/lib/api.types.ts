@@ -591,6 +591,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/roles/{role}/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Role Permissions
+         * @description What the role starts with, so access can be set before the account exists.
+         */
+        get: operations["get_role_permissions_api_v1_auth_roles__role__permissions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/users/{user_id}/permissions": {
         parameters: {
             query?: never;
@@ -4457,9 +4477,8 @@ export interface paths {
         };
         /**
          * List Classifications
-         * @description Return the full government classification list. Gated on ``books.view``
-         *     like the rest of the register: an operator default, so every role holds it,
-         *     but a per-user deny must actually deny.
+         * @description Return the full government classification list, for anyone who can open
+         *     papers; a per-user deny must actually deny.
          */
         get: operations["list_classifications_api_v1_books_classifications_get"];
         put?: never;
@@ -11589,6 +11608,8 @@ export interface components {
              * @enum {string}
              */
             role: "operator" | "manager" | "admin" | "inmate_reporter" | "fleet_reporter";
+            /** Permissions */
+            permissions?: components["schemas"]["InitialPermission"][];
         };
         /**
          * AdminUserCreateResult
@@ -11862,6 +11883,8 @@ export interface components {
             role: string;
             /** Employee Id */
             employee_id: string | null;
+            /** Permissions */
+            permissions?: components["schemas"]["InitialPermission"][] | null;
         };
         /** ApprovedViolationImportRead */
         ApprovedViolationImportRead: {
@@ -17483,6 +17506,8 @@ export interface components {
             transfer_return_date?: string | null;
             /** Effective Date */
             effective_date?: string | null;
+            /** Seen At */
+            seen_at?: string | null;
             /** Site */
             site?: ("al_wathba_1" | "al_wathba_2") | null;
             /** Department */
@@ -19158,6 +19183,19 @@ export interface components {
             revision: number;
             /** Items */
             items: components["schemas"]["IncludedPaperProposal"][];
+        };
+        /**
+         * InitialPermission
+         * @description One difference from the role's defaults, set with the account itself.
+         */
+        InitialPermission: {
+            /** Capability */
+            capability: string;
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "grant" | "deny";
         };
         /** InmateViolationGroupIn */
         InmateViolationGroupIn: {
@@ -23176,6 +23214,18 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * RolePermissionRead
+         * @description What a role starts with, for setting access before the account exists.
+         */
+        RolePermissionRead: {
+            /** Role */
+            role: string;
+            /** Role Defaults */
+            role_defaults: string[];
+            /** Ceiling */
+            ceiling: string[] | null;
+        };
         /** RosterRowRead */
         RosterRowRead: {
             /** Employee Id */
@@ -23456,6 +23506,8 @@ export interface components {
              * @default band
              */
             lock_layout: string;
+            /** Device Cache Key */
+            device_cache_key?: string | null;
         };
         /**
          * SetLineManagerRequest
@@ -26108,6 +26160,10 @@ export interface components {
             overrides: {
                 [key: string]: string;
             };
+            /** Temporary */
+            temporary: string[];
+            /** Ceiling */
+            ceiling: string[] | null;
         };
         /** VapidKeyOut */
         VapidKeyOut: {
@@ -29343,6 +29399,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_role_permissions_api_v1_auth_roles__role__permissions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: "operator" | "manager" | "admin" | "inmate_reporter" | "fleet_reporter";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolePermissionRead"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -38947,7 +39034,7 @@ export interface operations {
     list_books_api_v1_books_get: {
         parameters: {
             query?: {
-                category_id?: string | null;
+                category_id?: string[] | null;
                 service_id?: string | null;
                 direction?: string | null;
                 approval_state?: string | null;

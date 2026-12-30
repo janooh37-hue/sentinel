@@ -45,10 +45,12 @@ import type { ReactNode } from 'react'
 import type { BookRead } from '@/lib/api'
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { BOOKS_LEDGER_CAP } from '@/lib/paperAccess'
 import { cn } from '@/lib/utils'
 import type { WordReopenTrigger } from '@/components/books/BookWordActions'
 import { sendForApprovalLabelKey } from '@/components/books/book-detail-drawer-utils'
 import type { EmailViaOutlookHandle } from '@/components/books/useEmailViaOutlook'
+import { canSendEmail } from '@/lib/paperAccess'
 import type { InboxAction } from '@/components/books/useInboxActions'
 import type { AdjustSignatureTrigger } from '@/components/signature/AdjustSignatureAction'
 import { reportReviewOf } from './bookStateLabel'
@@ -244,7 +246,7 @@ export function buildRecordMenu(ctx: BuildRecordMenuContext): RecordMenuGroup[] 
       onSelect: () => window.open(`/books/${book.id}`, '_blank', 'noopener'),
     })
   }
-  if (!isScopedRole && has('books.view')) {
+  if (!isScopedRole && has(BOOKS_LEDGER_CAP)) {
     openItems.push({
       key: 'routing',
       label: t('books.record.openRoutingDesk'),
@@ -316,7 +318,7 @@ export function buildRecordMenu(ctx: BuildRecordMenuContext): RecordMenuGroup[] 
       onSelect: ctx.onCopyRef,
     })
   }
-  if (!isScopedRole && ctx.emailViaOutlook) {
+  if (!isScopedRole && canSendEmail(ctx.has) && ctx.emailViaOutlook) {
     const email = ctx.emailViaOutlook
     docItems.push({
       key: 'email',
@@ -328,7 +330,7 @@ export function buildRecordMenu(ctx: BuildRecordMenuContext): RecordMenuGroup[] 
       onSelect: () => void email.run(),
     })
   }
-  if (surface === 'pane' && ctx.basket) {
+  if (surface === 'pane' && canSendEmail(ctx.has) && ctx.basket) {
     docItems.push({
       key: 'basket',
       label: t('basket.add'),
@@ -389,7 +391,7 @@ export function buildRecordMenu(ctx: BuildRecordMenuContext): RecordMenuGroup[] 
       onSelect: ctx.onViewLinked,
     })
   }
-  if (!isScopedRole && has('books.view') && book.access_scope === 'full' && ctx.onFileInFolder) {
+  if (!isScopedRole && has(BOOKS_LEDGER_CAP) && book.access_scope === 'full' && ctx.onFileInFolder) {
     docItems.push({
       key: 'folder',
       label: t('books.record.fileInFolder'),

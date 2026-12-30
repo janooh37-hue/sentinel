@@ -454,7 +454,7 @@ describe('Books routing desk', () => {
 })
 
 describe('New book from the Books desk', () => {
-  const NEW_BOOK_CAPS = ['books.view', 'documents.generate', 'books.service.General Book', 'books.create', 'books.edit']
+  const NEW_BOOK_CAPS = ['books.ledger', 'documents.generate', 'books.service.General Book', 'books.create', 'books.edit']
 
   it.each(NEW_BOOK_CAPS)('is not offered without %s', async (missing) => {
     session.caps = NEW_BOOK_CAPS.filter((capability) => capability !== missing)
@@ -535,7 +535,7 @@ describe('Books routing desk (Arabic)', () => {
     vi.mocked(api.listBooks).mockResolvedValue({ items, total: 4, limit: 50, offset: 0 })
     vi.spyOn(api, 'getBook').mockImplementation(async (id) => items[id - 1])
     mount()
-    const desk = screen.getByRole('region', { name: 'الكتب' })
+    const desk = screen.getByRole('region', { name: 'المراسلات' })
     await screen.findByRole('button', { name: /GS-1/ })
     for (const label of ['للاطلاع', 'للتنفيذ', 'للإفادة', 'للتعميم']) expect(within(desk).getByText(label)).toBeInTheDocument()
     expect(rendered(desk)).not.toMatch(/[A-Za-z]/)

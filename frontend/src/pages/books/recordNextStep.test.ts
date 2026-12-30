@@ -22,6 +22,8 @@ const ADMIN_CAPS = [
   'books.override_state',
   'documents.scan',
   'documents.generate',
+  'ledger.view',
+  'ledger.send',
 ]
 
 function ctxOf(over: Partial<NextStepContext> = {}, caps: string[] = ADMIN_CAPS): NextStepContext {
@@ -413,6 +415,12 @@ describe('recordNextStep rows', () => {
       email: 'books.reason.emailNoDoc',
       deleteRecord: 'books.reason.inFlight',
     })
+  })
+
+  it.each(['ledger.send', 'ledger.view'])('does not offer email without %s', (missing) => {
+    const caps = ADMIN_CAPS.filter((cap) => cap !== missing)
+    const r = recordNextStep(bookOf('awaiting_scan'), ctxOf({}, caps))
+    expect(r.overflow).not.toContain('email')
   })
 
   it('inmate reporter drafting their own report: send primary, no staff tools', () => {

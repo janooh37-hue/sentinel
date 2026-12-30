@@ -3,9 +3,9 @@
 > Part of [DESIGN.md](../../DESIGN.md); its conventions apply here. Source paths are
 > relative to `frontend/src/` unless noted.
 
-**Sources:** [Ledger tab selection](../../frontend/src/pages/ledger/LedgerPage.tsx), [Books routing desk](../../frontend/src/pages/ledger/BooksRoutingDesk.tsx), [purpose mark](../../frontend/src/components/books/PurposeMark.tsx).
+**Sources:** [Books Ledger page](../../frontend/src/pages/ledger/LedgerPage.tsx), [Books routing desk](../../frontend/src/pages/ledger/BooksRoutingDesk.tsx), [purpose mark](../../frontend/src/components/books/PurposeMark.tsx).
 
-- Books is the default when available. Explicit Email and mail deep links open Email when permitted; a user with access to just one desk stays on that desk. The resolved tab is written to the URL with replace, so clearing a message selection does not switch workspaces.
+- Ledger (المراسلات) is one menu entry with two tabs: Books Ledger (`/ledger`, `books.ledger`) and Email (`/ledger/email`, `ledger.view`). A person with only one of them sees no tabs (`useLedgerTabs`). Earlier `/ledger?tab=email`, `?mail=` and `?action=` links redirect to Email with their state; a person with only Email who opens `/ledger` lands there too.
 - Incoming / Done / Outgoing / Archived are personal routing scopes. Done means
   the caller marked their received book done; Archived takes precedence over
   Incoming and Done. Incoming shows the unread count as plain mono text.

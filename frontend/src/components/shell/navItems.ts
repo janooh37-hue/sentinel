@@ -6,13 +6,14 @@ import {
   FileText,
   MapPin,
   LayoutDashboard,
-  Mail,
+  MessagesSquare,
   ShieldCheck,
   Users,
   type LucideIcon,
 } from 'lucide-react'
 
 import { DUTY_LOCATIONS_PATH } from '@/lib/dutyCover'
+import { BOOKS_LEDGER_CAP, EMAIL_CAP, RECORDS_CAP } from '@/lib/paperAccess'
 import { canOpenServiceCatalog } from '@/lib/servicePermissions'
 
 export interface NavItem {
@@ -40,10 +41,10 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { group: 'desk', to: '/employees', key: 'nav.employees', Icon: Users, cap: 'employees.view' },
   {
     group: 'desk', to: '/services', key: 'nav.services', Icon: FileText,
-    caps: ['documents.generate', 'books.view'], canOpen: canOpenServiceCatalog,
+    caps: ['documents.generate', RECORDS_CAP], canOpen: canOpenServiceCatalog,
   },
-  { group: 'desk', to: '/books', key: 'nav.records', Icon: BookText, cap: 'books.view' },
-  { group: 'desk', to: '/ledger', key: 'nav.ledger', Icon: Mail, anyCaps: ['ledger.view', 'books.view'] },
+  { group: 'desk', to: '/books', key: 'nav.records', Icon: BookText, cap: RECORDS_CAP },
+  { group: 'desk', to: '/ledger', key: 'nav.ledger', Icon: MessagesSquare, anyCaps: [BOOKS_LEDGER_CAP, EMAIL_CAP] },
   { group: 'operations', to: '/leaves', key: 'nav.leaves', Icon: CalendarDays, cap: 'leaves.view' },
   { group: 'operations', to: '/vehicles', key: 'nav.vehicles', Icon: Car, cap: 'vehicles.view' },
   { group: 'operations', to: '/holdings', key: 'nav.assets', Icon: Boxes, anyCaps: ['store.view', 'uniform.view', 'armory.view'] },

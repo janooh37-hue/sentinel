@@ -14,6 +14,7 @@ import { useAuth } from '@/lib/authContext'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { saveOrShareBlob } from '@/lib/pwaFileTransfer'
 import { parseUtcMs } from '@/lib/time'
+import { BOOKS_LEDGER_CAP } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 
@@ -62,7 +63,7 @@ interface Props {
 export function WorkingCopies(props: Props): React.JSX.Element | null {
   const { user } = useAuth()
   const { has } = useCapabilities()
-  return user && has('books.view')
+  return user && has(BOOKS_LEDGER_CAP)
     ? <CopyPanel key={`${user.id}:${props.postId}`} {...props} userId={user.id} />
     : null
 }

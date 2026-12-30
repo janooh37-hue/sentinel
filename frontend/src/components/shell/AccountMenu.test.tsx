@@ -405,6 +405,38 @@ describe('AccountMenu weather', () => {
   )
 })
 
+describe('AccountMenu mailbox row', () => {
+  beforeEach(async () => {
+    localStorage.clear()
+    await i18n.changeLanguage('en')
+    vi.spyOn(api, 'authMe').mockResolvedValue(USER)
+    vi.spyOn(api, 'getEmailAccount').mockResolvedValue(null)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('does not query the mailbox or show the sync row without email.manage', async () => {
+    vi.spyOn(api, 'myCapabilities').mockResolvedValue(['ledger.view'])
+    const user = userEvent.setup()
+    renderMenu()
+    await openMenu(user)
+    await waitFor(() => expect(api.myCapabilities).toHaveBeenCalled())
+    expect(api.getEmailAccount).not.toHaveBeenCalled()
+    expect(screen.queryByText('Never synced')).not.toBeInTheDocument()
+  })
+
+  it('queries and shows the sync row with email.manage', async () => {
+    vi.spyOn(api, 'myCapabilities').mockResolvedValue(['email.manage'])
+    const user = userEvent.setup()
+    renderMenu()
+    await openMenu(user)
+    await waitFor(() => expect(api.getEmailAccount).toHaveBeenCalled())
+    expect(await screen.findByText('Never synced')).toBeInTheDocument()
+  })
+})
+
 describe('AccountMenu My records', () => {
   function Probe(): React.JSX.Element {
     const loc = useLocation()

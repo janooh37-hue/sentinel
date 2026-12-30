@@ -13,6 +13,7 @@ export type Page =
   | 'books'
   | 'leaves'
   | 'ledger'
+  | 'email'
   | 'settings'
 
 export const PAGE_PATHS: Record<Page, string> = {
@@ -22,6 +23,7 @@ export const PAGE_PATHS: Record<Page, string> = {
   books: '/books',
   leaves: '/leaves',
   ledger: '/ledger',
+  email: '/ledger/email',
   settings: '/settings',
 }
 

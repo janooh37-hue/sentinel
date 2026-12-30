@@ -1,7 +1,7 @@
 /**
  * Pure helpers for grouping employees by duty-location (unit → post).
  *
- * The roster page fetches `lookupEmployees({ limit: 500 })` once and groups
+ * The roster page loads the whole roster once (`lib/dutyRoster.ts`) and groups
  * client-side with these. No React, no I/O — unit-tested in
  * `lib/__tests__/dutyUnits.test.ts`.
  */

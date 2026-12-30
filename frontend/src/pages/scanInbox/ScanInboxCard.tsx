@@ -19,6 +19,7 @@ import { api, apiErrorMessage } from '@/lib/api'
 import type { ScanInboxItem } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
+import { canOpenPapers } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -104,7 +105,7 @@ export function ScanInboxCard({ item }: { item: ScanInboxItem }): React.JSX.Elem
   const destLabel =
     item.proposed_route === 'book_attach' ? item.proposed_ref ?? '' : empName
   const destHref =
-    item.proposed_route === 'book_attach' && item.proposed_book_id !== null && has('books.view')
+    item.proposed_route === 'book_attach' && item.proposed_book_id !== null && canOpenPapers(has)
       ? `/books/${item.proposed_book_id}`
       : item.proposed_route === 'employee_doc' && item.proposed_employee_id !== null && has('employees.view')
         ? `/employees/${encodeURIComponent(item.proposed_employee_id)}`

@@ -19,7 +19,7 @@ from .book_post import DB, Actor, WriteDB
 router = APIRouter(
     prefix="/book-post/copies",
     tags=["Books Ledger"],
-    dependencies=[Depends(require_capability("books.view"))],
+    dependencies=[Depends(require_capability("books.ledger"))],
 )
 
 

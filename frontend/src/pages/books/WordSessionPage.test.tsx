@@ -12,8 +12,18 @@ import type { BookRead, WordSessionDetailRead } from '@/lib/api'
 import { WordSessionPage } from './WordSessionPage'
 
 void i18n.use(initReactI18next).init({ lng: 'ar', resources: { ar: { translation: ar } }, interpolation: { escapeValue: false } })
-const capabilities = vi.hoisted(() => ({ templates: true, booksView: true }))
-vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => cap === 'books.templates' ? capabilities.templates : cap !== 'books.view' || capabilities.booksView }) }))
+const capabilities = vi.hoisted(() => ({ templates: true, booksView: true, booksLedger: true }))
+vi.mock('@/lib/useCapabilities', () => ({
+  useCapabilities: () => ({
+    has: (cap: string) => cap === 'books.templates'
+      ? capabilities.templates
+      : cap === 'books.view'
+        ? capabilities.booksView
+        : cap === 'books.ledger'
+          ? capabilities.booksLedger
+          : true,
+  }),
+}))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn(() => 'loading-toast'), dismiss: vi.fn() } }))
 vi.mock('@/pages/application/DocPdfCanvas', () => ({ default: ({ pdfUrl }: { pdfUrl: string }) => <div data-testid="paper" data-url={pdfUrl} /> }))
 vi.mock('@/components/books/SavedRecordActions', () => ({ SavedRecordActions: ({ bookId }: { bookId: number }) => <div>saved:{bookId}</div> }))
@@ -55,6 +65,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   capabilities.templates = true
   capabilities.booksView = true
+  capabilities.booksLedger = true
   vi.spyOn(api, 'getBook').mockResolvedValue(book)
   vi.spyOn(api, 'getWordSession').mockResolvedValue(session)
   vi.spyOn(api, 'getWordSaveStatus').mockResolvedValue({ last_put_at: null })
@@ -253,8 +264,8 @@ describe('WordSessionPage in Arabic', () => {
       expect(screen.queryByLabelText('destination')).not.toBeInTheDocument()
     })
 
-    it('does not send a user without Books access to the Ledger', async () => {
-      capabilities.booksView = false
+    it('does not send a user without Books Ledger access to the Ledger', async () => {
+      capabilities.booksLedger = false
       await finish(fromFolder)
       expect(await screen.findByText('saved:42')).toBeVisible()
       expect(screen.queryByLabelText('destination')).not.toBeInTheDocument()
