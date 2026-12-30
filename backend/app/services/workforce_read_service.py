@@ -1655,6 +1655,28 @@ def list_attendance_day(
     return result
 
 
+def iter_attendance_register(
+    db: Session, *, scope: WorkforceScope, from_date: date, to_date: date
+) -> Iterator[tuple[dict[str, Any], JudgedRow]]:
+    """The day register's rows over a period, with the facts that judge them.
+
+    Streams in day and shift order, so a year is never held in memory at once.
+    """
+    employees = {employee.id: employee for employee in db.scalars(select(Employee))}
+    for case, judgment, day_fields in iter_effective_attendance_rows(
+        db, scope=scope, from_date=from_date, to_date=to_date, include_day_fields=True
+    ):
+        assert day_fields is not None
+        yield (
+            {
+                "operational_date": case.operational_date,
+                **_person_fields(db, case, employees),
+                **day_fields,
+            },
+            judgment,
+        )
+
+
 def list_attendance_punches(
     db: Session,
     *,

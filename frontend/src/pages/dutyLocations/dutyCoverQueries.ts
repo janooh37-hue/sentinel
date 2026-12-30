@@ -131,6 +131,7 @@ export function refreshAfterDutyCoverChange(queryClient: QueryClient, ...employe
     ['duty-cover-employee-selection'],
     ['employee-activity'],
     ['attendance-day'],
+    ['attendance-period'],
     ['attendance-exceptions'],
     ['attendance-punches'],
     ['workforce', 'snapshot'],

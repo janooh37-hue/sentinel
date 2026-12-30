@@ -339,7 +339,7 @@ PowerShell installers under `scripts/`:
 
 - `scripts/install-service.ps1` — register the always-on Windows service
 - `scripts/firewall-lan.ps1` — open the LAN port
-- `scripts/install-backup-task.ps1` — schedule nightly backups
+- `scripts/install-backup-task.ps1` — schedule the nightly backup ([Backups](docs/mng.md#backups))
 - `scripts/secure_key_acls.ps1` — lock down credential key files
 
 See [the `mng` operator guide](docs/mng.md) for service status, health probes, and logs.

@@ -130,6 +130,7 @@ export async function invalidateAttendanceQueries(queryClient: QueryClient, case
     queryClient.invalidateQueries({ queryKey: caseId === null ? ['attendance-case'] : ['attendance-case', caseId] }),
     queryClient.invalidateQueries({ queryKey: ['attendance-exceptions'] }),
     queryClient.invalidateQueries({ queryKey: ['attendance-day'] }),
+    queryClient.invalidateQueries({ queryKey: ['attendance-period'] }),
     queryClient.invalidateQueries({ queryKey: ['employee-attendance'] }),
     queryClient.invalidateQueries({ queryKey: ['workforce', 'snapshot'] }),
     queryClient.invalidateQueries({ queryKey: ['workforce', 'coverage'] }),

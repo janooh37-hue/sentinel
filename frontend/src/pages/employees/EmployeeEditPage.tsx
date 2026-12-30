@@ -37,8 +37,15 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
   const [idChanged, setIdChanged] = useState(injectedState?.idChanged)
   const [correctingNumber, setCorrectingNumber] = useState(!canEdit)
   const [profileChanged, setProfileChanged] = useState(false)
-  const [saveConflict, setSaveConflict] = useState(false)
+  // Counts refused saves, so each one brings the person back to the notice.
+  const [saveConflicts, setSaveConflicts] = useState(0)
   const conflictNotice = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (saveConflicts === 0) return
+    // Save is at the foot of a long form; the notice and its button are above it.
+    conflictNotice.current?.scrollIntoView({ block: 'center' })
+    conflictNotice.current?.focus({ preventScroll: true })
+  }, [saveConflicts])
   // Bumping the key remounts the form at the stored values: an explicit discard.
   const [formGeneration, setFormGeneration] = useState(0)
   useEffect(() => {
@@ -66,12 +73,7 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
     },
     onError: (error) => {
       if (error instanceof ApiError && error.code === 'EMPLOYEE_CHANGED') {
-        setSaveConflict(true)
-        // Save is at the foot of a long form; the notice and its button are above it.
-        requestAnimationFrame(() => {
-          conflictNotice.current?.scrollIntoView({ block: 'center' })
-          conflictNotice.current?.focus({ preventScroll: true })
-        })
+        setSaveConflicts((n) => n + 1)
         return
       }
       toast.error(apiErrorMessage(error))
@@ -81,7 +83,7 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
   async function reloadLatestValues(): Promise<void> {
     const result = await detail.refetch()
     if (result.isError) return
-    setSaveConflict(false)
+    setSaveConflicts(0)
     setProfileChanged(false)
     setFormGeneration((n) => n + 1)
   }
@@ -128,7 +130,7 @@ function EmployeeEditRecord({ id }: { id: string }): React.JSX.Element {
         {idChanged && <div role="status" className="mb-5 flex items-start justify-between gap-4 rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-foreground"><p>{t('employees.idChange.done', idChanged)}</p><Button type="button" variant="ghost" className="size-11 shrink-0 p-0" aria-label={t('employees.idChange.dismiss')} onClick={() => setIdChanged(undefined)}><X className="size-4" aria-hidden /></Button></div>}
         {!canEdit && correctionPanel}
         {canEdit && injectedState?.injectedExtraction && <p className="mb-4 text-sm text-muted-foreground">{t('employees.intake.reviewAndApply')}</p>}
-        {canEdit && saveConflict && (
+        {canEdit && saveConflicts > 0 && (
           <div ref={conflictNotice} tabIndex={-1} role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-foreground">
             <p className="min-w-0 flex-1 basis-48">{t('employees.editPage.changedMeanwhile')}</p>
             <Button type="button" variant="secondary" className="min-h-11 whitespace-normal" disabled={detail.isFetching} onClick={() => void reloadLatestValues()}>

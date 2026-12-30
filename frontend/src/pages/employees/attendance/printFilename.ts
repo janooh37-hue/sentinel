@@ -106,12 +106,15 @@ interface Input {
   operationalDate: string
   /** The active shift filter, which the rows may not show if the day is empty. */
   shiftCode: string | null
+  /** A register over several days is filed by its first and last day. */
+  period?: { from_date: string; to_date: string }
 }
 
 export function attendancePrintFilename({
   rows,
   operationalDate,
   shiftCode,
+  period,
 }: Input): string {
   const match = ISO_DATE.exec(operationalDate)
   const at = match ? new Date(`${operationalDate}T00:00:00Z`) : null
@@ -130,11 +133,13 @@ export function attendancePrintFilename({
   return [
     'سجل الحضور والانصراف بالبصمة',
     workplace,
-    field(dated ? WEEKDAY[at.getUTCDay()] : null, UNKNOWN),
+    ...(period ? [] : [field(dated ? WEEKDAY[at.getUTCDay()] : null, UNKNOWN)]),
     // The regular office schedule repeats the workplace name. Two missing
     // fields, on the other hand, must remain distinct.
     ...(duty === workplace && duty !== UNKNOWN ? [] : [duty]),
     // `DD-MM-YYYY`: dashes, because a slash is a path separator on every OS.
-    field(match ? `${match[3]}-${match[2]}-${match[1]}` : null, UNKNOWN),
+    ...(period
+      ? [period.from_date, period.to_date].map((iso) => iso.split('-').reverse().join('-'))
+      : [field(match ? `${match[3]}-${match[2]}-${match[1]}` : null, UNKNOWN)]),
   ].join('_')
 }

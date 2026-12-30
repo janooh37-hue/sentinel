@@ -11,9 +11,11 @@ import { AuthContext } from '@/lib/authContext'
 import { isTrainingLabel } from '@/lib/training'
 import { UNASSIGNED, unitLabel } from '@/lib/dutyUnits'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { StatsPeriodLabel } from '@/pages/employees/companyStats/PeriodSummary'
 import { classifyLeaveType } from '@/pages/leaves/report/kinds'
+import type { CompanyStats } from '@/lib/api'
 
-import type { AttendanceFilter, AttendanceRow, StateInput } from './attendanceModel'
+import type { AttendanceFilter, AttendanceRow, RowState, StateInput } from './attendanceModel'
 import {
   durationText,
   graceFor,
@@ -31,6 +33,7 @@ import {
   writeAttendanceFilter,
 } from './attendanceModel'
 import { AttendanceOutTime } from './AttendanceOutTime'
+import { registerDate } from './attendancePeriod'
 import { attendancePrintFilename } from './printFilename'
 import { attendanceStatusLabel, holidayLabel } from './attendanceStatusLabel'
 
@@ -41,6 +44,8 @@ interface Props {
   decisionIds?: ReadonlySet<number>
   now: Date
   operationalDate: string
+  /** A register over closed days: rows carry their own `operational_date`. */
+  period?: CompanyStats['period']
   /** Active shift chip, declared on the sheet so a filtered register says so. */
   shiftCode: string | null
   /** Active search term, declared for the same reason. */
@@ -54,7 +59,7 @@ interface Props {
 
 /** One section of the register: a single shift worked by a single unit. */
 function sections(rows: readonly AttendanceRow[], input: StateInput, decisionIds?: ReadonlySet<number>) {
-  const groups = []
+  const groups: { unit: string; code: string; entries: { post: string; row: AttendanceRow; line: number }[]; stats: SectionStats }[] = []
   let line = 0
   for (const [code, shiftRows] of splitByShift(rows)) {
     for (const [unit, posts] of groupByUnitAndPost(shiftRows)) {
@@ -69,6 +74,31 @@ function sections(rows: readonly AttendanceRow[], input: StateInput, decisionIds
     }
   }
   return groups
+}
+
+/** The Excel register's order (_STATE_ORDER in attendance_register_xlsx.py). */
+const PERIOD_STATE_ORDER: readonly RowState[] = [
+  'late', 'absent', 'unpaired', 'pending', 'verified', 'leave', 'national_service',
+]
+
+/** A period keeps each company together, by status then day, with one continuous line count. */
+function periodSections(rows: readonly AttendanceRow[], input: StateInput): ReturnType<typeof sections> {
+  let line = 0
+  return [...groupByUnitAndPost(rows)].map(([unit, posts]) => {
+    const rank = (row: AttendanceRow): number => PERIOD_STATE_ORDER.indexOf(rowState(row, input))
+    const people = [...posts.values()].flat().sort((a, b) =>
+      rank(a) - rank(b) || dayOf(a).localeCompare(dayOf(b)) || (a.scheduled_start_at ?? '').localeCompare(b.scheduled_start_at ?? ''))
+    return {
+      unit,
+      code: '',
+      entries: people.map((row) => ({ post: row.duty_post?.trim() || '—', row, line: ++line })),
+      stats: sectionStats(people, input),
+    }
+  })
+}
+
+function dayOf(row: AttendanceRow & { operational_date?: string }): string {
+  return row.operational_date ?? ''
 }
 
 interface SectionStats {
@@ -161,6 +191,7 @@ export function AttendancePrintSheet({
   filter,
   company,
   totalRows,
+  period,
   graceMinutes,
 }: Props): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -171,9 +202,10 @@ export function AttendancePrintSheet({
   const auth = useContext(AuthContext)
   const user = auth?.user ?? null
   const printedAt = usePrintedAt(i18n.language)
-  usePrintFilename(attendancePrintFilename({ rows, operationalDate, shiftCode }))
+  usePrintFilename(attendancePrintFilename({ rows, operationalDate, shiftCode, period }))
   const input: StateInput = { now, graceMinutes }
-  const list = sections(rows, input, decisionIds)
+  const list = period ? periodSections(rows, input) : sections(rows, input, decisionIds)
+  const columns = period ? PERIOD_COLUMNS : DAY_COLUMNS
 
   // The G-number, not the name: it is what a query about this printout is filed
   // under, it is unambiguous between two men who share a name, and it costs the
@@ -182,7 +214,9 @@ export function AttendancePrintSheet({
 
   // The link back to the screen this paper came from, filters included, so the
   // printout can be reproduced rather than argued about.
-  const params = new URLSearchParams({ date: operationalDate })
+  const params = new URLSearchParams(period
+    ? { period: 'custom', from: period.from_date, to: period.to_date }
+    : { date: operationalDate })
   if (shiftCode) params.set('shift', shiftCode)
   if (company) params.set('company', company)
   const printLink = `${window.location.origin}/employees/attendance?${writeAttendanceFilter(params, filter).toString()}`
@@ -256,10 +290,10 @@ export function AttendancePrintSheet({
         <img src="/brand/protect-logo.png" alt="PROTECT" width={556} height={726} />
         <div dir={i18n.dir()} className="text-center">
           <h2>{t('attendance.print.title')}</h2>
-          <time dateTime={operationalDate}>{fullDate}</time>
+          {period ? <time><StatsPeriodLabel period={period} /></time> : <time dateTime={operationalDate}>{fullDate}</time>}
         </div>
         <dl dir={i18n.dir()}>
-          <div><dt>{t(code === 'office_day' || code === 'friday_duty' ? 'attendance.print.officeAssigned' : 'attendance.print.assigned')}</dt><dd>{assigned}</dd></div>
+          <div><dt>{t(period || code === 'office_day' || code === 'friday_duty' ? 'attendance.print.officeAssigned' : 'attendance.print.assigned')}</dt><dd>{assigned}</dd></div>
           <div><dt>{t('attendance.print.exceptions')}</dt><dd>{exceptions}</dd></div>
         </dl>
       </div>
@@ -277,6 +311,49 @@ export function AttendancePrintSheet({
       </div>
     </div>
   )
+
+  if (period && list.length > 0) {
+    // One continuous list: a company with two rows does not take a page of its own.
+    return (
+      <div className="print-attendance hidden bg-white text-black print:block" dir={i18n.dir()}>
+        <table className="company-register">
+          <colgroup>
+            {columns.map(([key, width]) => <col key={key} style={{ width }} />)}
+          </colgroup>
+          <thead>
+            <tr><td colSpan={columns.length}>{header(rows.length, list.reduce((sum, { stats }) => sum + stats.exceptions, 0), null)}</td></tr>
+            <tr>
+              {columns.map(([key]) => <th key={key} data-col={key} scope="col">{t(`attendance.print.${key}`)}</th>)}
+            </tr>
+          </thead>
+          {list.map(({ unit, entries, stats }) => (
+            <tbody key={unit}>
+              <tr className="company-band">
+                <td colSpan={columns.length}>
+                  <div className="company-shift">
+                    <b data-testid="attendance-print-unit" className="isolate-bidi">{unitLabel(unit, t)}</b>
+                    <Stats stats={stats} />
+                  </div>
+                </td>
+              </tr>
+              {entries.map(({ row, post, line }, index) => (
+                <RosterRow
+                  key={line}
+                  line={line}
+                  row={row}
+                  post={post}
+                  input={input}
+                  dated
+                  startsGroup={index > 0 && rowState(row, input) !== rowState(entries[index - 1]!.row, input)}
+                />
+              ))}
+            </tbody>
+          ))}
+          <tfoot><tr><td colSpan={columns.length}>{footer}</td></tr></tfoot>
+        </table>
+      </div>
+    )
+  }
 
   // Each shift has its own repeating table head. A detached continuation page
   // still identifies the company and the start date of the shift.
@@ -305,12 +382,12 @@ export function AttendancePrintSheet({
                 </td>
               </tr>
               <tr>
-                {columns.map(([key]) => <th key={key} scope="col">{t(`attendance.print.${key}`)}</th>)}
+                {columns.map(([key]) => <th key={key} data-col={key} scope="col">{t(`attendance.print.${key}`)}</th>)}
               </tr>
             </thead>
             <tbody>
               {entries.map(({ row, post, line }) => (
-                <RosterRow key={line} line={line} row={row} post={post} input={input} />
+                <RosterRow key={line} line={line} row={row} post={post} input={input} dated={false} />
               ))}
             </tbody>
             <tfoot><tr><td colSpan={columns.length}>{footer}</td></tr></tfoot>
@@ -322,9 +399,13 @@ export function AttendancePrintSheet({
 }
 
 // A4 landscape minus 10 mm at each edge. Leave the remaining width for names.
-const columns = [
+const DAY_COLUMNS = [
   ['colLine', '9mm'], ['colName', 'auto'], ['colId', '23mm'], ['colPost', '43mm'],
   ['colIn', '22mm'], ['colOut', '40mm'], ['colTotal', '23mm'], ['colLate', '20mm'], ['colState', '45mm'],
+] as const
+const PERIOD_COLUMNS = [
+  ['colLine', '9mm'], ['colDate', '37mm'], ['colShift', '18mm'], ['colName', 'auto'], ['colId', '20mm'], ['colPost', '32mm'],
+  ['colIn', '14mm'], ['colOut', '18mm'], ['colTotal', '16mm'], ['colLate', '20mm'], ['colState', '36mm'],
 ] as const
 
 function Stats({ stats }: { stats: SectionStats }): React.JSX.Element {
@@ -376,11 +457,14 @@ function printLeave(row: AttendanceRow) {
   }
 }
 
-function RosterRow({ line, row, post, input }: {
+function RosterRow({ line, row, post, input, dated, startsGroup = false }: {
   line: number
   row: AttendanceRow
   post: string
   input: StateInput
+  dated: boolean
+  /** The first row of a new status inside its company. */
+  startsGroup?: boolean
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const state = rowState(row, input)
@@ -414,21 +498,23 @@ function RosterRow({ line, row, post, input }: {
   }
   const Icon = statusIcons[mark]
   return (
-    <tr data-testid="attendance-print-person" data-mark={mark}>
-      <td>{line}</td>
-      <td><bdi dir="auto">{name}</bdi></td>
-      <td><bdi dir="ltr">{row.employee_id}</bdi></td>
-      <td className="isolate-bidi">{post}</td>
-      <td data-mark={unpaired && !inAt(row) ? 'unpaired' : undefined}><bdi dir="ltr">{siteTime(inAt(row))}</bdi></td>
-      <td data-mark={early > 0 ? 'early' : unpaired && !outAt(row) ? 'unpaired' : undefined}>
+    <tr data-testid="attendance-print-person" data-mark={mark} className={startsGroup ? 'status-start' : undefined}>
+      <td data-col="colLine">{line}</td>
+      {dated && <td data-col="colDate">{registerDate(dayOf(row), i18n.language)}</td>}
+      {dated && <td data-col="colShift" data-shift={row.shift_code ?? undefined}>{t(`attendance.shift.${row.shift_code}`, row.shift_code ?? '—')}</td>}
+      <td data-col="colName"><bdi dir="auto">{name}</bdi></td>
+      <td data-col="colId"><bdi dir="ltr">{row.employee_id}</bdi></td>
+      <td data-col="colPost" className="isolate-bidi">{post}</td>
+      <td data-col="colIn" data-mark={unpaired && !inAt(row) ? 'unpaired' : undefined}><bdi dir="ltr">{siteTime(inAt(row))}</bdi></td>
+      <td data-col="colOut" data-mark={early > 0 ? 'early' : unpaired && !outAt(row) ? 'unpaired' : undefined}>
         <AttendanceOutTime row={row} dated />
         {early > 0 && <small className="block">{t('attendance.hours.early', { minutes: early })}</small>}
       </td>
-      <td>
+      <td data-col="colTotal">
         <bdi dir="ltr">{durationText(total.minutes)}</bdi>
         {total.live && <small> {t('attendance.hours.live')}</small>}
       </td>
-      <td data-mark={past > 0 ? 'late' : undefined}>
+      <td data-col="colLate" data-mark={past > 0 ? 'late' : undefined}>
         {past > 0 && (
           <>
             <bdi dir="ltr">+{past}</bdi>
@@ -436,7 +522,7 @@ function RosterRow({ line, row, post, input }: {
           </>
         )}
       </td>
-      <td>
+      <td data-col="colState">
         <div className="company-verdict">
           <Icon aria-hidden size={15} strokeWidth={2.4} />
           <span>
