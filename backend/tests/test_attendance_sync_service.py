@@ -23,7 +23,9 @@ from app.services.attendance_sync_service import (
     MAX_PUNCH_WINDOW,
     ProviderContractDriftError,
     ProviderSyncFailedError,
+    TerminalStaleError,
     reconcile_punches,
+    sweep_recent_punches,
     sync_people,
     sync_punches,
 )
@@ -247,15 +249,17 @@ def test_late_device_upload_behind_newer_punch_is_reconciled_once(db_session):
     def poll(at):
         provider.coverage = at
         count = sync_punches(db_session, provider=provider, now=at, backfill_start=start)
+        count += sweep_recent_punches(db_session, provider=provider, now=at, backfill_start=start)
         db_session.commit()
         return count
 
     assert poll(before) == 1
     delayed = _punch(event_id="delayed", occurred_at=before - timedelta(days=3))
     provider.punches = [recent, delayed]
-    assert poll(before + timedelta(minutes=10)) == 1
+    assert poll(before + timedelta(minutes=50)) == 0
+    assert poll(before + timedelta(minutes=60)) == 1
     assert provider.punch_calls[-1][1] == start
-    assert poll(before + timedelta(minutes=20)) == 0
+    assert poll(before + timedelta(minutes=120)) == 0
     assert set(db_session.scalars(select(AttendancePunch.external_event_id))) == {
         "recent",
         "delayed",
@@ -296,8 +300,9 @@ def test_buffered_batch_behind_a_newer_scan_arrives_on_the_next_poll(db_session)
     assert _as_utc(_state(db_session, "punches").last_event_at) == recent.occurred_at
 
 
-def test_arrival_uploaded_after_an_overnight_outage_joins_its_departure(db_session):
-    """The clock returns in the morning, but sends the night's backlog in a later batch."""
+@pytest.mark.parametrize("clock_stays", [True, False], ids=["clock-stays", "clock-drops-again"])
+def test_arrival_uploaded_after_an_overnight_outage_joins_its_departure(db_session, clock_stays):
+    """The night's backlog arrives behind live coverage, and the clock may drop right after."""
     from tests.factories.attendance import build_attendance_day, local, utc_naive
     from tests.fakes.attendance_provider import DeterministicAttendanceProvider
 
@@ -322,14 +327,25 @@ def test_arrival_uploaded_after_an_overnight_outage_joins_its_departure(db_sessi
         for event_id, at in (("arrival", time(5)), ("departure", time(13, 5)))
     )
     provider = DeterministicAttendanceProvider(punches=[first_batch])
-    at, backlog_at = local(day, time(9, 45)), local(day, time(11, 55))
-    while at < local(day, time(16)):
+    start = NOW - timedelta(days=30)
+    at, drops_at = local(day, time(9, 45)), local(day, time(20, 5))
+    # The backlog lands in BioTime after the last poll that sees the clock.
+    backlog_at = local(day, time(11, 55)) if clock_stays else drops_at
+    while at < local(day, time(23)):
         if at == backlog_at:
             provider.punches = [first_batch, arrival, departure]
-        provider.coverage = at
-        sync_punches(db_session, provider=provider, now=at, backfill_start=NOW - timedelta(days=30))
+        if clock_stays or at < drops_at:
+            provider.coverage = at
+        try:
+            sync_punches(db_session, provider=provider, now=at, backfill_start=start)
+        except TerminalStaleError:
+            assert not clock_stays
+        coverage = live.fresh_through
+        sweep_recent_punches(db_session, provider=provider, now=at, backfill_start=start)
+        assert live.fresh_through == coverage
         db_session.commit()
         at += timedelta(minutes=10)
+    assert live.last_error_code == (None if clock_stays else "TERMINAL_STALE")
     attendance_queue_service.drain_evaluation_queue(db_session, now=at)
 
     month = workforce_read_service.employee_attendance_range(
