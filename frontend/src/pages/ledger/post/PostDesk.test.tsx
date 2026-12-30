@@ -85,7 +85,7 @@ it.each([true, false])('shows shared department places only to those who share i
   vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
     const url = new URL(String(input), 'http://test')
     if (url.pathname.endsWith('/book-post')) { lists.push(url.searchParams); return Response.json({ items: [], total: 0, unread: 0 }) }
-    if (url.pathname.includes('folders')) folders += 1
+    if (url.pathname.includes('/book-post/folders/post')) folders += 1
     return Response.json([])
   })
   // A saved link to the team box opens the person's own inbox instead.
