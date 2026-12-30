@@ -4,7 +4,7 @@
  * a given duty unit, with Add (combobox-backed) and Remove controls.
  *
  * Props:
- *  - unit: the active duty unit key (Arabic name).  Must not be UNASSIGNED.
+ *  - unit, site: the active duty unit key (Arabic name) at one site.  Must not be UNASSIGNED.
  *  - posts: candidate post strings for the <datalist> (from postsForUnit).
  *
  * Reads from / writes to the /duty-supervisors/ API (Task 3, Phase 2a).
@@ -24,10 +24,12 @@ import * as Schedule from 'effect/Schedule'
 import { Button } from '@/components/ui/button'
 import { api, ApiError, type DutySupervisorRead } from '@/lib/api'
 import { AUTH_KEY } from '@/lib/authContext'
+import type { EmployeeSite } from '@/lib/employeeSite'
 
 interface Props {
   /** Active duty unit (Arabic name). */
   unit: string
+  site: EmployeeSite
   /** Candidate post strings for the add-row datalist. */
   posts: string[]
 }
@@ -54,7 +56,7 @@ const loadDesignations = Effect.tryPromise({
   Effect.result,
 )
 
-export function SupervisorDesignations({ unit, posts }: Props): React.JSX.Element | null {
+export function SupervisorDesignations({ unit, site, posts }: Props): React.JSX.Element | null {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
@@ -77,7 +79,7 @@ export function SupervisorDesignations({ unit, posts }: Props): React.JSX.Elemen
 
   const addMut = useMutation({
     mutationFn: () =>
-      api.addDutySupervisor({ duty_unit: unit, recipient_duty_post: designation.trim() }),
+      api.addDutySupervisor({ site, duty_unit: unit, recipient_duty_post: designation.trim() }),
     onSuccess: () => {
       setDesignation('')
       setAddError(null)
@@ -110,7 +112,7 @@ export function SupervisorDesignations({ unit, posts }: Props): React.JSX.Elemen
   }, [deniedStatus, qc])
 
   if (denial || deniedStatus !== null) return null
-  const unitDesignations = list.data?.filter((d) => d.duty_unit === unit)
+  const unitDesignations = list.data?.filter((d) => d.site === site && d.duty_unit === unit)
 
   function handleAdd(): void {
     const trimmed = designation.trim()

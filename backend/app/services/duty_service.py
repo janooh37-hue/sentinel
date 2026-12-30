@@ -28,7 +28,7 @@ General Book.
 from __future__ import annotations
 
 import html
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import ValidationFailedError
 from app.core.attendance_verdict import is_attendance_unit
 from app.core.duty import works_with_after
+from app.core.employee_site import SITE_NAMES_AR, EmployeeSite
 from app.db.models import Employee, User
 from app.db.workforce_models import DUTY_DEPARTURE_EVENT_TYPES, DutyAssignmentEvent
 from app.schemas.duty import DutyTransferMove, DutyTransferResult
@@ -101,8 +102,11 @@ def _record_assignment_event(
     effective_at: datetime,
     reason: str | None = "Duty transfer",
     previous_duty: tuple[str | None, str | None, str | None] | None = None,
+    new_site: EmployeeSite | None = None,
 ) -> bool:
-    """Append a dated assignment snapshot, skipping unchanged manual edits."""
+    """Append a dated assignment snapshot, skipping unchanged manual edits.
+
+    ``new_site`` is given only when the employee changes site."""
     source = _event_hierarchy(
         *(previous_duty or (employee.department, employee.duty_unit, employee.duty_post))
     )
@@ -121,6 +125,8 @@ def _record_assignment_event(
             to_department=to_department,
             to_unit=event_unit,
             to_post=event_post,
+            from_site=employee.site if new_site else None,
+            to_site=new_site,
             effective_at=effective_at,
             actor_user_id=actor_user_id,
             reason=reason,
@@ -333,7 +339,10 @@ def letter_table(
     return f'<table dir="rtl" style="border-collapse:collapse{size}">' + "".join(out) + "</table>"
 
 
-def _build_body_html(rows: list[tuple[Employee, str, str | None]]) -> str:
+def _build_body_html(
+    rows: list[tuple[Employee, str, str | None]],
+    new_sites: Mapping[str, EmployeeSite] = {},
+) -> str:
     """Intro sentence + a red-header from→to ``<table>``; nothing else.
 
     The General Book paper already prints the greeting (…أعلاه انه) before the
@@ -343,10 +352,16 @@ def _build_body_html(rows: list[tuple[Employee, str, str | None]]) -> str:
     Each row is ``(employee, to_unit, to_post)``. The ``من`` column reads the
     employee's CURRENT unit/post, so callers must build the body BEFORE staging
     the move; ``إلى`` is that row's OWN destination, which is what lets one
-    letter cover several source units and even a swap. No effective date or
+    letter cover several source units and even a swap. ``new_sites`` holds the
+    employees who change site: both of their places then start with the site,
+    because the two sites have units of the same name. No effective date or
     reason is rendered — the letter uses ``إعتباراً من تاريخه`` verbatim (see
     the spec).
     """
+
+    def place(emp: Employee, site: str, label: str) -> str:
+        return f"{SITE_NAMES_AR[site]} - {label}" if emp.id in new_sites else label
+
     table = letter_table(
         _COLS,
         (
@@ -354,8 +369,8 @@ def _build_body_html(rows: list[tuple[Employee, str, str | None]]) -> str:
                 emp.id,
                 (emp.position_ar or "").strip(),
                 _employee_display_name(emp),
-                location_label(emp.duty_unit, emp.duty_post),
-                location_label(to_unit, to_post),
+                place(emp, emp.site, location_label(emp.duty_unit, emp.duty_post)),
+                place(emp, new_sites.get(emp.id, emp.site), location_label(to_unit, to_post)),
             )
             for emp, to_unit, to_post in rows
         ),
@@ -374,7 +389,8 @@ def transfer(
     cc: list[str] | None = None,
     current_user: User,
 ) -> DutyTransferResult:
-    """Move each employee to its own ``to_unit``/``to_post`` and mint the letter.
+    """Move each employee to its own ``to_unit``/``to_post``, and to ``to_site`` when one
+    is given, and mint the letter.
 
     Raises ``ValidationFailedError`` (422) on an empty move list, a blank
     ``to_unit``, a repeated employee, an unknown employee id, or an employee
@@ -390,6 +406,7 @@ def transfer(
     # so an unknown id fails before anything is written.
     rows: list[tuple[Employee, str, str | None]] = []
     seen: set[str] = set()
+    new_sites: dict[str, EmployeeSite] = {}
     for move in moves:
         to_unit = (move.to_unit or "").strip()
         if not to_unit:
@@ -415,6 +432,8 @@ def transfer(
                 f"Employee {move.employee_id!r} is not working and cannot be posted",
                 id=move.employee_id,
             )
+        if move.to_site is not None and move.to_site != emp.site:
+            new_sites[emp.id] = move.to_site
         rows.append((emp, to_unit, to_post))
 
     # No-book path: when EVERY selected employee is currently unassigned, this is
@@ -431,8 +450,10 @@ def transfer(
                 event_type="initial_placement",
                 actor_user_id=current_user.id,
                 effective_at=effective_at,
+                new_site=new_sites.get(emp.id),
             )
             _enqueue_assignment_reevaluation(db, employee_id=emp.id, effective_at=effective_at)
+            emp.site = new_sites.get(emp.id, emp.site)
             emp.works_with = works_with_after(emp.duty_unit, to_unit, emp.works_with)
             emp.duty_unit = to_unit
             emp.duty_post = to_post
@@ -454,7 +475,7 @@ def transfer(
 
     # Otherwise mint the transfer letter. Build the body from CURRENT (FROM)
     # locations BEFORE mutating.
-    body_html = _build_body_html(rows)
+    body_html = _build_body_html(rows, new_sites)
 
     # Stage the immutable event alongside each legacy mutation.  The document
     # generator's one commit therefore persists all three records together.
@@ -469,8 +490,10 @@ def transfer(
             event_type="transfer",
             actor_user_id=current_user.id,
             effective_at=effective_at,
+            new_site=new_sites.get(emp.id),
         )
         _enqueue_assignment_reevaluation(db, employee_id=emp.id, effective_at=effective_at)
+        emp.site = new_sites.get(emp.id, emp.site)
         emp.works_with = works_with_after(emp.duty_unit, to_unit, emp.works_with)
         emp.duty_unit = to_unit
         emp.duty_post = to_post

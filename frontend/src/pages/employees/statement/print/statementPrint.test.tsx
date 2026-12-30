@@ -182,7 +182,9 @@ describe('activity print setup', () => {
     getActivityStatement.mockResolvedValue({
       ...withCovers,
       items: [
-        item('duty_location', 11, { event_type: 'transfer', from_unit: unit, to_unit: 'Operations' }),
+        item('duty_location', 11, {
+          event_type: 'transfer', from_unit: unit, to_unit: 'Operations', from_site: 'al_wathba_2', to_site: 'al_wathba_1',
+        }),
         item('duty_cover', 12, {
           duty_cover: {
             event_kind: 'finished', home_unit: unit, to_unit: 'Operations', starts_at: '2026-09-12T04:00:00Z',
@@ -196,6 +198,7 @@ describe('activity print setup', () => {
     for (const section of ['placement', 'duty_cover']) {
       expect(sheet().querySelector(`[data-section="${section}"]`)).toHaveTextContent('Female Staff')
     }
+    expect(sheet().querySelector('[data-section="placement"]')).toHaveTextContent(/Al Wathba 2, Female Staff.*Al Wathba 1, Operations/)
   })
 
   it('prints a distinct Arabic temporary duty section with recorded and automatic endings', async () => {

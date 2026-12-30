@@ -7,6 +7,7 @@
  */
 
 import type { EmployeeListItem } from './api'
+import type { EmployeeSite } from './employeeSite'
 
 /** Female staff. Their section is listed by position, and has an English name. */
 export const FEMALE_STAFF_UNIT = 'العنصر النسائي'
@@ -39,6 +40,30 @@ export function unitLabel(unit: string | null | undefined, t: (key: string) => s
  *  `duty_unit` is not a hard enum (new units may appear). */
 export const SEED_UNITS: readonly string[] = [...SCHEDULE_UNITS, FEMALE_STAFF_UNIT]
 
+/** The parts of the roster that are never listed together: each site, and female staff. */
+export const ROSTER_SECTIONS = ['al_wathba_1', 'al_wathba_2', 'female_staff'] as const
+export type RosterSection = (typeof ROSTER_SECTIONS)[number]
+
+interface SectionEmployee {
+  site: EmployeeSite
+  duty_unit?: string | null
+  works_with?: string | null
+}
+
+export function rosterSection(emp: SectionEmployee): RosterSection {
+  return isFemaleStaff(emp.duty_unit) ? 'female_staff' : emp.site
+}
+
+/** The unit someone is listed under in their section: for female staff, whose schedule they follow. */
+export function sectionUnit(emp: SectionEmployee): string | null | undefined {
+  return isFemaleStaff(emp.duty_unit) ? emp.works_with ?? OFFICE_UNIT : emp.duty_unit
+}
+
+/** A section as shown. */
+export function sectionLabel(section: RosterSection, t: (key: string) => string): string {
+  return t(section === 'female_staff' ? 'dutyLocations.femaleStaff' : `employees.site.${section}`)
+}
+
 /** Sentinel key for the bucket of employees with no `duty_unit`. */
 export const UNASSIGNED = '__unassigned__'
 
@@ -67,9 +92,8 @@ export function isDepartedKey(key: string | null | undefined): key is DepartedGr
 
 type DutyEmployee = Pick<EmployeeListItem, 'duty_unit' | 'duty_post'>
 
-function unitKey(emp: DutyEmployee): string {
-  const u = emp.duty_unit?.trim()
-  return u ? u : UNASSIGNED
+function unitKey(unit: string | null | undefined): string {
+  return unit?.trim() || UNASSIGNED
 }
 
 function postKey(emp: DutyEmployee): string {
@@ -83,12 +107,16 @@ function postKey(emp: DutyEmployee): string {
  *   in first-seen order, then the `UNASSIGNED` bucket last (only if non-empty).
  * - Within a unit, posts are in first-seen order; the empty post (`''`) holds
  *   employees assigned to a unit but no post.
+ * - `unitOf` reads the unit to list someone under, their own by default.
  */
-export function groupByUnit<T extends DutyEmployee>(emps: readonly T[]): Map<string, Map<string, T[]>> {
+export function groupByUnit<T extends DutyEmployee>(
+  emps: readonly T[],
+  unitOf: (emp: T) => string | null | undefined = (emp) => emp.duty_unit,
+): Map<string, Map<string, T[]>> {
   const byUnit = new Map<string, Map<string, T[]>>()
 
   for (const emp of emps) {
-    const u = unitKey(emp)
+    const u = unitKey(unitOf(emp))
     let posts = byUnit.get(u)
     if (!posts) {
       posts = new Map<string, T[]>()
@@ -136,6 +164,7 @@ export interface RosterGroups<T> {
  */
 export function groupRoster<T extends DutyEmployee & { status: string }>(
   emps: readonly T[],
+  unitOf?: (emp: T) => string | null | undefined,
 ): RosterGroups<T> {
   const working: T[] = []
   const byStatus = new Map<string, T[]>()
@@ -160,7 +189,7 @@ export function groupRoster<T extends DutyEmployee & { status: string }>(
     }
     statuses.set(status, list)
   }
-  return { units: groupByUnit(working), departed }
+  return { units: groupByUnit(working, unitOf), departed }
 }
 
 /** Distinct, first-seen posts already in use for `unit` (empty post excluded). */
@@ -168,7 +197,7 @@ export function postsForUnit(emps: readonly DutyEmployee[], unit: string): strin
   const seen = new Set<string>()
   const out: string[] = []
   for (const emp of emps) {
-    if (unitKey(emp) !== unit) continue
+    if (unitKey(emp.duty_unit) !== unit) continue
     const p = postKey(emp)
     if (!p || seen.has(p)) continue
     seen.add(p)
@@ -214,24 +243,26 @@ export interface DutyUnitTally {
  *
  * Shared because two pages render this same rail over the same roster (the
  * duty roster and the ORG-tree), and a rail that ordered or counted units
- * differently between them would read as two different organisations.
+ * differently between them would read as two different organisations. `seeds`
+ * are the units always present.
  */
 export function unitTallies<T extends DutyEmployee>(
   grouped: Map<string, Map<string, T[]>>,
   unassignedLabel: string,
+  seeds: readonly string[] = SEED_UNITS,
 ): DutyUnitTally[] {
   const countOf = (key: string): number => {
     const posts = grouped.get(key)
     return posts ? [...posts.values()].reduce((total, list) => total + list.length, 0) : 0
   }
 
-  const items: DutyUnitTally[] = SEED_UNITS.map((unit) => ({
+  const items: DutyUnitTally[] = seeds.map((unit) => ({
     key: unit,
     label: unit,
     count: countOf(unit),
   }))
   for (const key of grouped.keys()) {
-    if (key === UNASSIGNED || SEED_UNITS.includes(key)) continue
+    if (key === UNASSIGNED || seeds.includes(key)) continue
     items.push({ key, label: key, count: countOf(key) })
   }
   const unassigned = countOf(UNASSIGNED)

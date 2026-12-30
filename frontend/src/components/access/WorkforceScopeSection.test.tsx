@@ -39,8 +39,8 @@ const target: AdminUserRead = {
 }
 
 const roster: EmployeeLookupItem[] = [
-  { id: 'G100', name_en: 'Omar Ali', name_ar: null, department: 'Operations', duty_unit: 'First unit', duty_post: 'Main gate', status: 'Active' },
-  { id: 'G200', name_en: 'Saeed Ahmed', name_ar: null, department: 'Administration', duty_unit: 'Second unit', duty_post: 'Reception', status: 'Active' },
+  { id: 'G100', name_en: 'Omar Ali', name_ar: null, site: 'al_wathba_2', department: 'Operations', duty_unit: 'First unit', duty_post: 'Main gate', status: 'Active' },
+  { id: 'G200', name_en: 'Saeed Ahmed', name_ar: null, site: 'al_wathba_2', department: 'Administration', duty_unit: 'Second unit', duty_post: 'Reception', status: 'Active' },
 ]
 
 function mockScopes(initialScopes: WorkforceScopeWrite[] = [], locations = roster) {

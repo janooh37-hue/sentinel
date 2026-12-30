@@ -1,5 +1,5 @@
 /**
- * AssignPopover — set/edit a single employee's duty unit + post.
+ * AssignPopover — set/edit a single employee's work site, duty unit and post.
  *
  * Rendered as a small modal dialog (portals past any table clip). Unit and post
  * are free-form comboboxes backed by a native <datalist>: pick an existing
@@ -23,7 +23,9 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { NATIVE_SELECT } from '@/components/ui/native-select'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { EMPLOYEE_SITES, type EmployeeSite } from '@/lib/employeeSite'
 
 export interface AssignPopoverProps {
   open: boolean
@@ -44,6 +46,7 @@ export function AssignPopover({
   const unitListId = useId()
   const postListId = useId()
 
+  const [site, setSite] = useState(employee.site)
   const [unit, setUnit] = useState(employee.duty_unit ?? '')
   const [post, setPost] = useState(employee.duty_post ?? '')
   // Someone from a company goes on working its shifts unless another is chosen.
@@ -52,7 +55,11 @@ export function AssignPopover({
   )
 
   const units = unitOptions(allEmployees)
-  const posts = postsForUnit(allEmployees, unit.trim())
+  // Both sites hold the same units, so posts are suggested from the chosen site only.
+  const posts = postsForUnit(
+    allEmployees.filter((e) => isFemaleStaff(unit) || e.site === site),
+    unit.trim(),
+  )
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -60,6 +67,7 @@ export function AssignPopover({
         duty_unit: unit.trim() || null,
         duty_post: post.trim() || null,
         ...(isFemaleStaff(unit) && { works_with: worksWith ?? null }),
+        ...(site !== employee.site && { site }),
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['employees'] })
@@ -82,6 +90,20 @@ export function AssignPopover({
         </DialogHeader>
 
         <div className="flex flex-col gap-3 px-4 py-4 text-sm">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={`${unitListId}-site`} className="text-xs font-semibold text-muted-foreground">
+              {t('employees.fields.site')}
+            </label>
+            <select
+              id={`${unitListId}-site`}
+              value={site}
+              onChange={(e) => setSite(e.target.value as EmployeeSite)}
+              className={NATIVE_SELECT}
+            >
+              {EMPLOYEE_SITES.map((name) => <option key={name} value={name}>{t(`employees.site.${name}`)}</option>)}
+            </select>
+          </div>
+
           <div className="flex flex-col gap-1.5">
             <label htmlFor={`${unitListId}-input`} className="text-xs font-semibold text-muted-foreground">
               {t('dutyLocations.field.unit')}
