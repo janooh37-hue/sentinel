@@ -52,6 +52,7 @@ import { useIsMobile } from '@/lib/useIsMobile'
 import { QUICK_ACTION_META } from '@/lib/quickActions'
 import { useIdentity } from '@/lib/useIdentity'
 import { useWorkforceGlance } from '@/lib/workforceGlance'
+import { hasResult } from '@/lib/queryFailure'
 import { PullToRefresh } from '@/components/refresh/PullToRefresh'
 import { RefreshButton } from '@/components/refresh/RefreshButton'
 import { DashboardHeroBadges } from './DashboardHeroBadges'
@@ -196,7 +197,7 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
   const showReceived = visibleWidgets.some(({ id }) => id === 'waiting_approvals')
   const showSent = visibleWidgets.some(({ id }) => id === 'sent_approvals')
   const queues: { to: string; label: string; count: number }[] = []
-  if (!editing && !approvals.isError && approvalSummary) {
+  if (!editing && hasResult(approvals) && approvalSummary) {
     if (showReceived && approvalSummary.available_received_kinds?.includes('approver') && approvalSummary.signature.count > 0) {
       queues.push({ to: approvalQueueUrl({ tab: 'received', kind: 'sign', status: 'pending', sort: 'newest', page: 1 }), label: t('dashboard.hero.sign'), count: approvalSummary.signature.count })
     }
@@ -207,9 +208,9 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
       queues.push({ to: approvalQueueUrl({ tab: 'sent', status: 'returned', sort: 'newest', page: 1 }), label: t('dashboard.hero.revise'), count: approvalSummary.returned_count })
     }
   }
-  const queuesClear = !editing && !approvals.isError && approvalSummary !== undefined && (showReceived || showSent) && queues.length === 0
+  const queuesClear = !editing && hasResult(approvals) && approvalSummary !== undefined && (showReceived || showSent) && queues.length === 0
   const assignmentsError = approvals.isError && !approvalSummary && !showSent && activeLayout.widgets.some(({ id, visible }) => visible && id === 'waiting_approvals')
-  const leaveSummary = has('leaves.view') && !summaryQuery.isError && summaryQuery.data?.totals.on_leave_today != null ? summaryQuery.data : null
+  const leaveSummary = has('leaves.view') && hasResult(summaryQuery) && summaryQuery.data?.totals.on_leave_today != null ? summaryQuery.data : null
   const leaveError = has('leaves.view') && summaryQuery.isError
   const showNext = queues.length > 0 || queuesClear || assignmentsError || leaveSummary !== null || leaveError
   const cols = isMobile ? 2 : activeLayout.canvas_width === 'wide' ? 6 : 4
@@ -381,13 +382,22 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
   }
   const gridStyle = { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: editing ? '9.25rem' : 'max-content' }
   const hasQueueRow = queues.length > 0 || queuesClear || assignmentsError
-  const leave = leaveError ? (
-    <DashboardAlert className="my-1 flex-1" message={t('dashboard.hero.leaveError')} onRetry={summaryQuery.refetch} />
-  ) : leaveSummary ? (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1 text-sm">
-      <CalendarDays aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-      <LeaveEvents summary={leaveSummary} today={today} />
-    </div>
+  const leave = leaveError || leaveSummary ? (
+    <>
+      {leaveSummary && (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1 text-sm">
+          <CalendarDays aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <LeaveEvents summary={leaveSummary} today={today} />
+        </div>
+      )}
+      {leaveError && (
+        <DashboardAlert
+          className="my-1 flex-1"
+          message={t(leaveSummary ? 'common.refreshFailed' : 'dashboard.hero.leaveError')}
+          onRetry={summaryQuery.refetch}
+        />
+      )}
+    </>
   ) : null
 
   return (
@@ -471,7 +481,7 @@ function GenericDashboardPage({ onNavigate }: DashboardPageProps): React.JSX.Ele
                 </section>
               )}
               {layoutQuery.isError && (
-                <DashboardAlert message={t('dashboard.customize.loadError')} onRetry={layoutQuery.refetch} />
+                <DashboardAlert message={t(hasResult(layoutQuery) ? 'common.refreshFailed' : 'dashboard.customize.loadError')} onRetry={layoutQuery.refetch} />
               )}
             </header>
             {editing && (
