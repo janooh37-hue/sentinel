@@ -583,7 +583,11 @@ def mailbox(
                 ),
                 select(draft_users.c.value).where(draft_users.c.value.in_(users)).exists(),
                 _file_search(db, q, visible),
-                BookPost.source_book_id.in_(book_ids),
+                BookPost.source_book_id.in_(
+                    access.sent_book_ids(db, user).where(
+                        Book.ref_number.icontains(q, autoescape=True)
+                    )
+                ),
                 and_(received, BookPost.id.in_(access.permitted_reference_posts(db, user, q))),
                 BookPost.id.in_(select(PostBook.post_id).where(PostBook.book_id.in_(book_ids))),
             )

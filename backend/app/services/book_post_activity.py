@@ -213,6 +213,7 @@ def settle_receipt(db: Session, delivery_id: int) -> None:
     if match is not None:
         receipt, done_at = match
         receipt.done_at = done_at
+        receipt.read_at = receipt.read_at or done_at
 
 
 def opened(

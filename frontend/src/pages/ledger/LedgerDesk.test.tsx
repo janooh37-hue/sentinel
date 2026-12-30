@@ -195,17 +195,24 @@ describe('Books Ledger desk', () => {
     await waitFor(() => expect(screen.getByLabelText('URL')).toHaveTextContent('post=42'))
   })
 
-  it('keeps an open Record on the page when a later lookup fails', async () => {
+  it.each([
+    ['a send of it arrives', () => vi.mocked(postApi.sourceOf).mockResolvedValue({ post_id: 42 })],
+    ['a refresh fails', () => vi.mocked(postApi.sourceOf).mockRejectedValue(new Error('Offline'))],
+  ])('keeps a note being written about an open Record when %s', async (_case, change) => {
+    mail = [sent()]
+    vi.mocked(api.getBook).mockResolvedValue({ ...BOOK, can_send: true })
+    vi.spyOn(api, 'listRecipientCandidates').mockResolvedValue([])
     const qc = mount('/ledger?tab=books&box=inbox&book=7')
-    expect(await screen.findByRole('article', { name: 'Staff instruction' })).toBeInTheDocument()
-    vi.mocked(postApi.sourceOf).mockRejectedValue(new Error('Offline'))
-    await qc.invalidateQueries({ queryKey: ['book-post', 'source'] })
-    await waitFor(() => expect(qc.getQueryCache().find({ queryKey: ['book-post', 'source'], exact: false })?.state.status).toBe('error'))
-    expect(screen.getByRole('article', { name: 'Staff instruction' })).toBeInTheDocument()
-    // Losing access is not an outage.
-    vi.mocked(postApi.sourceOf).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Forbidden'))
-    await qc.invalidateQueries({ queryKey: ['book-post', 'source'] })
-    await waitFor(() => expect(screen.queryByRole('article', { name: 'Staff instruction' })).not.toBeInTheDocument())
+    await userEvent.click(await screen.findByRole('button', { name: 'Send' }))
+    const note = within(await screen.findByRole('dialog', { name: i18n.t('books.send.title') })).getByRole('textbox', { name: /note/i })
+    await userEvent.type(note, 'Count again')
+    change()
+    await qc.invalidateQueries({ queryKey: ['book-post'] })
+    window.dispatchEvent(new Event('visibilitychange'))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(note).toBeInTheDocument()
+    expect(note).toHaveValue('Count again')
+    expect(screen.getByLabelText('URL')).toHaveTextContent('book=7')
   })
 
   it.each([['its correspondence', 'post=42'], ['its dossier', 'book=7']])('removes a deleted Record from %s but keeps it through an outage', async (_place, open) => {

@@ -193,9 +193,11 @@ function RecordPage({ bookId, ...props }: { bookId: number; close: () => void; e
   const { user } = useAuth()
   const location = useLocation()
   const [, setParams] = useSearchParams()
+  // Asked once per opening: a later send or a failed refresh must not replace an
+  // open dossier and the message being written in it. Its own read handles access loss.
   const source = useQuery({
     queryKey: ['book-post', 'source', user?.id, 'record', bookId], queryFn: () => postApi.sourceOf(bookId), gcTime: 0, retry: false,
-    meta: { dropOnRefusal: true },
+    enabled: query => query.state.data === undefined,
   })
   const postId = source.data?.post_id ?? null
   useEffect(() => {
@@ -207,8 +209,7 @@ function RecordPage({ bookId, ...props }: { bookId: number; close: () => void; e
     }, { replace: true, state: location.state })
   }, [location.state, postId, setParams])
   // Never fall back to the dossier on a failure: it does not record an opening.
-  // A later failed refresh keeps an open dossier and any dialog in it.
-  if (source.isError && !source.data) return <div className="space-y-4 p-6">
+  if (source.isError) return <div className="space-y-4 p-6">
     <Button variant="ghost" onClick={props.close}><ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />{t(prefix + 'back')}</Button>
     <p role="alert">{apiErrorMessage(source.error)}</p>
     <Button variant="outline" disabled={source.isFetching} onClick={() => void source.refetch()}>{t('ledger.booksDesk.retry')}</Button>

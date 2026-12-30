@@ -523,6 +523,10 @@ def test_direct_send_overrides_general_record_type_denial(confidentiality_api: A
     [row] = api.client.get(inbox).json()["items"]
     assert row["record"]["ref"] == api.records["general"].ref_number
     assert api.client.get(lookup).json() == {"post_id": row["id"]}
+    found = api.client.get(f"{inbox}&q={api.records['general'].ref_number}").json()["items"]
+    assert [item["id"] for item in found] == [row["id"]]
+    [link] = api.client.get(f"{API}/book-post/{row['id']}").json()["links"]
+    assert (link["book_id"], link["access"]) == (api.records["general"].id, "full")
     api.as_user("A")
     [sent] = api.client.get(f"{API}/books/{api.records['general'].id}/recipients").json()
     recalled = api.client.delete(f"{API}/books/{api.records['general'].id}/recipients/{sent['id']}")
