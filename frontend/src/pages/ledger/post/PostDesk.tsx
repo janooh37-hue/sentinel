@@ -1,10 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArrowLeft, CalendarRange, CheckCheck, ChevronLeft, ChevronRight, ClipboardCheck, Eye, FilePenLine, FilePlus2, FolderOpen, Inbox, MailOpen, Maximize2, MessagesSquare, Minimize2, Paperclip, PenLine, Search, Send, Users, X } from 'lucide-react'
+import { Archive, ArrowLeft, CalendarRange, CheckCheck, ChevronLeft, ChevronRight, ClipboardCheck, ClipboardPlus, Eye, FilePenLine, FilePlus2, FolderOpen, Inbox, MailOpen, Maximize2, MessagesSquare, Minimize2, Paperclip, PenLine, Search, Send, Users, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useCapabilities } from '@/lib/useCapabilities'
-import { canStartLedgerBook, LEDGER_BOOK_SERVICE, LEDGER_BOXES, ledgerReturnState, readCreatedRecord, type LedgerBox } from '../booksLedgerReturn'
+import { LEDGER_BOXES, ledgerPaperServices, ledgerReturnState, readCreatedRecord, type LedgerBox } from '../booksLedgerReturn'
 import { usePassiveRestore } from '../usePassiveRestore'
 import { useDirectUnread } from '../chat/useDirectUnread'
 import { useLedgerTabs } from '../useLedgerTabs'
@@ -336,12 +336,17 @@ export function PostDesk({ direct, settings }: {
   }
   function show(value: string, handoff?: PostDetail) { setSent(handoff); setFiledId(null); setExpanded(false); page.open(value, direct ? { workspace: null, chat: null } : undefined) }
   const total = listing.data?.total ?? 0
-  const compose = !!mine.length && <Button className="min-h-11 xl:border xl:border-rail-faint/60! xl:bg-rail-2 xl:text-white xl:hover:bg-rail-3 xl:focus-visible:ring-white xl:focus-visible:ring-offset-rail" onClick={() => show('new')}><PenLine aria-hidden className="size-4" />{t(prefix + 'write')}</Button>
-  const newBook = canStartLedgerBook(has, user) && <Link to={serviceHref(LEDGER_BOOK_SERVICE)}
-    state={ledgerReturnState({ box, folder: recordFolder })} aria-label={t('ledger.booksDesk.newBook')} title={t('ledger.booksDesk.newBook')}
-    className={buttonVariants({ variant: 'outline', className: 'min-h-11 max-xl:w-11 max-xl:px-0 xl:border-rail-line! xl:bg-transparent xl:text-rail-text xl:hover:bg-rail-2 xl:hover:text-white xl:focus-visible:ring-white xl:focus-visible:ring-offset-rail' })}>
-    <FilePlus2 aria-hidden className="size-4" /><span className="max-xl:sr-only">{t('ledger.booksDesk.newBook')}</span>
-  </Link>
+  const compose = !!mine.length && <Button title={t(prefix + 'write')} className="min-h-11 max-sm:w-11 max-sm:px-0 xl:border xl:border-rail-faint/60! xl:bg-rail-2 xl:text-white xl:hover:bg-rail-3 xl:focus-visible:ring-white xl:focus-visible:ring-offset-rail" onClick={() => show('new')}><PenLine aria-hidden className="size-4" /><span className="max-sm:sr-only">{t(prefix + 'write')}</span></Button>
+  const papers = ledgerPaperServices(has, user)
+  const newPapers = papers.map(service => {
+    const Icon = service === 'Report' ? ClipboardPlus : FilePlus2
+    const label = t(`ledger.booksDesk.${service === 'Report' ? 'newReport' : 'newBook'}`)
+    return <Link key={service} to={serviceHref(service)}
+      state={ledgerReturnState({ box, folder: recordFolder })} aria-label={label} title={label}
+      className={buttonVariants({ variant: 'outline', className: 'min-h-11 max-xl:w-11 max-xl:px-0 xl:border-rail-line! xl:bg-transparent xl:text-rail-text xl:hover:bg-rail-2 xl:hover:text-white xl:focus-visible:ring-white xl:focus-visible:ring-offset-rail' })}>
+      <Icon aria-hidden className="size-4" /><span className="max-xl:sr-only">{label}</span>
+    </Link>
+  })
   const title = recordFolder ? openFolder?.name ?? t('ledger.booksDesk.folders.folder') : t(desk + (direct ? 'direct' : folder ? 'filed' : box))
   const directParams = new URLSearchParams({ tab: 'books', workspace: 'direct' })
   if (requested !== null) directParams.set('department', requested)
@@ -408,8 +413,8 @@ export function PostDesk({ direct, settings }: {
   )}>
     {switcher && <div className={cn('min-w-0 flex-1 sm:max-w-[236px]', !full && 'xl:flex-none xl:px-3 xl:pt-3')}>{switcher}</div>}
     {!full && <>
-      {(compose || newBook) && <div className={cn('hidden gap-2 px-3 xl:grid', !switcher && 'pt-3')}>{compose}{newBook}</div>}
-      <div className={cn('hidden min-h-0 flex-1 xl:flex', !switcher && !compose && !newBook && 'pt-3')}>{rail}</div>
+      {(compose || papers.length > 0) && <div className={cn('hidden gap-2 px-3 xl:grid', !switcher && 'pt-3')}>{compose}{newPapers}</div>}
+      <div className={cn('hidden min-h-0 flex-1 xl:flex', !switcher && !compose && !papers.length && 'pt-3')}>{rail}</div>
     </>}
     {settings && <div className={cn('ms-auto shrink-0', !full && 'xl:ms-0 xl:border-t xl:border-rail-line! xl:px-2 xl:py-1 xl:[&>a]:justify-start xl:[&>a]:px-2 xl:[&>a:focus-visible]:outline-rail-text!')}>{settings}</div>}
   </div>
@@ -423,7 +428,7 @@ export function PostDesk({ direct, settings }: {
       <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5">
         {navigation}
         <h2 className="hidden min-w-0 truncate text-base font-semibold xl:block"><bdi>{title}</bdi> <span className="ms-1 text-xs font-normal tabular-nums text-muted-foreground">{listing.data && total}</span></h2>
-        <div className="flex items-center gap-1"><div className="flex gap-1 xl:hidden">{compose}{newBook}</div><SelectMode selection={selection} /></div>
+        <div className="flex items-center gap-1"><div className="flex gap-1 xl:hidden">{compose}{newPapers}</div><SelectMode selection={selection} /></div>
       </div>
       {openFolder && <RecordFolderHeader key={openFolder.id} folder={openFolder} />}
       <div className="flex shrink-0 items-center gap-1 border-b px-3 py-1.5">

@@ -1,5 +1,5 @@
 /**
- * "New book" from the Books Ledger desk.
+ * "New book" and "New report" from the Books Ledger desk and its composer.
  *
  * The desk place to come back to rides the history entry's router state as a
  * validated folder or account-bound draft, never as an arbitrary path. A
@@ -15,8 +15,13 @@ import { scopedRoleOf } from '@/lib/scopedRole'
 export const LEDGER_BOXES = ['inbox', 'review', 'sent', 'drafts', 'done', 'archived', 'team'] as const
 export type LedgerBox = typeof LEDGER_BOXES[number]
 
-/** The one service the desk creates books with. */
-export const LEDGER_BOOK_SERVICE = 'General Book'
+/** The services the desk writes papers with. Both are written in Word. */
+export const LEDGER_PAPER_SERVICES = ['General Book', 'Report'] as const
+export type LedgerPaperService = typeof LEDGER_PAPER_SERVICES[number]
+
+export function isLedgerPaperService(service: string | null): service is LedgerPaperService {
+  return LEDGER_PAPER_SERVICES.some((id) => id === service)
+}
 
 export type BooksLedgerPlace = {
   draftId: number
@@ -34,16 +39,15 @@ type User = (Pick<SessionUser, 'scoped_role'> & Partial<Pick<SessionUser, 'id'>>
 const STATE_KEY = 'booksLedgerReturn'
 
 /**
- * New book needs the Books Ledger desk (`books.ledger`, no scoped role), the
- * General Book service, and the Word path end to end: `books.create` reserves
- * the reference, `books.edit` or `books.author` opens and finishes the Word session.
+ * The papers this person can start here. Each needs the Books Ledger desk
+ * (`books.ledger`, no scoped role), its own service, and the Word path end to end:
+ * `books.create` starts the paper, `books.edit` or `books.author` opens and
+ * finishes the Word session.
  */
-export function canStartLedgerBook(has: Has, user: User): boolean {
-  return scopedRoleOf(user) === null
-    && has(BOOKS_LEDGER_CAP)
-    && isQuickActionAllowed(LEDGER_BOOK_SERVICE, has)
-    && has('books.create')
-    && (has('books.edit') || has('books.author'))
+export function ledgerPaperServices(has: Has, user: User): LedgerPaperService[] {
+  if (scopedRoleOf(user) !== null || !has(BOOKS_LEDGER_CAP) || !has('books.create')
+    || !(has('books.edit') || has('books.author'))) return []
+  return LEDGER_PAPER_SERVICES.filter((service) => isQuickActionAllowed(service, has))
 }
 
 /** Router state that carries the place across one navigation. */

@@ -768,19 +768,20 @@ describe('ApplicationPage New book from the Ledger Books desk', () => {
 
   /** The desk entry sits under the service form, as after pressing New book. */
   function openService(templateId: string, state?: unknown): void {
+    const slug = { 'General Book': 'general_book', Report: 'report' }[templateId] ?? 'acknowledgment_form'
     mockedApi.listTemplates.mockResolvedValue({
       items: [{ id: templateId, name_en: templateId, name_ar: templateId, category: 'admin' }],
     } as never)
     mockedApi.getTemplateFields.mockResolvedValue({
       meta: {},
-      fields: templateId === 'Report' ? [] : [{ id: 'body', type: 'arabic_rich_full' }],
+      fields: templateId === 'General Book' ? [{ id: 'body', type: 'arabic_rich_full' }] : [],
       attachment_slots: [],
     } as never)
     mockedApi.createWordBook.mockResolvedValue({ book_id: 99 } as never)
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <MemoryRouter
-          initialEntries={['/ledger?folder=3&tab=books', { pathname: `/services/${templateId === 'Report' ? 'report' : 'general_book'}`, state }]}
+          initialEntries={['/ledger?folder=3&tab=books', { pathname: `/services/${slug}`, state }]}
           initialIndex={1}
         >
           <Routes>
@@ -800,9 +801,9 @@ describe('ApplicationPage New book from the Ledger Books desk', () => {
     await waitFor(() => expect(screen.getByLabelText('location')).toHaveTextContent('/books/99/word'))
   }
 
-  it('carries the saved compose draft into its own General Book session', async () => {
+  it.each(['General Book', 'Report'])('carries the saved compose draft into its own %s session', async (service) => {
     const state = { booksLedgerReturn: { accountId: 8, draftId: 29, revision: 5 } }
-    openService('General Book', state)
+    openService(service, state)
     await reserve(userEvent.setup())
     expect(JSON.parse(screen.getByLabelText('router state').textContent ?? '')).toEqual(state)
   })
@@ -848,11 +849,8 @@ describe('ApplicationPage New book from the Ledger Books desk', () => {
   })
 
   it('never carries the desk place into another service', async () => {
-    const user = userEvent.setup()
-    openService('Report', fromFolder)
+    openService('Acknowledgment Form', fromFolder)
     expect(await screen.findByRole('button', { name: en.application.servicesTitle })).toBeVisible()
     expect(screen.queryByRole('button', { name: en.ledger.booksDesk.backToList })).not.toBeInTheDocument()
-    await reserve(user)
-    expect(screen.getByLabelText('router state')).toHaveTextContent('null')
   })
 })

@@ -216,6 +216,12 @@ def test_letter_requires_word_creation_and_a_writable_category(
     assert {a["key"] for a in actions} == {"new_leave", "add_reminder"}
 
 
+def test_letter_does_not_depend_on_what_is_shown_in_records(api_db: Session) -> None:
+    hidden = tuple(f"books.category.{tab}/1" for tab in range(1, 16))
+    user = _user(api_db, "writer@test.ae", "manager", deny=hidden)
+    assert "new_letter" in {a["key"] for a in _ask(api_db, user, "letter")["actions"]}
+
+
 def test_leave_needs_its_record_category(api_db: Session) -> None:
     user = _user(api_db, "no-leave@test.ae", "manager", deny=("books.category.3/1",))
     api_db.add(Employee(id="G9004", name_en="Salem", status="Active"))

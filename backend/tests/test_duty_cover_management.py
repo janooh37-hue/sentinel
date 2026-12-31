@@ -252,7 +252,9 @@ def test_reading_letter_reference_is_independent_of_issuing_it(
     row = _seed(api_db, employee, cover_clock.now + timedelta(hours=1))
     api_db.add(BookCategory(id="GS", prefix="GS"))
     api_db.flush()
-    book = Book(category_id="GS", ref_number="GS-123", classification_code="12/1")
+    book = Book(
+        category_id="GS", ref_number="GS-123", classification_code="12/1", subject="General Book"
+    )
     api_db.add(book)
     api_db.flush()
     row.letter_book_id = book.id
@@ -275,6 +277,12 @@ def test_reading_letter_reference_is_independent_of_issuing_it(
         perm_service.set_user_override(api_db, viewer.id, cap, "grant")
     visible = client.get(_BASE, params=ended).json()[0]
     assert (visible["letter_book_id"], visible["letter_ref"]) == (book.id, book.ref_number)
+    # A hidden category keeps other people's letters closed, never his own.
+    perm_service.set_user_override(api_db, viewer.id, "books.category.12/1", "deny")
+    book.created_by_user_id = viewer.id
+    api_db.commit()
+    own = client.get(_BASE, params=ended).json()[0]
+    assert (own["letter_book_id"], own["letter_ref"]) == (book.id, book.ref_number)
     book.deleted_at = cover_clock.now
     api_db.commit()
     deleted = client.get(_BASE, params=ended).json()[0]

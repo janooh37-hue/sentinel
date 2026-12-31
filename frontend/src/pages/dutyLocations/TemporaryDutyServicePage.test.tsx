@@ -557,7 +557,7 @@ describe('temporary duty cover service', () => {
     expect(highlightedRow).toHaveAttribute('data-highlighted', 'true')
   })
 
-  it.each(['books.servicerecords.General Book', 'books.category.12/1'])(
+  it.each(['books.servicerecords.General Book', 'books.writecategory.12/1'])(
     'hides the letter section when %s is missing',
     async (missingCap) => {
       installApi(LETTER_CAPS.filter((cap) => cap !== missingCap))

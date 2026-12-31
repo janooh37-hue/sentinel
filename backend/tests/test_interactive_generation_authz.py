@@ -49,8 +49,8 @@ def test_publication_denial_is_atomic_and_authorized_actor_succeeds(
     denied,
     monkeypatch,
 ):
-    if denied == "classification" and entrance != "maintenance":
-        pytest.skip("Only the General Book entrance applies classification authorization")
+    if denied == ("category" if entrance == "maintenance" else "classification"):
+        pytest.skip("A General Book answers to its write category, other forms to the record one")
     env = gen_env
     db = env.db
     db.add(UserPermission(user_id=env.user.id, capability="vehicles.edit", effect="grant"))
@@ -74,7 +74,7 @@ def test_publication_denial_is_atomic_and_authorized_actor_succeeds(
     capability = {
         "category": f"books.category.{category}",
         "service": f"books.service.{service}",
-        "classification": "books.category.11/1",
+        "classification": "books.writecategory.11/1",
     }.get(denied, denied)
     # Books Ledger alone also authorizes publication.
     denials = [capability, "books.ledger"] if denied == "books.view" else [capability]
