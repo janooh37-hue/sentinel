@@ -17,13 +17,7 @@ import { courseName, trainingHref } from '@/lib/training'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { getRecentEmployees } from '@/lib/employeeRecents'
 import { pickEmployeeName } from '@/lib/employeeName'
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-/** First two characters of `name` — used for avatar initials. */
-function twoChars(name: string): string {
-  return name.slice(0, 2)
-}
+import { DefaultAvatar } from './DefaultAvatar'
 
 // ─── Shared shortcut section ──────────────────────────────────────────────────
 
@@ -74,13 +68,11 @@ function HCardHead({
 
 function Chip({
   onClick,
-  avatar,
   label,
   meta,
   metaWarn = false,
 }: {
   onClick: () => void
-  avatar: string
   label: string
   meta?: string
   metaWarn?: boolean
@@ -91,12 +83,7 @@ function Chip({
       onClick={onClick}
       className="flex w-full cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-start text-white hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white pointer-coarse:min-h-11"
     >
-      <span
-        aria-hidden
-        className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-full bg-white/[.15] text-[10.5px] font-bold"
-      >
-        {avatar}
-      </span>
+      <DefaultAvatar className="h-[26px] w-[26px] shrink-0 rounded-full overflow-hidden" />
       <bdi className="min-w-0 flex-1 truncate text-[0.82em] font-medium">{label}</bdi>
       {meta != null && (
         <span
@@ -231,7 +218,6 @@ export function LookupHeroCards({ onSelectRecent, onOpenProfile, extraCard }: Pr
                 <Chip
                   key={emp.id}
                   onClick={() => onSelectRecent(emp.id)}
-                  avatar={twoChars(name)}
                   label={name}
                   meta={emp.id}
                 />
@@ -264,7 +250,6 @@ export function LookupHeroCards({ onSelectRecent, onOpenProfile, extraCard }: Pr
                   <Chip
                     key={`${item.employee_id}-${item.doc_type}-${item.course_id ?? ''}`}
                     onClick={() => item.course_id == null ? onOpenProfile(item.employee_id) : void navigate(trainingHref({ course_id: item.course_id }))}
-                    avatar={twoChars(name)}
                     label={`${name} — ${docLabel}`}
                     meta={t('employees.lookup.daysLeft', { count: item.days_remaining })}
                     metaWarn

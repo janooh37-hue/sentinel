@@ -237,7 +237,7 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
           tone: nextStep.primary === id ? 'primary' : 'plain',
           icon: <PenLine className={ICON} aria-hidden="true" />,
           label: t('books.pane.continueDraft'),
-          reasonKey: caps.canEditScopedWord ? 'books.word.needsPc' : nextStep.disabled?.continueEditing,
+          reasonKey: caps.revisesInWord ? 'books.word.needsPc' : nextStep.disabled?.continueEditing,
           onClick: actions.handleRevise,
         }
       case 'revise':
@@ -246,7 +246,7 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
           tone: 'primary',
           icon: <CornerUpLeft className={cn(ICON, '-scale-x-100')} aria-hidden="true" />,
           label: t('books.pane.revise'),
-          reasonKey: caps.canEditScopedWord ? 'books.word.needsPc' : nextStep.disabled?.revise,
+          reasonKey: caps.revisesInWord ? 'books.word.needsPc' : nextStep.disabled?.revise,
           onClick: actions.handleRevise,
         }
       case 'scanSigned':

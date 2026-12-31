@@ -527,7 +527,7 @@ function Shell(): React.JSX.Element {
               />
               <Route
                 path="/books/:id/word"
-                element={<RequireCapability cap="books.edit"><WordSessionPage /></RequireCapability>}
+                element={<RequireAnyCapability caps={['books.edit', 'books.author']}><WordSessionPage /></RequireAnyCapability>}
               />
               {/* Pending approval/reviewer assignment is row authority even
                   without global book caps; the API owns that decision. */}

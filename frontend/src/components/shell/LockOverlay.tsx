@@ -6,6 +6,7 @@ import { WeatherCondition, WeatherGlyph } from '@/components/WeatherCondition'
 import { Lock } from 'lucide-react'
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import {
   api,
   apiErrorMessage,
@@ -296,7 +297,6 @@ function DesktopLockScreen({ now, ...unlock }: LockPasswordActions & { now: Date
   const sky = useLockSky(now, isAr, user?.id)
 
   const email = user?.email
-  const initials = (identity?.name_en?.[0] ?? email?.split('@')[0]?.[0] ?? '?').toUpperCase()
   const displayName = identity?.linked
     ? (isAr ? identity.name_ar : identity.name_en) ?? identity.name_en
     : email
@@ -352,7 +352,9 @@ function DesktopLockScreen({ now, ...unlock }: LockPasswordActions & { now: Date
             </div>
             <Avatar className="lock-avatar">
               {identity?.photo_url && <AvatarImage src={identity.photo_url} alt="" />}
-              <AvatarFallback>{initials}</AvatarFallback>
+              <AvatarFallback>
+                <DefaultAvatar />
+              </AvatarFallback>
             </Avatar>
             <bdi className="lock-name">{displayName}</bdi>
             <p className="lock-cheer">{cheerText}</p>

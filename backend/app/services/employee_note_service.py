@@ -11,8 +11,9 @@ from app.api.errors import AppError, NotFoundError, ValidationFailedError
 from app.core.clock import utcnow
 from app.core.roles import ADMIN_ROLE
 from app.db.models import Employee, EmployeeNote, User
+from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee_notes import EmployeeNoteCreate, EmployeeNotePatch, EmployeeNoteRead
-from app.services import book_service, perm_service
+from app.services import book_service
 
 
 def _employee_or_404(db: Session, employee_id: str) -> Employee:
@@ -20,17 +21,6 @@ def _employee_or_404(db: Session, employee_id: str) -> Employee:
     if row is None:
         raise NotFoundError("EMPLOYEE_NOT_FOUND", f"Employee {employee_id!r} does not exist")
     return row
-
-
-def _require_note_read(db: Session, user: User) -> None:
-    if not perm_service.has_capability(
-        db, user, "employees.view"
-    ) or not perm_service.has_capability(db, user, "employees.edit"):
-        raise AppError(
-            "FORBIDDEN",
-            "Reading notes requires employees.view and employees.edit.",
-            http_status=403,
-        )
 
 
 def _notes_read(db: Session, rows: Sequence[EmployeeNote], user: User) -> list[EmployeeNoteRead]:
@@ -56,7 +46,6 @@ def _notes_read(db: Session, rows: Sequence[EmployeeNote], user: User) -> list[E
 
 def list_notes(db: Session, user: User, employee_id: str) -> list[EmployeeNoteRead]:
     _employee_or_404(db, employee_id)
-    _require_note_read(db, user)
     rows = db.scalars(
         select(EmployeeNote)
         .where(EmployeeNote.employee_id == employee_id)
@@ -70,6 +59,9 @@ def list_notes(db: Session, user: User, employee_id: str) -> list[EmployeeNoteRe
 def create_note(
     db: Session, user: User, employee_id: str, body: EmployeeNoteCreate
 ) -> EmployeeNoteRead:
+    # Serialize replacement before reading the old pin, even when there is none.
+    if body.pinned:
+        begin_immediate_if_idle(db)
     _employee_or_404(db, employee_id)
     text = body.body.strip()
     if not text:
@@ -106,6 +98,7 @@ def _get_note(db: Session, employee_id: str, note_id: int) -> EmployeeNote:
 def patch_note(
     db: Session, user: User, employee_id: str, note_id: int, body: EmployeeNotePatch
 ) -> EmployeeNoteRead:
+    begin_immediate_if_idle(db)
     row = _get_note(db, employee_id, note_id)
     if body.pinned:
         for other in db.scalars(

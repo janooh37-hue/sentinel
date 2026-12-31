@@ -241,7 +241,7 @@ function RecordHeaderBar({ book, caps, view, actions }: RecordPieceProps): React
   const chrome = useRecordChrome()
   const railDocked = useRailDocked()
   const [subjectOpen, setSubjectOpen] = useState(false)
-  const { isScopedRole, canEditScopedWord, canMark } = caps
+  const { isScopedRole, canEditScopedWord, revisesInWord, canMark } = caps
   const {
     bookId,
     isMobile,
@@ -351,7 +351,7 @@ function RecordHeaderBar({ book, caps, view, actions }: RecordPieceProps): React
     compact = false,
   ): React.JSX.Element | null => {
     const reasonKey = step_.disabled?.[id]
-    const reason = canEditScopedWord && isMobile && (id === 'continueEditing' || id === 'revise')
+    const reason = revisesInWord && isMobile && (id === 'continueEditing' || id === 'revise')
       ? t('books.word.needsPc')
       : reasonKey ? t(reasonKey) : undefined
     switch (id) {

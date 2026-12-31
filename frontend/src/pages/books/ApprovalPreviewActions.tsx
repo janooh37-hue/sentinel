@@ -24,7 +24,7 @@ export function ApprovalPreviewActions({ item, onClose, reviewOnly = false }: { 
   const { has } = useCapabilities()
   const mobile = useIsMobile()
   const canApprove = !reviewOnly && has('books.approve')
-  const canEdit = item.access_scope === 'full' && !scopedRoleOf(user) && has('books.edit')
+  const canEdit = item.access_scope === 'full' && !scopedRoleOf(user) && (has('books.edit') || has('books.author'))
   const detail = useQuery({
     queryKey: ['books', 'detail', item.book_id, item.version_id ?? null],
     queryFn: () => api.getBook(item.book_id, item.version_id ?? undefined),

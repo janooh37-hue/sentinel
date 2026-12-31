@@ -18,14 +18,18 @@ from app.schemas.employee_notes import (
 )
 from app.services import employee_note_service
 
-router = APIRouter(prefix="/employees", tags=["employees"])
+router = APIRouter(
+    prefix="/employees",
+    tags=["employees"],
+    dependencies=[Depends(require_capability("employees.view"))],
+)
 
 
 @router.get("/{employee_id}/notes", response_model=EmployeeNoteList)
 def list_employee_notes(
     employee_id: str,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_capability("employees.view"))],
+    user: Annotated[User, Depends(require_capability("employees.edit"))],
 ) -> EmployeeNoteList:
     return EmployeeNoteList(items=employee_note_service.list_notes(db, user, employee_id))
 

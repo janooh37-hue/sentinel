@@ -30,6 +30,7 @@ from app.config import get_settings
 from app.core import security
 from app.core.roles import (
     ADMIN_ROLE,
+    CORRESPONDENT_ROLE,
     FLEET_REPORTER_ROLE,
     INMATE_REPORTER_ROLE,
     MANAGER_ROLE,
@@ -57,7 +58,14 @@ LOCKOUT_MINUTES = 15
 SESSION_TTL = timedelta(days=7)
 # Refresh ``last_seen_at`` at most this often to avoid a commit on every request.
 SESSION_TOUCH_INTERVAL = timedelta(seconds=60)
-_VALID_ROLES = (OPERATOR_ROLE, MANAGER_ROLE, ADMIN_ROLE, INMATE_REPORTER_ROLE, FLEET_REPORTER_ROLE)
+_VALID_ROLES = (
+    OPERATOR_ROLE,
+    MANAGER_ROLE,
+    ADMIN_ROLE,
+    INMATE_REPORTER_ROLE,
+    FLEET_REPORTER_ROLE,
+    CORRESPONDENT_ROLE,
+)
 
 
 def _utcnow() -> datetime:

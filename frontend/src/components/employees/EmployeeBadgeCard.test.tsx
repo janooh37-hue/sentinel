@@ -43,9 +43,9 @@ describe('EmployeeBadgeCard', () => {
     expect(screen.getByText(/active/i)).toBeInTheDocument()
   })
 
-  it('falls back to name initials when there is no photo', () => {
+  it('shows the default picture when there is no photo', () => {
     renderBadge()
-    expect(screen.getByText('AA')).toBeInTheDocument()
+    expect(screen.getByTestId('default-avatar')).toBeInTheDocument()
     expect(screen.queryByRole('img', { name: '' })).not.toBeInTheDocument()
   })
 

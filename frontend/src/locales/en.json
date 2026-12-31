@@ -7117,6 +7117,9 @@
     "openNewTab": "Open in new tab"
   },
   "errors": {
+    "reportWordOnly": "Your account writes Reports only in Word.",
+    "bookChanged": "This record changed while it was being saved. Reload it and try again.",
+    "reportSignatureRequired": "Save your signature before writing a Report.",
     "generic": "Something went wrong",
     "network": "Could not reach the server",
     "managerInactive": "The chosen signing manager is no longer active. Choose another manager.",
@@ -7752,6 +7755,11 @@
     }
   },
   "application": {
+    "ownSigner": {
+      "label": "Signer",
+      "signatureAlt": "Your signature",
+      "add": "Add your signature"
+    },
     "title": "Application",
     "eyebrow": "Documents",
     "heading": "Generate document",
@@ -9384,7 +9392,9 @@
         "inmate_reporter": "Inmate violation reporter",
         "inmate_reporterHint": "Create and track inmate violation reports",
         "fleet_reporter": "Fleet reporter",
-        "fleet_reporterHint": "Manage fleet records and submit vehicle papers for approval"
+        "fleet_reporterHint": "Manage fleet records and submit vehicle papers for approval",
+        "correspondent": "Correspondence author",
+        "correspondentHint": "For guards and supervisors: Books Ledger, General Books and Reports. They open only papers they wrote, received or review."
       }
     },
     "active": {
@@ -9492,7 +9502,8 @@
       "manager": "Manager",
       "operator": "Operator",
       "inmate_reporter": "Inmate violation reporter",
-      "fleet_reporter": "Fleet reporter"
+      "fleet_reporter": "Fleet reporter",
+      "correspondent": "Correspondence author"
     },
     "lineManager": {
       "label": "Line manager",

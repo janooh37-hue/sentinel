@@ -4,10 +4,9 @@
  * Matches the prototype's `.mi` row (docs/prototypes/ledger-outlook-redesign.html):
  *   [32px avatar] [who · subject · snippet] [date + 📎 ★ icons]
  *
- * - Avatar: 32×32 round, direction-colored gradient (green=incoming /
- *   amber=outgoing / blue=internal — the `--*-grad-*` tokens from Task 2);
- *   employee photo overlay when `related_employee_id` resolves, colored-initials
- *   fallback otherwise (same overlay trick as `LedgerRow`).
+ * - Avatar: 32×32 round default picture, with a direction-colored ring
+ *   (green=incoming / amber=outgoing / blue=internal — the `--*-grad-*` tokens);
+ *   employee photo overlays it when `related_employee_id` resolves.
  * - Sender: `counterparty` (the list item carries no separate name fields, so
  *   `counterparty` is the resolved sender name).
  * - Subject + one-line `snippet` (truncated), date, 📎 attachment marker,
@@ -23,17 +22,18 @@ import { Clock, Paperclip, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { StarButton } from '@/components/ledger/StarButton'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import type { LedgerListItem } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { FlagPopover } from './FlagPopover'
 import { isOverdue } from './useFlagMutations'
 import { OUTLOOK_PENDING_TAG } from './mailboxTypes'
 
-/** Direction → avatar gradient (matches the prototype's `.av.in/.out/.int`). */
-const AVATAR_GRAD: Record<string, string> = {
-  incoming: 'from-green-grad-a to-green-grad-b',
-  outgoing: 'from-amber-grad-a to-amber-grad-b',
-  internal: 'from-blue-grad-a to-blue-grad-b',
+/** Direction → avatar ring colour (green=incoming, amber=outgoing, blue=internal). */
+const AVATAR_RING: Record<string, string> = {
+  incoming: 'ring-green-grad-a',
+  outgoing: 'ring-amber-grad-a',
+  internal: 'ring-blue-grad-a',
 }
 
 interface MessageListRowProps {
@@ -142,8 +142,7 @@ export function MessageListRow({
       )}
       <Avatar
         photoUrl={resolvedPhotoUrl}
-        name={entry.counterparty}
-        gradient={AVATAR_GRAD[entry.direction] ?? AVATAR_GRAD.internal}
+        ring={AVATAR_RING[entry.direction] ?? AVATAR_RING.internal}
       />
 
       <span className="min-w-0">
@@ -222,28 +221,23 @@ export function MessageListRow({
 
 interface AvatarProps {
   photoUrl: string | null
-  name: string
-  gradient: string
+  ring: string
 }
 
-function Avatar({ photoUrl, name, gradient }: AvatarProps): React.JSX.Element {
-  // Render both the gradient-initial circle and the <img>, swapping visibility
-  // on image error so the 32px column width stays stable either way.
+function Avatar({ photoUrl, ring }: AvatarProps): React.JSX.Element {
   return (
-    <div className="relative h-8 w-8 shrink-0">
-      <div
-        className={cn(
-          'absolute inset-0 grid place-items-center rounded-full bg-gradient-to-br text-[0.72em] font-bold tracking-wide text-white',
-          gradient,
-        )}
-      >
-        {initialOf(name)}
-      </div>
+    <div
+      className={cn(
+        'relative h-8 w-8 shrink-0 overflow-hidden rounded-full ring-2',
+        ring,
+      )}
+    >
+      <DefaultAvatar />
       {photoUrl && (
         <img
           src={photoUrl}
           alt=""
-          className="relative h-8 w-8 rounded-full object-cover"
+          className="absolute inset-0 h-full w-full object-cover"
           loading="lazy"
           onError={(e) => {
             e.currentTarget.style.display = 'none'
@@ -252,12 +246,6 @@ function Avatar({ photoUrl, name, gradient }: AvatarProps): React.JSX.Element {
       )}
     </div>
   )
-}
-
-function initialOf(s?: string | null): string {
-  if (!s) return '·'
-  const trimmed = s.trim()
-  return trimmed.charAt(0).toUpperCase() || '·'
 }
 
 const ENTITY_RE = /&amp;|&lt;|&gt;|&quot;|&#39;|&nbsp;/g

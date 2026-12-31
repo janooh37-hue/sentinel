@@ -4,7 +4,7 @@
  *
  * Fed a single G-number, it fetches `getEmployeeDetail(id)` (one call →
  * employee + stats + recent_activity) and renders ONLY fields the API actually
- * backs (the plan's BACKED-vs-OMIT table): photo/initials avatar, AR/EN name,
+ * backs (the plan's BACKED-vs-OMIT table): photo/default avatar, AR/EN name,
  * `G# · role · department` (department — there is NO "site" field, so we do not
  * fabricate one), a status badge, a 2×2 facts grid (Joined+tenure · Mobile ·
  * Nationality · Leave balance — null → "—", never invented), a document-expiry
@@ -32,6 +32,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { pickPosition } from '@/lib/employeePosition'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { Badge } from '@/components/ui/badge'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { activityEmoji, expiryAlert, leaveBalanceLabel } from './contextResolve'
 
@@ -54,16 +55,6 @@ const STATUS_TONE: Record<EmployeeStatus, 'active' | 'warning' | 'danger' | 'inf
   Terminated: 'danger',
   Transferred: 'info',
   Loaned: 'active',
-}
-
-/** First letters of the first two name parts — avatar fallback. */
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? '')
-    .join('')
 }
 
 const DASH = '—'
@@ -111,15 +102,10 @@ export function ContextPersonCard({ employeeId, onNavigate, onEmail }: Props): R
         data-testid="cx-person-header"
         className="flex w-full items-center gap-3 p-3.5 text-start transition-colors hover:bg-surface-tinted"
       >
-        {/* Initials sit behind the photo so a missing/slow image never flashes
-            a broken icon — the <img> just stays hidden on error. */}
-        <span className="relative h-12 w-12 flex-none">
-          <span
-            aria-hidden
-            className="absolute inset-0 flex items-center justify-center rounded-xl bg-gradient-to-br from-[var(--green-grad-a)] to-[var(--green-grad-b)] text-base font-bold text-white"
-          >
-            {initials(headerName)}
-          </span>
+        {/* The default picture sits behind the photo so a missing or slow image
+            never flashes a broken icon — the <img> just stays hidden on error. */}
+        <span className="relative h-12 w-12 flex-none overflow-hidden rounded-xl">
+          <DefaultAvatar className="rounded-xl" />
           {emp?.has_photo && (
             <img
               src={`/api/v1/employees/${encodeURIComponent(employeeId)}/photo`}
@@ -127,7 +113,7 @@ export function ContextPersonCard({ employeeId, onNavigate, onEmail }: Props): R
                 e.currentTarget.style.display = 'none'
               }}
               alt={headerName}
-              className="relative h-12 w-12 rounded-xl object-cover"
+              className="absolute inset-0 h-12 w-12 rounded-xl object-cover"
             />
           )}
         </span>

@@ -36,14 +36,14 @@ const STATE_KEY = 'booksLedgerReturn'
 /**
  * New book needs the Books Ledger desk (`books.ledger`, no scoped role), the
  * General Book service, and the Word path end to end: `books.create` reserves
- * the reference, `books.edit` opens and finishes the Word session.
+ * the reference, `books.edit` or `books.author` opens and finishes the Word session.
  */
 export function canStartLedgerBook(has: Has, user: User): boolean {
   return scopedRoleOf(user) === null
     && has(BOOKS_LEDGER_CAP)
     && isQuickActionAllowed(LEDGER_BOOK_SERVICE, has)
     && has('books.create')
-    && has('books.edit')
+    && (has('books.edit') || has('books.author'))
 }
 
 /** Router state that carries the place across one navigation. */

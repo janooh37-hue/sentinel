@@ -214,10 +214,9 @@
   border: 1px solid var(--hairline);
 }
 .gssg-login .user-card__ava {
-  width: 40px; height: 40px; border-radius: 99px;
-  background: var(--primary); color: #fff;
+  width: 40px; height: 40px; border-radius: 99px; overflow: hidden;
   display: inline-flex; align-items: center; justify-content: center;
-  font-family: var(--font-mono); font-size: 13px; font-weight: 600; flex-shrink: 0;
+  flex-shrink: 0;
 }
 .gssg-login .user-card__body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .gssg-login .user-card__name {
@@ -256,9 +255,9 @@
 }
 [dir="rtl"] .gssg-login .picker__row:hover { transform: translateX(-2px); }
 .gssg-login .picker__ava {
-  width: 36px; height: 36px; border-radius: 99px; color: #fff;
+  width: 36px; height: 36px; border-radius: 99px; overflow: hidden;
   display: inline-flex; align-items: center; justify-content: center;
-  font-family: var(--font-mono); font-size: 12px; font-weight: 600; flex-shrink: 0;
+  flex-shrink: 0;
 }
 .gssg-login .picker__body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .gssg-login .picker__name { font-size: 13.5px; font-weight: 600; color: var(--text); }
