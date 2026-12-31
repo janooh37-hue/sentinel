@@ -12,7 +12,8 @@ import {
 } from 'lucide-react'
 
 import { siteToday } from '@/components/employees/useAttendanceAttention'
-import { api, type TodayItem } from '@/lib/api'
+import { api, type TodayItem, type TodaySource } from '@/lib/api'
+import { canOpenPapers } from '@/lib/paperAccess'
 
 export const todayQuery = queryOptions({
   queryKey: ['today'],
@@ -21,6 +22,17 @@ export const todayQuery = queryOptions({
   gcTime: 0,
   refetchOnMount: 'always',
 })
+
+// A capability refresh can succeed while the work list is still offline.
+export function canShowSource(key: TodaySource['key'], has: (cap: string) => boolean): boolean {
+  switch (key) {
+    case 'renewals': return has('expiry.view')
+    case 'scans': return has('documents.scan')
+    case 'tasks': return has('books.ledger')
+    case 'returned': return canOpenPapers(has)
+    case 'sign': return true // A pending review grants its own access.
+  }
+}
 
 // Compare calendar days, not local midnights. Read the site clock once per list.
 export function daysFromToday(): (iso: string) => number {

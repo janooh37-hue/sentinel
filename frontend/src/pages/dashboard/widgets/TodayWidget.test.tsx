@@ -25,8 +25,10 @@ const day = (offset: number) => {
 }
 const show = (data: TodayRead) => {
   vi.spyOn(api, 'getToday').mockResolvedValue(data)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['my-capabilities'], ['app.access', 'books.approve', 'documents.scan'])
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <TodayWidget tier="list" rows={6} />
       </MemoryRouter>
@@ -88,6 +90,23 @@ it('uses the site day for the default date on Today', async () => {
   expect(await screen.findByLabelText('Due')).toHaveValue('2026-12-31')
 })
 
+it('starts the next reminder on the current site day after a midnight save', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-30T19:59:00Z'))
+  vi.spyOn(api, 'getToday').mockResolvedValue(work)
+  vi.spyOn(api, 'createReminder').mockResolvedValue(reminder(3, 'Call', '2026-12-31'))
+  visit()
+  const input = await screen.findByPlaceholderText('Remind me to…')
+  vi.setSystemTime(new Date('2026-12-30T20:01:00Z'))
+  fireEvent.change(screen.getByLabelText('Due'), { target: { value: '2026-12-31' } })
+  fireEvent.change(input, { target: { value: 'Call' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await waitFor(() => expect(input).toHaveValue(''))
+  expect(screen.getByLabelText('Due')).toHaveValue('2026-12-31')
+  fireEvent.click(screen.getByText('Open person'))
+  expect(await screen.findByText('Profile')).toBeVisible()
+})
+
 it('includes the seventh day and labels late work on Home at site midnight', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-12-30T21:00:00Z'))
@@ -134,6 +153,43 @@ it('protects an unsaved reminder when opening work, including after a failed ref
   expect(await screen.findByText('Profile')).toBeVisible()
   await act(() => router.navigate(-1))
   expect(await screen.findByPlaceholderText('Remind me to…')).toHaveValue('')
+})
+
+it('keeps the guard active after choosing Today again', async () => {
+  vi.spyOn(api, 'getToday').mockResolvedValue(work)
+  const { router } = visit()
+  fireEvent.change(await screen.findByPlaceholderText('Remind me to…'), { target: { value: 'Check' } })
+  await act(() => router.navigate('/today'))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByDisplayValue('Check')).toBeVisible()
+  fireEvent.click(screen.getByText('Open person'))
+  expect(await screen.findByRole('dialog')).toBeVisible()
+})
+
+it.each(['/', '/today'])('hides revoked sources on %s even during a failed refresh', async path => {
+  const read = vi.spyOn(api, 'getToday').mockResolvedValue({
+    sources: [{ key: 'tasks', ok: true, items: [
+      { id: 'task:1', title: 'Payroll', kind: 'task', link: '/ledger', sort_date: day(0) },
+    ] }],
+    reminders: [reminder(1, 'Mine', day(0))],
+  })
+  const { client } = visit(path)
+  expect(await screen.findByText('Payroll')).toBeVisible()
+  read.mockRejectedValue(new ApiError(503, 'BUSY', 'Busy'))
+  await act(() => client.invalidateQueries({ queryKey: ['today'] }))
+  await act(async () => { client.setQueryData(['my-capabilities'], ['app.access']) })
+  await waitFor(() => expect(screen.queryByText('Payroll')).not.toBeInTheDocument())
+  expect(screen.getByText('Mine')).toBeVisible()
+})
+
+it('removes a stale row on a missing reminder response without clearing a new draft', async () => {
+  vi.spyOn(api, 'getToday').mockResolvedValueOnce(work).mockResolvedValue({ sources: [], reminders: [] })
+  vi.spyOn(api, 'patchReminder').mockRejectedValue(new ApiError(404, 'REMINDER_NOT_FOUND', 'Gone'))
+  visit()
+  fireEvent.change(await screen.findByPlaceholderText('Remind me to…'), { target: { value: 'Next call' } })
+  fireEvent.click(screen.getAllByRole('button', { name: 'Done' })[0])
+  await waitFor(() => expect(screen.queryByText('Call clinic')).not.toBeInTheDocument())
+  expect(screen.getByDisplayValue('Next call')).toBeVisible()
 })
 
 it('keeps newer edits after a delayed create succeeds', async () => {

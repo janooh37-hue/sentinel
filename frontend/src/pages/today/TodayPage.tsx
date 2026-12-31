@@ -4,7 +4,7 @@
  * source shows its own retry instead of an empty list.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import {
@@ -15,7 +15,7 @@ import {
   Plus,
   X,
 } from 'lucide-react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useBeforeUnload, useBlocker, useNavigate, useSearchParams } from 'react-router-dom'
 
 import {
   api,
@@ -29,7 +29,9 @@ import { useAuth } from '@/lib/authContext'
 import { canOpenPapers } from '@/lib/paperAccess'
 import { isRefusal } from '@/lib/queryFailure'
 import { lostAccess } from '@/pages/employees/useScopedRead'
-import { useDiscardGuard } from '@/pages/training/useDiscardGuard'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
@@ -40,7 +42,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { daysFromToday, todayIcon, todayQuery, todayText } from './todayItems'
+import { canShowSource, daysFromToday, todayIcon, todayQuery, todayText } from './todayItems'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/lib/toast'
 
@@ -67,6 +69,7 @@ type Row =
 type Draft = {
   text: string
   due: string
+  initialDue: string
   linkKind: 'none' | 'employee' | 'book'
   linkId: string
   linkQuery: string
@@ -74,6 +77,34 @@ type Draft = {
 }
 
 const noLink = { linkKind: 'none', linkId: '', linkQuery: '', reference: '' } as const
+
+function emptyDraft(): Draft {
+  const due = siteToday()
+  return { ...noLink, text: '', due, initialDue: due }
+}
+
+function ReminderGuard({ dirty, saving }: { dirty: boolean; saving: boolean }) {
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    (dirty || saving) && (nextLocation.pathname !== currentLocation.pathname || nextLocation.search !== currentLocation.search),
+  )
+  useBeforeUnload(event => { if (dirty || saving) event.preventDefault() })
+  const { t } = useTranslation()
+  useEffect(() => {
+    if (saving && blocker.state === 'blocked') blocker.reset()
+  }, [blocker, saving])
+  if (blocker.state !== 'blocked' || saving) return null
+  return (
+    <AlertDialog open onOpenChange={open => { if (!open) blocker.reset() }}>
+      <AlertDialogContent>
+        <AlertDialogTitle>{t('training.form.discardTitle')}</AlertDialogTitle>
+        <AlertDialogFooter>
+          <AlertDialogCancel onClick={blocker.reset}>{t('common.cancel')}</AlertDialogCancel>
+          <AlertDialogAction onClick={blocker.proceed}>{t('training.form.discard')}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
 
 export function TodayPage(): React.JSX.Element {
   const [params] = useSearchParams()
@@ -117,10 +148,9 @@ function TodayPageInner({
   const [filter, setFilter] = useState<Filter>('all')
   const canPeople = has('employees.view')
   const canRecords = canOpenPapers(has)
-  const [initialDue] = useState(() => siteToday())
   const [draft, setDraft] = useState<Draft>(() => ({
-    ...noLink, text: '', due: initialDue,
-    ...initialEmployeeId && canPeople ? { linkKind: 'employee', linkId: initialEmployeeId } : {},
+    ...emptyDraft(),
+    ...(initialEmployeeId && canPeople ? { linkKind: 'employee', linkId: initialEmployeeId } : {}),
   }))
   const { text, due, linkKind, linkId, linkQuery, reference } = draft
   const textInput = useRef<HTMLInputElement>(null)
@@ -163,6 +193,7 @@ function TodayPageInner({
 
   function reportError(error: unknown) {
     if (isRefusal(error)) void qc.resetQueries({ queryKey: todayQuery.queryKey })
+    else if (lostAccess(error) && error.code === 'REMINDER_NOT_FOUND') invalidate()
     toast.error(apiErrorMessage(error))
   }
 
@@ -175,14 +206,14 @@ function TodayPageInner({
         link_id: sent.linkId || null,
       }),
     onSuccess: (_, sent) => {
-      setDraft(current => current === sent ? { ...noLink, text: '', due: initialDue } : current)
+      const empty = emptyDraft()
+      setDraft(current => current === sent ? empty : current)
       invalidate()
       toast.success(t('today.reminderAdded'))
     },
     onError: reportError,
   })
-  const dirty = !!text || due !== initialDue || !!linkQuery || !!linkId && linkId !== initialEmployeeId
-  const guard = useDiscardGuard(dirty, create.isPending, () => navigate(-1))
+  const dirty = !!text || due !== draft.initialDue || !!linkQuery || (!!linkId && linkId !== initialEmployeeId)
   const patch = useMutation({
     mutationFn: ({ id, body }: { id: number; body: { done?: boolean; snooze_days?: number } }) =>
       api.patchReminder(id, body),
@@ -196,15 +227,17 @@ function TodayPageInner({
   })
 
   const data = query.data
-  const failedSources = data?.sources.filter((s) => !s.ok) ?? []
-  const rows = useMemo<Row[]>(() => {
-    const out: Row[] = []
-    for (const source of data?.sources ?? []) {
-      for (const item of source.items ?? []) out.push({ type: 'source', item, source: source.key })
+  const failedSources: TodaySource[] = []
+  const rows: Row[] = []
+  for (const source of data?.sources ?? []) {
+    if (!canShowSource(source.key, has)) continue
+    if (!source.ok) failedSources.push(source)
+    for (const item of source.items ?? []) {
+      if (item.kind === 'sign' && !has('books.approve')) continue
+      rows.push({ type: 'source', item, source: source.key })
     }
-    for (const reminder of data?.reminders ?? []) out.push({ type: 'reminder', reminder })
-    return out
-  }, [data])
+  }
+  for (const reminder of data?.reminders ?? []) rows.push({ type: 'reminder', reminder })
 
   const filteredRows = rows.filter((row) => {
     if (filter === 'all') return true
@@ -247,7 +280,7 @@ function TodayPageInner({
           <p className="mt-1 text-sm text-muted-foreground">{t('today.subtitle')}</p>
         </header>
 
-        {guard.confirm}
+        <ReminderGuard dirty={dirty} saving={create.isPending} />
         <form
           onSubmit={(event) => {
             event.preventDefault()
