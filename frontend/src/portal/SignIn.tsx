@@ -21,16 +21,29 @@ type Way = 'code' | 'id' | 'office'
 const STEPS: readonly Step[] = ['unlock', 'number', 'code', 'id', 'full_id', 'office']
 const WAY_STEP: Record<Way, Step> = { code: 'code', id: 'full_id', office: 'office' }
 const SIGN_IN_STATE = 'gssgPortalSignIn'
+const UNWIND_FALLBACK_MS = 500
 
-type SignInMark = { session: string; step: Step; identity: number }
+type SignInMark = { session: string; step: Step; identity: number; depth: number }
 
 function readMark(state: unknown): SignInMark | null {
   if (!state || typeof state !== 'object') return null
   const raw = (state as Record<string, unknown>)[SIGN_IN_STATE]
   if (!raw || typeof raw !== 'object') return null
-  const { session, step, identity } = raw as { session?: unknown; step?: unknown; identity?: unknown }
-  if (typeof session !== 'string' || typeof identity !== 'number' || !STEPS.includes(step as Step)) return null
-  return { session, step: step as Step, identity }
+  const { session, step, identity, depth } = raw as {
+    session?: unknown
+    step?: unknown
+    identity?: unknown
+    depth?: unknown
+  }
+  if (
+    typeof session !== 'string' ||
+    typeof identity !== 'number' ||
+    typeof depth !== 'number' ||
+    depth < 0 ||
+    !STEPS.includes(step as Step)
+  )
+    return null
+  return { session, step: step as Step, identity, depth }
 }
 
 function withMark(base: unknown, mark: SignInMark): Record<string, unknown> {
@@ -46,6 +59,12 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
   const [generation, setGeneration] = useState(0)
   const nav = useRef(0)
   const identity = useRef(0)
+  const depth = useRef(0)
+  const codeRef = useRef('')
+  const finishing = useRef<boolean | null>(null)
+  const finished = useRef(false)
+  const unwindTimer = useRef<number | null>(null)
+  const finalizeRef = useRef<(offer: boolean) => void>(() => undefined)
   const live = useRef(true)
   const [told, setTold] = useState(reason)
   const [number, setNumber] = useState('')
@@ -64,41 +83,74 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
   useEffect(() => {
     live.current = true
     window.history.replaceState(
-      withMark(window.history.state, { session, step: stepRef.current, identity: identity.current }),
+      withMark(window.history.state, { session, step: stepRef.current, identity: identity.current, depth: 0 }),
       '',
     )
     const onPop = (event: PopStateEvent) => {
       const mark = readMark(event.state)
-      if (!mark || mark.session !== session || mark.identity !== identity.current) return
-      if (mark.step === stepRef.current) return
-      stepRef.current = mark.step
+      const ours = mark !== null && mark.session === session
+      depth.current = ours ? mark.depth : 0
+      if (finishing.current !== null) {
+        finalizeRef.current(finishing.current)
+        return
+      }
+      if (!ours) {
+        if (live.current) {
+          window.history.replaceState(
+            withMark(window.history.state, { session, step: stepRef.current, identity: identity.current, depth: 0 }),
+            '',
+          )
+        }
+        return
+      }
+      if (finished.current || mark.identity !== identity.current) return
+      let next = mark.step
+      if (next === 'id' && codeRef.current.length !== 6) next = 'code'
+      if (next !== mark.step) {
+        window.history.replaceState(withMark(window.history.state, { ...mark, step: next }), '')
+      }
+      if (next === stepRef.current) return
+      stepRef.current = next
       nav.current += 1
       setGeneration(nav.current)
-      setStep(mark.step)
+      setStep(next)
     }
     window.addEventListener('popstate', onPop)
     return () => {
       live.current = false
+      if (unwindTimer.current !== null) {
+        window.clearTimeout(unwindTimer.current)
+        unwindTimer.current = null
+      }
       window.removeEventListener('popstate', onPop)
     }
   }, [session])
 
-  const current = () => live.current && generation === nav.current
+  const current = () => live.current && !finished.current && generation === nav.current
 
   function move(next: Step) {
     if (next === stepRef.current) return
     stepRef.current = next
+    depth.current += 1
     nav.current += 1
     setGeneration(nav.current)
     setStep(next)
-    window.history.pushState({ [SIGN_IN_STATE]: { session, step: next, identity: identity.current } }, '')
+    window.history.pushState(
+      { [SIGN_IN_STATE]: { session, step: next, identity: identity.current, depth: depth.current } },
+      '',
+    )
+  }
+
+  function updateCode(value: string) {
+    codeRef.current = value
+    setCode(value)
   }
 
   function changeNumber(value: string) {
     if (value === number) return
     setNumber(value)
     identity.current += 1
-    setCode('')
+    updateCode('')
     setIdDigits('')
     setFullId('')
     setFullOffice(null)
@@ -106,20 +158,58 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
     nav.current += 1
     setGeneration(nav.current)
     window.history.replaceState(
-      withMark(window.history.state, { session, step: stepRef.current, identity: identity.current }),
+      withMark(window.history.state, {
+        session,
+        step: stepRef.current,
+        identity: identity.current,
+        depth: depth.current,
+      }),
       '',
     )
   }
 
-  function finish(offer: boolean) {
-    if (!live.current) return
-    nav.current += 1
+  function finalize(offer: boolean) {
+    if (!live.current || finished.current) return
+    finished.current = true
+    finishing.current = null
+    if (unwindTimer.current !== null) {
+      window.clearTimeout(unwindTimer.current)
+      unwindTimer.current = null
+    }
+    const href = window.location.href
+    const cut = href.indexOf('#')
+    const destination = cut === -1 || cut === href.length - 1 ? '' : href.slice(cut)
+    const base = cut === -1 ? href : href.slice(0, cut)
+    if (destination) {
+      window.history.replaceState(null, '', base)
+      window.history.pushState(null, '', `${base}${destination}`)
+    } else {
+      window.history.replaceState(null, '', base)
+    }
     onDone(offer)
+  }
+
+  useEffect(() => {
+    finalizeRef.current = finalize
+  })
+
+  function finish(offer: boolean) {
+    if (!live.current || finished.current || finishing.current !== null) return
+    nav.current += 1
+    if (depth.current <= 0) {
+      finalize(offer)
+      return
+    }
+    finishing.current = offer
+    unwindTimer.current = window.setTimeout(() => {
+      if (finishing.current !== null) finalize(finishing.current)
+    }, UNWIND_FALLBACK_MS)
+    window.history.go(-depth.current)
   }
 
   function route(way: Way, seconds: number) {
     setTold(null)
-    setCode('')
+    updateCode('')
     setIdDigits('')
     setFullId('')
     setFullOffice(null)
@@ -179,12 +269,12 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
         told={told}
         number={number}
         code={code}
-        setCode={setCode}
+        setCode={updateCode}
         wait={wait}
         onSent={(way, seconds) => {
           if (!current()) return
           if (way === 'code') {
-            setCode('')
+            updateCode('')
             setWait(seconds)
           } else route(way, seconds)
         }}
@@ -208,7 +298,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
       onDone={() => finish(true)}
       onCodeGone={() => {
         if (!current()) return
-        setCode('')
+        updateCode('')
         setIdDigits('')
         setTold('PORTAL_CODE_WRONG')
         move('code')

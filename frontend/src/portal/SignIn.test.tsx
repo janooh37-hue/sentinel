@@ -2,11 +2,26 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 
-import { portal, PortalError } from './api'
+import { portal, PortalError, type Me } from './api'
 import { PortalApp } from './PortalApp'
 import { SignIn } from './SignIn'
 import { Page } from './page'
 import { STRINGS } from './strings'
+
+const ME: Me = {
+  employee_id: 'G9004',
+  name_en: 'Huda Kareem',
+  name_ar: 'هدى كريم',
+  language: 'en',
+  mobile_hint: '003',
+  documents: [
+    { doc_type: 'uae_id', on_file: true, expiry_date: '2027-01-13', days_remaining: 12 },
+    { doc_type: 'passport', on_file: true, expiry_date: '2030-01-13', days_remaining: 1100 },
+  ],
+  balance: { annual_remaining: 18.4, annual_total: 30, annual_taken: 12, sick_remaining: 90, eligible: true },
+  pending_requests: 0,
+  pending_fields: [],
+}
 
 function renderSignIn(onDone = vi.fn()) {
   return render(
@@ -181,6 +196,70 @@ it('does not bring an old session step back after a new sign-in starts', async (
   await popped
   await waitFor(() => expect(screen.queryByLabelText('Write the 6 digits here')).not.toBeInTheDocument())
   expect(screen.getByLabelText('Your employee number')).toBeInTheDocument()
+})
+
+it('signs in through a deep link with Home beneath it and unwinds only the steps above the start', async () => {
+  const user = userEvent.setup()
+  localStorage.setItem('gssg.me.lang', 'en')
+  window.location.hash = 'mobile'
+  vi.spyOn(portal, 'me').mockRejectedValueOnce(new PortalError(401, 'PORTAL_SIGN_IN')).mockResolvedValue(ME)
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode')
+    .mockResolvedValueOnce({ needs_id: true })
+    .mockResolvedValueOnce({ needs_id: false })
+  vi.spyOn(portal, 'signIn').mockResolvedValue()
+  render(<PortalApp />)
+
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  expect(await screen.findByLabelText('Write its last 4 digits')).toBeInTheDocument()
+  window.history.back()
+  expect(await screen.findByLabelText('Write the 6 digits here')).toHaveValue('123456')
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+
+  expect(await screen.findByRole('textbox')).toBeInTheDocument()
+  expect(window.location.hash).toBe('#mobile')
+  window.history.back()
+  expect(await screen.findByRole('heading', { name: 'Hello, Huda' })).toBeInTheDocument()
+  expect(window.location.hash).toBe('')
+})
+
+it('shows the code step instead of the ID step when the code has expired', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: true })
+  vi.spyOn(portal, 'signIn').mockRejectedValue(new PortalError(401, 'PORTAL_CODE_WRONG'))
+  renderSignIn()
+  await user.type(await screen.findByLabelText('Your employee number'), 'T0123{Enter}')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  await user.type(await screen.findByLabelText('Write its last 4 digits'), '4321{Enter}')
+  expect(await screen.findByLabelText('Write the 6 digits here')).toHaveValue('')
+
+  const popped = new Promise<void>((resolve) => window.addEventListener('popstate', () => resolve(), { once: true }))
+  window.history.back()
+  await popped
+  await waitFor(() => expect(screen.queryByLabelText('Write its last 4 digits')).not.toBeInTheDocument())
+  expect(screen.getByLabelText('Write the 6 digits here')).toBeInTheDocument()
+})
+
+it('shows the code step instead of a blank ID step after a resend cleared the code', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: true })
+  renderSignIn()
+  await user.type(await screen.findByLabelText('Your employee number'), 'T0123{Enter}')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  await screen.findByLabelText('Write its last 4 digits')
+  window.history.back()
+  expect(await screen.findByLabelText('Write the 6 digits here')).toHaveValue('123456')
+  await user.click(screen.getByRole('button', { name: 'Send the code again' }))
+  await waitFor(() => expect(screen.getByLabelText('Write the 6 digits here')).toHaveValue(''))
+
+  const popped = new Promise<void>((resolve) => window.addEventListener('popstate', () => resolve(), { once: true }))
+  window.history.forward()
+  await popped
+  await waitFor(() => expect(screen.queryByLabelText('Write its last 4 digits')).not.toBeInTheDocument())
+  expect(screen.getByLabelText('Write the 6 digits here')).toHaveValue('')
 })
 
 it('keeps the requested portal address while signing in', async () => {
