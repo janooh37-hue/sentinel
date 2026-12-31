@@ -104,6 +104,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }): React.JSX.
             <Search className="size-5 shrink-0 text-muted-foreground" aria-hidden />
             <Command.Input
               ref={input}
+              maxLength={128}
               value={q}
               onValueChange={changeQuery}
               placeholder={t('palette.placeholder')}

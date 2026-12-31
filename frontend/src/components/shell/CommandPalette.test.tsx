@@ -65,6 +65,18 @@ it('keeps the answer to what is typed now when an older one arrives late', async
   expect(screen.queryByText('Old answer')).not.toBeInTheDocument()
 })
 
+it('limits pasted text to a query the search endpoint accepts', async () => {
+  const user = userEvent.setup()
+  const query = 'a'.repeat(128)
+  const search = vi.spyOn(api, 'searchPalette').mockResolvedValueOnce(found('Salem')).mockResolvedValue(found('Ali'))
+  show()
+  await screen.findByText('Salem')
+  await user.paste(`${query}b`)
+  await screen.findByText('Ali')
+  expect(search).toHaveBeenLastCalledWith(query, expect.any(AbortSignal))
+  expect(screen.getByRole('combobox')).toHaveValue(query)
+})
+
 it('does not run a leftover from the question before', async () => {
   vi.spyOn(api, 'searchPalette').mockResolvedValueOnce(found('Salem')).mockReturnValue(new Promise(() => undefined))
   show()
