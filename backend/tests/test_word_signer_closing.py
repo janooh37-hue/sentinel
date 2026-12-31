@@ -224,8 +224,8 @@ def test_a_name_that_does_not_close_the_letter_is_left_alone(desk: Desk, paper: 
         (f"العقيد {ABSENT}", "replace"),
         (f"عقيد/ {ABSENT}", "replace"),
         (f"العقيد ركن/ {ABSENT}", "replace"),
-        (f"الاسم/ {ABSENT}", "replace"),
-        (f"عن/ {ABSENT}", "replace"),
+        (f"الاسم/ {ABSENT}", "unclear"),
+        (f"عن/ {ABSENT}", "unclear"),
         (f"{ABSENT}.", "replace"),
         (f"\u200f{ABSENT}", "replace"),
         (f"{ABSENT}\n{ABSENT_TITLE}", "unclear"),
@@ -850,6 +850,99 @@ def test_a_decorated_or_joined_person_is_still_seen(
 def test_a_table_between_a_title_and_the_name_under_it_is_refused(desk: Desk) -> None:
     book, version = desk.paper(LETTER, "", SIGNER_TITLE, slot=1)
     _table(desk, [["المادة", "العدد"], ["كراسي مكتبية", "4"]], SIGNER)
+    assert desk.preview(book, version).action == "unclear"
+
+
+def _image_lines(desk: Desk, version: BookVersion) -> list[int]:
+    assert version.signed_pdf_path is not None
+    paragraphs = DocxFile(str(desk.root / version.signed_pdf_path)).paragraphs
+    return [i for i, x in enumerate(paragraphs) if "w:drawing" in x._p.xml]
+
+
+@pytest.mark.parametrize(
+    ("paper", "slot", "image"),
+    [
+        # His full name in the copy list matches better than the short one he signs under.
+        ([LETTER, "", "ناصر علي الكعبي", SIGNER_TITLE, "نسخة إلى:", SIGNER], None, 1),
+        ([SIGNER, "", LETTER, "", "ناصر علي الكعبي", SIGNER_TITLE], None, 3),
+        # The mark stayed over the letter while the author typed under it.
+        (["", LETTER, "", SIGNER, SIGNER_TITLE], 0, 2),
+        # The template's own slot keeps its place, with the gap the author left.
+        ([LETTER, "", "", SIGNER, SIGNER_TITLE], 1, 1),
+        ([LETTER, "", "", "", "", "", SIGNER, SIGNER_TITLE], 1, 5),
+        # A mark that holds the letter's last line is not a slot.
+        ([LETTER, "", SIGNER, SIGNER_TITLE], 0, 1),
+    ],
+)
+def test_the_signature_goes_over_the_proven_closing(
+    desk: Desk, paper: list[str], slot: int | None, image: int
+) -> None:
+    book, version = desk.paper(*paper, slot=slot)
+    assert desk.sign(book, version) == paper
+    assert _image_lines(desk, version) == [image]
+
+
+def test_a_table_right_over_the_closing_does_not_move_the_signature(desk: Desk) -> None:
+    book, version = desk.paper(LETTER)
+    _table(desk, [["المادة", "العدد"], ["كراسي مكتبية", "4"]], "ناصر الكعبي", SIGNER_TITLE)
+    source = desk.root / "paper.docx"
+    doc = DocxFile(str(source))
+    doc.add_paragraph("نسخة إلى:")
+    doc.add_paragraph(SIGNER)
+    doc.save(str(source))
+    desk.sign(book, version)
+    assert _image_lines(desk, version) == [1]
+
+
+def test_only_the_mark_over_the_closing_survives(desk: Desk) -> None:
+    book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE, slot=0)
+    source = desk.root / "paper.docx"
+    doc = DocxFile(str(source))
+    wrap_paragraph_in_bookmark(doc.paragraphs[1], "GSSG_ManagerSignature", bookmark_id=9002)
+    doc.save(str(source))
+    desk.sign(book, version)
+    assert _image_lines(desk, version) == [1]
+
+
+@pytest.mark.parametrize(
+    "paper",
+    [
+        [f"{ABSENT_TITLE} 2233", ABSENT],
+        [ABSENT, f"{ABSENT_TITLE} سيف"],
+        [ABSENT, f"{ABSENT_TITLE} أبوظبي"],
+        [ABSENT, f"{ABSENT_TITLE} فرع الخدمات"],
+        [f"التوقيع/ {ABSENT}", ABSENT_TITLE],
+    ],
+)
+def test_nothing_but_the_other_managers_name_and_title_is_replaced(
+    desk: Desk, paper: list[str]
+) -> None:
+    book, version = desk.paper(LETTER, "", *paper, slot=1)
+    assert desk.preview(book, version).action == "unclear"
+
+
+def test_a_name_under_the_signers_title_is_not_a_second_title_line(desk: Desk) -> None:
+    title = "مدير مشروع مركز الإصلاح والتأهيل الوثبة 2"
+    desk.absent.title = title
+    desk.db.commit()
+    book, version = desk.paper(LETTER, "", SIGNER, title, "", "Saif Al Dhaheri", slot=1)
+    assert desk.preview(book, version).action == "unclear"
+
+
+def test_a_name_in_place_of_a_missing_title_word_is_not_deleted(desk: Desk) -> None:
+    title = "مدير مشروع مركز الإصلاح والتأهيل الوثبة 2"
+    desk.absent.title = title
+    desk.db.commit()
+    typed = "مدير مشروع مركز الإصلاح والتأهيل الوثبة سيف"
+    book, version = desk.paper(LETTER, "", ABSENT, typed, slot=1)
+    assert desk.preview(book, version).action == "unclear"
+
+
+def test_a_person_beside_the_replaced_title_is_never_deleted(desk: Desk) -> None:
+    title = "مدير مشروع مركز الإصلاح والتأهيل الوثبة 2"
+    desk.absent.title = title
+    desk.db.commit()
+    book, version = desk.paper(LETTER, "", ABSENT, f"{title} / سيف محمد الظاهري", slot=1)
     assert desk.preview(book, version).action == "unclear"
 
 

@@ -3298,7 +3298,8 @@ def signed_closing(
         source, signer_names=signer, other_names=others, titles=titles
     )
     if closing.action == "keep":
-        return SignedClosing("keep")
+        place = artifact_service.ClosingRewrite(signer, tuple(others), titles, "", "")
+        return SignedClosing("keep", rewrite=place)
     if closing.action == "unclear":
         return SignedClosing("unclear", closing.name)
     named = next((m for m in own if m.active and (m.name_ar or m.name_en)), None)
@@ -3398,7 +3399,7 @@ def _sign_authored_docx(
         manager_title = (
             linked_manager.title if linked_manager is not None else DEFAULT_MANAGER_TITLE
         )
-        if closing.rewrite is not None:
+        if closing.action == "replace":
             manager_title = closing.title or None
 
     _appearance = settings_service.get_settings(db)

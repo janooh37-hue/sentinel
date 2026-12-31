@@ -79,6 +79,8 @@ class ConversionOutcome:
 
 @dataclass(frozen=True, slots=True)
 class ClosingRewrite:
+    """What ``signature_closing.apply_closing`` needs to prepare a Word-written paper."""
+
     signer_names: tuple[str, ...]
     other_names: tuple[str, ...]
     titles: tuple[str, ...]
@@ -101,8 +103,8 @@ class SignatureStamp:
     # label/date behaviour unchanged).
     keep_manager_block_together: bool = False
     manager_title: str | None = None
-    # A Word-written paper that closes with another manager's name and title: put the
-    # signer's there before the image goes in.
+    # A Word-written paper: pin the image to its proven closing, which first takes the
+    # signer's name and title when it holds another manager's.
     closing: ClosingRewrite | None = None
 
 
@@ -236,7 +238,7 @@ def _apply_stamps(target: Path, stamps: StampPlan) -> None:
 
         signature = stamps.signature
         closing = signature.closing
-        if closing is not None and not signature_closing.rewrite_closing(
+        if closing is not None and not signature_closing.apply_closing(
             target,
             signer_names=closing.signer_names,
             other_names=closing.other_names,

@@ -1,7 +1,7 @@
 """Whose name closes a paper written in Word, and how to put the signer's there.
 
 A Word-written paper is signed on a copy of the author's own file, so the typed closing
-stays unless it is changed. ``read_closing`` decides from the text alone; ``rewrite_closing``
+stays unless it is changed. ``read_closing`` decides from the text alone; ``apply_closing``
 applies that decision to the signed copy.
 
 The rule is proof, not suspicion. The closing block is what follows the last line of letter
@@ -191,11 +191,13 @@ class _People:
         )
 
     def is_replaceable_title(self, text: str) -> bool:
-        line = "".join(_words(text))
+        """A stored title or an older wording of one. A longer line holds something more."""
+        words = [word for word in _words(text) if word not in {"بالانابه", "acting"}]
         return any(
-            SequenceMatcher(None, line, "".join(_words(title))).ratio() >= _SAME_TITLE
-            for title in self.titles
-            if title
+            0 < len(words) <= len(title)
+            and words[-1] in title
+            and SequenceMatcher(None, "".join(words), "".join(title)).ratio() >= _SAME_TITLE
+            for title in map(_words, self.titles)
         )
 
     def is_known_title(self, text: str) -> bool:
@@ -417,7 +419,7 @@ def _read(doc: Any, people: _People) -> Closing:
         and not any(people.is_title(part) for part in _split(lines[slot[0][0]].text))
         and _somebody_else(lines, {i for i, _ in slot}, people) is None
     ):
-        return Closing("keep")
+        return _keep(lines, {i for i, _ in slot})
     end_of_text = max((at for at, (_, k) in enumerate(kinds) if k in {"text", "copy"}), default=-1)
     block = kinds[end_of_text + 1 :]
 
@@ -471,7 +473,29 @@ def _read(doc: Any, people: _People) -> Closing:
         if len(under) == 2 and people.is_replaceable_title(" ".join(lines[i].text for i in under)):
             mine.add(under[1])
     second = _somebody_else(lines, mine, people)
-    return Closing("unclear", second.splitlines()[0]) if second is not None else Closing("keep")
+    return Closing("unclear", second.splitlines()[0]) if second is not None else _keep(lines, mine)
+
+
+def _place(lines: list[_Line], top: int) -> Any | None:
+    """Where the image goes: the line over the block, or the template's slot when only a
+    blank line or two part them. None where no signature can be placed."""
+    for i in range(top - 1, max(top - 4, -1), -1):
+        if lines[i].text or not _signable(lines[i].paragraph):
+            break
+        if lines[i].marked:
+            return lines[i].paragraph
+    for i in (top - 1, top):
+        if i >= 0 and _signable(lines[i].paragraph):
+            return lines[i].paragraph
+    return None
+
+
+def _keep(lines: list[_Line], block: set[int]) -> Closing:
+    """Sign as written, over this very block: his name may stand elsewhere too."""
+    anchor = _place(lines, min(block))
+    if anchor is None:
+        return Closing("unclear", lines[min(block)].text.splitlines()[0])
+    return Closing("keep", anchor=anchor)
 
 
 def _split(text: str) -> list[str]:
@@ -653,8 +677,13 @@ def _another(
     index = block[at][0]
     name = lines[index]
     refused = Closing("unclear", name.text.splitlines()[0])
-    if len(_parts(name.text, people)) > 1 or people.who(name.text) != "other":
-        return refused  # more than his name is on the line
+    label = re.split(r"[/:]", name.text)[0] if re.search(r"[/:]", name.text) else ""
+    if (
+        len(_parts(name.text, people)) > 1
+        or people.who(name.text) != "other"
+        or any(word.removeprefix("ال") in _LABELS for word in _words(label))
+    ):
+        return refused  # more than his name and rank is on the line: «عن/ فلان»
     near = [
         n
         for n in (at + 1, at - 1)
@@ -669,7 +698,9 @@ def _another(
     for i, kind in block:
         if i in {index, title}:
             continue
-        if kind == "aside" and (i < top or _ENCLOSURES.match(normalize_ar(lines[i].text))):
+        titled = any(people.is_title(part) for part in _split(re.sub(r"\d", "", lines[i].text)))
+        harmless = i < top or _ENCLOSURES.match(normalize_ar(lines[i].text))
+        if kind == "aside" and not titled and harmless:
             continue
         # A short sentence higher up is not a second person; anything closer may be.
         if kind != "name" or i > top or i == top - 1 or marked:
@@ -679,11 +710,9 @@ def _another(
     above = next((x for x in reversed(lines[:top]) if x.text and x.cell is None), None)
     if above is not None and above.text.rstrip().endswith((":", "/")):
         return refused  # the letter names him: «يرجى تسهيل مهمة السيد:»
-    anchor = lines[top - 1] if top and lines[top - 1].cell is None else lines[top]
-    paragraphs = [name.paragraph, anchor.paragraph]
-    if title is not None:
-        paragraphs.append(lines[title].paragraph)
-    if not all(_signable(paragraph) for paragraph in paragraphs):
+    anchor = _place(lines, top)
+    paragraphs = [name.paragraph] if title is None else [name.paragraph, lines[title].paragraph]
+    if anchor is None or not all(_signable(paragraph) for paragraph in paragraphs):
         return refused
     if _somebody_else(lines, {index} if title is None else {index, title}, people) is not None:
         return refused
@@ -692,7 +721,7 @@ def _another(
         name.text,
         name.paragraph,
         lines[title].paragraph if title is not None else None,
-        anchor.paragraph,
+        anchor,
     )
 
 
@@ -730,7 +759,7 @@ def _move_mark(doc: Any, paragraph: Any) -> None:
     wrap_paragraph_in_bookmark(paragraph, _MARK)
 
 
-def rewrite_closing(
+def apply_closing(
     docx_path: Path | str,
     *,
     signer_names: Sequence[str],
@@ -739,14 +768,17 @@ def rewrite_closing(
     name: str,
     title: str,
 ) -> bool:
-    """Put *name* and *title* in the closing of *docx_path* and mark the line above it for
-    the signature. False when it names nobody else."""
+    """Prepare the signed copy: another manager's closing takes *name* and *title*, and the
+    signature mark goes to the line over the closing. False when neither is proven."""
     doc = Document(str(docx_path))
     closing = _read(doc, _People(signer_names, other_names, titles))
-    if closing.action != "replace" or not _set_text(closing.name_paragraph, name):
+    if closing.action == "unclear":
         return False
-    if closing.title_paragraph is not None:
-        _set_text(closing.title_paragraph, title)
+    if closing.action == "replace":
+        if not _set_text(closing.name_paragraph, name):
+            return False
+        if closing.title_paragraph is not None:
+            _set_text(closing.title_paragraph, title)
     _move_mark(doc, closing.anchor)
     doc.save(str(docx_path))
     return True
