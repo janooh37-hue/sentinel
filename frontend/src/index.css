@@ -570,7 +570,8 @@ input[type="password"],
    A step heading takes focus only so screen readers follow the page. */
 [data-step-heading]:focus-visible,
 [data-employee-hero-search-input]:focus-visible,
-[data-employee-picker-input]:focus-visible {
+[data-employee-picker-input]:focus-visible,
+[cmdk-input]:focus-visible {
   outline: none;
 }
 [data-employee-picker-field]:has(:focus-visible) {

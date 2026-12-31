@@ -1697,6 +1697,9 @@ export type ReminderRead = components['schemas']['ReminderRead']
 export type ReminderCreate = components['schemas']['ReminderCreate']
 export type ReminderUpdate = components['schemas']['ReminderUpdate']
 
+export type PaletteResult = components['schemas']['PaletteResult']
+export type PaletteAction = components['schemas']['PaletteAction']
+
 export const api = {
   // --- system ---
   health: () => request<HealthResponse>('GET', '/system/health'),
@@ -2542,6 +2545,10 @@ export const api = {
   patchReminder: (id: number, body: ReminderUpdate) =>
     request<ReminderRead>('PATCH', `/today/reminders/${id}`, body),
   deleteReminder: (id: number) => request<void>('DELETE', `/today/reminders/${id}`),
+
+  // --- command palette ---
+  searchPalette: (q: string, signal?: AbortSignal) =>
+    request<PaletteResult>('GET', `/search/palette${qs({ q })}`, undefined, signal),
 
   // --- employee photo (avatar) ---
   uploadEmployeePhoto: (employeeId: string, file: File) => {

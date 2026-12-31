@@ -342,7 +342,7 @@
   "shortcuts": {
     "title": "Keyboard shortcuts",
     "subtitle": "Available shortcuts on this page.",
-    "focusSearch": "Focus search",
+    "focusSearch": "Find or do anything (or search the list you are in)",
     "newItem": "New item on current page",
     "showHelp": "Show this help",
     "records": {
@@ -12253,5 +12253,40 @@
     "lateCount_other": "{{count}} are late",
     "more_one": "{{count}} more",
     "more_other": "{{count}} more"
+  },
+  "palette": {
+    "title": "Find or do anything",
+    "description": "Type a name, number, paper or action",
+    "placeholder": "Try “leave 9004” or “Salem”",
+    "open": "Search or run an action",
+    "empty": "No results",
+    "error": "Search failed. Try again.",
+    "groups": {
+      "actions": "Actions",
+      "people": "People",
+      "records": "Records",
+      "pages": "Pages"
+    },
+    "pages": {
+      "today": "Today",
+      "home": "Dashboard",
+      "employees": "Employees",
+      "services": "Services",
+      "records": "Records",
+      "leaves": "Leaves",
+      "ledger": "Ledger",
+      "scans": "Scan Inbox",
+      "expiry": "Document Expiry",
+      "permits": "Permits",
+      "vehicles": "Vehicles",
+      "holdings": "Assets"
+    },
+    "actions": {
+      "add_reminder": "Add a reminder",
+      "open_approvals": "Open approvals",
+      "new_leave": "New leave request",
+      "new_letter": "New letter",
+      "open_scans": "Open the scan inbox"
+    }
   }
 }
