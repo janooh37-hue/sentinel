@@ -27208,6 +27208,55 @@
         ]
       }
     },
+    "/api/v1/search/palette": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Palette",
+        "operationId": "palette_api_v1_search_palette_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaletteResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "default": "",
+              "title": "Q"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/notifications/counts": {
       "get": {
         "tags": [
@@ -76249,6 +76298,202 @@
         },
         "type": "object",
         "title": "OrgSupervisorUpdate"
+      },
+      "PaletteAction": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "for_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "For Name En"
+          },
+          "for_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "For Name Ar"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Params"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "path"
+        ],
+        "title": "PaletteAction"
+      },
+      "PalettePage": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "path"
+        ],
+        "title": "PalettePage"
+      },
+      "PalettePerson": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name_en": {
+            "type": "string",
+            "title": "Name En"
+          },
+          "name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Ar"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/PaletteAction"
+            },
+            "type": "array",
+            "title": "Actions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name_en",
+          "path"
+        ],
+        "title": "PalettePerson"
+      },
+      "PaletteRecord": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "category_name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Name En"
+          },
+          "category_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Name Ar"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ref",
+          "path"
+        ],
+        "title": "PaletteRecord"
+      },
+      "PaletteResult": {
+        "properties": {
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PalettePerson"
+            },
+            "type": "array",
+            "title": "People"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/PaletteRecord"
+            },
+            "type": "array",
+            "title": "Records"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/PalettePage"
+            },
+            "type": "array",
+            "title": "Pages"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/PaletteAction"
+            },
+            "type": "array",
+            "title": "Actions"
+          }
+        },
+        "type": "object",
+        "title": "PaletteResult"
       },
       "PassportSuggestion": {
         "properties": {

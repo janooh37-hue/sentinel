@@ -7415,6 +7415,23 @@ export interface paths {
         patch: operations["patch_reminder_api_v1_today_reminders__reminder_id__patch"];
         trace?: never;
     };
+    "/api/v1/search/palette": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Palette */
+        get: operations["palette_api_v1_search_palette_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/counts": {
         parameters: {
             query?: never;
@@ -21784,6 +21801,67 @@ export interface components {
         OrgSupervisorUpdate: {
             /** Supervisor Id */
             supervisor_id?: string | null;
+        };
+        /** PaletteAction */
+        PaletteAction: {
+            /** Key */
+            key: string;
+            /** Path */
+            path: string;
+            /** For Name En */
+            for_name_en?: string | null;
+            /** For Name Ar */
+            for_name_ar?: string | null;
+            /** Params */
+            params?: {
+                [key: string]: string;
+            };
+        };
+        /** PalettePage */
+        PalettePage: {
+            /** Key */
+            key: string;
+            /** Path */
+            path: string;
+        };
+        /** PalettePerson */
+        PalettePerson: {
+            /** Id */
+            id: string;
+            /** Name En */
+            name_en: string;
+            /** Name Ar */
+            name_ar?: string | null;
+            /** Path */
+            path: string;
+            /** Actions */
+            actions?: components["schemas"]["PaletteAction"][];
+        };
+        /** PaletteRecord */
+        PaletteRecord: {
+            /** Id */
+            id: number;
+            /** Ref */
+            ref: string;
+            /** Subject */
+            subject?: string | null;
+            /** Category Name En */
+            category_name_en?: string | null;
+            /** Category Name Ar */
+            category_name_ar?: string | null;
+            /** Path */
+            path: string;
+        };
+        /** PaletteResult */
+        PaletteResult: {
+            /** People */
+            people?: components["schemas"]["PalettePerson"][];
+            /** Records */
+            records?: components["schemas"]["PaletteRecord"][];
+            /** Pages */
+            pages?: components["schemas"]["PalettePage"][];
+            /** Actions */
+            actions?: components["schemas"]["PaletteAction"][];
         };
         /** PassportSuggestion */
         PassportSuggestion: {
@@ -44994,6 +45072,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReminderRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    palette_api_v1_search_palette_get: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaletteResult"];
                 };
             };
             /** @description Validation Error */

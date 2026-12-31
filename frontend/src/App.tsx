@@ -5,6 +5,7 @@ import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocati
 
 import { FeedbackFormHost } from '@/components/feedback/FeedbackFormHost'
 import { AppToaster } from '@/components/shell/AppToaster'
+import { CommandPalette } from '@/components/shell/CommandPalette'
 import { BottomTabBar } from '@/components/shell/BottomTabBar'
 import { HomeScreenIconNotice } from '@/components/shell/HomeScreenIconNotice'
 import { LockOverlay } from '@/components/shell/LockOverlay'
@@ -22,6 +23,7 @@ import { RecordDeleteProvider } from '@/pages/books/RecordDeleteProvider'
 import { ARMORY_PATH } from '@/pages/assets/armory/armoryUrl'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { KeyboardShortcutsProvider } from '@/lib/keyboardShortcuts'
+import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { AuthProvider } from '@/lib/AuthProvider'
 import { useAuth } from '@/lib/authContext'
 import { AppLockContext } from '@/lib/appLockContext'
@@ -304,6 +306,14 @@ function LegacyApplicationRedirect(): React.JSX.Element {
   )
 }
 
+function PaletteShortcut({ onSearch }: { onSearch?: () => void }): null {
+  useShortcutAction('focusSearch', () => {
+    if (!onSearch || document.querySelector('[role="dialog"], [role="alertdialog"]')) return false
+    onSearch()
+  })
+  return null
+}
+
 function Shell(): React.JSX.Element {
   const { t } = useTranslation()
   const { status, logout, user } = useAuth()
@@ -318,7 +328,7 @@ function Shell(): React.JSX.Element {
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const role = scopedRoleOf(user)
   const scoped = role !== null
-  const { has, isLoading: capabilitiesLoading } = useCapabilities()
+  const { capabilities, has, isLoading: capabilitiesLoading } = useCapabilities()
   const normalizedPath = location.pathname.replace(/\/+$/, '') || '/'
   const waitingForScopedCapabilities = role === 'fleet_reporter' && capabilitiesLoading
   const routeAllowed = role === null || scopedRouteAllowed(role, normalizedPath, has)
@@ -327,6 +337,19 @@ function Shell(): React.JSX.Element {
     pushEnabled: status === 'authed',
   })
   useReportClientErrors(status === 'authed' && !scoped)
+  const [palette, setPalette] = useState<{ owner: number; grants: string[] } | null>(null)
+  const canSearch = status === 'authed' && !scoped && has('app.access')
+  const onSearch = canSearch && !locked && user
+    ? () => setPalette({ owner: user.id, grants: [...capabilities] })
+    : undefined
+  // The shell survives sign-in changes in other tabs. Drop the dialog and its
+  // local results before rendering for a new account or changed permissions.
+  if (palette && (
+    !onSearch || palette.owner !== user?.id ||
+    palette.grants.length !== capabilities.size || !palette.grants.every(has)
+  )) {
+    setPalette(null)
+  }
 
   // Web Push deep-link: the service worker postMessages the target path when a
   // notification is clicked; route client-side (React Router) so an already-open
@@ -364,6 +387,7 @@ function Shell(): React.JSX.Element {
 
   return (
     <AppLockContext.Provider value={locked}>
+      {canSearch && <PaletteShortcut onSearch={onSearch} />}
       {/* h-dvh, not h-screen: per the CSS spec 100vh is the LARGE viewport (iOS Safari with retracted toolbars),
           taller than the visible area while the toolbars show, so the shell could out-grow the screen and give the
           document a scroll range. dvh follows the visible viewport and equals vh on desktop. Not verified on a
@@ -385,6 +409,7 @@ function Shell(): React.JSX.Element {
               onLock={lock}
               onOpenSettings={() => navigate(PAGE_PATHS.settings)}
               onSignOut={() => void logout()}
+              onSearch={onSearch}
             />
             <NavDrawer open={drawerOpen} onOpenChange={setDrawerOpen} returnFocusRef={menuButtonRef} />
           </>
@@ -901,6 +926,7 @@ function Shell(): React.JSX.Element {
           <ScanBackGate />
         </>
       ) : null}
+      {palette && onSearch && <CommandPalette key={palette.owner} onClose={() => setPalette(null)} />}
       <AppToaster />
       <FeedbackFormHost />
       <ShortcutsHelpDialog />
