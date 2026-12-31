@@ -20,8 +20,14 @@ export function usePage(): PageContext {
 export const FIELD =
   'min-h-[3.25rem] w-full rounded-xl border-2 border-border-strong bg-surface px-4 text-[1.15em] text-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
+export interface SendState {
+  busy: boolean
+  problem: string | null
+  run: (work: () => Promise<unknown>) => Promise<boolean>
+}
+
 /** Run one send at a time and turn a failure into words. */
-export function useSend() {
+export function useSend(): SendState {
   const { signedOut } = usePage()
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)

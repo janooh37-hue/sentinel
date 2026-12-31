@@ -151,6 +151,7 @@ function EmployeeRequestsQueue(): React.JSX.Element {
     queryFn: guardedRead(qc, (signal) => api.getEmployeePageReadiness(signal)),
   })
   const { query } = read
+  const answering = useIsMutating({ mutationKey: ['employee-request-action', user?.id] }) > 0
   const items = read.data?.items
   const rawNextPage = read.data?.next_page
   const nextPage = typeof rawNextPage === 'number' && Number.isSafeInteger(rawNextPage) && rawNextPage > page && rawNextPage <= MAX_PAGE ? rawNextPage : null
@@ -164,9 +165,10 @@ function EmployeeRequestsQueue(): React.JSX.Element {
     }, { replace: true })
   }, [setSearchParams])
   useEffect(() => {
-    if (page <= 1 || !query.isSuccess || !items || items.length > 0) return
+    // Don't automatically leave the visit while its accepted form is opening.
+    if (answering || page <= 1 || !query.isSuccess || !items || items.length > 0) return
     updateQuery(status, page - 1)
-  }, [items, page, query.isSuccess, status, updateQuery])
+  }, [answering, items, page, query.isSuccess, status, updateQuery])
   const failedRead = query.isError || linkRead.query.isError || readinessRead.query.isError
   const retry = () => {
     void Promise.all([
@@ -256,8 +258,8 @@ function RequestRow({ request, visit }: {
   const qc = useQueryClient()
   const { has } = useCapabilities()
   const ownerId = user?.id
-  const stillOwner = (signal: AbortSignal) =>
-    !signal.aborted && accountOf(qc) === ownerId && qc.getQueryData<string[]>(['my-capabilities'])?.includes(PORTAL_ACCESS)
+  const stillOwner = () =>
+    accountOf(qc) === ownerId && qc.getQueryData<string[]>(['my-capabilities'])?.includes(PORTAL_ACCESS) === true
   const draftKey = useMemo(() => [DECLINE_DRAFT, ownerId, request.id] as const, [ownerId, request.id])
   const { value: draft, set: setDraft, clear: clearDraft } = useSessionDraft<DeclineDraft>(draftKey, EMPTY_DECLINE)
   const { declining, reason } = draft
@@ -301,13 +303,13 @@ function RequestRow({ request, visit }: {
     mutationKey: actionKey,
     onMutate: () => accessGuard(qc, PORTAL_ACCESS),
     mutationFn: async (signal: AbortSignal) =>
-      ownerId === undefined ? null : formTarget(request, ownerId, () => !!stillOwner(signal), signal),
+      ownerId === undefined ? null : formTarget(request, ownerId, () => !signal.aborted && stillOwner(), signal),
     onSuccess: (target, signal) => {
-      if (target && stillOwner(signal)) navigate(target.path, { state: target.state })
+      if (target && !signal.aborted && stillOwner()) navigate(target.path, { state: target.state })
     },
     onError: (error, signal, guard) => {
       const lost = guard?.(error)
-      if (stillOwner(signal)) toast.error(lost ? apiErrorMessage(error, errorKey) : t('employeeRequests.formFailed'))
+      if (!signal.aborted && stillOwner()) toast.error(lost ? apiErrorMessage(error, errorKey) : t('employeeRequests.formFailed'))
     },
   })
   const answer = useMutation({
@@ -328,13 +330,13 @@ function RequestRow({ request, visit }: {
         void qc.invalidateQueries({ queryKey: ['employee-detail', request.employee_id] })
         void qc.invalidateQueries({ queryKey: ['employee-page-readiness'] })
       }
-      if (!stillOwner(signal)) return
+      if (signal.aborted || !stillOwner()) return
       toast.success(t(decline ? 'employeeRequests.declined' : saves ? 'employeeRequests.saved' : 'employeeRequests.accepted'))
       if (!decline && hasForm) openForm.mutate(signal)
     },
-    onError: (error, { signal }, guard) => {
+    onError: (error, _action, guard) => {
       guard?.(error)
-      if (stillOwner(signal)) toast.error(apiErrorMessage(error, errorKey))
+      if (stillOwner()) toast.error(apiErrorMessage(error, errorKey))
     },
     onSettled: () => {
       if (accountOf(qc) === ownerId) settled()

@@ -2,6 +2,7 @@
  * marker identifies a signed-in session across tabs. Until /me answers, the
  * local scope alone owns the initial read; it is never sent as a credential. */
 export const SESSION_END_KEY = 'gssg.me.session'
+const ACTIVE_KEY = 'gssg.me.open'
 export const PAGE_HEADER = 'X-Portal-Page'
 
 let scope: { marker: string | null } = { marker: null }
@@ -25,11 +26,26 @@ export function whileCurrent<Args extends unknown[]>(apply: (...args: Args) => v
 }
 
 export function adoptMarker(marker: string | null): void {
-  scope.marker ??= marker
+  if (!marker || scope.marker) return
+  scope.marker = marker
+  try {
+    if (!localStorage.getItem(ACTIVE_KEY)) localStorage.setItem(ACTIVE_KEY, marker)
+  } catch {
+    // The in-memory marker still protects this tab.
+  }
 }
 
 export function openSession(marker: string): void {
-  if (scope.marker && scope.marker !== marker) broadcastEnd(scope.marker)
+  // This tab may still be on the sign-in screen when another tab opens a page.
+  // Its next Set-Cookie replaces that page even though we never loaded it here.
+  let previous = scope.marker
+  try {
+    previous = localStorage.getItem(ACTIVE_KEY) ?? previous
+    localStorage.setItem(ACTIVE_KEY, marker)
+  } catch {
+    // Storage is optional. Never send the header of another tab.
+  }
+  if (previous && previous !== marker) broadcastEnd(previous)
   scope = { marker }
 }
 
@@ -39,6 +55,7 @@ export function resetSession(): void {
 
 export function broadcastEnd(marker: string): void {
   try {
+    if (localStorage.getItem(ACTIVE_KEY) === marker) localStorage.removeItem(ACTIVE_KEY)
     localStorage.setItem(SESSION_END_KEY, marker)
   } catch {
     // In private browsing other tabs still close on their next refused read.

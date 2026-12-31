@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import multiprocessing
 import os
 import secrets
 import time
@@ -54,6 +55,7 @@ from app.services import (
     notification_service,
     openwa_client,
     photo_service,
+    portal_render,
     portal_service,
     push_service,
     scheduler_service,
@@ -1325,11 +1327,24 @@ def test_upload_rendering_is_a_separate_process_with_a_timeout_and_one_per_emplo
     with pymupdf.open(stream=cleaned[1], filetype="pdf") as doc:
         assert doc.page_count == 1
 
-    # Use a real spawned process, with no time to start its interpreter and render.
-    monkeypatch.setattr(portal_service, "_RENDER_SECONDS", 0.0)
-    with pytest.raises(AppError) as timed_out:
-        portal_service._render_isolated("file", data, marker)
-    assert timed_out.value.code == "PORTAL_PHOTO"
+    # Keep the writer open without sending a result, like a hung renderer.
+    ctx = multiprocessing.get_context("spawn")
+    reader, writer = ctx.Pipe(duplex=False)
+    child = ctx.Process(target=time.sleep, args=(30,), daemon=True)
+    child.start()
+    pid = child.pid
+    monkeypatch.setattr(portal_service, "_start_render_process", lambda *_: (child, reader))
+    monkeypatch.setattr(portal_service, "_RENDER_SECONDS", 0.01)
+    try:
+        with pytest.raises(AppError) as timed_out:
+            portal_service._render_isolated("file", data, marker)
+        assert timed_out.value.code == "PORTAL_PHOTO"
+        assert pid not in {p.pid for p in multiprocessing.active_children()}
+    finally:
+        writer.close()
+        if child in multiprocessing.active_children():
+            child.kill()
+            child.join()
 
     lock = portal_service._render_lock(marker)
     assert lock.acquire(blocking=False)
@@ -1346,9 +1361,9 @@ def test_mupdf_errors_are_refused_cleanly(monkeypatch: pytest.MonkeyPatch) -> No
     def broken(*_args: object, **_kwargs: object) -> object:
         raise pymupdf.mupdf.FzErrorFormat("bad pdf")
 
-    monkeypatch.setattr(portal_service.pymupdf, "open", broken)
+    monkeypatch.setattr(portal_render.pymupdf, "open", broken)
     with pytest.raises(AppError) as refused:
-        portal_service._clean_pdf(b"%PDF-1.7 broken")
+        portal_render._clean_pdf(b"%PDF-1.7 broken")
     assert refused.value.code == "PORTAL_PHOTO"
 
 
@@ -1455,6 +1470,26 @@ def test_a_code_is_tied_to_the_browser_that_requested_it(api_db: Session) -> Non
     assert [row.tries for row in rows] == [0, 0]
     # The other browser's new code did not invalidate the victim's code.
     assert victim.post("/api/v1/portal/sign-in", json=body).status_code == 204
+
+
+def test_daily_code_guess_budget_is_shared_across_issuing_browsers(api_db: Session) -> None:
+    _employee(api_db, "G9001")
+    # Exercise the real send limit independently of the per-address throttle.
+    for n in range(12):
+        browser = f"browser-{n}"
+        portal_service.issue_code(api_db, "G9001", browser)
+        wrong = "000000" if _code() != "000000" else "111111"
+        for _ in range(6):
+            with pytest.raises(AppError) as failure:
+                portal_service.sign_in(api_db, "G9001", wrong, ID, browser)
+            assert failure.value.code == "PORTAL_CODE_WRONG"
+        for code in api_db.scalars(select(PortalCode)):
+            code.created_at -= timedelta(minutes=61)
+        api_db.commit()
+    rows = list(api_db.scalars(select(PortalCode)))
+    assert len(SENT) == len(rows) == 10
+    assert sum(row.tries for row in rows) == 50
+    assert all(row.used_at is not None for row in rows)
 
 
 def test_code_and_id_guesses_are_bounded_per_employee_and_phone(api_db: Session) -> None:

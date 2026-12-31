@@ -204,6 +204,7 @@ const en = {
   thisPhone: 'This phone',
   since: (d: string) => `since ${d}`,
   removePhone: 'Remove',
+  removePhoneWarning: 'Removing a phone cancels saved sign-ins on all phones. Removing this phone also signs you out.',
   leaveStatus: {
     Approved: 'Approved',
     Pending: 'Waiting',
@@ -450,6 +451,7 @@ const ar: Strings = {
   thisPhone: 'هذا الجهاز',
   since: (d) => `منذ ${d}`,
   removePhone: 'إزالة',
+  removePhoneWarning: 'إزالة أي جوال تلغي الدخول المحفوظ على جميع الجوالات. وإذا أزلت هذا الجوال فستخرج من صفحتك أيضًا.',
   leaveStatus: {
     Approved: 'تمت الموافقة',
     Pending: 'قيد الانتظار',

@@ -271,6 +271,7 @@ export function Details({ me }: { me: Me }) {
             <p>{s.noPhones}</p>
           ) : (
             <Rows>
+              <li className="p-4 text-sm text-muted-foreground">{s.removePhoneWarning}</li>
               {rows.map((row) => (
                 <li key={row.id} className="flex items-center justify-between gap-3 p-4">
                   <span>

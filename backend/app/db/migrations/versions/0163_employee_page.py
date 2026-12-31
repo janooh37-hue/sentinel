@@ -9,8 +9,6 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-from app.db.portal_schema import PORTAL_TRIGGER_SQL
-
 revision: str = "0163_employee_page"
 down_revision: str | Sequence[str] | None = "0162_report_without_category"
 branch_labels: str | Sequence[str] | None = None
@@ -149,7 +147,28 @@ def upgrade() -> None:
     )
     # Every writer, including bulk imports, must retire credentials in the same
     # transaction. Restoring yesterday's details must not restore yesterday's access.
-    op.execute(PORTAL_TRIGGER_SQL)
+    op.execute(
+        """
+        CREATE TRIGGER portal_revoke_identity
+        AFTER UPDATE OF contact, uae_id_no, status ON employees
+        WHEN OLD.contact IS NOT NEW.contact
+          OR OLD.uae_id_no IS NOT NEW.uae_id_no
+          OR (OLD.status IN ('Active', 'Loaned') AND NEW.status NOT IN ('Active', 'Loaned'))
+        BEGIN
+          UPDATE portal_codes SET used_at = CURRENT_TIMESTAMP
+            WHERE employee_id = NEW.id AND used_at IS NULL;
+          UPDATE portal_sessions SET revoked_at = CURRENT_TIMESTAMP
+            WHERE employee_id = NEW.id AND revoked_at IS NULL;
+          UPDATE portal_passkeys SET revoked_at = CURRENT_TIMESTAMP
+            WHERE employee_id = NEW.id AND revoked_at IS NULL;
+          UPDATE portal_devices SET revoked_at = CURRENT_TIMESTAMP
+            WHERE employee_id = NEW.id AND revoked_at IS NULL;
+          UPDATE portal_requests
+            SET status = 'declined', handled_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+            WHERE employee_id = NEW.id AND kind = 'sign_in' AND status = 'pending';
+        END
+        """
+    )
 
 
 def downgrade() -> None:

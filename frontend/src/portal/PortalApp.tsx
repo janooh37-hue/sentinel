@@ -442,4 +442,3 @@ function ReadAloud({ text }: { text: string }) {
     </button>
   )
 }
-

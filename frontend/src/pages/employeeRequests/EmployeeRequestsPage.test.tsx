@@ -9,6 +9,7 @@ import { api, ApiError, type EmployeeRequest } from '@/lib/api'
 import { forgetAccountData } from '@/lib/accountData'
 import { createQueryCache } from '@/lib/deviceCache'
 import i18n from '@/lib/i18n'
+import { toast } from '@/lib/toast'
 import { EmployeeRequestsPage } from './EmployeeRequestsPage'
 
 const denied = vi.hoisted(() => new Set<string>())
@@ -837,6 +838,42 @@ it.each(['invitation', 'file', 'decline'])('hides the whole queue and drafts aft
   expect(screen.queryByText('https://helpdesk.test/')).toBeNull()
   expect(screen.queryByDisplayValue('Private draft')).toBeNull()
   expect(client.getQueryData(['employee-requests', 'pending', 1])).toBeUndefined()
+})
+
+it('opens the accepted form after the last row on page two disappears', async () => {
+  const user = userEvent.setup()
+  let finish!: (response: Response) => void
+  vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise<Response>((resolve) => { finish = resolve })))
+  vi.spyOn(api, 'stageAttachment').mockResolvedValue({ token: 't1', filename: 'file.pdf', size: 3 })
+  vi.spyOn(api, 'acceptEmployeeRequest').mockResolvedValue({ ...request, status: 'accepted' })
+  const { client } = show(request, { entry: '/?status=pending&page=2' })
+  await user.click(await screen.findByRole('checkbox', { name: /I called this number/ }))
+  vi.mocked(api.listEmployeeRequests).mockResolvedValue({ items: [] })
+  await user.click(screen.getByRole('button', { name: 'Accept and open the form' }))
+  await waitFor(() => expect(client.getQueryData(['employee-requests', 'pending', 2])).toEqual({ items: [] }))
+  await act(async () => { finish(new Response(new Blob(['PDF']))) })
+  expect(await screen.findByRole('status')).toHaveTextContent('salary_transfer_request')
+})
+
+it.each(['accept', 'decline'])('reports a failed %s after Back to the same account', async (action) => {
+  const user = userEvent.setup()
+  let reject!: (reason: Error) => void
+  const pending = new Promise<EmployeeRequest>((_, fail) => { reject = fail })
+  vi.spyOn(api, 'acceptEmployeeRequest').mockReturnValue(pending)
+  vi.spyOn(api, 'declineEmployeeRequest').mockReturnValue(pending)
+  const error = vi.spyOn(toast, 'error')
+  show({ ...request, kind: 'other', details: {}, files: [], needs_identity: false })
+  if (action === 'decline') {
+    await user.click(await screen.findByRole('button', { name: 'Decline' }))
+    await user.type(screen.getByRole('textbox', { name: /Reason/ }), 'Please call back')
+    await user.click(screen.getByRole('button', { name: 'Decline' }))
+  } else await user.click(await screen.findByRole('button', { name: 'Mark as done' }))
+  await user.click(screen.getByRole('link', { name: 'Huda Kareem' }))
+  await user.click(await screen.findByRole('link', { name: 'Back to requests' }))
+  await screen.findByText('Huda Kareem')
+  await act(async () => { reject(new ApiError(503, 'UNAVAILABLE', 'Office unavailable')) })
+  expect(error).toHaveBeenCalledWith('Office unavailable')
+  if (action === 'decline') expect(screen.getByDisplayValue('Please call back')).toBeVisible()
 })
 
 it('keeps the employee file open when the accepted form arrives late', async () => {

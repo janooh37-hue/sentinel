@@ -487,6 +487,25 @@ it('locks the full ID while checking and uses the submitted ID for Check', async
   expect(check).toHaveBeenLastCalledWith({ employee_number: 'G9004', emirates_id: '784198812399004' }, expect.any(Function))
 })
 
+it('keeps a full-ID sign-in pending through Back and Forward', async () => {
+  const user = userEvent.setup()
+  const onDone = vi.fn()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'id', resend_after_seconds: 0, valid_minutes: 10 })
+  let finish!: (result: { state: 'open' }) => void
+  const signIn = vi.spyOn(portal, 'signInWithId').mockReturnValue(new Promise(resolve => { finish = resolve }))
+  renderSignIn(onDone)
+  await user.type(await screen.findByLabelText('Your employee number'), 'G9004{Enter}')
+  const label = 'Write the whole ID number, 15 digits'
+  await user.type(await screen.findByLabelText(label), '784198812399004{Enter}')
+  await popped(() => window.history.back())
+  await screen.findByLabelText('Your employee number')
+  await popped(() => window.history.forward())
+  expect(await screen.findByLabelText(label)).toBeDisabled()
+  await act(async () => { finish({ state: 'open' }) })
+  await waitFor(() => expect(onDone).toHaveBeenCalledOnce())
+  expect(signIn).toHaveBeenCalledOnce()
+})
+
 it('closes an unwanted sign-in when another employee starts before the answer returns', async () => {
   const user = userEvent.setup()
   vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Building2, Clock, Fingerprint } from 'lucide-react'
 
 import { portal, PortalError } from './api'
-import { FIELD, usePage, useSend } from './page'
+import { FIELD, usePage, useSend, type SendState } from './page'
 import { BigButton, Problem } from './parts'
 import { phoneCanDoIt, rememberedPhone, setUpPhone, unlockWithPhone } from './phoneKey'
 import { latinDigits } from './strings'
@@ -72,6 +72,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
   const [code, setCode] = useState('')
   const [idDigits, setIdDigits] = useState('')
   const [fullId, setFullId] = useState('')
+  const fullIdSend = useSend()
   const [fullOffice, setFullOffice] = useState<{ match: string } | { declined: string } | null>(null)
   const [wait, setWait] = useState(0)
 
@@ -278,6 +279,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
         number={number}
         id={fullId}
         setId={setFullId}
+        send={fullIdSend}
         office={fullOffice}
         stillWanted={stillWanted}
         setOffice={(value) => {
@@ -448,6 +450,7 @@ function AskFullId({
   id,
   setId,
   office,
+  send,
   stillWanted,
   setOffice,
   onDone,
@@ -457,13 +460,14 @@ function AskFullId({
   id: string
   setId: (value: string) => void
   office: { match: string } | { declined: string } | null
+  send: SendState
   stillWanted: () => boolean
   setOffice: (value: { match: string } | { declined: string } | null) => void
   onDone: () => void
   onChangeNumber: () => void
 }) {
   const { s } = usePage()
-  const { busy, problem, run } = useSend()
+  const { busy, problem, run } = send
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => input.current?.focus(), [])
   const ask = () =>

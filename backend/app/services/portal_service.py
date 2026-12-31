@@ -19,7 +19,6 @@ Rules this module keeps:
 
 from __future__ import annotations
 
-import io
 import json
 import logging
 import multiprocessing
@@ -37,9 +36,7 @@ from typing import Any, Literal
 from weakref import WeakValueDictionary
 from zoneinfo import ZoneInfo
 
-import pymupdf
 import webauthn
-from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
@@ -98,6 +95,7 @@ from app.services import (
     openwa_client,
     perm_service,
     photo_service,
+    portal_render,
     vault_service,
     violation_service,
 )
@@ -127,15 +125,11 @@ MAX_PHONES = 5
 _CHALLENGE_SECONDS = 300
 MAX_PENDING_REQUESTS = 10
 MAX_FILE_BYTES = 10 * 1024 * 1024
-MAX_PDF_PAGES = 10
-_LONGEST_SIDE = 2400
-_MAX_PHOTO_PIXELS = 60_000_000
 _FILE_TYPES = {".pdf": "application/pdf", ".jpg": "image/jpeg"}
 _RENDER_SECONDS = 5.0
 _ORPHAN_FILE_AGE_SECONDS = 24 * 60 * 60
 _MONTHS_BACK = 6
 _ZONE = ZoneInfo("Asia/Dubai")
-_PDF_ERRORS = (RuntimeError, ValueError, ZeroDivisionError, pymupdf.mupdf.FzErrorBase)
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
 _render_locks: WeakValueDictionary[str, threading.Lock] = WeakValueDictionary()
 _render_locks_guard = threading.Lock()
@@ -1318,22 +1312,10 @@ def _render_lock(employee_id: str) -> threading.Lock:
         return _render_locks.setdefault(employee_id, threading.Lock())
 
 
-def _render_upload_worker(conn: Connection, kind: str, data: bytes) -> None:
-    """Keep only rendered pixels. A crash closes the pipe with no result."""
-    with conn:
-        try:
-            if kind == "file" and b"%PDF-" in data[:1024]:
-                conn.send((".pdf", _clean_pdf(data)))
-            else:
-                conn.send((".jpg", _clean_photo(data)))
-        except ValidationFailedError as exc:
-            conn.send((exc.code, exc.message))
-
-
 def _start_render_process(kind: str, data: bytes) -> tuple[BaseProcess, Connection]:
     ctx = multiprocessing.get_context("spawn")
     parent, child = ctx.Pipe(duplex=False)
-    process = ctx.Process(target=_render_upload_worker, args=(child, kind, data), daemon=True)
+    process = ctx.Process(target=portal_render.render_upload, args=(child, kind, data), daemon=True)
     try:
         process.start()
     except Exception:
@@ -1358,9 +1340,11 @@ def _render_isolated(
             http_status=429,
         )
     try:
+        started = time.monotonic()
         process, parent = _start_render_process(kind, data)
         try:
-            if not parent.poll(_RENDER_SECONDS):
+            if not parent.poll(max(0.0, _RENDER_SECONDS - (time.monotonic() - started))):
+                log.warning("portal: upload rendering timed out")
                 raise ValidationFailedError("PORTAL_PHOTO", "This file cannot be read.")
             suffix, result = parent.recv()
         finally:
@@ -1374,44 +1358,10 @@ def _render_isolated(
             raise ValidationFailedError(suffix, result)
         return suffix, result
     except (EOFError, OSError):
+        log.exception("portal: upload renderer failed to start or stopped unexpectedly")
         raise ValidationFailedError("PORTAL_PHOTO", "This file cannot be read.") from None
     finally:
         lock.release()
-
-
-def _clean_pdf(data: bytes) -> bytes:
-    """Draw every page again as a picture and put those in a new PDF."""
-    try:
-        with pymupdf.open(stream=data, filetype="pdf") as source, pymupdf.open() as clean:
-            if source.needs_pass:
-                raise ValidationFailedError("PORTAL_PDF_LOCKED", "This PDF has a password.")
-            if source.page_count > MAX_PDF_PAGES:
-                raise ValidationFailedError("PORTAL_PDF_LONG", "This PDF has too many pages.")
-            for page in source:
-                width, height = page.rect.width, page.rect.height
-                zoom = min(150 / 72, _LONGEST_SIDE / max(width, height))
-                picture = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
-                # A4 length at most, whatever size the file claims to be.
-                fit = min(1.0, 842 / max(width, height))
-                sheet = clean.new_page(width=width * fit, height=height * fit)
-                sheet.insert_image(sheet.rect, stream=picture.tobytes("jpeg", jpg_quality=80))
-            return bytes(clean.tobytes(garbage=3, deflate=True))
-    except _PDF_ERRORS:  # what PyMuPDF raises on a broken file
-        raise ValidationFailedError("PORTAL_PHOTO", "This file cannot be read.") from None
-
-
-def _clean_photo(data: bytes) -> bytes:
-    try:
-        image = Image.open(io.BytesIO(data), formats=("JPEG", "PNG", "WEBP"))
-        if image.width * image.height > _MAX_PHOTO_PIXELS:
-            raise ValidationFailedError("PORTAL_PHOTO", "Take the photo again.")
-        clean = ImageOps.exif_transpose(image).convert("RGB")
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
-        raise ValidationFailedError("PORTAL_PHOTO", "Take the photo again.") from None
-    clean.thumbnail((_LONGEST_SIDE, _LONGEST_SIDE))
-    out = io.BytesIO()
-    clean.save(out, "JPEG", quality=85)
-    return out.getvalue()
 
 
 def send_document(

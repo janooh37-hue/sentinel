@@ -28,6 +28,16 @@ it('keeps the newer employee on the next submission when the first sign-in is sl
   expect(started).toBe(1)
 })
 
+it('ends the previous tab’s session when a signed-out tab replaces its cookie', async () => {
+  const opened = (marker: string) => new Response(null, { status: 204, headers: { 'X-Portal-Page': marker } })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(opened('alice')).mockResolvedValueOnce(opened('bob')))
+  await portal.signIn({ employee_number: 'G9004', code: '123456' })
+  // A different tab has no in-memory marker, but shares cookies and storage.
+  resetSession()
+  await portal.signIn({ employee_number: 'G9007', code: '654321' })
+  expect(localStorage.getItem('gssg.me.session')).toBe('alice')
+})
+
 it('logs out an unwanted sign-in in the same queue slot before the next sign-in runs', async () => {
   let release!: (response: Response) => void
   const pending = new Promise<Response>((resolve) => { release = resolve })

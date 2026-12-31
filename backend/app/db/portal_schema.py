@@ -1,9 +1,4 @@
-"""Shared SQL for the employee page's identity trigger.
-
-The migration creates this trigger and the portal program checks it is still
-present and unchanged before serving. Keeping one definition avoids the two
-drifting apart.
-"""
+"""Expected identity trigger for the running portal. The migration is frozen separately."""
 
 from __future__ import annotations
 
@@ -46,13 +41,14 @@ def verify_portal_trigger(db: Session) -> None:
     ).first()
     if row is None:
         raise RuntimeError(
-            "The employee page identity trigger is missing. Run alembic upgrade head."
+            "The employee page identity trigger is missing. Check the migration history "
+            "and restore the trigger before starting the portal."
         )
     table, sql = row[0], row[1]
     if table != "employees" or _normalized(sql or "") != _normalized(PORTAL_TRIGGER_SQL):
         raise RuntimeError(
             "The employee page identity trigger differs from the expected version. "
-            "Run alembic upgrade head."
+            "Check the database schema before starting the portal."
         )
 
 
