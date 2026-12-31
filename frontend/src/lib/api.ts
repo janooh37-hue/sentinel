@@ -1008,6 +1008,7 @@ export type BookApprovalStepRead = components['schemas']['BookApprovalStepRead']
   seen_at?: string | null
   assignee_name?: string | null
 }
+export type BookSigningClosingRead = components['schemas']['BookSigningClosingRead']
 export type ApproverOptionRead = components['schemas']['ApproverOptionRead']
 
 // Book versioning. The generated schema (regenerated for the signing slice)
@@ -1281,6 +1282,10 @@ const ARABIC_LETTER = /(?=\p{L})\p{Script=Arabic}/u
 /** Refusals whose code says more than "no permission": translated text that
  * replaces the server detail, so they stay specific in both languages. */
 const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
+  SIGNATURE_CLOSING_UNCLEAR: 'books.approval.closingUnclearError',
+  SIGNATURE_CLOSING_UNLISTED: 'books.approval.closingUnlistedError',
+  SIGNATURE_CLOSING_UNKNOWN: 'books.approval.closingUnknownError',
+  SIGNATURE_CLOSING_CONFIRMATION: 'books.approval.closingConfirmationError',
   DRAFT_CHANGED: 'ledger.post.errors.DRAFT_CHANGED',
   DRAFT_NOT_FOUND: 'ledger.post.errors.DRAFT_NOT_FOUND',
   POST_RECIPIENT: 'ledger.post.errors.POST_RECIPIENT',
@@ -2941,9 +2946,10 @@ export const api = {
    * signature and marks the book approved. `versionId` must be the record's
    * current revision; a stale target raises REVISION_CHANGED (409). Error
    * codes: NO_SIGNATURE, SIGNATURE_MISSING, NOT_YOUR_STEP. */
-  signBook: (id: number, versionId: number, note?: string, packageRevision?: number) =>
+  signBook: (id: number, versionId: number, note?: string, packageRevision?: number, confirmedClosing?: string) =>
     request<BookRead>('POST', `/books/${id}/sign`, {
       version_id: versionId,
+      ...(confirmedClosing !== undefined ? { confirmed_closing: confirmedClosing } : {}),
       ...(note !== undefined ? { note } : {}),
       ...(packageRevision !== undefined ? { package_revision: packageRevision } : {}),
     }),
@@ -2986,6 +2992,10 @@ export const api = {
   /** DELETE /books/{id}/reviewers/{userId} — remove a reviewer from the book. */
   removeBookReviewer: (id: number, userId: number) =>
     request<BookRead>('DELETE', `/books/${id}/reviewers/${userId}`),
+  /** GET /books/{id}/signing-closing — the name a Word-written paper will close
+   * with once the caller signs it. Pending signer only. */
+  getSigningClosing: (bookId: number, versionId: number) =>
+    request<BookSigningClosingRead>('GET', `/books/${bookId}/signing-closing?version_id=${versionId}`),
   /** GET /books/{id}/branch-candidates — branch managers the pending line
    * manager may forward to (active `books.approve` holders, minus the author
    * and the line manager). Only the pending line-manager assignee may call it. */

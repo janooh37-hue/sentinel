@@ -78,6 +78,18 @@ class ConversionOutcome:
 
 
 @dataclass(frozen=True, slots=True)
+class ClosingRewrite:
+    """What ``signature_closing.apply_closing`` needs to prepare a Word-written paper."""
+
+    signer_names: tuple[str, ...]
+    other_names: tuple[str, ...]
+    titles: tuple[str, ...]
+    name: str
+    title: str
+    lines: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class SignatureStamp:
     image_path: Path
     anchor_names: tuple[str, ...]
@@ -92,6 +104,9 @@ class SignatureStamp:
     # label/date behaviour unchanged).
     keep_manager_block_together: bool = False
     manager_title: str | None = None
+    # A Word-written paper: pin the image to its proven closing, which first takes the
+    # signer's name and title when it holds another manager's.
+    closing: ClosingRewrite | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +126,9 @@ EMPTY_STAMP_PLAN = StampPlan()
 
 
 class ArtifactStampError(RuntimeError):
-    def __init__(self, operation: Literal["reference", "aztec", "signature", "level"]) -> None:
+    def __init__(
+        self, operation: Literal["reference", "aztec", "signature", "closing", "level"]
+    ) -> None:
         self.operation = operation
         super().__init__(f"Artifact {operation} stamp failed")
 
@@ -220,9 +237,20 @@ def _apply_stamps(target: Path, stamps: StampPlan) -> None:
     if stamps.level is not None and not apply_level_mark(target, stamps.level):
         raise ArtifactStampError("level")
     if stamps.signature is not None:
-        from app.core import docx_engine
+        from app.core import docx_engine, signature_closing
 
         signature = stamps.signature
+        closing = signature.closing
+        if closing is not None and not signature_closing.apply_closing(
+            target,
+            signer_names=closing.signer_names,
+            other_names=closing.other_names,
+            titles=closing.titles,
+            name=closing.name,
+            title=closing.title,
+            expected_lines=closing.lines,
+        ):
+            raise ArtifactStampError("closing")
         if not docx_engine.stamp_signature_above_name(
             target,
             str(signature.image_path),

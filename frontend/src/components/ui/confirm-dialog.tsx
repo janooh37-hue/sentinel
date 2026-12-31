@@ -42,6 +42,8 @@ interface ConfirmDialogProps {
   onConfirm: () => void
   /** When true, the confirm button uses the destructive (accent) colour. */
   destructive?: boolean
+  /** When true, the confirm button waits: what is being confirmed is not known yet. */
+  confirmDisabled?: boolean
   /** Explicit return target for controlled dialogs that do not render a Radix trigger. */
   returnFocusRef?: React.RefObject<HTMLElement | null>
 }
@@ -54,6 +56,7 @@ export function ConfirmDialog({
   confirmLabel,
   onConfirm,
   destructive = false,
+  confirmDisabled = false,
   returnFocusRef,
 }: ConfirmDialogProps): React.JSX.Element {
   const { t } = useTranslation()
@@ -90,6 +93,7 @@ export function ConfirmDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogAction
+            disabled={confirmDisabled}
             onClick={() => {
               onOpenChange(false)
               onConfirm()

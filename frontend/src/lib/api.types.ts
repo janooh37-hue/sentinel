@@ -5506,6 +5506,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/books/{book_id}/signing-closing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Signing Closing
+         * @description The name and title the pending signer's copy will print, before they confirm.
+         */
+        get: operations["read_signing_closing_api_v1_books__book_id__signing_closing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/books/{book_id}/forward-to-branch": {
         parameters: {
             query?: never;
@@ -15235,10 +15255,35 @@ export interface components {
         BookSignRequest: {
             /** Version Id */
             version_id: number;
+            /** Confirmed Closing */
+            confirmed_closing?: string | null;
             /** Package Revision */
             package_revision?: number | null;
             /** Note */
             note?: string | null;
+        };
+        /**
+         * BookSigningClosingRead
+         * @description What signing will do to the name typed at the end of a Word-written paper.
+         */
+        BookSigningClosingRead: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "keep" | "replace" | "unclear" | "unlisted";
+            /** Written Name */
+            written_name: string;
+            /** Name */
+            name: string;
+            /** Title */
+            title: string;
+            /** Requires Confirmation */
+            requires_confirmation: boolean;
+            /** Closing Lines */
+            closing_lines: string[];
+            /** Closing Digest */
+            closing_digest: string | null;
         };
         /**
          * BookStateOverrideRequest
@@ -42065,6 +42110,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BookRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    read_signing_closing_api_v1_books__book_id__signing_closing_get: {
+        parameters: {
+            query: {
+                version_id: number;
+            };
+            header?: never;
+            path: {
+                book_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookSigningClosingRead"];
                 };
             };
             /** @description Validation Error */

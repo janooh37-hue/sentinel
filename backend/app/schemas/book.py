@@ -144,9 +144,22 @@ class BookDecisionRequest(BaseModel):
 
 class BookSignRequest(BaseModel):
     version_id: int = Field(gt=0)
+    confirmed_closing: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
     # The included-papers revision on screen. Given, a changed package is refused.
     package_revision: int | None = Field(default=None, ge=0)
     note: str | None = Field(default=None, max_length=1000)
+
+
+class BookSigningClosingRead(BaseModel):
+    """What signing will do to the name typed at the end of a Word-written paper."""
+
+    action: Literal["keep", "replace", "unclear", "unlisted"]
+    written_name: str
+    name: str
+    title: str
+    requires_confirmation: bool
+    closing_lines: tuple[str, ...]
+    closing_digest: str | None
 
 
 class BookForwardToBranchRequest(BaseModel):

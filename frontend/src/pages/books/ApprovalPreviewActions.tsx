@@ -2,6 +2,8 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
+import { SigningClosingNotice } from '@/components/books/SigningClosingNotice'
+import { useSigningClosing } from '@/components/books/useSigningClosing'
 import { WordReopenButton, type WordReopenTrigger } from '@/components/books/BookWordActions'
 import { Button } from '@/components/ui/button'
 import { useIsMobile } from '@/lib/useIsMobile'
@@ -121,6 +123,9 @@ function ApprovalPreviewActions(
   // A signature is for these pages: other pages close the question, not the typed note.
   const [signFor, setSignFor] = useState<string | null>(null)
   const signOpen = signFor !== null
+  // A paper written in Word: its fields are empty and the typed closing is the author's.
+  const wordClosing = !isReport && current?.has_fields === false
+  const signingClosing = useSigningClosing(item.book_id, current?.id, wordClosing, signOpen)
   const [signNote, setSignNote] = useState('')
   // Where the open forwarding goes. It outlives a refresh that no longer offers it.
   const [forwardFor, setForwardFor] = useState<{ bookId: number; versionId: number } | null>(null)
@@ -259,7 +264,10 @@ function ApprovalPreviewActions(
   const submitSign = (note: string | undefined): void => {
     if (!isOpenFor || signFor !== shown || !pagesShown || submittingRef.current || busy) return
     submittingRef.current = true
-    signMutation.mutate(note, { onSettled: () => { submittingRef.current = false }, onError: () => checkOutcome('signed') })
+    signMutation.mutate(
+      { note, confirmedClosing: signingClosing.confirmed },
+      { onSettled: () => { submittingRef.current = false }, onError: () => checkOutcome('signed') },
+    )
   }
 
   const unavailableNotice = (reasonKey: UnavailableReason): React.JSX.Element => (
@@ -387,6 +395,7 @@ function ApprovalPreviewActions(
               <p>{t(isReport ? 'books.approval.reviewConfirmBody' : 'books.approval.signConfirmBody', {
                 ref: bidi(book.ref_number), version: current.version_no, subject: bidi(book.subject ?? ''),
               })}</p>
+              {wordClosing && <SigningClosingNotice closing={signingClosing} />}
               {signingBranch && (
                 <label className="block space-y-1 text-start">
                   <span>{t('books.approval.branchNotes')}</span>
@@ -396,7 +405,8 @@ function ApprovalPreviewActions(
             </div>
           }
           confirmLabel={t(canForward ? 'books.fleetReporter.approveFinish' : isReport ? 'books.approval.markReviewed' : 'books.approval.signApprove')}
-          onConfirm={() => { if (isOpenFor) submitSign(signingBranch ? signNote : undefined) }}
+          confirmDisabled={!signingClosing.ready}
+          onConfirm={() => { if (isOpenFor && signingClosing.ready) submitSign(signingBranch ? signNote : undefined) }}
           returnFocusRef={signRef}
         />
       </div>

@@ -102,6 +102,8 @@ import { copyToClipboard } from '@/lib/clipboard'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { RecordHeader } from './record/RecordHeader'
 import { RecordDesk } from './record/RecordDesk'
+import { SigningClosingNotice } from '@/components/books/SigningClosingNotice'
+import { useSigningClosing } from '@/components/books/useSigningClosing'
 import { DecisionReasonForm } from './DecisionReasonForm'
 import { RecordDock } from './record/RecordDock'
 import { isFinalError, sendingPoll } from '@/lib/smsDelivery'
@@ -874,14 +876,22 @@ function BookRecordPageBody(): React.JSX.Element {
     setSignConfirm(null)
   }
 
+  // A paper written in Word: its fields are empty and the typed closing is the author's.
+  const wordClosing = !isReport && current?.has_fields === false
+  const signingClosing = useSigningClosing(signConfirm?.bookId, signConfirm?.versionId, wordClosing, signConfirm != null)
+
   function confirmSign(): void {
     if (!signConfirm) return
     const stillEligible =
       book?.id === signConfirm.bookId &&
       current?.id === signConfirm.versionId &&
       action === 'decide' &&
+      signingClosing.ready &&
       !busy
-    if (stillEligible) signMutation.mutate(signingBranch ? signNote : undefined)
+    if (stillEligible) signMutation.mutate({
+      note: signingBranch ? signNote : undefined,
+      confirmedClosing: signingClosing.confirmed,
+    })
   }
 
   // The one "what is this record waiting for / what can I do" answer, shared by
@@ -1286,6 +1296,7 @@ function BookRecordPageBody(): React.JSX.Element {
                 version: signConfirm.versionNo,
                 subject: bidi(signConfirm.subject),
               })}</p>
+              {wordClosing && <SigningClosingNotice closing={signingClosing} />}
               {signingBranch && (
                 <label className="block space-y-1 text-start">
                   <span className="block font-medium">{t('books.approval.branchNotes')}</span>
@@ -1304,6 +1315,7 @@ function BookRecordPageBody(): React.JSX.Element {
             : undefined
         }
         confirmLabel={t(canForwardToBranch ? 'books.fleetReporter.approveFinish' : isReport ? 'books.approval.markReviewed' : 'books.approval.signApprove')}
+        confirmDisabled={!signingClosing.ready}
         onConfirm={confirmSign}
         returnFocusRef={lastSignTriggerRef}
       />

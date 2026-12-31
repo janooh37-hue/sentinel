@@ -16,7 +16,7 @@ from collections.abc import Collection, Sequence
 from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path, PurePath
-from typing import Any, Final, Literal, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, cast
 
 from sqlalchemy import (
     Boolean,
@@ -113,6 +113,9 @@ from app.services import (
 from app.services import notify_format as nf
 from app.services.book_fts import fts_query_books, page_snippets
 from app.services.ld_tasks_visibility import record_read_at_expr
+
+if TYPE_CHECKING:
+    from app.services import document_service
 
 log = logging.getLogger(__name__)
 
@@ -3161,6 +3164,36 @@ def override_state(
     return book
 
 
+def _names_of(db: Session, user: User) -> list[str]:
+    """The names an account's own closing may be typed under in Word."""
+    names = [user.display_name]
+    employee = db.get(Employee, user.employee_id) if user.employee_id else None
+    if employee is not None:
+        names += [employee.name_ar, employee.name_en]
+    return [name for name in names if name]
+
+
+def signing_closing(
+    db: Session, book_id: int, *, user_id: int, version_id: int
+) -> document_service.SignedClosing:
+    """What signing will do to the name on this paper, for the pending signer only."""
+    from app.services import document_service
+
+    book = _get_book_with_versions(db, book_id)
+    current = _current_pending_step(book)
+    if current is None or current.assignee_user_id != user_id:
+        # Same answer as for a missing record: whoever is not the signer learns nothing.
+        raise NotFoundError("BOOK_NOT_FOUND", f"Book {book_id} does not exist", id=book_id)
+    _require_assignment_action(db, book, user_id)
+    _require_current_revision(db, book, version_id)
+    version = _current_version(book)
+    assert version is not None  # _require_current_revision matched it
+    signer = db.get_one(User, user_id)
+    return document_service.signed_closing(
+        db, version, signer_user_id=user_id, signer_names=_names_of(db, signer)
+    )
+
+
 def _lock_signing_step(
     db: Session,
     book: Book,
@@ -3198,6 +3231,7 @@ def sign_book(
     version_id: int,
     note: str | None = None,
     package_revision: int | None = None,
+    confirmed_closing: str | None = None,
 ) -> Book:
     """Approve by signing: verify the caller is the pending signer, embed their
     signature into the current version's document, store the signed PDF, mark
@@ -3266,20 +3300,14 @@ def sign_book(
         if stage in {"branch_manager", "project_manager"}
         else None
     )
-    # Anchor candidates for the word-authored path: a delegated approver may
-    # have typed their OWN closing name in Word, not the doc manager's.
-    signer_names: list[str] = [n for n in (signer.display_name,) if n]
-    if signer.employee_id:
-        emp = db.get(Employee, signer.employee_id)
-        if emp is not None:
-            signer_names += [n for n in (emp.name_ar, emp.name_en) if n]
     artifact = document_service.render_signed_artifact(
         db,
         version=version,
         signer_signature_path=str(abs_sig),
-        signer_names=signer_names,
+        signer_names=_names_of(db, signer),
         signer_user_id=user_id,
         new_signature=True,
+        confirmed_closing=confirmed_closing,
         signing_snapshot=signing_snapshot,
         approval_stage=stage,
     )

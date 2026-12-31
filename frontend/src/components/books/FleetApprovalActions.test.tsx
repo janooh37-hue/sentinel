@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,7 +17,7 @@ vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => g
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof ApiModule>()
-  return { ...actual, api: { ...actual.api, getBook: vi.fn(), listBranchCandidates: vi.fn(), forwardToBranch: vi.fn(), signBook: vi.fn(), decideBook: vi.fn() } }
+  return { ...actual, api: { ...actual.api, getBook: vi.fn(), getSigningClosing: vi.fn(), listBranchCandidates: vi.fn(), forwardToBranch: vi.fn(), signBook: vi.fn(), decideBook: vi.fn() } }
 })
 
 const pendingBook: BookRead = {
@@ -87,6 +87,32 @@ it('preview offers no decision on a pending-looking step the server does not let
   const { container } = render(<QueryClientProvider client={client}><ApprovalPreviewActions item={logItem} onClose={vi.fn()} /></QueryClientProvider>)
   await waitFor(() => expect(client.getQueryState(['books', 'detail', 42, 101])?.status).toBe('success'))
   expect(container).toBeEmptyDOMElement()
+})
+
+it('preview discards confirmation if the closing changes under the same version', async () => {
+  const word = { ...pendingBook, can_forward_to_branch: false, versions: pendingBook.versions!.map(v => ({ ...v, has_fields: false })) }
+  vi.mocked(api.getBook).mockResolvedValue(word)
+  vi.mocked(api.signBook).mockResolvedValue(word)
+  const closing = {
+    action: 'keep' as const, written_name: '', name: '', title: '', requires_confirmation: true,
+    closing_lines: ['Nasser', 'Operations Manager'], closing_digest: 'a'.repeat(64),
+  }
+  vi.mocked(api.getSigningClosing).mockResolvedValue(closing)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><ApprovalPreviewActions item={logItem} onClose={vi.fn()} /></QueryClientProvider>)
+  await userEvent.click(await screen.findByRole('button', { name: 'Sign' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  await userEvent.click(await dialog.findByRole('checkbox'))
+  const sign = dialog.getByRole('button', { name: 'Sign' })
+  expect(sign).toBeEnabled()
+  const digest = 'b'.repeat(64)
+  vi.mocked(api.getSigningClosing).mockResolvedValue({ ...closing, closing_lines: ['Nasser', 'New title'], closing_digest: digest })
+  await act(async () => { await client.refetchQueries({ queryKey: ['books', 'signing-closing'] }) })
+  await dialog.findByText(/New title/)
+  expect(sign).toBeDisabled()
+  await userEvent.click(dialog.getByRole('checkbox'))
+  await userEvent.click(sign)
+  await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(42, 101, undefined, undefined, digest))
 })
 
 it('preview closes the sign confirmation when the revision changes, even to another signable one', async () => {

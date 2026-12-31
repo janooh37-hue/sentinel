@@ -20348,6 +20348,64 @@
         ]
       }
     },
+    "/api/v1/books/{book_id}/signing-closing": {
+      "get": {
+        "tags": [
+          "books"
+        ],
+        "summary": "Read Signing Closing",
+        "description": "The name and title the pending signer's copy will print, before they confirm.",
+        "operationId": "read_signing_closing_api_v1_books__book_id__signing_closing_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookSigningClosingRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Book Id"
+            }
+          },
+          {
+            "name": "version_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Version Id"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/books/{book_id}/forward-to-branch": {
       "post": {
         "tags": [
@@ -56285,6 +56343,18 @@
             "exclusiveMinimum": 0.0,
             "title": "Version Id"
           },
+          "confirmed_closing": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Closing"
+          },
           "package_revision": {
             "anyOf": [
               {
@@ -56315,6 +56385,66 @@
           "version_id"
         ],
         "title": "BookSignRequest"
+      },
+      "BookSigningClosingRead": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "keep",
+              "replace",
+              "unclear",
+              "unlisted"
+            ],
+            "title": "Action"
+          },
+          "written_name": {
+            "type": "string",
+            "title": "Written Name"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "requires_confirmation": {
+            "type": "boolean",
+            "title": "Requires Confirmation"
+          },
+          "closing_lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Closing Lines"
+          },
+          "closing_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closing Digest"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "written_name",
+          "name",
+          "title",
+          "requires_confirmation",
+          "closing_lines",
+          "closing_digest"
+        ],
+        "title": "BookSigningClosingRead",
+        "description": "What signing will do to the name typed at the end of a Word-written paper."
       },
       "BookStateOverrideRequest": {
         "properties": {
