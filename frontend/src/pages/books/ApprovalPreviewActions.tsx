@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
-import { WordReopenButton } from '@/components/books/BookWordActions'
+import { WordReopenButton, type WordReopenTrigger } from '@/components/books/BookWordActions'
 import { Button } from '@/components/ui/button'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { scopedRoleOf } from '@/lib/scopedRole'
@@ -41,7 +41,10 @@ export interface ApprovalPreviewActionsProps {
   onInteractionChange?: (busy: boolean, formOpen: boolean) => void
   /** False until the pages to be signed are on screen. */
   pagesShown?: boolean
-  className?: string
+  /** `bar`: lays its parts out in the caller's wrapping flex row instead of a panel. */
+  layout?: 'panel' | 'bar'
+  /** The caller shows "Edit in Word" itself, beside the paper. Must be stable. */
+  onWordTrigger?: (trigger: WordReopenTrigger | null) => void
 }
 
 /** What the server holds for a step that this signer decided. */
@@ -71,9 +74,10 @@ const UNAVAILABLE_KEYS: Record<UnavailableReason, string> = {
 /** The log item is not an authorization snapshot: fetch its exact revision. */
 export const ApprovalPreviewActions = forwardRef<ApprovalPreviewActionsHandle, ApprovalPreviewActionsProps>(
 function ApprovalPreviewActions(
-  { item, onClose, reviewOnly = false, onResolved, onNextPaper, onInteractionChange, pagesShown = true, className }: ApprovalPreviewActionsProps,
+  { item, onClose, reviewOnly = false, onResolved, onNextPaper, onInteractionChange, pagesShown = true, layout = 'panel', onWordTrigger }: ApprovalPreviewActionsProps,
   ref,
 ): React.JSX.Element | null {
+  const bar = layout === 'bar'
   const { t } = useTranslation()
   const { user } = useAuth()
   const { has, isLoading: loadingCapabilities, isPaused, retry: retryCapabilities } = useCapabilities()
@@ -254,8 +258,8 @@ function ApprovalPreviewActions(
     <div
       role="alert"
       className={cn(
-        'max-h-[44dvh] shrink-0 space-y-2 overflow-y-auto border-t border-hairline px-4 py-3 text-sm',
-        className,
+        'text-sm',
+        bar ? 'order-first flex basis-full flex-wrap items-center justify-between gap-2 px-1.5 pb-1' : 'max-h-[44dvh] shrink-0 space-y-2 overflow-y-auto border-t border-hairline px-4 py-3',
       )}
     >
       <p>{t(UNAVAILABLE_KEYS[reasonKey])}</p>
@@ -283,7 +287,7 @@ function ApprovalPreviewActions(
     if (detail.isError) {
       if (accessLost && onNextPaper) return unavailableNotice('accessLost')
       return (
-        <div role="alert" className="flex flex-wrap items-center gap-2 border-t border-hairline px-4 py-2 text-sm">
+        <div role="alert" className={cn('flex flex-wrap items-center gap-2 text-sm', bar ? 'order-first basis-full px-1.5 pb-1' : 'border-t border-hairline px-4 py-2')}>
           {t('books.approvals.detailError')}
           <Button type="button" size="sm" variant="outline" onClick={() => void detail.refetch()}>{t('common.retry')}</Button>
           {onNextPaper && (
@@ -305,7 +309,7 @@ function ApprovalPreviewActions(
       return onNextPaper ? unavailableNotice('voided') : null
     }
     const word = canEdit && book.can_write && book.access_scope === 'full' && current.docx_url && (
-      <WordReopenButton book={book} isMobile={mobile} />
+      <WordReopenButton book={book} isMobile={mobile} hideTrigger={onWordTrigger !== undefined} onTriggerChange={onWordTrigger} />
     )
     if (!canDecide) {
       if (onNextPaper) {
@@ -322,9 +326,14 @@ function ApprovalPreviewActions(
     }
 
     return (
-      <div className={cn('max-h-[44dvh] shrink-0 space-y-2 overflow-y-auto border-t border-hairline px-4 py-3', className)}>
-        {!busy && !decision && word}
+      <div className={bar ? 'contents' : 'max-h-[44dvh] shrink-0 space-y-2 overflow-y-auto border-t border-hairline px-4 py-3'}>
+        {bar && (
+          <div role="status" className="sr-only">{pagesShown ? '' : t('books.approval.runLoadingPages')}</div>
+        )}
+        {/* Word cannot run on a phone: in a signing run that space belongs to the paper. */}
+        {!busy && !decision && !(mobile && onNextPaper) && word}
         <RecordDecisionActions
+          layout={layout}
           busy={busy}
           pending={signMutation.isPending ? 'sign' : decideMutation.isPending && decideMutation.variables?.act !== 'note' ? decideMutation.variables?.act : null}
           review={isReport}
@@ -336,19 +345,21 @@ function ApprovalPreviewActions(
           signDisabled={!pagesShown}
           signButtonRef={signRef}
         />
-        {!pagesShown && <p role="status" className="text-xs text-muted-foreground">{t('books.approval.runLoadingPages')}</p>}
+        {!bar && !pagesShown && <p role="status" className="text-xs text-muted-foreground">{t('books.approval.runLoadingPages')}</p>}
         {decision && (
-          <DecisionReasonForm
-            act={decision}
-            reason={reason}
-            reasonValid={reason.trim().length > 0}
-            busy={busy}
-            allowMarks={false}
-            inputRef={reasonRef}
-            onReasonChange={setReason}
-            onCancel={() => { setDecision(null); setReason('') }}
-            onConfirm={(act) => { submitDecision(act) }}
-          />
+          <div className={bar ? 'order-first basis-full px-1.5 pb-1 pt-1' : undefined}>
+            <DecisionReasonForm
+              act={decision}
+              reason={reason}
+              reasonValid={reason.trim().length > 0}
+              busy={busy}
+              allowMarks={false}
+              inputRef={reasonRef}
+              onReasonChange={setReason}
+              onCancel={() => { setDecision(null); setReason('') }}
+              onConfirm={(act) => { submitDecision(act) }}
+            />
+          </div>
         )}
         <ConfirmDialog
           open={signOpen && isOpenFor && pagesShown}

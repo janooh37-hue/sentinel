@@ -189,9 +189,11 @@ export function PdfPages({
       // works even if the zoomed page is several times taller than the viewer.
       const inView = new Set<number>()
       const seen = new Set<number>()
+      host.querySelectorAll('[data-seen]').forEach((box) => box.removeAttribute('data-seen'))
       const check = (page: number): void => {
         if (!inView.has(page) || !painted.current.has(page) || seen.has(page)) return
         seen.add(page)
+        host.querySelector(`[data-pdf-page="${page}"]`)?.setAttribute('data-seen', '')
         if (seen.size === total) {
           middleObserver?.disconnect()
           checkShown.current = null

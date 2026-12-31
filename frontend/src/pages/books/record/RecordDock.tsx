@@ -385,7 +385,7 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
           {(nextStep.primary === 'rebuildVehicleLetter' || nextStep.secondary.includes('rebuildVehicleLetter')) && (
             <p className="mb-2 text-[0.76em] leading-snug text-muted-foreground">{t('books.fleetReporter.rebuildHint')}</p>
           )}
-          <div data-record-dock className={cn('items-stretch gap-1.5', decide && inline.length === 3 ? 'grid grid-cols-2' : 'flex flex-wrap')}>
+          <div data-record-dock className={cn('items-stretch gap-1.5', decide && inline.length === 3 ? 'grid grid-cols-[auto_1fr_1fr_1.5fr]' : 'flex flex-wrap')}>
             <button
               type="button"
               data-dock-more

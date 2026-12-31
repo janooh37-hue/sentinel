@@ -4687,7 +4687,10 @@
       "runPaperOf": "Paper {{current}} of {{total}}",
       "runProgress": "Progress",
       "runStop": "Stop here",
-      "runLater": "Later",
+      "runSkip": "Skip",
+      "runList": "Papers to sign",
+      "runSkipped": "Skipped",
+      "runZoom": "Paper size",
       "runNextPaper": "Next paper",
       "runReturnedBefore": "You returned an earlier version",
       "runReturnReason": "Return reason",
@@ -4709,7 +4712,9 @@
       "runCountUnavailable": "No longer waiting: {{total}}",
       "runAgain": "Go through them again",
       "runBackToWorklist": "Back to worklist",
-      "runNothingWaiting": "Nothing is waiting for your signature."
+      "runNothingWaiting": "Nothing is waiting for your signature.",
+      "runForwarded": "Forwarded to branch manager",
+      "runNoLonger": "No longer waiting"
     },
     "annotations": {
       "pin": "Pin",

@@ -195,19 +195,20 @@ describe('BookRecordPage — header', () => {
       versions: base.versions!.map(v => ({ ...v, docx_url: '/900.docx', approval_steps: [] })),
     })
     renderRecord()
-    const word = await screen.findByRole('button', { name: 'Edit in Word' })
-    expect(word).toHaveAccessibleDescription(/new version/)
-    if (mobile) {
-      expect(word).toBeDisabled()
-      expect(word).toHaveAccessibleDescription(/needs a PC/)
-    } else expect(word).toBeEnabled()
     expect(screen.queryByLabelText('File a returned scan')).toBeNull()
-    const add = screen.getByRole('button', { name: 'Add pages to PDF' })
+    const add = await screen.findByRole('button', { name: 'Add pages to PDF' })
     expect(add).toHaveAccessibleDescription(/part of this PDF/)
     // Desktop: in the desk toolbar, not loose above the page. Phone has no toolbar.
     const toolbar = document.querySelector('[data-desk-toolbar]')
-    expect(toolbar?.contains(word)).toBe(!mobile)
     expect(toolbar?.contains(add)).toBe(!mobile)
+    // Word needs a PC, so a phone keeps it under More instead of beside the paper.
+    const word = screen.queryByRole('button', { name: 'Edit in Word' })
+    if (mobile) expect(word).toBeNull()
+    else {
+      expect(word).toBeEnabled()
+      expect(word).toHaveAccessibleDescription(/new version/)
+      expect(toolbar?.contains(word)).toBe(true)
+    }
     await userEvent.click(add)
     expect(await screen.findByRole('dialog', { name: /Included papers/ })).toBeVisible()
   })

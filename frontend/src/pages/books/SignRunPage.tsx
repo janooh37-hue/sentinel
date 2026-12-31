@@ -9,22 +9,28 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { CheckCheck, SkipForward } from 'lucide-react'
+import { ArrowLeft, Check, CheckCheck, ChevronLeft, ChevronRight, CornerUpLeft, FilePenLine, FileText, Maximize2, X } from 'lucide-react'
 
+import type { WordReopenTrigger } from '@/components/books/BookWordActions'
 import { DocumentState } from '@/components/books/DocumentState'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Kbd } from '@/components/ui/kbd'
+import { Hint } from '@/components/ui/hint'
+import { IconAction } from '@/components/ui/icon-action'
 import { api, type ApprovalLogItem } from '@/lib/api'
 import {
   APPROVALS_LOG_PATH,
   approvalItemKey,
+  approvalRecordUrl,
   fetchPendingSignatureRun,
   previousReturnFor,
+  type ApprovalContext,
 } from '@/lib/approvals'
 import { useAuth } from '@/lib/authContext'
+import { pickEmployeeName } from '@/lib/employeeName'
 import { purgePdfCaches } from '@/lib/pdfCachePurge'
 import { scopedRoleOf } from '@/lib/scopedRole'
+import { useIsMobile } from '@/lib/useIsMobile'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { cn } from '@/lib/utils'
 import { lostAccess } from '@/pages/employees/useScopedRead'
@@ -34,11 +40,52 @@ import {
   type ApprovalPreviewActionsHandle,
 } from './ApprovalPreviewActions'
 import RecordPaperViewer from './RecordPaperViewer'
+import { FullscreenViewer } from './record/FullscreenViewer'
+import { paperLabels } from './recordPaperLabels'
+import { relativeAgo } from './recordNextStep'
 import { approvalItemPapers, defaultPaperKey, paperKey, type PaperKey } from './recordPapers'
 
 type Outcome = ApprovalActionOutcome | 'unavailable'
 
 const EMPTY_ITEMS: ApprovalLogItem[] = []
+
+/** Where "Open full record" leads back to. */
+const RUN_CONTEXT: ApprovalContext = { tab: 'received', kind: 'sign', status: 'pending', sort: 'oldest', page: 1 }
+
+/** How a paper stands in this run, as drawn in the progress line and the list. */
+type Mark = 'signed' | 'returned' | 'rejected' | 'unavailable' | 'skipped' | 'current' | 'waiting'
+
+const SEGMENT: Record<Mark, string> = {
+  signed: 'bg-success',
+  returned: 'bg-warning',
+  rejected: 'bg-accent',
+  unavailable: 'bg-muted-foreground/40',
+  skipped: 'bg-primary/30',
+  current: 'bg-primary',
+  waiting: 'bg-border',
+}
+
+const BADGE: Record<Mark, string> = {
+  signed: 'bg-success text-background',
+  returned: 'bg-warning text-background',
+  rejected: 'bg-accent text-background',
+  unavailable: 'bg-surface-tinted text-muted-foreground',
+  skipped: 'border-2 border-dashed border-primary/40 text-muted-foreground',
+  current: 'bg-primary text-primary-foreground',
+  waiting: 'border border-border bg-surface text-foreground',
+}
+
+const MARK_LABEL: Record<Outcome, string> = {
+  signed: 'books.approval.stateApproved',
+  returned: 'books.approval.stateReturned',
+  rejected: 'books.approval.stateRejected',
+  forwarded: 'books.approval.runForwarded',
+  unavailable: 'books.approval.runNoLonger',
+}
+
+function isUrgent(item: ApprovalLogItem): boolean {
+  return item.priority === 'High'
+}
 
 /** The office's calendar day, wherever this device is. */
 function formatReturnDate(iso: string, lang: string): string {
@@ -61,6 +108,7 @@ function SignRun(): React.JSX.Element {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const isScoped = scopedRoleOf(user) !== null
+  const isMobile = useIsMobile()
 
   const snapshotQuery = useQuery<ApprovalLogItem[]>({
     queryKey: ['approval-run', user?.id ?? 0],
@@ -78,9 +126,13 @@ function SignRun(): React.JSX.Element {
   const [picked, setPicked] = useState<PaperKey | null>(null)
   const [pickedFor, setPickedFor] = useState<string | null>(null)
   const actionsRef = useRef<ApprovalPreviewActionsHandle>(null)
+  const [wordTrigger, setWordTrigger] = useState<WordReopenTrigger | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
-  const paperScrollRef = useRef<HTMLElement>(null)
   const focusNextRef = useRef(false)
+  const hereRef = useRef<HTMLButtonElement>(null)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [cameBack, setCameBack] = useState(false)
+  const [now] = useState(() => Date.now())
 
   const queue = items.filter((item) => {
     const key = approvalItemKey(item)
@@ -88,10 +140,18 @@ function SignRun(): React.JSX.Element {
   })
   const current = queue[0]
   const currentKey = current ? approvalItemKey(current) : undefined
-  const processed = items.length - queue.length
-  const position = current
-    ? Math.max(1, items.findIndex((item) => approvalItemKey(item) === currentKey) + 1)
-    : 0
+  const decided = Object.keys(outcomes).length
+  const position = current ? items.indexOf(current) + 1 : 0
+  // Everything before the current paper is decided or passed over, so the last one passed over is next to it.
+  const previousKey = items.slice(0, current ? position - 1 : items.length)
+    .map(approvalItemKey)
+    .findLast((key) => skipped.has(key))
+
+  function markOf(key: string): Mark {
+    const outcome = outcomes[key]
+    if (outcome) return outcome === 'forwarded' ? 'signed' : outcome
+    return key === currentKey ? 'current' : skipped.has(key) ? 'skipped' : 'waiting'
+  }
 
   const detailQuery = useQuery({
     queryKey: ['books', 'detail', current?.book_id, current?.version_id ?? null],
@@ -100,6 +160,7 @@ function SignRun(): React.JSX.Element {
     meta: { dropOnRefusal: true },
   })
   // The next paper is not read ahead: opening a record marks its delivery as read.
+  const book = detailQuery.data
   const accessLost = current != null && lostAccess(detailQuery.error)
   const previousReturn = accessLost ? null : previousReturnFor(detailQuery.data, current?.version_id, user?.id)
 
@@ -108,7 +169,7 @@ function SignRun(): React.JSX.Element {
     if (!accessLost || !currentKey) return
     queryClient.setQueryData<ApprovalLogItem[]>(['approval-run', user?.id ?? 0], (list) =>
       list?.map((item) => approvalItemKey(item) === currentKey
-        ? { ...item, subject: null, ref_number: '', document_id: null }
+        ? { ...item, subject: null, ref_number: '', document_id: null, submitted_by_name: null, submitted_by_name_ar: null, submitted_at: null, priority: null }
         : item))
     purgePdfCaches()
   }, [accessLost, currentKey, queryClient, user?.id])
@@ -131,6 +192,7 @@ function SignRun(): React.JSX.Element {
     setPickedFor(currentKey ?? null)
     setPicked(null)
     setShownUrl(null)
+    setFullscreen(false)
   }
   if (accessLost && shownUrl !== null) setShownUrl(null)
   const selectedKey =
@@ -146,16 +208,15 @@ function SignRun(): React.JSX.Element {
     if (!shown) void detailQuery.refetch()
   }
 
+  useEffect(() => {
+    hereRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [currentKey])
+
   // After advancing, put focus on the new paper's heading once it is rendered.
   useEffect(() => {
     if (!focusNextRef.current) return
     focusNextRef.current = false
     headingRef.current?.focus()
-  }, [currentKey])
-
-  useEffect(() => {
-    const el = paperScrollRef.current
-    if (el && typeof el.scrollTo === 'function') el.scrollTo({ top: 0 })
   }, [currentKey])
 
   function handleInteraction(busy: boolean, formOpen: boolean): void {
@@ -168,6 +229,7 @@ function SignRun(): React.JSX.Element {
     if (!currentKey) return
     setOutcomes((prev) => (prev[currentKey] ? prev : { ...prev, [currentKey]: outcome }))
     setActionState({ busy: false, formOpen: false })
+    setCameBack(false)
     focusNextRef.current = true
   }
 
@@ -177,13 +239,31 @@ function SignRun(): React.JSX.Element {
     else go()
   }
 
+  /** Opens the paper at `index`. Undecided papers before it are passed over; those already passed over after it stay so. */
+  function goTo(index: number): void {
+    if (actionState.busy || actionState.formOpen) return
+    leaveBy(() => {
+      setSkipped((prev) => new Set(items.map(approvalItemKey).filter((key, i) =>
+        i < index ? outcomes[key] === undefined : i > index && prev.has(key))))
+      setCameBack(index < position - 1)
+      setActionState({ busy: false, formOpen: false })
+      focusNextRef.current = true
+    })
+  }
+
   function skipCurrent(): void {
     if (!currentKey || actionState.busy || actionState.formOpen) return
     leaveBy(() => {
       setSkipped((prev) => new Set(prev).add(currentKey))
+      setCameBack(false)
       setActionState({ busy: false, formOpen: false })
       focusNextRef.current = true
     })
+  }
+
+  function goBack(): void {
+    if (previousKey === undefined) return
+    goTo(items.findIndex((item) => approvalItemKey(item) === previousKey))
   }
 
   useShortcutAction('signConfirm', () => {
@@ -194,9 +274,16 @@ function SignRun(): React.JSX.Element {
     if (!current || actionState.busy || actionState.formOpen) return false
     return actionsRef.current?.openReturn() ?? false
   })
-  useShortcutAction('laterDecision', () => {
+  const goNextByKey = (): boolean => {
     if (!current || actionState.busy || actionState.formOpen) return false
     skipCurrent()
+    return true
+  }
+  useShortcutAction('laterDecision', goNextByKey)
+  useShortcutAction('recordNext', goNextByKey)
+  useShortcutAction('recordPrev', () => {
+    if (previousKey === undefined || actionState.busy || actionState.formOpen) return false
+    goBack()
     return true
   })
 
@@ -211,8 +298,13 @@ function SignRun(): React.JSX.Element {
     leaveBy(() => { void navigate(returnTo, { replace: true }) })
   }
 
+  useShortcutAction('escape', () => {
+    if (actionState.busy || actionState.formOpen) return false
+    stopHere()
+  })
   const goThroughAgain = (): void => {
     setSkipped(new Set())
+    setCameBack(false)
     setActionState({ busy: false, formOpen: false })
     focusNextRef.current = true
   }
@@ -266,12 +358,12 @@ function SignRun(): React.JSX.Element {
     }
     return (
       <div className="flex h-full w-full flex-col overflow-y-auto px-3 pb-6 pt-3 sm:px-6 sm:pt-5">
-        <div className="m-auto w-full max-w-lg rounded-lg border border-hairline bg-surface p-8 text-center">
-          <CheckCheck className="mx-auto h-10 w-10 text-success" aria-hidden />
+        <div className="m-auto w-full max-w-lg rounded-2xl border border-hairline bg-surface p-8 shadow-[0_14px_36px_-16px_rgba(13,40,69,.35)] text-center">
+          <CheckCheck className="anim-check-settle mx-auto h-12 w-12 text-success motion-reduce:animate-none" aria-hidden />
           <h1
             ref={headingRef}
             tabIndex={-1}
-            className="mt-3 rounded-sm text-xl font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+            className="mt-3 rounded-sm text-2xl font-extrabold tracking-tight text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
           >
             {heading}
           </h1>
@@ -286,6 +378,12 @@ function SignRun(): React.JSX.Element {
             </p>
           )}
           <div className="mt-5 flex flex-wrap justify-center gap-2">
+            {previousKey !== undefined && (
+              <Button type="button" variant="secondary" onClick={goBack}>
+                <ChevronLeft className="h-4 w-4 rtl:-scale-x-100" aria-hidden />
+                {t('common.previous')}
+              </Button>
+            )}
             {later > 0 && (
               <Button type="button" variant="secondary" onClick={goThroughAgain}>
                 {t('books.approval.runAgain')}
@@ -301,111 +399,157 @@ function SignRun(): React.JSX.Element {
   }
 
   const paperHeading = accessLost ? t('books.approval.runHiddenPaper') : paperItem?.subject || paperItem?.ref_number || ''
+  const moving = actionState.busy || actionState.formOpen
+  const sender = accessLost
+    ? ''
+    : pickEmployeeName({ name_en: current.submitted_by_name ?? '', name_ar: current.submitted_by_name_ar }, i18n.language)
+  const rtl = i18n.dir() === 'rtl'
+  const count = (
+    <span className={cn('shrink-0 text-center font-bold tabular-nums text-foreground', isMobile ? 'text-[1.05em]' : 'min-w-12 px-1 text-[1em]')}>
+      <span className="sr-only">{t('books.approval.runPaperOf', { current: position, total: items.length })}</span>
+      <bdi dir="ltr" aria-hidden>{position}<span className="font-semibold text-muted-foreground">/{items.length}</span></bdi>
+    </span>
+  )
+  const moveBtn = cn(
+    'inline-flex h-12 items-center justify-center gap-1 rounded-xl text-[0.88em] font-semibold text-primary transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 motion-reduce:transition-none',
+    isMobile ? 'h-14 w-10 shrink-0' : 'px-2.5',
+  )
+  // Labels wait for room; their buttons keep their names either way.
+  const wide = 'hidden min-[1280px]:inline'
+
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden px-3 pb-2 pt-3 sm:px-6 sm:pt-5">
-      <header className="mb-3 flex shrink-0 flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-[1.25em] font-bold tracking-tight text-foreground sm:text-[1.45em]">
-            {t('books.approval.runTitle')}
-          </h1>
-          <p className="mt-0.5 text-[0.78em] text-muted-foreground tabular-nums sm:text-[0.8em]">
-            {t('books.approval.runPaperOf', { current: position, total: items.length })}
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
+    <section aria-label={t('books.approval.runTitle')} className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-background">
+      <header className="flex shrink-0 items-center gap-3 px-3 pb-2.5 pt-2.5 md:px-6 md:pb-3.5 md:pt-4">
+        <IconAction
+          aria-label={t('books.approval.runStop')}
+          hint={t('books.approval.runStop')}
+          shortcut="Esc"
+          hintSide="bottom"
           onClick={stopHere}
           disabled={actionState.busy}
+          className="h-11 w-11 rounded-full"
         >
-          {t('books.approval.runStop')}
-        </Button>
+          <ArrowLeft className="h-[18px] w-[18px] rtl:-scale-x-100" strokeWidth={2.2} aria-hidden />
+        </IconAction>
+        <div className="min-w-0 flex-1">
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            dir="auto"
+            className="w-fit max-w-full rounded-md text-start text-[1.15em] font-extrabold leading-tight tracking-tight text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:line-clamp-2 md:truncate md:text-[1.65em]"
+          >
+            {paperHeading}
+          </h1>
+          {!accessLost && (
+            <p className="mt-0.5 flex min-w-0 items-center gap-x-2 truncate text-[0.8em] text-muted-foreground md:text-[0.88em]">
+              {isUrgent(current) && (
+                <span className="shrink-0 rounded-md bg-accent px-1.5 py-0.5 text-[0.85em] font-bold text-background">{t('books.approval.high')}</span>
+              )}
+              {sender && <bdi className="max-w-[70%] shrink-0 truncate font-semibold text-foreground">{sender}</bdi>}
+              {current.submitted_at && <bdi className="min-w-0 truncate">{relativeAgo(current.submitted_at, now, i18n.language)}</bdi>}
+              {paperItem?.subject && !isMobile && <bdi dir="ltr" className="shrink-0 font-mono text-[0.92em]">{paperItem.ref_number}</bdi>}
+            </p>
+          )}
+        </div>
+        {isMobile && (
+          <div className="flex shrink-0 items-center gap-2">
+            {papers.length > 0 && (
+              <IconAction aria-label={t('books.record.expand')} onClick={() => setFullscreen(true)} className="h-11 w-11 rounded-full">
+                <Maximize2 className="h-4 w-4" aria-hidden />
+              </IconAction>
+            )}
+            {count}
+          </div>
+        )}
+        {!isMobile && !accessLost && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={actionState.busy}
+            onClick={() => leaveBy(() => { void navigate(approvalRecordUrl(current.book_id, current.version_id ?? null, RUN_CONTEXT)) })}
+          >
+            <FileText className="h-4 w-4" aria-hidden />
+            {t('books.approvals.openRecord')}
+          </Button>
+        )}
       </header>
 
       <div
-        className="mb-3 h-1.5 shrink-0 overflow-hidden rounded-full bg-surface-tinted"
+        className={cn('mx-3 mb-2 flex h-1.5 shrink-0 md:mx-6 md:mb-0', items.length > 40 ? 'gap-px' : 'gap-1')}
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={items.length}
-        aria-valuenow={processed}
+        aria-valuenow={decided}
         aria-label={t('books.approval.runProgress')}
       >
-        <div
-          className="h-full bg-success transition-[inline-size] motion-reduce:transition-none"
-          style={{ inlineSize: `${items.length ? (processed / items.length) * 100 : 0}%` }}
-        />
+        {items.map((item) => {
+          const key = approvalItemKey(item)
+          return (
+            <span
+              key={key}
+              className={cn('flex-1 rounded-full transition-colors duration-300 motion-reduce:transition-none', SEGMENT[markOf(key)])}
+            />
+          )
+        })}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start">
-        <article
-          ref={paperScrollRef}
-          aria-label={paperHeading}
-          className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-hairline bg-surface-tinted lg:h-full"
-        >
-          <div className="shrink-0 border-b border-hairline bg-surface px-3 py-2.5 sm:px-4">
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <h2
-                ref={headingRef}
-                tabIndex={-1}
-                dir="auto"
-                className="min-w-0 break-words rounded-sm text-sm font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+      <div className="flex min-h-0 flex-1">
+        <nav aria-label={t('books.approval.runList')} className="hidden w-[17.5rem] shrink-0 flex-col gap-1 overflow-y-auto px-3 py-4 min-[1180px]:flex">
+          {items.map((item, index) => {
+            const key = approvalItemKey(item)
+            const mark = markOf(key)
+            const done = outcomes[key] !== undefined
+            const here = key === currentKey
+            const name = pickEmployeeName({ name_en: item.submitted_by_name ?? '', name_ar: item.submitted_by_name_ar }, i18n.language)
+            return (
+              <button
+                key={key}
+                ref={here ? hereRef : undefined}
+                type="button"
+                aria-current={here ? 'step' : undefined}
+                disabled={done || (moving && !here)}
+                onClick={() => { if (!here) goTo(index) }}
+                className={cn(
+                  'flex w-full shrink-0 items-center gap-3 rounded-xl px-2.5 py-2.5 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+                  here ? 'bg-surface shadow-[0_6px_20px_-10px_color-mix(in_srgb,var(--primary)_45%,transparent)]' : !done && 'hover:bg-surface-tinted',
+                )}
               >
-                {paperHeading}
-              </h2>
-              {!accessLost && paperItem?.subject && (
-                <span className="shrink-0 font-mono text-xs font-semibold text-primary">
-                  <bdi dir="ltr">{paperItem.ref_number}</bdi>
+                <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-full text-[0.8em] font-bold tabular-nums', BADGE[mark])} aria-hidden>
+                  {mark === 'signed' ? <Check className="anim-check-settle h-4 w-4 motion-reduce:animate-none" strokeWidth={3} />
+                    : mark === 'returned' ? <CornerUpLeft className="h-4 w-4" />
+                      : mark === 'rejected' ? <X className="h-4 w-4" strokeWidth={2.6} />
+                        : index + 1}
                 </span>
-              )}
-            </div>
-          </div>
-          {/* The viewer's toolbar is drawn for this dark ground, as in the preview dialog. */}
-          <div className="flex min-h-0 flex-1 flex-col bg-[#0f131b] p-2 md:p-4">
-            {accessLost ? null : detailQuery.isPending ? (
-              <DocumentState kind="loading" className="min-h-[200px] text-white/80" />
-            ) : papers.length > 0 ? (
-              <RecordPaperViewer
-                key={currentKey}
-                papers={papers}
-                selectedKey={selectedKey}
-                onSelectKey={setPicked}
-                mode="dialog"
-                onPaperShown={handlePaperShown}
-              />
-            ) : (
-              <DocumentState
-                kind="empty"
-                title={t('books.record.noDocument')}
-                body=""
-                className="min-h-[200px] text-white/80"
-              />
-            )}
-          </div>
-        </article>
+                <span className="min-w-0 flex-1">
+                  <span className={cn('line-clamp-2 text-[0.86em] leading-snug', here ? 'font-bold text-foreground' : done ? 'text-muted-foreground' : 'font-medium text-foreground')}>
+                    <bdi>{item.subject || item.ref_number || t('books.approval.runHiddenPaper')}</bdi>
+                  </span>
+                  <span className="block truncate text-[0.76em] text-muted-foreground">
+                    {done ? t(MARK_LABEL[outcomes[key]!]) : mark === 'skipped' ? t('books.approval.runSkipped') : <bdi>{name}</bdi>}
+                  </span>
+                </span>
+                {isUrgent(item) && !done && <span className="h-2 w-2 shrink-0 rounded-full bg-accent" role="img" aria-label={t('books.approval.high')} />}
+              </button>
+            )
+          })}
+        </nav>
 
-        <aside
-          className={cn(
-            'flex max-h-[46dvh] shrink-0 flex-col overflow-y-auto rounded-lg border border-hairline bg-surface p-3 shadow-sm',
-            'lg:max-h-full lg:shadow-none',
-          )}
-        >
+        <article aria-label={paperHeading} className="flex min-h-0 min-w-0 flex-1 flex-col">
           {previousReturn && (
             <section
-              className="mb-3 rounded-md bg-caution-soft p-3 text-xs"
+              className="mx-3 mb-2 flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-xl bg-caution-soft px-3.5 py-2 text-[0.82em] text-foreground md:mx-auto md:mt-3 md:w-[calc(100%-2rem)] md:max-w-[58rem]"
               aria-label={t('books.approval.runReturnedBefore')}
             >
-              <h2 className="font-semibold text-foreground">
-                {t('books.approval.runReturnedBefore')}
-              </h2>
+              <h2 className="font-bold">{t('books.approval.runReturnedBefore')}</h2>
               {previousReturn.note && (
-                <p className="mt-1 text-foreground">
+                <p>
                   <span className="font-medium">{t('books.approval.runReturnReason')}:</span>{' '}
                   <bdi>{previousReturn.note}</bdi>
                 </p>
               )}
               {previousReturn.decidedAt && (
-                <p className="mt-1 text-muted-foreground">
+                <p className="text-muted-foreground">
                   {t('books.approval.runReturnedOn', {
                     date: formatReturnDate(previousReturn.decidedAt, i18n.language),
                   })}
@@ -414,33 +558,102 @@ function SignRun(): React.JSX.Element {
             </section>
           )}
 
-          <ApprovalPreviewActions
+          <div
             key={currentKey}
-            ref={actionsRef}
-            item={current}
-            onClose={() => undefined}
-            onResolved={(outcome) => resolveCurrent(outcome)}
-            onNextPaper={() => resolveCurrent('unavailable')}
-            onInteractionChange={handleInteraction}
-            pagesShown={pagesShown}
-            className="max-h-none overflow-visible border-0 p-0"
-          />
-
-          <div className="mt-2 shrink-0 border-t border-hairline pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              className="w-full"
-              onClick={skipCurrent}
-              disabled={actionState.busy || actionState.formOpen}
-            >
-              <SkipForward className="h-4 w-4 rtl:-scale-x-100" aria-hidden />
-              {t('books.approval.runLater')}
-              <Kbd className="max-md:hidden">N</Kbd>
-            </Button>
+            className={cn(
+              'flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-300 ease-out motion-reduce:animate-none',
+              // The next paper arrives from where reading goes, the previous one from where it came.
+              (cameBack !== rtl) ? 'slide-in-from-left-10' : 'slide-in-from-right-10',
+            )}
+          >
+            {accessLost ? null : detailQuery.isPending ? (
+              <DocumentState kind="loading" className="m-auto min-h-[200px]" />
+            ) : papers.length > 0 ? (
+              <RecordPaperViewer
+                papers={papers}
+                selectedKey={selectedKey}
+                onSelectKey={setPicked}
+                mode="stage"
+                onOpenFull={() => setFullscreen(true)}
+                onPaperShown={handlePaperShown}
+                unseen={!pagesShown}
+              />
+            ) : !book ? (
+              // Not read, which is not the same as having no document. Retry is beside the decisions.
+              <DocumentState kind="error" className="m-auto min-h-[200px]" />
+            ) : (
+              <DocumentState kind="empty" title={t('books.record.noDocument')} body="" className="m-auto min-h-[200px]" />
+            )}
           </div>
-        </aside>
+
+          {/* Everything a signer reaches for, in one place and always in the same spot. */}
+          <div
+            role="group"
+            aria-label={t('books.approval.runTitle')}
+            className={cn(
+              'flex shrink-0 flex-wrap items-center gap-1 border-hairline bg-surface',
+              isMobile
+                ? 'max-h-[60dvh] min-h-[72px] overflow-y-auto border-t px-1.5 py-2 shadow-[0_-8px_24px_-16px_rgba(13,40,69,.35)]'
+                : 'mx-auto mb-4 mt-2 min-h-[66px] w-[calc(100%-2rem)] max-w-[58rem] rounded-2xl border p-2 shadow-[0_14px_36px_-16px_rgba(13,40,69,.35)]',
+            )}
+          >
+            <Hint label={t('common.previous')} shortcut="K">
+              <button type="button" aria-label={t('common.previous')} onClick={goBack} disabled={moving || previousKey === undefined} className={moveBtn}>
+                <ChevronLeft className="h-5 w-5 rtl:-scale-x-100" strokeWidth={2.2} aria-hidden />
+                {!isMobile && <span className={wide}>{t('common.previous')}</span>}
+              </button>
+            </Hint>
+            {!isMobile && count}
+            <span className={cn('inline-flex shrink-0', isMobile && 'order-3')}>
+            <Hint label={t('books.approval.runSkip')} shortcut="J">
+              <button type="button" aria-label={t('books.approval.runSkip')} onClick={skipCurrent} disabled={moving} className={moveBtn}>
+                {!isMobile && <span>{t('books.approval.runSkip')}</span>}
+                <ChevronRight className="h-5 w-5 rtl:-scale-x-100" strokeWidth={2.2} aria-hidden />
+              </button>
+            </Hint>
+            </span>
+            {!isMobile && wordTrigger && (
+              <>
+                <span className="mx-1 h-7 w-px bg-hairline" aria-hidden />
+                <Hint label={`${t('books.word.edit')} · ${t('books.word.newVersionHint')}`}>
+                  <button
+                    type="button"
+                    aria-label={t('books.word.edit')}
+                    disabled={wordTrigger.disabled}
+                    onClick={wordTrigger.onClick}
+                    className={cn(moveBtn, 'gap-2 px-3')}
+                  >
+                    <FilePenLine className="h-[18px] w-[18px]" aria-hidden />
+                    <span className={wide}>{t('books.word.edit')}</span>
+                  </button>
+                </Hint>
+              </>
+            )}
+            <ApprovalPreviewActions
+              key={currentKey}
+              ref={actionsRef}
+              item={current}
+              layout="bar"
+              onWordTrigger={setWordTrigger}
+              onClose={() => undefined}
+              onResolved={(outcome) => resolveCurrent(outcome)}
+              onNextPaper={() => resolveCurrent('unavailable')}
+              onInteractionChange={handleInteraction}
+              pagesShown={pagesShown}
+            />
+          </div>
+        </article>
       </div>
-    </div>
+
+      {fullscreen && papers.length > 0 && (
+        <FullscreenViewer
+          papers={papers}
+          labels={paperLabels(t, papers)}
+          selectedKey={selectedKey}
+          onSelect={setPicked}
+          onClose={() => setFullscreen(false)}
+        />
+      )}
+    </section>
   )
 }

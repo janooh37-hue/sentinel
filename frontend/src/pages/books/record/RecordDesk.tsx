@@ -206,7 +206,8 @@ export function RecordDesk({ book, caps, view, actions }: RecordPieceProps): Rea
       <RecordPaperEdits
         variant={isMobile ? 'phone' : 'toolbar'}
         onAdd={caps.canManageIncludedPapers && caps.has('documents.generate') ? () => actions.openOverlay('papers') : undefined}
-        word={view.state === 'pending' || action === 'review' || book?.is_word_book ? view.wordReopenTrigger : null}
+        // Word needs a PC: on a phone it waits under More, with the reason.
+        word={!isMobile && (view.state === 'pending' || action === 'review' || book?.is_word_book) ? view.wordReopenTrigger : null}
       />
     ) : null
 
@@ -397,6 +398,12 @@ export function RecordDesk({ book, caps, view, actions }: RecordPieceProps): Rea
           ref={paperRef}
           data-record-paper
           className="print-paper relative mx-auto shrink-0"
+          // A tap on the paper opens it full screen; Expand is the same for a keyboard.
+          onClick={(event) => {
+            if (!isMobile || !expandable || armed) return
+            if ((event.target as HTMLElement).closest('button, a, [role="dialog"], [data-anno-ui]')) return
+            chrome.setFullscreen(true)
+          }}
           style={paperStyle}
         >
           {paperBody}
