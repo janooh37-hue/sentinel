@@ -65,6 +65,7 @@ function useScreen(): [string, (screen: string) => void] {
     screen,
     (next) => {
       window.location.hash = next
+      window.history.replaceState({ portal: true }, '')
     },
   ]
 }
@@ -76,6 +77,7 @@ export function PortalApp() {
   const [reason, setReason] = useState<string | null>(null)
   const [screen, go] = useScreen()
   const generation = useRef(0)
+  const directLink = useRef(Boolean(window.location.hash && !window.history.state?.portal))
   const [activePage, setActivePage] = useState(0)
   const s = STRINGS[lang]
 
@@ -104,6 +106,12 @@ export function PortalApp() {
     void portal.me().then(
       (me) => {
         if (current !== generation.current) return
+        if (directLink.current && window.location.hash) {
+          const destination = window.location.href
+          window.history.replaceState(null, '', destination.split('#')[0])
+          window.history.pushState({ portal: true }, '', destination)
+        }
+        directLink.current = false
         // Before the person chose a language here, use the one the office has.
         if (!stored('gssg.me.lang')) chooseLang(me.language)
         setActivePage(current)
@@ -191,6 +199,8 @@ export function PortalApp() {
               key={activePage}
               reason={reason}
               onDone={(offerPhone) => {
+                // SignIn has already placed Home beneath the requested destination.
+                directLink.current = false
                 store(SESSION_CHANGE, crypto.randomUUID())
                 setReason(null)
                 if (offerPhone) {

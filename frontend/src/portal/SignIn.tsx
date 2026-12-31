@@ -61,6 +61,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
   const identity = useRef(0)
   const depth = useRef(0)
   const codeRef = useRef('')
+  const idRef = useRef('')
   const finishing = useRef<boolean | null>(null)
   const finished = useRef(false)
   const unwindTimer = useRef<number | null>(null)
@@ -146,12 +147,25 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
     setCode(value)
   }
 
+  function updateId(value: string) {
+    idRef.current = value
+    setIdDigits(value)
+  }
+
+  function codeFailed(submitted: string) {
+    if (current() && codeRef.current === submitted) updateCode('')
+  }
+
+  function idFailed(submitted: string) {
+    if (current() && idRef.current === submitted) updateId('')
+  }
+
   function changeNumber(value: string) {
     if (value === number) return
     setNumber(value)
     identity.current += 1
     updateCode('')
-    setIdDigits('')
+    updateId('')
     setFullId('')
     setFullOffice(null)
     setWait(0)
@@ -210,7 +224,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
   function route(way: Way, seconds: number) {
     setTold(null)
     updateCode('')
-    setIdDigits('')
+    updateId('')
     setFullId('')
     setFullOffice(null)
     setWait(seconds)
@@ -220,7 +234,9 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
   if (step === 'unlock')
     return (
       <Unlock
-        onDone={() => finish(false)}
+        onDone={() => {
+          if (current()) finish(false)
+        }}
         onOther={(why) => {
           if (!current()) return
           setTold(why)
@@ -256,8 +272,12 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
         id={fullId}
         setId={setFullId}
         office={fullOffice}
-        setOffice={setFullOffice}
-        onDone={() => finish(true)}
+        setOffice={(value) => {
+          if (current()) setFullOffice(value)
+        }}
+        onDone={() => {
+          if (current()) finish(true)
+        }}
         onChangeNumber={() => {
           if (current()) move('number')
         }}
@@ -281,12 +301,16 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
         onChangeNumber={() => {
           if (current()) move('number')
         }}
-        onRight={() => {
+        onRight={(submitted) => {
           if (!current()) return
           setTold(null)
+          updateCode(submitted)
           move('id')
         }}
-        onDone={() => finish(true)}
+        onFailed={codeFailed}
+        onDone={() => {
+          if (current()) finish(true)
+        }}
       />
     )
   return (
@@ -294,12 +318,14 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
       number={number}
       code={code}
       id={idDigits}
-      setId={setIdDigits}
-      onDone={() => finish(true)}
+      setId={updateId}
+      onFailed={idFailed}
+      onDone={() => {
+        if (current()) finish(true)
+      }}
       onCodeGone={() => {
         if (!current()) return
         updateCode('')
-        setIdDigits('')
         setTold('PORTAL_CODE_WRONG')
         move('code')
       }}
@@ -505,6 +531,7 @@ function AskCode({
   onSent,
   onChangeNumber,
   onRight,
+  onFailed,
   onDone,
 }: {
   told: string | null
@@ -515,7 +542,8 @@ function AskCode({
   onSent: (way: Way, seconds: number) => void
   onChangeNumber: () => void
   /** The Emirates ID digits are needed too. */
-  onRight: () => void
+  onRight: (submitted: string) => void
+  onFailed: (submitted: string) => void
   onDone: () => void
 }) {
   const { s } = usePage()
@@ -528,13 +556,14 @@ function AskCode({
       onSubmit={(event) => {
         event.preventDefault()
         if (code.length !== 6 || busy) return
+        const submitted = code
         void run(async () => {
-          const body = { employee_number: number, code }
-          if ((await portal.checkCode(body)).needs_id) return onRight()
+          const body = { employee_number: number, code: submitted }
+          if ((await portal.checkCode(body)).needs_id) return onRight(submitted)
           await portal.signIn(body)
           onDone()
         }).then((ok) => {
-          if (!ok) setCode('')
+          if (!ok) onFailed(submitted)
         })
       }}
     >
@@ -587,6 +616,7 @@ function AskId({
   code,
   id,
   setId,
+  onFailed,
   onDone,
   onCodeGone,
 }: {
@@ -594,6 +624,7 @@ function AskId({
   code: string
   id: string
   setId: (value: string) => void
+  onFailed: (submitted: string) => void
   onDone: () => void
   onCodeGone: () => void
 }) {
@@ -607,12 +638,13 @@ function AskId({
       onSubmit={(event) => {
         event.preventDefault()
         if (id.length !== 4 || busy) return
+        const submitted = id
         void run(async () => {
           try {
-            await portal.signIn({ employee_number: number, code, id_digits: id })
+            await portal.signIn({ employee_number: number, code, id_digits: submitted })
             onDone()
           } catch (error) {
-            setId('')
+            onFailed(submitted)
             // Too old, or too many tries: only a new code helps.
             if (error instanceof PortalError && error.code === 'PORTAL_CODE_WRONG') onCodeGone()
             else throw error

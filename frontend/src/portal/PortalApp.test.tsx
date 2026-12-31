@@ -34,6 +34,16 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('returns home on Back from an authenticated direct link', async () => {
+  window.history.pushState(null, '', '/outside')
+  window.history.pushState(null, '', '/#mobile')
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  render(<PortalApp />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Back' }))
+  await waitFor(() => expect(window.location.hash).toBe(''))
+  expect(window.location.pathname).toBe('/')
+  expect(await screen.findByRole('button', { name: 'Sign out' })).toBeVisible()
+})
 it('keeps the requested screen through first sign-in', async () => {
   window.location.hash = 'mobile'
   vi.spyOn(portal, 'me').mockRejectedValueOnce(signedOut).mockResolvedValue(ME)

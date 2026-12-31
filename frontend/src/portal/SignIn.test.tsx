@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 
@@ -29,6 +29,12 @@ function renderSignIn(onDone = vi.fn()) {
       <SignIn reason={null} onDone={onDone} />
     </Page>,
   )
+}
+
+function popped(action: () => void): Promise<void> {
+  const event = new Promise<void>((resolve) => window.addEventListener('popstate', () => resolve(), { once: true }))
+  action()
+  return event
 }
 
 beforeEach(() => {
@@ -275,4 +281,92 @@ it('keeps the requested portal address while signing in', async () => {
   window.history.back()
   expect(await screen.findByLabelText('Your employee number')).toHaveValue('T0123')
   expect(window.location.hash).toBe('#ask/leave')
+})
+
+it('keeps a corrected code when the earlier code attempt fails', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  let refuse!: (reason: unknown) => void
+  vi.spyOn(portal, 'checkCode').mockReturnValue(new Promise((_, reject) => { refuse = reject }))
+  renderSignIn()
+  await user.type(await screen.findByLabelText('Your employee number'), 'T0123{Enter}')
+  const code = await screen.findByLabelText('Write the 6 digits here')
+  await user.type(code, '123456{Enter}')
+  await user.clear(code)
+  await user.type(code, '654321')
+  await act(async () => { refuse(new PortalError(401, 'PORTAL_CODE_WRONG')) })
+  expect(code).toHaveValue('654321')
+})
+
+it('uses the checked code when the code was edited while the check was pending', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  let checked!: (value: { needs_id: boolean }) => void
+  vi.spyOn(portal, 'checkCode').mockReturnValue(new Promise((resolve) => { checked = resolve }))
+  const signIn = vi.spyOn(portal, 'signIn').mockResolvedValue()
+  renderSignIn()
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  const code = await screen.findByLabelText('Write the 6 digits here')
+  await user.type(code, '123456{Enter}')
+  await user.clear(code)
+  await user.type(code, '654321')
+  await act(async () => { checked({ needs_id: true }) })
+  await user.type(await screen.findByLabelText('Write its last 4 digits'), '4321{Enter}')
+  expect(signIn).toHaveBeenCalledWith({ employee_number: '9004', code: '123456', id_digits: '4321' })
+})
+
+it('keeps corrected ID digits when an ID attempt fails', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: true })
+  let refuse!: (reason: unknown) => void
+  vi.spyOn(portal, 'signIn').mockReturnValue(new Promise((_, reject) => { refuse = reject }))
+  renderSignIn()
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  const id = await screen.findByLabelText('Write its last 4 digits')
+  await user.type(id, '4321{Enter}')
+  await user.clear(id)
+  await user.type(id, '6543')
+  await act(async () => { refuse(new PortalError(401, 'PORTAL_ID_WRONG')) })
+  expect(id).toHaveValue('6543')
+})
+
+it('ignores an old sign-in success after another employee starts signing in', async () => {
+  const user = userEvent.setup()
+  const onDone = vi.fn()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: true })
+  let finish!: () => void
+  vi.spyOn(portal, 'signIn').mockReturnValue(new Promise((resolve) => { finish = resolve }))
+  renderSignIn(onDone)
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  await user.type(await screen.findByLabelText('Write its last 4 digits'), '4321{Enter}')
+  await popped(() => window.history.back())
+  await popped(() => window.history.back())
+  const number = await screen.findByLabelText('Your employee number')
+  await user.clear(number)
+  await user.type(number, '9007')
+  await act(async () => { finish() })
+  expect(onDone).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('Your employee number')).toHaveValue('9007')
+})
+
+it('ignores an old full-ID approval after another employee starts signing in', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'id', resend_after_seconds: 0, valid_minutes: 10 })
+  let approve!: (value: { state: 'waiting'; match: string }) => void
+  vi.spyOn(portal, 'signInWithId').mockReturnValue(new Promise((resolve) => { approve = resolve }))
+  renderSignIn()
+  await user.type(await screen.findByLabelText('Your employee number'), 'G9004{Enter}')
+  await user.type(await screen.findByLabelText('Write the whole ID number, 15 digits'), '784198812399004{Enter}')
+  await popped(() => window.history.back())
+  const number = await screen.findByLabelText('Your employee number')
+  await user.clear(number)
+  await user.type(number, 'G9007{Enter}')
+  expect(await screen.findByLabelText('Write the whole ID number, 15 digits')).toHaveValue('')
+  await act(async () => { approve({ state: 'waiting', match: '4821' }) })
+  expect(screen.queryByText('4821')).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Write the whole ID number, 15 digits')).toHaveValue('')
 })
