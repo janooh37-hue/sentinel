@@ -7766,6 +7766,9 @@
     "noServices": "No services are available for this account.",
     "employeeChangeHint": "Choosing a different employee clears the fields and attachments.",
     "draft": {
+      "requestConflict": "You have an unfinished form. Resume it or replace it with the employee’s request and attachments.",
+      "requestResume": "Resume draft",
+      "requestStart": "Replace draft with request",
       "restored": "Draft restored",
       "discard": "Discard draft",
       "maybeSaved": "This form may already have been saved. Check Records before saving again."
@@ -12299,6 +12302,7 @@
     "expires": "expires {{date}}",
     "acceptOpen": "Accept and open the form",
     "acceptSave": "Accept and save",
+    "accept": "Accept",
     "acceptDone": "Mark as done",
     "decline": "Decline",
     "reason": "Reason, the employee will read it",
