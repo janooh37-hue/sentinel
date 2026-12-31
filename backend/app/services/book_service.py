@@ -1926,8 +1926,11 @@ def get_book_detail(db: Session, book_id: int, *, include_deleted: bool = False)
     return row
 
 
-def _get_book_with_versions(db: Session, book_id: int) -> Book:
+def _get_book_with_versions(db: Session, book_id: int, *, lock_for_decision: bool = False) -> Book:
     """get_book + eager-load versions and their steps (approval write paths)."""
+    if lock_for_decision:
+        # Even a preloaded pending step can have been signed in another session.
+        begin_immediate_if_idle(db)
     stmt = (
         select(Book)
         .options(
@@ -1935,6 +1938,7 @@ def _get_book_with_versions(db: Session, book_id: int) -> Book:
             selectinload(Book.versions).selectinload(BookVersion.annotations),
         )
         .where(Book.id == book_id)
+        .execution_options(populate_existing=lock_for_decision)
     )
     book = db.execute(stmt).scalars().first()
     if book is None or book.deleted_at is not None:
@@ -2712,7 +2716,7 @@ def decide_step(
             "USE_SIGN_TO_APPROVE",
             "Approval is via sign_book, not decide_step",
         )
-    book = _get_book_with_versions(db, book_id)
+    book = _get_book_with_versions(db, book_id, lock_for_decision=True)
     _require_current_revision(db, book, version_id)
     _require_assignment_action(db, book, user_id)
     current = _current_pending_step(book)
@@ -2929,7 +2933,7 @@ def forward_to_branch(
     note: str | None = None,
 ) -> Book:
     """Approve the line-manager stage unsigned and append a pending branch stage."""
-    book = _get_book_with_versions(db, book_id)
+    book = _get_book_with_versions(db, book_id, lock_for_decision=True)
     version = _require_current_revision(db, book, version_id)
     line_step = _require_line_manager_stage(book, user_id)
     _require_assignment_action(db, book, user_id)

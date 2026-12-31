@@ -337,6 +337,63 @@ def test_pages_cannot_change_between_the_last_check_and_the_approval(
     assert book.approval_state == "approved"
 
 
+@pytest.mark.parametrize("action", ["returned", "rejected", "forwarded"])
+@pytest.mark.parametrize("signed_first", [False, True])
+def test_other_decisions_cannot_overwrite_a_signature(
+    wal_gate_env, monkeypatch, action, signed_first
+):
+    env = wal_gate_env
+    book, _ = generate(env)
+    submit(env, book)
+    version = book.versions[-1]
+    version.approval_steps[0].stage_label = "line_manager"
+    env.db.add(Manager(name_en="Branch Manager", user_id=env.branch.id))
+    env.db.commit()
+
+    def decide():
+        if action == "forwarded":
+            return book_service.forward_to_branch(
+                env.db,
+                book.id,
+                user_id=env.signer.id,
+                version_id=version.id,
+                branch_approver_user_id=env.branch.id,
+            )
+        return book_service.decide_step(
+            env.db,
+            book.id,
+            user_id=env.signer.id,
+            version_id=version.id,
+            decision=action,
+            note="Check dates",
+        )
+
+    if signed_first:
+        with session_mod.SessionLocal() as signer:
+            book_service.sign_book(signer, book.id, user_id=env.signer.id, version_id=version.id)
+        with pytest.raises(AppError) as refused:
+            decide()
+        assert refused.value.code in {"NO_PENDING_STEP", "NOT_LINE_MANAGER_STAGE"}
+        env.db.rollback()
+        assert book.approval_state == "approved"
+        return
+
+    check = book_service._require_assignment_action
+
+    def race(*args):
+        check(*args)
+        with session_mod.SessionLocal() as signer:
+            signer.execute(text("PRAGMA busy_timeout = 0"))
+            with pytest.raises(OperationalError, match="locked"):
+                signer.execute(
+                    update(Book).where(Book.id == book.id).values(approval_state="approved")
+                )
+
+    monkeypatch.setattr(book_service, "_require_assignment_action", race)
+    decide()
+    assert book.approval_state == ("pending" if action == "forwarded" else action)
+
+
 @pytest.mark.parametrize("when", ["before", "while signing"])
 def test_pages_the_signer_was_not_shown_are_not_signed(gate_env, monkeypatch, when):
     env = gate_env
