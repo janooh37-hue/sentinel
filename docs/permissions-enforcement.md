@@ -748,7 +748,7 @@ General Books, and, for `13/1`, whether they have Reports at all. Now `books.cat
 is only about reading other people's papers. Writing answers to `books.writecategory.<code>`
 (§11), Reports to the Report service (§8), and a person always reads the General Books they wrote.
 
-**Migration `0161_report_without_category`** keeps what administrators had closed. A category
+**Migration `0162_report_without_category`** keeps what administrators had closed. A category
 hidden from a person becomes a denied write category. For someone who opens the Records page, a
 hidden `13/1` also becomes a denied Report service, since the register would otherwise show them
 everyone's Reports. Someone without the Records page sees only their own Reports, so theirs open.

@@ -23,12 +23,12 @@ from typing import Any
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0161_report_without_category"
-down_revision: str | Sequence[str] | None = "0160_user_reminders"
+revision: str = "0162_report_without_category"
+down_revision: str | Sequence[str] | None = "0161_expiry_followups"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_JOURNAL = "report_category_backup_0161"
+_JOURNAL = "report_category_backup_0162"
 _CATEGORY = "books.category."
 _WRITE = "books.writecategory."
 _REPORTS = ("books.service.Report", "books.servicerecords.Report")
