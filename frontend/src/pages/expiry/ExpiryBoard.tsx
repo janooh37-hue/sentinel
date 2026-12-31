@@ -3,7 +3,7 @@
  * follow-up rows; Needs action means no row and Renewed is a changed expiry
  * within the last 30 days. Stage moves and messages are server-confirmed.
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { skipToken, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -16,11 +16,11 @@ import { DialogContent, DialogDescription, DialogHeader, DialogRoot, DialogTitle
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
-import { api, ApiError, apiErrorMessage, type ExpiryActiveStage, type ExpiryBoardCard } from '@/lib/api'
+import { api, ApiError, apiErrorMessage, type ExpiryActiveStage, type ExpiryBoardCard, type ExpiryBoardOut } from '@/lib/api'
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { draftSession } from '@/lib/formDrafts'
-import { hasResult } from '@/lib/queryFailure'
+import { hasResult, isRefusal } from '@/lib/queryFailure'
 import { OUTCOME_UNKNOWN } from '@/lib/smsDelivery'
 import { toast } from '@/lib/toast'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -31,7 +31,10 @@ import { matchesPerson } from './personSearch'
 // Not under ['expiry']: the device cache persists that entire namespace.
 const ACCEPTED = ['accepted-renewal-messages'] as const
 const SEND = ['expiry', 'send'] as const
-type Accepted = ReadonlyMap<string, string | null>
+interface Accepted {
+  access: number
+  toldSince: ReadonlyMap<string, string | null>
+}
 
 const STAGES: readonly ExpiryBoardCard['stage'][] = [
   'needs_action',
@@ -84,10 +87,10 @@ export function ExpiryBoard({
   const [messageClosed, setMessageClosed] = useState(false)
   // List and employee editing unmount the board. Keep accepted sends in the account
   // cache until the stage is saved. Sign-out removes the cache, including this entry.
-  const { data: toldSince } = useQuery<Accepted>({
+  const { data: accepted } = useQuery<Accepted>({
     queryKey: ACCEPTED,
     queryFn: skipToken,
-    initialData: () => new Map(),
+    initialData: () => ({ access: 0, toldSince: new Map() }),
     gcTime: Infinity,
   })
   const sending = useIsMutating({ mutationKey: SEND }) > 0
@@ -105,6 +108,19 @@ export function ExpiryBoard({
     staleTime: 0,
   })
 
+  const refused = isRefusal(query.error)
+  useEffect(() => {
+    // Invalidate old actions, not proof of a send. The receipt has no message
+    // text and cannot be used until a permitted read returns the same card.
+    if (refused) {
+      queryClient.setQueriesData<Accepted>({ queryKey: ACCEPTED }, (now) =>
+        now && { ...now, access: now.access + 1 },
+      )
+    }
+  }, [queryClient, refused])
+  const canWrite = () => stillOwner() && !refused && canMoveStages &&
+    queryClient.getQueryData<Accepted>(ACCEPTED)?.access === accepted?.access
+
   const cards = useMemo(() => {
     let items = query.data?.items ?? []
     if (expiredOnly) items = items.filter((item) => item.days_remaining < 0)
@@ -121,22 +137,41 @@ export function ExpiryBoard({
     query.data?.items.some((card) => samePreview(card, preview)) ? preview : null
 
   const stageMutation = useMutation({
-    mutationFn: (input: StageMoveInput) =>
-      api.setExpiryStage({
+    mutationFn: async (input: StageMoveInput) => {
+      if (!canWrite()) return null
+      return api.setExpiryStage({
         employee_id: input.card.employee_id,
         doc_type: input.card.doc_type,
         expiry_date: input.expiryDate,
         seen_stage: input.seenStage,
         stage: input.stage,
-      }),
-    onSuccess: (_data, input) => {
-      if (!stillOwner()) return
+      })
+    },
+    onSuccess: (saved, input) => {
+      if (!saved || !canWrite()) return
+      // A confirmed write must survive a failed refresh, in every cached window.
+      const key = renewalKey(saved)
+      queryClient.setQueriesData<ExpiryBoardOut>({ queryKey: ['expiry', 'board'] }, (board) => {
+        if (!board) return
+        const index = board.items.findIndex((card) => renewalKey(card) === key)
+        const card = board.items[index]
+        if (!card || card.stage === 'renewed') return
+        if (card.stage_since && saved.stage_since && card.stage_since > saved.stage_since) return
+        const needsAction = saved.stage === 'needs_action'
+        const items = board.items.slice()
+        items[index] = {
+          ...card,
+          stage: saved.stage,
+          stage_since: needsAction ? null : saved.stage_since,
+          no_news_days: needsAction ? null : 0,
+        }
+        return { ...board, items }
+      })
       queryClient.setQueriesData<Accepted>({ queryKey: ACCEPTED }, (now) => {
-        const key = renewalKey(input.card)
-        if (!now?.has(key)) return now
-        const next = new Map(now)
-        next.delete(key)
-        return next
+        if (!now?.toldSince.has(key)) return now
+        const toldSince = new Map(now.toldSince)
+        toldSince.delete(key)
+        return { ...now, toldSince }
       })
       void queryClient.invalidateQueries({ queryKey: ['expiry', 'board'] })
       if (input.silent) return
@@ -146,20 +181,23 @@ export function ExpiryBoard({
           ? {
               action: {
                 label: t('common.undo'),
-                onClick: () =>
+                onClick: () => {
+                  if (!canWrite()) return
                   stageMutation.mutate({
                     card: input.card,
                     expiryDate: input.expiryDate,
                     seenStage: input.stage,
                     stage: input.seenStage,
                     undoable: false,
-                  }),
+                  })
+                },
               },
             }
           : undefined,
       )
     },
     onError: (error) => {
+      if (!stillOwner()) return
       void queryClient.invalidateQueries({ queryKey: ['expiry', 'board'] })
       if (error instanceof ApiError && error.status === 409) {
         toast.warning(t('expiry.board.changed'))
@@ -184,6 +222,7 @@ export function ExpiryBoard({
 
   const sendMutation = useMutation({
     mutationKey: SEND,
+    onMutate: () => ({ stillOwner, canWrite }),
     mutationFn: async (card: ExpiryBoardCard): Promise<{ accepted: boolean; error: string | null }> => {
       // Someone may have recorded the renewal while this message was open: ask before sending.
       let latest: ExpiryBoardCard | undefined
@@ -197,7 +236,7 @@ export function ExpiryBoard({
       } catch {
         return { accepted: false, error: null }
       }
-      if (!latest || !stillOwner()) {
+      if (!latest || !canWrite()) {
         return { accepted: false, error: t('expiry.board.messageClosed') }
       }
       const form = new FormData()
@@ -217,8 +256,8 @@ export function ExpiryBoard({
         return { accepted: false, error: refused ? apiErrorMessage(error) : t('expiry.board.sendUnknown') }
       }
     },
-    onSuccess: (result, card) => {
-      if (!stillOwner()) return
+    onSuccess: (result, card, attempt) => {
+      if (!attempt.stillOwner()) return
       setPreview(null)
       if (!result.accepted) {
         toast.error(result.error || t('expiry.board.sendFailed'))
@@ -227,17 +266,17 @@ export function ExpiryBoard({
       toast.success(t('expiry.board.sent'))
       if (card.stage === 'needs_action' || card.stage === 'told') {
         queryClient.setQueriesData<Accepted>({ queryKey: ACCEPTED }, (now) =>
-          new Map(now).set(renewalKey(card), card.stage_since ?? null),
+          now && { ...now, toldSince: new Map(now.toldSince).set(renewalKey(card), card.stage_since ?? null) },
         )
-        moveCard(card, 'told', true)
+        if (attempt.canWrite()) moveCard(card, 'told', true)
       }
     },
   })
 
   // A message already on its way reports its own result.
-  if (!sendMutation.isPending && preview !== null && messageCard === null && query.data !== undefined) {
+  if (preview !== null && (refused || (!sendMutation.isPending && !messageCard && query.data !== undefined))) {
     setPreview(null)
-    setMessageClosed(true)
+    setMessageClosed(!refused)
   }
 
   if (query.isPending) {
@@ -345,7 +384,7 @@ export function ExpiryBoard({
                       (card.no_news_days ?? 0) > 7
                     const movable = canMoveStages && card.stage !== 'renewed'
                     const tellable = card.stage === 'needs_action' || card.stage === 'told'
-                    const unfinished = toldSince?.get(key) === (card.stage_since ?? null)
+                    const unfinished = accepted?.toldSince.get(key) === (card.stage_since ?? null)
                     const tellReason = !tellable
                       ? null
                       : !canMoveStages

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
 import { MemoryRouter } from 'react-router-dom'
@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api, ApiError, type AnnouncementOut, type ExpiryBoardCard, type ExpiryBoardOut } from '@/lib/api'
 import type * as ApiModule from '@/lib/api'
+import { createQueryCache } from '@/lib/deviceCache'
+import { SESSION_KEY } from '@/lib/formDrafts'
 import i18n from '@/lib/i18n'
 import { toast } from '@/lib/toast'
 import { ExpiryBoard } from './ExpiryBoard'
@@ -70,7 +72,7 @@ function board(overrides: Partial<ExpiryBoardOut> = {}): ExpiryBoardOut {
 }
 
 function renderBoard(search = '') {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const qc = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
   const view = render(
     <QueryClientProvider client={qc}>
       <I18nextProvider i18n={i18n}>
@@ -402,6 +404,114 @@ describe('ExpiryBoard', () => {
     expect(
       within(screen.getByRole('region', { name: 'With the authority' })).getByText('Ali Hassan'),
     ).toBeInTheDocument()
+  })
+
+  it.each([false, true])('only undoes a stage move in the original account: switched=%s', async (switched) => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(board())
+    const user = userEvent.setup()
+    renderBoard()
+    await user.click(await screen.findByRole('button', { name: 'Move' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'With the authority' }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledOnce())
+    const undo = vi.mocked(toast.success).mock.calls[0]![1]?.action
+    expect(undo).toBeDefined()
+    const original = localStorage.getItem(SESSION_KEY)
+    try {
+      if (switched) localStorage.setItem(SESSION_KEY, String(Number(original) + 1))
+      await act(async () => { undo!.onClick() })
+      expect(api.setExpiryStage).toHaveBeenCalledTimes(switched ? 1 : 2)
+    } finally {
+      if (original === null) localStorage.removeItem(SESSION_KEY)
+      else localStorage.setItem(SESSION_KEY, original)
+    }
+  })
+
+  it('keeps the confirmed stage after sending when the next refresh fails', async () => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValueOnce(board()).mockResolvedValueOnce(board())
+      .mockRejectedValue(new ApiError(503, 'BUSY', 'Busy'))
+    vi.mocked(api.sendAnnouncement).mockResolvedValue({
+      announcement_id: null, sent: 1, failed: 0, results: [],
+      direct_results: [{ employee_id: 'G1', employee_name: 'Ali Hassan', ok: true, fell_back: false }],
+    })
+    vi.mocked(api.setExpiryStage).mockResolvedValueOnce({
+      employee_id: 'G1', doc_type: 'uae_id', expiry_date: '2027-01-09',
+      stage: 'told', stage_since: '2026-12-30T10:00:00Z',
+    })
+    renderBoard()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Tell employee' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send' }))
+    await screen.findByRole('alert')
+    const told = screen.getByRole('region', { name: 'Employee told' })
+    expect(within(told).getByText('Ali Hassan')).toBeInTheDocument()
+    expect(within(told).getByRole('button', { name: 'Remind' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Tell employee' })).not.toBeInTheDocument()
+  })
+
+  it.each([401, 403, 503])('only restores an open message after a transient refresh failure: %i', async status => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(board())
+    const { qc } = renderBoard()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Tell employee' }))
+    await screen.findByRole('dialog')
+    vi.mocked(api.getExpiryBoard).mockRejectedValueOnce(new ApiError(status, 'FAILED', 'Failed'))
+    await act(async () => { await qc.invalidateQueries({ queryKey: ['expiry', 'board'] }) })
+    if (status === 503) {
+      expect(await screen.findByRole('dialog')).toBeInTheDocument()
+      await act(async () => { await qc.invalidateQueries({ queryKey: ['expiry', 'board'] }) })
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+    } else {
+      await user.click(await screen.findByRole('button', { name: 'Retry' }))
+      await screen.findByTestId('renewal-card')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    }
+    expect(api.sendAnnouncement).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('retains the receipt across a refusal, send still in flight: %s', async (inFlight) => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(board())
+    const accepted: AnnouncementOut = {
+      announcement_id: null, sent: 1, failed: 0, results: [],
+      direct_results: [{ employee_id: 'G1', employee_name: 'Ali Hassan', ok: true, fell_back: false }],
+    }
+    let finish!: (answer: AnnouncementOut) => void
+    if (inFlight) vi.mocked(api.sendAnnouncement).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    else {
+      vi.mocked(api.sendAnnouncement).mockResolvedValueOnce(accepted)
+      vi.mocked(api.setExpiryStage).mockRejectedValueOnce(new ApiError(503, 'BUSY', 'Busy'))
+    }
+    const { qc } = renderBoard()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Tell employee' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(api.sendAnnouncement).toHaveBeenCalledOnce())
+    const retry = { name: 'Message sent. Mark as told' }
+    if (!inFlight) await waitFor(() => expect(screen.getByRole('button', retry)).toBeEnabled())
+    vi.mocked(api.getExpiryBoard).mockRejectedValueOnce(new ApiError(403, 'DENIED', 'Denied'))
+    await act(async () => { await qc.invalidateQueries({ queryKey: ['expiry', 'board'] }) })
+    const reload = await screen.findByRole('button', { name: 'Retry' })
+    if (inFlight) {
+      await act(async () => { finish(accepted) })
+      await waitFor(() => expect(qc.isMutating()).toBe(0))
+      expect(api.setExpiryStage).not.toHaveBeenCalled()
+    }
+    expect(screen.queryByTestId('renewal-card')).not.toBeInTheDocument()
+    await user.click(reload)
+    await screen.findByTestId('renewal-card')
+    expect(screen.queryByRole('button', { name: 'Tell employee' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', retry))
+    await waitFor(() => expect(api.setExpiryStage).toHaveBeenCalledTimes(inFlight ? 1 : 2))
+    expect(api.sendAnnouncement).toHaveBeenCalledOnce()
+  })
+
+  it('does not offer a send that cannot record the required follow-up', async () => {
+    caps.allowed = new Set(['expiry.view', 'messages.broadcast'])
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(board({
+      items: [card(), card({ employee_id: 'G2', stage: 'told' })],
+    }))
+    renderBoard()
+    expect(await screen.findAllByTestId('renewal-card')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: /Tell employee|Remind/ })).not.toBeInTheDocument()
   })
 
   it('refuses a stale stage with 409 and refreshes the board', async () => {
