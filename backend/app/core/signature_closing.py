@@ -68,6 +68,12 @@ _NAMES_HEAD: Final = re.compile(
     r".*\b(?:ال)?(?:اسم|اسماء|موظف|موظفين|names?|employee)\b", re.IGNORECASE
 )
 _SIGN_HEAD: Final = re.compile(r".*(?:توقيع|اعتماد|معتمد|ختم|signature|approved)", re.IGNORECASE)
+# A heading starts a new section; a recipient such as «قسم الاعتمادات المالية» does not.
+_SIGN_SECTION: Final = re.compile(
+    r"\W*(?:(?:ال)?(?:توقيع|اعتماد|معتمد|ختم)|signature|approved)\b"
+    r"|.*(?:توقيع|اعتماد|معتمد|ختم|signature|approved)\s*[:/]",
+    re.IGNORECASE,
+)
 #: Words of a sentence, never of a name. «على» is not one: normalized, it is the name «علي».
 _SENTENCE: Final = re.compile(
     r".*\b(?:لكم|من|في|الي|ان|التي|الذي|هذا|هذه|تم|يرجي|نرجو|the|to|is|we|you|your|please)\b",
@@ -638,6 +644,9 @@ def _could_be_a_name(text: str, people: _People) -> bool:
         return False  # a sentence
     parts = _split(text)
     titled = any(people.is_title(part) for part in parts)
+    if titled and ("/" in text or ":" in text):
+        # A short prefix before a title can itself be the other person's name.
+        parts = _split(text, signer_line=True)
     if any(
         len(_name_words(part)) > _MAX_NAME_WORDS and not people.is_title(part) for part in parts
     ) or (
@@ -698,19 +707,23 @@ def _somebody_else(lines: list[_Line], block: set[int], people: _People) -> str 
         if kind in {"other", "mention"} or (named[i] and (in_slot or titled)):
             return line.text
     copies = False
+    signature_section = False
     for i in range(top, len(lines)):
         line = lines[i]
         if not line.text or i in block:
             continue
         kind = _kind(line.text, people)
         if line.cell is not None:
-            if i < end or _signs_in_table(lines, i, kind, people, copies=copies):
+            if i < end or _signs_in_table(
+                lines, i, kind, people, copies=copies, signature_section=signature_section
+            ):
                 return line.text
             continue
         long = kind == "text" and len(_words(line.text)) > _MAX_NAME_WORDS
-        copies = kind == "copy" or (
-            copies and not long and not _SIGN_HEAD.match(normalize_ar(line.text))
+        signature_section = (
+            kind != "copy" and _SIGN_SECTION.match(normalize_ar(line.text)) is not None
         )
+        copies = kind == "copy" or (copies and not long and not signature_section)
         if copies or (kind == "signer" and not _shares_the_line(line.text, people)):
             continue
         below = next((x.text for x in lines[i + 1 :] if x.text), "")
@@ -741,15 +754,21 @@ def _staff_entry(lines: list[_Line], at: int) -> bool:
 
 
 def _signs_in_table(
-    lines: list[_Line], at: int, kind: Kind, people: _People, *, copies: bool = False
+    lines: list[_Line],
+    at: int,
+    kind: Kind,
+    people: _People,
+    *,
+    copies: bool = False,
+    signature_section: bool = False,
 ) -> bool:
     """Whether this cell may hold somebody who signs, and not an entry of a list."""
-    if _staff_entry(lines, at):
+    if not signature_section and _staff_entry(lines, at):
         return False
     cell = lines[at].cell
     assert cell is not None
     others = [(x, x.cell) for x in lines if x.cell is not None and x.cell[0] is cell[0] and x.text]
-    signs = any(_SIGN_HEAD.match(normalize_ar(x.text)) for x, _ in others)
+    signs = signature_section or any(_SIGN_SECTION.match(normalize_ar(x.text)) for x, _ in others)
     # A copy heading may be above the table or its first cell. An explicit
     # signature heading always takes precedence over the copy list.
     if not signs and (copies or _CC.match(normalize_ar(others[0][0].text))):
@@ -793,7 +812,7 @@ def _shares_the_line(text: str, people: _People) -> bool:
 
 def _holds_a_name(text: str, people: _People) -> bool:
     """A title line with a person on it too: «مدير الفرع/ فلان»."""
-    parts, words = _split(text), _words(text)
+    parts, words = _split(text, signer_line=True), _words(text)
     for title in map(_words, people.titles):
         # «مدير الفرع    فلان», with nothing but space between them.
         if title and words[: len(title)] == title and len(words) > len(title) + 1:

@@ -453,6 +453,22 @@ def test_a_signature_heading_ends_the_copy_list(
     assert refused.value.code == "SIGNATURE_CLOSING_UNCLEAR"
 
 
+@pytest.mark.parametrize("unit", ["قسم الاعتماد", "قسم الاعتمادات المالية"])
+@pytest.mark.parametrize("table", [False, True])
+def test_a_department_does_not_end_the_copy_list(desk: Desk, unit: str, table: bool) -> None:
+    body = [LETTER, "", SIGNER, SIGNER_TITLE, "نسخة إلى:"]
+    book, version = desk.paper(*body, *([] if table else [unit, ABSENT]), slot=1)
+    if table:
+        _table(desk, [[unit], [ABSENT]])
+    assert desk.sign(book, version)[2:4] == [SIGNER, SIGNER_TITLE]
+
+
+def test_a_body_signature_heading_also_governs_an_unlisted_name_in_a_table(desk: Desk) -> None:
+    book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE, "نسخة إلى:", "التوقيع:", slot=1)
+    _table(desk, [["سيف محمد الظاهري"]])
+    assert desk.preview(book, version).action == "unclear"
+
+
 def test_a_staff_table_after_the_signers_closing_needs_a_heading(desk: Desk) -> None:
     book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE)
     _table(desk, [[ABSENT, ABSENT_TITLE]])
@@ -1439,6 +1455,20 @@ def test_an_english_sentence_is_not_a_title(desk: Desk) -> None:
     body = ["We refer to your letter.", "Kindly inform the branch manager accordingly."]
     book, version = desk.paper(*body, "", "Khalid Almansoori", slot=2)
     assert desk.sign(book, version) == [*body, "", SIGNER]
+
+
+@pytest.mark.parametrize("other", ["سيف محمد", "خالد المنصوري"])
+@pytest.mark.parametrize("separator", ["/", ":"])
+@pytest.mark.parametrize("above", [False, True])
+@pytest.mark.parametrize("slot", [1, None])
+def test_a_two_word_name_before_a_title_is_not_a_label(
+    desk: Desk, other: str, separator: str, above: bool, slot: int | None
+) -> None:
+    shared = f"{other}{separator} مدير العمليات"
+    closing = [SIGNER, SIGNER_TITLE]
+    closing.insert(0 if above else 2, shared)
+    book, version = desk.paper(LETTER, "", *closing, slot=slot)
+    assert desk.preview(book, version).action == "unclear"
 
 
 @pytest.mark.parametrize("separator", ["/", ":"])
