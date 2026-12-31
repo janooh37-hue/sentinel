@@ -5,7 +5,7 @@
  * DOM order is More · [secondary…] · PRIMARY, so in RTL the primary
  * sits at the inline-end, under the thumb. What it offers comes from
  * `view.nextStep` (the one "what is this record waiting for" answer):
- *   decide  → More · Return · Reject · Sign & approve
+ *   decide  → More · Return · Reject · Sign
  *   others  → More · ≤1 secondary · primary
  * More is present in every state and opens `RecordMoreSheet`, which carries
  * everything else (print, email, Word, admin, Delete…). The sign-area

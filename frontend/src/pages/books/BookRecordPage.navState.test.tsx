@@ -209,9 +209,9 @@ describe('BookRecordPage — nav state survives in-record navigation', () => {
     } as never)
     renderFromList()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
-    await screen.findByText('Sign & approve this record?')
-    const confirmBtns = screen.getAllByRole('button', { name: 'Sign & approve' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign' }))
+    await screen.findByText('Sign this record?')
+    const confirmBtns = screen.getAllByRole('button', { name: 'Sign' })
     await userEvent.click(confirmBtns[confirmBtns.length - 1])
 
     await userEvent.click(await screen.findByRole('button', { name: /Review next/ }))

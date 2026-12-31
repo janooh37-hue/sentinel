@@ -94,15 +94,15 @@ it('preview closes the sign confirmation when the revision changes, even to anot
   vi.mocked(api.getBook).mockResolvedValue({ ...pendingBook, can_forward_to_branch: false })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={client}><ApprovalPreviewActions item={legacyItem} onClose={vi.fn()} /></QueryClientProvider>)
-  await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
-  expect(await screen.findByText('Sign & approve this record?')).toBeVisible()
+  await userEvent.click(await screen.findByRole('button', { name: 'Sign' }))
+  expect(await screen.findByText('Sign this record?')).toBeVisible()
 
   const next = { ...pendingBook.versions![0], id: 102, version_no: 3 }
   client.setQueryData(['books', 'detail', 42, null], { ...pendingBook, can_forward_to_branch: false, selected_version_id: 102, versions: [pendingBook.versions![0], next] })
 
-  await waitFor(() => expect(screen.queryByText('Sign & approve this record?')).not.toBeInTheDocument())
+  await waitFor(() => expect(screen.queryByText('Sign this record?')).not.toBeInTheDocument())
   expect(api.signBook).not.toHaveBeenCalled()
-  expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Sign' })).toBeVisible()
 })
 
 describe('preview Return reason stays bound to its revision', () => {
@@ -181,7 +181,7 @@ it.each([true, false])('preview exposes Forward only when the detail flag is %s'
   vi.mocked(api.getBook).mockResolvedValue({ ...pendingBook, can_forward_to_branch })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={client}><ApprovalPreviewActions item={logItem} onClose={vi.fn()} /></QueryClientProvider>)
-  expect(await screen.findByRole('button', { name: can_forward_to_branch ? 'Approve and finish' : 'Sign & approve' })).toBeVisible()
+  expect(await screen.findByRole('button', { name: can_forward_to_branch ? 'Approve and finish' : 'Sign' })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Return for changes' })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Reject' })).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Forward to branch manager' }) !== null).toBe(can_forward_to_branch)
