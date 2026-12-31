@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { DragEvent, ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Folder, FolderArchive, FolderCheck, FolderInput, FolderOutput, FolderPlus, MoreHorizontal, Pencil, Plus, Trash2, Waypoints } from 'lucide-react'
+import { Folder, FolderPlus, MoreHorizontal, Pencil, Plus, Trash2, Waypoints } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/lib/toast'
 
@@ -14,31 +14,16 @@ import type { BookFolderRead } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
-import { useInboxSummary } from '@/pages/books/useInboxCount'
-import { FolderButton } from './outlook/FolderRail'
-import { FolderRules } from './folders/FolderRules'
-import { FolderStructureDialog } from './folders/FolderStructureDialog'
-import { FOLDERS, folderApi, folderTree, invalidateFolderData } from './folders/folderApi'
-import { BOOK_DRAG_TYPE, toastFolderError, useBookFolders } from './useBookFolders'
+import { FolderButton } from '../outlook/FolderRail'
+import { FolderRules } from './FolderRules'
+import { FolderStructureDialog } from './FolderStructureDialog'
+import { FOLDERS, folderApi, folderTree, invalidateFolderData } from './folderApi'
+import { BOOK_DRAG_TYPE, toastFolderError, useBookFolders } from '../useBookFolders'
 
-export type Scope = 'incoming' | 'done' | 'outgoing' | 'archived'
-const SCOPES: readonly Scope[] = ['incoming', 'done', 'outgoing', 'archived']
-const SCOPE_ICONS = {
-  incoming: FolderInput,
-  done: FolderCheck,
-  outgoing: FolderOutput,
-  archived: FolderArchive,
-}
 const KEY = 'ledger.booksDesk.folders'
 const ACTION_CLASS = 'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-rail-text hover:bg-rail-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50'
 
 type FolderEdit = { id: number | null; name: string; team: boolean; parentId: number | null }
-
-export function ScopeIcon({ scope, className }: { scope: Scope; className?: string }): React.JSX.Element {
-  const Icon = SCOPE_ICONS[scope]
-  return <Icon className={cn('h-4 w-4 shrink-0', (scope === 'incoming' || scope === 'outgoing') && 'rtl:-scale-x-100', className)} strokeWidth={1.8} aria-hidden />
-}
-
 
 function FolderNameEditor({ name, pending, onChange, onSave, onCancel }: {
   name: string
@@ -90,12 +75,10 @@ function FolderNameEditor({ name, pending, onChange, onSave, onCancel }: {
   )
 }
 
-export function BooksRail({ scope, folderId, header, onSelectScope, onSelectFolder }: {
-  scope: Scope | null
-  folderId: number | null
-  header?: ReactNode
-  onSelectScope: (scope: Scope) => void
-  onSelectFolder: (id: number) => void
+/** Personal and team folders of Records, in the same rail as the correspondence boxes. */
+export function RecordFolders({ selected, onSelect }: {
+  selected: number | null
+  onSelect: (id: number | null) => void
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const { user } = useAuth()
@@ -105,7 +88,6 @@ export function BooksRail({ scope, folderId, header, onSelectScope, onSelectFold
   const manageReturnRef = useRef<HTMLElement | null>(null)
   const skipMenuFocusRef = useRef(false)
   const folders = useBookFolders()
-  const summary = useInboxSummary()
   const isMobile = useIsMobile()
   const [editor, setEditor] = useState<FolderEdit | null>(null)
   const [managing, setManaging] = useState<{ action: 'move' | 'delete'; folder: BookFolderRead } | null>(null)
@@ -206,17 +188,20 @@ export function BooksRail({ scope, folderId, header, onSelectScope, onSelectFold
   }
 
   return (
-    <nav ref={navRef} dir={i18n.dir()} aria-label={t(`${KEY}.navigation`)} className="flex h-full min-h-0 w-[236px] shrink-0 flex-col gap-0.5 overflow-y-auto border-e border-rail-line bg-rail p-3 text-rail-text">
-      {header ? <div className="mb-3">{header}</div> : null}
-      {SCOPES.map((value) => <FolderButton
-        key={value}
-        icon={<ScopeIcon scope={value} />}
-        label={t(`ledger.booksDesk.${value}`)}
-        active={folderId === null && scope === value}
-        badge={value === 'incoming' && (summary.data?.unread ?? 0) > 0 ? summary.data?.unread : undefined}
-        onClick={() => onSelectScope(value)}
-      />)}
-      <div className="mx-1 my-3 h-px shrink-0 bg-rail-line" aria-hidden />
+    <section
+      ref={navRef}
+      dir={i18n.dir()}
+      aria-label={t(`${KEY}.navigation`)}
+      className="mx-1 mt-2 shrink-0 space-y-0.5 border-t border-rail-line! pt-2"
+      onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}
+      onDropCapture={(event) => {
+        // Don't let the browser open a device file over the desk.
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        event.stopPropagation()
+        toast.error(t(`${KEY}.existingOnly`))
+      }}
+    >
       {folders.isError ? (
         <div role="alert" className="mb-2 space-y-2 rounded-md bg-rail-2 px-2.5 py-2 text-[0.78em]">
           <p>{t(`${KEY}.loadError`)}</p>
@@ -227,8 +212,8 @@ export function BooksRail({ scope, folderId, header, onSelectScope, onSelectFold
         const sectionFolders = (folders.data ?? []).filter((folder) => folder.team === team)
         const title = t(`${KEY}.${team ? 'team' : 'personal'}`)
         return (
-          <section key={String(team)} aria-label={title} className="mb-3 space-y-0.5">
-            <div className="flex min-h-8 items-center justify-between gap-2 px-2">
+          <section key={String(team)} aria-label={title} className="mb-2 space-y-0.5">
+            <div className="flex min-h-8 items-center justify-between gap-2 px-1">
               <h3 className="text-xs font-semibold text-rail-text">{title}</h3>
               {!team || canCreateTeam ? <button
                 type="button"
@@ -255,7 +240,7 @@ export function BooksRail({ scope, folderId, header, onSelectScope, onSelectFold
                     dropTarget === folder.id && 'bg-rail-2 outline-solid outline-rail-faint',
                   )}>
                     <div className="min-w-0 flex-1" title={depth ? path.map(bidi).join(' / ') : undefined}>
-                      <FolderButton icon={<Folder className="h-4 w-4" strokeWidth={1.8} aria-hidden />} label={folder.name} active={folderId === folder.id} count={folder.count} onClick={() => onSelectFolder(folder.id)} />
+                      <FolderButton icon={<Folder className="h-4 w-4" strokeWidth={1.8} aria-hidden />} label={folder.name} active={selected === folder.id} count={folder.count} onClick={() => onSelect(folder.id)} />
                     </div>
                     {folder.can_manage ? <DropdownMenu dir={i18n.dir()}>
                       <DropdownMenuTrigger asChild>
@@ -294,8 +279,8 @@ export function BooksRail({ scope, folderId, header, onSelectScope, onSelectFold
         folders={(folders.data ?? []).filter((folder) => folder.team === managing.folder.team)}
         returnFocusRef={manageReturnRef}
         onClose={() => setManaging(null)}
-        onChange={() => { if (managing.action === 'delete' && folderId === managing.folder.id) onSelectScope('incoming') }}
+        onChange={() => { if (managing.action === 'delete' && selected === managing.folder.id) onSelect(null) }}
       />}
-    </nav>
+    </section>
   )
 }

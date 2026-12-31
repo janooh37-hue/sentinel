@@ -553,7 +553,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
               type="button"
               onClick={() => {
                 setOpen(false)
-                navigate('/ledger?tab=books&scope=incoming')
+                navigate('/ledger?tab=books&box=inbox')
               }}
               className="flex w-full items-center gap-3 border-b border-hairline px-4 py-3 @max-[13rem]:flex-wrap @max-[13rem]:px-3 text-start transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >

@@ -25,6 +25,7 @@ from app.schemas.book_post import (
     PostRecall,
     PostSeen,
     PostSend,
+    PostSource,
     PostWarning,
 )
 from app.services import book_post_access as access
@@ -132,6 +133,12 @@ def notices(
 @router.post("/notices/seen", status_code=204)
 def mark_notices(db: WriteDB, user: Actor, payload: PostSeen) -> None:
     activity.seen(db, user, payload.ids)
+
+
+@router.get("/source/{book_id}")
+def source(book_id: int, db: DB, user: Actor) -> PostSource:
+    with projection_stints(db, user):
+        return PostSource(post_id=read.source_post(db, user, book_id))
 
 
 @router.post("/source/{book_id}/open", status_code=204)

@@ -22,11 +22,11 @@ export function SelectRow({ selection, id, label }: { selection: Selection; id: 
   </label>
 }
 
-export function SelectionBar({ selection, kind, department, onChange }: { selection: Selection; kind: 'record'|'post'; department?: string | null; onChange: () => void }) {
+export function SelectionBar({ selection, kind, department, canFile, onChange }: { selection: Selection; kind: 'record'|'post'; department?: string | null; canFile?: boolean; onChange: () => void }) {
   const { t } = useTranslation()
   if (!selection.active) return null
   return <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b bg-surface-tinted px-3 py-1 text-sm">
     {!selection.ids.length && <span role="status">{t('ledger.desk.selected', { total: 0 })}</span>}
-    {!!selection.ids.length && <BulkActions kind={kind} department={department} ids={selection.ids} onChange={() => { selection.stop(); onChange() }} />}
+    {!!selection.ids.length && <BulkActions kind={kind} department={department} canFile={canFile} ids={selection.ids} onChange={() => { selection.stop(); onChange() }} />}
   </div>
 }

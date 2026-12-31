@@ -43,19 +43,19 @@ def _docx(text: str) -> bytes:
     return out.getvalue()
 
 
-@pytest.fixture
-def desk(api_db, monkeypatch, tmp_path):
+@pytest.fixture(params=["manager", "correspondent"])
+def desk(request, api_db, monkeypatch, tmp_path):
     with monkeypatch.context() as env:
         env.setenv("GSSG_DATA_DIR", str(tmp_path))
         env.setenv("GSSG_INLINE_PDF", "1")
         get_settings.cache_clear()
         try:
-            yield _start_desk(api_db, tmp_path)
+            yield _start_desk(api_db, tmp_path, request.param)
         finally:
             get_settings.cache_clear()
 
 
-def _start_desk(db, root):
+def _start_desk(db, root, author_role):
     users = []
     for index, (position, department) in enumerate(
         (
@@ -73,7 +73,8 @@ def _start_desk(db, root):
         )
         db.add(employee)
         db.flush()
-        user = make_user(db, role="manager", email=f"copier{index}@example.test")
+        role = "manager" if index else author_role
+        user = make_user(db, role=role, email=f"copier{index}@example.test")
         user.employee_id = employee.id
         users.append(user)
     db.add(BookCategory(id="GS", prefix="GS"))

@@ -70,7 +70,7 @@ def test_supervisors_join_their_section_without_merging_unrelated_mailboxes(db_s
         member.employee.duty_post = f"{branch} - {staff}"
         supervisor.employee.duty_post = f"{branch} - مسؤول وحدة  {head}"
         db.flush()
-        assert {u.id for u in ld_org.members(db, staff)} == {member.id, supervisor.id}
+        assert {u.id for u in ld_org.inbox_members(db, staff)} == {member.id, supervisor.id}
         assert ld_org.memberships(db, outsider) == [head]
 
 
@@ -101,8 +101,8 @@ def test_department_is_the_section_not_a_company_or_a_support_pool(db_session):
     assert not ld_org.memberships(db, other)
     assert not ld_org.memberships(db, ended)
     assert not ld_org.memberships(db, backup)
-    assert {u.id for u in ld_org.members(db, "العيادة")} == {nurse.id, supervisor.id}
-    assert not ld_org.members(db, "الدوام الرسمي")
+    assert {u.id for u in ld_org.inbox_members(db, "العيادة")} == {nurse.id, supervisor.id}
+    assert not ld_org.inbox_members(db, "الدوام الرسمي")
     ld_org_admin.put_membership(
         db, finance, OrgMembershipWrite(department="العيادة", user_id=backup.id, expires_on=None)
     )
@@ -113,7 +113,7 @@ def test_department_is_the_section_not_a_company_or_a_support_pool(db_session):
     )
     ld_org_admin.put_duty_rule(db, finance, rule)
     db.flush()
-    assert {u.id for u in ld_org.members(db, "الشؤون المالية")} == {finance.id, nurse.id}
+    assert {u.id for u in ld_org.inbox_members(db, "الشؤون المالية")} == {finance.id, nurse.id}
     ld_org_admin.put_duty_rule(db, finance, rule.model_copy(update={"department": None}))
     db.flush()
     assert ld_org.memberships(db, nurse) == ["العيادة"]
@@ -143,8 +143,8 @@ def test_department_consolidation_follows_future_posts_not_additional_grants(db_
     db.flush()
     assert ld_org_admin.directory(db, clerk).mine == ["Finance"]
     assert ld_org_admin.directory(db, new).departments == ["Finance"]
-    assert {u.id for u in ld_org.members(db, "Finance")} == {admin.id, clerk.id, new.id}
-    assert not ld_org.members(db, "Payroll")
+    assert {u.id for u in ld_org.inbox_members(db, "Finance")} == {admin.id, clerk.id, new.id}
+    assert not ld_org.inbox_members(db, "Payroll")
     assert not ld_org.memberships(db, support)
     assert clerk.employee.department == "Payroll"
     assert ld_org.started_at(db, clerk, "Finance") is not None
@@ -157,10 +157,10 @@ def test_department_consolidation_follows_future_posts_not_additional_grants(db_
         ),
     )
     db.commit()
-    assert {u.id for u in ld_org.members(db, "Payroll")} == {clerk.id, new.id, support.id}
+    assert {u.id for u in ld_org.inbox_members(db, "Payroll")} == {clerk.id, new.id, support.id}
     assert ld_org.memberships(db, clerk) == ["Payroll"]
     assert ld_org.started_at(db, clerk, "Payroll") is not None
-    assert ld_org.members(db, "Finance") == [admin]
+    assert ld_org.inbox_members(db, "Finance") == [admin]
 
 
 def test_removing_redundant_post_override_keeps_merged_inbox_access(db_session):
@@ -371,7 +371,10 @@ def test_separate_membership_expires_after_its_calendar_day_and_renewal_starts_c
         db, worker, OrgMembershipWrite(department="Clinic", user_id=worker.id, expires_on=today)
     )
     db.flush()
-    assert {user.id for user in ld_org.members(db, "Clinic")} == {worker.id, clinic_employee.id}
+    assert {user.id for user in ld_org.inbox_members(db, "Clinic")} == {
+        worker.id,
+        clinic_employee.id,
+    }
     first_start = ld_org.started_at(db, worker, "Clinic")
     assert first_start is not None
 
@@ -382,7 +385,7 @@ def test_separate_membership_expires_after_its_calendar_day_and_renewal_starts_c
     monkeypatch.setattr(ld_org_admin, "organization_today", lambda: tomorrow)
     monkeypatch.setattr(ld_org_admin, "utcnow", lambda: later)
     assert ld_org.memberships(db, worker) == ["Finance"]
-    assert {user.id for user in ld_org.members(db, "Clinic")} == {clinic_employee.id}
+    assert {user.id for user in ld_org.inbox_members(db, "Clinic")} == {clinic_employee.id}
 
     ld_org_admin.put_membership(
         db, worker, OrgMembershipWrite(department="Clinic", user_id=worker.id, expires_on=None)

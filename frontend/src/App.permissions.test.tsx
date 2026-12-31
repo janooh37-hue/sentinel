@@ -507,7 +507,7 @@ describe('App route capability gates', () => {
 
   it('keeps a Books link on /ledger for a user with both capabilities', async () => {
     capabilityState.allowed = new Set(['ledger.view', 'books.ledger'])
-    window.history.pushState({}, '', '/ledger?tab=books&scope=incoming')
+    window.history.pushState({}, '', '/ledger?tab=books&box=inbox')
     render(<App />)
 
     expect(await screen.findByText('ledger-page')).toBeVisible()

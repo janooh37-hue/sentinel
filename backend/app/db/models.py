@@ -2525,6 +2525,11 @@ class UserPermission(Base):
     capability: Mapped[str] = mapped_column(String(64), primary_key=True)
     effect: Mapped[str] = mapped_column(String(8), nullable=False)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    #: A temporary grant that replaced a denial; the denial returns when it expires.
+    #: Deferred: resolving capabilities, which every request does, never reads it.
+    restores_deny: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0"), deferred=True
+    )
 
     __table_args__ = (CheckConstraint("effect IN ('grant', 'deny')", name="ck_user_perm_effect"),)
 

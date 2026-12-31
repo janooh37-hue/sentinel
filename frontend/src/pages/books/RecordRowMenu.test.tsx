@@ -29,7 +29,7 @@ const book: BookRead = {
   approval_state: 'none',
   access_scope: 'full',
   confidentiality: 'general',
-  can_write: false,
+  can_write: false, can_author: false,
   can_send: false,
   can_change_confidentiality: false,
   can_forward_to_branch: false,
