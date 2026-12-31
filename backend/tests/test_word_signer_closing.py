@@ -281,8 +281,8 @@ def test_the_default_managers_short_name_is_his_own(desk: Desk) -> None:
     paper = [LETTER, "", DEFAULT_MANAGER_NAME, DEFAULT_MANAGER_TITLE, "المرفقات: كشف بالأسماء"]
     book, version = desk.paper(*paper)
     shown = desk.preview(book, version)
-    assert shown.requires_confirmation
-    assert desk.sign(book, version, confirmed=shown.closing_digest) == paper
+    assert shown.action == "keep" and not shown.requires_confirmation
+    assert desk.sign(book, version) == paper
 
 
 @pytest.mark.parametrize(
@@ -1150,6 +1150,78 @@ def test_stored_title_needs_no_confirmation(desk: Desk, title: str) -> None:
     assert desk.sign(book, version)[-1] == title
 
 
+@pytest.mark.parametrize(
+    "title",
+    [
+        DEFAULT_MANAGER_TITLE,
+        "مدير مشروع مركز الإصلاح والتأهيل",
+        "مشروع مركز الإصلاح والتأهيل الوثبة 2",
+        "فرع شؤون النزلاء",
+        "مدير شؤون النزلاء",
+        "مدير فرع شئون",
+    ],
+)
+def test_the_default_or_shortened_title_needs_no_confirmation(desk: Desk, title: str) -> None:
+    paper = [LETTER, "", SIGNER, title]
+    book, version = desk.paper(*paper, slot=1)
+    shown = desk.preview(book, version)
+    assert shown.action == "keep" and not shown.requires_confirmation
+    assert desk.sign(book, version) == paper
+    assert _image_lines(desk, version) == [1]
+
+
+def test_a_stored_title_can_omit_both_the_unit_and_location(desk: Desk) -> None:
+    desk.entry.title = "مدير فرع شؤون النزلاء - الوثبة 2"
+    desk.db.commit()
+    paper = [LETTER, "", SIGNER, "مدير شؤون النزلاء"]
+    book, version = desk.paper(*paper)
+    assert not desk.preview(book, version).requires_confirmation
+    assert desk.sign(book, version) == paper
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        DEFAULT_MANAGER_TITLE.replace("مشروع", "سيف"),
+        DEFAULT_MANAGER_TITLE.replace("مشروع مركز", "مركز مشروع"),
+        "مدير مشروع شؤون النزلاء",
+        "مدير مشروع",
+        "مدير شؤون النزلاء سيف",
+        "مدير سيف النزلاء",
+        "مدير النزلاء شؤون",
+        "مدير شؤون الخدمات",
+        "مدير النزلاء",
+        "مدير شؤون شؤون النزلاء",
+    ],
+)
+def test_shortening_cannot_add_or_reorder_words_or_mix_titles(desk: Desk, title: str) -> None:
+    book, version = desk.paper(LETTER, "", SIGNER, title, slot=1)
+    shown = desk.preview(book, version)
+    assert shown.closing_lines == (SIGNER, title)
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version)
+    assert refused.value.code == "SIGNATURE_CLOSING_CONFIRMATION"
+
+
+@pytest.mark.parametrize(
+    ("manager", "title"),
+    [
+        (SIGNER, f"{DEFAULT_MANAGER_TITLE} سيف"),
+        (SIGNER, "مشروع مركز الإصلاح"),
+        (ABSENT, "مدير مشروع مركز"),
+    ],
+)
+def test_a_shortened_title_cannot_prove_a_closing_or_allow_a_rewrite(
+    desk: Desk, manager: str, title: str
+) -> None:
+    book, version = desk.paper(LETTER, "", manager, title, slot=1)
+    assert desk.preview(book, version).action == "unclear"
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version)
+    assert refused.value.code == "SIGNATURE_CLOSING_UNCLEAR"
+    assert version.signed_pdf_path is None and book.approval_state == "pending"
+
+
 UNFAMILIAR = "مدير إدارة العمليات سيف محمد الظاهري"
 
 
@@ -1270,8 +1342,8 @@ def test_a_family_name_is_not_a_spelling_variant_of_a_title(
 @pytest.mark.parametrize(
     ("manager", "title"),
     [
-        (SIGNER, "فرع شؤون النزلاء"),
-        (SIGNER, "مشروع مركز الإصلاح والتأهيل الوثبة 2"),
+        (SIGNER, "مدير فرع شؤون السجناء"),
+        (SIGNER, "مدير مشروع مركز الإصلاح والتأهيل العين 2"),
         (ABSENT, "مدير فرع الخدمات"),
         (ABSENT, "مدير مشروع مركز الإصلاح والتأهيل الوثبة"),
         (ABSENT, "مدير الإصلاح والتأهيل الوثبة 2"),

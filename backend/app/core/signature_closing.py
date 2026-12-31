@@ -16,7 +16,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
-from itertools import pairwise
+from itertools import chain, pairwise
 from pathlib import Path
 from typing import Any, Final, Literal
 
@@ -209,7 +209,7 @@ class _People:
     def is_title(self, text: str) -> bool:
         words = _words(text)
         return bool(words) and (
-            self.is_known_title(text)
+            self.is_known_title(text, stored_only=True)
             or (
                 len(words) <= _MAX_TITLE_WORDS
                 and _TITLE.match(normalize_ar(_NOISE.sub("", text))) is not None
@@ -219,7 +219,7 @@ class _People:
     def is_replaceable_title(self, text: str, *, under_signer: bool = False) -> bool:
         """Only the signer's own next line can be reviewed with an unfamiliar first
         word. This exception must not justify deleting text or ignoring another line."""
-        if self.is_known_title(text):
+        if self.is_known_title(text, stored_only=True):
             return True
         words = _title_words(text)
         if not words:
@@ -242,12 +242,24 @@ class _People:
                 return True
         return False
 
-    def is_known_title(self, text: str) -> bool:
-        # Only spelling equivalents, never arbitrary one-letter substitutions:
-        # «منير» is a name, not a misspelling of «مدير». Join after normalizing
-        # each word so spacing differences can coexist with «شؤون» / «شئون».
-        joined = "".join(_title_words(text))
-        return bool(joined) and any(joined == "".join(_title_words(title)) for title in self.titles)
+    def is_known_title(self, text: str, *, stored_only: bool = False) -> bool:
+        """Only waive review for omissions when signing as written. They do not
+        prove a closing, authorize a replacement or excuse a spelling change."""
+        words = _title_words(text)
+        if not words:
+            return False
+        # Join after normalizing each word so spacing differences can coexist
+        # with «شؤون» / «شئون». Never substitute a name like «منير» for «مدير».
+        joined = "".join(words)
+        titles = self.titles if stored_only else chain(self.titles, (DEFAULT_MANAGER_TITLE,))
+        for title in map(_title_words, titles):
+            if joined == "".join(title):
+                return True
+            if not stored_only and 3 <= len(words) < len(title):
+                remaining = iter(title)
+                if all(word in remaining for word in words):
+                    return True
+        return False
 
 
 def _title_words(text: str) -> list[str]:
@@ -551,13 +563,17 @@ def _place(lines: list[_Line], top: int) -> Any | None:
 
 
 def _review_block(
-    lines: list[_Line], block: set[int], name: int, people: _People
+    lines: list[_Line], block: set[int], name: int, people: _People, *, replacing: bool
 ) -> tuple[tuple[str, ...], bool]:
     """The stamp has a narrow anchor. The review includes the surrounding closing,
     even across a bookmark, a table or a line that the name check could not classify."""
+
+    def known_title(text: str) -> bool:
+        return people.is_known_title(text, stored_only=replacing)
+
     top, end = min(block), max(block)
     title = " ".join(lines[i].text for i in sorted(block) if i != name)
-    review = bool(title and not people.is_known_title(title))
+    review = bool(title and not known_title(title))
     written = lines[name].text
     if people.who(written) == "unknown":
         # When a title shares the name paragraph, check the whole remainder, not
@@ -566,7 +582,7 @@ def _review_block(
         if len(parts) == 1:
             parts = _split(written, signer_line=True)
         review |= any(
-            people.who(part) != "signer" and _title_words(part) and not people.is_known_title(part)
+            people.who(part) != "signer" and _title_words(part) and not known_title(part)
             for part in parts
         )
     # Before the slot, stop at the letter. A title above the mark is still
@@ -576,7 +592,7 @@ def _review_block(
         if not text:
             continue
         if people.is_title(text):
-            if not people.is_known_title(text) and not _staff_entry(lines, i):
+            if not known_title(text) and not _staff_entry(lines, i):
                 top, review = i, True
         elif lines[i].cell is None and _kind(text, people) in {"text", "copy"}:
             break
@@ -591,7 +607,7 @@ def _review_block(
             break
         end = i
         if people.is_title(line.text):
-            review |= not people.is_known_title(line.text) and not _staff_entry(lines, i)
+            review |= not known_title(line.text) and not _staff_entry(lines, i)
         elif (
             line.cell is None
             and kind != "aside"
@@ -612,7 +628,7 @@ def _keep(lines: list[_Line], block: set[int], signer: int, people: _People) -> 
     anchor = _place(lines, min(block))
     if anchor is None:
         return Closing("unclear", lines[min(block)].text.splitlines()[0])
-    original, review = _review_block(lines, block, signer, people)
+    original, review = _review_block(lines, block, signer, people, replacing=False)
     return Closing(
         "keep",
         anchor=anchor,
@@ -892,7 +908,7 @@ def _another(
     selected = {index} if title is None else {index, title}
     if _somebody_else(lines, selected, people) is not None:
         return refused
-    original, review = _review_block(lines, selected, index, people)
+    original, review = _review_block(lines, selected, index, people, replacing=True)
     return Closing(
         "replace",
         name.text,
