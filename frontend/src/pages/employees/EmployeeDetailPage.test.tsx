@@ -3,7 +3,7 @@
  *
  *  - Edit wiring: clicking the ID-card edit button navigates to the edit page
  *  - Default tab: the chip row starts on 'profile'
- *  - Search only leaves the profile on activation or Ctrl+K
+ *  - The directory link only leaves the profile on activation
  *  - Gaps card: missing_fields from the detail response are passed through
  *  - Time sheet: the ID card's own span reaches the per-employee export
  *
@@ -253,6 +253,8 @@ test('Tab stays on the profile until the directory link is activated', async () 
   vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
   renderPage()
   const link = await screen.findByRole('link', { name: 'employees.lookup.searchDirectory' })
+  expect(link).not.toHaveAttribute('aria-keyshortcuts')
+  expect(link).not.toHaveTextContent('Ctrl K')
   await user.tab()
   expect(link).toHaveFocus()
   expect(screen.getByTestId('location')).toHaveTextContent('/employees/G100')

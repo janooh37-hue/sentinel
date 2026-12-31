@@ -1,9 +1,10 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 
-import { api, type PaletteResult } from '@/lib/api'
+import { api, ApiError, type PaletteResult } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { CommandPalette } from './CommandPalette'
 
@@ -17,7 +18,9 @@ const Where = () => <output>{useLocation().pathname}</output>
 const show = () =>
   render(
     <MemoryRouter>
-      <CommandPalette open onOpenChange={() => undefined} />
+      <QueryClientProvider client={new QueryClient()}>
+        <CommandPalette onClose={() => undefined} />
+      </QueryClientProvider>
       <Where />
     </MemoryRouter>,
   )
@@ -64,4 +67,26 @@ it('offers a retry when the search fails', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
   expect(await screen.findByText('Salem')).toBeInTheDocument()
   expect(search).toHaveBeenCalledTimes(2)
+})
+
+it.each([401, 403])('discards old results after a %i and cannot replay them', async (status) => {
+  vi.spyOn(api, 'searchPalette')
+    .mockResolvedValueOnce(found('Salem'))
+    .mockRejectedValueOnce(new ApiError(status, 'DENIED', 'Access lost'))
+    .mockReturnValue(new Promise(() => undefined))
+  show()
+  await screen.findByText('Salem')
+  const box = screen.getByRole('combobox')
+  await userEvent.type(box, 'x')
+  await screen.findByRole('alert')
+  expect(screen.queryByText('Salem')).not.toBeInTheDocument()
+  await userEvent.keyboard('{Backspace}{Enter}')
+  expect(document.querySelector('output')).toHaveTextContent(/^\/$/)
+})
+
+it('names the result list in the active language', async () => {
+  vi.spyOn(api, 'searchPalette').mockResolvedValue(found('Salem'))
+  show()
+  await screen.findByText('Salem')
+  expect(screen.getByRole('listbox')).toHaveAccessibleName(i18n.t('palette.title'))
 })

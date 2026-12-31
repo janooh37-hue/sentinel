@@ -7,12 +7,13 @@ are defined here with the capability each one needs.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
 from app.core.book_text import normalize_ar
+from app.core.classifications import CLASSIFICATIONS
+from app.core.record_categories import SERVICE_RECORD_CATEGORY
 from app.db.models import User
 from app.schemas.palette import (
     PaletteAction,
@@ -21,7 +22,7 @@ from app.schemas.palette import (
     PaletteRecord,
     PaletteResult,
 )
-from app.services import book_service, employee_service, perm_service
+from app.services import book_service, employee_place_service, employee_service, perm_service
 
 _CAP = 5
 
@@ -39,9 +40,13 @@ def _norm(text: str) -> str:
     return normalize_ar(text).lower().strip()
 
 
-def _matches(entry: _Entry, words: list[str]) -> bool:
+def _term(word: str) -> str:
+    return word.removeprefix("ال") if len(word) > 2 else word
+
+
+def _matches(entry: _Entry | _ActionEntry, words: list[str]) -> bool:
     hay = _norm(" ".join((*entry.terms_en, *entry.terms_ar)))
-    return all(word in hay for word in words)
+    return all(_term(word) in hay for word in words)
 
 
 _PAGES: tuple[_Entry, ...] = (
@@ -52,7 +57,7 @@ _PAGES: tuple[_Entry, ...] = (
         ("اليوم", "المهام", "العمل"),
         (("app.access",),),
     ),
-    _Entry("home", "/", ("home", "dashboard"), ("الرئيسية", "لوحة"), (("app.access",),)),
+    _Entry("home", "/", ("home", "dashboard"), ("الرئيسية", "لوحة التحكم"), (("app.access",),)),
     _Entry(
         "employees",
         "/employees",
@@ -65,7 +70,14 @@ _PAGES: tuple[_Entry, ...] = (
         "/services",
         ("services", "forms", "letters"),
         ("الخدمات", "النماذج", "الكتب"),
-        (("documents.generate",), ("books.view", "books.ledger")),
+        (
+            ("documents.generate", "books.view"),
+            ("documents.generate", "books.ledger"),
+            ("friday_duty.view",),
+            ("friday_duty.manage",),
+            ("workforce.people.view",),
+            ("workforce.duty_cover.manage",),
+        ),
     ),
     _Entry(
         "records",
@@ -99,7 +111,7 @@ _PAGES: tuple[_Entry, ...] = (
         "expiry",
         "/expiry",
         ("renewals", "expiry", "documents expiring"),
-        ("التجديدات", "انتهاء الصلاحية"),
+        ("التجديدات", "انتهاء الصلاحية", "الوثائق"),
         (("expiry.view",),),
     ),
     _Entry("permits", "/permits", ("permits",), ("التصاريح",), (("permits.view",),)),
@@ -114,10 +126,8 @@ _PAGES: tuple[_Entry, ...] = (
 )
 
 
-def _page_allowed(entry: _Entry, has: Callable[[str], bool]) -> bool:
-    if entry.key == "services":
-        return has("documents.generate") and (has("books.view") or has("books.ledger"))
-    return any(all(has(cap) for cap in group) for group in entry.caps)
+def _page_allowed(entry: _Entry, caps: set[str]) -> bool:
+    return any(all(cap in caps for cap in group) for group in entry.caps)
 
 
 @dataclass(frozen=True)
@@ -140,69 +150,73 @@ _ACTIONS: tuple[_ActionEntry, ...] = (
     _ActionEntry(
         "open_approvals",
         "/books/approvals",
-        ("sign", "signing", "approvals"),
-        ("توقيع", "الاعتمادات"),
-        ("books.approve",),
+        ("sign", "signing", "open approvals"),
+        ("توقيع", "فتح الاعتمادات"),
+        (),
     ),
     _ActionEntry(
         "new_leave",
         "/services/leave_application",
         ("new leave", "leave request", "leave"),
         ("طلب إجازة", "إجازة"),
-        ("documents.generate",),
+        ("documents.generate", "books.service.Leave Application Form"),
     ),
     _ActionEntry(
         "new_letter",
         "/services/general_book",
         ("new letter", "letter", "paper"),
         ("كتاب جديد", "كتاب"),
-        ("documents.generate",),
+        ("documents.generate", "books.create", "books.service.General Book"),
     ),
     _ActionEntry(
         "open_scans",
         "/scan-inbox",
-        ("scan inbox", "scans"),
-        ("صندوق المسح", "المسح"),
+        ("open the scan inbox", "scans"),
+        ("فتح صندوق المسح", "المسح"),
         ("documents.scan",),
     ),
 )
 
 
-#: The form each action opens; it needs the right to that service as well.
-_ACTION_SERVICE = {
-    "new_leave": "Leave Application Form",
-    "new_letter": "General Book",
-    "new_paper": "General Book",
-}
-#: What can be started for one person.
-_PERSON_ACTIONS = {
-    "new_leave": "/services/leave_application",
-    "new_paper": "/services/general_book",
-    "add_reminder": "/today",
-}
-_AS_PERSON_ACTION = {"new_letter": "new_paper"}
+# General Book is an administrative form: it never accepts an employee.
+_PERSON_ACTIONS = tuple(
+    action for action in _ACTIONS if action.key in {"new_leave", "add_reminder"}
+)
 
 
-def _action_allowed(db: Session, user: User, key: str, caps: tuple[str, ...]) -> bool:
-    service = _ACTION_SERVICE.get(key)
-    if service is not None:
+def _action_allowed(
+    db: Session, user: User, action: _ActionEntry, caps: set[str], papers: bool
+) -> bool:
+    if action.key == "open_approvals":
+        # Match the navigation signal. Only assignment-only readers need a worklist lookup.
         return (
-            perm_service.has_capability(db, user, "documents.generate")
-            and perm_service.has_capability(db, user, f"books.service.{service}")
-            and perm_service.can_open_papers(db, user)
+            "books.approve" in caps
+            or papers
+            or bool(book_service.approval_summary(db, user).available_received_kinds)
         )
-    return any(perm_service.has_capability(db, user, cap) for cap in caps)
+    if not all(cap in caps for cap in action.caps):
+        return False
+    if action.key == "new_leave":
+        category = SERVICE_RECORD_CATEGORY["Leave Application Form"]
+        return papers and f"books.category.{category}" in caps
+    if action.key == "new_letter":
+        return papers and any(
+            f"books.category.{item.code}" in caps and f"books.writecategory.{item.code}" in caps
+            for item in CLASSIFICATIONS
+        )
+    return True
 
 
-def _for_person(db: Session, user: User, key: str, person: PalettePerson) -> PaletteAction | None:
-    path = _PERSON_ACTIONS[key]
-    if not _action_allowed(db, user, key, ("app.access",)):
-        return None
+def _for_person(action: _ActionEntry, person: PalettePerson) -> PaletteAction:
     params = {"employee_id": person.id}
-    if key == "add_reminder":
+    if action.key == "add_reminder":
         params["new"] = "1"
     return PaletteAction(
-        key=key, path=path, params=params, for_name_en=person.name_en, for_name_ar=person.name_ar
+        key=action.key,
+        path=action.path.partition("?")[0],
+        params=params,
+        for_name_en=person.name_en,
+        for_name_ar=person.name_ar,
     )
 
 
@@ -211,13 +225,14 @@ def _split(words: list[str]) -> tuple[list[_ActionEntry], str]:
 
     def names(action: _ActionEntry, word: str) -> bool:
         tokens = _norm(" ".join((*action.terms_en, *action.terms_ar))).split()
-        return len(word) > 2 and any(t.removeprefix("ال").startswith(word) for t in tokens)
+        term = _term(word)
+        return len(term) > 2 and any(_term(t).startswith(term) for t in tokens)
 
-    named = [w for w in words if any(names(action, w) for action in _ACTIONS)]
+    named = [w for w in words if any(names(action, w) for action in _PERSON_ACTIONS)]
     rest = " ".join(w for w in words if w not in named)
     if not named or not rest:
         return [], ""
-    return [a for a in _ACTIONS if all(names(a, w) for w in named)], rest
+    return [a for a in _PERSON_ACTIONS if all(names(a, w) for w in named)], rest
 
 
 def _people(db: Session, query: str) -> list[PalettePerson]:
@@ -234,44 +249,48 @@ def search(db: Session, user: User, query: str) -> PaletteResult:
     raw = query.strip()
     words = [w for w in _norm(raw).split() if w]
 
-    def has(cap: str) -> bool:
-        return perm_service.has_capability(db, user, cap)
+    caps = perm_service.effective_caps(db, user)
+    papers = perm_service.can_open_papers(db, user)
 
     result = PaletteResult()
     if not words:
         for entry in _PAGES:
-            if entry.key in {"today", "employees", "records"} and _page_allowed(entry, has):
+            if entry.key in {"today", "employees", "records"} and _page_allowed(entry, caps):
                 result.pages.append(PalettePage(key=entry.key, path=entry.path))
         for action in _ACTIONS:
             if action.key in {
                 "add_reminder",
                 "open_approvals",
                 "new_leave",
-            } and _action_allowed(db, user, action.key, action.caps):
+            } and _action_allowed(db, user, action, caps, papers):
                 result.actions.append(PaletteAction(key=action.key, path=action.path))
         return result
 
-    if has("employees.view"):
-        named, rest = _split(words)
-        keys = [_AS_PERSON_ACTION.get(action.key, action.key) for action in named]
-        keys = [key for key in keys if key in _PERSON_ACTIONS]
-        if keys:
+    if "employees.view" in caps:
+        requested, rest = _split(words)
+        if requested:
             result.people = _people(db, rest)
-        if result.people:
-            for person in result.people:
-                for key in keys:
-                    found = _for_person(db, user, key, person)
-                    if found is not None:
-                        result.actions.append(found)
-        else:
+        if not result.people:
+            requested = []
             result.people = _people(db, raw)
+        if result.people:
+            allowed = [
+                action
+                for action in requested or _PERSON_ACTIONS
+                if _action_allowed(db, user, action, caps, papers)
+            ]
+            selectable = (
+                employee_place_service.selectable_among(db, user, [p.id for p in result.people])
+                if any(action.key == "new_leave" for action in allowed)
+                else set()
+            )
             for person in result.people:
-                for key in _PERSON_ACTIONS:
-                    found = _for_person(db, user, key, person)
-                    if found is not None:
-                        person.actions.append(found)
+                target = result.actions if requested else person.actions
+                for action in allowed:
+                    if action.key != "new_leave" or person.id in selectable:
+                        target.append(_for_person(action, person))
 
-    if perm_service.can_open_papers(db, user):
+    if papers:
         book_rows, _total, _snippets = book_service.list_books(
             db, user=user, q=raw, limit=_CAP, offset=0, sort="-date"
         )
@@ -291,14 +310,11 @@ def search(db: Session, user: User, query: str) -> PaletteResult:
     result.pages = [
         PalettePage(key=entry.key, path=entry.path)
         for entry in _PAGES
-        if _page_allowed(entry, has) and _matches(entry, words)
+        if _matches(entry, words) and _page_allowed(entry, caps)
     ][:4]
 
     for action in _ACTIONS:
-        hay = _norm(" ".join((*action.terms_en, *action.terms_ar)))
-        if all(word in hay for word in words) and _action_allowed(
-            db, user, action.key, action.caps
-        ):
+        if _matches(action, words) and _action_allowed(db, user, action, caps, papers):
             result.actions.append(PaletteAction(key=action.key, path=action.path))
     result.actions = result.actions[:_CAP]
     return result
