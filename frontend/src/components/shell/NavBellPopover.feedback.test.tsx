@@ -108,7 +108,15 @@ it('counts unread inbox submissions for a feedback.manage holder and opens the F
   expect(screen.getByTestId('location')).toHaveTextContent('/feedback-inbox')
 })
 
+it('hides a cached phone count and its action after access ends', async () => {
+  renderBell(1)
+  await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 2 unread' }))
+  expect(screen.queryByRole('button', { name: /Phone waiting for approval/ })).toBeNull()
+  expect(screen.getByRole('button', { name: /My feedback/ })).toBeVisible()
+})
+
 it('shows an employee phone that waits for approval and opens the requests', async () => {
+  capabilityState.allowed.add('portal.manage')
   renderBell(1)
   await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 3 unread' }))
   const row = screen.getByRole('button', { name: /Phone waiting for approval/ })
@@ -118,6 +126,7 @@ it('shows an employee phone that waits for approval and opens the requests', asy
 })
 
 it('keeps a dismissed phone hidden while counts reload', async () => {
+  capabilityState.allowed.add('portal.manage')
   try {
     renderBell(1)
     await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 3 unread' }))

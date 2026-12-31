@@ -93,6 +93,7 @@ interface BellSignals {
   canViewLeaves: boolean
   canViewLedger: boolean
   canScanDocuments: boolean
+  canManagePhones: boolean
   feeds: { isLoading: boolean; isError: boolean; refetch: () => void }[]
   pendingRequests: number
   violationMonths: InmateAwaitingMonth[] | undefined
@@ -187,6 +188,7 @@ function useDefaultBellSignals(): BellSignals {
       ...(canViewExpiry ? [expiryQuery] : []),
     ],
     canViewBooks, canUseBooksLedger, canEditBooks, canViewLeaves, canViewLedger, canScanDocuments,
+    canManagePhones: has('portal.manage'),
     pendingRequests, violationMonths: register?.months, awaitingViolationMonths,
     expiryUrgent, expired: canViewExpiry ? expiryQuery.data?.expired ?? 0 : 0,
     awaitingReturn, scanInbox, followUps, scanBackCount, inboxUnread,
@@ -231,7 +233,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const feedbackReady = decisionsOnly
     ? qc.getQueryData(FEEDBACK_MINE_KEY) !== undefined
     : countsQuery.isSuccess
-  const phones = signals ? countsQuery.data?.phones ?? 0 : 0
+  const phones = signals?.canManagePhones ? countsQuery.data?.phones ?? 0 : 0
   const mail = canViewLedger ? recentQuery.data : undefined
   const { visible, cleared, clear, restore } = useBellDismissals(user?.id, {
     access: String(signals?.pendingRequests),
