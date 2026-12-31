@@ -3,7 +3,7 @@
  * one question on a screen, large targets, words beside every icon, and the
  * phone's own back button works everywhere.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
   CalendarDays,
@@ -30,10 +30,10 @@ import { Attendance, Details, Leaves, Requests, Violations } from './See'
 import { OfferPhone, SignIn } from './SignIn'
 import { Page, usePage, useLoad } from './page'
 import { BigButton, CurrentPhoto, Loaded, Problem } from './parts'
+import * as session from './session'
 import { STRINGS, formatDate, formatMoment, type Lang } from './strings'
 
 const SOON_DAYS = 60
-const SESSION_CHANGE = 'gssg.me.session'
 
 function stored(key: string): string | null {
   try {
@@ -73,12 +73,10 @@ function useScreen(): [string, (screen: string) => void] {
 export function PortalApp() {
   const [lang, setLang] = useState<Lang>(() => (stored('gssg.me.lang') === 'en' ? 'en' : 'ar'))
   const [big, setBig] = useState(() => stored('gssg.me.big') === '1')
-  const [person, setPerson] = useState<'checking' | 'out' | 'offer' | 'in' | 'failed' | 'exitFailed'>('checking')
+  const [person, setPerson] = useState<'checking' | 'out' | 'offer' | 'in' | 'failed' | 'exiting' | 'exitFailed'>('checking')
   const [reason, setReason] = useState<string | null>(null)
   const [screen, go] = useScreen()
-  const generation = useRef(0)
   const directLink = useRef(Boolean(window.location.hash && !window.history.state?.portal))
-  const [activePage, setActivePage] = useState(0)
   const s = STRINGS[lang]
 
   const chooseLang = useCallback((next: Lang) => {
@@ -94,6 +92,7 @@ export function PortalApp() {
 
   const failed = useCallback((error: unknown, retry: 'failed' | 'exitFailed' = 'failed') => {
     if (error instanceof PortalError && error.status === 401) {
+      session.endSession()
       setReason(null)
       setPerson('out')
       return
@@ -102,10 +101,8 @@ export function PortalApp() {
     setPerson(retry)
   }, [])
   const enter = useCallback((): void => {
-    const current = ++generation.current
     void portal.me().then(
-      (me) => {
-        if (current !== generation.current) return
+      session.whileCurrent((me: Me) => {
         if (directLink.current && window.location.hash) {
           const destination = window.location.href
           window.history.replaceState(null, '', destination.split('#')[0])
@@ -114,56 +111,43 @@ export function PortalApp() {
         directLink.current = false
         // Before the person chose a language here, use the one the office has.
         if (!stored('gssg.me.lang')) chooseLang(me.language)
-        setActivePage(current)
         setPerson('in')
-      },
-      (error: unknown) => {
-        if (current === generation.current) failed(error)
-      },
+      }),
+      session.whileCurrent((error: unknown) => failed(error)),
     )
   }, [chooseLang, failed])
-  useEffect(enter, [enter])
-  const finishSetup = useCallback(() => {
-    if (activePage === generation.current) enter()
-  }, [activePage, enter])
+  // Commit the transition away from SignIn before reading the new session.
+  // Even an immediate refusal must start a fresh, usable sign-in screen.
+  useEffect(() => {
+    if (person === 'checking') enter()
+  }, [person, enter])
 
   function exit() {
-    const current = ++generation.current
     window.speechSynthesis?.cancel()
     go('')
-    setPerson('checking')
+    setPerson('exiting')
     void portal.logout().then(
-      () => {
-        if (current !== generation.current) return
-        store(SESSION_CHANGE, crypto.randomUUID())
+      session.whileCurrent(() => {
+        session.endSession()
         setReason(null)
         setPerson('out')
-      },
-      (error: unknown) => {
-        if (current === generation.current) failed(error, 'exitFailed')
-      },
+      }),
+      session.whileCurrent((error: unknown) => failed(error, 'exitFailed')),
     )
   }
 
   const closePage = useCallback(() => {
-    ++generation.current
     window.speechSynthesis?.cancel()
     window.location.hash = ''
     setReason('PORTAL_SIGN_IN')
     setPerson('out')
   }, [])
-  const signedOut = useCallback(() => {
-    // A refusal from an earlier upload must not close a later sign-in.
-    if (activePage === generation.current) closePage()
-  }, [activePage, closePage])
-  useEffect(() => {
-    const onChange = (event: StorageEvent) => {
-      if (event.key === SESSION_CHANGE && person !== 'out') closePage()
-    }
-    window.addEventListener('storage', onChange)
-    return () => window.removeEventListener('storage', onChange)
-  }, [closePage, person])
-  const page = useMemo(() => ({ lang, s, go, signedOut }), [lang, s, go, signedOut])
+  const signedOut = session.whileCurrent(() => {
+    session.endSession()
+    closePage()
+  })
+  useEffect(() => session.listenForEnd(closePage), [closePage])
+  const page = { lang, s, go, signedOut }
 
   return (
     <Page value={page}>
@@ -190,7 +174,7 @@ export function PortalApp() {
           </div>
         </header>
         <main className="mx-auto max-w-xl px-4 pt-5">
-          {person === 'checking' && <p role="status" className="py-12 text-center">{s.loading}</p>}
+          {(person === 'checking' || person === 'exiting') && <p role="status" className="py-12 text-center">{s.loading}</p>}
           {(person === 'failed' || person === 'exitFailed') && (
             <div className="space-y-4 py-8">
               <Problem code={reason} />
@@ -199,25 +183,16 @@ export function PortalApp() {
           )}
           {person === 'out' && (
             <SignIn
-              key={activePage}
               reason={reason}
               onDone={(offerPhone) => {
                 // SignIn has already placed Home beneath the requested destination.
                 directLink.current = false
-                store(SESSION_CHANGE, crypto.randomUUID())
                 setReason(null)
-                if (offerPhone) {
-                  setActivePage(++generation.current)
-                  setPerson('offer')
-                } else {
-                  setPerson('checking')
-                  enter()
-                  setActivePage(generation.current)
-                }
+                setPerson(offerPhone ? 'offer' : 'checking')
               }}
             />
           )}
-          {person === 'offer' && <OfferPhone onDone={finishSetup} />}
+          {person === 'offer' && <OfferPhone onDone={session.whileCurrent(() => setPerson('checking'))} />}
           {person === 'in' && (
             <RequestDrafts>
               <SignedIn screen={screen} onExit={exit} />

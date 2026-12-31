@@ -1,6 +1,12 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { portal } from './api'
+import { resetSession } from './session'
+
+beforeEach(() => {
+  resetSession()
+  localStorage.clear()
+})
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -20,4 +26,31 @@ it('keeps the newer employee on the next submission when the first sign-in is sl
   await portal.askMobile('0501234567')
   expect(new Headers(send.mock.calls[2][1].headers).get('X-Portal-Page')).toBe('second')
   expect(started).toBe(1)
+})
+
+it('logs out an unwanted sign-in in the same queue slot before the next sign-in runs', async () => {
+  let release!: (response: Response) => void
+  const pending = new Promise<Response>((resolve) => { release = resolve })
+  const calls: { path: string; marker: string | null }[] = []
+  const send = vi.fn((url: string, init: RequestInit) => {
+    const path = url.replace('/api/v1/portal/', '')
+    calls.push({ path, marker: new Headers(init.headers).get('X-Portal-Page') })
+    if (calls.length === 1) return pending
+    if (path === 'logout') return Promise.resolve(new Response(null, { status: 204 }))
+    if (path === 'sign-in') return Promise.resolve(new Response(null, { status: 204, headers: { 'X-Portal-Page': 'second' } }))
+    return Promise.resolve(Response.json({ id: 1 }))
+  })
+  vi.stubGlobal('fetch', send)
+  let wanted = true
+  const first = portal.signIn({ employee_number: 'G9004', code: '123456' }, () => wanted)
+  wanted = false
+  const second = portal.signIn({ employee_number: 'G9007', code: '654321' })
+  await Promise.resolve()
+  expect(calls.map((call) => call.path)).toEqual(['sign-in'])
+  release(new Response(null, { status: 204, headers: { 'X-Portal-Page': 'first' } }))
+  await Promise.all([first, second])
+  expect(calls.map((call) => `${call.path}:${call.marker ?? ''}`)).toEqual(['sign-in:', 'logout:first', 'sign-in:'])
+  await portal.askMobile('0501234567')
+  expect(calls.at(-1)).toEqual({ path: 'mobile', marker: 'second' })
+  expect(localStorage.getItem('gssg.me.session')).toBe('first')
 })

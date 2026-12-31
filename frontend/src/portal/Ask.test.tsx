@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { shrinkPhoto } from '@/lib/shrinkPhoto'
 import { portal, PortalError, type Me, type MyRequest, type Service } from './api'
 import { PortalApp } from './PortalApp'
+import { resetSession } from './session'
 import { STRINGS } from './strings'
 
 vi.mock('@/lib/shrinkPhoto', () => ({ shrinkPhoto: vi.fn() }))
@@ -61,6 +62,7 @@ let urlCount = 0
 
 beforeEach(() => {
   vi.restoreAllMocks()
+  resetSession()
   localStorage.clear()
   localStorage.setItem('gssg.me.lang', 'en')
   window.history.replaceState(null, '', '/')
@@ -292,7 +294,7 @@ it('does not clear a newer draft of the same form when an older submission finis
   expect(await screen.findByLabelText('My new mobile number')).toHaveValue('0509999999')
 })
 
-it.each([false, true])('confirms a reopened submission without reporting sent work as unsent (send again: %s)', async (sendAgain) => {
+it('confirms a reopened submission without reporting sent work as unsent', async () => {
   const user = userEvent.setup()
   vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, mobile_hint: null })
   const receipt = { id: 1, kind: 'mobile', status: 'pending' as const, created_at: '2026-12-31T08:00:00' }
@@ -308,18 +310,35 @@ it.each([false, true])('confirms a reopened submission without reporting sent wo
   await user.type(await open(), '0501234567')
   await user.click(screen.getByRole('button', { name: 'Send to the office' }))
   await user.click(screen.getByRole('button', { name: 'Back' }))
-  const field = await open()
-  if (sendAgain) {
-    await user.clear(field)
-    await user.type(field, '0509999999')
-    await user.click(screen.getByRole('button', { name: 'Send to the office' }))
-    await screen.findByRole('heading', { name: 'Sent to the office' })
-  }
+  expect(await open()).toHaveValue('0501234567')
   await act(async () => { finish() })
   await screen.findByRole('heading', { name: 'Sent to the office' })
   await user.click(screen.getByRole('button', { name: 'Back to my page' }))
   expect(await open()).toHaveValue('')
   expect(screen.queryByText(/changes have not been sent/)).toBeNull()
+})
+
+it('keeps the send pending and its failure visible after Back', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, mobile_hint: null })
+  let refuse!: (reason: unknown) => void
+  const ask = vi.spyOn(portal, 'askMobile').mockReturnValue(
+    new Promise<MyRequest>((_, reject) => { refuse = reject }),
+  )
+  render(<PortalApp />)
+  await user.click(await screen.findByRole('button', { name: 'Add my mobile' }))
+  await user.type(await screen.findByLabelText('My new mobile number'), '0501234567')
+  await user.click(screen.getByRole('button', { name: 'Send to the office' }))
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  await user.click(await screen.findByRole('button', { name: 'Add my mobile' }))
+  expect(await screen.findByLabelText('My new mobile number')).toHaveValue('0501234567')
+  expect(screen.getByRole('button', { name: 'Please wait…' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  await user.click(await screen.findByRole('button', { name: 'Add my mobile' }))
+  await act(async () => { refuse(new PortalError(503, 'PORTAL_UNAVAILABLE')) })
+  expect(await screen.findByRole('alert')).toHaveTextContent(STRINGS.en.errors['PORTAL_UNAVAILABLE'])
+  expect(screen.getByRole('button', { name: 'Send to the office' })).toBeEnabled()
+  expect(ask).toHaveBeenCalledTimes(1)
 })
 
 it('keeps newer edits visible and says the earlier answers were received', async () => {
@@ -449,6 +468,8 @@ it('keeps a new photo while it is processing across Back and Forward', async () 
 
 it('keeps a document picture while it is processing across Back and Forward', async () => {
   const user = userEvent.setup()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2027-12-31T12:00:00Z'))
   window.location.hash = 'document/passport'
   vi.spyOn(portal, 'me').mockResolvedValue(ME)
   const sendDocument = vi.spyOn(portal, 'sendDocument').mockResolvedValue(SENT_REQUEST)

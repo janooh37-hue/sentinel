@@ -4,7 +4,8 @@ import { bidi } from '@/lib/bidi'
 import { portal, type Me, type MyRequest } from './api'
 import { usePage, useLoad, useSend } from './page'
 import { BigButton, Loaded, Problem, Rows, Screen } from './parts'
-import { forgetPhone } from './phoneKey'
+import { forgetPhone, rememberedPhone } from './phoneKey'
+import { isCurrentMarker, sessionMarker } from './session'
 import { formatDate, organizationDate, type Strings } from './strings'
 
 const TONE: Record<string, string> = {
@@ -281,15 +282,17 @@ export function Details({ me }: { me: Me }) {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() =>
+                    onClick={() => {
+                      const mark = sessionMarker()
+                      const saved = rememberedPhone()
                       void run(() => portal.removePhone(row.id)).then((ok) => {
-                        if (!ok) return
+                        if (!ok || !isCurrentMarker(mark)) return
                         if (row.current) {
-                          forgetPhone()
+                          forgetPhone(saved)
                           signedOut()
                         } else phones.reload()
                       })
-                    }
+                    }}
                     aria-label={`${s.removePhone}: ${row.label}`}
                     className="min-h-[3rem] rounded-xl border-2 border-border-strong px-4 font-semibold focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring"
                   >

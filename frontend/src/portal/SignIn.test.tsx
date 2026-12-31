@@ -1,11 +1,12 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { portal, PortalError, type Me } from './api'
 import { PortalApp } from './PortalApp'
 import { SignIn } from './SignIn'
 import { Page } from './page'
+import { resetSession } from './session'
 import { STRINGS } from './strings'
 
 const ME: Me = {
@@ -39,9 +40,14 @@ function popped(action: () => void): Promise<void> {
 
 beforeEach(() => {
   vi.restoreAllMocks()
+  resetSession()
   localStorage.clear()
   vi.spyOn(crypto, 'randomUUID').mockReturnValue('00000000-0000-4000-8000-000000000000')
   window.history.replaceState(null, '', '/')
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 it('keeps a T or G prefix, leading zeros and Arabic digits in the employee number', async () => {
@@ -333,7 +339,7 @@ it('uses the checked code when the code was edited while the check was pending',
   await user.type(code, '654321')
   await act(async () => { checked({ needs_id: true }) })
   await user.type(await screen.findByLabelText('Write its last 4 digits'), '4321{Enter}')
-  expect(signIn).toHaveBeenCalledWith({ employee_number: '9004', code: '123456', id_digits: '4321' })
+  expect(signIn).toHaveBeenCalledWith({ employee_number: '9004', code: '123456', id_digits: '4321' }, expect.any(Function))
 })
 
 it('keeps corrected ID digits when an ID attempt fails', async () => {
@@ -478,5 +484,37 @@ it('locks the full ID while checking and uses the submitted ID for Check', async
   await act(async () => { approve({ state: 'waiting', match: '4821' }) })
   await user.click(await screen.findByRole('button', { name: /Check now/ }))
   await waitFor(() => expect(check).toHaveBeenCalledTimes(2))
-  expect(check).toHaveBeenLastCalledWith({ employee_number: 'G9004', emirates_id: '784198812399004' })
+  expect(check).toHaveBeenLastCalledWith({ employee_number: 'G9004', emirates_id: '784198812399004' }, expect.any(Function))
+})
+
+it('closes an unwanted sign-in when another employee starts before the answer returns', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: true })
+  let release!: (response: Response) => void
+  const calls: { path: string; marker: string | null }[] = []
+  vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => {
+    const path = String(url).replace('/api/v1/portal/', '')
+    calls.push({ path, marker: new Headers(init.headers).get('X-Portal-Page') })
+    if (path === 'sign-in') return new Promise<Response>((resolve) => { release = resolve })
+    return Promise.resolve(new Response(null, { status: 204 }))
+  }))
+  const onDone = vi.fn()
+  renderSignIn(onDone)
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  await user.type(await screen.findByLabelText('Write its last 4 digits'), '4321{Enter}')
+  await popped(() => window.history.back())
+  await popped(() => window.history.back())
+  const number = await screen.findByLabelText('Your employee number')
+  await user.clear(number)
+  await user.type(number, '9007')
+  await act(async () => {
+    release(new Response(null, { status: 204, headers: { 'X-Portal-Page': 'A' } }))
+    await Promise.resolve()
+  })
+  await waitFor(() => expect(calls.some((call) => call.path === 'logout')).toBe(true))
+  expect(calls.find((call) => call.path === 'logout')?.marker).toBe('A')
+  expect(onDone).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('Your employee number')).toHaveValue('9007')
 })

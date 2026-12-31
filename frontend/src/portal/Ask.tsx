@@ -28,7 +28,7 @@ import { shrinkPhoto } from '@/lib/shrinkPhoto'
 
 import { portal, PortalError, type DocType, type Me, type Service, type ServiceField, type ServicePaper } from './api'
 import { PaperPick, type Picked } from './PaperPick'
-import { FIELD, useLoad, usePage, useSend } from './page'
+import { FIELD, useLoad, usePage } from './page'
 import { BigButton, Choice, CurrentPhoto, Loaded, Problem, Rows, Screen } from './parts'
 import { latinDigits, organizationDate, type Strings } from './strings'
 
@@ -44,15 +44,24 @@ const ICONS: Record<string, LucideIcon> = {
   other: MessageCircleQuestion,
 }
 
+interface Submission {
+  busy: boolean
+  problem: string | null
+}
+
 interface DraftSnapshot {
   drafts: Map<string, unknown>
   earlier: Set<string>
+  submissions: Map<string, Submission>
 }
 
 interface DraftStore {
   earlier: Set<string>
   read<T>(key: string): T | undefined
+  submission(key: string): Submission | undefined
   update<T>(key: string, change: (now: T | undefined) => T | undefined): void
+  begin(key: string): boolean
+  fail(key: string, problem: string): void
   acknowledge(key: string, submitted: unknown): boolean
   resize<T>(
     key: string,
@@ -68,6 +77,7 @@ export function RequestDrafts({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<DraftSnapshot>(() => ({
     drafts: new Map(),
     earlier: new Set(),
+    submissions: new Map(),
   }))
   const saved = useRef<DraftSnapshot>(snapshot)
   const active = useRef(true)
@@ -77,11 +87,18 @@ export function RequestDrafts({ children }: { children: ReactNode }) {
       active.current = false
     }
   }, [])
-  const store = useMemo<DraftStore>(
-    () => ({
+  const store = useMemo<DraftStore>(() => {
+    const commit = (next: DraftSnapshot) => {
+      saved.current = next
+      setSnapshot(next)
+    }
+    return {
       earlier: snapshot.earlier,
       read<T>(key: string): T | undefined {
         return saved.current.drafts.get(key) as T | undefined
+      },
+      submission(key: string): Submission | undefined {
+        return saved.current.submissions.get(key)
       },
       update<T>(key: string, change: (now: T | undefined) => T | undefined): void {
         const current = saved.current.drafts.get(key) as T | undefined
@@ -89,18 +106,33 @@ export function RequestDrafts({ children }: { children: ReactNode }) {
         if (next === current) return
         const drafts = new Map(saved.current.drafts)
         drafts.set(key, next)
-        saved.current = { ...saved.current, drafts }
-        setSnapshot(saved.current)
+        commit({ ...saved.current, drafts })
+      },
+      begin(key: string): boolean {
+        if (!active.current || saved.current.submissions.get(key)?.busy) return false
+        const submissions = new Map(saved.current.submissions)
+        submissions.set(key, { busy: true, problem: null })
+        commit({ ...saved.current, submissions })
+        return true
+      },
+      fail(key: string, problem: string): void {
+        if (!active.current) return
+        const submissions = new Map(saved.current.submissions)
+        submissions.set(key, { busy: false, problem })
+        commit({ ...saved.current, submissions })
       },
       acknowledge(key: string, submitted: unknown): boolean {
         if (!active.current) return false
         const current = saved.current.drafts.get(key)
+        const submissions = new Map(saved.current.submissions)
+        submissions.delete(key)
         if (current !== submitted) {
           // A later submission may already have cleared the draft.
           if (current !== undefined && !saved.current.earlier.has(key)) {
             const earlier = new Set(saved.current.earlier).add(key)
-            saved.current = { ...saved.current, earlier }
-            setSnapshot(saved.current)
+            commit({ ...saved.current, earlier, submissions })
+          } else {
+            commit({ ...saved.current, submissions })
           }
           return false
         }
@@ -108,8 +140,7 @@ export function RequestDrafts({ children }: { children: ReactNode }) {
         drafts.delete(key)
         const earlier = new Set(saved.current.earlier)
         earlier.delete(key)
-        saved.current = { drafts, earlier }
-        setSnapshot(saved.current)
+        commit({ drafts, earlier, submissions })
         return true
       },
       resize<T>(
@@ -122,9 +153,8 @@ export function RequestDrafts({ children }: { children: ReactNode }) {
           this.update<T>(key, (current) => apply(current, blob))
         })
       },
-    }),
-    [snapshot],
-  )
+    }
+  }, [snapshot])
   return <Drafts.Provider value={store}>{children}</Drafts.Provider>
 }
 
@@ -164,19 +194,27 @@ function useDraft<T>(
 }
 
 function useAsk(me: Me, form: string) {
-  const { go } = usePage()
-  const send = useSend()
+  const { go, signedOut } = usePage()
   const drafts = useDrafts()
   const key = draftKey(me, form)
   const sentEarlier = drafts.earlier.has(key)
+  const submission = drafts.submission(key)
   return {
-    ...send,
+    busy: submission?.busy ?? false,
+    problem: submission?.problem ?? null,
     sentEarlier,
     // Replaces the form in the history, so "back" never returns to a form already sent.
     submit: async (work: () => Promise<unknown>) => {
-      if (send.busy) return
+      if (!drafts.begin(key)) return
       const submitted = drafts.read(key)
-      if (!(await send.run(work))) return
+      try {
+        await work()
+      } catch (error) {
+        const code = error instanceof PortalError ? error.code : 'UNKNOWN'
+        if (code === 'PORTAL_SIGN_IN') signedOut()
+        else drafts.fail(key, code)
+        return
+      }
       // Back and Forward can remount the same draft while the send is in flight.
       if (!drafts.acknowledge(key, submitted) || window.location.hash.slice(1) !== form) return
       window.history.replaceState(null, '', '#')

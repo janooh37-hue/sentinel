@@ -4,6 +4,7 @@
  * stay inside the phone.
  */
 import { portal, PortalError } from './api'
+import * as session from './session'
 
 const NAME = 'gssg.me.key'
 
@@ -14,8 +15,9 @@ export function rememberedPhone(): string | null {
     return null
   }
 }
-export function forgetPhone(): void {
+export function forgetPhone(which?: string | null): void {
   try {
+    if (which !== undefined && localStorage.getItem(NAME) !== which) return
     localStorage.removeItem(NAME)
   } catch {
     // Nothing was remembered.
@@ -49,7 +51,9 @@ type Named = { id: string; type: 'public-key' }
 
 /** Set this phone up. False when the person changed their mind. */
 export async function setUpPhone(): Promise<boolean> {
+  const mark = session.sessionMarker()
   const { options } = await portal.phoneOptions()
+  if (!session.isCurrentMarker(mark)) return false
   const o = options as unknown as PublicKeyCredentialCreationOptionsJSON
   let made: PublicKeyCredential | null
   try {
@@ -68,7 +72,7 @@ export async function setUpPhone(): Promise<boolean> {
     if (cancelled(error)) return false
     throw new PortalError(0, 'PORTAL_PHONE_FAILED')
   }
-  if (!made) return false
+  if (!made || !session.isCurrentMarker(mark)) return false
   const answer = made.response as AuthenticatorAttestationResponse
   await portal.addPhone({
     id: made.id,
@@ -79,6 +83,7 @@ export async function setUpPhone(): Promise<boolean> {
       attestationObject: toText(answer.attestationObject),
     },
   })
+  if (!session.isCurrentMarker(mark)) return false
   try {
     localStorage.setItem(NAME, made.id)
   } catch {
@@ -120,9 +125,9 @@ export async function unlockWithPhone(name: string, current: () => boolean): Pro
         signature: toText(answer.signature),
         userHandle: answer.userHandle ? toText(answer.userHandle) : null,
       },
-    })
+    }, current)
   } catch (error) {
-    if (error instanceof PortalError && error.code === 'PORTAL_PHONE_UNKNOWN') forgetPhone()
+    if (error instanceof PortalError && error.code === 'PORTAL_PHONE_UNKNOWN') forgetPhone(name)
     throw error
   }
   return true

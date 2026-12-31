@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { portal, PortalError, type Me, type Service } from './api'
 import * as phoneKey from './phoneKey'
 import { PortalApp } from './PortalApp'
+import { openSession, resetSession, SESSION_END_KEY, sessionMarker } from './session'
 
 const ME: Me = {
   employee_id: 'G9004',
@@ -24,6 +25,8 @@ const signedOut = new PortalError(401, 'PORTAL_SIGN_IN')
 
 beforeEach(() => {
   vi.restoreAllMocks()
+  resetSession()
+  openSession('fixture')
   localStorage.clear()
   localStorage.setItem('gssg.me.lang', 'en')
   window.location.hash = ''
@@ -49,10 +52,10 @@ it('keeps the requested screen through first sign-in', async () => {
   vi.spyOn(portal, 'me').mockRejectedValueOnce(signedOut).mockResolvedValue(ME)
   vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 60, valid_minutes: 10 })
   vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: false })
-  vi.spyOn(portal, 'signIn').mockResolvedValue()
+  vi.spyOn(portal, 'signIn').mockImplementation(async () => openSession(crypto.randomUUID()))
   render(<PortalApp />)
   await screen.findByLabelText('Your employee number')
-  fireEvent(window, new StorageEvent('storage', { key: 'gssg.me.session', newValue: 'changed' }))
+  fireEvent(window, new StorageEvent('storage', { key: SESSION_END_KEY, newValue: 'changed' }))
   await userEvent.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
   await userEvent.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
   expect(await screen.findByRole('button', { name: 'Send to the office' })).toBeVisible()
@@ -63,7 +66,8 @@ it('drops an unfinished request when another tab changes the account', async () 
   vi.spyOn(portal, 'me').mockResolvedValue(ME)
   render(<PortalApp />)
   await userEvent.type(await screen.findByRole('textbox'), '0501234567')
-  fireEvent(window, new StorageEvent('storage', { key: 'gssg.me.session', newValue: 'changed' }))
+  const marker = sessionMarker() ?? ''
+  fireEvent(window, new StorageEvent('storage', { key: SESSION_END_KEY, newValue: marker }))
   expect(screen.queryByDisplayValue('0501234567')).toBeNull()
   expect(await screen.findByLabelText('Your employee number')).toBeVisible()
 })
@@ -76,11 +80,12 @@ it('ignores a refusal from a previous session after signing in again', async () 
   vi.spyOn(portal, 'askMobile').mockReturnValue(new Promise((_, reject) => { refuse = reject }))
   vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 60, valid_minutes: 10 })
   vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: false })
-  vi.spyOn(portal, 'signIn').mockResolvedValue()
+  vi.spyOn(portal, 'signIn').mockImplementation(async () => openSession(crypto.randomUUID()))
   render(<PortalApp />)
   await user.type(await screen.findByRole('textbox'), '0501234567')
   await user.click(screen.getByRole('button', { name: 'Send to the office' }))
-  fireEvent(window, new StorageEvent('storage', { key: 'gssg.me.session', newValue: 'changed' }))
+  const marker = sessionMarker() ?? ''
+  fireEvent(window, new StorageEvent('storage', { key: SESSION_END_KEY, newValue: marker }))
   await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
   await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
   await screen.findByRole('button', { name: 'Sign out' })
@@ -93,7 +98,7 @@ it.each(['success', 'refusal'])('ignores a late phone setup %s from a previous s
   vi.spyOn(portal, 'me').mockRejectedValueOnce(signedOut).mockResolvedValue(ME)
   vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
   vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: false })
-  vi.spyOn(portal, 'signIn').mockResolvedValue()
+  vi.spyOn(portal, 'signIn').mockImplementation(async () => openSession(crypto.randomUUID()))
   vi.spyOn(phoneKey, 'phoneCanDoIt').mockResolvedValue(true)
   let finish!: () => void
   vi.spyOn(phoneKey, 'setUpPhone').mockReturnValueOnce(new Promise<boolean>((resolve, reject) => {
@@ -106,7 +111,8 @@ it.each(['success', 'refusal'])('ignores a late phone setup %s from a previous s
     return screen.findByRole('button', { name: 'Yes, use this phone' })
   }
   await user.click(await signIn())
-  fireEvent(window, new StorageEvent('storage', { key: 'gssg.me.session', newValue: 'changed' }))
+  const marker = sessionMarker() ?? ''
+  fireEvent(window, new StorageEvent('storage', { key: SESSION_END_KEY, newValue: marker }))
   const current = await signIn()
   await act(async () => { finish() })
   expect(current).toBeVisible()
@@ -157,14 +163,15 @@ it.each(['success', 'error'])('ignores an earlier logout %s after another sign-i
   vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, mobile_hint: null })
   vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
   vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: false })
-  vi.spyOn(portal, 'signIn').mockResolvedValue()
+  vi.spyOn(portal, 'signIn').mockImplementation(async () => openSession(crypto.randomUUID()))
   let finish!: () => void
   vi.spyOn(portal, 'logout').mockReturnValue(new Promise<void>((resolve, reject) => {
     finish = () => result === 'success' ? resolve() : reject(new PortalError(503, 'UNKNOWN'))
   }))
   render(<PortalApp />)
   await user.click(await screen.findByRole('button', { name: 'Sign out' }))
-  fireEvent(window, new StorageEvent('storage', { key: 'gssg.me.session', newValue: 'changed' }))
+  const marker = sessionMarker() ?? ''
+  fireEvent(window, new StorageEvent('storage', { key: SESSION_END_KEY, newValue: marker }))
   await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
   await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
   await user.click(await screen.findByRole('button', { name: 'Add my mobile' }))
@@ -174,6 +181,7 @@ it.each(['success', 'error'])('ignores an earlier logout %s after another sign-i
 })
 
 it('sends the original page marker with form data after the cookie changes', async () => {
+  resetSession()
   const send = vi.fn().mockResolvedValueOnce(Response.json(ME, { headers: { 'X-Portal-Page': 'original' } }))
     .mockResolvedValueOnce(Response.json({ error: { code: 'PORTAL_SIGN_IN' } }, { status: 401 }))
   vi.stubGlobal('fetch', send)
@@ -277,7 +285,7 @@ it('asks for the number, the code and the ID digits, and accepts Arabic digits',
   await user.type(screen.getByLabelText('Write its last 4 digits'), '٤٣٢١{Enter}')
   // This test browser has no fingerprint, so the page opens without offering it.
   expect(await screen.findByRole('heading', { name: 'Hello, Huda' })).toBeInTheDocument()
-  expect(signIn).toHaveBeenLastCalledWith({ employee_number: '9004', code: '123456', id_digits: '4321' })
+  expect(signIn).toHaveBeenLastCalledWith({ employee_number: '9004', code: '123456', id_digits: '4321' }, expect.any(Function))
   expect(screen.getByText('18 days')).toBeInTheDocument()
   expect(screen.getByText('Your Emirates ID expires in 12 days')).toBeInTheDocument()
 })
@@ -294,6 +302,9 @@ it('goes back to the code when it ran out while looking for the card', async () 
   await user.type(await screen.findByLabelText('Write its last 4 digits'), '4321{Enter}')
   expect(await screen.findByLabelText('Write the 6 digits here')).toHaveValue('')
   expect(screen.getByRole('button', { name: 'Send the code again' })).toBeEnabled()
+  expect(screen.getByRole('alert')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Send the code again' }))
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
 })
 
 it('opens with the code alone when the office has no Emirates ID number', async () => {
@@ -306,7 +317,7 @@ it('opens with the code alone when the office has no Emirates ID number', async 
   await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
   await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
   expect(await screen.findByRole('heading', { name: 'Hello, Huda' })).toBeInTheDocument()
-  expect(signIn).toHaveBeenCalledWith({ employee_number: '9004', code: '123456' })
+  expect(signIn).toHaveBeenCalledWith({ employee_number: '9004', code: '123456' }, expect.any(Function))
 })
 
 it('uses the whole Emirates ID number for someone without WhatsApp, then asks for a mobile', async () => {
@@ -327,7 +338,7 @@ it('uses the whole Emirates ID number for someone without WhatsApp, then asks fo
   expect(await screen.findByText('4821')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: /Check now/ }))
   expect(await screen.findByRole('button', { name: 'Add my mobile' })).toBeInTheDocument()
-  expect(signIn).toHaveBeenCalledWith({ employee_number: '9004', emirates_id: '784198812399004' })
+  expect(signIn).toHaveBeenCalledWith({ employee_number: '9004', emirates_id: '784198812399004' }, expect.any(Function))
 })
 
 it('says why the office refused this phone', async () => {
@@ -423,4 +434,89 @@ it('does not tell someone they have no leave when only the start date is missing
   render(<PortalApp />)
   expect(await screen.findByText(/has not recorded the day you started/)).toBeInTheDocument()
   expect(screen.queryByText(/cannot take annual leave yet/)).not.toBeInTheDocument()
+})
+
+it('shows the expiry message on the unlock screen after the session ends', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(phoneKey, 'rememberedPhone').mockReturnValue('remembered')
+  window.location.hash = 'mobile'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  vi.spyOn(portal, 'askMobile').mockRejectedValue(signedOut)
+  render(<PortalApp />)
+  await user.type(await screen.findByRole('textbox'), '0501234567')
+  await user.click(screen.getByRole('button', { name: 'Send to the office' }))
+  expect(await screen.findByRole('button', { name: 'Open my page' })).toBeVisible()
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Please sign in again. If you had an unsent form, fill it in again.',
+  )
+})
+
+it('closes only for its own session marker', async () => {
+  vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, mobile_hint: null })
+  render(<PortalApp />)
+  await screen.findByRole('button', { name: 'Sign out' })
+  const mine = sessionMarker() ?? ''
+  fireEvent(window, new StorageEvent('storage', { key: SESSION_END_KEY, newValue: 'someone-else' }))
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  fireEvent(window, new StorageEvent('storage', { key: SESSION_END_KEY, newValue: mine }))
+  expect(await screen.findByLabelText('Your employee number')).toBeVisible()
+})
+
+it('broadcasts the ended session when retrying sign-out finds it expired', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  vi.spyOn(portal, 'logout')
+    .mockRejectedValueOnce(new PortalError(0, 'OFFLINE'))
+    .mockRejectedValueOnce(signedOut)
+  render(<PortalApp />)
+  await user.click(await screen.findByRole('button', { name: 'Sign out' }))
+  const mine = sessionMarker() ?? ''
+  await user.click(await screen.findByRole('button', { name: 'Try again' }))
+  expect(await screen.findByLabelText('Your employee number')).toBeVisible()
+  expect(localStorage.getItem(SESSION_END_KEY)).toBe(mine)
+})
+
+it('forgets only the phone key held when removing the current phone', async () => {
+  const user = userEvent.setup()
+  window.location.hash = 'details'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  vi.spyOn(portal, 'phones').mockResolvedValue([
+    { id: 1, label: 'Tablet', current: true, created_at: '2026-12-31T08:00:00', last_used_at: '2026-12-31T08:00:00' },
+  ])
+  let finish!: () => void
+  vi.spyOn(portal, 'removePhone').mockReturnValue(new Promise<void>((resolve) => { finish = resolve }))
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: false })
+  vi.spyOn(portal, 'signIn').mockImplementation(async () => openSession(crypto.randomUUID()))
+  localStorage.setItem('gssg.me.key', 'old-key')
+  render(<PortalApp />)
+  await user.click(await screen.findByRole('button', { name: 'Remove: Tablet' }))
+  const mine = sessionMarker() ?? ''
+  fireEvent(window, new StorageEvent('storage', { key: SESSION_END_KEY, newValue: mine }))
+  await user.click(await screen.findByRole('button', { name: 'Sign in another way' }))
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  await screen.findByRole('heading', { name: 'Hello, Huda' })
+  expect(sessionMarker()).not.toBe(mine)
+  localStorage.setItem('gssg.me.key', 'next-key')
+  await act(async () => { finish() })
+  expect(localStorage.getItem('gssg.me.key')).toBe('next-key')
+})
+
+it('signs out and broadcasts when the current phone is removed', async () => {
+  const user = userEvent.setup()
+  window.location.hash = 'details'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  vi.spyOn(portal, 'phones').mockResolvedValue([
+    { id: 1, label: 'Tablet', current: true, created_at: '2026-12-31T08:00:00', last_used_at: '2026-12-31T08:00:00' },
+  ])
+  vi.spyOn(portal, 'removePhone').mockResolvedValue()
+  localStorage.setItem('gssg.me.key', 'old-key')
+  render(<PortalApp />)
+  await screen.findByRole('button', { name: 'Remove: Tablet' })
+  const mine = sessionMarker() ?? ''
+  await user.click(screen.getByRole('button', { name: 'Remove: Tablet' }))
+  expect(await screen.findByLabelText('Your employee number')).toBeVisible()
+  expect(localStorage.getItem('gssg.me.key')).toBeNull()
+  expect(localStorage.getItem(SESSION_END_KEY)).toBe(mine)
 })

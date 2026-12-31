@@ -128,6 +128,9 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
   }, [session])
 
   const current = () => live.current && !finished.current && generation === nav.current
+  // A Back that keeps the same employee still wants this sign-in; another
+  // employee or leaving the page does not.
+  const stillWanted = () => live.current && !finished.current && generation >= identity.current
 
   function move(next: Step) {
     if (next === stepRef.current) return
@@ -210,7 +213,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
   function finish(offer: boolean) {
     // Back can change the step after a code was consumed. Only a change of
     // employee invalidates a successful sign-in for that number.
-    if (generation < identity.current || !live.current || finished.current || finishing.current !== null) return
+    if (!stillWanted() || finishing.current !== null) return
     nav.current += 1
     if (depth.current <= 0) {
       finalize(offer)
@@ -236,6 +239,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
   if (step === 'unlock')
     return (
       <Unlock
+        told={told}
         current={current}
         onDone={() => {
           if (current()) finish(false)
@@ -275,6 +279,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
         id={fullId}
         setId={setFullId}
         office={fullOffice}
+        stillWanted={stillWanted}
         setOffice={(value) => {
           if (current()) setFullOffice(value)
         }}
@@ -295,6 +300,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
         onSent={(way, seconds) => {
           if (!current()) return
           if (way === 'code') {
+            setTold(null)
             updateCode('')
             setWait(seconds)
           } else route(way, seconds)
@@ -310,6 +316,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
         }}
         onFailed={codeFailed}
         current={current}
+        stillWanted={stillWanted}
         onDone={() => finish(true)}
       />
     )
@@ -319,6 +326,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
       code={code}
       id={idDigits}
       setId={updateId}
+      stillWanted={stillWanted}
       onFailed={idFailed}
       onDone={() => finish(true)}
       onCodeGone={() => {
@@ -340,7 +348,8 @@ function Heading({ title, body }: { title: string; body: string }) {
   )
 }
 
-function Unlock({ current, onDone, onOther }: {
+function Unlock({ told, current, onDone, onOther }: {
+  told: string | null
   current: () => boolean
   onDone: () => void
   onOther: (why: string | null) => void
@@ -360,7 +369,7 @@ function Unlock({ current, onDone, onOther }: {
     <div className="space-y-5">
       <Heading title={s.unlockTitle} body={s.unlockBody} />
       <Fingerprint className="mx-auto size-28 text-primary-text" strokeWidth={1.2} aria-hidden />
-      <Problem code={problem} />
+      <Problem code={problem ?? told} />
       <BigButton busy={busy} onClick={open}>{s.open}</BigButton>
       <BigButton quiet disabled={busy} onClick={() => onOther(null)}>{s.unlockOther}</BigButton>
     </div>
@@ -439,6 +448,7 @@ function AskFullId({
   id,
   setId,
   office,
+  stillWanted,
   setOffice,
   onDone,
   onChangeNumber,
@@ -447,6 +457,7 @@ function AskFullId({
   id: string
   setId: (value: string) => void
   office: { match: string } | { declined: string } | null
+  stillWanted: () => boolean
   setOffice: (value: { match: string } | { declined: string } | null) => void
   onDone: () => void
   onChangeNumber: () => void
@@ -457,7 +468,7 @@ function AskFullId({
   useEffect(() => input.current?.focus(), [])
   const ask = () =>
     void run(async () => {
-      const answer = await portal.signInWithId({ employee_number: number, emirates_id: id })
+      const answer = await portal.signInWithId({ employee_number: number, emirates_id: id }, stillWanted)
       if (answer.state === 'open') onDone()
       else if (answer.state === 'waiting') setOffice({ match: answer.match ?? '' })
       else setOffice({ declined: answer.decline_reason ?? '' })
@@ -539,8 +550,10 @@ function AskCode({
   onFailed,
   onDone,
   current,
+  stillWanted,
 }: {
   current: () => boolean
+  stillWanted: () => boolean
   told: string | null
   number: string
   code: string
@@ -569,7 +582,7 @@ function AskCode({
             const body = { employee_number: number, code: submitted }
             if ((await portal.checkCode(body)).needs_id) return onRight(submitted)
             if (!current()) return
-            await portal.signIn(body)
+            await portal.signIn(body, stillWanted)
             onDone()
           } catch (error) {
             onFailed(submitted, error instanceof PortalError ? error.code : 'UNKNOWN')
@@ -627,6 +640,7 @@ function AskId({
   code,
   id,
   setId,
+  stillWanted,
   onFailed,
   onDone,
   onCodeGone,
@@ -635,6 +649,7 @@ function AskId({
   code: string
   id: string
   setId: (value: string) => void
+  stillWanted: () => boolean
   onFailed: (submitted: string, code: string) => void
   onDone: () => void
   onCodeGone: () => void
@@ -652,7 +667,7 @@ function AskId({
         const submitted = id
         void run(async () => {
           try {
-            await portal.signIn({ employee_number: number, code, id_digits: submitted })
+            await portal.signIn({ employee_number: number, code, id_digits: submitted }, stillWanted)
             onDone()
           } catch (error) {
             onFailed(submitted, error instanceof PortalError ? error.code : 'UNKNOWN')

@@ -2569,6 +2569,8 @@ export const api = {
   declineEmployeeRequest: (id: number, reason: string) =>
     request<EmployeeRequest>('POST', `/employee-requests/${id}/decline`, { reason }),
   employeeRequestFileUrl: (id: number, key: string) => `${BASE}/employee-requests/${id}/files/${key}`,
+  downloadEmployeeRequestFile: (id: number, key: string, name: string, signal: AbortSignal) =>
+    requestFile(`/employee-requests/${id}/files/${key}`, name, { signal }),
   getEmployeePageReadiness: (signal?: AbortSignal) =>
     request<components['schemas']['PortalReadiness']>('GET', '/employee-requests/readiness', undefined, signal),
   getEmployeePageLink: (signal?: AbortSignal) => request<EmployeePageLink>('GET', '/employee-requests/page', undefined, signal),
