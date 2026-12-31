@@ -2,10 +2,12 @@
 
 A Word-written paper is signed on a copy of the author's own file, so the typed closing
 stays unless it is changed. ``read_closing`` decides from the text alone; ``rewrite_closing``
-applies that decision to the signed copy. Only the block that ends the letter counts: the
-line under the template's signature mark, else the last name in the paper. The same name as
-the addressee, in the text, in a staff table or under «نسخة إلى» is never touched, and
-anything that could be read two ways is refused rather than guessed.
+applies that decision to the signed copy.
+
+The rule is proof, not suspicion. The closing block is what follows the last line of letter
+text. The paper is signed as written only when that block names the signer and nobody else,
+or names nobody. Another manager's name is replaced only when it stands alone in that block,
+in the body, in the standard place. Everything else is refused.
 """
 
 from __future__ import annotations
@@ -29,14 +31,18 @@ _NOISE: Final = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
 _PUNCTUATION: Final = re.compile(r"[.,،؛:;/\\()\-\u2013\u2014]+")
 # These run on normalize_ar text, which leaves one form of each letter.
 _CC: Final = re.compile(
-    r"\s*(?:[•·▪●*]\s*نسخه?\b|[•·▪●*\-\s]*(?:نسخه?|صوره?)\W*(?:مع\s+التحيه\W*)?"
-    r"(?:الي\b|[:/]|لكل\s+من\b|للسيد|للساد|$)|\W*(?:cc|copy to)\b)",
+    r"[•·▪●*\-\s]*(?:نسخه?|صوره?)\W*(?:مع\s+التحيه\W*)?"
+    r"(?:الي\b|[:/]|لكل\s+من\b|للسيد|للساد|$)|\W*(?:cc|copy to)\b",
     re.IGNORECASE,
 )
-_ENCLOSURES: Final = re.compile(r"\W*(?:(?:ال)?مرفق|attach|enclos)", re.IGNORECASE)
+#: «• نسخة ملف الفرع»: a copy line, unless a closing still follows it.
+_BULLET_COPY: Final = re.compile(r"\s*[•·▪●*]\s*نسخه?\b(?!\s+من\b)")
+_ENCLOSURES: Final = re.compile(
+    r"\W*(?:(?:ال)?مرفق(?!\s+(?:لكم|لسعاد|لسياد|اليكم|طي))|attach|enclos)", re.IGNORECASE
+)
 #: The letter's own closing phrases, which are never somebody's name.
 _PHRASE: Final = re.compile(
-    r"للتفضل|و?تفضلوا|و?تقبلوا|ولكم|يرجي|نرجو|لاتخاذ|لاجراء|شاكرين|مع\s|والسلام|هذا\s|ولا\s|التوقيع|الاسم\W*$"
+    r"للتفضل|و?تفضلوا|و?تقبلوا|ولكم|يرجي|نرجو|لاتخاذ|لاجراء|شاكرين|مع\s|والسلام|والله|تحيه\s|هذا\s|ولا\s|التوقيع|الاسم\W*$"
     r"|.*\b(?:ال)?(?:شكر|احترام|تقدير|احاطه|تحيه)\b|.*\bللعلم\b"
     r"|.*\b(?:regards|sincerely|faithfully|respectfully|thank)\b",
     re.IGNORECASE,
@@ -47,6 +53,19 @@ _TITLE: Final = re.compile(
     r"(?:\s*(?:of\b|[-\u2013\u2014,(]).*)?$",
     re.IGNORECASE,
 )
+#: A date, a telephone or reference number, or a label with nothing after it.
+_NOTE: Final = re.compile(r".*\d{3}|.*\d\s*/\s*\d|(?:\S+\s+){0,2}\S+\s*:\s*$")
+#: Words of a sentence, never of a name. «على» is not one: normalized, it is the name «علي».
+_SENTENCE: Final = re.compile(
+    r".*\b(?:لكم|من|في|الي|ان|التي|الذي|هذا|هذه|تم|يرجي|نرجو|the|to|is|we|you|your|please)\b",
+    re.IGNORECASE,
+)
+#: Column heads: a list of staff, and a table people sign in.
+_NAMES_HEAD: Final = re.compile(
+    r".*\b(?:ال)?(?:اسم|اسماء|موظف|موظفين|names?|employee)\b", re.IGNORECASE
+)
+_SIGN_HEAD: Final = re.compile(r".*(?:توقيع|signature)", re.IGNORECASE)
+
 #: Compared without «ال».
 _RANKS: Final = frozenset(
     [
@@ -106,6 +125,7 @@ class Closing:
     name: str = ""
     name_paragraph: Any | None = None
     title_paragraph: Any | None = None
+    #: The line the signature image belongs to.
     anchor: Any | None = None
 
 
@@ -115,7 +135,7 @@ class _Line:
     text: str
     #: The table cell a paragraph stands in, or the body: names and titles never cross it.
     group: Any
-    #: The table with the cell's row and column; None in the body.
+    #: The table with the cell's row and column; None outside tables.
     cell: tuple[Any, int, int] | None
     marked: bool
 
@@ -165,8 +185,20 @@ class _People:
             )
         )
 
+    def is_replaceable_title(self, text: str) -> bool:
+        line = "".join(_words(text))
+        return any(
+            SequenceMatcher(None, line, "".join(_words(title))).ratio() >= _SAME_TITLE
+            for title in self.titles
+            if title
+        )
+
     def is_known_title(self, text: str) -> bool:
         return any(_words(text) == _words(title) for title in self.titles if title)
+
+
+#: An older wording of a stored title is still that title; a sentence is not.
+_SAME_TITLE: Final = 0.8
 
 
 def _words(text: str) -> list[str]:
@@ -281,86 +313,6 @@ def _read_lines(doc: Any) -> list[_Line]:
     return lines
 
 
-def _title_under(lines: list[_Line], at: int, people: _People) -> tuple[int | None, bool]:
-    """The title belonging to the name at *at*, and whether the block reads one way only."""
-    below, understood = _title_below(lines, at, people)
-    if below is None and understood:
-        return _title_above(lines, at, people)
-    return below, understood
-
-
-def _title_above(lines: list[_Line], at: int, people: _People) -> tuple[int | None, bool]:
-    """A title typed over the name. Only a title we know is one: the line above a name is
-    otherwise the end of the letter, or something nobody should sign under unseen."""
-    column = [i for i in range(at) if lines[i].group is lines[at].group]
-    mark = next((i for i in column if lines[i].marked), None)
-    if mark is not None:
-        column = [i for i in column if i >= mark]
-    above = next((i for i in reversed(column[-3:]) if lines[i].text), None)
-    if above is None:
-        return None, True
-    text = lines[above].text
-    owner = lines[above - 1] if above and lines[above - 1].group is lines[at].group else None
-    if owner is not None and _who_wrote(owner, people) != "unknown":
-        return None, True  # it belongs to the name over it
-    if owner is not None and people.is_title(text) and _looks_like_a_name(owner.text, people):
-        return None, False  # it may belong to either
-    if people.is_known_title(text):
-        return above, True
-    if _PHRASE.match(normalize_ar(text)) or _who_wrote(lines[above], people) != "unknown":
-        return None, True
-    in_slot = mark is not None and above > mark
-    touching = above == at - 1 and len(_words(text)) <= _MAX_NAME_WORDS
-    return None, not (in_slot or (touching and not re.search(r"[.:؛]\s*$", text)))
-
-
-def _title_below(lines: list[_Line], at: int, people: _People) -> tuple[int | None, bool]:
-    name = lines[at]
-    column = [i for i in range(at + 1, len(lines)) if lines[i].group is name.group]
-    below = next((i for i in column[:3] if lines[i].text), None)
-    if below is None and name.cell is not None and not any(lines[i].text for i in column):
-        table, row, col = name.cell
-        below = next((i for i, x in enumerate(lines) if x.cell == (table, row + 1, col)), None)
-        if below is not None and not people.is_title(lines[below].text):
-            below = None
-    if below is None or _CC.match(normalize_ar(lines[below].text)):
-        return None, True
-    if "\n" in lines[below].text or not people.is_title(lines[below].text):
-        # Text directly under a name may be the rest of its block; further down it is not.
-        return None, below > at + 1
-    wraps = (
-        below + 1 < len(lines)
-        and lines[below + 1].group is lines[below].group
-        and lines[below + 1].text
-        and not _CC.match(normalize_ar(lines[below + 1].text))
-    )
-    return below, people.is_known_title(lines[below].text) or not wraps
-
-
-def _signable(paragraph: Any) -> bool:
-    """Whether the signature can be placed here: in the body or a cell of a body table."""
-    parents = [a.tag for a in paragraph._p.iterancestors()]
-    known = {qn(tag) for tag in ("w:tc", "w:tr", "w:tbl", "w:body", "w:document")}
-    return set(parents) <= known and parents.count(qn("w:tbl")) <= 1
-
-
-def _replaceable(lines: list[_Line], at: int, people: _People) -> Closing:
-    name = lines[at]
-    title, understood = _title_under(lines, at, people)
-    if not understood or len(_parts(name.text, people)) > 1 or not _signable(name.paragraph):
-        return Closing("unclear", name.text.splitlines()[0])
-    top = at if title is None else min(at, title)
-    above = lines[top - 1] if top and lines[top - 1].group is name.group else lines[top]
-    return Closing(
-        "replace",
-        name.text,
-        name.paragraph,
-        lines[title].paragraph if title is not None else None,
-        # Table names are signed on their own line; the image rises from it.
-        name.paragraph if name.cell is not None else above.paragraph,
-    )
-
-
 def _parts(text: str, people: _People) -> list[str]:
     """One paragraph may hold name and title: on two lines (Shift+Enter), with a dash
     between them, or as «title/ name»."""
@@ -371,183 +323,228 @@ def _parts(text: str, people: _People) -> list[str]:
     return parts
 
 
-def _who_wrote(line: _Line, people: _People) -> Who:
-    found = {people.who(part) for part in _parts(line.text, people)}
-    # «فلان (بالإنابة)», «فلان/ مدير الفرع»
-    before, *more = re.split(r"[(/\-\u2013\u2014]", line.text, maxsplit=1)
-    if more and people.who(before) == "signer" and not people.mentions_other(line.text):
+def _who_wrote(text: str, people: _People) -> Who:
+    """Whom a line names, also inside «اعتماد/ فلان», «فلان (بالإنابة)» or «فلان، التاريخ»."""
+    found = {people.who(part) for part in _parts(text, people)}
+    if people.mentions_other(text) and len(_words(text)) <= _MAX_TITLE_WORDS:
+        found.add("other")
+    before = re.split(r"[(/\-\u2013\u2014]", text, maxsplit=1)[0]
+    after = re.split(r"[/:]", text)[-1]
+    if "other" not in found and "signer" in {people.who(before), people.who(after)}:
         found.add("signer")
-    # «اعتماد/ فلان»: any short label, since the paper then stays as written.
-    label, separator, after = line.text.rpartition("/")
-    if not separator:
-        label, separator, after = line.text.rpartition(":")
-    if (
-        separator
-        and len(_words(label)) <= 3
-        and people.who(after) == "signer"
-        and not people.mentions_other(line.text)
-    ):
-        found.add("signer")
-    return "signer" if "signer" in found else "other" if "other" in found else "unknown"
+    return "other" if "other" in found else "signer" if "signer" in found else "unknown"
 
 
-def _looks_like_a_name(text: str, people: _People) -> bool:
-    return (
-        len(_name_words(text)) in range(2, _MAX_NAME_WORDS + 1)
-        and not re.search(r"\d|[،,]", text)
-        and not people.is_title(text)
-        and not any(rule.match(normalize_ar(text)) for rule in (_PHRASE, _ENCLOSURES, _CC))
-    )
+Kind = Literal["signer", "other", "mention", "title", "name", "aside", "copy", "text"]
 
 
-def _text_after(lines: list[_Line], at: int, title: int | None) -> bool:
-    """Whether the letter goes on after this block, beyond its list of enclosures."""
-    rest = lines[(at if title is None else max(at, title)) + 1 :]
-    return any(line.text and not _ENCLOSURES.match(normalize_ar(line.text)) for line in rest)
+def _kind(text: str, people: _People) -> Kind:
+    """What a line is. ``name``: it could be somebody's name, but nobody we know.
+    ``mention``: another manager's name among other words. ``aside``: it may stand next to
+    a closing without being letter text."""
+    who = _who_wrote(text, people)
+    if who != "unknown":
+        alone = who == "signer" or any(people.who(x) == "other" for x in _parts(text, people))
+        return who if alone else "mention"
+    plain = normalize_ar(text)
+    if _CC.match(plain) or _BULLET_COPY.match(plain):
+        return "copy"
+    words = len(_words(text))
+    if words <= _MAX_TITLE_WORDS and any(r.match(plain) for r in (_ENCLOSURES, _PHRASE)):
+        return "aside"
+    if words <= _MAX_NAME_WORDS and _NOTE.match(plain):
+        return "aside"
+    if people.is_title(text):
+        return "title"
+    sentence = "/" not in text and _SENTENCE.match(plain)
+    if words <= _MAX_NAME_WORDS and not sentence and not re.search(r"\d{3}|[،,.؛]", text):
+        return "name"
+    return "text"
 
 
-def _in_a_list(lines: list[_Line], at: int) -> bool:
-    """A name without a title, among other entries of a table, is on a list."""
-    cell = lines[at].cell
-    return cell is not None and any(
-        line.text and line.cell is not None and line.cell[0] is cell[0] and line.cell != cell
-        for line in lines
-    )
+def _signable(paragraph: Any) -> bool:
+    """In the body itself, where the signature can be placed."""
+    parent = paragraph._p.getparent()
+    return parent is not None and parent.tag == qn("w:body")
 
 
-def _headed_as_names(lines: list[_Line], at: int) -> bool:
-    cell = lines[at].cell
-    return cell is not None and any(
-        x.cell is not None
-        and x.cell[0] is cell[0]
-        and x.cell[2] == cell[2]
-        and x.cell[1] < cell[1]
-        and re.match(r"(?:ال)?(?:اسم|اسماء)\b|names?\b", normalize_ar(x.text), re.IGNORECASE)
-        for x in lines
-    )
-
-
-def _ends_paper(lines: list[_Line], at: int) -> bool:
-    """Whether the paper ends with this table row, in a column that is not headed as names."""
-    cell = lines[at].cell
-    assert cell is not None
-    if any(x.text and (x.cell is None or x.cell[:2] != cell[:2]) for x in lines[at + 1 :]):
-        return False
-    return not _headed_as_names(lines, at)
-
-
-def _read_slot(lines: list[_Line], mark: int, people: _People) -> Closing | None:
-    """The closing under the template's signature mark. None when the mark was moved or
-    the author left the slot empty."""
-    filled = [i for i in range(mark, len(lines)) if lines[i].group is lines[mark].group]
-    filled = [i for i in filled if lines[i].text]
-    if filled and filled[0] == mark and _who_wrote(lines[mark], people) == "unknown":
-        if people.mentions_other(lines[mark].text):
-            return Closing("unclear", lines[mark].text)
-        filled = filled[1:]  # the author's text ran into the marked line
-    if not filled:
-        return None
-    at = filled[0]
-    line = lines[at]
-    who = _who_wrote(line, people)
-    if who == "signer":
-        return Closing("keep")
-    if who == "other":
-        # Text under the block makes it the addressee, or one of two closings.
-        if _text_after(lines, at, _title_under(lines, at, people)[0]):
-            return Closing("unclear", line.text.splitlines()[0])
-        return _replaceable(lines, at, people)
-    # A name-like line with a title or one short line under it closes the paper, unless a
-    # name we know does so further down: then it was the letter going on.
-    if _looks_like_a_name(line.text, people) and not any(
-        _who_wrote(lines[i], people) != "unknown" for i in filled[1:]
-    ):
-        under = next((lines[i].text for i in filled[1:] if i <= at + 3), "")
-        # A date, a phone number or a list of enclosures is not a title.
-        short = (
-            0 < len(_words(under)) <= _MAX_NAME_WORDS
-            and not re.search(r"\d{3}|\d\s*/\s*\d", under)
-            and not any(rule.match(normalize_ar(under)) for rule in (_PHRASE, _ENCLOSURES))
+def _copy_list(lines: list[_Line], kinds: list[tuple[int, Kind]]) -> int:
+    """Where the list of copies under a closing starts, as a position in *kinds*. Such a
+    line inside the letter is letter text: only one right after a name starts the list."""
+    for at, (i, kind) in enumerate(kinds):
+        if kind != "copy":
+            continue
+        before = next((k for _, k in reversed(kinds[:at]) if k not in {"title", "aside"}), None)
+        after = [k for _, k in kinds[at + 1 :]]
+        # «• نسخة …» may also be an item of the letter, with the closing still to come.
+        item = _CC.match(normalize_ar(lines[i].text)) is None and any(
+            k in {"signer", "other", "mention"}
+            or (k == "name" and after[n + 1 : n + 2] == ["title"])
+            for n, k in enumerate(after)
         )
-        if short or _title_below(lines, at, people)[0] is not None:
-            return Closing("unclear", line.text)
-        if not _text_after(lines, at, None):
-            return Closing("unclear", line.text)
-    if len(_words(line.text)) <= _MAX_TITLE_WORDS and people.mentions_other(line.text):
-        return Closing("unclear", line.text)
-    return None
+        if before in {"signer", "other", "mention", "name"} and not item:
+            return at
+    return len(kinds)
 
 
 def _read(doc: Any, people: _People) -> Closing:
     lines = _read_lines(doc)
-    mark = next((i for i, line in enumerate(lines) if line.marked), None)
-    start = mark if mark is not None else -1
-    label = next(
-        (i for i, x in enumerate(lines) if i > start and _CC.match(normalize_ar(x.text))),
-        len(lines),
-    )
-    lines = lines[:label]
-    if mark is not None and (slot := _read_slot(lines, mark, people)) is not None:
-        return slot
+    body = [i for i, line in enumerate(lines) if line.cell is None and line.text]
+    kinds = [(i, _kind(lines[i].text, people)) for i in body]
+    mark = next((i for i, line in enumerate(lines) if line.marked and line.cell is None), None)
+    # A copy line in the heading of a memo stands over the letter, not under its closing.
+    first = sum(i < mark for i, _ in kinds) if mark is not None else 0
+    copies = first + _copy_list(lines, kinds[first:])
+    if mark is not None or all(k != "text" for _, k in kinds[copies + 1 :]):
+        kinds = kinds[:copies]
+    # A sentence with his name is letter text when somebody closes the paper after it.
+    closer = max((i for i, _ in kinds if people.who(lines[i].text) != "unknown"), default=-1)
+    for at, (i, kind) in enumerate(kinds):
+        if kind == "mention":
+            titled = at + 1 < len(kinds) and kinds[at + 1][1] == "title"
+            letter = i < closer and not titled and (mark is None or i < mark)
+            kinds[at] = (i, "text" if letter else "other")
+    end_of_text = max((at for at, (_, k) in enumerate(kinds) if k in {"text", "copy"}), default=-1)
+    block = kinds[end_of_text + 1 :]
 
-    # (index, who, title) of every name that could close the paper.
-    names: list[tuple[int, Who, int | None]] = []
-    in_last_row: str | None = None
-    for at, line in enumerate(lines):
-        if not line.text:
-            continue
-        who = _who_wrote(line, people)
-        title, understood = _title_under(lines, at, people)
-        if who != "unknown":
-            listed = line.cell is not None and (
-                _headed_as_names(lines, at)
-                or (
-                    title is None
-                    and (_in_a_list(lines, at) or (mark is not None and lines[mark].cell is None))
-                )
-            )
-            if not listed:
-                names.append((at, who, title))
-            elif who == "other" and mark is None and _ends_paper(lines, at):
-                in_last_row = line.text
-        elif (
-            len(_words(line.text)) <= _MAX_TITLE_WORDS
-            and people.mentions_other(line.text)
-            and not _in_a_list(lines, at)
-            and not _text_after(lines, at, None)
-        ):
-            names.append((at, who, title))
-        elif title is not None and _looks_like_a_name(line.text, people):
-            end = title if understood else title + 1  # a title on two lines
-            if not _text_after(lines, at, end):
-                names.append((at, who, title))
-    if in_last_row is not None and not any(who == "signer" for _, who, _ in names):
-        return Closing("unclear", in_last_row.splitlines()[0])  # a list entry, or the closing?
-    if not names:
-        return Closing("keep")  # nobody's name closes the paper: there is none to correct
-
-    at, who, title = names[-1]
-    last, earlier = lines[at], names[:-1]
-    if who == "signer":
-        # The signer listed in a table under somebody else's closing does not sign there.
-        body = next((lines[i] for i, w, _ in reversed(earlier) if lines[i].cell is None), None)
-        if last.cell is not None and body is not None and _who_wrote(body, people) == "other":
-            return Closing("unclear", body.text.splitlines()[0])
-        return Closing("keep")
-    if who == "unknown":
-        return Closing("unclear", last.text.splitlines()[0])
-    if last.cell is not None and any(
-        w == "signer" and (cell := lines[i].cell) is not None and cell[:2] == last.cell[:2]
-        for i, w, _ in earlier
+    marked = mark is not None and any(i > mark for i, _ in block)
+    if (
+        mark is not None
+        and marked
+        and (not kinds or end_of_text < 0 or kinds[end_of_text][0] <= mark)
     ):
-        return Closing("keep")  # two signatories side by side, and the signer is one of them
-    if _text_after(lines, at, title):
-        # Above an empty signature slot it is the addressee. Without the slot, who can tell?
-        addressee = mark is not None and mark > at
-        return Closing("keep") if addressee else Closing("unclear", last.text.splitlines()[0])
-    if any(t is not None or len(_parts(lines[i].text, people)) > 1 for i, _, t in earlier):
-        return Closing("unclear", last.text.splitlines()[0])
-    return _replaceable(lines, at, people)
+        block = [(i, k) for i, k in block if i >= mark]  # what the author typed in the slot
+    else:
+        marked = False
+
+    known = [at for at, (_, k) in enumerate(block) if k in {"signer", "other"}]
+    others = [at for at in known if block[at][1] == "other"]
+    # Somebody unknown closes with a title, or stands where the signature goes.
+    strangers = [
+        at
+        for at, (_, k) in enumerate(block)
+        if k == "name" and at + 1 < len(block) and block[at + 1][1] == "title"
+    ]
+    if known and not others:
+        if strangers:
+            return Closing("unclear", lines[block[strangers[0]][0]].text)
+        if not any(people.who(lines[block[at][0]].text) == "signer" for at in known):
+            # «للتواصل/ فلان»: he may be named here without closing the paper.
+            before = [i for i, k in block[: known[0]] if k in {"name", "title"}]
+            if before:
+                return Closing("unclear", lines[before[0]].text.splitlines()[0])
+            return _read_tables(lines, people)
+        return Closing("keep")
+    if others:
+        return _another(lines, block, others[0], people, marked=marked, moved=mark is not None)
+    # A bare line may be the heading of a table that follows it.
+    last_cell = max((i for i, x in enumerate(lines) if x.cell and x.text), default=-1)
+    unknown = strangers or [
+        at
+        for at, (i, k) in enumerate(block)
+        if k == "name" and len(_words(lines[i].text)) > 1 and (marked or i > last_cell)
+    ]
+    if unknown:
+        return Closing("unclear", lines[block[unknown[0]][0]].text.splitlines()[0])
+    if mark is not None:
+        slot = [(i, k) for i, k in kinds if i >= mark and (i > mark or k in {"name", "title"})]
+        typed = next(
+            (
+                i
+                for i, k in slot
+                if k not in {"aside", "copy"}
+                # «فلان الفلاني 12345»: three words before the number may be a name.
+                or (k == "aside" and re.match(r"(?:[^\W\d]+\s+){3,}\d{3}", lines[i].text))
+            ),
+            None,
+        )
+        if typed is not None:
+            return Closing("unclear", lines[typed].text.splitlines()[0])  # the slot is not empty
+    # Higher up he is the addressee, but only an empty slot below says where to sign.
+    addressee = next((i for i, k in reversed(kinds) if k == "other"), None)
+    if addressee is not None and (mark is None or mark < addressee):
+        return Closing("unclear", lines[addressee].text.splitlines()[0])
+    return _read_tables(lines, people)
+
+
+def _another(
+    lines: list[_Line],
+    block: list[tuple[int, Kind]],
+    at: int,
+    people: _People,
+    *,
+    marked: bool,
+    moved: bool,
+) -> Closing:
+    """Another manager is in the closing block: replace him if nothing speaks against it."""
+    index = block[at][0]
+    name = lines[index]
+    refused = Closing("unclear", name.text.splitlines()[0])
+    if len(_parts(name.text, people)) > 1 or people.who(name.text) != "other":
+        return refused  # more than his name is on the line
+    near = [
+        n
+        for n in (at + 1, at - 1)
+        if 0 <= n < len(block) and block[n][1] == "title" and abs(block[n][0] - index) <= 3
+    ]
+    title = block[near[0]][0] if near else None
+    if title is not None and not people.is_replaceable_title(lines[title].text):
+        return refused
+    if not marked and (moved or title is None):
+        return refused  # not in the slot, and no title to prove it is a closing
+    top = min(index, title) if title is not None else index
+    for i, kind in block:
+        if i in {index, title}:
+            continue
+        if kind == "aside" and (i < top or _ENCLOSURES.match(normalize_ar(lines[i].text))):
+            continue
+        # A short sentence higher up is not a second person; anything closer may be.
+        if kind != "name" or i > top or i == top - 1 or marked:
+            return refused
+    if not marked and top and lines[top - 1].cell is None and lines[top - 1].text:
+        return refused  # joined to the letter: «يرجى تسهيل مهمة السيد» and then his name
+    above = next((x for x in reversed(lines[:top]) if x.text and x.cell is None), None)
+    if above is not None and above.text.rstrip().endswith((":", "/")):
+        return refused  # the letter names him: «يرجى تسهيل مهمة السيد:»
+    anchor = lines[top - 1] if top and lines[top - 1].cell is None else lines[top]
+    paragraphs = [name.paragraph, anchor.paragraph]
+    if title is not None:
+        paragraphs.append(lines[title].paragraph)
+    if not all(_signable(paragraph) for paragraph in paragraphs):
+        return refused
+    return Closing(
+        "replace",
+        name.text,
+        name.paragraph,
+        lines[title].paragraph if title is not None else None,
+        anchor.paragraph,
+    )
+
+
+def _read_tables(lines: list[_Line], people: _People) -> Closing:
+    """Nobody closes the paper in the body. Tables are never rewritten: another manager in
+    one is refused, unless it is a list of staff or the signer signs beside him."""
+    cells = [(line, line.cell) for line in lines if line.cell is not None and line.text]
+    signers = {cell[:2] for line, cell in cells if _who_wrote(line.text, people) == "signer"}
+    for line, (table, row, column) in cells:
+        who = _who_wrote(line.text, people)
+        if who == "signer" or (table, row) in signers:
+            continue
+        own_cell = [x.text for x, c in cells if c == (table, row, column)]
+        below = own_cell[own_cell.index(line.text) + 1 :]
+        named = _kind(line.text, people) == "name"
+        stranger = named and bool(below) and people.is_title(below[0])
+        if who != "other" and not named:
+            continue
+        heads = [normalize_ar(x.text) for x, c in cells if c[0] is table and c[1] < row]
+        heads += [normalize_ar(x.text) for x, c in cells if c[:2] == (table, row) and c[2] < column]
+        listed = any(_NAMES_HEAD.match(head) for head in heads)
+        signs = listed and any(
+            _SIGN_HEAD.match(normalize_ar(x.text)) for x, c in cells if c[0] is table and c[1] < row
+        )
+        if signs or (not listed and (who == "other" or stranger)):
+            return Closing("unclear", line.text.splitlines()[0])
+    return Closing("keep")
 
 
 def read_closing(
