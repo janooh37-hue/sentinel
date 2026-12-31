@@ -76,6 +76,7 @@ export function PortalApp() {
   const [reason, setReason] = useState<string | null>(null)
   const [screen, go] = useScreen()
   const generation = useRef(0)
+  const [activePage, setActivePage] = useState(0)
   const s = STRINGS[lang]
 
   const chooseLang = useCallback((next: Lang) => {
@@ -105,6 +106,7 @@ export function PortalApp() {
         if (current !== generation.current) return
         // Before the person chose a language here, use the one the office has.
         if (!stored('gssg.me.lang')) chooseLang(me.language)
+        setActivePage(current)
         setPerson('in')
       },
       (error: unknown) => {
@@ -129,20 +131,24 @@ export function PortalApp() {
     )
   }
 
-  const signedOut = useCallback(() => {
+  const closePage = useCallback(() => {
     ++generation.current
     window.speechSynthesis?.cancel()
     window.location.hash = ''
     setReason('PORTAL_SIGN_IN')
     setPerson('out')
   }, [])
+  const signedOut = useCallback(() => {
+    // A refusal from an earlier upload must not close a later sign-in.
+    if (person !== 'in' || activePage === generation.current) closePage()
+  }, [activePage, closePage, person])
   useEffect(() => {
     const onChange = (event: StorageEvent) => {
-      if (event.key === SESSION_CHANGE) signedOut()
+      if (event.key === SESSION_CHANGE && person !== 'out') closePage()
     }
     window.addEventListener('storage', onChange)
     return () => window.removeEventListener('storage', onChange)
-  }, [signedOut])
+  }, [closePage, person])
   const page = useMemo(() => ({ lang, s, go, signedOut }), [lang, s, go, signedOut])
 
   return (

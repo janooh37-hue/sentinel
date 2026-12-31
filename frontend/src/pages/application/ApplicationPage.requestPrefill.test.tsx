@@ -63,15 +63,12 @@ vi.mock('@/components/application/AttachmentsBlock', () => ({
 }))
 vi.mock('./EmployeeHeader', () => ({ EmployeeHeader: () => null }))
 const jobs = vi.hoisted(() => new Map<string, (job: JobStatusResponse) => void>())
-vi.mock('./JobStatus', async (original) => {
-  const { JobStatus } = await original<typeof JobStatusModule>()
-  return {
-    JobStatus: (props: Parameters<typeof JobStatus>[0]) => {
-      jobs.set(props.jobId, props.onDone!)
-      return null
-    },
-  }
-})
+vi.mock('./JobStatus', () => ({
+  JobStatus: (props: Parameters<typeof JobStatusModule.JobStatus>[0]) => {
+    jobs.set(props.jobId, props.onDone!)
+    return null
+  },
+}))
 vi.mock('./DocPreview', () => ({ DocPreview: () => null }))
 vi.mock('@/lib/useKeyboardShortcuts', () => ({ useShortcutAction: vi.fn() }))
 vi.mock('@/hooks/useEmailBasket', () => ({ useEmailBasket: () => ({ baskets: [] }) }))
@@ -130,7 +127,7 @@ function requestEntry(values: Record<string, string>, papers = [REQUEST_PAPER], 
   return {
     pathname: ROUTE,
     search: `?employee_id=${employeeId}`,
-    state: { fromRequest: { values, papers } },
+    state: { fromRequest: { values, papers, ownerId: OFFICER.id } },
   }
 }
 
@@ -229,6 +226,27 @@ describe('ApplicationPage accepted request vs. saved draft', () => {
     expect(await attachments()).toHaveTextContent('request-token')
     expect(screen.getByText(en.application.draft.restored)).toBeVisible()
     expect(stored()).toBe(before)
+  })
+
+  it('keeps both choices through refresh until the operator answers', async () => {
+    saveDraft('Demo', { bank_name: 'Old Bank', __employeeId: 'G9004' })
+    const view = open(requestEntry({ bank_name: 'New Bank' }))
+    await screen.findByText(en.application.draft.requestConflict)
+    const state = JSON.parse(screen.getByLabelText('router state').textContent ?? 'null')
+    view.unmount()
+    open({ pathname: ROUTE, search: '?employee_id=G9004', state })
+    await userEvent.click(await screen.findByRole('button', { name: en.application.draft.requestStart }))
+    expect(await field('bank_name')).toHaveValue('New Bank')
+    expect(await attachments()).toHaveTextContent('request-token')
+    expect(screen.getByLabelText('router state')).not.toHaveTextContent('fromRequest')
+  })
+
+  it('does not prefill another operator’s request from browser history', async () => {
+    const fromRequest = { ownerId: 23, values: { bank_name: 'Private Bank' }, papers: [REQUEST_PAPER] }
+    open({ pathname: ROUTE, search: '?employee_id=G9004', state: { fromRequest } })
+    expect(await field('bank_name')).toHaveValue('')
+    expect(await attachments()).not.toHaveTextContent('request-token')
+    expect(screen.getByLabelText('router state')).not.toHaveTextContent('fromRequest')
   })
 
   it('asks before replacing a saved draft and resumes it without blending the request', async () => {

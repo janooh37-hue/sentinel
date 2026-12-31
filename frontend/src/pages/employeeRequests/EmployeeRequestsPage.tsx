@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { notificationCountsOptions } from '@/hooks/useNotificationStream'
 import { api, apiErrorMessage, type EmployeeRequest, type EmployeeRequestStatus } from '@/lib/api'
+import { useAuth } from '@/lib/authContext'
 import { bidi, ltr } from '@/lib/bidi'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { useKeptRead } from '@/lib/keptRead'
@@ -55,7 +56,7 @@ const FORMS: Record<string, { template: string; fill?: (d: Details) => Prefill }
 const errorKey = (code: string): string => `employeeRequests.errors.${code}`
 
 /** Open that form with the answers, and with the papers in their places. */
-async function formTarget(request: EmployeeRequest) {
+async function formTarget(request: EmployeeRequest, ownerId: number) {
   const form = FORMS[request.kind]
   if (!form) return null
   const details = request.details as Details
@@ -74,6 +75,7 @@ async function formTarget(request: EmployeeRequest) {
     // Not in the address: it would keep bank details in the browser's history.
     state: {
       fromRequest: {
+        ownerId,
         values: Object.fromEntries(answers.filter(([, value]) => typeof value === 'string')),
         papers,
       },
@@ -169,6 +171,7 @@ export function EmployeeRequestsPage(): React.JSX.Element {
 function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const { user } = useAuth()
   const qc = useQueryClient()
   const { has } = useCapabilities()
   const [declining, setDeclining] = useState(false)
@@ -206,7 +209,7 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
     if (isPhone) void qc.invalidateQueries({ queryKey: notificationCountsOptions.queryKey })
   }
   const openForm = useMutation({
-    mutationFn: () => formTarget(request),
+    mutationFn: async () => user ? formTarget(request, user.id) : null,
     onSuccess: (target) => {
       if (target) navigate(target.path, { state: target.state })
     },

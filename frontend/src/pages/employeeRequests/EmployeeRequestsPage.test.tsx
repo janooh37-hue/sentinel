@@ -10,6 +10,7 @@ import i18n from '@/lib/i18n'
 import { EmployeeRequestsPage } from './EmployeeRequestsPage'
 
 const denied = vi.hoisted(() => new Set<string>())
+vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: { id: 7 } }) }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => !denied.has(cap) }) }))
 
 const request: EmployeeRequest = {
@@ -94,6 +95,7 @@ it('opens the salary transfer with its papers, only after the office called the 
   // The account number travels with the form, never in the address.
   expect(opened.to).toBe('/services/salary_transfer_request?employee_id=G9004')
   expect(opened.state.fromRequest).toEqual({
+    ownerId: 7,
     values: { bank_name: 'New Bank', iban: 'AE070331234567890123456', account_number: '1234567890123456' },
     papers: [{ slotKey: 'iban_letter', staged }],
   })

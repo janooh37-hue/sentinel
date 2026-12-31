@@ -218,6 +218,7 @@ interface IntakeHandover {
 
 /** What an employee wrote and sent on their own page, for the form that finishes it. */
 interface EmployeeRequestHandover {
+  ownerId: number
   values: Record<string, string>
   papers: { slotKey: string; staged: StagedAttachmentRead }[]
 }
@@ -310,9 +311,10 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   const scanLeftOutRef = useRef(false)
 
   // An employee's own request. Never carried to another employee's form.
-  const [fromRequest] = useState(
+  const [handover] = useState(
     () => (location.state as { fromRequest?: EmployeeRequestHandover } | null)?.fromRequest,
   )
+  const fromRequest = handover && handover.ownerId === operator?.id && has('portal.manage') ? handover : undefined
   // A saved draft already in this form: ask before a request replaces or
   // blends with it. The stored draft stays untouched until the operator chooses.
   const [requestChoice, setRequestChoice] = useState<'asked' | 'resume' | 'replace' | null>(null)
@@ -338,7 +340,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   const [preferArabicPaper] = useState(isAr && !reviseParam)
   const reviseBookId = /^\d+$/.test(reviseParam) ? Number(reviseParam) : null
   useEffect(() => {
-    if (!fromRequest && (pendingInjection || pendingAttachment || carriedDraft)) {
+    if (!fromRequest && (handover || pendingInjection || pendingAttachment || carriedDraft)) {
       handoverClearedRef.current = true
       navigate(location.pathname + location.search, { replace: true, state: {} })
     }
@@ -1282,7 +1284,6 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     // holds — including a draft kept for another employee.
     if (fromRequest && requestChoice === null && draft) {
       setRequestChoice('asked')
-      clearRequestHandover()
       return
     }
     if (fromRequest && requestChoice === 'asked') return

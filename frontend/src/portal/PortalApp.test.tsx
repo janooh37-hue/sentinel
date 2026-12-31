@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -55,6 +55,26 @@ it('drops an unfinished request when another tab changes the account', async () 
   expect(await screen.findByLabelText('Your employee number')).toBeVisible()
 })
 
+it('ignores a refusal from a previous session after signing in again', async () => {
+  const user = userEvent.setup()
+  window.location.hash = 'mobile'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  let refuse!: (reason: unknown) => void
+  vi.spyOn(portal, 'askMobile').mockReturnValue(new Promise((_, reject) => { refuse = reject }))
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 60, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: false })
+  vi.spyOn(portal, 'signIn').mockResolvedValue()
+  render(<PortalApp />)
+  await user.type(await screen.findByRole('textbox'), '0501234567')
+  await user.click(screen.getByRole('button', { name: 'Send to the office' }))
+  fireEvent(window, new StorageEvent('storage', { key: 'gssg.me.session', newValue: 'changed' }))
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  await screen.findByRole('button', { name: 'Sign out' })
+  await act(async () => { refuse(signedOut) })
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible()
+})
+
 it('sends the original page marker with form data after the cookie changes', async () => {
   const send = vi.fn().mockResolvedValueOnce(Response.json(ME, { headers: { 'X-Portal-Page': 'original' } }))
     .mockResolvedValueOnce(Response.json({ error: { code: 'PORTAL_SIGN_IN' } }, { status: 401 }))
@@ -86,12 +106,17 @@ it('reads the missing mobile warning rather than an all-clear', async () => {
 
 it('requests the current organization month even when the device is on a different date', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(new Date('2026-12-31T21:30:00Z'))
-  window.location.hash = 'attendance'
-  vi.spyOn(portal, 'me').mockResolvedValue(ME)
-  const attendance = vi.spyOn(portal, 'attendance').mockResolvedValue({ month: '2027-01', linked: false, days: [] })
-  render(<PortalApp />)
-  await waitFor(() => expect(attendance).toHaveBeenCalledWith('2027-01'))
+  vi.stubEnv('TZ', 'Pacific/Kiritimati')
+  vi.setSystemTime(new Date('2026-12-31T10:30:00Z'))
+  try {
+    window.location.hash = 'attendance'
+    vi.spyOn(portal, 'me').mockResolvedValue(ME)
+    const attendance = vi.spyOn(portal, 'attendance').mockResolvedValue({ month: '2026-12', linked: false, days: [] })
+    render(<PortalApp />)
+    await waitFor(() => expect(attendance).toHaveBeenCalledWith('2026-12'))
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })
 
 it('shows the date the phone was registered in the organization', async () => {
