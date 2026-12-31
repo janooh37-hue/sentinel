@@ -337,15 +337,15 @@ describe('RecordPane footer', () => {
       ...over,
     })
 
-    it('hides Sign & approve on a pending-looking step the server does not let this user sign', async () => {
+    it('hides Sign on a pending-looking step the server does not let this user sign', async () => {
       renderPane(pendingMine({ access_scope: 'assigned_revision', can_write: false, can_sign: false, can_review: false, selected_version_id: 11 }))
       await screen.findByRole('link', { name: 'Open full record' })
-      expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Sign' })).not.toBeInTheDocument()
     })
 
-    it('opens the record from Sign & approve instead of signing in the pane', async () => {
+    it('opens the record from Sign instead of signing in the pane', async () => {
       renderPane(pendingMine({ can_sign: true }))
-      await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Sign' }))
       expect(screen.getByTestId('location')).toHaveTextContent(/^\/books\/1$/)
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       expect(api.signBook).not.toHaveBeenCalled()
@@ -355,9 +355,9 @@ describe('RecordPane footer', () => {
       let resolveDetail: (book: BookRead) => void = () => {}
       getBook.mockReturnValue(new Promise<BookRead>((resolve) => { resolveDetail = resolve }))
       renderPane(pendingMine({ can_sign: true }))
-      expect(await screen.findByRole('button', { name: 'Sign & approve' })).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Sign' })).toBeInTheDocument()
       resolveDetail(pendingMine({ can_sign: false }))
-      await waitFor(() => expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument())
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Sign' })).not.toBeInTheDocument())
     })
   })
 

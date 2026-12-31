@@ -198,7 +198,7 @@ describe('BookRecordPage — keys', () => {
       expect(document.querySelector('[data-record-header="focus"]')).not.toBeNull(),
     )
     // Focus bar: the sign primary is never hidden.
-    expect(await screen.findByRole('button', { name: 'Sign & approve' })).toBeVisible()
+    expect(await screen.findByRole('button', { name: 'Sign' })).toBeVisible()
 
     press('Escape', 'Escape')
     await waitFor(() => expect(document.querySelector('[data-record-header="focus"]')).toBeNull())
@@ -221,7 +221,7 @@ describe('BookRecordPage — keys', () => {
 
   it('S opens the sign confirmation for the decider and never signs', async () => {
     renderRecord()
-    await screen.findByRole('button', { name: 'Sign & approve' })
+    await screen.findByRole('button', { name: 'Sign' })
 
     press('s', 'KeyS')
     const dialog = await screen.findByRole('dialog')

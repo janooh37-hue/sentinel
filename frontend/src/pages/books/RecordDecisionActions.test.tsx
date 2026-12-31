@@ -41,7 +41,7 @@ describe('RecordDecisionActions (English)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Return for changes' }))
     await user.click(screen.getByRole('button', { name: 'Reject' }))
-    await user.click(screen.getByRole('button', { name: 'Sign & approve' }))
+    await user.click(screen.getByRole('button', { name: 'Sign' }))
 
     expect(callbacks.onReturn).toHaveBeenCalledTimes(1)
     expect(callbacks.onReject).toHaveBeenCalledTimes(1)
@@ -53,7 +53,7 @@ describe('RecordDecisionActions (English)', () => {
 
     expect(screen.getByRole('button', { name: 'Return for changes' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Reject' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Sign' })).toBeDisabled()
   })
 
   it('exposes focusable refs for each action button', () => {
@@ -69,7 +69,7 @@ describe('RecordDecisionActions (English)', () => {
     expect(screen.getByRole('button', { name: 'Reject' })).toHaveFocus()
 
     signButtonRef.current?.focus()
-    expect(screen.getByRole('button', { name: 'Sign & approve' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Sign' })).toHaveFocus()
   })
 })
 
@@ -88,6 +88,6 @@ describe('RecordDecisionActions (Arabic)', () => {
 
     expect(screen.getByRole('button', { name: 'إعادة للتعديل' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'رفض' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'التوقيع والموافقة' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'التوقيع' })).toBeInTheDocument()
   })
 })
