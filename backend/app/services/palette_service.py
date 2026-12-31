@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Session
 
 from app.core.book_text import normalize_ar
@@ -238,14 +239,43 @@ def _split(words: list[str]) -> tuple[list[_ActionEntry], str]:
     return [a for a in _PERSON_ACTIONS if all(names(a, w) for w in named)], rest
 
 
-def _people(db: Session, query: str) -> list[PalettePerson]:
-    rows, _total = employee_service.list_employees(db, q=query, limit=_CAP, offset=0)
+def _people(
+    db: Session, query: str, *, eligible: ColumnElement[bool] | None = None
+) -> list[PalettePerson]:
+    rows, _total = employee_service.list_employees(
+        db, q=query, eligible=eligible, limit=_CAP, offset=0
+    )
     return [
         PalettePerson(
             id=emp.id, name_en=emp.name_en, name_ar=emp.name_ar, path=f"/employees/{emp.id}"
         )
         for emp in rows
     ]
+
+
+def _add_person_action(
+    db: Session, user: User, result: PaletteResult, action: _ActionEntry, action_query: str | None
+) -> None:
+    if action_query is not None:
+        # Explicit actions have their own page of matches. Only leave is place-limited.
+        eligible = (
+            employee_place_service.selectable_clause(user) if action.key == "new_leave" else None
+        )
+        candidates = (
+            result.people if eligible is None else _people(db, action_query, eligible=eligible)
+        )
+        result.actions.extend(_for_person(action, p) for p in candidates)
+        return
+
+    # A directory search attaches actions only to the people actually displayed.
+    selectable = (
+        employee_place_service.selectable_among(db, user, [p.id for p in result.people])
+        if action.key == "new_leave"
+        else None
+    )
+    for person in result.people:
+        if selectable is None or person.id in selectable:
+            person.actions.append(_for_person(action, person))
 
 
 def search(db: Session, user: User, query: str) -> PaletteResult:
@@ -277,21 +307,9 @@ def search(db: Session, user: User, query: str) -> PaletteResult:
             requested = []
             result.people = _people(db, raw)
         if result.people:
-            allowed = [
-                action
-                for action in requested or _PERSON_ACTIONS
-                if _action_allowed(db, user, action, caps, papers)
-            ]
-            selectable = (
-                employee_place_service.selectable_among(db, user, [p.id for p in result.people])
-                if any(action.key == "new_leave" for action in allowed)
-                else set()
-            )
-            for person in result.people:
-                target = result.actions if requested else person.actions
-                for action in allowed:
-                    if action.key != "new_leave" or person.id in selectable:
-                        target.append(_for_person(action, person))
+            for action in requested or _PERSON_ACTIONS:
+                if _action_allowed(db, user, action, caps, papers):
+                    _add_person_action(db, user, result, action, rest if requested else None)
 
     if papers:
         book_rows, _total, _snippets = book_service.list_books(

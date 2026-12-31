@@ -149,6 +149,28 @@ def test_directory_and_form_selection_have_different_scopes(api_db: Session) -> 
     assert [a["params"]["employee_id"] for a in match["actions"]] == ["G901"]
 
 
+def test_leave_search_applies_places_before_limiting_matches(api_db: Session) -> None:
+    user = _user(api_db, "leave-places@test.ae", "manager")
+    user.employee_places = [{"site": "al_wathba_1"}]
+    for n in range(6):
+        api_db.add(
+            Employee(
+                id=f"G9004{n}",
+                name_en=f"Salem {n}",
+                status="Active",
+                site="al_wathba_1" if n == 5 else "al_wathba_2",
+            )
+        )
+    api_db.commit()
+    match = _ask(api_db, user, "leave 9004")
+    assert [p["id"] for p in match["people"]] == [f"G9004{n}" for n in range(5)]
+    assert [(a["key"], a["params"]) for a in match["actions"]] == [
+        ("new_leave", {"employee_id": "G90045"})
+    ]
+    reminders = _ask(api_db, user, "remind 9004")["actions"]
+    assert [a["params"]["employee_id"] for a in reminders] == [p["id"] for p in match["people"]]
+
+
 def test_general_book_never_claims_to_link_a_person(api_db: Session) -> None:
     user = _user(api_db, "paper@test.ae", "manager")
     api_db.add(Employee(id="G9004", name_en="Salem", status="Active"))
