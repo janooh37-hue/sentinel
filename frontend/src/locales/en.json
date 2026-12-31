@@ -1109,6 +1109,23 @@
       "empty": "Nobody is posted to this unit yet.",
       "titleAr": "الهيكل التنظيمي",
       "subtitle": "Who reports to whom in each company — click a card to trace its reporting line."
+    },
+    "notes": {
+      "title": "Notes",
+      "subtitle": "One pinned note per person",
+      "placeholder": "Write a note the next person should see…",
+      "pinNew": "Pin this note",
+      "add": "Add note",
+      "added": "Note added",
+      "loadError": "Couldn’t load notes.",
+      "empty": "No notes yet.",
+      "pinned": "Pinned",
+      "pin": "Pin note",
+      "unpin": "Unpin note",
+      "delete": "Delete note",
+      "deleteTitle": "Delete this note?",
+      "deleteBody": "The note is removed for everyone.",
+      "deleted": "Note deleted"
     }
   },
   "violations": {

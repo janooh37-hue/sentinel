@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type EmployeeListItem, type EmployeeListResponse, type ListEmployeesParams } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { pickPosition } from '@/lib/employeePosition'
+import { DefaultAvatar } from './DefaultAvatar'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
 import { activityEmployeeKey } from '@/components/employees/employeeActivityModel'
 import { PendingDepartureBadge } from '@/components/employees/PendingDepartureBadge'
@@ -278,8 +279,6 @@ export function EmployeeSearchHero({
                       pillLabel = statusDetailText(t, row)
                     }
 
-                    // Avatar initials: first 2 digits after the letter
-                    const initials = row.id.replace(/^[GT]-?/, '').slice(0, 2)
                     const pos = pickPosition(row, lang)
                     const matches = data?.matches?.[row.id]
                     const name = pickEmployeeName(row, lang)
@@ -302,7 +301,7 @@ export function EmployeeSearchHero({
                         className={`flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-[18px] py-[11px] text-start font-[inherit] transition-colors hover:bg-surface-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary lookup-phone:grid lookup-phone:grid-cols-[auto_minmax(0,1fr)] lookup-phone:gap-x-2 lookup-phone:gap-y-1 lookup-phone:px-3 lookup-phone:wrap-anywhere ${idx > 0 ? 'border-t border-hairline' : ''} ${hasPendingDeparture ? 'flex-wrap sm:flex-nowrap' : ''}`}
                       >
                         {/* Avatar */}
-                        <span className="relative flex h-[38px] w-[38px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-soft">
+                        <span className="relative flex h-[38px] w-[38px] shrink-0 overflow-hidden rounded-full">
                           {row.has_photo && (
                             <img
                               src={`/api/v1/employees/${encodeURIComponent(row.id)}/photo`}
@@ -314,9 +313,7 @@ export function EmployeeSearchHero({
                               }}
                             />
                           )}
-                          <span className="relative font-mono text-[12px] font-bold text-primary">
-                            {initials}
-                          </span>
+                          <DefaultAvatar />
                         </span>
 
                         {/* Name + meta */}

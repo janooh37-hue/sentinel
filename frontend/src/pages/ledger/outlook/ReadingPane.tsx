@@ -45,6 +45,7 @@ import { EmailBody } from '@/components/ledger/EmailBody'
 import { LedgerThread } from '@/components/ledger/LedgerThread'
 import { StarButton } from '@/components/ledger/StarButton'
 import { Button } from '@/components/ui/button'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import { OUTLOOK_PENDING_TAG } from './mailboxTypes'
 
 /** Coarse page targets the shell's `onNavigate` seam understands. */
@@ -70,11 +71,6 @@ function parseSender(counterparty: string): { name: string; address: string } {
   const m = counterparty.match(/^\s*(.*?)\s*<([^>]+)>\s*$/)
   if (m) return { name: m[1] || m[2], address: m[2] }
   return { name: counterparty, address: counterparty }
-}
-
-function senderInitial(name: string): string {
-  const ch = name.replace(/[<>"']/g, '').trim().charAt(0)
-  return ch ? ch.toUpperCase() : '?'
 }
 
 export function ReadingPane({
@@ -192,9 +188,7 @@ export function ReadingPane({
 
         {/* ── rp-from: avatar + sender + recipient chips ── */}
         <div className="flex items-start gap-3 px-6 py-4">
-          <div className="grid h-9 w-9 flex-none place-items-center rounded-full bg-surface-tinted text-sm font-semibold text-foreground">
-            {senderInitial(sender.name)}
-          </div>
+          <DefaultAvatar className="h-9 w-9 flex-none rounded-full overflow-hidden" />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-bold text-foreground" dir="auto">
               {sender.name}

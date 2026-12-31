@@ -17,6 +17,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { pickPosition } from '@/lib/employeePosition'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
+import { DefaultAvatar } from './DefaultAvatar'
 import { StatusPill } from './StatusPill'
 
 export interface EmployeeBadgeCardProps {
@@ -30,16 +31,6 @@ const BARCODE =
 const HOLO =
   'linear-gradient(100deg,#8fd3f4,#b8a9f5,#f5c98f,#93e9be,#8fd3f4)'
 const RIBS = 'repeating-linear-gradient(180deg,#f8f8f6 0 3px,#d9d9d5 3px 5px)'
-
-function initials(name: string): string {
-  return name
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0])
-    .join('')
-    .toUpperCase()
-}
 
 export function EmployeeBadgeCard({ employee }: EmployeeBadgeCardProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -124,7 +115,7 @@ export function EmployeeBadgeCard({ employee }: EmployeeBadgeCardProps): React.J
           </p>
           {/* On phones the photo sits next to the identity, below the masthead. */}
           <span
-            className="absolute bottom-4 start-4 z-[1] grid size-16 place-items-center overflow-hidden rounded-2xl bg-[#e8edf3] text-[24px] font-extrabold text-[#0d2845] lg:relative lg:bottom-auto lg:start-auto lg:mx-auto lg:mt-4 lg:size-[120px] lg:text-[34px]"
+            className="absolute bottom-4 start-4 z-[1] grid size-16 place-items-center overflow-hidden rounded-2xl bg-[#e8edf3] lg:relative lg:bottom-auto lg:start-auto lg:mx-auto lg:mt-4 lg:size-[120px]"
             style={{ border: '4px solid rgba(255,255,255,.9)', boxShadow: '0 8px 20px rgba(4,15,30,.35)' }}
           >
             {showPhoto && (
@@ -136,7 +127,7 @@ export function EmployeeBadgeCard({ employee }: EmployeeBadgeCardProps): React.J
                 onError={() => setPhotoFailed(true)}
               />
             )}
-            {!showPhoto && <span aria-hidden>{initials(name)}</span>}
+            {!showPhoto && <DefaultAvatar />}
           </span>
         </div>
         <div className="min-h-24 bg-white px-4 py-3 ps-24 text-start lg:-mt-[60px] lg:min-h-0 lg:px-6 lg:pb-[18px] lg:pt-[78px] lg:text-center">

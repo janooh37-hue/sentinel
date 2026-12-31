@@ -19,7 +19,3 @@ export function chatTime(value: string, arabic: boolean) {
 export function displayName(person: { name: string; name_ar: string | null }, arabic: boolean) {
   return (arabic ? person.name_ar : person.name) || person.name
 }
-
-export function initials(name: string) {
-  return name.trim().split(/\s+/, 2).map(part => Array.from(part)[0]).join('')
-}

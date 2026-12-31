@@ -7327,6 +7327,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/employees/{employee_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Employee Notes */
+        get: operations["list_employee_notes_api_v1_employees__employee_id__notes_get"];
+        put?: never;
+        /** Create Employee Note */
+        post: operations["create_employee_note_api_v1_employees__employee_id__notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/{employee_id}/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Employee Note */
+        delete: operations["delete_employee_note_api_v1_employees__employee_id__notes__note_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch Employee Note */
+        patch: operations["patch_employee_note_api_v1_employees__employee_id__notes__note_id__patch"];
+        trace?: never;
+    };
     "/api/v1/notifications/counts": {
         parameters: {
             query?: never;
@@ -17692,6 +17728,55 @@ export interface components {
             label_en: string;
             /** Aliases */
             aliases: string[];
+        };
+        /** EmployeeNoteCreate */
+        EmployeeNoteCreate: {
+            /** Body */
+            body: string;
+            /**
+             * Pinned
+             * @default false
+             */
+            pinned: boolean;
+        };
+        /** EmployeeNoteList */
+        EmployeeNoteList: {
+            /** Items */
+            items: components["schemas"]["EmployeeNoteRead"][];
+        };
+        /** EmployeeNotePatch */
+        EmployeeNotePatch: {
+            /** Pinned */
+            pinned: boolean;
+        };
+        /** EmployeeNoteRead */
+        EmployeeNoteRead: {
+            /** Id */
+            id: number;
+            /** Employee Id */
+            employee_id: string;
+            /** Body */
+            body: string;
+            /** Pinned */
+            pinned: boolean;
+            /** Author User Id */
+            author_user_id?: number | null;
+            /** Author Name */
+            author_name: string;
+            /** Author Name Ar */
+            author_name_ar?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Can Delete */
+            can_delete: boolean;
         };
         /**
          * EmployeePlace
@@ -44487,6 +44572,138 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScanInboxItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_employee_notes_api_v1_employees__employee_id__notes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeNoteList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_employee_note_api_v1_employees__employee_id__notes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeNoteCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeNoteRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_employee_note_api_v1_employees__employee_id__notes__note_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                note_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    patch_employee_note_api_v1_employees__employee_id__notes__note_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                note_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeNotePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeNoteRead"];
                 };
             };
             /** @description Validation Error */

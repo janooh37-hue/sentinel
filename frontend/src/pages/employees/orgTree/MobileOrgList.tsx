@@ -17,6 +17,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { pickPosition } from '@/lib/employeePosition'
 import { buildForest, type OrgNode, type OrgPerson } from '@/lib/orgTree'
 import type { UnitRailItem } from '@/pages/dutyLocations/UnitRail'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 
 interface MobileOrgListProps {
   units: readonly UnitRailItem[]
@@ -25,11 +26,6 @@ interface MobileOrgListProps {
   totalAssigned: number
   totalEmployees: number
   onSelectUnit: (key: string) => void
-}
-
-function personInitials(name: string, fallbackId: string): string {
-  const words = (name || fallbackId).trim().split(/\s+/)
-  return `${words[0]?.[0] ?? ''}${words.at(-1)?.[0] ?? ''}`.toUpperCase()
 }
 
 function matchesQuery(
@@ -85,12 +81,7 @@ function OrgPersonRow({
         to={`/employees/${encodeURIComponent(id)}`}
         className="flex min-h-[48px] min-w-0 flex-1 items-center gap-3 px-3 py-2 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        <span
-          aria-hidden
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary-soft font-mono text-xs font-bold text-primary"
-        >
-          {personInitials(name, id)}
-        </span>
+        <DefaultAvatar className="h-9 w-9 shrink-0 rounded-full overflow-hidden" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-foreground" dir="auto">
             {name}

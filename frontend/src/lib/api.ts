@@ -1688,6 +1688,8 @@ async function sheetPdf(path: string, body: object): Promise<Blob> {
   return base64ToBlob(await res.text())
 }
 
+export type EmployeeNoteRead = components['schemas']['EmployeeNoteRead']
+
 export const api = {
   // --- system ---
   health: () => request<HealthResponse>('GET', '/system/health'),
@@ -2511,6 +2513,20 @@ export const api = {
       'DELETE',
       `/employees/${encodeURIComponent(employeeId)}/signature`,
     ),
+
+  // --- employee notes ---
+  listEmployeeNotes: (employeeId: string) =>
+    request<{ items: EmployeeNoteRead[] }>('GET', `/employees/${encodeURIComponent(employeeId)}/notes`),
+  createEmployeeNote: (employeeId: string, body: { body: string; pinned?: boolean }) =>
+    request<EmployeeNoteRead>('POST', `/employees/${encodeURIComponent(employeeId)}/notes`, body),
+  patchEmployeeNote: (employeeId: string, noteId: number, pinned: boolean) =>
+    request<EmployeeNoteRead>(
+      'PATCH',
+      `/employees/${encodeURIComponent(employeeId)}/notes/${noteId}`,
+      { pinned },
+    ),
+  deleteEmployeeNote: (employeeId: string, noteId: number) =>
+    request<void>('DELETE', `/employees/${encodeURIComponent(employeeId)}/notes/${noteId}`),
 
   // --- employee photo (avatar) ---
   uploadEmployeePhoto: (employeeId: string, file: File) => {
