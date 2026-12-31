@@ -41,13 +41,13 @@ interface PageSize {
 
 /** Replace a page box's bitmap, zeroing the old canvas so its pixels are freed now, not at GC. */
 function setBoxCanvas(box: HTMLElement, next: HTMLCanvasElement | null): void {
-  const old = Array.from(box.querySelectorAll('canvas'))
-  if (next) box.replaceChildren(next)
-  else box.replaceChildren()
-  for (const canvas of old) {
-    canvas.width = 0
-    canvas.height = 0
+  const old = box.querySelector('canvas')
+  if (old) {
+    old.remove()
+    old.width = 0
+    old.height = 0
   }
+  if (next) box.append(next)
 }
 
 /** Nearest ancestor that scrolls vertically, or null (the viewport). */
@@ -181,21 +181,37 @@ export function PdfPages({
     }
     const near = new Set<number>()
     const ratios = new Map<number, number>()
+    let current = 0
+    const pageOf = (el: Element): number => (el instanceof HTMLElement ? Number(el.dataset.pdfPage) : 0)
+    let middleObserver: IntersectionObserver | undefined
     if (waitForEveryPage) {
-      // Visibility and paint can arrive in either order. Remember page numbers,
-      // not canvases: scrolling a long paper must still release distant bitmaps.
+      // A page margin peeking into view is not enough. A horizontal midpoint
+      // works even if the zoomed page is several times taller than the viewer.
+      const inView = new Set<number>()
       const seen = new Set<number>()
-      checkShown.current = (page) => {
-        if ((ratios.get(page) ?? 0) <= 0 || !painted.current.has(page)) return
+      const check = (page: number): void => {
+        if (!inView.has(page) || !painted.current.has(page) || seen.has(page)) return
         seen.add(page)
         if (seen.size === total) {
+          middleObserver?.disconnect()
           checkShown.current = null
           onPaintedRef.current?.()
         }
       }
+      checkShown.current = check
+      middleObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          const box = entry.target.parentElement
+          if (!box) continue
+          const page = pageOf(box)
+          if (entry.isIntersecting) {
+            inView.add(page)
+            check(page)
+          } else inView.delete(page)
+        }
+      })
+      host.querySelectorAll('[data-pdf-middle]').forEach((marker) => middleObserver?.observe(marker))
     }
-    let current = 0
-    const pageOf = (el: Element): number => (el instanceof HTMLElement ? Number(el.dataset.pdfPage) : 0)
     const nearObserver = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
@@ -209,11 +225,7 @@ export function PdfPages({
     )
     const countObserver = new IntersectionObserver(
       (entries) => {
-        for (const e of entries) {
-          const page = pageOf(e.target)
-          ratios.set(page, e.intersectionRatio)
-          checkShown.current?.(page)
-        }
+        for (const e of entries) ratios.set(pageOf(e.target), e.intersectionRatio)
         let best = 0
         let bestRatio = 0
         for (const [page, ratio] of [...ratios].sort((a, b) => a[0] - b[0])) {
@@ -236,6 +248,7 @@ export function PdfPages({
     onCurrentPageRef.current?.(1, total)
     return () => {
       checkShown.current = null
+      middleObserver?.disconnect()
       nearObserver.disconnect()
       countObserver.disconnect()
     }
@@ -351,7 +364,9 @@ export function PdfPages({
                   : `min(${Math.round(size.width * NATURAL_SCALE)}px, 100%)`,
             aspectRatio: `${size.width} / ${size.height}`,
           }}
-        />
+        >
+          {waitForEveryPage && <span aria-hidden data-pdf-middle className="pointer-events-none absolute inset-x-0 top-1/2 h-px" />}
+        </div>
       ))}
     </div>
   )

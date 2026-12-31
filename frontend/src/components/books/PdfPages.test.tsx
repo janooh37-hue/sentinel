@@ -82,7 +82,8 @@ describe('PdfPages', () => {
     const painted = vi.fn()
     const view = render(<PdfPages doc={doc} sizing={{ kind: 'fit' }} waitForEveryPage onPainted={painted} />)
     await setNear([1, 2])
-    setVisiblePages([1])
+    // Page 2 has been prefetched and painted, but only its top margin is visible.
+    setVisiblePages([1], [2])
     await waitFor(() => expect(canvasCount(view.container)).toBe(2))
     expect(painted).not.toHaveBeenCalled()
     await setNear([3, 4, 5])

@@ -23,13 +23,9 @@ const account = vi.hoisted(() => {
     switchTo(id: number) { this.value = as(id); listeners.forEach((tell) => tell()) },
   }
 })
-const caps = vi.hoisted(() => ({ allowed: new Set<string>(['books.approve']), retry: undefined as undefined | (() => void) }))
 
 vi.mock('@/lib/authContext', () => ({
   useAuth: () => useSyncExternalStore(account.subscribe, () => account.value),
-}))
-vi.mock('@/lib/useCapabilities', () => ({
-  useCapabilities: () => ({ has: (cap: string) => caps.allowed.has(cap), capabilities: caps.allowed, isLoading: false, retry: caps.retry }),
 }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 const viewer = vi.hoisted(() => ({ fails: false, slow: false, failPaint: undefined as undefined | (() => void) }))
@@ -50,6 +46,7 @@ vi.mock('@/lib/api', async (original) => {
     ...actual,
     api: {
       ...actual.api,
+      myCapabilities: vi.fn(),
       listApprovalLog: vi.fn(),
       getBook: vi.fn(),
       getBookVersionFields: vi.fn(),
@@ -232,8 +229,7 @@ beforeEach(async () => {
   account.switchTo(7)
   viewer.fails = false
   viewer.slow = false
-  caps.allowed = new Set(['books.approve'])
-  caps.retry = undefined
+  vi.mocked(api.myCapabilities).mockResolvedValue(['books.approve'])
   await i18n.changeLanguage('en')
   vi.mocked(api.listApprovalLog).mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0 })
   vi.mocked(api.getBook).mockResolvedValue({} as BookRead)
@@ -437,13 +433,20 @@ describe('SignRunPage', () => {
   })
 
   it('offers retry rather than dropping a paper after a failed capability read', async () => {
-    caps.allowed.clear()
-    caps.retry = vi.fn()
+    vi.mocked(api.myCapabilities).mockRejectedValueOnce(new ApiError(503, 'BUSY', 'Busy'))
     useItems(items)
-    renderRun()
-    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
-    expect(caps.retry).toHaveBeenCalledOnce()
-    expect(screen.queryByRole('button', { name: 'Next paper' })).not.toBeInTheDocument()
+    const qc = renderRun()
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    try {
+      onlineManager.setOnline(false)
+      await userEvent.click(retry)
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument())
+      expect(qc.getQueryState(['my-capabilities'])?.fetchStatus).toBe('paused')
+      expect(screen.queryByRole('button', { name: 'Next paper' })).not.toBeInTheDocument()
+    } finally {
+      act(() => onlineManager.setOnline(true))
+    }
+    expect(await screen.findByRole('button', { name: 'Sign & approve' })).toBeEnabled()
   })
 
   it('keeps the forwarding note through a failed refresh', async () => {
@@ -462,6 +465,7 @@ describe('SignRunPage', () => {
     expect(screen.getByRole('combobox')).toHaveValue('9')
     vi.mocked(api.getBook).mockImplementation(readable)
     await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }) })
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry', hidden: true })).not.toBeInTheDocument())
     expect(screen.getByDisplayValue('Please check the dates')).toBeInTheDocument()
   })
 

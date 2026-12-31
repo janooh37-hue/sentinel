@@ -34,12 +34,13 @@ class MockIntersectionObserver {
     return []
   }
 
-  fire(near: number[]): void {
-    const entries = [...this.observed].map((target) => ({
-      target,
-      isIntersecting: near.includes(Number((target as HTMLElement).dataset.pdfPage)),
-      intersectionRatio: near.includes(Number((target as HTMLElement).dataset.pdfPage)) ? 1 : 0,
-    }))
+  fire(near: number[], edges: number[] = []): void {
+    const entries = [...this.observed].map((target) => {
+      const box = target.closest<HTMLElement>('[data-pdf-page]')
+      const page = Number(box?.dataset.pdfPage)
+      const ratio = near.includes(page) ? 1 : target === box && edges.includes(page) ? 0.01 : 0
+      return { target, isIntersecting: ratio > 0, intersectionRatio: ratio }
+    })
     this.callback(entries as unknown as IntersectionObserverEntry[], this as unknown as IntersectionObserver)
   }
 }
@@ -49,10 +50,12 @@ export function installMockIntersectionObserver(): void {
   vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
 }
 
-export function setVisiblePages(pages: number[]): void {
-  const observer = MockIntersectionObserver.instances.find((o) => o.options?.threshold !== undefined)
-  if (!observer) throw new Error('visible page observer not created yet')
-  act(() => observer.fire(pages))
+export function setVisiblePages(pages: number[], edges: number[] = []): void {
+  act(() => {
+    for (const observer of MockIntersectionObserver.instances) {
+      if (!observer.options?.rootMargin) observer.fire(pages, edges)
+    }
+  })
 }
 
 /** The "near the viewport" observer is the one `PdfPages` builds with a rootMargin. */

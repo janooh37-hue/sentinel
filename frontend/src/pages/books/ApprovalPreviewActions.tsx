@@ -76,7 +76,7 @@ function ApprovalPreviewActions(
 ): React.JSX.Element | null {
   const { t } = useTranslation()
   const { user } = useAuth()
-  const { has, isLoading: loadingCapabilities, retry: retryCapabilities } = useCapabilities()
+  const { has, isLoading: loadingCapabilities, isPaused, retry: retryCapabilities } = useCapabilities()
   const mobile = useIsMobile()
   const canApprove = !reviewOnly && has('books.approve')
   const canEdit = item.access_scope === 'full' && !scopedRoleOf(user) && (has('books.edit') || has('books.author'))
@@ -268,7 +268,7 @@ function ApprovalPreviewActions(
   )
 
   const renderActions = (): React.JSX.Element | null => {
-    if (running && loadingCapabilities) return <p role="status">{t('common.loading')}</p>
+    if (running && (loadingCapabilities || isPaused)) return <p role="status">{t('common.loading')}</p>
     if (running && retryCapabilities) {
       return (
         <div role="alert">
