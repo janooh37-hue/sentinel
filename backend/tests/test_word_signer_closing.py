@@ -499,6 +499,37 @@ def test_a_job_title_label_is_not_a_second_person(desk: Desk, label: str) -> Non
     assert desk.sign(book, version, confirmed=shown.closing_digest)[-1] == title
 
 
+@pytest.mark.parametrize("slot", [1, None])
+@pytest.mark.parametrize(
+    ("heading", "notes"),
+    [
+        ("التوقيع:", ["التاريخ: 1/1/2027"]),
+        ("الاعتماد:", ["ملاحظة: يرجى الرد", "", "التاريخ: 1/1/2027"]),
+        ("Signature:", ["Date: 1/1/2027", "Ref: 1234"]),
+    ],
+)
+def test_a_note_does_not_end_a_signature_section(
+    desk: Desk, heading: str, notes: list[str], slot: int | None
+) -> None:
+    book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE, heading, *notes, slot=slot)
+    _table(desk, [["سيف محمد الظاهري"]])
+    assert desk.preview(book, version).action == "unclear"
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version)
+    assert refused.value.code == "SIGNATURE_CLOSING_UNCLEAR"
+    assert version.signed_pdf_path is None
+
+
+@pytest.mark.parametrize("boundary", ["نسخة إلى:", "Copy to:"])
+def test_a_new_copy_heading_ends_the_signature_section(desk: Desk, boundary: str) -> None:
+    book, version = desk.paper(
+        LETTER, "", SIGNER, SIGNER_TITLE, "التوقيع:", "التاريخ: 1/1/2027", boundary, slot=1
+    )
+    _table(desk, [[ABSENT]])
+    assert desk.sign(book, version)[2:4] == [SIGNER, SIGNER_TITLE]
+    assert _signed_table(desk, version) == [[ABSENT]]
+
+
 def test_a_staff_table_after_the_signers_closing_needs_a_heading(desk: Desk) -> None:
     book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE)
     _table(desk, [[ABSENT, ABSENT_TITLE]])

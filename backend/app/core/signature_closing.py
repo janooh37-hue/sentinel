@@ -709,8 +709,7 @@ def _somebody_else(lines: list[_Line], block: set[int], people: _People) -> str 
         titled = titled or _name_words(line.text) != _words(line.text)  # a rank or a label
         if kind in {"other", "mention"} or (named[i] and (in_slot or titled)):
             return line.text
-    copies = False
-    signature_section = False
+    section: Literal["copies", "signature"] | None = None
     for i in range(top, len(lines)):
         line = lines[i]
         if not line.text or i in block:
@@ -718,16 +717,29 @@ def _somebody_else(lines: list[_Line], block: set[int], people: _People) -> str 
         kind = _kind(line.text, people)
         if line.cell is not None:
             if i < end or _signs_in_table(
-                lines, i, kind, people, copies=copies, signature_section=signature_section
+                lines,
+                i,
+                kind,
+                people,
+                copies=section == "copies",
+                signature_section=section == "signature",
             ):
                 return line.text
             continue
-        long = kind == "text" and len(_words(line.text)) > _MAX_NAME_WORDS
-        signature_section = (
-            kind != "copy" and _SIGN_SECTION.match(normalize_ar(line.text)) is not None
-        )
-        copies = kind == "copy" or (copies and not long and not signature_section)
-        if copies or (kind == "signer" and not _shares_the_line(line.text, people)):
+        # Section headings govern the following tables across dates, notes and
+        # intervening blank paragraphs. Only a new section or resumed letter ends one.
+        plain = normalize_ar(line.text)
+        if kind == "copy":
+            section = "copies"
+        elif _SIGN_SECTION.match(plain):
+            section = "signature"
+        elif _ENCLOSURES.match(plain) or (
+            kind == "text"
+            and len(_words(line.text)) > _MAX_NAME_WORDS
+            and not _CONTACT.match(plain)
+        ):
+            section = None
+        if section == "copies" or (kind == "signer" and not _shares_the_line(line.text, people)):
             continue
         below = next((x.text for x in lines[i + 1 :] if x.text), "")
         item = _ITEM.match(line.text) is not None and not people.is_title(below)
