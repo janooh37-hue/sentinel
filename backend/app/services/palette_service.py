@@ -241,29 +241,39 @@ def _split(words: list[str]) -> tuple[list[_ActionEntry], str]:
 
 def _people(
     db: Session, query: str, *, eligible: ColumnElement[bool] | None = None
-) -> list[PalettePerson]:
+) -> tuple[list[PalettePerson], bool]:
+    context = employee_service.EmployeeSearchContext()
     rows, _total = employee_service.list_employees(
-        db, q=query, eligible=eligible, limit=_CAP, offset=0
+        db, q=query, eligible=eligible, search_context=context, limit=_CAP, offset=0
     )
-    return [
+    people = [
         PalettePerson(
             id=emp.id, name_en=emp.name_en, name_ar=emp.name_ar, path=f"/employees/{emp.id}"
         )
         for emp in rows
     ]
+    return people, context.fuzzy
 
 
 def _add_person_action(
-    db: Session, user: User, result: PaletteResult, action: _ActionEntry, action_query: str | None
+    db: Session,
+    user: User,
+    result: PaletteResult,
+    action: _ActionEntry,
+    action_query: str | None,
+    directory_fuzzy: bool,
 ) -> None:
     if action_query is not None:
         # Explicit actions have their own page of matches. Only leave is place-limited.
         eligible = (
             employee_place_service.selectable_clause(user) if action.key == "new_leave" else None
         )
-        candidates = (
-            result.people if eligible is None else _people(db, action_query, eligible=eligible)
-        )
+        candidates = result.people
+        if eligible is not None:
+            candidates, fuzzy = _people(db, action_query, eligible=eligible)
+            # Don't put a near-name action ahead of an exact directory match.
+            if fuzzy and not directory_fuzzy:
+                return
         result.actions.extend(_for_person(action, p) for p in candidates)
         return
 
@@ -301,15 +311,16 @@ def search(db: Session, user: User, query: str) -> PaletteResult:
 
     if "employees.view" in caps:
         requested, rest = _split(words)
-        if requested:
-            result.people = _people(db, rest)
-        if not result.people:
+        result.people, directory_fuzzy = _people(db, rest if requested else raw)
+        if requested and not result.people:
             requested = []
-            result.people = _people(db, raw)
+            result.people, directory_fuzzy = _people(db, raw)
         if result.people:
             for action in requested or _PERSON_ACTIONS:
                 if _action_allowed(db, user, action, caps, papers):
-                    _add_person_action(db, user, result, action, rest if requested else None)
+                    _add_person_action(
+                        db, user, result, action, rest if requested else None, directory_fuzzy
+                    )
 
     if papers:
         book_rows, _total, _snippets = book_service.list_books(

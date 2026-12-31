@@ -171,6 +171,25 @@ def test_leave_search_applies_places_before_limiting_matches(api_db: Session) ->
     assert [a["params"]["employee_id"] for a in reminders] == [p["id"] for p in match["people"]]
 
 
+def test_leave_does_not_substitute_a_similar_name_for_an_unselectable_match(
+    api_db: Session,
+) -> None:
+    user = _user(api_db, "similar-names@test.ae", "manager")
+    user.employee_places = [{"site": "al_wathba_1"}]
+    api_db.add_all(
+        [
+            Employee(id="G1", name_en="Salem Ali", status="Active", site="al_wathba_2"),
+            Employee(id="G2", name_en="Salim Ali", status="Active", site="al_wathba_1"),
+        ]
+    )
+    api_db.commit()
+    match = _ask(api_db, user, "leave Salem Ali")
+    assert [p["id"] for p in match["people"]] == ["G1"]
+    assert not match["actions"]
+    typo = _ask(api_db, user, "leave Salom Ali")
+    assert [a["params"]["employee_id"] for a in typo["actions"]] == ["G2"]
+
+
 def test_general_book_never_claims_to_link_a_person(api_db: Session) -> None:
     user = _user(api_db, "paper@test.ae", "manager")
     api_db.add(Employee(id="G9004", name_en="Salem", status="Active"))
