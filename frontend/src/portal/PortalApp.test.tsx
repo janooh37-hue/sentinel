@@ -40,6 +40,8 @@ it('keeps the requested screen through first sign-in', async () => {
   vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: false })
   vi.spyOn(portal, 'signIn').mockResolvedValue()
   render(<PortalApp />)
+  await screen.findByLabelText('Your employee number')
+  fireEvent(window, new StorageEvent('storage', { key: 'gssg.me.session', newValue: 'changed' }))
   await userEvent.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
   await userEvent.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
   expect(await screen.findByRole('button', { name: 'Send to the office' })).toBeVisible()

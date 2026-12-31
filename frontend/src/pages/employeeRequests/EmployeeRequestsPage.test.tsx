@@ -239,7 +239,8 @@ it('shows request timestamps in the organization time zone, not the device zone'
     expect(row?.textContent).toContain(expected)
     expect(row?.textContent).not.toContain('8:00')
   } finally {
-    process.env.TZ = previous
+    if (previous === undefined) delete process.env.TZ
+    else process.env.TZ = previous
   }
 })
 
@@ -259,14 +260,16 @@ it('keeps date-only request days on their calendar date in any device zone', asy
     expect(row?.textContent).toContain('Jan 16, 2026')
     expect(row?.textContent).not.toContain('Jan 17, 2026')
   } finally {
-    process.env.TZ = previous
+    if (previous === undefined) delete process.env.TZ
+    else process.env.TZ = previous
   }
 })
 
 it('invalidates the employee list, detail and readiness after accepting changed details', async () => {
   const user = userEvent.setup()
   const client = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
-  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  const keys = [['employees', 'lookup'], ['employee', 'G9004'], ['employee-detail', 'G9004']]
+  for (const key of keys) client.setQueryData(key, { has_photo: false })
   vi.spyOn(api, 'acceptEmployeeRequest').mockResolvedValue({ ...request, kind: 'profile', status: 'accepted' })
   show({
     ...request,
@@ -276,9 +279,8 @@ it('invalidates the employee list, detail and readiness after accepting changed 
     needs_identity: false,
   }, { client })
   await user.click(await screen.findByRole('button', { name: 'Accept and save' }))
-  await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['employees'] }))
-  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['employee-detail', 'G9004'] })
-  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['employee-page-readiness'] })
+  await waitFor(() => expect(api.getEmployeePageReadiness).toHaveBeenCalledTimes(2))
+  for (const key of keys) expect(client.getQueryState(key)?.isInvalidated, key.join('/')).toBe(true)
 })
 
 it('drops page data, cached filters and drafts when the list poll alone is refused, and recovers all reads on retry', async () => {

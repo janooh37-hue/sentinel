@@ -140,8 +140,8 @@ export function PortalApp() {
   }, [])
   const signedOut = useCallback(() => {
     // A refusal from an earlier upload must not close a later sign-in.
-    if (person !== 'in' || activePage === generation.current) closePage()
-  }, [activePage, closePage, person])
+    if (activePage === generation.current) closePage()
+  }, [activePage, closePage])
   useEffect(() => {
     const onChange = (event: StorageEvent) => {
       if (event.key === SESSION_CHANGE && person !== 'out') closePage()
@@ -189,8 +189,10 @@ export function PortalApp() {
               onDone={(offerPhone) => {
                 store(SESSION_CHANGE, crypto.randomUUID())
                 setReason(null)
-                if (offerPhone) setPerson('offer')
-                else enter()
+                if (offerPhone) {
+                  setActivePage(++generation.current)
+                  setPerson('offer')
+                } else enter()
               }}
             />
           )}

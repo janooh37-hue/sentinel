@@ -221,6 +221,7 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
     onSuccess: () => {
       if (saves) {
         void qc.invalidateQueries({ queryKey: ['employees'] })
+        void qc.invalidateQueries({ queryKey: ['employee', request.employee_id] })
         void qc.invalidateQueries({ queryKey: ['employee-detail', request.employee_id] })
         void qc.invalidateQueries({ queryKey: ['employee-page-readiness'] })
       }
