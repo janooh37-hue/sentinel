@@ -3320,8 +3320,8 @@ def _require_signable_closing(closing: SignedClosing) -> None:
     if closing.action == "unclear":
         raise AppError(
             "SIGNATURE_CLOSING_UNCLEAR",
-            f"The paper closes with the name \u2068{closing.written_name}\u2069, so it was not "
-            "signed. Return it to the author to correct the name and title in Word.",
+            "The paper does not clearly end with your name and title, so it was not signed. "
+            "Return it to the author to correct them in Word.",
             http_status=409,
         )
     if closing.action == "unlisted":

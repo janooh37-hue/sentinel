@@ -16,7 +16,7 @@ export function SigningClosingNotice({ closing }: { closing: SigningClosing }): 
   const replacing = !checking && data?.action === 'replace'
   let warning: string | null = null
   if (checking) warning = null
-  else if (data?.action === 'unclear') warning = t('books.approval.closingUnclear', { name: written })
+  else if (data?.action === 'unclear') warning = data.written_name ? t('books.approval.closingUnclear', { name: written }) : t('books.approval.closingMissing')
   else if (data?.action === 'unlisted') warning = t('books.approval.closingUnlisted', { name: written })
   else if (isError) warning = t('books.approval.closingCheckFailed')
   return (

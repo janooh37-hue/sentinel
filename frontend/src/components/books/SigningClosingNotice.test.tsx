@@ -42,6 +42,11 @@ describe('SigningClosingNotice', () => {
     expect(screen.getByRole('button', { name: 'Sign' })).toBeDisabled()
   })
 
+  it('says the name is missing when the paper ends with nobody', async () => {
+    show({ action: 'unclear', written_name: '', name: '', title: '' })
+    expect(await screen.findByRole('alert')).toHaveTextContent("doesn't end with your name")
+  })
+
   it('drops the names once the server refuses the check', async () => {
     const client = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
     read.mockResolvedValue({ action: 'replace', written_name: 'Absent Manager', name: 'Acting Signer', title: '' })
