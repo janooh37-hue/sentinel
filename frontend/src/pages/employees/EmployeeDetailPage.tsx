@@ -38,6 +38,7 @@ import { useEmployeeSheetDownload } from '@/pages/timesheet/useTimesheet'
 
 import { EmployeeGapsCard } from './EmployeeGapsCard'
 import { EmployeeLoadError } from './EmployeeLoadError'
+import { EmployeeNotes } from './EmployeeNotes'
 import { EmployeeIdCard } from './EmployeeIdCard'
 import type { Tab } from './EmployeeTabChips'
 import { EmployeeTabChips } from './EmployeeTabChips'
@@ -495,6 +496,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
 
           {/* Main column — chip tabs + active tab body */}
           <div className="min-w-0" key={data.employee.id}>
+            <EmployeeNotes employeeId={data.employee.id} />
             <EmployeeTabChips
               active={tab}
               counts={{
