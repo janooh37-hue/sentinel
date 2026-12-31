@@ -115,7 +115,7 @@ function NotesEditor({ employeeId, queryKey, read }: {
           }}
         >
           <textarea
-            dir="auto"
+            dir={body ? 'auto' : undefined}
             readOnly={create.isPending}
             value={body}
             onChange={(e) => setBody(e.target.value)}
