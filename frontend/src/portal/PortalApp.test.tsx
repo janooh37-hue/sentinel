@@ -330,8 +330,14 @@ it('does not open the cancelled employee page if reloaded while cleanup is waiti
   }
 })
 
-it('does not offer to sign out a wanted ID sign-in while another tab reads its answer', async () => {
+it.each(['load', 'retry'])('waits for another tab to accept a wanted ID sign-in on %s', async (action) => {
   resetSession()
+  const me = vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  if (action === 'retry') {
+    me.mockRejectedValueOnce(new PortalError(0, 'OFFLINE'))
+    render(<PortalApp />)
+    await screen.findByRole('button', { name: 'Try again' })
+  }
   localStorage.setItem('gssg.me.open', 'approved')
   localStorage.setItem('gssg.me.exit', 'approved')
   let accept!: () => void
@@ -339,8 +345,10 @@ it('does not offer to sign out a wanted ID sign-in while another tab reads its a
   vi.stubGlobal('navigator', { locks: {
     request: (_name: string, work: () => Promise<void>) => pending.then(work),
   } })
-  vi.spyOn(portal, 'me').mockResolvedValue(ME)
-  await act(async () => { render(<PortalApp />) })
+  await act(async () => {
+    if (action === 'retry') fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    else render(<PortalApp />)
+  })
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   localStorage.removeItem('gssg.me.exit')
   await act(async () => { accept() })

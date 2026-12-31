@@ -190,7 +190,7 @@ export function PortalApp() {
           {(person === 'failed' || person === 'exitFailed') && (
             <div className="space-y-4 py-8">
               <Problem code={reason} />
-              <BigButton onClick={person === 'exitFailed' ? exit : enter}>{s.retry}</BigButton>
+              <BigButton onClick={person === 'exitFailed' ? exit : () => setPerson('checking')}>{s.retry}</BigButton>
             </div>
           )}
           {person === 'out' && (
