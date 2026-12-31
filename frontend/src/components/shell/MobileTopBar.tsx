@@ -1,5 +1,5 @@
 import { useContext } from 'react'
-import { Menu } from 'lucide-react'
+import { Menu, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { AccountMenu } from '@/components/shell/AccountMenu'
@@ -16,6 +16,7 @@ interface MobileTopBarProps {
   onLock: () => void
   onOpenSettings?: () => void
   onSignOut?: () => void
+  onSearch?: () => void
 }
 
 export function MobileTopBar({
@@ -24,6 +25,7 @@ export function MobileTopBar({
   menuButtonRef,
   onOpenSettings,
   onSignOut,
+  onSearch,
 }: MobileTopBarProps): React.JSX.Element {
   const { t } = useTranslation()
   const user = useContext(AuthContext)?.user ?? null
@@ -63,6 +65,16 @@ export function MobileTopBar({
           root is taller than 44px) cannot stretch the header and break the popover height cap's arithmetic. The
           direct-child selector (wrapper div > button) leaves the buttons inside their panels alone, and the
           desktop TopNav does not render this bar. */}
+      {onSearch && (
+        <button
+          type="button"
+          onClick={onSearch}
+          aria-label={t('palette.open')}
+          className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-foreground hover:bg-surface-tinted active:scale-95 transition-transform motion-reduce:transform-none"
+        >
+          <Search className="h-[22px] w-[22px]" strokeWidth={1.8} aria-hidden />
+        </button>
+      )}
       <div className="flex shrink-0 items-center gap-1.5 max-[180px]:gap-0 [&>div>button]:flex [&>div>button]:min-h-[44px] [&>div>button]:min-w-[44px] [&>div>button]:items-center [&>div>button]:justify-center [&>div>button]:p-0 [&>div>button]:leading-none">
         {scopedRoleOf(user) !== 'inmate_reporter' ? <NavBellPopover phone /> : null}
         <AccountMenu

@@ -260,14 +260,6 @@ test('Tab stays on the profile until the directory link is activated', async () 
   expect(await screen.findByText('lookup-page')).toBeInTheDocument()
 })
 
-test('Ctrl+K opens the directory without having to focus the link', async () => {
-  vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
-  renderPage()
-  await screen.findByTestId('tab-chips')
-  fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
-  expect(await screen.findByText('lookup-page')).toBeInTheDocument()
-})
-
 test('a 503 offers retry on the requested tab rather than claiming the file is missing', async () => {
   vi.mocked(api.getEmployeeDetail).mockRejectedValueOnce(new ApiError(503, 'UNAVAILABLE', ''))
     .mockResolvedValueOnce(detail as never)

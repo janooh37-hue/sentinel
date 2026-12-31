@@ -60,6 +60,7 @@ from app.api.v1 import permits as permits_v1
 from app.api.v1 import push as push_v1
 from app.api.v1 import recipients as recipients_v1
 from app.api.v1 import scan_inbox as scan_inbox_v1
+from app.api.v1 import search as search_v1
 from app.api.v1 import settings as settings_v1
 from app.api.v1 import signatures as signatures_v1
 from app.api.v1 import smart_folders as smart_folders_v1
@@ -448,6 +449,7 @@ def create_app() -> FastAPI:
     app.include_router(scan_inbox_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(employee_notes_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(today_v1.router, prefix="/api/v1", dependencies=auth_gate)
+    app.include_router(search_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(notifications_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(notify_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(push_v1.router, prefix="/api/v1", dependencies=auth_gate)

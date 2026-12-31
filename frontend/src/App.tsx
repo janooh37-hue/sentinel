@@ -5,6 +5,7 @@ import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocati
 
 import { FeedbackFormHost } from '@/components/feedback/FeedbackFormHost'
 import { AppToaster } from '@/components/shell/AppToaster'
+import { CommandPalette } from '@/components/shell/CommandPalette'
 import { BottomTabBar } from '@/components/shell/BottomTabBar'
 import { HomeScreenIconNotice } from '@/components/shell/HomeScreenIconNotice'
 import { LockOverlay } from '@/components/shell/LockOverlay'
@@ -22,6 +23,7 @@ import { RecordDeleteProvider } from '@/pages/books/RecordDeleteProvider'
 import { ARMORY_PATH } from '@/pages/assets/armory/armoryUrl'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { KeyboardShortcutsProvider } from '@/lib/keyboardShortcuts'
+import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { AuthProvider } from '@/lib/AuthProvider'
 import { useAuth } from '@/lib/authContext'
 import { AppLockContext } from '@/lib/appLockContext'
@@ -327,6 +329,13 @@ function Shell(): React.JSX.Element {
     pushEnabled: status === 'authed',
   })
   useReportClientErrors(status === 'authed' && !scoped)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  useShortcutAction('focusSearch', () => {
+    if (status !== 'authed' || scoped || locked) return false
+    // Never leave an open dialog, and what was typed in it, behind.
+    if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return false
+    setPaletteOpen(true)
+  })
 
   // Web Push deep-link: the service worker postMessages the target path when a
   // notification is clicked; route client-side (React Router) so an already-open
@@ -385,6 +394,7 @@ function Shell(): React.JSX.Element {
               onLock={lock}
               onOpenSettings={() => navigate(PAGE_PATHS.settings)}
               onSignOut={() => void logout()}
+              onSearch={scoped ? undefined : () => setPaletteOpen(true)}
             />
             <NavDrawer open={drawerOpen} onOpenChange={setDrawerOpen} returnFocusRef={menuButtonRef} />
           </>
@@ -901,6 +911,7 @@ function Shell(): React.JSX.Element {
           <ScanBackGate />
         </>
       ) : null}
+      <CommandPalette open={paletteOpen && !locked} onOpenChange={setPaletteOpen} />
       <AppToaster />
       <FeedbackFormHost />
       <ShortcutsHelpDialog />
