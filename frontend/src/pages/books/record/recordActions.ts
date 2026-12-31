@@ -30,6 +30,8 @@ export interface RecordCaps {
   isInmateReport: boolean
   /** A scoped reporter's own editable Word-backed paper. */
   canEditScopedWord: boolean
+  /** Correcting this paper reopens it in Word instead of its form. */
+  revisesInWord: boolean
   canOverrideState: boolean
   canManageRevisionAccess: boolean
   canManageIncludedPapers: boolean

@@ -208,6 +208,8 @@ def test_catalog_composes_bilingual_dynamic_entries_in_stable_order(db_session):
                 expected_roles = (*expected_roles, "inmate_reporter")
             if entry.id in permissions.FLEET_REPORTER_CAPS:
                 expected_roles = (*expected_roles, "fleet_reporter")
+            if entry.id in permissions.ROLE_DYNAMIC_DEFAULTS["correspondent"]:
+                expected_roles = (*expected_roles, "correspondent")
         assert entry.default_roles == expected_roles, entry.id
     assert capability_catalog_service.get_catalog_entry(db_session, passport.id) == passport
     assert capability_catalog_service.get_catalog_entry(db_session, "missing.cap") is None

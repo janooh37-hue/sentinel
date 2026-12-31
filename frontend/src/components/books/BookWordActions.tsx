@@ -8,6 +8,7 @@ import { toast } from '@/lib/toast'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { api, apiErrorMessage } from '@/lib/api'
 import type { BookRead, WordSessionRead } from '@/lib/api'
+import { canAuthorBook } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { WordHandoffDialog } from '@/pages/books/WordHandoffDialog'
@@ -47,7 +48,7 @@ function useWordAccess(book: BookRead, scopedWord: boolean): boolean {
   const { has } = useCapabilities()
   return book.can_write && !book.voided_at && book.access_scope !== 'assigned_revision' &&
     (book.selected_version_id == null || book.selected_version_id === book.versions?.at(-1)?.id) &&
-    (scopedWord ? has('documents.generate') && book.ref_number.startsWith('REPORT-') : has('books.edit'))
+    (scopedWord ? has('documents.generate') && book.ref_number.startsWith('REPORT-') : canAuthorBook(book, has))
 }
 
 export function WordSessionActions({

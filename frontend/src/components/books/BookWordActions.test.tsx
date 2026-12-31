@@ -94,7 +94,7 @@ const BASE_BOOK: BookRead = {
   included_papers_fixed_page_count: 0,
   included_papers_total_page_count: 0,
   access_scope: 'full',
-  can_write: true,
+  can_write: true, can_author: false,
   can_sign: false,
   can_review: false,
   confidentiality: 'general',
@@ -218,6 +218,16 @@ describe('Word action components', () => {
       <WordReopenButton book={FINISHED_BOOK} />
     </>, { wrapper: wrapper(makeQc()) })
     expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('gives the author of a paper Word controls without books.edit', () => {
+    rights.edit = false
+    render(<>
+      <WordSessionActions book={{ ...ACTIVE_SESSION_BOOK, can_author: true }} />
+      <WordReopenButton book={{ ...FINISHED_BOOK, can_author: true }} />
+    </>, { wrapper: wrapper(makeQc()) })
+    expect(screen.getByRole('button', { name: /إنهاء التحرير/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: /تعديل في Word/ })).toBeVisible()
   })
 
   it.each([

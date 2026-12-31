@@ -570,7 +570,8 @@ input[type="password"],
    A step heading takes focus only so screen readers follow the page. */
 [data-step-heading]:focus-visible,
 [data-employee-hero-search-input]:focus-visible,
-[data-employee-picker-input]:focus-visible {
+[data-employee-picker-input]:focus-visible,
+[cmdk-input]:focus-visible {
   outline: none;
 }
 [data-employee-picker-field]:has(:focus-visible) {
@@ -1419,8 +1420,8 @@ input[type="password"],
 .org-card:hover { border-color: rgb(255 255 255 / 34%); transform: translateY(-1px); }
 .org-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .org-card-main { display: flex; min-width: 0; align-items: center; gap: 9px; }
-.org-avatar, .org-picker-avatar { display: grid; flex: none; place-items: center; border-radius: 999px; font-weight: 700; }
-.org-card .org-avatar { width: 32px; height: 32px; background: rgb(255 255 255 / 14%); font-size: .78em; }
+.org-avatar, .org-picker-avatar { display: grid; flex: none; place-items: center; overflow: hidden; border-radius: 999px; }
+.org-card .org-avatar, .org-drag-ghost .org-avatar { width: 32px; height: 32px; }
 /* Names are the one thing on this card that must never lose information —
    two lines beats a silently truncated surname. Position/duty stay single-line
    (shorter, less identity-critical) and carry a `title` for the full text. */
@@ -1477,7 +1478,7 @@ input[type="password"],
 .org-picker-option { display: flex; width: 100%; align-items: center; gap: 9px; border: 0; border-radius: var(--radius-sm); background: transparent; padding: 8px 10px; text-align: start; font-size: .86em; }
 .org-picker-option:hover { background: var(--surface-tinted); }
 .org-picker-option.is-disabled { opacity: .4; cursor: not-allowed; }
-.org-picker-avatar { width: 26px; height: 26px; background: var(--primary-soft); color: var(--primary); font-size: .66em; }
+.org-picker-avatar { width: 26px; height: 26px; background: var(--primary-soft); color: var(--primary); font-size: .66em; font-weight: 700; }
 .org-picker-copy { min-width: 0; flex: 1; }
 .org-picker-copy b, .org-picker-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-picker-copy small, .org-picker-id { color: var(--text-muted); font-size: .76em; }

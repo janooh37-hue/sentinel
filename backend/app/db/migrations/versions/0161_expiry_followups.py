@@ -1,7 +1,6 @@
-"""Chase renewals by stage without hooking every employee edit.
+"""Track renewal stages by employee, document and expiry date (0161).
 
-One row per employee document expiry date; a changed expiry date leaves the
-active stages and appears as Renewed for 30 days.
+A later expiry date closes the old follow-up. An earlier date is a correction.
 """
 
 from collections.abc import Sequence
@@ -9,8 +8,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0158_expiry_followups"
-down_revision: str | Sequence[str] | None = "0157_duty_supervisor_site"
+revision: str = "0161_expiry_followups"
+down_revision: str | Sequence[str] | None = "0160_user_reminders"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

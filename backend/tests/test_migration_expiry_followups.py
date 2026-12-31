@@ -1,4 +1,4 @@
-"""Migration 0158 creates expiry_followups and reverses cleanly."""
+"""Migration 0161 creates expiry_followups and reverses cleanly."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 
 ROOT = Path(__file__).resolve().parents[2]
-PARENT = "0157_duty_supervisor_site"
-REVISION = "0158_expiry_followups"
+PARENT = "0160_user_reminders"
+REVISION = "0161_expiry_followups"
 
 
 def _config(database: Path) -> Config:

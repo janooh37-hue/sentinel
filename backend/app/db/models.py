@@ -2568,6 +2568,11 @@ class UserPermission(Base):
     capability: Mapped[str] = mapped_column(String(64), primary_key=True)
     effect: Mapped[str] = mapped_column(String(8), nullable=False)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    #: A temporary grant that replaced a denial; the denial returns when it expires.
+    #: Deferred: resolving capabilities, which every request does, never reads it.
+    restores_deny: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0"), deferred=True
+    )
 
     __table_args__ = (CheckConstraint("effect IN ('grant', 'deny')", name="ck_user_perm_effect"),)
 
@@ -4732,6 +4737,70 @@ class FeedbackBrief(Base):
     )
 
 
+class EmployeeNote(Base):
+    """A note staff leave on an employee file for the next person (0159).
+
+    Only one note per employee may be pinned; the service unpins the previous
+    one in the same transaction. ``author_user_id`` survives the author's
+    disablement so the attribution stays readable.
+    """
+
+    __tablename__ = "employee_notes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    )
+    author_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    pinned: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    __table_args__ = (
+        Index("ix_employee_notes_employee_created", "employee_id", "created_at"),
+        Index("ix_employee_notes_author", "author_user_id"),
+    )
+
+
+class UserReminder(Base):
+    """A private reminder owned by one user (0160). Never shared or counted."""
+
+    __tablename__ = "user_reminders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    text: Mapped[str] = mapped_column(String(500), nullable=False)
+    due_date: Mapped[date] = mapped_column(Date, nullable=False)
+    snoozed_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Optional link to a person or record the owner may already open.
+    link_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    link_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "link_kind IS NULL OR link_kind IN ('employee', 'book')",
+            name="ck_user_reminders_link_kind",
+        ),
+        Index("ix_user_reminders_owner_due", "owner_user_id", "due_date"),
+        # A stale phone action must never target a replacement reminder.
+        {"sqlite_autoincrement": True},
+    )
+
+
 # Register workspace tables for metadata-based database creation and Alembic.
 from app.db import (  # noqa: E402, F401
     ld_chat,
@@ -4803,6 +4872,7 @@ __all__ = [
     "EmailAccount",
     "Employee",
     "EmployeeFormerId",
+    "EmployeeNote",
     "ExpiryFollowup",
     "FeedbackBrief",
     "FeedbackEvent",
@@ -4835,6 +4905,7 @@ __all__ = [
     "TimesheetStartAck",
     "User",
     "UserPermission",
+    "UserReminder",
     "UserWorkforceScope",
     "VaultFile",
     "VehiclePhotoAsset",

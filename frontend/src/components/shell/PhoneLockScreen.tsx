@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
-import { Lock, UserRound } from 'lucide-react'
+import { Lock } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { WeatherCondition, WeatherGlyph } from '@/components/WeatherCondition'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import { useAuth } from '@/lib/authContext'
 import { formatWeatherNumber } from '@/lib/useLocalWeather'
 import { useVisualViewportInset } from '@/lib/useVisualViewportInset'
@@ -89,7 +90,7 @@ export function PhoneLockScreen({ clock, now, ...unlock }: LockPasswordActions &
               <Avatar className="phone-lock-account-icon h-auto" aria-hidden="true">
                 {user?.photo_url && <AvatarImage src={user.photo_url} alt="" />}
                 <AvatarFallback>
-                  <UserRound size={21} strokeWidth={1.7} />
+                  <DefaultAvatar />
                 </AvatarFallback>
               </Avatar>
               <bdi>{account}</bdi>

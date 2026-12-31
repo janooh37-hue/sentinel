@@ -13,10 +13,11 @@ from unittest.mock import Mock
 import docx
 import pytest
 from PIL import Image
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.errors import AppError
 from app.config import Settings
 from app.core import docx_engine, form_policy, leave_lifecycle, signature_layout
 from app.db import session as session_mod
@@ -289,6 +290,161 @@ def decide(env, book, decision):
 def _issued_on(excinfo):
     assert excinfo.value.code == "LEAVE_ALREADY_ISSUED"
     return excinfo.value.details["ref_number"]
+
+
+@pytest.mark.parametrize("template", ["Leave Permit Form", "Report", "Vehicle Fines"])
+def test_pages_cannot_change_between_the_last_check_and_the_approval(
+    wal_gate_env, monkeypatch, template
+):
+    env = wal_gate_env
+    book, _ = generate(env)
+    submit(env, book)
+    if template == "Report":
+        env.db.add(BookCategory(id="GS", prefix="GS"))
+        env.db.flush()
+        book.category_id = "GS"
+        book.ref_number = "REPORT-0001"
+    elif template == "Vehicle Fines":
+        book.versions[-1].approval_steps[0].stage_label = "line_manager"
+    book.versions[-1].template_id = template
+    env.db.commit()
+    refused = []
+    checked = book_service._require_shown_package
+    calls = []
+
+    def another_person_adds_a_page():
+        with session_mod.SessionLocal() as other:
+            other.execute(text("PRAGMA busy_timeout = 0"))
+            with pytest.raises(OperationalError, match="locked"):
+                other.execute(update(Book).values(included_papers_revision=99))
+            refused.append(True)
+
+    def check(*args):
+        checked(*args)
+        calls.append(True)
+        if len(calls) == 2:
+            another_person_adds_a_page()
+
+    monkeypatch.setattr(book_service, "_require_shown_package", check)
+    book_service.sign_book(
+        env.db,
+        book.id,
+        user_id=env.signer.id,
+        version_id=book.versions[-1].id,
+        package_revision=book.included_papers_revision,
+    )
+    assert refused == [True]
+    assert book.approval_state == "approved"
+
+
+@pytest.mark.parametrize("action", ["returned", "rejected", "forwarded"])
+@pytest.mark.parametrize("signed_first", [False, True])
+def test_other_decisions_cannot_overwrite_a_signature(
+    wal_gate_env, monkeypatch, action, signed_first
+):
+    env = wal_gate_env
+    book, _ = generate(env)
+    submit(env, book)
+    version = book.versions[-1]
+    version.approval_steps[0].stage_label = "line_manager"
+    env.db.add(Manager(name_en="Branch Manager", user_id=env.branch.id))
+    env.db.commit()
+
+    def decide():
+        if action == "forwarded":
+            return book_service.forward_to_branch(
+                env.db,
+                book.id,
+                user_id=env.signer.id,
+                version_id=version.id,
+                branch_approver_user_id=env.branch.id,
+            )
+        return book_service.decide_step(
+            env.db,
+            book.id,
+            user_id=env.signer.id,
+            version_id=version.id,
+            decision=action,
+            note="Check dates",
+        )
+
+    if signed_first:
+        with session_mod.SessionLocal() as signer:
+            book_service.sign_book(signer, book.id, user_id=env.signer.id, version_id=version.id)
+        with pytest.raises(AppError) as refused:
+            decide()
+        assert refused.value.code in {"NO_PENDING_STEP", "NOT_LINE_MANAGER_STAGE"}
+        env.db.rollback()
+        assert book.approval_state == "approved"
+        return
+
+    check = book_service._require_assignment_action
+
+    def race(*args):
+        check(*args)
+        with session_mod.SessionLocal() as signer:
+            signer.execute(text("PRAGMA busy_timeout = 0"))
+            with pytest.raises(OperationalError, match="locked"):
+                signer.execute(
+                    update(Book).where(Book.id == book.id).values(approval_state="approved")
+                )
+
+    monkeypatch.setattr(book_service, "_require_assignment_action", race)
+    decide()
+    assert book.approval_state == ("pending" if action == "forwarded" else action)
+
+
+@pytest.mark.parametrize("when", ["before", "while signing"])
+def test_pages_the_signer_was_not_shown_are_not_signed(gate_env, monkeypatch, when):
+    env = gate_env
+    book, _ = generate(env)
+    submit(env, book)
+    version = book.versions[-1]
+    shown = book.included_papers_revision
+
+    def add_a_page() -> None:
+        env.db.execute(
+            update(Book)
+            .where(Book.id == book.id)
+            .values(included_papers_revision=Book.included_papers_revision + 1)
+        )
+        env.db.commit()
+
+    render = document_service.render_signed_artifact
+    if when == "before":
+        add_a_page()
+    else:
+
+        def render_slowly(*args, **kwargs):
+            artifact = render(*args, **kwargs)
+            add_a_page()
+            return artifact
+
+        monkeypatch.setattr(document_service, "render_signed_artifact", render_slowly)
+
+    with pytest.raises(AppError) as refused:
+        book_service.sign_book(
+            env.db,
+            book.id,
+            user_id=env.signer.id,
+            version_id=version.id,
+            package_revision=shown,
+        )
+    assert (refused.value.code, refused.value.http_status) == ("REVISION_CHANGED", 409)
+    env.db.rollback()
+    env.db.expire_all()
+    assert book.approval_state == "pending"
+    assert env.send.call_count == 0
+
+    monkeypatch.setattr(document_service, "render_signed_artifact", render)
+    book_service.sign_book(
+        env.db,
+        book.id,
+        user_id=env.signer.id,
+        version_id=version.id,
+        package_revision=book.included_papers_revision,
+    )
+    assert book.approval_state == "approved"
 
 
 @pytest.mark.parametrize("template", ["Leave Permit Form", "Administrative Leave Form"])

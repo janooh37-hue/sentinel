@@ -70,7 +70,6 @@ export function WorkingCopies(props: Props): React.JSX.Element | null {
 
 function CopyPanel({ postId, userId, onChange, revision, busy }: Props & { userId: number }): React.JSX.Element | null {
   const { t, i18n } = useTranslation('translation', { keyPrefix: 'ledger.copies' })
-  const { has } = useCapabilities()
   const heading = useId()
   const client = useQueryClient()
   const navigate = useNavigate()
@@ -146,7 +145,6 @@ function CopyPanel({ postId, userId, onChange, revision, busy }: Props & { userI
     </section>
   }
   if (!data || (!data.copies.length && !data.sources.length)) return null
-  const canPublish = has('books.edit') && has('books.submit')
   const stale = revision !== undefined && revision !== data.post_revision
   const editing = busy || stale || edit.isPending || publish.isPending
   const previewCopy = data.copies.find((copy) => copy.id === preview?.id)
@@ -213,7 +211,7 @@ function CopyPanel({ postId, userId, onChange, revision, busy }: Props & { userI
             }}><Upload className="size-4 shrink-0" aria-hidden="true" />{t('upload')}</Button>
             <p className="text-sm text-muted-foreground">{t('uploadHint')}</p>
           </div>}
-          {canPublish && copy.can_publish && <div className="space-y-1">
+          {copy.can_publish && <div className="space-y-1">
             <Button type="button" size="sm" variant="outline" className={actionClass} disabled={editing || !!copy.publish_blocked} onClick={(event) => {
               publishButton.current = event.currentTarget
               setConfirmId(copy.id)

@@ -173,6 +173,19 @@ describe('BookRecordPage — header', () => {
     vi.mocked(api.getDecisionNotices).mockReset().mockResolvedValue({ items: [], total: 0 })
   })
 
+  it('revises a returned Report in Word instead of starting a second one', async () => {
+    mockHas.mockImplementation(cap => ['books.author', 'documents.generate'].includes(cap))
+    const base = fixture() as ApiModule.BookRead
+    vi.mocked(api.getBook).mockResolvedValue({
+      ...base, ref_number: 'REPORT-0048', service_id: 'Report', can_author: true,
+      versions: base.versions!.map(v => ({ ...v, template_id: 'Report', docx_url: '/900.docx' })),
+    })
+    const reopen = vi.spyOn(api, 'reopenWordSession').mockRejectedValue(new Error('stop'))
+    renderRecord()
+    await userEvent.click(await screen.findByRole('button', { name: 'Revise & resubmit' }))
+    await waitFor(() => expect(reopen).toHaveBeenCalledWith(48))
+  })
+
   it.each([false, true])('places supporting pages and Word revision with the paper controls (phone: %s)', async (mobile) => {
     viewport.mobile = mobile
     mockHas.mockImplementation(cap => ['books.edit', 'documents.generate'].includes(cap))
@@ -182,19 +195,20 @@ describe('BookRecordPage — header', () => {
       versions: base.versions!.map(v => ({ ...v, docx_url: '/900.docx', approval_steps: [] })),
     })
     renderRecord()
-    const word = await screen.findByRole('button', { name: 'Edit in Word' })
-    expect(word).toHaveAccessibleDescription(/new version/)
-    if (mobile) {
-      expect(word).toBeDisabled()
-      expect(word).toHaveAccessibleDescription(/needs a PC/)
-    } else expect(word).toBeEnabled()
     expect(screen.queryByLabelText('File a returned scan')).toBeNull()
-    const add = screen.getByRole('button', { name: 'Add pages to PDF' })
+    const add = await screen.findByRole('button', { name: 'Add pages to PDF' })
     expect(add).toHaveAccessibleDescription(/part of this PDF/)
     // Desktop: in the desk toolbar, not loose above the page. Phone has no toolbar.
     const toolbar = document.querySelector('[data-desk-toolbar]')
-    expect(toolbar?.contains(word)).toBe(!mobile)
     expect(toolbar?.contains(add)).toBe(!mobile)
+    // Word needs a PC, so a phone keeps it under More instead of beside the paper.
+    const word = screen.queryByRole('button', { name: 'Edit in Word' })
+    if (mobile) expect(word).toBeNull()
+    else {
+      expect(word).toBeEnabled()
+      expect(word).toHaveAccessibleDescription(/new version/)
+      expect(toolbar?.contains(word)).toBe(true)
+    }
     await userEvent.click(add)
     expect(await screen.findByRole('dialog', { name: /Included papers/ })).toBeVisible()
   })

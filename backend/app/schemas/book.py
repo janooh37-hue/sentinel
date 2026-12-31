@@ -11,7 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_f
 from app.core.form_kind import resolve_service, word_draft_service
 from app.core.stationery import Stationery
 from app.schemas._base import ORMBase
+from app.schemas.book_post import BookConfidentiality as BookConfidentiality
 from app.schemas.book_post import PostPermit
+from app.schemas.book_post import SendPurpose as SendPurpose
 from app.schemas.notify import NotifyMessageRead
 
 # Direction must be one of these two values.
@@ -23,10 +25,6 @@ BookStampStyle = Literal[
     "Bold Top-Right Corner",
     "Watermark Style",
 ]
-
-# Record level (Book.confidentiality) and direct-send purpose.
-BookConfidentiality = Literal["general", "personal", "secret", "directed"]
-SendPurpose = Literal["info", "action", "reply", "circulate"]
 
 
 # ---------------------------------------------------------------------------
@@ -146,6 +144,8 @@ class BookDecisionRequest(BaseModel):
 
 class BookSignRequest(BaseModel):
     version_id: int = Field(gt=0)
+    # The included-papers revision on screen. Given, a changed package is refused.
+    package_revision: int | None = Field(default=None, ge=0)
     note: str | None = Field(default=None, max_length=1000)
 
 
@@ -611,6 +611,8 @@ class BookRead(ORMBase):
     confidentiality: BookConfidentiality = "general"
     # Full record write access; clients must also check the action's capability.
     can_write: bool = False
+    # Caller may write in Word and revise: books.edit, or books.author on their own paper.
+    can_author: bool = False
     # Caller may direct-send / forward this record (full access).
     can_send: bool = False
     # Caller may relabel the level (creator, manager, or admin with full access).

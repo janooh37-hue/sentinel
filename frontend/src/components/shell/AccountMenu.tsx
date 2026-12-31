@@ -1,8 +1,8 @@
 /**
  * AccountMenu — top-nav corner avatar (TAMM redesign).
  *
- * Single-user model: the avatar shows the linked employee's photo (or initial
- * fallback). Clicking opens a popover with:
+ * Single-user model: the avatar shows the linked employee's photo (or default
+ * picture). Clicking opens a popover with:
  *   - Photo + name + role chip + linked employee meta (G-id · email · last sync)
  *   - "Link this account to an employee" CTA when account is configured but
  *     not yet linked.
@@ -34,6 +34,7 @@ import { DashboardWeatherControl } from '@/components/shell/DashboardWeatherCont
 import { PushNotificationControl } from '@/components/shell/PushNotificationControl'
 import type { SessionUser } from '@/lib/api'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import { useIdentity } from '@/lib/useIdentity'
 import { AUTH_KEY, useAuth } from '@/lib/authContext'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -47,19 +48,6 @@ import { usePopoverFocus } from '@/components/shell/usePopoverFocus'
 import { FeedbackEntry } from '@/components/feedback/FeedbackEntry'
 import { useFeedbackUnread } from '@/components/feedback/useFeedbackUnread'
 import { FEEDBACK_MANAGE_CAP } from '@/lib/feedback'
-
-function initialsOf(email: string | undefined): string {
-  if (!email) return '?'
-  const local = email.split('@')[0]
-  const parts = local.split(/[._-]+/).filter(Boolean)
-  if (parts.length === 0) return email[0]?.toUpperCase() ?? '?'
-  return (
-    parts
-      .slice(0, 2)
-      .map((p) => p[0]?.toUpperCase() ?? '')
-      .join('') || '?'
-  )
-}
 
 /** Role chip — square, color-coded per the GSSG design system badge spec:
  *  Admin = accent (red, elevated privileges), Manager = info (blue),
@@ -176,7 +164,6 @@ export function AccountMenu({
     : 0
 
   const account = accountQuery.data
-  const initials = initialsOf(user?.email ?? account?.email)
   const accountLabel = user?.email ?? account?.email ?? t('appBar.account', { defaultValue: 'Account' })
   // Avatar photo/name/role come from the signed-in user (SessionUser), never
   // the install-wide shared mailbox — finishes the items 1-2 identity fix.
@@ -239,10 +226,10 @@ export function AccountMenu({
         aria-label={feedbackUnread ? t('feedback.entry.accountUnread', { account: accountLabel }) : accountLabel}
       >
         {/* The phone bar pins the avatar to 36px so its 44px trigger never grows with the text size. */}
-        <Avatar className={`${place.avatar} bg-primary-soft text-primary ring-1 ring-border`}>
+        <Avatar className={`${place.avatar} ring-1 ring-border`}>
           {photoUrl && <AvatarImage src={photoUrl} alt="" />}
           <AvatarFallback>
-            {user?.name_en ? user.name_en[0]?.toUpperCase() : initials}
+            <DefaultAvatar />
           </AvatarFallback>
         </Avatar>
         {feedbackUnread && (
@@ -266,10 +253,10 @@ export function AccountMenu({
           {/* Identity strip — name/photo/role/email all from the signed-in
               user (SessionUser), never the shared mailbox. */}
           <div data-account-identity className="flex items-center gap-3 border-b border-hairline px-4 py-4 @max-[11rem]:flex-col @max-[11rem]:items-start @max-[11rem]:gap-2 @max-[11rem]:px-3">
-            <Avatar className={`${place.identityAvatar} shrink-0 bg-primary-soft text-primary ring-1 ring-border`}>
+            <Avatar className={`${place.identityAvatar} shrink-0 ring-1 ring-border`}>
               {photoUrl && <AvatarImage src={photoUrl} alt="" />}
-              <AvatarFallback className="text-base">
-                {user?.name_en ? user.name_en[0]?.toUpperCase() : initials}
+              <AvatarFallback>
+                <DefaultAvatar />
               </AvatarFallback>
             </Avatar>
             <div className="flex min-w-0 flex-1 flex-col @max-[11rem]:w-full">

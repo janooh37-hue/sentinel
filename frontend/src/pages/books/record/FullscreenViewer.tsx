@@ -8,7 +8,7 @@
  * `aria-modal` element is open (like any dialog).
  */
 
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Download, Minus, Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { DocumentState } from '@/components/books/DocumentState'
 import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { useFocusTrap } from '@/lib/useFocusTrap'
+import { usePinchZoom } from '@/lib/usePinchZoom'
 import { cn } from '@/lib/utils'
 
 import { paperKey, type Paper, type PaperKey } from '../recordPapers'
@@ -33,6 +34,7 @@ export function FullscreenViewer({
   selectedKey,
   onSelect,
   onClose,
+  onViewed,
   docxUrl,
 }: {
   papers: readonly Paper[]
@@ -40,12 +42,16 @@ export function FullscreenViewer({
   selectedKey: PaperKey | null
   onSelect: (key: PaperKey) => void
   onClose: () => void
+  /** Signing only: all pages of this exact PDF have been drawn and seen. */
+  onViewed?: (url: string) => void
   docxUrl?: string
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
   const trapRef = useFocusTrap<HTMLDivElement>(true, '[data-fsv-close]')
   // 1 = fit to the screen width; the page scrolls in both axes beyond that.
   const [zoom, setZoom] = useState(1)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const pinch = usePinchZoom({ scrollRef, scale: zoom, setScale: setZoom, min: MIN_ZOOM, max: MAX_ZOOM })
   const [page, setPage] = useState<{ page: number; total: number } | null>(null)
 
   const paper = papers.find((p) => paperKey(p) === selectedKey) ?? papers[0]
@@ -106,7 +112,7 @@ export function FullscreenViewer({
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto py-2.5 ps-[max(0.625rem,var(--safe-left),var(--safe-right))] pe-[max(0.625rem,var(--safe-left),var(--safe-right))]">
+      <div ref={scrollRef} {...pinch} className="min-h-0 flex-1 touch-pan-x touch-pan-y overflow-auto py-2.5 ps-[max(0.625rem,var(--safe-left),var(--safe-right))] pe-[max(0.625rem,var(--safe-left),var(--safe-right))]">
         {paper ? (
           <div className="mx-auto shrink-0" style={{ width: `${zoom * 100}%` }}>
             {paper.isPdf ? (
@@ -117,6 +123,8 @@ export function FullscreenViewer({
                   docxUrl={paper.kind === 'generated' ? docxUrl : undefined}
                   sizing="fit"
                   bare
+                  waitForEveryPage={onViewed !== undefined}
+                  onReady={onViewed && (() => onViewed(paper.url))}
                   onPageChange={(p, total) => setPage({ page: p, total })}
                 />
               </Suspense>

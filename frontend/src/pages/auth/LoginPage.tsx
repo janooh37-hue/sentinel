@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 
 import { BrandWordmark } from '@/components/shell/BrandWordmark'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import { api, ApiError, apiErrorMessage } from '@/lib/api'
 import { toggleLanguage } from '@/lib/i18n'
 import { useAuth } from '@/lib/authContext'
@@ -42,7 +43,6 @@ interface KnownAccount {
 }
 
 const KNOWN_KEY = 'gssg.knownAccounts'
-const AVATAR_COLORS = ['#0d2845', '#1d4ed8', '#047857', '#b45309']
 
 function readKnown(): KnownAccount[] {
   try {
@@ -63,19 +63,6 @@ function rememberAccount(acc: KnownAccount): void {
   } catch {
     /* ignore quota / private-mode errors */
   }
-}
-
-function colorFor(email: string): string {
-  let h = 0
-  for (let i = 0; i < email.length; i++) h = (h * 31 + email.charCodeAt(i)) >>> 0
-  return AVATAR_COLORS[h % AVATAR_COLORS.length]
-}
-
-function initialsOf(value: string): string {
-  const base = value.includes('@') ? value.split('@')[0] : value
-  const parts = base.split(/[\s._-]+/).filter(Boolean)
-  if (parts.length === 0) return value[0]?.toUpperCase() ?? '?'
-  return parts.slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('') || '?'
 }
 
 function relativeLast(ts: number, isAr: boolean): string {
@@ -569,8 +556,8 @@ function PickerScreen({
       <div className="picker">
         {known.map((u) => (
           <button key={u.email} className="picker__row" type="button" onClick={() => onPick(u)}>
-            <span className="picker__ava" style={{ background: colorFor(u.email) }}>
-              {initialsOf(u.name || u.email)}
+            <span className="picker__ava" aria-hidden="true">
+              <DefaultAvatar />
             </span>
             <span className="picker__body">
               <span className="picker__name">{u.name || u.email}</span>
@@ -640,8 +627,8 @@ function SignInScreen(props: {
 
       {picked ? (
         <div className="user-card">
-          <span className="user-card__ava" style={{ background: colorFor(picked.email) }}>
-            {initialsOf(picked.name || picked.email)}
+          <span className="user-card__ava" aria-hidden="true">
+            <DefaultAvatar />
           </span>
           <span className="user-card__body">
             <span className="user-card__name">{picked.name || picked.email}</span>
@@ -934,11 +921,8 @@ function LockedScreen({
       </div>
       {name && (
         <div className="user-card">
-          <span
-            className="user-card__ava"
-            style={{ background: colorFor(name), filter: 'grayscale(0.4) opacity(0.85)' }}
-          >
-            {initialsOf(name)}
+          <span className="user-card__ava" aria-hidden="true">
+            <DefaultAvatar />
           </span>
           <span className="user-card__body">
             <span className="user-card__name">

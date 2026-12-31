@@ -123,10 +123,10 @@ def mirror_done(db: Session, user: User, recipient: BookRecipient, value: bool) 
     if match is None:
         return None
     post, delivery = match
-    from app.services import ld_flow_policy as policy
+    from app.services import ld_tasks
 
-    if policy.get_flow(db, post.id) is not None:
-        return None  # Official Records completion is independent of routed work.
+    if ld_tasks.has_department_delivery(db, user, post):
+        return None  # Shared work is completed by its handler, not by one recipient.
     book_post_activity.done(db, user, post, value)
     return delivery.done_at
 

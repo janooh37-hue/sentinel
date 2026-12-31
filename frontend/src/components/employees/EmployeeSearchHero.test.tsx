@@ -153,7 +153,7 @@ describe('search match evidence', () => {
   })
 
   it.each([['en', 'formerly'], ['ar', 'سابقًا']])(
-    'marks actual current and former numbers, not initials or position, in %s',
+    'marks actual current and former numbers, not position, in %s',
     async (language, formerly) => {
       await i18n.changeLanguage(language)
       vi.mocked(api.listEmployees).mockResolvedValueOnce({
