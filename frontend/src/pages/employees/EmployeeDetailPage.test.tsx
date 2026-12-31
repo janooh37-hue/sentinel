@@ -286,6 +286,25 @@ test('the note and pin survive a failed save, directory search and Back until a 
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'employees.notes.title' })).toHaveValue(''))
 })
 
+test('a refused profile refresh removes the unfinished note and its unload warning', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+  renderPage('/employees/G100', [], null, client)
+  try {
+    await userEvent.type(await screen.findByRole('textbox', { name: 'employees.notes.title' }), 'Private')
+    vi.mocked(api.getEmployeeDetail).mockRejectedValueOnce(new ApiError(403, 'FORBIDDEN', ''))
+    await client.invalidateQueries({ queryKey: ['employee-detail'] })
+    await waitFor(() => expect(screen.queryByDisplayValue('Private')).toBeNull())
+    const leave = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leave)
+    expect(leave.defaultPrevented).toBe(false)
+    await client.invalidateQueries({ queryKey: ['employee-detail'] })
+    expect(await screen.findByRole('textbox', { name: 'employees.notes.title' })).toHaveValue('')
+  } finally {
+    client.clear()
+  }
+})
+
 test('Ctrl+K opens the directory without having to focus the link', async () => {
   vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
   renderPage()

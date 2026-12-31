@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useContext, useState } from 'react'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -7,11 +7,13 @@ import { Link, useNavigate } from 'react-router-dom'
 import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { api, apiErrorMessage } from '@/lib/api'
+import { AuthContext } from '@/lib/authContext'
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { EMPLOYEE_NUMBER } from '@/lib/gnumber'
 import { toast } from '@/lib/toast'
 import { useDebouncedValue } from '@/lib/useDebouncedValue'
+import { useNoteDraft } from '@/pages/employees/noteDraft'
 
 const correctionSchema = z.object({
   new_id: z.string().trim().toUpperCase().regex(EMPLOYEE_NUMBER),
@@ -30,6 +32,9 @@ export function EmployeeIdChangePanel({ employeeId, onCancel, unsavedProfileChan
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const qc = useQueryClient()
+  const viewer = useContext(AuthContext)?.user?.id
+  const note = useNoteDraft(employeeId, viewer)
+  const savingNote = useIsMutating({ mutationKey: ['employee-notes', employeeId, viewer] }) > 0
   const [step, setStep] = useState(1)
   const { register, watch, handleSubmit } = useForm<CorrectionValues>({
     resolver: zodResolver(correctionSchema),
@@ -46,13 +51,14 @@ export function EmployeeIdChangePanel({ employeeId, onCancel, unsavedProfileChan
     retry: false,
   })
   const currentPreview = newId === debouncedId ? preview.data : undefined
-  const canContinue = currentPreview?.status === 'ok' && !preview.isFetching
+  const canContinue = currentPreview?.status === 'ok' && !preview.isFetching && !savingNote
   const mutation = useMutation({
     mutationFn: (values: z.output<typeof correctionSchema>) => api.changeEmployeeId(employeeId, {
       new_id: values.new_id,
       reason: values.reason,
     }),
     onSuccess: (employee) => {
+      note.moveTo(employee.id)
       void qc.invalidateQueries({ predicate: (query) => query.queryKey.some(
         (part) => typeof part === 'string' && /employee|activity-statement/.test(part),
       ) })
