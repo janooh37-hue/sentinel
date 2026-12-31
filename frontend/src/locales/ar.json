@@ -8856,6 +8856,7 @@
       "closeCatalog": "إغلاق قائمة الأدوات",
       "addAria": "إضافة {{name}}",
       "sources": {
+        "today": "اليوم",
         "records": "السجلات",
         "approvals": "الاعتمادات",
         "ledger": "البريد",

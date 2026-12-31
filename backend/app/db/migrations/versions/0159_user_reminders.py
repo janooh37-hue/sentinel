@@ -33,6 +33,7 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(["owner_user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
+        sqlite_autoincrement=True,
     )
     op.create_index("ix_user_reminders_owner_due", "user_reminders", ["owner_user_id", "due_date"])
 

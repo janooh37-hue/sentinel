@@ -4748,6 +4748,8 @@ class UserReminder(Base):
             name="ck_user_reminders_link_kind",
         ),
         Index("ix_user_reminders_owner_due", "owner_user_id", "due_date"),
+        # A stale phone action must never target a replacement reminder.
+        {"sqlite_autoincrement": True},
     )
 
 

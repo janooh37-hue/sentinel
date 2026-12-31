@@ -1,3 +1,4 @@
+import { queryOptions } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import {
   AlarmClockPlus,
@@ -10,19 +11,21 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
-import type { TodayItem } from '@/lib/api'
+import { siteToday } from '@/components/employees/useAttendanceAttention'
+import { api, type TodayItem } from '@/lib/api'
 
-export function isoDate(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
+export const todayQuery = queryOptions({
+  queryKey: ['today'],
+  queryFn: ({ signal }) => api.getToday(signal),
+  meta: { dropOnRefusal: true },
+  gcTime: 0,
+  refetchOnMount: 'always',
+})
 
-export function dayDiff(iso: string): number {
-  const today = new Date(`${isoDate(new Date())}T00:00:00`)
-  const target = new Date(`${iso}T00:00:00`)
-  return Math.round((target.getTime() - today.getTime()) / 86400000)
+// Compare calendar days, not local midnights. Read the site clock once per list.
+export function daysFromToday(): (iso: string) => number {
+  const today = Date.parse(siteToday())
+  return (iso) => (Date.parse(iso) - today) / 86400000
 }
 
 const ICONS: Record<TodayItem['kind'] | 'reminder', LucideIcon> = {

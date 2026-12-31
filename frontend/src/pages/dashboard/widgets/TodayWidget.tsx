@@ -4,16 +4,16 @@ import { useTranslation } from 'react-i18next'
 
 import { WidgetEmpty, WidgetFrame } from '@/components/dashboard/WidgetFrame'
 import { useFitCount } from '@/components/dashboard/useFitCount'
-import { api } from '@/lib/api'
 import { hasResult } from '@/lib/queryFailure'
-import { dayDiff, todayIcon, todayText } from '@/pages/today/todayItems'
+import { daysFromToday, todayIcon, todayQuery, todayText } from '@/pages/today/todayItems'
 import { BIG_NUMBER, INLINE_LINK, MoreRecords, RECORD_ROW, WidgetFeedback } from './recordWidgetParts'
 import type { WidgetProps } from './types'
 
 /** The most urgent lines of the Today page. Adding and finishing reminders stays there. */
 export function TodayWidget({ tier, rows }: WidgetProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const query = useQuery({ queryKey: ['today'], queryFn: ({ signal }) => api.getToday(signal), refetchOnMount: 'always' })
+  const query = useQuery(todayQuery)
+  const dayDiff = daysFromToday()
   const list = tier === 'list' || tier === 'tall'
   const items = [
     ...(query.data?.sources ?? []).flatMap((source) =>

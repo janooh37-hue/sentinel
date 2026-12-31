@@ -8270,6 +8270,7 @@
       "closeCatalog": "Close widget catalogue",
       "addAria": "Add {{name}}",
       "sources": {
+        "today": "Today",
         "records": "Records",
         "approvals": "Approvals",
         "ledger": "Mail",

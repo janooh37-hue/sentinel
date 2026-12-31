@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from collections.abc import Callable
 from datetime import date, timedelta
 from urllib.parse import quote
@@ -11,10 +12,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.errors import AppError, NotFoundError, ValidationFailedError
-from app.core.clock import utcnow
+from app.core import clock
 from app.db.ld_org import LedgerDepartment
 from app.db.ld_tasks import LedgerDepartmentTask
-from app.db.models import BookPost, Employee, User, UserReminder
+from app.db.models import Book, BookPost, Employee, User, UserReminder
 from app.schemas.today import (
     ReminderCreate,
     ReminderRead,
@@ -35,10 +36,6 @@ from app.services.expiry_service import compute_expiry
 log = logging.getLogger(__name__)
 
 
-def _today() -> date:
-    return date.today()
-
-
 def _source_sign(db: Session, user: User, today: date) -> list[TodayItem]:
     summary = book_service.approval_summary(db, user)
     waiting: tuple[tuple[TodayItemKind, int], ...] = (
@@ -49,7 +46,7 @@ def _source_sign(db: Session, user: User, today: date) -> list[TodayItem]:
         TodayItem(
             id=f"{kind}:pending",
             kind=kind,
-            link="/books/approvals",
+            link=f"/books/approvals?tab=received&kind={kind}&status=pending",
             due_date=today,
             sort_date=today,
             count=count,
@@ -63,7 +60,7 @@ def _source_returned(db: Session, user: User, today: date) -> list[TodayItem]:
     if not perm_service.can_open_papers(db, user):
         return []
     rows, _total = book_service.approval_log_sent(
-        db, user=user, status="returned", sort="newest", limit=20, offset=0
+        db, user=user, status="returned", sort="newest", limit=sys.maxsize, offset=0
     )
     items: list[TodayItem] = []
     for row in rows:
@@ -141,11 +138,11 @@ def _source_tasks(db: Session, user: User, today: date) -> list[TodayItem]:
         .where(LedgerDepartmentTask.state.in_(("assigned", "in_progress")))
         .where(LedgerDepartmentTask.completed_at.is_(None))
         .where(LedgerDepartmentTask.archived_at.is_(None))
-        .order_by(BookPost.updated_at.desc())
-        .limit(20)
     ).all()
     items: list[TodayItem] = []
     for task, post, department in rows:
+        if ld_tasks.current_handler(db, task) != user.id:
+            continue
         if ld_tasks.authorized_post(db, user, post.id) is None:
             continue
         items.append(
@@ -173,7 +170,34 @@ _SOURCES: tuple[tuple[str, Callable[[Session, User, date], list[TodayItem]]], ..
 )
 
 
-def _reminder_read(row: UserReminder) -> ReminderRead:
+def _visible_links(db: Session, user: User, links: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """Recheck current access without changing the owner's stored reminder."""
+    visible: set[tuple[str, str]] = set()
+    people = {key for kind, key in links if kind == "employee"}
+    if people and perm_service.has_capability(db, user, "employees.view"):
+        ids = db.scalars(select(Employee.id).where(Employee.id.in_(people)))
+        visible.update(("employee", key) for key in ids)
+
+    book_ids = {key for kind, key in links if kind == "book"}
+    if book_ids and perm_service.can_open_papers(db, user):
+        # Most links are ordinary Records. Only narrower assignments need a
+        # revision check, just as when the user opens the paper itself.
+        full = book_service.full_read_access_clause(db, user)
+        stmt = select(Book, full).where(Book.id.in_(book_ids), Book.deleted_at.is_(None))
+        for book, can_read_all in db.execute(stmt):
+            if str(book.id) not in book_ids:
+                continue
+            if not can_read_all:
+                try:
+                    book_service.resolve_book_read_access(db, user, book)
+                except AppError:
+                    continue
+            visible.add(("book", str(book.id)))
+    return visible
+
+
+def _reminder_read(row: UserReminder, visible: set[tuple[str, str]]) -> ReminderRead:
+    linked = (row.link_kind, row.link_id) in visible
     effective = row.snoozed_until or row.due_date
     return ReminderRead(
         id=row.id,
@@ -182,8 +206,8 @@ def _reminder_read(row: UserReminder) -> ReminderRead:
         snoozed_until=row.snoozed_until,
         effective_date=effective,
         done_at=row.done_at,
-        link_kind=row.link_kind,
-        link_id=row.link_id,
+        link_kind=row.link_kind if linked else None,
+        link_id=row.link_id if linked else None,
         created_at=row.created_at,
     )
 
@@ -195,13 +219,15 @@ def _list_reminders(db: Session, user: User) -> list[ReminderRead]:
         .where(UserReminder.done_at.is_(None))
         .order_by(UserReminder.due_date, UserReminder.id)
     ).all()
-    out = [_reminder_read(row) for row in rows]
+    links = {(r.link_kind, r.link_id) for r in rows if r.link_kind and r.link_id}
+    visible = _visible_links(db, user, links)
+    out = [_reminder_read(row, visible) for row in rows]
     out.sort(key=lambda r: (r.effective_date, r.id))
     return out
 
 
 def today(db: Session, user: User) -> TodayRead:
-    today_date = _today()
+    today_date = clock.organization_today()
     sources: list[TodaySource] = []
     for key, fn in _SOURCES:
         try:
@@ -217,33 +243,20 @@ def today(db: Session, user: User) -> TodayRead:
     return TodayRead(sources=sources, reminders=_list_reminders(db, user))
 
 
-def _check_link(db: Session, user: User, link_kind: str, link_id: str) -> None:
-    if link_kind == "employee":
-        if not perm_service.has_capability(db, user, "employees.view"):
-            raise NotFoundError("LINK_NOT_FOUND", "Linked item not found")
-        if db.get(Employee, link_id) is None:
-            raise NotFoundError("LINK_NOT_FOUND", "Linked item not found")
-        return
-    if link_kind == "book":
-        if not perm_service.can_open_papers(db, user):
-            raise NotFoundError("LINK_NOT_FOUND", "Linked item not found")
-        try:
-            book_id = int(link_id)
-            book = book_service.get_book(db, book_id)
-            book_service.resolve_book_read_access(db, user, book)
-        except (AppError, ValueError):
-            raise NotFoundError("LINK_NOT_FOUND", "Linked item not found") from None
-        return
-    raise ValidationFailedError("LINK_KIND", "Unknown link type")
+def _link(db: Session, user: User, kind: str | None, key: str | None) -> set[tuple[str, str]]:
+    if kind is None or key is None:
+        return set()
+    return _visible_links(db, user, {(kind, key)})
 
 
 def create_reminder(db: Session, user: User, body: ReminderCreate) -> ReminderRead:
     text = body.text.strip()
     if not text:
         raise ValidationFailedError("REMINDER_TEXT", "Write the reminder first.")
-    if body.link_kind is not None and body.link_id is not None:
-        _check_link(db, user, body.link_kind, body.link_id)
-    now = utcnow()
+    visible = _link(db, user, body.link_kind, body.link_id)
+    if body.link_kind is not None and not visible:
+        raise NotFoundError("LINK_NOT_FOUND", "Linked item not found")
+    now = clock.utcnow()
     row = UserReminder(
         owner_user_id=user.id,
         text=text,
@@ -256,7 +269,7 @@ def create_reminder(db: Session, user: User, body: ReminderCreate) -> ReminderRe
     db.add(row)
     db.commit()
     db.refresh(row)
-    return _reminder_read(row)
+    return _reminder_read(row, visible)
 
 
 def _owned_reminder(db: Session, user: User, reminder_id: int) -> UserReminder:
@@ -270,17 +283,17 @@ def update_reminder(
     db: Session, user: User, reminder_id: int, body: ReminderUpdate
 ) -> ReminderRead:
     row = _owned_reminder(db, user, reminder_id)
-    now = utcnow()
+    now = clock.utcnow()
     if body.done is not None:
         row.done_at = now if body.done else None
     if body.snooze_until is not None:
         row.snoozed_until = body.snooze_until
     elif body.snooze_days is not None:
-        row.snoozed_until = _today() + timedelta(days=body.snooze_days)
+        row.snoozed_until = clock.organization_today() + timedelta(days=body.snooze_days)
     row.updated_at = now
     db.commit()
     db.refresh(row)
-    return _reminder_read(row)
+    return _reminder_read(row, _link(db, user, row.link_kind, row.link_id))
 
 
 def delete_reminder(db: Session, user: User, reminder_id: int) -> None:
