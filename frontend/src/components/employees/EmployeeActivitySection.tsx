@@ -8,6 +8,7 @@ import { EmployeeBadgeCard } from './EmployeeBadgeCard'
 import { DutyLocationActivity } from './DutyLocationActivity'
 import { StatusActivity } from './StatusActivity'
 import { StatusPill } from './StatusPill'
+import { DefaultAvatar } from './DefaultAvatar'
 import { ACTIVITY_FILTERS, type ActivityFilter } from './employeeActivityModel'
 import { EMPLOYEE_STATUSES } from './schema'
 import { ApiError, api, type EmployeeActivityItemRead, type EmployeeActivityKind, type EmployeeListItem } from '@/lib/api'
@@ -363,9 +364,6 @@ function ActivityRow({
   )
   const isAdded = item.kind === 'employee_added'
   const showEmployeeColumn = showEmployee && !isAdded
-  const initials = showEmployeeColumn
-    ? employeeName.split(' ').filter(Boolean).slice(0, 2).map((word) => word[0]).join('').toUpperCase()
-    : ''
   const addedStatus = isAdded ? EMPLOYEE_STATUSES.find((status) => status === item.status) : undefined
   const date = new Date(item.occurred_at)
   const action = isAdded || item.kind === 'duty_location' || item.kind === 'duty_cover' || item.kind === 'status' || item.kind === 'id_change'
@@ -437,7 +435,7 @@ function ActivityRow({
       </span>
       {showEmployeeColumn && (
         <span className="hidden w-[210px] shrink-0 items-center gap-2.5 md:flex lookup-phone:col-span-2 lookup-phone:col-start-2 lookup-phone:row-start-1 lookup-phone:block lookup-phone:w-auto">
-          <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary-soft text-[10.5px] font-bold text-primary-on-soft lookup-phone:hidden">{initials}</span>
+          <DefaultAvatar className="h-8 w-8 shrink-0 rounded-full overflow-hidden lookup-phone:hidden" />
           <span className="min-w-0 lookup-phone:flex lookup-phone:flex-wrap lookup-phone:items-baseline lookup-phone:gap-x-2">
             <span dir="auto" className="block truncate text-[13px] font-semibold text-foreground lookup-phone:overflow-visible lookup-phone:text-xs lookup-phone:whitespace-normal">{employeeName}</span>
             <span dir="auto" className="block font-mono text-[11px] text-faint lookup-phone:text-xs">{item.employee_id}</span>

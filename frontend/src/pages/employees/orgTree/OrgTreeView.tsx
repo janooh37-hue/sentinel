@@ -8,8 +8,9 @@ import { toast } from '@/lib/toast'
 
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ApiError, api, type OrgNodeRead } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import { bidi } from '@/lib/bidi'
 import {
   LINE_W,
@@ -405,7 +406,7 @@ export function OrgTreeView({ unit }: OrgTreeViewProps): React.JSX.Element {
               const invalidDrop = drag?.targetId === person.id && isBelow(people, person.id, drag.employee.id)
               const validDrop = drag?.targetId === person.id && !invalidDrop && person.id !== drag.employee.id
               return <div key={person.id} className="org-item" style={{ width: entry.w, height: entry.h, transform: `translate(${mirrorX(entry.x, planeWidth, rtl, entry.w)}px, ${entry.y}px)` }}><article data-person-id={person.id} tabIndex={0} className={`org-card${traced ? ' is-traced' : ''}${!matching ? ' is-dimmed' : ''}${drag?.active && drag.employee.id === person.id ? ' is-dragging' : ''}${validDrop ? ' is-drop' : ''}${invalidDrop ? ' is-nodrop' : ''}`} onPointerDown={(event) => startDrag(event, person)} onClick={(event) => { event.stopPropagation(); if (movedRef.current) { movedRef.current = false; return } setTracedId((current) => current === person.id ? null : person.id) }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setTracedId((current) => current === person.id ? null : person.id) } }}>
-                <div className="org-card-main"><span className="org-avatar">{initials(person, lang)}</span><div className="min-w-0"><p dir="auto" title={nameOf(person)}>{nameOf(person)}</p><small dir="auto" title={positionOf(person) ?? undefined}>{positionOf(person)}</small></div></div>
+                <div className="org-card-main"><span className="org-avatar"><DefaultAvatar /></span><div className="min-w-0"><p dir="auto" title={nameOf(person)}>{nameOf(person)}</p><small dir="auto" title={positionOf(person) ?? undefined}>{positionOf(person)}</small></div></div>
                 <div className="org-card-foot">
                   <span>{person.id}</span>
                   <em dir="auto" title={person.duty_post ?? undefined}>{person.duty_post}</em>
@@ -421,7 +422,7 @@ export function OrgTreeView({ unit }: OrgTreeViewProps): React.JSX.Element {
         <div className="org-zoom-bar"><button type="button" className="org-center-button" onClick={centerOnManager}><Crosshair size={15} />{t('employees.orgTree.centerManager')}</button><button type="button" onClick={() => applyTransform({ ...view, scale: Math.min(2.2, view.scale * 1.15) })} aria-label={t('employees.orgTree.zoomIn')}><ZoomIn size={16} /></button><button type="button" onClick={() => applyTransform({ ...view, scale: Math.max(0.25, view.scale / 1.15) })} aria-label={t('employees.orgTree.zoomOut')}><ZoomOut size={16} /></button><button type="button" onClick={fitView} aria-label={t('employees.orgTree.fitView')}><Shrink size={16} /></button><button type="button" onClick={toggleFullscreen} aria-label={t('employees.orgTree.fullscreen')}>{isFullscreen ? <Minimize2 size={16} /> : <Expand size={16} />}</button></div>
       </div>
       {picker && <SupervisorPicker employee={picker.employee} candidates={people} anchor={picker.anchor} boundsEl={picker.boundsEl} onClose={() => setPicker(null)} onPick={(supervisorId) => { setPicker(null); setSupervisor.mutate({ employeeId: picker.employee.id, supervisorId }) }} />}
-      {drag?.active && createPortal(<div className="org-drag-ghost" style={{ left: drag.x, top: drag.y }}><span className="org-avatar">{initials(drag.employee, lang)}</span><b dir="auto">{nameOf(drag.employee)}</b></div>, overlayHost)}
+      {drag?.active && createPortal(<div className="org-drag-ghost" style={{ left: drag.x, top: drag.y }}><span className="org-avatar"><DefaultAvatar /></span><b dir="auto">{nameOf(drag.employee)}</b></div>, overlayHost)}
     </section>
   )
 }
@@ -455,11 +456,4 @@ function connectorParts(
 function matches(person: OrgPerson, query: string): boolean {
   const term = query.trim().toLocaleLowerCase()
   return !term || [person.id, person.name_en, person.name_ar, person.position, person.position_ar, person.duty_post].filter((value): value is string => Boolean(value)).some((value) => value.toLocaleLowerCase().includes(term))
-}
-
-/** Initials of the displayed (language-appropriate) name, not always the
- *  English one — the avatar should match the name printed beside it. */
-function initials(person: OrgNodeRead, language: string): string {
-  const words = (pickEmployeeName(person, language) || person.id).trim().split(/\s+/)
-  return `${words[0]?.[0] ?? ''}${words.at(-1)?.[0] ?? ''}`.toUpperCase()
 }

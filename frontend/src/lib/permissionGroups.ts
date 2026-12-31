@@ -40,7 +40,7 @@ export interface PermissionGroupSpec {
 
 /** Every permission sits under the service it belongs to, most-used first. */
 const GROUPS: readonly PermissionGroupSpec[] = [
-  { id: 'booksLedger', main: BOOKS_LEDGER_CAP, actions: ['books.routing_admin'] },
+  { id: 'booksLedger', main: BOOKS_LEDGER_CAP, actions: ['books.ledger_team', 'books.routing_admin'] },
   // A tab of the Ledger page, so it sits beside it.
   {
     id: 'email',
@@ -51,7 +51,7 @@ const GROUPS: readonly PermissionGroupSpec[] = [
   {
     id: 'generalBook',
     services: ['General Book', 'Report'],
-    actions: ['books.create', 'books.edit', 'books.submit', 'books.templates'],
+    actions: ['books.create', 'books.author', 'books.edit', 'books.submit', 'books.templates'],
     writeCategories: true,
   },
   {
@@ -261,6 +261,7 @@ export function permissionOverrides(
 const LEDGER_WRITER_CAPS: readonly string[] = [
   'app.access',
   BOOKS_LEDGER_CAP,
+  'books.ledger_team',
   GENERATE_CAP,
   'books.create',
   'books.edit',

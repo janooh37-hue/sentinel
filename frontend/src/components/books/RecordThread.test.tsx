@@ -38,7 +38,7 @@ const BOOK: BookRead = {
   voided_at: null, edit_session: null, classification_code: '1/1', is_word_book: false,
   service_id: 'General Book', versions: [], doc_manager_has_signature: false, current_template_id: null,
   included_papers_revision: 0, included_papers_fixed_page_count: 0, included_papers_total_page_count: 0,
-  access_scope: 'full', can_write: true, can_sign: false, can_review: false,
+  access_scope: 'full', can_write: true, can_author: true, can_sign: false, can_review: false,
   confidentiality: 'general', can_send: true, can_change_confidentiality: true,
   can_forward_to_branch: false,
   can_rebuild_vehicle_letter: false,
@@ -145,7 +145,7 @@ describe('derive and reply actions', () => {
   })
 
   it('exports read-only reply actions and never carries an open dialog to a different record', async () => {
-    const { view } = mount(<Actions book={{ ...BOOK, can_write: false }} />)
+    const { view } = mount(<Actions book={{ ...BOOK, can_write: false, can_author: false }} />)
     expect(screen.getByRole('button', { name: 'Reply' })).toBeEnabled()
     await userEvent.click(screen.getByRole('button', { name: 'Create from' }))
     expect(screen.getByRole('dialog', { name: 'Create from' })).toBeVisible()
@@ -229,7 +229,7 @@ describe('derive and reply actions', () => {
 
   it('offers Reply and Create from on a received strip without losing the inbox tools', async () => {
     mount(<RecordInboxStrip book={{
-      ...BOOK, can_write: false,
+      ...BOOK, can_write: false, can_author: false,
       my_inbox: {
         id: 1, sent_by_user_id: 12, sent_by_name: 'Sender', sent_by_name_ar: 'المرسل',
         purpose: 'reply', note: null, sent_at: '2026-07-01T00:00:00Z',
@@ -317,7 +317,7 @@ describe('reference picker and thread', () => {
 
   it('does not search or expose linking when the current record is read-only or revision-scoped', () => {
     const list = vi.spyOn(api, 'listBooks')
-    const readonly = mount(<LinkRecordDialog book={{ ...BOOK, can_write: false }} open onOpenChange={vi.fn()} />)
+    const readonly = mount(<LinkRecordDialog book={{ ...BOOK, can_write: false, can_author: false }} open onOpenChange={vi.fn()} />)
     expect(readonly.view.container).toBeEmptyDOMElement()
     readonly.view.unmount()
     const limited = mount(<LinkRecordDialog book={{ ...BOOK, access_scope: 'assigned_revision' }} open onOpenChange={vi.fn()} />)
@@ -354,7 +354,7 @@ describe('reference picker and thread', () => {
 
   it('allows opening a reference without a PDF and hides unlink after write access is lost', async () => {
     vi.mocked(api.getBookThread).mockResolvedValue([{ ...REFERENCE, current_document_id: null }])
-    mount(<RecordThreadSection book={{ ...BOOK, can_write: false }} />)
+    mount(<RecordThreadSection book={{ ...BOOK, can_write: false, can_author: false }} />)
     const refs = await screen.findByRole('region', { name: 'References' })
     expect(within(refs).getByRole('link', { name: /REF-8/ })).toHaveAttribute('href', '/books/8')
     expect(within(refs).queryByRole('link', { name: 'Open PDF' })).toBeNull()

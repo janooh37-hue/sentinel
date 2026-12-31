@@ -4,20 +4,23 @@ import { useTranslation } from 'react-i18next'
 
 import { WidgetEmpty, WidgetFrame } from '@/components/dashboard/WidgetFrame'
 import { useFitCount } from '@/components/dashboard/useFitCount'
-import { api } from '@/lib/api'
 import { hasResult } from '@/lib/queryFailure'
-import { dayDiff, todayIcon, todayText } from '@/pages/today/todayItems'
+import { useCapabilities } from '@/lib/useCapabilities'
+import { canShowSource, daysFromToday, todayIcon, todayQuery, todayText } from '@/pages/today/todayItems'
 import { BIG_NUMBER, INLINE_LINK, MoreRecords, RECORD_ROW, WidgetFeedback } from './recordWidgetParts'
 import type { WidgetProps } from './types'
 
 /** The most urgent lines of the Today page. Adding and finishing reminders stays there. */
 export function TodayWidget({ tier, rows }: WidgetProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const query = useQuery({ queryKey: ['today'], queryFn: ({ signal }) => api.getToday(signal), refetchOnMount: 'always' })
+  const query = useQuery(todayQuery)
+  const { has } = useCapabilities()
+  const sources = query.data?.sources.filter(source => canShowSource(source.key, has)) ?? []
+  const dayDiff = daysFromToday()
   const list = tier === 'list' || tier === 'tall'
   const items = [
-    ...(query.data?.sources ?? []).flatMap((source) =>
-      (source.items ?? []).map((item) => ({
+    ...sources.flatMap((source) =>
+      (source.items ?? []).filter(item => item.kind !== 'sign' || has('books.approve')).map((item) => ({
         id: item.id, date: item.sort_date, to: item.link, Icon: todayIcon(item.kind), ...todayText(item, t, i18n.language),
       })),
     ),
@@ -29,7 +32,7 @@ export function TodayWidget({ tier, rows }: WidgetProps): React.JSX.Element {
     .filter((item) => dayDiff(item.date) <= 7)
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
   const late = items.filter((item) => dayDiff(item.date) < 0).length
-  const failed = query.data?.sources.some((source) => !source.ok) ?? false
+  const failed = sources.some((source) => !source.ok)
   const { listRef, visibleCount } = useFitCount(Math.min(items.length, rows))
   return (
     <WidgetFrame query={query} title={t('nav.today')} count={list && hasResult(query) ? items.length : undefined} viewAllTo="/today" compact={tier === 'glance'}>

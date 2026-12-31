@@ -39,11 +39,11 @@ export function MobileTopBar({
       // both sides, which keeps the bar symmetric and direction-agnostic.
       // Vertical padding: 0.25rem of breathing room above and below the 44px controls, on top of the status-bar
       // / notch inset. The phone popover height cap (headerPopover.ts) mirrors this arithmetic: change both together.
-      // Below 180 CSS px (a 360px phone at 200% browser zoom) the gaps and side padding collapse so three 44px
-      // targets still fit instead of widening the page.
+      // At high zoom, compress gaps first, then give search its own 44px row.
+      // Reserve it outside the bar so the popover anchor and height cap stay in sync.
       // No `md:hidden`: App renders this bar from a px query (useIsMobile, 767px), and `md` is 48rem, which moves with
       // the BROWSER's default font size (576px at 12px): the bar must not hide itself on the strength of another breakpoint.
-      className="relative flex items-center gap-2 border-b border-border/80 bg-background px-[max(0.75rem,var(--safe-left),var(--safe-right))] pb-1 pt-[calc(var(--safe-top)+0.25rem)] text-foreground max-[180px]:gap-0 max-[180px]:px-[max(0.25rem,var(--safe-left),var(--safe-right))] [&>div>div>button]:text-foreground [&>div>div>button:hover]:bg-surface-tinted [&>div>div>button]:active:scale-95 [&>div>div>button]:transition-transform [&>div>div>button]:motion-reduce:transform-none"
+      className={`relative flex shrink-0 items-center gap-2 border-b border-border/80 bg-background px-[max(0.75rem,var(--safe-left),var(--safe-right))] pb-1 pt-[calc(var(--safe-top)+0.25rem)] text-foreground max-[288px]:gap-0 max-[288px]:px-[max(0.25rem,var(--safe-left),var(--safe-right))] [&>div>div>button]:text-foreground [&>div>div>button:hover]:bg-surface-tinted [&>div>div>button]:active:scale-95 [&>div>div>button]:transition-transform [&>div>div>button]:motion-reduce:transform-none ${onSearch ? 'max-[200px]:mb-[44px]' : ''}`}
     >
       {/* Targets are 44 CSS px, not rem: they must stay 44px at any text size, and three rem-scaled targets
           (66px at Aa24, 88px at 200% root text) pushed the avatar off a 320px screen. */}
@@ -70,12 +70,13 @@ export function MobileTopBar({
           type="button"
           onClick={onSearch}
           aria-label={t('palette.open')}
-          className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-foreground hover:bg-surface-tinted active:scale-95 transition-transform motion-reduce:transform-none"
+          className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg text-foreground hover:bg-surface-tinted active:scale-95 transition-transform motion-reduce:transform-none max-[200px]:absolute max-[200px]:inset-x-0 max-[200px]:top-full max-[200px]:z-10 max-[200px]:rounded-none max-[200px]:border-b max-[200px]:bg-background"
         >
           <Search className="h-[22px] w-[22px]" strokeWidth={1.8} aria-hidden />
+          <span className="hidden text-sm max-[200px]:inline">{t('common.search')}</span>
         </button>
       )}
-      <div className="flex shrink-0 items-center gap-1.5 max-[180px]:gap-0 [&>div>button]:flex [&>div>button]:min-h-[44px] [&>div>button]:min-w-[44px] [&>div>button]:items-center [&>div>button]:justify-center [&>div>button]:p-0 [&>div>button]:leading-none">
+      <div className="flex shrink-0 items-center gap-1.5 max-[288px]:gap-0 [&>div>button]:flex [&>div>button]:min-h-[44px] [&>div>button]:min-w-[44px] [&>div>button]:items-center [&>div>button]:justify-center [&>div>button]:p-0 [&>div>button]:leading-none">
         {scopedRoleOf(user) !== 'inmate_reporter' ? <NavBellPopover phone /> : null}
         <AccountMenu
           phone

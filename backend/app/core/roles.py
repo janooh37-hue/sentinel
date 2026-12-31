@@ -17,13 +17,18 @@ ADMIN_ROLE: Final[str] = "admin"
 MANAGER_ROLE: Final[str] = "manager"
 OPERATOR_ROLE: Final[str] = "operator"
 # Stored-only roles (never derived): an administrator explicitly assigns them.
-# Both are scoped roles with a fixed capability ceiling; see core.scoped_roles.
+# These two are scoped roles with a fixed capability ceiling; see core.scoped_roles.
 # inmate_reporter files/tracks Inmate Conduct Violations reports under a fixed,
 # admin-bound G number (core.permissions.INMATE_REPORTER_CAPS).
 INMATE_REPORTER_ROLE: Final[str] = "inmate_reporter"
 # fleet_reporter runs the fleet hub and authors vehicle papers under their own
 # name (core.permissions.FLEET_REPORTER_CAPS), routed to an admin-set line manager.
 FLEET_REPORTER_ROLE: Final[str] = "fleet_reporter"
+# correspondent (guards and supervisors) writes General Books and Reports under
+# their own name and works in Books Ledger. Stored-only like the two above, but
+# not scoped: scoped roles are closed out of Books Ledger. Their job position,
+# not the role, decides the review route (services.ld_org).
+CORRESPONDENT_ROLE: Final[str] = "correspondent"
 
 # Substrings that mark an employee as a manager. Casefold comparison.
 _MANAGER_TOKENS: Final[tuple[str, ...]] = (
@@ -52,6 +57,7 @@ def derive_role(employee: Employee, admin_employee_id: str | None) -> str:
 
 __all__ = [
     "ADMIN_ROLE",
+    "CORRESPONDENT_ROLE",
     "FLEET_REPORTER_ROLE",
     "INMATE_REPORTER_ROLE",
     "MANAGER_ROLE",

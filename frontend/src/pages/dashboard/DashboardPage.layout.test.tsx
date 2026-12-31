@@ -191,6 +191,8 @@ describe('packed per-user dashboard', () => {
     expect(more).toContainElement(widget('drafts'))
     expect(more).toContainElement(widget('expiring_soon'))
     expect(more).toContainElement(widget('ledger'))
+    await customize()
+    expect(screen.getByRole('heading', { level: 5, name: i18n.t('nav.today') })).toBeVisible()
   })
 
   it('does not replace a failed private layout with defaults or let them overwrite it', async () => {

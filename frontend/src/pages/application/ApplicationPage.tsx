@@ -33,7 +33,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ChevronDown, ChevronLeft, ChevronRight, Eye, Mail, Pencil, QrCode, RotateCcw, Search, ArrowRight, ArrowLeft } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { searchKey } from '@/lib/searchKey'
@@ -103,8 +103,9 @@ import { TRAINING_PATH, TRAINING_VIEW_CAP } from '@/lib/training'
 import { canViewDutyCover, DUTY_COVER_SERVICE_PATH } from '@/lib/dutyCover'
 import { prefetchRouteForPath } from '@/lib/prefetchRoute'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { OwnReportSigner } from '@/components/application/OwnReportSigner'
 import { canViewFridayDuty, fridayDutyHref } from '@/lib/fridayDutyAccess'
-import { RECORDS_CAP, canOpenPapers, canSendEmail, canWriteCategory } from '@/lib/paperAccess'
+import { RECORDS_CAP, canOpenPapers, canSendEmail, canWriteCategory, editsOnlyOwnPapers } from '@/lib/paperAccess'
 import { canUseDocumentServices } from '@/lib/servicePermissions'
 import { useIsMobile } from '@/lib/useIsMobile'
 
@@ -260,6 +261,9 @@ function StandardApplicationPage(): React.JSX.Element {
   // A saved revision drops `revise` from the address and stays on its form.
   const [filed, setFiled] = useState<{ place: string; revision: string } | null>(null)
   if (filed && (filed.place !== place || (revision && revision !== filed.revision))) setFiled(null)
+
+  // A Report is corrected in Word from its record; this form would start a second one.
+  if (slug?.toLowerCase() === 'report' && /^\d+$/.test(revision)) return <Navigate to={`/books/${revision}`} replace />
 
   // A new destination, employee, account or revision gets its own form, upload callbacks and jobs.
   return (
@@ -522,6 +526,11 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       (selectedTemplate !== 'Report' || !['recipient_picker', 'recipient_multi_picker'].includes(field.type)),
     )
     schema.needs_manager = false
+  }
+  // Their Report carries their own name and signature: nothing to pick or switch off.
+  const ownSigner = selectedTemplate === 'Report' && editsOnlyOwnPapers(has, operator) ? operator ?? null : null
+  if (schema && ownSigner) {
+    schema.fields = schema.fields.filter((field) => field.id !== 'signer_id' && field.id !== 'sign')
   }
   const messageTemplates = useMessageTemplates(selectedTemplate !== null)
   // Template tabs exist only for users who may edit them (see the permissions skill).
@@ -1072,8 +1081,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
         createWordBook({
           subject: String(values.subject ?? '').trim(),
           recipient_id: scoped ? null : (values.recipient_id as number | null | undefined) ?? null,
-          signer_employee_id: String(values.signer_id ?? ''),
-          sign: values.sign !== false,
+          signer_employee_id: ownSigner ? ownSigner.employee_id ?? '' : String(values.signer_id ?? ''),
+          sign: ownSigner !== null || values.sign !== false,
           date: (values.report_date as string | undefined) ?? null,
           cc: [],
           confidentiality,
@@ -2063,6 +2072,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                       {!isAdminCategory && (
                         <EmployeeHeader selectedId={selectedEmployee} onSelect={handleSelectEmployee} />
                       )}
+                      {ownSigner && <OwnReportSigner user={ownSigner} />}
                       <FieldDefaultContext.Provider value={noteFieldDefault}>
                       <FieldLoadingContext.Provider value={holdForm}>
                         <TemplateForm

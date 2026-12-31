@@ -537,7 +537,9 @@ def _permission_read(db: Session, user: User) -> UserPermissionRead:
 
 @router.get("/roles/{role}/permissions", response_model=RolePermissionRead)
 def get_role_permissions(
-    role: Literal["operator", "manager", "admin", "inmate_reporter", "fleet_reporter"],
+    role: Literal[
+        "operator", "manager", "admin", "inmate_reporter", "fleet_reporter", "correspondent"
+    ],
     _admin: Annotated[User, Depends(require_admin)],
     db: Annotated[Session, Depends(get_db)],
 ) -> RolePermissionRead:

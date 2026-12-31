@@ -105,7 +105,7 @@ export function resolveLayout(saved: SavedLayout | null | undefined): ResolvedDa
     seen.add('quick_actions')
   }
   for (const id of WIDGET_IDS) {
-    if (!seen.has(id)) kept.push({ id, visible: false, order: kept.length, size: DEFAULT_SIZES[id] })
+    if (!seen.has(id)) kept.push({ id, visible: id === 'today', order: kept.length, size: DEFAULT_SIZES[id] })
   }
   const actionSeen = new Set<string>()
   const quick_actions: DashboardQuickActionConfig[] = []

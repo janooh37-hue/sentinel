@@ -92,6 +92,7 @@ def directory(db: Session, actor: User) -> LedgerDirectory:
     return LedgerDirectory(
         departments=keys,
         mine=roster.departments.get(actor.id, []),
+        inbox=org.inbox_departments(db, actor),
         people=[p for p in _people(roster) if p.id != actor.id],
         chat_ids=[
             user.id

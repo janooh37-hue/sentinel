@@ -359,6 +359,8 @@
       "copyRef": "Copy reference",
       "focus": "Focus on document",
       "sign": "Sign & approve (opens confirm)",
+      "return": "Return for changes (opens reason)",
+      "later": "Later (skip paper)",
       "mark": "Mark up",
       "zoom": "Zoom in / out / fit",
       "back": "Back · close · exit focus",
@@ -4598,7 +4600,8 @@
       "daysAgo_other": "{{count}} days ago",
       "previewTitle": "Document preview",
       "previewThumb": "Preview document {{ref}}",
-      "openRecord": "Open full record"
+      "openRecord": "Open full record",
+      "startSigning": "Start signing"
     },
     "approval": {
       "awaitingTitle": "Books · awaiting your approval",
@@ -4699,7 +4702,42 @@
       "stateAwaitingReview": "Awaiting review",
       "signing": "Signing…",
       "returning": "Returning…",
-      "rejecting": "Rejecting…"
+      "rejecting": "Rejecting…",
+      "runHiddenPaper": "Paper hidden",
+      "runRecorded": "The server had already recorded your decision",
+      "runLoadingPages": "View every page before signing.",
+      "runTitle": "Signing",
+      "runPaperOf": "Paper {{current}} of {{total}}",
+      "runProgress": "Progress",
+      "runStop": "Stop here",
+      "runSkip": "Skip",
+      "runList": "Papers to sign",
+      "runSkipped": "Skipped",
+      "runZoom": "Paper size",
+      "runNextPaper": "Next paper",
+      "runReturnedBefore": "You returned an earlier version",
+      "runReturnReason": "Return reason",
+      "runReturnedOn": "Returned {{date}}",
+      "runNoPermission": "You no longer have permission to act on this paper.",
+      "runRevisionChanged": "This paper has a newer revision. Open the worklist to see the current revision.",
+      "runAlreadyDecided": "This paper has already been decided.",
+      "runNotYourStep": "This approval stage is no longer yours to sign.",
+      "runVoided": "This paper was voided.",
+      "runAccessLost": "You no longer have access to this paper.",
+      "runNoLongerSignable": "This paper is no longer waiting for your signature.",
+      "runEndAllDone": "All papers are done",
+      "runEndOfList": "End of the list",
+      "runCountSigned": "Signed: {{total}}",
+      "runCountReturned": "Returned: {{total}}",
+      "runCountRejected": "Rejected: {{total}}",
+      "runCountForwarded": "Forwarded: {{total}}",
+      "runCountLater": "Left for later: {{total}}",
+      "runCountUnavailable": "No longer waiting: {{total}}",
+      "runAgain": "Go through them again",
+      "runBackToWorklist": "Back to worklist",
+      "runNothingWaiting": "Nothing is waiting for your signature.",
+      "runForwarded": "Forwarded to branch manager",
+      "runNoLonger": "No longer waiting"
     },
     "annotations": {
       "pin": "Pin",
@@ -7098,6 +7136,51 @@
     },
     "expiryDate": "Expiry",
     "empty": "No expiring documents match your filters.",
+    "board": {
+      "viewLabel": "Expiry view",
+      "viewBoard": "Board",
+      "viewList": "List",
+      "title": "Renewals",
+      "subtitle": "Emirates IDs and passports due for renewal, and where each one stands.",
+      "trainingNote": "Training certificates are renewed by another course and stay in the list.",
+      "stages": {
+        "needs_action": "Needs action",
+        "told": "Employee told",
+        "with_authority": "With the authority",
+        "renewed": "Renewed (last 30 days)"
+      },
+      "daysLeft_one": "{{count}} day left",
+      "daysLeft_other": "{{count}} days left",
+      "daysLate_one": "{{count}} day late",
+      "daysLate_other": "{{count}} days late",
+      "dueToday": "Expires today",
+      "noNews_one": "No news for {{count}} day",
+      "noNews_other": "No news for {{count}} days",
+      "tell": "Tell employee",
+      "markTold": "Message sent. Mark as told",
+      "remind": "Remind",
+      "move": "Move",
+      "update": "Scan renewed documents",
+      "moved": "Moved to: {{stage}}",
+      "changed": "This card changed. The board was refreshed.",
+      "noPhone": "No mobile number on file",
+      "needsBroadcast": "Sending messages needs the announcements permission",
+      "needsEdit": "Changing stages needs employee edit permission",
+      "messageTitle": "Message to {{name}}",
+      "messageCheck": "Check it before it is sent.",
+      "send": "Send",
+      "sent": "Message sent",
+      "sendFailed": "Message not sent. The stage did not change.",
+      "sendUnknown": "Could not confirm the message was sent. Check the employee's Messages before sending it again.",
+      "noDateTitle": "No date recorded: {{total}}",
+      "noDateHint": "Active staff missing an Emirates ID or passport expiry date.",
+      "addDate": "Add date",
+      "newDate": "Enter new date",
+      "messageClosed": "The message was not sent: this card or your permissions changed. Check the card and open it again.",
+      "addDateFor": "Add {{doc}} expiry for {{name}}",
+      "emptyColumn": "Nothing here",
+      "noCards": "No renewals match your filters."
+    },
     "bellTitle": "Expiring documents",
     "bellCount": "{{count}} urgent"
   },
@@ -7122,6 +7205,9 @@
     "openNewTab": "Open in new tab"
   },
   "errors": {
+    "reportWordOnly": "Your account writes Reports only in Word.",
+    "bookChanged": "This record changed while it was being saved. Reload it and try again.",
+    "reportSignatureRequired": "Save your signature before writing a Report.",
     "generic": "Something went wrong",
     "network": "Could not reach the server",
     "managerInactive": "The chosen signing manager is no longer active. Choose another manager.",
@@ -7757,6 +7843,11 @@
     }
   },
   "application": {
+    "ownSigner": {
+      "label": "Signer",
+      "signatureAlt": "Your signature",
+      "add": "Add your signature"
+    },
     "title": "Application",
     "eyebrow": "Documents",
     "heading": "Generate document",
@@ -8278,6 +8369,7 @@
       "closeCatalog": "Close widget catalogue",
       "addAria": "Add {{name}}",
       "sources": {
+        "today": "Today",
         "records": "Records",
         "approvals": "Approvals",
         "ledger": "Mail",
@@ -9391,7 +9483,9 @@
         "inmate_reporter": "Inmate violation reporter",
         "inmate_reporterHint": "Create and track inmate violation reports",
         "fleet_reporter": "Fleet reporter",
-        "fleet_reporterHint": "Manage fleet records and submit vehicle papers for approval"
+        "fleet_reporterHint": "Manage fleet records and submit vehicle papers for approval",
+        "correspondent": "Correspondence author",
+        "correspondentHint": "For guards and supervisors: Books Ledger, General Books and Reports. They open only papers they wrote, received or review."
       }
     },
     "active": {
@@ -9499,7 +9593,8 @@
       "manager": "Manager",
       "operator": "Operator",
       "inmate_reporter": "Inmate violation reporter",
-      "fleet_reporter": "Fleet reporter"
+      "fleet_reporter": "Fleet reporter",
+      "correspondent": "Correspondence author"
     },
     "lineManager": {
       "label": "Line manager",
@@ -12251,7 +12346,6 @@
       "open_approvals": "Open approvals",
       "new_leave": "New leave request",
       "new_letter": "New letter",
-      "new_paper": "New paper",
       "open_scans": "Open the scan inbox"
     }
   },

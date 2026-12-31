@@ -46,20 +46,12 @@ import {
 } from '@/pages/application/statistics/registerModel'
 import { useInmateAwaitingClose } from '@/pages/application/statistics/useInmateRegister'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import { EmptyState } from '@/components/ui/empty-state'
 import { NavBell } from './NavBell'
 import { headerPopoverStyle } from './headerPopover'
 import { usePopoverFocus } from './usePopoverFocus'
 import { useBellDismissals } from './useBellDismissals'
-
-function initialsOf(name: string | null | undefined, fallback: string): string {
-  const source = (name ?? '').trim() || fallback
-  if (!source) return '·'
-  const parts = source.split(/[\s._-]+/).filter(Boolean)
-  if (parts.length === 0) return source[0]?.toUpperCase() ?? '·'
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase()
-  return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase()
-}
 
 function shortDateLabel(iso: string, locale: string): string {
   // Mail-app stamp: time if today, "dd MMM" if older, in the selected UI
@@ -915,7 +907,6 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
                   item.counterparty_name?.trim() ||
                   item.counterparty ||
                   ''
-                const initials = initialsOf(displayName, item.counterparty)
                 return (
                   <li key={item.id} className="border-b border-hairline last:border-b-0">
                     <button
@@ -926,9 +917,9 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
                       }}
                       className="flex w-full items-start gap-3 px-4 py-3 @max-[13rem]:flex-wrap @max-[13rem]:px-3 text-start transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
-                      <Avatar className="h-8 w-8 bg-primary-soft text-primary">
-                        <AvatarFallback className="text-[0.72em] font-semibold">
-                          {initials}
+                      <Avatar className="h-8 w-8">
+                        <AvatarFallback>
+                          <DefaultAvatar />
                         </AvatarFallback>
                       </Avatar>
                       <div className="flex min-w-0 flex-1 flex-col @max-[13rem]:order-last @max-[13rem]:basis-full">

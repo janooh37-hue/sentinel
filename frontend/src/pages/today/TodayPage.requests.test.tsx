@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
@@ -8,6 +8,7 @@ import i18n from '@/lib/i18n'
 import { TodayPage } from './TodayPage'
 
 const access = vi.hoisted(() => ({ requests: false }))
+vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: { id: 1 } }) }))
 vi.mock('@/lib/useCapabilities', () => ({
   useCapabilities: () => ({ has: (cap: string) => cap === 'portal.manage' && access.requests }),
 }))
@@ -20,7 +21,7 @@ it('shows the empty Requests filter only while the operator can answer requests'
   vi.spyOn(api, 'getToday').mockResolvedValue({ sources: [], reminders: [] })
   const page = () => (
     <QueryClientProvider client={client}>
-      <MemoryRouter><TodayPage /></MemoryRouter>
+      <RouterProvider router={createMemoryRouter([{ path: '/', element: <TodayPage /> }])} />
     </QueryClientProvider>
   )
   access.requests = true

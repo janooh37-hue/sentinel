@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { OFFICE_UNIT, isFemaleStaff, unitLabel } from '@/lib/dutyUnits'
 import { ArrowLeftRight, Upload } from 'lucide-react'
-import { differenceInDays, parseISO } from 'date-fns'
+import { differenceInCalendarDays, parseISO } from 'date-fns'
 import { toast } from '@/lib/toast'
 
 import { IdentityDocCard } from '@/components/employees/IdentityDocCard'
@@ -71,7 +71,7 @@ const WORK_LABELS: Readonly<Record<string, string>> = {
 // Returns days remaining until expiry if within [0, 90] days, otherwise null.
 function nearExpiryDays(dateStr: string | null | undefined): number | null {
   if (!dateStr) return null
-  const days = differenceInDays(parseISO(dateStr), new Date())
+  const days = differenceInCalendarDays(parseISO(dateStr), new Date())
   return days >= 0 && days <= 90 ? days : null
 }
 

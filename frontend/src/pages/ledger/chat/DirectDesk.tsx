@@ -39,7 +39,7 @@ function ChatRow({ row, selected, today, onClick }: {
       <button type="button" data-chat-id={row.id} aria-current={selected || undefined} onClick={onClick}
         className={cn('flex min-h-[4.5rem] w-full items-center gap-3 px-3 py-2 text-start hover:bg-surface-tinted focus-visible:-outline-offset-2 sm:px-4',
           selected && 'bg-primary-soft hover:bg-primary-soft')}>
-        <DirectAvatar name={name} />
+        <DirectAvatar />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
             <bdi className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</bdi>
@@ -98,7 +98,7 @@ function ContactPicker({ contacts, onClose, onPick }: {
                 <button type="button" disabled={start.isPending}
                   onClick={() => start.mutate(person.id, { onSuccess: result => onPick(result.id) })}
                   className="flex min-h-14 w-full items-center gap-3 rounded px-1.5 text-start hover:bg-surface-tinted disabled:opacity-60">
-                  <DirectAvatar name={name} />
+                  <DirectAvatar />
                   <span className="min-w-0 flex-1">
                     <bdi className="block truncate text-sm font-semibold">{name}</bdi>
                     {position && <bdi className="block truncate text-xs text-muted-foreground">{position}</bdi>}

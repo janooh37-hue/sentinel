@@ -268,6 +268,13 @@ widen; everything outside the ceiling is absent for its users. The inmate report
 and the Fleet reporter are scoped roles.
 _Avoid_: Restricted user, limited operator, custom role
 
+**Correspondence author**:
+A guard or supervisor who writes General Books and Reports under their own name and
+works in Books Ledger. They open only papers they wrote, received or review; their job
+position, not the role, decides the review route and whether they see their
+department's shared correspondence.
+_Avoid_: Ledger user, guard account, scoped role
+
 **Line manager**:
 The approving account an administrator assigns to one Fleet reporter account; that
 reporter's papers go to it first. It is chosen by the administrator, never by the

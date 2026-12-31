@@ -22,7 +22,7 @@ import {
 import { approvalStageLabel, approverStep } from '@/components/books/reviewers'
 import { parseUtcMs } from '@/lib/time'
 import { pickEmployeeName } from '@/lib/employeeName'
-import { canSendEmail } from '@/lib/paperAccess'
+import { canAuthorBook, canSendEmail } from '@/lib/paperAccess'
 
 import { deleteBlockReason, deleteReasonKey, isDeleteDraft } from './recordDelete'
 import { reportReviewOf } from './bookStateLabel'
@@ -274,6 +274,7 @@ function buildNextStep(book: BookRead, ctx: NextStepContext): NextStep {
   const canEditScopedWord =
     scoped && ctx.canGenerate && ctx.reporterAction !== 'read-only' &&
     (isInmateReport || book.is_word_book || book.service_id === 'Report')
+  const canAuthor = ctx.canEdit || canAuthorBook(book, ctx.has)
   const canApprove = ctx.has('books.approve')
   const canSubmitBook = ctx.has('books.submit') && book.can_write
   const canScan = ctx.has('documents.scan') && book.can_write
@@ -288,7 +289,7 @@ function buildNextStep(book: BookRead, ctx: NextStepContext): NextStep {
   // A newly reserved Word draft has no revision until the first Finish.
   const canWord = book.can_write && book.access_scope === 'full' &&
     (ctx.canMutateCurrent || (!current && book.selected_version_id == null)) &&
-    (scoped ? canEditScopedWord : ctx.canEdit)
+    (scoped ? canEditScopedWord : canAuthor)
   const canSend =
     canSubmitBook &&
     ctx.canMutateCurrent &&
@@ -306,7 +307,7 @@ function buildNextStep(book: BookRead, ctx: NextStepContext): NextStep {
     !scopedFleetLetter &&
     ctx.canGenerate &&
     ctx.canMutateCurrent &&
-    (scoped ? ctx.reporterAction === 'edit-submit' : ctx.canEdit)
+    (scoped ? ctx.reporterAction === 'edit-submit' : canAuthor)
   // The same template reason as Revise; "reporter locked" is moot here —
   // `canContinue` already requires the reporter's edit rights.
   const continueBlock = reviseBlockReason(book, ctx)
@@ -477,7 +478,7 @@ function buildNextStep(book: BookRead, ctx: NextStepContext): NextStep {
       const reviseKey = reviseReasonKey(reviseBlockReason(book, ctx))
       const canRebuildReturned = state === 'returned' && canRebuild
       const canRevise = !scopedFleetLetter && book.can_write && ctx.canGenerate &&
-        (scoped ? ctx.reporterAction === 'correct-resubmit' : ctx.canEdit)
+        (scoped ? ctx.reporterAction === 'correct-resubmit' : canAuthor)
       const canResubmit = state === 'returned' && scoped && !scopedFleetLetter && !isInmateReport && canSend &&
         (book.service_id === 'General Book' || book.service_id === 'Report')
       return step(

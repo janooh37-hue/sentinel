@@ -239,7 +239,7 @@ def targets(
         raise ValidationFailedError("POST_CLEARANCE", "Every recipient needs Secret clearance.")
     recipients = dict.fromkeys(named)
     for destination in destinations:
-        members = ld_org.members(db, destination)
+        members = ld_org.inbox_members(db, destination)
         if not members:
             raise ValidationFailedError(
                 "POST_DESTINATION", "Choose a department with eligible recipients."

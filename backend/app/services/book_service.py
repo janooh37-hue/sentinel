@@ -56,7 +56,7 @@ from app.core.form_kind import (
     word_draft_service,
 )
 from app.core.form_policy import BRANCH_MANAGER_STAGE_FORMS, BRANCH_SIGNED_FORMS
-from app.core.permissions import WRITE_CATEGORY_CAP_PREFIX
+from app.core.permissions import WRITE_CATEGORY_CAP_PREFIX, default_caps_for_role
 from app.core.record_categories import (
     LEGACY_CATEGORY_RECORD_CATEGORY,
     SERVICE_RECORD_CATEGORY,
@@ -1372,6 +1372,90 @@ def require_scoped_word_access(db: Session, user: User, book_id: int) -> Book:
     return require_inmate_report_word_access(db, user, book_id)
 
 
+def may_author(db: Session, user: User, book: Book | None = None) -> bool:
+    """``books.edit``, or ``books.author`` on a paper the user created.
+
+    Without ``book``, whether the user may write papers at all. Record access is
+    the caller's to check."""
+    return perm_service.has_capability(db, user, "books.edit") or (
+        perm_service.has_capability(db, user, "books.author")
+        and (book is None or book.created_by_user_id == user.id)
+    )
+
+
+def require_author_access(db: Session, user: User, book: Book | None = None) -> None:
+    """403 unless ``may_author``."""
+    if not may_author(db, user, book):
+        raise AppError(
+            "FORBIDDEN",
+            "Missing capability: books.edit",
+            http_status=403,
+            details={"capability": "books.edit"},
+        )
+
+
+def revision_token(book: Book) -> tuple[object, ...]:
+    """What a revision starts from. A draft saved in place keeps its version and gets
+    a new document, so both count."""
+    latest = book.versions[-1] if book.versions else None
+    return (
+        book.approval_state,
+        latest.id if latest is not None else None,
+        latest.document_id if latest is not None else None,
+        book.confidentiality,
+        book.deleted_at,
+        book.voided_at,
+        list(book.merged_attachment_paths or []),
+    )
+
+
+def require_unchanged(db: Session, book: Book, started_from: tuple[object, ...]) -> None:
+    """Take the write lock and refuse a revision whose paper moved on meanwhile.
+
+    A revision reads the paper, then converts it, which takes seconds. A decision saved
+    in between must not end up on a text nobody approved, and another save must not be
+    lost. ``started_from`` is the paper's ``revision_token`` before the conversion."""
+    begin_immediate_if_idle(db)
+    db.refresh(book)
+    db.expire(book, ["versions"])
+    if book.versions:
+        db.refresh(book.versions[-1])
+    if revision_token(book) != started_from:
+        raise AppError(
+            "BOOK_CHANGED",
+            "This record changed while it was being saved. Reload it and try again.",
+            http_status=409,
+        )
+
+
+def edits_only_own_papers(db: Session, user: User) -> bool:
+    """``books.author`` without ``books.edit``. Denying ``books.author`` to a role that
+    starts with it takes editing away, never the rules that come with it."""
+    return not perm_service.has_capability(db, user, "books.edit") and (
+        perm_service.has_capability(db, user, "books.author")
+        or "books.author" in default_caps_for_role(user.role)
+    )
+
+
+def signs_only_own_reports(db: Session, user: User) -> bool:
+    """The user's Reports always carry their own name and signature: every scoped
+    role, and anyone who edits only their own papers."""
+    return is_scoped_role(user) or edits_only_own_papers(db, user)
+
+
+def require_included_papers_access(db: Session, user: User) -> None:
+    """Included papers belong to a paper's creator, but someone who edits only their
+    own papers attaches files while writing: a later change would alter a paper that
+    is already signed without a new approval."""
+    if edits_only_own_papers(db, user):
+        raise AppError(
+            "FORBIDDEN",
+            "Missing capability: books.edit",
+            http_status=403,
+            details={"capability": "books.edit"},
+        )
+
+
 def require_revise_access(
     db: Session, user: User, book: Book | None, *, service_id: str | None = None
 ) -> BookVersion | None:
@@ -1388,13 +1472,7 @@ def require_revise_access(
         version = require_fleet_write_access(db, user, book, action="revise")
         require_write_category(db, user, book, service_id=service_id)
         return version
-    if not perm_service.has_capability(db, user, "books.edit"):
-        raise AppError(
-            "FORBIDDEN",
-            "Missing capability: books.edit",
-            http_status=403,
-            details={"capability": "books.edit"},
-        )
+    require_author_access(db, user, book)
     if book is not None:
         require_full_book_access(db, user, book, write=True)
         require_write_category(db, user, book, service_id=service_id)
@@ -1848,8 +1926,11 @@ def get_book_detail(db: Session, book_id: int, *, include_deleted: bool = False)
     return row
 
 
-def _get_book_with_versions(db: Session, book_id: int) -> Book:
+def _get_book_with_versions(db: Session, book_id: int, *, lock_for_decision: bool = False) -> Book:
     """get_book + eager-load versions and their steps (approval write paths)."""
+    if lock_for_decision:
+        # Even a preloaded pending step can have been signed in another session.
+        begin_immediate_if_idle(db)
     stmt = (
         select(Book)
         .options(
@@ -1857,6 +1938,7 @@ def _get_book_with_versions(db: Session, book_id: int) -> Book:
             selectinload(Book.versions).selectinload(BookVersion.annotations),
         )
         .where(Book.id == book_id)
+        .execution_options(populate_existing=lock_for_decision)
     )
     book = db.execute(stmt).scalars().first()
     if book is None or book.deleted_at is not None:
@@ -2581,6 +2663,15 @@ def _require_current_revision(
     return version
 
 
+def _require_shown_package(book: Book, package_revision: int | None) -> None:
+    if package_revision is not None and book.included_papers_revision != package_revision:
+        raise AppError(
+            "REVISION_CHANGED",
+            "The pages of this paper changed. Read it again before signing.",
+            http_status=409,
+        )
+
+
 def _require_assignment_action(
     db: Session,
     book: Book,
@@ -2625,7 +2716,7 @@ def decide_step(
             "USE_SIGN_TO_APPROVE",
             "Approval is via sign_book, not decide_step",
         )
-    book = _get_book_with_versions(db, book_id)
+    book = _get_book_with_versions(db, book_id, lock_for_decision=True)
     _require_current_revision(db, book, version_id)
     _require_assignment_action(db, book, user_id)
     current = _current_pending_step(book)
@@ -2842,7 +2933,7 @@ def forward_to_branch(
     note: str | None = None,
 ) -> Book:
     """Approve the line-manager stage unsigned and append a pending branch stage."""
-    book = _get_book_with_versions(db, book_id)
+    book = _get_book_with_versions(db, book_id, lock_for_decision=True)
     version = _require_current_revision(db, book, version_id)
     line_step = _require_line_manager_stage(book, user_id)
     _require_assignment_action(db, book, user_id)
@@ -3060,8 +3151,43 @@ def override_state(
     return book
 
 
+def _lock_signing_step(
+    db: Session,
+    book: Book,
+    version_id: int,
+    package_revision: int | None,
+    step_id: int,
+    user_id: int,
+) -> BookApprovalStep:
+    """Recheck under the write lock, including approvals that need no rendering."""
+    begin_immediate_if_idle(db)
+    _require_current_revision(db, book, version_id)
+    db.refresh(
+        book,
+        attribute_names=["approval_state", "voided_at", "deleted_at", "included_papers_revision"],
+    )
+    _require_shown_package(book, package_revision)
+    step = db.scalar(
+        select(BookApprovalStep)
+        .where(BookApprovalStep.id == step_id)
+        .execution_options(populate_existing=True)
+    )
+    _require_assignment_action(db, book, user_id)
+    if step is None or step.state != "pending":
+        raise ValidationFailedError("NO_PENDING_STEP", "This assignment is already completed")
+    if step.assignee_user_id != user_id:
+        raise ValidationFailedError("NOT_YOUR_STEP", "This signature is assigned to another user")
+    return step
+
+
 def sign_book(
-    db: Session, book_id: int, *, user_id: int, version_id: int, note: str | None = None
+    db: Session,
+    book_id: int,
+    *,
+    user_id: int,
+    version_id: int,
+    note: str | None = None,
+    package_revision: int | None = None,
 ) -> Book:
     """Approve by signing: verify the caller is the pending signer, embed their
     signature into the current version's document, store the signed PDF, mark
@@ -3073,11 +3199,15 @@ def sign_book(
 
     A Report carries its author's signature, so its manager only records the
     review: the step is approved and the paper is left untouched.
+
+    ``package_revision`` is the included-papers revision the signer was shown;
+    pages added or removed since then are never signed unseen.
     """
     from app.services import document_service, included_papers_service, signature_placement_service
 
     book = _get_book_with_versions(db, book_id)
     _require_current_revision(db, book, version_id)
+    _require_shown_package(book, package_revision)
     _require_assignment_action(db, book, user_id)
     current = _current_pending_step(book)
     if current is None:
@@ -3093,6 +3223,7 @@ def sign_book(
             and _is_line_manager_chain(report_version)
         )
     ):
+        current = _lock_signing_step(db, book, version_id, package_revision, current.id, user_id)
         current.state = "approved"
         current.note = note
         current.decided_at = datetime.now(UTC).replace(tzinfo=None)
@@ -3142,19 +3273,7 @@ def sign_book(
         signing_snapshot=signing_snapshot,
         approval_stage=stage,
     )
-    _require_current_revision(db, book, version_id)
-    db.refresh(book, attribute_names=["approval_state", "voided_at", "deleted_at"])
-    refreshed_step = db.scalar(
-        select(BookApprovalStep)
-        .where(BookApprovalStep.id == current.id)
-        .execution_options(populate_existing=True)
-    )
-    _require_assignment_action(db, book, user_id)
-    if refreshed_step is None or refreshed_step.state != "pending":
-        raise ValidationFailedError("NO_PENDING_STEP", "This assignment is already completed")
-    current = refreshed_step
-    if current.assignee_user_id != user_id:
-        raise ValidationFailedError("NOT_YOUR_STEP", "This signature is assigned to another user")
+    current = _lock_signing_step(db, book, version_id, package_revision, current.id, user_id)
     signed_primary = artifact.conversion.pdf_path or artifact.docx_path
     if signed_primary.suffix.lower() != ".pdf" and book.merged_attachment_paths:
         with contextlib.suppress(OSError):
@@ -5404,6 +5523,7 @@ __all__ = [
     "delete_book",
     "detach_attachment",
     "document_visibility_clause",
+    "edits_only_own_papers",
     "full_read_access_clause",
     "get_book",
     "get_book_by_ref",
@@ -5418,6 +5538,7 @@ __all__ = [
     "list_reviewer_candidates",
     "list_revision_access",
     "mark_seen",
+    "may_author",
     "messages_for_book",
     "record_category_in_clause",
     "record_gate_category_in_clause",
@@ -5426,15 +5547,20 @@ __all__ = [
     "remove_reviewer",
     "replace_attachment",
     "replace_signed_copy",
+    "require_author_access",
+    "require_included_papers_access",
     "require_revise_access",
+    "require_unchanged",
     "resolve_attachment_path",
     "resolve_doc_manager_user",
     "resolve_inmate_report_manager",
     "resolve_user_name_by_id",
+    "revision_token",
     "revoke_revision_access",
     "service_clause",
     "services_clause",
     "sign_book",
+    "signs_only_own_reports",
     "sms_for_book",
     "submit_for_approval",
     "submitter_g_number",

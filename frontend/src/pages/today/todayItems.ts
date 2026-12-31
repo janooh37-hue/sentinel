@@ -1,3 +1,4 @@
+import { queryOptions } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import {
   AlarmClockPlus,
@@ -11,19 +12,34 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
-import type { TodayItem } from '@/lib/api'
+import { siteToday } from '@/components/employees/useAttendanceAttention'
+import { api, type TodayItem, type TodaySource } from '@/lib/api'
+import { canOpenPapers } from '@/lib/paperAccess'
 
-export function isoDate(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
+export const todayQuery = queryOptions({
+  queryKey: ['today'],
+  queryFn: ({ signal }) => api.getToday(signal),
+  meta: { dropOnRefusal: true },
+  gcTime: 0,
+  refetchOnMount: 'always',
+})
+
+// A capability refresh can succeed while the work list is still offline.
+export function canShowSource(key: TodaySource['key'], has: (cap: string) => boolean): boolean {
+  switch (key) {
+    case 'renewals': return has('expiry.view')
+    case 'scans': return has('documents.scan')
+    case 'tasks': return has('books.ledger')
+    case 'requests': return has('portal.manage')
+    case 'returned': return canOpenPapers(has)
+    case 'sign': return true // A pending review grants its own access.
+  }
 }
 
-export function dayDiff(iso: string): number {
-  const today = new Date(`${isoDate(new Date())}T00:00:00`)
-  const target = new Date(`${iso}T00:00:00`)
-  return Math.round((target.getTime() - today.getTime()) / 86400000)
+// Compare calendar days, not local midnights. Read the site clock once per list.
+export function daysFromToday(): (iso: string) => number {
+  const today = Date.parse(siteToday())
+  return (iso) => (Date.parse(iso) - today) / 86400000
 }
 
 const ICONS: Record<TodayItem['kind'] | 'reminder', LucideIcon> = {

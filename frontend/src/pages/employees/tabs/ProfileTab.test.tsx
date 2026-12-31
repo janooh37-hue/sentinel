@@ -36,7 +36,13 @@ vi.mock('@tanstack/react-query', () => ({
   }),
 }))
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (k: string) => k, i18n: { language: 'en' } }),
+  useTranslation: () => ({
+    t: (k: string, options?: { count?: number }) =>
+      k === 'employees.lookup.daysLeft' && options?.count !== undefined
+        ? `${k}:${options.count}`
+        : k,
+    i18n: { language: 'en' },
+  }),
 }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/api', () => ({
@@ -182,6 +188,34 @@ test('near-expiry chip is absent when uae_id_expiry is far away', () => {
   const employee = { ...baseEmployee, uae_id_expiry: expiry } as unknown as EmployeeRead
   render(<ProfileTab employee={employee} missing={[]} />)
   expect(screen.queryByText(/employees\.lookup\.daysLeft/)).not.toBeInTheDocument()
+})
+
+test('near-expiry count uses calendar days at each boundary', () => {
+  // Mid-afternoon clock: a part-day offset must not shift the calendar-day count.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(new Date(2026, 5, 15, 15, 0, 0))
+    const cases: Array<[string, string | null]> = [
+      ['2026-06-14', null], // expired yesterday
+      ['2026-06-15', 'employees.lookup.daysLeft:0'], // expires today
+      ['2026-06-16', 'employees.lookup.daysLeft:1'], // expires tomorrow
+      ['2026-06-29', 'employees.lookup.daysLeft:14'], // 14 calendar days ahead
+      ['2026-09-13', 'employees.lookup.daysLeft:90'], // inclusive upper threshold
+      ['2026-09-14', null], // beyond 90 days
+    ]
+    for (const [expiry, expected] of cases) {
+      const employee = { ...baseEmployee, uae_id_expiry: expiry } as unknown as EmployeeRead
+      const { unmount } = render(<ProfileTab employee={employee} missing={[]} />)
+      if (expected === null) {
+        expect(screen.queryByText(/employees\.lookup\.daysLeft/)).not.toBeInTheDocument()
+      } else {
+        expect(screen.getByText(expected)).toBeInTheDocument()
+      }
+      unmount()
+    }
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test('addNow opens an inline text editor and saving PATCHes the single field', async () => {

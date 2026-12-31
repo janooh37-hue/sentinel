@@ -41,13 +41,13 @@ interface PageSize {
 
 /** Replace a page box's bitmap, zeroing the old canvas so its pixels are freed now, not at GC. */
 function setBoxCanvas(box: HTMLElement, next: HTMLCanvasElement | null): void {
-  const old = Array.from(box.querySelectorAll('canvas'))
-  if (next) box.replaceChildren(next)
-  else box.replaceChildren()
-  for (const canvas of old) {
-    canvas.width = 0
-    canvas.height = 0
+  const old = box.querySelector('canvas')
+  if (old) {
+    old.remove()
+    old.width = 0
+    old.height = 0
   }
+  if (next) box.append(next)
 }
 
 /** Nearest ancestor that scrolls vertically, or null (the viewport). */
@@ -73,6 +73,8 @@ export interface PdfPagesProps {
    * all of them. Fires after each completed pass.
    */
   onPainted?: () => void
+  /** Signing: report once each page has actually been in view with its bitmap drawn. */
+  waitForEveryPage?: boolean
   /** Print mode: paint every page (never release one) before `onPainted`. */
   eager?: boolean
   /** A page could not be rendered. */
@@ -87,6 +89,7 @@ export function PdfPages({
   onLayout,
   onCurrentPage,
   onPainted,
+  waitForEveryPage = false,
   eager = false,
   onError,
 }: PdfPagesProps): React.JSX.Element {
@@ -97,6 +100,7 @@ export function PdfPages({
   const [measured, setMeasured] = useState<number | null>(typeof ResizeObserver === 'undefined' ? 0 : null)
   const [rasterWidth, setRasterWidth] = useState<number | null>(null)
   const painted = useRef(new Map<number, number>())
+  const checkShown = useRef<((page: number) => void) | null>(null)
 
   const onLayoutRef = useRef(onLayout)
   const onCurrentPageRef = useRef(onCurrentPage)
@@ -179,6 +183,37 @@ export function PdfPages({
     const ratios = new Map<number, number>()
     let current = 0
     const pageOf = (el: Element): number => (el instanceof HTMLElement ? Number(el.dataset.pdfPage) : 0)
+    let middleObserver: IntersectionObserver | undefined
+    if (waitForEveryPage) {
+      // A page margin peeking into view is not enough. A horizontal midpoint
+      // works even if the zoomed page is several times taller than the viewer.
+      const inView = new Set<number>()
+      const seen = new Set<number>()
+      host.querySelectorAll('[data-seen]').forEach((box) => box.removeAttribute('data-seen'))
+      const check = (page: number): void => {
+        if (!inView.has(page) || !painted.current.has(page) || seen.has(page)) return
+        seen.add(page)
+        host.querySelector(`[data-pdf-page="${page}"]`)?.setAttribute('data-seen', '')
+        if (seen.size === total) {
+          middleObserver?.disconnect()
+          checkShown.current = null
+          onPaintedRef.current?.()
+        }
+      }
+      checkShown.current = check
+      middleObserver = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          const box = entry.target.parentElement
+          if (!box) continue
+          const page = pageOf(box)
+          if (entry.isIntersecting) {
+            inView.add(page)
+            check(page)
+          } else inView.delete(page)
+        }
+      })
+      host.querySelectorAll('[data-pdf-middle]').forEach((marker) => middleObserver?.observe(marker))
+    }
     const nearObserver = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
@@ -214,10 +249,12 @@ export function PdfPages({
     }
     onCurrentPageRef.current?.(1, total)
     return () => {
+      checkShown.current = null
+      middleObserver?.disconnect()
       nearObserver.disconnect()
       countObserver.disconnect()
     }
-  }, [sizes])
+  }, [sizes, waitForEveryPage])
 
   useLayoutEffect(() => {
     if (sizes.length > 0) onLayoutRef.current?.(sizes[0].width)
@@ -285,8 +322,9 @@ export function PdfPages({
           // Swap only once the new bitmap is ready: the old one keeps showing meanwhile.
           setBoxCanvas(box, canvas)
           painted.current.set(n, Math.round(target))
+          checkShown.current?.(n)
         }
-        if (!cancelled) onPaintedRef.current?.()
+        if (!cancelled && !waitForEveryPage) onPaintedRef.current?.()
       } catch (err) {
         if (!cancelled && !(err instanceof Error && err.name === 'RenderingCancelledException')) {
           onErrorRef.current?.(err)
@@ -302,7 +340,7 @@ export function PdfPages({
         // a stub render task without cancel
       }
     }
-  }, [pages, rasterWidth, visibleKey, sizing.kind, eager])
+  }, [pages, rasterWidth, visibleKey, sizing.kind, eager, waitForEveryPage])
 
   return (
     <div
@@ -328,7 +366,9 @@ export function PdfPages({
                   : `min(${Math.round(size.width * NATURAL_SCALE)}px, 100%)`,
             aspectRatio: `${size.width} / ${size.height}`,
           }}
-        />
+        >
+          {waitForEveryPage && <span aria-hidden data-pdf-middle className="pointer-events-none absolute inset-x-0 top-1/2 h-px" />}
+        </div>
       ))}
     </div>
   )

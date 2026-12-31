@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { Command } from 'cmdk'
@@ -13,6 +14,7 @@ import { CornerDownLeft, FileText, Search, UserRound } from 'lucide-react'
 import { api, type PaletteAction, type PaletteResult } from '@/lib/api'
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { accessGuard } from '@/lib/lostAccess'
 import { cn } from '@/lib/utils'
 import { DialogContent, DialogDescription, DialogRoot, DialogTitle } from '@/components/ui/dialog'
 import { Kbd } from '@/components/ui/kbd'
@@ -24,63 +26,44 @@ function withParams(path: string, params?: Record<string, string>): string {
   return `${path}?${new URLSearchParams(params).toString()}`
 }
 
-export function CommandPalette({
-  open,
-  onOpenChange,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}): React.JSX.Element {
+export function CommandPalette({ onClose }: { onClose: () => void }): React.JSX.Element {
+  const qc = useQueryClient()
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const navigating = useRef(false)
+  const input = useRef<HTMLInputElement>(null)
   const [q, setQ] = useState('')
-  const [results, setResults] = useState<PaletteResult>(EMPTY)
+  const [answer, setAnswer] = useState<PaletteResult | null>(null)
+  const results = answer ?? EMPTY
   const actions = results.actions ?? []
   const people = results.people ?? []
   const personActions = people.flatMap((person) => person.actions ?? [])
   const records = results.records ?? []
   const pages = results.pages ?? []
-  // The question the shown results answer. Enter must not run a leftover from the one before.
-  const [answered, setAnswered] = useState<string | null>(null)
-  const current = answered === q.trim()
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const requestId = useRef(0)
 
-  const changeOpen = (next: boolean): void => {
-    if (!next) {
-      setQ('')
-      setResults(EMPTY)
-      setAnswered(null)
-      setError(false)
-      setLoading(false)
-    }
-    onOpenChange(next)
+  const changeQuery = (next: string): void => {
+    if (next === q) return
+    setQ(next)
+    setAnswer(null)
+    setError(false)
   }
 
   useEffect(() => {
-    if (!open) return
-    const request = ++requestId.current
     const controller = new AbortController()
+    const denied = accessGuard(qc)
     const timer = window.setTimeout(
       () => {
-        setLoading(true)
-        setError(false)
         api
           .searchPalette(q.trim(), controller.signal)
           .then((data) => {
-            if (request !== requestId.current) return
-            setResults(data)
-            setAnswered(q.trim())
-            setLoading(false)
+            if (!controller.signal.aborted) setAnswer(data)
           })
           .catch((err: unknown) => {
             if (controller.signal.aborted) return
-            if ((err as { name?: string })?.name === 'AbortError') return
-            if (request !== requestId.current) return
+            if (denied(err)) setAnswer(null)
             setError(true)
-            setLoading(false)
           })
       },
       q.trim() ? 160 : 0,
@@ -89,7 +72,7 @@ export function CommandPalette({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [q, open, attempt])
+  }, [q, attempt, qc])
 
   const actionLabel = (action: PaletteAction): string => {
     const label = t(`palette.actions.${action.key}`)
@@ -98,30 +81,39 @@ export function CommandPalette({
   }
 
   const go = (path: string): void => {
-    if (!current) return
-    changeOpen(false)
+    if (!answer) return
+    navigating.current = true
+    onClose()
     navigate(path)
   }
 
   return (
-    <DialogRoot open={open} onOpenChange={changeOpen}>
-      <DialogContent hideClose keyboardPosition="top" className="max-w-xl overflow-hidden p-0">
+    <DialogRoot open onOpenChange={(next) => { if (!next) onClose() }}>
+      <DialogContent
+        hideClose
+        className="max-w-xl overflow-hidden p-0"
+        onCloseAutoFocus={(event) => {
+          // Escape returns to the opener. A chosen destination owns its own focus.
+          if (navigating.current) event.preventDefault()
+        }}
+      >
         <DialogTitle className="sr-only">{t('palette.title')}</DialogTitle>
         <DialogDescription className="sr-only">{t('palette.description')}</DialogDescription>
         <Command shouldFilter={false} label={t('palette.title')} className="flex flex-col overflow-hidden">
           <div className="flex items-center gap-3 border-b border-border px-4">
             <Search className="size-5 shrink-0 text-muted-foreground" aria-hidden />
             <Command.Input
-              autoFocus
+              ref={input}
+              maxLength={128}
               value={q}
-              onValueChange={setQ}
+              onValueChange={changeQuery}
               placeholder={t('palette.placeholder')}
               className="h-12 min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
             />
             <Kbd className="hidden sm:inline-flex">Ctrl K</Kbd>
           </div>
-          <Command.List className={cn('max-h-[60dvh] overflow-y-auto p-2', !current && 'opacity-60')}>
-            {loading && (
+          <Command.List label={t('palette.title')} className="h-[min(22rem,60dvh)] overflow-y-auto p-2">
+            {!answer && !error && (
               <div role="status" className="px-3 py-3 text-sm text-muted-foreground">
                 {t('common.loading')}
               </div>
@@ -131,14 +123,22 @@ export function CommandPalette({
                 {t('palette.error')}
                 <button
                   type="button"
-                  onClick={() => setAttempt((n) => n + 1)}
+                  onKeyDown={(event) => {
+                    // cmdk handles Enter as a selection, even on a native button.
+                    if (event.key === 'Enter') event.stopPropagation()
+                  }}
+                  onClick={() => {
+                    input.current?.focus()
+                    setError(false)
+                    setAttempt((n) => n + 1)
+                  }}
                   className="min-h-9 rounded-md border border-border px-2 text-xs font-medium text-foreground hover:bg-surface-tinted"
                 >
                   {t('common.retry')}
                 </button>
               </div>
             )}
-            {!loading && !error && (
+            {answer && (
               <Command.Empty className="px-3 py-6 text-center text-sm text-muted-foreground">
                 {t('palette.empty')}
               </Command.Empty>
@@ -226,7 +226,7 @@ export function CommandPalette({
                     key={`page-${page.key}`}
                     value={`page-${page.key}`}
                     label={t(`palette.pages.${page.key}`)}
-                    icon={<CornerDownLeft className="size-4" aria-hidden />}
+                    icon={<CornerDownLeft className="size-4 rtl:-scale-x-100" aria-hidden />}
                     onSelect={() => go(page.path)}
                   />
                 ))}
@@ -262,7 +262,9 @@ function Item({
       )}
     >
       <span className="shrink-0 text-current opacity-70">{icon}</span>
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="flex min-w-0 flex-1">
+        <span dir="auto" className="min-w-0 truncate">{label}</span>
+      </span>
       {hint && <bdi className="shrink-0 text-xs text-muted-foreground">{hint}</bdi>}
     </Command.Item>
   )
