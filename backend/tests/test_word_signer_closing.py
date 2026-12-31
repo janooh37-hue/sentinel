@@ -929,6 +929,12 @@ def test_a_name_under_the_signers_title_is_not_a_second_title_line(desk: Desk) -
     assert desk.preview(book, version).action == "unclear"
 
 
+def test_nobody_shares_a_later_line_with_the_signer(desk: Desk) -> None:
+    line = f"{SIGNER} - سيف محمد الظاهري"
+    book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE, "", line, slot=1)
+    assert desk.preview(book, version).action == "unclear"
+
+
 def test_a_name_in_place_of_a_missing_title_word_is_not_deleted(desk: Desk) -> None:
     title = "مدير مشروع مركز الإصلاح والتأهيل الوثبة 2"
     desk.absent.title = title

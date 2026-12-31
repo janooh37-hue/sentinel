@@ -589,11 +589,11 @@ def _somebody_else(lines: list[_Line], block: set[int], people: _People) -> str 
             continue
         long = kind == "text" and len(_words(line.text)) > _MAX_NAME_WORDS
         copies = kind == "copy" or (copies and not long)
-        if copies or kind == "signer":
+        if copies or (kind == "signer" and not _shares_the_line(line.text, people)):
             continue
         below = next((x.text for x in lines[i + 1 :] if x.text), "")
         item = _ITEM.match(line.text) is not None and not people.is_title(below)
-        if kind in {"other", "mention", "title"} or (
+        if kind in {"other", "mention", "title", "signer"} or (
             not item and _could_be_a_name(line.text, people)
         ):
             return line.text
