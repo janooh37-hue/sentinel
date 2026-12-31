@@ -4727,7 +4727,7 @@ class EmployeeNote(Base):
 
 
 class UserReminder(Base):
-    """A private reminder owned by one user (0159). Never shared or counted."""
+    """A private reminder owned by one user (0160). Never shared or counted."""
 
     __tablename__ = "user_reminders"
 

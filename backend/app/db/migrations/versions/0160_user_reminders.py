@@ -1,4 +1,4 @@
-"""Private reminders on the Today page (0159).
+"""Private reminders on the Today page (0160).
 
 One new table; nothing existing is altered. Reversible by dropping it.
 """
@@ -8,8 +8,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0159_user_reminders"
-down_revision: str | Sequence[str] | None = "0158_employee_notes"
+revision: str = "0160_user_reminders"
+down_revision: str | Sequence[str] | None = "0159_employee_notes"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
