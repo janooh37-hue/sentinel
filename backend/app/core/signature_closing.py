@@ -195,8 +195,9 @@ class _People:
             )
         )
 
-    def is_replaceable_title(self, text: str) -> bool:
-        """Older wording may qualify for review, never for automatic confirmation."""
+    def is_replaceable_title(self, text: str, *, under_signer: bool = False) -> bool:
+        """Only the signer's own next line can be reviewed with an unfamiliar first
+        word. This exception must not justify deleting text or ignoring another line."""
         if self.is_known_title(text):
             return True
         words = _title_words(text)
@@ -214,8 +215,7 @@ class _People:
             if (
                 len(words) <= len(title)
                 and words[-1] in title
-                # A personal name followed by a unit is not an older job title.
-                and self.is_title(text)
+                and (under_signer or self.is_title(text))
                 and SequenceMatcher(None, "".join(words), "".join(title)).ratio() >= 0.8
             ):
                 return True
@@ -497,7 +497,14 @@ def _read(doc: Any, people: _People) -> Closing:
         under
         and not own_title
         and block[at + 1][1] != "aside"
-        and (has_title or not _could_be_a_name(lines[under[0]].text, people))
+        and (
+            has_title
+            or not _could_be_a_name(lines[under[0]].text, people)
+            or (
+                block[at + 1][1] == "name"
+                and people.is_replaceable_title(lines[under[0]].text, under_signer=True)
+            )
+        )
     ):
         if not _holds_a_name(lines[under[0]].text, people):
             mine.add(under[0])

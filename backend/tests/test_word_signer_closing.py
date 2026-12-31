@@ -1134,6 +1134,30 @@ def test_an_older_title_can_still_be_confirmed(desk: Desk, manager: str, title: 
     assert desk.sign(book, version, confirmed=shown.closing_digest)[2] == SIGNER
 
 
+@pytest.mark.parametrize("slot", [1, None])
+@pytest.mark.parametrize(
+    "title",
+    [
+        "مدبر فرع شؤون النزلاء",
+        "مدر فرع شؤون النزلاء",
+        "مير فرع شؤون النزلاء",
+        "دير فرع شؤون النزلاء",
+        "فرع شوون النزلاء",
+        "منير فرع الخدمات العامة",
+    ],
+)
+def test_only_the_signers_own_title_can_start_with_an_unrecognized_word(
+    desk: Desk, title: str, slot: int | None
+) -> None:
+    book, version = desk.paper(LETTER, "", SIGNER, title, slot=slot)
+    shown = desk.preview(book, version)
+    assert shown.action == "keep" and shown.closing_lines == (SIGNER, title)
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version)
+    assert refused.value.code == "SIGNATURE_CLOSING_CONFIRMATION"
+    assert desk.sign(book, version, confirmed=shown.closing_digest)[-1] == title
+
+
 @pytest.mark.parametrize("aside", ["المرفقات: كشف بالأسماء", "التاريخ: 31/12/2026"])
 def test_a_note_under_a_bare_name_is_not_an_unknown_title(desk: Desk, aside: str) -> None:
     book, version = desk.paper(LETTER, "", SIGNER, aside, slot=1)
