@@ -33,7 +33,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { ServiceArtwork } from '@/components/ui/service-artwork'
 import { reportReviewOf, signedSourceOf } from './bookStateLabel'
 import { InboxUnreadDot } from './InboxUnreadDot'
-import { PERSON_MARKER, recordAbout } from './formKind'
+import { namesItsEmployee, PERSON_MARKER, recordAbout } from './formKind'
 import { paperCountOf } from './recordPapers'
 import { openRecord, recordLinkProps, type RecordNavState } from './useRecordNavContext'
 import { serviceArtwork, serviceGlyph, useServiceLabel } from './serviceLabels'
@@ -254,14 +254,14 @@ export function RecordsList({
                       {label}
                     </span>
                     {/* Highlighter = who the paper is about; pen = who wrote it up. When room
-                        runs out the creator shortens first. A classified book is about its
-                        own subject, not a person, so it gets no highlighter. */}
+                        runs out the creator shortens first. Subject text that is not the
+                        employee's name gets no highlighter. */}
                     <span className="flex min-w-0 items-center gap-2 text-[0.68em] text-muted-foreground">
                       {who && (
                         <bdi
                           className={cn(
                             'min-w-0 truncate text-foreground',
-                            !row.classification_code && PERSON_MARKER,
+                            namesItsEmployee(row) && PERSON_MARKER,
                           )}
                         >
                           {who}

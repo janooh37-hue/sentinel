@@ -34,7 +34,7 @@ import { cn } from '@/lib/utils'
 import { reportReviewOf, sealDescriptor, signedSourceOf, type ReportReview } from './bookStateLabel'
 import { InboxUnreadDot } from './InboxUnreadDot'
 import { namesItsEmployee, PERSON_MARKER, recordAbout } from './formKind'
-import { useServiceLabel } from './serviceLabels'
+import { OTHER_SERVICE_ID, useServiceLabel } from './serviceLabels'
 import { ConfidentialityChip } from '@/components/books/ConfidentialityChip'
 import { deleteBlockReason } from './recordDelete'
 import { useRecordDelete } from './RecordDeleteProvider'
@@ -448,7 +448,11 @@ function BookMobileCard({
   onSubmit,
 }: BookMobileCardProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
-  const serviceLabel = useServiceLabel()
+  const serviceLabel = useServiceLabel('')
+  // A generated subject is stored in English; name the form and the person in the reader's
+  // language, as the desktop row does. Without a known form name the subject stays as stored.
+  const formLabel =
+    row.service_id !== OTHER_SERVICE_ID && namesItsEmployee(row) ? serviceLabel(row.service_id) : ''
   const category = row.category
   const catLabel = isAr
     ? (category?.name_ar ?? category?.name_en)
@@ -525,11 +529,9 @@ function BookMobileCard({
         {/* subject */}
         {row.subject ? (
           <p className="line-clamp-2 text-[0.85em] leading-snug text-foreground" dir="auto">
-            {namesItsEmployee(row) ? (
-              // A generated subject is stored in English; name the form and the person in the
-              // reader's language, as the desktop row does.
+            {formLabel ? (
               <>
-                {serviceLabel(row.service_id)}
+                {formLabel}
                 {' — '}
                 <bdi className={PERSON_MARKER}>{recordAbout(row, i18n.language)}</bdi>
               </>

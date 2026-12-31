@@ -140,3 +140,17 @@ describe('RecordsList snippet rendering (lng=ar)', () => {
     expect(screen.queryByText('تطابق في نص الكتاب')).toBeNull()
   })
 })
+
+describe('RecordsList person highlighter', () => {
+  it('marks the employee a form is about, never other subject text', () => {
+    const rows = [
+      makeBook({ id: 1, subject: 'Duty Resumption Form — Saif Rashed', employee_name_snapshot: 'Saif Rashed', employee_name_ar: 'سيف راشد' }),
+      makeBook({ id: 2, service_id: 'Report', subject: 'Inspection report — Warehouse 5' }),
+    ]
+    renderWithClient(
+      createElement(RecordsList, { rows, selectedId: null, nav: () => NAV, onSelect: () => undefined, isScopedRole: false }),
+    )
+    expect(screen.getByText('سيف راشد').className).toContain('--name-marker')
+    expect(screen.getByText('Warehouse 5').className).not.toContain('--name-marker')
+  })
+})

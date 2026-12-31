@@ -194,6 +194,15 @@ describe('BooksMobileList cards', () => {
     expect(screen.getByText('Vehicle handover — fleet 14')).toBeInTheDocument()
   })
 
+  it('keeps the stored subject when the form name is not known', async () => {
+    const subject = 'Experience Certificate — Saif Rashed'
+    const employee = { subject, employee_name_snapshot: 'Saif Rashed', employee_name_ar: 'سيف راشد' }
+    const templates = vi.spyOn(api, 'listTemplates').mockRejectedValue(new Error('offline'))
+    renderList({ rows: [book(1, { ...employee, service_id: 'Duty Resumption Form' }), book(2, { ...employee, service_id: 'other' })] })
+    await waitFor(() => expect(templates).toHaveBeenCalled())
+    expect(screen.getAllByText(subject)).toHaveLength(2)
+  })
+
   it('empty + filtered offers Clear filters', async () => {
     const props = renderList({ rows: [], hasFilters: true })
     expect(screen.getByText('books.list.noMatch')).toBeInTheDocument()
