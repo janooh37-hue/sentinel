@@ -394,6 +394,7 @@ def test_auth_catalog_and_user_defaults_include_dynamic_capabilities(
         "manager",
         "admin",
         "fleet_reporter",
+        "correspondent",
     ]
     service_record_items = [
         item
@@ -422,6 +423,7 @@ def test_auth_catalog_and_user_defaults_include_dynamic_capabilities(
                         in permissions.FLEET_REPORTER_CAPS
                         else []
                     ),
+                    "correspondent",
                 ]
             ),
         }

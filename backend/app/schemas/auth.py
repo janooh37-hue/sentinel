@@ -153,7 +153,9 @@ class AdminUserCreateRequest(BaseModel):
     email: str = Field(min_length=3, max_length=256)
     employee_id: str | None = Field(max_length=16)
     display_name: str | None = Field(default=None, max_length=256)
-    role: Literal["operator", "manager", "admin", "inmate_reporter", "fleet_reporter"] = "operator"
+    role: Literal[
+        "operator", "manager", "admin", "inmate_reporter", "fleet_reporter", "correspondent"
+    ] = "operator"
     permissions: list[InitialPermission] = Field(default_factory=list, max_length=400)
     employee_places: EmployeePlaces = None
 

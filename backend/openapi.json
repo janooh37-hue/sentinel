@@ -1529,7 +1529,8 @@
                 "manager",
                 "admin",
                 "inmate_reporter",
-                "fleet_reporter"
+                "fleet_reporter",
+                "correspondent"
               ],
               "type": "string",
               "title": "Role"
@@ -45084,7 +45085,8 @@
               "manager",
               "admin",
               "inmate_reporter",
-              "fleet_reporter"
+              "fleet_reporter",
+              "correspondent"
             ],
             "title": "Role",
             "default": "operator"
@@ -53031,6 +53033,11 @@
           "can_write": {
             "type": "boolean",
             "title": "Can Write",
+            "default": false
+          },
+          "can_author": {
+            "type": "boolean",
+            "title": "Can Author",
             "default": false
           },
           "can_send": {
@@ -71188,6 +71195,13 @@
             "type": "array",
             "title": "Mine"
           },
+          "inbox": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Inbox"
+          },
           "people": {
             "items": {
               "$ref": "#/components/schemas/LedgerDirectoryPerson"
@@ -71240,6 +71254,7 @@
         "required": [
           "departments",
           "mine",
+          "inbox",
           "people",
           "chat_ids",
           "direct_oversight",

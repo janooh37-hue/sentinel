@@ -22,7 +22,7 @@ from app.core.roles import ADMIN_ROLE, MANAGER_ROLE
 from app.core.scoped_roles import scoped_role
 from app.db.models import User
 from app.db.session import get_db
-from app.services import auth_service, perm_service
+from app.services import auth_service, book_service, perm_service
 
 COOKIE_NAME = "gssg_session"
 
@@ -164,6 +164,21 @@ def require_paper_access(
 require_paper_access.required_capability = "books.view"  # type: ignore[attr-defined]
 
 
+def require_paper_author(
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> User:
+    """403 unless the user edits records or their own papers.
+
+    Opens the route only; ``book_service.require_author_access`` decides each paper."""
+    book_service.require_author_access(db, user)
+    return user
+
+
+# No scoped role holds either capability, so its route policy reads books.edit.
+require_paper_author.required_capability = "books.edit"  # type: ignore[attr-defined]
+
+
 __all__ = [
     "COOKIE_NAME",
     "get_current_user",
@@ -172,6 +187,7 @@ __all__ = [
     "require_admin_or_manager",
     "require_capability",
     "require_paper_access",
+    "require_paper_author",
     "route_capabilities",
     "settings_dep",
 ]

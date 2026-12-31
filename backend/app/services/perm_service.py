@@ -14,6 +14,7 @@ defaults so the gate works without a seed step.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Final
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -28,6 +29,7 @@ from app.core.permissions import (
     CLASSIFICATION_CATEGORY_CAPABILITY_IDS,
     PAPER_ACCESS_CAPS,
     ROLE_DEFAULTS,
+    ROLE_DYNAMIC_DEFAULTS,
     SENSITIVE_CAPABILITY_IDS,
     SERVICE_CAP_PREFIX,
     SERVICE_CAPABILITY_IDS,
@@ -61,8 +63,11 @@ def _role_and_dynamic_caps(db: Session, role: str) -> tuple[set[str], set[str]]:
     role_caps = set(
         db.scalars(select(RolePermission.capability).where(RolePermission.role == role))
     )
+    narrowed = ROLE_DYNAMIC_DEFAULTS.get(role)
     dynamic_caps = (
-        set(AUTO_GRANTED_SERVICE_CAPABILITY_IDS)
+        set(narrowed)
+        if narrowed is not None
+        else set(AUTO_GRANTED_SERVICE_CAPABILITY_IDS)
         | set(AUTO_GRANTED_SERVICE_RECORDS_CAPABILITY_IDS)
         | set(CLASSIFICATION_CATEGORY_CAPABILITY_IDS)
         | set(WRITE_CATEGORY_CAPABILITY_IDS)
@@ -259,6 +264,55 @@ def _reject_scoped_role_widening(target: User | None, capability: str, effect: s
         )
 
 
+#: Capabilities a person can also have from their position. Without a denial they keep
+#: that access, so the end of a temporary grant must bring a replaced denial back.
+_POSITION_CAPS: Final = frozenset({"books.ledger_team"})
+
+
+def _write_override(
+    db: Session,
+    user_id: int,
+    capability: str,
+    effect: str | None,
+    expires_at: datetime | None,
+    existing: UserPermission | None,
+) -> None:
+    if effect is None:
+        if existing is not None:
+            db.delete(existing)
+        return
+    if existing is None:
+        existing = UserPermission(user_id=user_id, capability=capability)
+        db.add(existing)
+        denied = False
+    else:
+        # Extending a temporary grant keeps the denial that it replaced.
+        denied = existing.effect == "deny" or (
+            capability in _POSITION_CAPS and existing.restores_deny
+        )
+    existing.effect = effect
+    existing.expires_at = expires_at
+    if capability in _POSITION_CAPS:
+        existing.restores_deny = denied and effect == "grant" and expires_at is not None
+
+
+def is_denied(db: Session, user: User, capability: str) -> bool:
+    """Whether an administrator denied ``capability``, including a denial that an
+    expired temporary grant replaced and the sweep has not restored yet."""
+    # Plain columns: the sweep may delete a grant that this session has loaded.
+    row = db.execute(
+        select(
+            UserPermission.effect, UserPermission.expires_at, UserPermission.restores_deny
+        ).where(UserPermission.user_id == user.id, UserPermission.capability == capability)
+    ).one_or_none()
+    if row is None or row.effect == "deny":
+        return row is not None
+    expired = row.expires_at is not None and row.expires_at <= datetime.now(UTC).replace(
+        tzinfo=None
+    )
+    return expired and row.restores_deny
+
+
 def commit_overrides(db: Session, user_id: int) -> None:
     """Publish staged overrides, decisions and audits before dropping cached caps."""
     db.commit()
@@ -306,18 +360,7 @@ def set_user_override(
         existing,
     )
 
-    if effect is None:
-        if existing is not None:
-            db.delete(existing)
-    elif existing is None:
-        db.add(
-            UserPermission(
-                user_id=user_id, capability=capability, effect=effect, expires_at=expires_at
-            )
-        )
-    else:
-        existing.effect = effect
-        existing.expires_at = expires_at
+    _write_override(db, user_id, capability, effect, expires_at, existing)
     if commit:
         commit_overrides(db, user_id)
 
@@ -371,18 +414,7 @@ def set_user_overrides(
         existing_by_capability[capability] = existing
     for capability, effect, expires_at in items:
         existing = existing_by_capability[capability]
-        if effect is None:
-            if existing is not None:
-                db.delete(existing)
-        elif existing is None:
-            db.add(
-                UserPermission(
-                    user_id=user_id, capability=capability, effect=effect, expires_at=expires_at
-                )
-            )
-        else:
-            existing.effect = effect
-            existing.expires_at = expires_at
+        _write_override(db, user_id, capability, effect, expires_at, existing)
     if commit:
         commit_overrides(db, user_id)
 
@@ -407,7 +439,7 @@ def denied_record_types(db: Session, user: User) -> tuple[set[str], set[str]]:
 
 
 def sweep_expired_grants(db: Session) -> int:
-    """Clean expired grants, restoring denies for current role/default caps."""
+    """Clean expired grants, restoring the denies they replaced and those of role caps."""
     now = datetime.now(UTC).replace(tzinfo=None)
     expired = list(
         db.scalars(
@@ -428,9 +460,14 @@ def sweep_expired_grants(db: Session) -> int:
             defaults_by_user[row.user_id] = (
                 role_default_caps_with_dynamic(db, user.role) if user is not None else set()
             )
-        if row.capability in dynamic_caps or row.capability in defaults_by_user[row.user_id]:
+        if (
+            row.restores_deny
+            or row.capability in dynamic_caps
+            or row.capability in defaults_by_user[row.user_id]
+        ):
             row.effect = "deny"
             row.expires_at = None
+            row.restores_deny = False
         else:
             db.delete(row)
     db.commit()
@@ -465,6 +502,7 @@ __all__ = [
     "effective_caps",
     "get_user_overrides",
     "has_capability",
+    "is_denied",
     "role_default_caps_with_dynamic",
     "seed_role_defaults",
     "set_user_override",
