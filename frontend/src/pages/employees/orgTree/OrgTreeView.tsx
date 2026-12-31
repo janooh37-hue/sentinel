@@ -457,4 +457,3 @@ function matches(person: OrgPerson, query: string): boolean {
   const term = query.trim().toLocaleLowerCase()
   return !term || [person.id, person.name_en, person.name_ar, person.position, person.position_ar, person.duty_post].filter((value): value is string => Boolean(value)).some((value) => value.toLocaleLowerCase().includes(term))
 }
-
