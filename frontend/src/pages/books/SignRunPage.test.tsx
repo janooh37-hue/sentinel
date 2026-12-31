@@ -933,6 +933,9 @@ describe('SignRunPage', () => {
     await user.click(screen.getByRole('button', { name: 'Next paper' }))
     expect(await screen.findByRole('heading', { name: 'Second paper' })).toBeInTheDocument()
     expect(api.signBook).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    expect(await screen.findByText('No longer waiting: 1')).toBeInTheDocument()
+    expect(screen.getByText('Left for later: 1')).toBeInTheDocument()
   })
 
   it('skips without changing anything, ends with counts, and goes through skipped papers again', async () => {

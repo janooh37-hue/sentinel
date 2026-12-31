@@ -57,7 +57,11 @@ export function RecordDecisionActions({
     const quiet = phone ? 'min-h-14 flex-1 flex-col gap-0.5 px-1 text-[0.76em]' : 'min-h-12 px-3.5 text-[0.88em]'
     const icon = 'h-[18px] w-[18px] shrink-0'
     return (
-      <div className={cn('flex min-w-0 flex-wrap items-center gap-1.5', phone ? 'order-2 flex-1 [&>span]:min-w-min [&>span]:flex-1' : 'ms-auto')}>
+      <div className={cn(
+        'flex min-w-0 flex-wrap items-center gap-1.5',
+        // Hint wraps disabled Return. Its flex basis must include the button's two px-1 paddings.
+        phone ? 'order-2 flex-1 [&>span]:min-w-min [&>span]:flex-[1_1_0.5rem]' : 'ms-auto',
+      )}>
         {canForwardToBranch && onForward && (
           <button type="button" disabled={busy} onClick={onForward} className={cn(base, 'border border-hairline text-foreground hover:bg-surface-tinted', phone ? 'min-h-11 basis-full text-[0.8em]' : quiet)}>
             <Send className={icon} aria-hidden />
