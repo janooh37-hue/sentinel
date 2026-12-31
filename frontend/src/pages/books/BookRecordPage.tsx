@@ -102,6 +102,7 @@ import { copyToClipboard } from '@/lib/clipboard'
 import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 import { RecordHeader } from './record/RecordHeader'
 import { RecordDesk } from './record/RecordDesk'
+import { SigningClosingNotice } from '@/components/books/SigningClosingNotice'
 import { DecisionReasonForm } from './DecisionReasonForm'
 import { RecordDock } from './record/RecordDock'
 import { isFinalError, sendingPoll } from '@/lib/smsDelivery'
@@ -1286,6 +1287,9 @@ function BookRecordPageBody(): React.JSX.Element {
                 version: signConfirm.versionNo,
                 subject: bidi(signConfirm.subject),
               })}</p>
+              {!isReport && (
+                <SigningClosingNotice bookId={signConfirm.bookId} versionId={signConfirm.versionId} />
+              )}
               {signingBranch && (
                 <label className="block space-y-1 text-start">
                   <span className="block font-medium">{t('books.approval.branchNotes')}</span>

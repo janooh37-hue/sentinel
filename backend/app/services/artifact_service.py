@@ -78,6 +78,15 @@ class ConversionOutcome:
 
 
 @dataclass(frozen=True, slots=True)
+class ClosingRewrite:
+    signer_names: tuple[str, ...]
+    other_names: tuple[str, ...]
+    titles: tuple[str, ...]
+    name: str
+    title: str
+
+
+@dataclass(frozen=True, slots=True)
 class SignatureStamp:
     image_path: Path
     anchor_names: tuple[str, ...]
@@ -92,6 +101,9 @@ class SignatureStamp:
     # label/date behaviour unchanged).
     keep_manager_block_together: bool = False
     manager_title: str | None = None
+    # A Word-written paper that closes with another manager's name and title: put the
+    # signer's there before the image goes in.
+    closing: ClosingRewrite | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,9 +232,19 @@ def _apply_stamps(target: Path, stamps: StampPlan) -> None:
     if stamps.level is not None and not apply_level_mark(target, stamps.level):
         raise ArtifactStampError("level")
     if stamps.signature is not None:
-        from app.core import docx_engine
+        from app.core import docx_engine, signature_closing
 
         signature = stamps.signature
+        closing = signature.closing
+        if closing is not None and not signature_closing.rewrite_closing(
+            target,
+            signer_names=closing.signer_names,
+            other_names=closing.other_names,
+            titles=closing.titles,
+            name=closing.name,
+            title=closing.title,
+        ):
+            raise ArtifactStampError("signature")
         if not docx_engine.stamp_signature_above_name(
             target,
             str(signature.image_path),

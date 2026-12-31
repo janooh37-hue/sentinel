@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
+import { SigningClosingNotice } from '@/components/books/SigningClosingNotice'
 import { WordReopenButton } from '@/components/books/BookWordActions'
 import { Button } from '@/components/ui/button'
 import { useIsMobile } from '@/lib/useIsMobile'
@@ -133,6 +134,7 @@ export function ApprovalPreviewActions({ item, onClose, reviewOnly = false }: { 
             <p>{t(isReport ? 'books.approval.reviewConfirmBody' : 'books.approval.signConfirmBody', {
               ref: bidi(book.ref_number), version: current.version_no, subject: bidi(book.subject ?? ''),
             })}</p>
+            {!isReport && <SigningClosingNotice bookId={book.id} versionId={current.id} />}
             {signingBranch && (
               <label className="block space-y-1 text-start">
                 <span>{t('books.approval.branchNotes')}</span>

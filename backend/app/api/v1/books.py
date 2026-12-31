@@ -84,6 +84,7 @@ from app.schemas.book import (
     BookRevisionAccessRead,
     BookSendRequest,
     BookSendResponse,
+    BookSigningClosingRead,
     BookSignRequest,
     BookStateOverrideRequest,
     BookSubmitRequest,
@@ -2238,6 +2239,23 @@ def sign_book(
         row,
         user,
         version_id=payload.version_id,
+    )
+
+
+@router.get("/{book_id}/signing-closing", response_model=BookSigningClosingRead)
+def read_signing_closing(
+    book_id: int,
+    version_id: Annotated[int, Query(gt=0)],
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_capability("books.approve"))],
+) -> BookSigningClosingRead:
+    """The name and title the pending signer's copy will print, before they confirm."""
+    closing = book_service.signing_closing(db, book_id, user_id=user.id, version_id=version_id)
+    return BookSigningClosingRead(
+        action=closing.action,
+        written_name=closing.written_name,
+        name=closing.name,
+        title=closing.title,
     )
 
 

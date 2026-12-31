@@ -38,7 +38,7 @@ from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
 
 from app.api.errors import AppError, NotFoundError, ValidationFailedError
 from app.config import get_settings as get_settings
-from app.core import form_policy
+from app.core import form_policy, signature_closing
 from app.core import signature as signature_core
 from app.core.book_text import build_search_text
 from app.core.book_text import html_to_text as book_html_to_text
@@ -3245,6 +3245,85 @@ def _authored_docx_of(db: Session, version: BookVersion) -> Path | None:
 _KEEP_MANAGER_BLOCK_TOGETHER_TEMPLATES = frozenset({"General Book", "Security Permit"})
 
 
+@dataclass(frozen=True, slots=True)
+class SignedClosing:
+    """The closing a Word-written paper will carry once *signer* signs it.
+
+    ``keep``: as the author wrote it. ``replace``: ``written_name`` gives way to
+    ``name`` and ``title``. ``unclear``: it names someone who cannot be replaced safely.
+    ``unlisted``: it names another manager and the signer has no Managers entry."""
+
+    action: Literal["keep", "replace", "unclear", "unlisted"]
+    written_name: str = ""
+    name: str = ""
+    title: str = ""
+    rewrite: artifact_service.ClosingRewrite | None = None
+
+
+def signed_closing(
+    db: Session, version: BookVersion, *, signer_user_id: int, signer_names: Sequence[str] = ()
+) -> SignedClosing:
+    """Decide it from the paper alone: a book's linked manager follows the approver it is
+    sent to, so it does not say whose name the author left on the page."""
+    from app.core.constants import DEFAULT_MANAGER_NAME, DEFAULT_MANAGER_TITLE
+
+    if version.fields or version.template_id not in _KEEP_MANAGER_BLOCK_TOGETHER_TEMPLATES:
+        return SignedClosing("keep")
+    source = _authored_docx_of(db, version)
+    if source is None:
+        return SignedClosing("keep")  # signing itself reports the missing file
+    managers = list(db.scalars(select(Manager).order_by(Manager.active.desc(), Manager.id)))
+    own = [manager for manager in managers if manager.user_id == signer_user_id]
+    own.sort(key=lambda manager: manager.id != version.book.doc_manager_id)
+    signer = tuple(
+        name for name in (*signer_names, *(n for m in own for n in (m.name_ar, m.name_en))) if name
+    )
+    others = tuple(
+        name for m in managers if m not in own for name in (m.name_ar, m.name_en) if name
+    )
+    # The default is a short form of a real manager's name, not one more person.
+    if not signature_closing.is_same_person(DEFAULT_MANAGER_NAME, signer):
+        others = (*others, DEFAULT_MANAGER_NAME)
+    titles = (*(m.title for m in managers if m.title), DEFAULT_MANAGER_TITLE)
+    closing = signature_closing.read_closing(
+        source, signer_names=signer, other_names=others, titles=titles
+    )
+    if closing.action == "keep":
+        return SignedClosing("keep")
+    if closing.action == "unclear":
+        return SignedClosing("unclear", closing.name)
+    named = next((m for m in own if m.active and (m.name_ar or m.name_en)), None)
+    if named is None:
+        return SignedClosing("unlisted", closing.name)
+    name = (named.name_ar or named.name_en or "").strip()
+    # A closing without a title line stays without one.
+    title = (named.title or "").strip() if closing.title_paragraph is not None else ""
+    return SignedClosing(
+        "replace",
+        closing.name,
+        name,
+        title,
+        artifact_service.ClosingRewrite(signer, others, titles, name, title),
+    )
+
+
+def _require_signable_closing(closing: SignedClosing) -> None:
+    if closing.action == "unclear":
+        raise AppError(
+            "SIGNATURE_CLOSING_UNCLEAR",
+            f"The paper closes with the name \u2068{closing.written_name}\u2069, so it was not "
+            "signed. Return it to the author to correct the name and title in Word.",
+            http_status=409,
+        )
+    if closing.action == "unlisted":
+        raise AppError(
+            "SIGNATURE_CLOSING_UNLISTED",
+            f"The paper closes with the name \u2068{closing.written_name}\u2069, and you have no "
+            "active entry in Settings → Managers to print instead. It was not signed.",
+            http_status=409,
+        )
+
+
 def _sign_authored_docx(
     db: Session,
     *,
@@ -3252,13 +3331,16 @@ def _sign_authored_docx(
     source: Path,
     signer_signature_path: str,
     signer_names: Sequence[str] = (),
+    signer_user_id: int | None = None,
+    new_signature: bool = True,
     output_dir: Path | None = None,
     converter: artifact_service.PdfConverter | None = None,
 ) -> artifact_service.ArtifactResult:
     """Signed artifact for a Word-authored book: copy docx → stamp signature →
     convert. The paper already carries ref/date/footer/Aztec from its own
     render — nothing is re-generated (re-rendering from the empty ``fields``
-    blob is what blanked signed Word books, 2026-07-19)."""
+    blob is what blanked signed Word books, 2026-07-19). Only a closing that
+    names another manager changes, on the signed copy (``signed_closing``)."""
     from app.core import docx_engine
     from app.core.constants import DEFAULT_MANAGER_NAME, DEFAULT_MANAGER_TITLE
     from app.services import settings_service
@@ -3277,7 +3359,23 @@ def _sign_authored_docx(
 
     # Anchor candidates: the signer (a delegated approver may have typed their
     # own closing in Word), the linked manager, then the default manager.
-    names: list[str] = list(signer_names)
+    # A paper that closes with another manager's name takes the signer's instead.
+    closing = (
+        signed_closing(db, version, signer_user_id=signer_user_id, signer_names=signer_names)
+        if signer_user_id is not None
+        else SignedClosing("keep")
+    )
+    if new_signature:
+        _require_signable_closing(closing)
+    elif closing.action != "keep":
+        # The lost signed copy carried either name, depending on when it was signed.
+        raise AppError(
+            "SIGNATURE_CLOSING_UNKNOWN",
+            "The signed copy is missing, and the name it was signed under is not known.",
+            http_status=409,
+        )
+    names: list[str] = [closing.name] if closing.name else []
+    names += signer_names
     linked_manager = (
         db.get(Manager, book.doc_manager_id) if book.doc_manager_id is not None else None
     )
@@ -3291,6 +3389,8 @@ def _sign_authored_docx(
         manager_title = (
             linked_manager.title if linked_manager is not None else DEFAULT_MANAGER_TITLE
         )
+        if closing.rewrite is not None:
+            manager_title = closing.title or None
 
     _appearance = settings_service.get_settings(db)
     try:
@@ -3309,6 +3409,7 @@ def _sign_authored_docx(
                     ),
                     keep_manager_block_together=keep_together,
                     manager_title=manager_title,
+                    closing=closing.rewrite,
                 ),
             ),
             converter=converter or convert_docx_to_pdf,
@@ -3441,6 +3542,8 @@ def render_signed_artifact(
             source=authored,
             signer_signature_path=signer_signature_path,
             signer_names=signer_names,
+            signer_user_id=signer_user_id,
+            new_signature=new_signature,
             output_dir=output_dir,
             converter=converter,
         )
