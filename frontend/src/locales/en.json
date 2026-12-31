@@ -12448,8 +12448,14 @@
     "numberWarning": "Compare the number and the date with the document.",
     "portraitWarning": "Check that it is this person. Accepting replaces the photo everywhere in Sentinel.",
     "photoNow": "Photo now",
-    "phoneMatch": "The employee’s phone shows",
-    "phoneWarning": "Ask the employee for this number before you approve. Approving closes any phone approved before.",
+    "phoneMatch": "4 digits from the employee’s phone",
+    "phoneWarning": "Ask the employee to read the number on the approval screen. Approving signs them out on all other phones.",
+    "revokeTitle": "Lost phone",
+    "revokeNumber": "Employee number",
+    "revoke": "Sign out all phones",
+    "revokeConfirm": "Sign out all phones for {{number}}?",
+    "revokeBody": "This cancels phone approvals, saved sign-ins and unused codes. The employee must sign in again.",
+    "revoked": "All phones signed out.",
     "acceptPhone": "Approve this phone",
     "cannot_one": "{{count}} person must visit the office",
     "cannot_other": "{{count}} people must visit the office",
@@ -12467,6 +12473,7 @@
       "PORTAL_NO_WHATSAPP": "This number is not on WhatsApp. Give the employee the link another way.",
       "PORTAL_UNAVAILABLE": "WhatsApp is not connected. Try again later.",
       "PORTAL_REQUEST_HANDLED": "Someone has already answered this request.",
+      "PORTAL_MATCH": "The number does not match. Ask the employee to read the 4 digits again.",
       "EMPLOYEE_NOT_FOUND": "This employee was not found."
     }
   }

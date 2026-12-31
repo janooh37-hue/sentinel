@@ -51,15 +51,15 @@ vi.mock('@/lib/api', async (importOriginal) => ({
         requestable: false,
         default_roles: [],
       },
-      ...['store.view', 'uniform.view', 'armory.view'].map((id) => ({
+      ...['store.view', 'uniform.view', 'armory.view', 'portal.manage'].map((id) => ({
         id,
         domain: id.split('.')[0],
         label_en: id,
         label_ar: null,
         description_en: '',
         description_ar: null,
-        sensitive: false,
-        requestable: id !== 'armory.view',
+        sensitive: id === 'portal.manage',
+        requestable: id !== 'armory.view' && id !== 'portal.manage',
         default_roles: ['admin'],
       })),
     ]),
@@ -209,6 +209,7 @@ const routes = [
   ['/expiry', ['expiry.view'], 'expiry-page'],
   ['/permissions', ['users.manage'], 'permissions-page'],
   ['/feedback-inbox', ['feedback.manage'], 'feedback-inbox-page'],
+  ['/employee-requests', ['portal.manage'], 'employee-requests-page'],
   ['/feedback-inbox/7', ['feedback.manage'], 'feedback-inbox-page'],
   ['/vehicles', ['vehicles.view'], 'vehicles-hub-page'],
   ['/vehicles/fines', ['vehicles.view'], 'vehicle-fines-page'],
@@ -256,7 +257,7 @@ describe('App route capability gates', () => {
     render(<App />)
 
     const denialCopy =
-      path === '/permissions' || path.startsWith('/feedback-inbox')
+      path === '/permissions' || path === '/employee-requests' || path.startsWith('/feedback-inbox')
         ? 'Access to this area is managed by administrators and cannot be requested.'
         : "You don't have access to this page"
     expect(await screen.findByText(denialCopy)).toBeVisible()
@@ -266,6 +267,7 @@ describe('App route capability gates', () => {
     ['/employees', "You don't have access to this page"],
     ['/permissions', 'Access to this area is managed by administrators and cannot be requested.'],
     ['/feedback-inbox/7', 'Access to this area is managed by administrators and cannot be requested.'],
+    ['/employee-requests', 'Access to this area is managed by administrators and cannot be requested.'],
   ] as const)('offers no request action for the %s route denial state', async (path, copy) => {
     window.history.pushState({}, '', path)
     render(<App />)
