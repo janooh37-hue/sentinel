@@ -11,6 +11,7 @@ from app.api.errors import AppError, NotFoundError, ValidationFailedError
 from app.core.clock import utcnow
 from app.core.roles import ADMIN_ROLE
 from app.db.models import Employee, EmployeeNote, User
+from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.employee_notes import EmployeeNoteCreate, EmployeeNotePatch, EmployeeNoteRead
 from app.services import book_service
 
@@ -58,6 +59,9 @@ def list_notes(db: Session, user: User, employee_id: str) -> list[EmployeeNoteRe
 def create_note(
     db: Session, user: User, employee_id: str, body: EmployeeNoteCreate
 ) -> EmployeeNoteRead:
+    # Serialize replacement before reading the old pin, even when there is none.
+    if body.pinned:
+        begin_immediate_if_idle(db)
     _employee_or_404(db, employee_id)
     text = body.body.strip()
     if not text:
@@ -94,6 +98,7 @@ def _get_note(db: Session, employee_id: str, note_id: int) -> EmployeeNote:
 def patch_note(
     db: Session, user: User, employee_id: str, note_id: int, body: EmployeeNotePatch
 ) -> EmployeeNoteRead:
+    begin_immediate_if_idle(db)
     row = _get_note(db, employee_id, note_id)
     if body.pinned:
         for other in db.scalars(
