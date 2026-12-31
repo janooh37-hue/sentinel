@@ -1285,6 +1285,7 @@ const CODE_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   SIGNATURE_CLOSING_UNCLEAR: 'books.approval.closingUnclearError',
   SIGNATURE_CLOSING_UNLISTED: 'books.approval.closingUnlistedError',
   SIGNATURE_CLOSING_UNKNOWN: 'books.approval.closingUnknownError',
+  SIGNATURE_CLOSING_CONFIRMATION: 'books.approval.closingConfirmationError',
   DRAFT_CHANGED: 'ledger.post.errors.DRAFT_CHANGED',
   DRAFT_NOT_FOUND: 'ledger.post.errors.DRAFT_NOT_FOUND',
   POST_RECIPIENT: 'ledger.post.errors.POST_RECIPIENT',
@@ -2945,9 +2946,10 @@ export const api = {
    * signature and marks the book approved. `versionId` must be the record's
    * current revision; a stale target raises REVISION_CHANGED (409). Error
    * codes: NO_SIGNATURE, SIGNATURE_MISSING, NOT_YOUR_STEP. */
-  signBook: (id: number, versionId: number, note?: string, packageRevision?: number) =>
+  signBook: (id: number, versionId: number, note?: string, packageRevision?: number, confirmedClosing?: string) =>
     request<BookRead>('POST', `/books/${id}/sign`, {
       version_id: versionId,
+      ...(confirmedClosing !== undefined ? { confirmed_closing: confirmedClosing } : {}),
       ...(note !== undefined ? { note } : {}),
       ...(packageRevision !== undefined ? { package_revision: packageRevision } : {}),
     }),

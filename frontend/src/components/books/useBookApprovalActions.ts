@@ -27,9 +27,14 @@ interface Params {
   onForwarded?: () => void
 }
 
+interface SignInput {
+  note?: string
+  confirmedClosing?: string
+}
+
 interface Actions {
   decideMutation: UseMutationResult<BookRead, unknown, { act: BookDecideAction; note?: string }>
-  signMutation: UseMutationResult<BookRead, unknown, string | undefined>
+  signMutation: UseMutationResult<BookRead, unknown, SignInput>
   forwardMutation: UseMutationResult<BookRead, unknown, { branchApproverUserId: number; note?: string }>
 }
 
@@ -86,11 +91,12 @@ export function useBookApprovalActions({ bookId, versionId, isReport = false, pa
 
   const signMutation = useMutation({
     networkMode: 'always',
-    mutationFn: (note: string | undefined) => packageRevision !== undefined
-      ? api.signBook(bookId!, versionId!, note, packageRevision)
-      : note === undefined
-      ? api.signBook(bookId!, versionId!)
-      : api.signBook(bookId!, versionId!, note),
+    mutationFn: ({ note, confirmedClosing }: SignInput) => {
+      if (confirmedClosing) return api.signBook(bookId!, versionId!, note, packageRevision, confirmedClosing)
+      if (packageRevision !== undefined) return api.signBook(bookId!, versionId!, note, packageRevision)
+      if (note !== undefined) return api.signBook(bookId!, versionId!, note)
+      return api.signBook(bookId!, versionId!)
+    },
     onSuccess: (book) => {
       invalidateAll()
       toast.success(t(isReport ? 'books.approval.reviewedToast' : 'books.approval.signed'), {

@@ -3261,6 +3261,15 @@ class SignedClosing:
     name: str = ""
     title: str = ""
     rewrite: artifact_service.ClosingRewrite | None = None
+    closing_digest: str | None = None
+
+    @property
+    def requires_confirmation(self) -> bool:
+        return self.closing_digest is not None
+
+    @property
+    def closing_lines(self) -> tuple[str, ...]:
+        return self.rewrite.lines if self.requires_confirmation and self.rewrite else ()
 
 
 def signed_closing(
@@ -3268,7 +3277,9 @@ def signed_closing(
 ) -> SignedClosing:
     """Decide it from the paper alone: a book's linked manager follows the approver it is
     sent to, so it does not say whose name the author left on the page."""
-    from app.core.constants import DEFAULT_MANAGER_NAME, DEFAULT_MANAGER_TITLE
+    from docx import Document as WordDocument
+
+    from app.core.constants import DEFAULT_MANAGER_NAME
 
     if version.fields or version.template_id not in _KEEP_MANAGER_BLOCK_TOGETHER_TEMPLATES:
         return SignedClosing("keep")
@@ -3293,31 +3304,44 @@ def signed_closing(
     # The default is a short form of a real manager's name, not one more person.
     if not signature_closing.is_same_person(DEFAULT_MANAGER_NAME, signer):
         others = (*others, DEFAULT_MANAGER_NAME)
-    titles = (*(m.title for m in managers if m.title), DEFAULT_MANAGER_TITLE)
+    titles = tuple(m.title for m in managers if m.title)
     closing = signature_closing.read_closing(
-        source, signer_names=signer, other_names=others, titles=titles
+        WordDocument(str(source)), signer_names=signer, other_names=others, titles=titles
     )
-    if closing.action == "keep":
-        place = artifact_service.ClosingRewrite(signer, tuple(others), titles, "", "")
-        return SignedClosing("keep", rewrite=place)
     if closing.action == "unclear":
         return SignedClosing("unclear", closing.name)
-    named = next((m for m in own if m.active and (m.name_ar or m.name_en)), None)
-    if named is None:
-        return SignedClosing("unlisted", closing.name)
-    name = (named.name_ar or named.name_en or "").strip()
-    # A closing without a title line stays without one.
-    title = (named.title or "").strip() if closing.title_paragraph is not None else ""
+    name = title = ""
+    if closing.action == "replace":
+        named = next((m for m in own if m.active and (m.name_ar or m.name_en)), None)
+        if named is None:
+            return SignedClosing("unlisted", closing.name)
+        name = (named.name_ar or named.name_en or "").strip()
+        if closing.title_paragraph is not None:
+            title = (named.title or "").strip()
+    digest = None
+    if closing.requires_confirmation:
+        # A structured list preserves paragraph boundaries, including empty paragraphs.
+        reviewed = [version.id, signer_user_id, closing.lines, closing.action, name, title]
+        digest = hashlib.sha256(json.dumps(reviewed, ensure_ascii=False).encode()).hexdigest()
     return SignedClosing(
-        "replace",
+        closing.action,
         closing.name,
         name,
         title,
-        artifact_service.ClosingRewrite(signer, others, titles, name, title),
+        artifact_service.ClosingRewrite(signer, others, titles, name, title, closing.lines),
+        digest,
     )
 
 
-def _require_signable_closing(closing: SignedClosing) -> None:
+def _closing_confirmation_error() -> AppError:
+    return AppError(
+        "SIGNATURE_CLOSING_CONFIRMATION",
+        "Check the last lines of the paper again before signing.",
+        http_status=409,
+    )
+
+
+def _require_signable_closing(closing: SignedClosing, confirmed_closing: str | None) -> None:
     if closing.action == "unclear":
         raise AppError(
             "SIGNATURE_CLOSING_UNCLEAR",
@@ -3332,6 +3356,8 @@ def _require_signable_closing(closing: SignedClosing) -> None:
             "active entry in Settings → Managers to print instead. It was not signed.",
             http_status=409,
         )
+    if confirmed_closing != closing.closing_digest:
+        raise _closing_confirmation_error()
 
 
 def _sign_authored_docx(
@@ -3343,6 +3369,7 @@ def _sign_authored_docx(
     signer_names: Sequence[str] = (),
     signer_user_id: int | None = None,
     new_signature: bool = True,
+    confirmed_closing: str | None = None,
     output_dir: Path | None = None,
     converter: artifact_service.PdfConverter | None = None,
 ) -> artifact_service.ArtifactResult:
@@ -3376,7 +3403,7 @@ def _sign_authored_docx(
         else SignedClosing("keep")
     )
     if new_signature:
-        _require_signable_closing(closing)
+        _require_signable_closing(closing, confirmed_closing)
     elif closing.action != "keep":
         # The lost signed copy carried either name, depending on when it was signed.
         raise AppError(
@@ -3437,6 +3464,8 @@ def _sign_authored_docx(
             http_status=409,
         ) from exc
     except artifact_service.ArtifactStampError as exc:
+        if exc.operation == "closing":
+            raise _closing_confirmation_error() from exc
         # A "signed" paper with no visible signature is the exact defect class
         # this path exists to fix — fail LOUDLY, like the rich path does when
         # its render fails, and don't leave the half-made copy behind.
@@ -3509,6 +3538,7 @@ def render_signed_artifact(
     signer_names: Sequence[str] = (),
     signer_user_id: int | None = None,
     new_signature: bool,
+    confirmed_closing: str | None = None,
     output_dir: Path | None = None,
     converter: artifact_service.PdfConverter | None = None,
     signing_snapshot: dict[str, Any] | None = None,
@@ -3554,6 +3584,7 @@ def render_signed_artifact(
             signer_names=signer_names,
             signer_user_id=signer_user_id,
             new_signature=new_signature,
+            confirmed_closing=confirmed_closing,
             output_dir=output_dir,
             converter=converter,
         )

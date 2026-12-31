@@ -15255,6 +15255,8 @@ export interface components {
         BookSignRequest: {
             /** Version Id */
             version_id: number;
+            /** Confirmed Closing */
+            confirmed_closing?: string | null;
             /** Package Revision */
             package_revision?: number | null;
             /** Note */
@@ -15276,6 +15278,12 @@ export interface components {
             name: string;
             /** Title */
             title: string;
+            /** Requires Confirmation */
+            requires_confirmation: boolean;
+            /** Closing Lines */
+            closing_lines: string[];
+            /** Closing Digest */
+            closing_digest: string | null;
         };
         /**
          * BookStateOverrideRequest

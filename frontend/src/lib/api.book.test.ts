@@ -15,6 +15,14 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('sends the reviewed closing with the version and included pages', async () => {
+  const digest = 'a'.repeat(64)
+  await api.signBook(2, 7, undefined, 3, digest)
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+    version_id: 7, package_revision: 3, confirmed_closing: digest,
+  })
+})
+
 describe('api.getBook', () => {
   it('keeps the default read request free of optional query parameters', async () => {
     await api.getBook(2)

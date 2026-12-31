@@ -5,8 +5,9 @@ stays unless it is changed. ``read_closing`` decides from the text alone; ``appl
 applies that decision to the signed copy.
 
 The rule is proof, not suspicion. The closing block is what follows the last line of letter
-text. The paper is signed as written only when that block names the signer. Another manager's name is replaced only when it stands alone in that block,
-in the body, in the standard place. Everything else is refused.
+text. Another manager's name is replaced only when it stands alone in that block,
+in the body, in the standard place. An unfamiliar title requires the signer's explicit
+confirmation of the original lines. It never supplies evidence of the signer's name.
 """
 
 from __future__ import annotations
@@ -20,11 +21,13 @@ from pathlib import Path
 from typing import Any, Final, Literal
 
 from docx import Document
+from docx.document import Document as WordDocument
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 
 from app.core._docx_helpers import wrap_paragraph_in_bookmark
 from app.core.book_text import normalize_ar
+from app.core.constants import DEFAULT_MANAGER_TITLE
 
 _MARK: Final = "GSSG_ManagerSignature"
 _NOISE: Final = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
@@ -132,6 +135,8 @@ class Closing:
     title_paragraph: Any | None = None
     #: The line the signature image belongs to.
     anchor: Any | None = None
+    lines: tuple[str, ...] = ()
+    requires_confirmation: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,21 +196,66 @@ class _People:
         )
 
     def is_replaceable_title(self, text: str) -> bool:
-        """A stored title or an older wording of one. A longer line holds something more."""
-        words = [word for word in _words(text) if word not in {"بالانابه", "acting"}]
-        return any(
-            0 < len(words) <= len(title)
-            and words[-1] in title
-            and SequenceMatcher(None, "".join(words), "".join(title)).ratio() >= _SAME_TITLE
-            for title in map(_words, self.titles)
-        )
+        """An older title may omit a word, but must never introduce another word."""
+        if self.is_known_title(text):
+            return True
+        words = _title_words(text)
+        for title in map(_title_words, (*self.titles, DEFAULT_MANAGER_TITLE)):
+            if words and (
+                words == title
+                or (
+                    len(words) >= 3
+                    and len(words) == len(title) - 1
+                    and any(words == title[:i] + title[i + 1 :] for i in range(1, len(title) - 1))
+                )
+            ):
+                return True
+        return False
 
     def is_known_title(self, text: str) -> bool:
-        return any(_words(text) == _words(title) for title in self.titles if title)
+        words = _title_words(text)
+        if not words:
+            return False
+        joined = "".join(words)
+        for title in map(_title_words, self.titles):
+            if joined == "".join(title):
+                return True
+            # Never score the whole line: a long shared prefix can hide a completely
+            # different final word. One spelling slip must be local to one word.
+            if len(words) != len(title):
+                continue
+            changed = [(a, b) for a, b in zip(words, title, strict=True) if a != b]
+            if len(changed) != 1:
+                continue
+            typed, stored = changed[0]
+            if (
+                min(len(typed), len(stored)) >= 4
+                and typed.isalpha()
+                and stored.isalpha()
+                and not any(typed in _words(name) for name in (*self.signer, *self.others))
+                and _one_letter_apart(typed, stored)
+            ):
+                return True
+        return False
 
 
-#: An older wording of a stored title is still that title; a sentence is not.
-_SAME_TITLE: Final = 0.8
+def _one_letter_apart(a: str, b: str) -> bool:
+    short, long = sorted((a, b), key=len)
+    if len(long) - len(short) > 1:
+        return False
+    for i, char in enumerate(short):
+        if char != long[i]:
+            return short[i + (len(short) == len(long)) :] == long[i + 1 :]
+    return True
+
+
+def _title_words(text: str) -> list[str]:
+    words = _words(text)
+    if words and words[-1] in {"بالانابه", "acting"}:
+        words.pop()
+    if words and words[0] == "acting":
+        words.pop(0)
+    return words
 
 
 def _words(text: str) -> list[str]:
@@ -285,11 +335,11 @@ def _text(paragraph: Any) -> str:
             parts.append(
                 node.text or ""
                 if node.tag == qn("w:t")
-                else " "
+                else "\t"
                 if node.tag == qn("w:tab")
                 else "\n"
             )
-    return "".join(parts).strip()
+    return "".join(parts)
 
 
 def _read_lines(doc: Any) -> list[_Line]:
@@ -316,7 +366,7 @@ def _read_lines(doc: Any) -> list[_Line]:
         box = next((a for a in p.iterancestors() if a.tag == qn("w:txbxContent")), None)
         marked = any(s.get(qn("w:name")) == _MARK for s in _own_nodes(p, "w:bookmarkStart"))
         group = tc if tc is not None else box if box is not None else body
-        lines.append(_Line(Paragraph(p, doc._body), _text(p), group, cell, marked))
+        lines.append(_Line(Paragraph(p, doc._body), _text(p).strip(), group, cell, marked))
     return lines
 
 
@@ -419,7 +469,7 @@ def _read(doc: Any, people: _People) -> Closing:
         and not any(people.is_title(part) for part in _split(lines[slot[0][0]].text))
         and _somebody_else(lines, {i for i, _ in slot}, people) is None
     ):
-        return _keep(lines, {i for i, _ in slot})
+        return _keep(lines, {i for i, _ in slot}, slot[0][0], people)
     end_of_text = max((at for at, (_, k) in enumerate(kinds) if k in {"text", "copy"}), default=-1)
     block = kinds[end_of_text + 1 :]
 
@@ -473,13 +523,14 @@ def _read(doc: Any, people: _People) -> Closing:
         if len(under) == 2 and people.is_replaceable_title(" ".join(lines[i].text for i in under)):
             mine.add(under[1])
     second = _somebody_else(lines, mine, people)
-    return Closing("unclear", second.splitlines()[0]) if second is not None else _keep(lines, mine)
+    if second is not None:
+        return Closing("unclear", second.splitlines()[0])
+    return _keep(lines, mine, block[at][0], people)
 
 
 def _place(lines: list[_Line], top: int) -> Any | None:
-    """Where the image goes: the line over the block, or the template's slot when only a
-    blank line or two part them. None where no signature can be placed."""
-    for i in range(top - 1, max(top - 4, -1), -1):
+    """Keep the template slot across any uninterrupted run of blank body paragraphs."""
+    for i in range(top - 1, -1, -1):
         if lines[i].text or not _signable(lines[i].paragraph):
             break
         if lines[i].marked:
@@ -490,12 +541,37 @@ def _place(lines: list[_Line], top: int) -> Any | None:
     return None
 
 
-def _keep(lines: list[_Line], block: set[int]) -> Closing:
+def _original(lines: list[_Line], top: int, end: int) -> tuple[str, ...]:
+    # Do not trim, normalize or discard blank lines in what the signer confirms.
+    return tuple(_text(lines[i].paragraph._p) for i in range(top, end + 1))
+
+
+def _keep(lines: list[_Line], block: set[int], signer: int, people: _People) -> Closing:
     """Sign as written, over this very block: his name may stand elsewhere too."""
     anchor = _place(lines, min(block))
     if anchor is None:
         return Closing("unclear", lines[min(block)].text.splitlines()[0])
-    return Closing("keep", anchor=anchor)
+    name = lines[signer].text
+    title = " ".join(lines[i].text for i in sorted(block) if i != signer)
+    # A title can share the name paragraph (Shift+Enter, slash or dash).
+    inline = [
+        part
+        for part in _parts(name, people)
+        if people.is_title(part) and people.who(part) != "signer"
+    ]
+    if not inline:
+        inline = [
+            part for part in _split(name) if people.is_title(part) and people.who(part) != "signer"
+        ]
+    review = bool(title and not people.is_known_title(title)) or any(
+        not people.is_known_title(part) for part in inline
+    )
+    return Closing(
+        "keep",
+        anchor=anchor,
+        lines=_original(lines, min(block), max(block)),
+        requires_confirmation=review,
+    )
 
 
 def _split(text: str) -> list[str]:
@@ -722,18 +798,20 @@ def _another(
         name.paragraph,
         lines[title].paragraph if title is not None else None,
         anchor,
+        _original(lines, top, max(index, title) if title is not None else index),
+        title is not None and not people.is_known_title(lines[title].text),
     )
 
 
 def read_closing(
-    docx_path: Path | str,
+    document: WordDocument,
     *,
     signer_names: Sequence[str],
     other_names: Sequence[str],
     titles: Sequence[str],
 ) -> Closing:
-    """Decide for *docx_path*. *titles* are the known signing titles."""
-    return _read(Document(str(docx_path)), _People(signer_names, other_names, titles))
+    """Inspect an in-memory document without changing it. Supply the stored Managers titles."""
+    return _read(document, _People(signer_names, other_names, titles))
 
 
 def _set_text(paragraph: Any, text: str) -> bool:
@@ -767,12 +845,13 @@ def apply_closing(
     titles: Sequence[str],
     name: str,
     title: str,
+    expected_lines: tuple[str, ...],
 ) -> bool:
     """Prepare the signed copy: another manager's closing takes *name* and *title*, and the
     signature mark goes to the line over the closing. False when neither is proven."""
     doc = Document(str(docx_path))
-    closing = _read(doc, _People(signer_names, other_names, titles))
-    if closing.action == "unclear":
+    closing = read_closing(doc, signer_names=signer_names, other_names=other_names, titles=titles)
+    if closing.lines != expected_lines or closing.action != ("replace" if name else "keep"):
         return False
     if closing.action == "replace":
         if not _set_text(closing.name_paragraph, name):

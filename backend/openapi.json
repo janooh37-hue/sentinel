@@ -56343,6 +56343,18 @@
             "exclusiveMinimum": 0.0,
             "title": "Version Id"
           },
+          "confirmed_closing": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Closing"
+          },
           "package_revision": {
             "anyOf": [
               {
@@ -56397,6 +56409,28 @@
           "title": {
             "type": "string",
             "title": "Title"
+          },
+          "requires_confirmation": {
+            "type": "boolean",
+            "title": "Requires Confirmation"
+          },
+          "closing_lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Closing Lines"
+          },
+          "closing_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closing Digest"
           }
         },
         "type": "object",
@@ -56404,7 +56438,10 @@
           "action",
           "written_name",
           "name",
-          "title"
+          "title",
+          "requires_confirmation",
+          "closing_lines",
+          "closing_digest"
         ],
         "title": "BookSigningClosingRead",
         "description": "What signing will do to the name typed at the end of a Word-written paper."

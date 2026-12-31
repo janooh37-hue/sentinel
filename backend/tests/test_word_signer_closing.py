@@ -112,11 +112,17 @@ class Desk:
             self.db, book.id, user_id=self.user.id, version_id=version.id
         )
 
-    def sign(self, book: Book, version: BookVersion) -> list[str]:
+    def sign(self, book: Book, version: BookVersion, *, confirmed: str | None = None) -> list[str]:
         """The signed copy's lines; the author's own file must not change."""
         source = self.root / "paper.docx"
         before = source.read_bytes()
-        book_service.sign_book(self.db, book.id, user_id=self.user.id, version_id=version.id)
+        book_service.sign_book(
+            self.db,
+            book.id,
+            user_id=self.user.id,
+            version_id=version.id,
+            confirmed_closing=confirmed,
+        )
         assert source.read_bytes() == before
         assert version.signed_pdf_path is not None
         return self.lines(self.root / version.signed_pdf_path)
@@ -170,7 +176,15 @@ def test_another_managers_closing_becomes_the_signers(
 def test_the_default_name_and_an_older_title_are_replaced_too(desk: Desk) -> None:
     older = DEFAULT_MANAGER_TITLE.replace("مشروع ", "")
     book, version = desk.paper(LETTER, "", "", DEFAULT_MANAGER_NAME, older, slot=1)
-    assert desk.sign(book, version) == [LETTER, "", "", SIGNER, SIGNER_TITLE]
+    shown = desk.preview(book, version)
+    assert shown.requires_confirmation
+    assert desk.sign(book, version, confirmed=shown.closing_digest) == [
+        LETTER,
+        "",
+        "",
+        SIGNER,
+        SIGNER_TITLE,
+    ]
 
 
 @pytest.mark.parametrize(
@@ -188,8 +202,9 @@ def test_the_signers_own_closing_stays_as_the_author_wrote_it(
 ) -> None:
     paper = ["السيد/ مدير الفرع", ABSENT, ABSENT_TITLE, "", LETTER, "", typed, "مشرف المناوبات"]
     book, version = desk.paper(*paper, slot=slot)
-    assert desk.preview(book, version).action == "keep"
-    assert desk.sign(book, version) == paper
+    shown = desk.preview(book, version)
+    assert shown.action == "keep" and shown.requires_confirmation
+    assert desk.sign(book, version, confirmed=shown.closing_digest) == paper
 
 
 @pytest.mark.parametrize(
@@ -265,7 +280,9 @@ def test_the_default_managers_short_name_is_his_own(desk: Desk) -> None:
     desk.db.commit()
     paper = [LETTER, "", DEFAULT_MANAGER_NAME, DEFAULT_MANAGER_TITLE, "المرفقات: كشف بالأسماء"]
     book, version = desk.paper(*paper)
-    assert desk.sign(book, version) == paper
+    shown = desk.preview(book, version)
+    assert shown.requires_confirmation
+    assert desk.sign(book, version, confirmed=shown.closing_digest) == paper
 
 
 @pytest.mark.parametrize(
@@ -341,7 +358,9 @@ def test_the_signers_employee_name_counts_without_a_managers_entry(desk: Desk) -
     desk.user.employee_id = "G7001"
     desk.db.commit()
     book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE, slot=1)
-    assert desk.sign(book, version)[2:] == [SIGNER, SIGNER_TITLE]
+    shown = desk.preview(book, version)
+    assert shown.requires_confirmation
+    assert desk.sign(book, version, confirmed=shown.closing_digest)[2:] == [SIGNER, SIGNER_TITLE]
 
 
 def _table(desk: Desk, rows: list[list[str]], *after: str) -> None:
@@ -869,7 +888,8 @@ def _image_lines(desk: Desk, version: BookVersion) -> list[int]:
         (["", LETTER, "", SIGNER, SIGNER_TITLE], 0, 2),
         # The template's own slot keeps its place, with the gap the author left.
         ([LETTER, "", "", SIGNER, SIGNER_TITLE], 1, 1),
-        ([LETTER, "", "", "", "", "", SIGNER, SIGNER_TITLE], 1, 5),
+        *[([LETTER, *([""] * gap), SIGNER, SIGNER_TITLE], 1, 1) for gap in range(4, 13)],
+        ([LETTER, "", "", "", "", SIGNER, SIGNER_TITLE], None, 4),
         # A mark that holds the letter's last line is not a slot.
         ([LETTER, "", SIGNER, SIGNER_TITLE], 0, 1),
     ],
@@ -933,6 +953,113 @@ def test_nobody_shares_a_later_line_with_the_signer(desk: Desk) -> None:
     line = f"{SIGNER} - سيف محمد الظاهري"
     book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE, "", line, slot=1)
     assert desk.preview(book, version).action == "unclear"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "مدير إدارة العمليات سيف محمد الظاهري",
+        "منسق فريق الاستجابة سعيد أحمد العامري",
+        "رئيس قسم المشتريات",
+        "  مدير\tإدارة  العمليات  ",
+        "Operations Manager",
+        "مدير فرع شؤون سيف",
+    ],
+)
+@pytest.mark.parametrize("slot", [1, None])
+def test_unknown_title_requires_review_of_the_exact_lines(
+    desk: Desk, title: str, slot: int | None
+) -> None:
+    paper = [LETTER, "", SIGNER, "", title, "نسخة إلى: ملف الفرع"]
+    book, version = desk.paper(*paper, slot=slot)
+    with pytest.raises(AppError) as refused:
+        book_service.sign_book(desk.db, book.id, user_id=desk.user.id, version_id=version.id)
+    assert refused.value.code == "SIGNATURE_CLOSING_CONFIRMATION"
+    assert version.signed_pdf_path is None and book.approval_state == "pending"
+    shown = desk.preview(book, version)
+    assert shown.action == "keep" and shown.requires_confirmation
+    assert shown.closing_lines == (SIGNER, "", title)
+    assert shown.closing_digest
+    assert desk.sign(book, version, confirmed=shown.closing_digest) == paper
+    assert _image_lines(desk, version) == [1]
+
+
+@pytest.mark.parametrize(
+    "title",
+    [SIGNER_TITLE, "مديرفرع شؤونالنزلاء", "مدير فرع شئون النزلاء", SIGNER_TITLE + " (بالإنابة)"],
+)
+def test_stored_title_needs_no_confirmation(desk: Desk, title: str) -> None:
+    book, version = desk.paper(LETTER, "", SIGNER, title, slot=1)
+    assert not desk.preview(book, version).requires_confirmation
+    assert desk.sign(book, version)[-1] == title
+
+
+@pytest.mark.parametrize("change", ["version", "space", "name", "known", "blank"])
+def test_a_confirmation_cannot_sign_different_lines_or_versions(desk: Desk, change: str) -> None:
+    title = "مدير إدارة العمليات"
+    book, version = desk.paper(LETTER, "", SIGNER, title, slot=1)
+    digest = desk.preview(book, version).closing_digest
+    assert digest
+    if change == "version":
+        version = BookVersion(
+            book=book,
+            version_no=2,
+            document_id=version.document_id,
+            template_id=version.template_id,
+            fields={},
+            status="pending",
+        )
+        desk.db.add(
+            BookApprovalStep(
+                book=book,
+                version=version,
+                step_order=1,
+                stage_label="Signature",
+                assignee_user_id=desk.user.id,
+            )
+        )
+        desk.db.commit()
+        assert desk.preview(book, version).closing_digest != digest
+    else:
+        path = desk.root / "paper.docx"
+        doc = DocxFile(str(path))
+        if change == "blank":
+            doc.paragraphs[-1].insert_paragraph_before("")
+        elif change == "name":
+            doc.paragraphs[2].text = "ناصر علي الكعبي"
+        else:
+            doc.paragraphs[-1].text = SIGNER_TITLE if change == "known" else title + " "
+        doc.save(str(path))
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version, confirmed=digest)
+    assert refused.value.code == "SIGNATURE_CLOSING_CONFIRMATION"
+    assert version.signed_pdf_path is None and book.approval_state == "pending"
+
+
+def test_a_change_while_copying_cannot_stamp_other_lines(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book, version = desk.paper(LETTER, "", SIGNER, "مدير إدارة العمليات", slot=1)
+    digest = desk.preview(book, version).closing_digest
+    copy = artifact_service.shutil.copy2
+
+    def change(source: Path, target: Path) -> None:
+        copy(source, target)
+        doc = DocxFile(str(target))
+        doc.paragraphs[-1].text += " سيف محمد الظاهري"
+        doc.save(str(target))
+
+    monkeypatch.setattr(artifact_service.shutil, "copy2", change)
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version, confirmed=digest)
+    assert refused.value.code == "SIGNATURE_CLOSING_CONFIRMATION"
+    assert version.signed_pdf_path is None and book.approval_state == "pending"
+
+
+def test_a_distant_slot_is_preserved_when_replacing_a_manager(desk: Desk) -> None:
+    book, version = desk.paper(LETTER, *([""] * 12), ABSENT, ABSENT_TITLE, slot=1)
+    assert desk.sign(book, version)[-2:] == [SIGNER, SIGNER_TITLE]
+    assert _image_lines(desk, version) == [1]
 
 
 def test_a_name_in_place_of_a_missing_title_word_is_not_deleted(desk: Desk) -> None:

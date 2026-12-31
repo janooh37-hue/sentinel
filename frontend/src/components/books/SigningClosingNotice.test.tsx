@@ -8,6 +8,7 @@ import { SigningClosingNotice } from './SigningClosingNotice'
 import { useSigningClosing } from './useSigningClosing'
 
 const read = vi.spyOn(api, 'getSigningClosing')
+const known = { requires_confirmation: false, closing_digest: null, closing_lines: [] }
 
 function Harness(): React.JSX.Element {
   const closing = useSigningClosing(4, 9, true, true)
@@ -27,7 +28,7 @@ describe('SigningClosingNotice', () => {
   beforeEach(() => { read.mockReset() })
 
   it('shows the name and title the signed copy will print', async () => {
-    show({ action: 'replace', written_name: 'Absent Manager', name: 'Acting Signer', title: 'Branch Manager' })
+    show({ ...known, action: 'replace', written_name: 'Absent Manager', name: 'Acting Signer', title: 'Branch Manager' })
     const notice = screen.getByRole('status')
     await waitFor(() => expect(notice).toHaveTextContent('Absent Manager'))
     expect(notice).toHaveTextContent('Acting Signer')
@@ -37,19 +38,19 @@ describe('SigningClosingNotice', () => {
   })
 
   it.each(['unclear', 'unlisted'] as const)('warns before signing when the closing is %s', async (action) => {
-    show({ action, written_name: 'Someone Else', name: '', title: '' })
+    show({ ...known, action, written_name: 'Someone Else', name: '', title: '' })
     expect(await screen.findByRole('alert')).toHaveTextContent('Someone Else')
     expect(screen.getByRole('button', { name: 'Sign' })).toBeDisabled()
   })
 
   it('says the name is missing when the paper ends with nobody', async () => {
-    show({ action: 'unclear', written_name: '', name: '', title: '' })
+    show({ ...known, action: 'unclear', written_name: '', name: '', title: '' })
     expect(await screen.findByRole('alert')).toHaveTextContent("doesn't end with your name")
   })
 
   it('drops the names once the server refuses the check', async () => {
     const client = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
-    read.mockResolvedValue({ action: 'replace', written_name: 'Absent Manager', name: 'Acting Signer', title: '' })
+    read.mockResolvedValue({ ...known, action: 'replace', written_name: 'Absent Manager', name: 'Acting Signer', title: '' })
     render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>)
     expect(await screen.findByText('Acting Signer')).toBeInTheDocument()
 
@@ -60,7 +61,7 @@ describe('SigningClosingNotice', () => {
   })
 
   it('says nothing when the paper already names the signer', async () => {
-    show({ action: 'keep', written_name: '', name: '', title: '' })
+    show({ ...known, action: 'keep', written_name: '', name: '', title: '' })
     await waitFor(() => expect(screen.getByRole('status')).toBeEmptyDOMElement())
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -75,7 +76,7 @@ describe('SigningClosingNotice', () => {
     const alert = await screen.findByRole('alert')
     expect(screen.getByRole('button', { name: 'Sign' })).toBeDisabled()
 
-    read.mockResolvedValue({ action: 'keep', written_name: '', name: '', title: '' })
+    read.mockResolvedValue({ ...known, action: 'keep', written_name: '', name: '', title: '' })
     fireEvent.click(within(alert).getByRole('button'))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sign' })).toBeEnabled())
   })

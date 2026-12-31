@@ -47,7 +47,7 @@ describe('useBookApprovalActions', () => {
       { wrapper: wrapperFor(qc) },
     )
     expect(qc.getQueryState(eligibilityKey)?.isInvalidated).toBe(false)
-    result.current.signMutation.mutate(undefined)
+    result.current.signMutation.mutate({})
     await waitFor(() => expect(onSigned).toHaveBeenCalled())
     expect(qc.getQueryState(eligibilityKey)?.isInvalidated).toBe(true)
   })
@@ -62,7 +62,7 @@ describe('useBookApprovalActions', () => {
       () => useBookApprovalActions({ bookId: 5, versionId: 11, onDecided: vi.fn(), onSigned }),
       { wrapper: wrapperFor(qc) },
     )
-    result.current.signMutation.mutate(undefined)
+    result.current.signMutation.mutate({})
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('books.approval.noSignatureHint', {
         description: 'books.approval.noSignatureDescription',
@@ -80,7 +80,7 @@ describe('useBookApprovalActions', () => {
       () => useBookApprovalActions({ bookId: 5, versionId: 11, onDecided: vi.fn(), onSigned }),
       { wrapper: wrapperFor(qc) },
     )
-    result.current.signMutation.mutate('Branch note')
+    result.current.signMutation.mutate({ note: 'Branch note' })
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('books.approval.notYourStep'))
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['books'] })
     expect(onSigned).not.toHaveBeenCalled()

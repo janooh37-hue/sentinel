@@ -264,7 +264,10 @@ function ApprovalPreviewActions(
   const submitSign = (note: string | undefined): void => {
     if (!isOpenFor || signFor !== shown || !pagesShown || submittingRef.current || busy) return
     submittingRef.current = true
-    signMutation.mutate(note, { onSettled: () => { submittingRef.current = false }, onError: () => checkOutcome('signed') })
+    signMutation.mutate(
+      { note, confirmedClosing: signingClosing.confirmed },
+      { onSettled: () => { submittingRef.current = false }, onError: () => checkOutcome('signed') },
+    )
   }
 
   const unavailableNotice = (reasonKey: UnavailableReason): React.JSX.Element => (

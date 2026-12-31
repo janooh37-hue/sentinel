@@ -2233,6 +2233,7 @@ def sign_book(
         book_id,
         user_id=user.id,
         version_id=payload.version_id,
+        confirmed_closing=payload.confirmed_closing,
         note=payload.note,
         package_revision=payload.package_revision,
     )
@@ -2258,6 +2259,9 @@ def read_signing_closing(
         written_name=closing.written_name,
         name=closing.name,
         title=closing.title,
+        requires_confirmation=closing.requires_confirmation,
+        closing_lines=closing.closing_lines,
+        closing_digest=closing.closing_digest,
     )
 
 

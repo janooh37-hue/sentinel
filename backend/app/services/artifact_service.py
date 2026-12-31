@@ -86,6 +86,7 @@ class ClosingRewrite:
     titles: tuple[str, ...]
     name: str
     title: str
+    lines: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,7 +126,9 @@ EMPTY_STAMP_PLAN = StampPlan()
 
 
 class ArtifactStampError(RuntimeError):
-    def __init__(self, operation: Literal["reference", "aztec", "signature", "level"]) -> None:
+    def __init__(
+        self, operation: Literal["reference", "aztec", "signature", "closing", "level"]
+    ) -> None:
         self.operation = operation
         super().__init__(f"Artifact {operation} stamp failed")
 
@@ -245,8 +248,9 @@ def _apply_stamps(target: Path, stamps: StampPlan) -> None:
             titles=closing.titles,
             name=closing.name,
             title=closing.title,
+            expected_lines=closing.lines,
         ):
-            raise ArtifactStampError("signature")
+            raise ArtifactStampError("closing")
         if not docx_engine.stamp_signature_above_name(
             target,
             str(signature.image_path),

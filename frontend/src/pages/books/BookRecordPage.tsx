@@ -888,7 +888,10 @@ function BookRecordPageBody(): React.JSX.Element {
       action === 'decide' &&
       signingClosing.ready &&
       !busy
-    if (stillEligible) signMutation.mutate(signingBranch ? signNote : undefined)
+    if (stillEligible) signMutation.mutate({
+      note: signingBranch ? signNote : undefined,
+      confirmedClosing: signingClosing.confirmed,
+    })
   }
 
   // The one "what is this record waiting for / what can I do" answer, shared by

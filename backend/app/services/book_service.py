@@ -3231,6 +3231,7 @@ def sign_book(
     version_id: int,
     note: str | None = None,
     package_revision: int | None = None,
+    confirmed_closing: str | None = None,
 ) -> Book:
     """Approve by signing: verify the caller is the pending signer, embed their
     signature into the current version's document, store the signed PDF, mark
@@ -3306,6 +3307,7 @@ def sign_book(
         signer_names=_names_of(db, signer),
         signer_user_id=user_id,
         new_signature=True,
+        confirmed_closing=confirmed_closing,
         signing_snapshot=signing_snapshot,
         approval_stage=stage,
     )

@@ -321,13 +321,31 @@ describe('SignRunPage', () => {
     vi.mocked(api.getSigningClosing).mockReturnValue(closing.promise)
     renderRun()
 
-    const confirm = within(await openSignConfirm()).getByRole('button', { name: 'Sign & approve' })
+    const confirm = within(await openSignConfirm()).getByRole('button', { name: 'Sign' })
     expect(confirm).toBeDisabled()
-    await act(async () => { closing.resolve({ action: 'replace', written_name: 'Absent Manager', name: 'Acting Signer', title: '' }) })
+    await act(async () => { closing.resolve({ action: 'replace', written_name: 'Absent Manager', name: 'Acting Signer', title: '', requires_confirmation: false, closing_lines: [], closing_digest: null }) })
     expect(await screen.findByText('Acting Signer')).toBeInTheDocument()
     await waitFor(() => expect(confirm).toBeEnabled())
     await userEvent.click(confirm)
     await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(1, 11, undefined, 0))
+  })
+
+  it('submits only the explicitly checked closing alongside the shown package', async () => {
+    useItems([items[0]!], { 1: { versions: [version(11, 1, { has_fields: false, document_id: 111 })] } })
+    const digest = 'b'.repeat(64)
+    vi.mocked(api.getSigningClosing).mockResolvedValue({
+      action: 'keep', written_name: '', name: '', title: '', requires_confirmation: true,
+      closing_lines: ['Nasser', 'Operations Manager'], closing_digest: digest,
+    })
+    renderRun()
+    const dialog = within(await openSignConfirm())
+    const sign = dialog.getByRole('button', { name: 'Sign' })
+    const check = await dialog.findByRole('checkbox')
+    expect(sign).toBeDisabled()
+    await userEvent.click(check)
+    expect(sign).toBeEnabled()
+    await userEvent.click(sign)
+    await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(1, 11, undefined, 0, digest))
   })
 
   it('stays on the paper and shows the existing error when the signature fails', async () => {

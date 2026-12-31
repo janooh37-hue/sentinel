@@ -213,16 +213,43 @@ describe('BookRecordPage — unified sign confirmation', () => {
     vi.mocked(api.getSigningClosing).mockReturnValue(new Promise((resolve) => { answer = resolve }))
     renderRecord(makeQc())
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign' }))
     const dialog = await screen.findByRole('dialog')
-    const confirm = within(dialog).getByRole('button', { name: 'Sign & approve' })
+    const confirm = within(dialog).getByRole('button', { name: 'Sign' })
     expect(confirm).toBeDisabled()
 
-    answer({ action: 'replace', written_name: 'Absent Manager', name: 'Acting Signer', title: 'Branch Manager' })
+    answer({ action: 'replace', written_name: 'Absent Manager', name: 'Acting Signer', title: 'Branch Manager', requires_confirmation: false, closing_lines: [], closing_digest: null })
     expect(await within(dialog).findByText('Acting Signer')).toBeVisible()
     await waitFor(() => expect(confirm).toBeEnabled())
     await userEvent.click(confirm)
     await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(48, 5))
+  })
+
+  it('requires a fresh check of unfamiliar lines each time the dialog opens', async () => {
+    const word = pendingFixture() as { versions: object[] }
+    word.versions = [{ ...word.versions[0], has_fields: false }]
+    vi.mocked(api.getBook).mockResolvedValue(word as never)
+    vi.mocked(api.signBook).mockResolvedValue(pendingFixture({ approval_state: 'approved' }) as never)
+    const digest = 'a'.repeat(64)
+    vi.mocked(api.getSigningClosing).mockResolvedValue({
+      action: 'keep', written_name: '', name: '', title: '', requires_confirmation: true,
+      closing_lines: ['Nasser', '', 'مدير إدارة العمليات'], closing_digest: digest,
+    })
+    renderRecord(makeQc())
+    for (const cancel of [true, false]) {
+      await userEvent.click(await screen.findByRole('button', { name: 'Sign' }))
+      const dialog = within(await screen.findByRole('dialog'))
+      const check = await dialog.findByRole('checkbox')
+      const sign = dialog.getByRole('button', { name: 'Sign' })
+      expect(check).not.toBeChecked()
+      expect(sign).toBeDisabled()
+      expect(dialog.getByText(/مدير إدارة العمليات/).textContent).toBe('Nasser\n\nمدير إدارة العمليات')
+      await userEvent.click(check)
+      expect(sign).toBeEnabled()
+      await userEvent.click(cancel ? dialog.getByRole('button', { name: 'Cancel' }) : sign)
+    }
+    await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(48, 5, undefined, undefined, digest))
+    expect(api.signBook).toHaveBeenCalledTimes(1)
   })
 
   it('collects optional branch notes with a limit and sends them atomically with signing', async () => {
