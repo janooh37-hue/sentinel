@@ -246,7 +246,9 @@ function Item({
       )}
     >
       <span className="shrink-0 text-current opacity-70">{icon}</span>
-      <span dir="auto" className="min-w-0 flex-1 truncate [text-align:match-parent]">{label}</span>
+      <span className="flex min-w-0 flex-1">
+        <span dir="auto" className="min-w-0 truncate">{label}</span>
+      </span>
       {hint && <bdi className="shrink-0 text-xs text-muted-foreground">{hint}</bdi>}
     </Command.Item>
   )
