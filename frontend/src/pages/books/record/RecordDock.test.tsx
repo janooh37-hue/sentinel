@@ -201,7 +201,7 @@ describe('RecordDock', () => {
       'decide',
       bookOf('pending', { steps: [stepOf()] }),
       { decider: true },
-      ['More', 'Return', 'Reject', 'Sign & approve'],
+      ['More', 'Return', 'Reject', 'Sign'],
     ],
     [
       'awaiting a signed scan',
@@ -256,7 +256,7 @@ describe('RecordDock', () => {
   it('the sign-area observer hides only the decide buttons, never More', () => {
     mount(bookOf('pending', { steps: [stepOf()] }), { decider: true, dockHidden: true })
     expect(screen.getByRole('button', { name: 'More' })).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Sign & approve' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sign' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
   })
 
@@ -265,14 +265,14 @@ describe('RecordDock', () => {
     const dock = within(dockEl())
     await userEvent.click(dock.getByRole('button', { name: 'Reject' }))
     expect(actions.openMobileDecision).toHaveBeenCalledWith('reject')
-    await userEvent.click(dock.getByRole('button', { name: 'Sign & approve' }))
+    await userEvent.click(dock.getByRole('button', { name: 'Sign' }))
     expect(actions.requestSignConfirm).toHaveBeenCalledTimes(1)
   })
 
   it.each([true, false])('offers the line-manager handoff only when can_forward_to_branch=%s', async (canForward) => {
     const { actions } = mount(bookOf('pending', { steps: [stepOf()], can_forward_to_branch: canForward }), { decider: true })
     const dock = within(dockEl())
-    expect(dock.getByRole('button', { name: canForward ? 'Approve and finish' : 'Sign & approve' })).toBeVisible()
+    expect(dock.getByRole('button', { name: canForward ? 'Approve and finish' : 'Sign' })).toBeVisible()
     await userEvent.click(dock.getByRole('button', { name: 'More' }))
     const sheet = await screen.findByRole('dialog', { name: 'More' })
     const forward = within(sheet).queryByRole('button', { name: 'Forward to branch manager' })

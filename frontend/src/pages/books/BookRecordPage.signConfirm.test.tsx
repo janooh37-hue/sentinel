@@ -174,15 +174,15 @@ describe('BookRecordPage — unified sign confirmation', () => {
     vi.mocked(api.getBook).mockResolvedValue(pendingFixture() as never)
     renderRecord(makeQc())
 
-    const trigger = await screen.findByRole('button', { name: 'Sign & approve' })
+    const trigger = await screen.findByRole('button', { name: 'Sign' })
     await userEvent.click(trigger)
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('Sign & approve this record?')).toBeVisible()
+    expect(within(dialog).getByText('Sign this record?')).toBeVisible()
     expect(within(dialog).getByText(/GS-0048/)).toBeVisible()
     expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => expect(screen.queryByText('Sign & approve this record?')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText('Sign this record?')).not.toBeInTheDocument())
     await waitFor(() => expect(trigger).toHaveFocus())
     expect(api.signBook).not.toHaveBeenCalled()
   })
@@ -192,11 +192,11 @@ describe('BookRecordPage — unified sign confirmation', () => {
     vi.mocked(api.signBook).mockResolvedValue(pendingFixture({ approval_state: 'approved' }) as never)
     renderRecord(makeQc())
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
-    await screen.findByText('Sign & approve this record?')
-    // Two "Sign & approve" buttons now exist (the header trigger + the dialog's
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign' }))
+    await screen.findByText('Sign this record?')
+    // Two "Sign" buttons now exist (the header trigger + the dialog's
     // confirm action) — the dialog's is the last one appended to the DOM.
-    const confirmBtns = screen.getAllByRole('button', { name: 'Sign & approve' })
+    const confirmBtns = screen.getAllByRole('button', { name: 'Sign' })
     await userEvent.click(confirmBtns[confirmBtns.length - 1])
 
     await waitFor(() => expect(api.signBook).toHaveBeenCalledTimes(1))
@@ -211,14 +211,14 @@ describe('BookRecordPage — unified sign confirmation', () => {
     }) as never)
     vi.mocked(api.signBook).mockResolvedValue(pendingFixture() as never)
     renderRecord(makeQc())
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign' }))
     const dialog = await screen.findByRole('dialog')
     const notes = within(dialog).getByRole('textbox', { name: /Branch Manager notes/ })
     expect(notes).toHaveAttribute('maxlength', '1000')
     expect(notes).toHaveAttribute('dir', 'auto')
     await userEvent.type(notes, 'Approved for travel')
     expect(within(dialog).getByText('Characters: 19 / 1000')).toBeVisible()
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign' }))
     await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(48, 5, 'Approved for travel'))
   })
 
@@ -233,10 +233,10 @@ describe('BookRecordPage — unified sign confirmation', () => {
     expect(await screen.findByText('Branch approved')).toBeVisible()
     expect(screen.getByText('Branch approved')).toHaveAttribute('dir', 'auto')
     expect(screen.getAllByText('Project Manager').some((element) => element.tagName === 'BDI')).toBe(true)
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument()
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign' }))
     await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(48, 5))
   })
 
@@ -257,8 +257,8 @@ describe('BookRecordPage — unified sign confirmation', () => {
     vi.mocked(api.getBook).mockResolvedValue(pendingFixture() as never)
     renderRecord(qc)
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
-    await screen.findByText('Sign & approve this record?')
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign' }))
+    await screen.findByText('Sign this record?')
 
     // A background refetch (queue neighbor, another reviewer's action, poll)
     // lands a newer revision while the confirmation is still open.
@@ -289,7 +289,7 @@ describe('BookRecordPage — unified sign confirmation', () => {
     // The confirmation closes on its own the instant the captured version
     // stops being current — it never lingers waiting for a click that would
     // now target the wrong version.
-    await waitFor(() => expect(screen.queryByText('Sign & approve this record?')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText('Sign this record?')).not.toBeInTheDocument())
     expect(api.signBook).not.toHaveBeenCalled()
   })
 
@@ -298,12 +298,12 @@ describe('BookRecordPage — unified sign confirmation', () => {
     vi.mocked(api.getBook).mockResolvedValue(pendingFixture() as never)
     renderRecord(qc)
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
-    await screen.findByText('Sign & approve this record?')
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign' }))
+    await screen.findByText('Sign this record?')
 
     qc.setQueryData(['books', 'detail', 48, null], pendingFixture({ approval_state: 'approved' }))
 
-    await waitFor(() => expect(screen.queryByText('Sign & approve this record?')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText('Sign this record?')).not.toBeInTheDocument())
     expect(api.signBook).not.toHaveBeenCalled()
   })
 
@@ -314,18 +314,18 @@ describe('BookRecordPage — unified sign confirmation', () => {
       .mockResolvedValueOnce(pendingFixture({ approval_state: 'approved' }) as never)
     renderRecord(makeQc())
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
-    await screen.findByText('Sign & approve this record?')
-    let confirmBtns = screen.getAllByRole('button', { name: 'Sign & approve' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign' }))
+    await screen.findByText('Sign this record?')
+    let confirmBtns = screen.getAllByRole('button', { name: 'Sign' })
     await userEvent.click(confirmBtns[confirmBtns.length - 1])
 
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
-    expect(screen.queryByText('Sign & approve this record?')).not.toBeInTheDocument()
+    expect(screen.queryByText('Sign this record?')).not.toBeInTheDocument()
 
     // Retry: a fresh confirmation request, fresh confirm click.
-    await userEvent.click(screen.getByRole('button', { name: 'Sign & approve' }))
-    await screen.findByText('Sign & approve this record?')
-    confirmBtns = screen.getAllByRole('button', { name: 'Sign & approve' })
+    await userEvent.click(screen.getByRole('button', { name: 'Sign' }))
+    await screen.findByText('Sign this record?')
+    confirmBtns = screen.getAllByRole('button', { name: 'Sign' })
     await userEvent.click(confirmBtns[confirmBtns.length - 1])
 
     await waitFor(() => expect(api.signBook).toHaveBeenCalledTimes(2))
@@ -360,7 +360,7 @@ describe('BookRecordPage — decision authority comes from the server flags', ()
 
     const stages = await screen.findByRole('list', { name: 'Approval stages' })
     expect(within(stages).getByText('Project Manager')).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Approve as reviewed' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Request changes' })).not.toBeInTheDocument()
@@ -372,14 +372,14 @@ describe('BookRecordPage — decision authority comes from the server flags', ()
     vi.mocked(api.getBook).mockResolvedValue(pendingFixture(assigned) as never)
     renderRecord(qc)
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
-    await screen.findByText('Sign & approve this record?')
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign' }))
+    await screen.findByText('Sign this record?')
 
     // A newer revision the reader cannot see now supersedes v1.
     qc.setQueryData(['books', 'detail', 48, null], pendingFixture({ ...assigned, can_sign: false }))
 
-    await waitFor(() => expect(screen.queryByText('Sign & approve this record?')).not.toBeInTheDocument())
-    expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Sign this record?')).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Sign' })).not.toBeInTheDocument()
     expect(api.signBook).not.toHaveBeenCalled()
   })
 
@@ -396,7 +396,7 @@ describe('BookRecordPage — decision authority comes from the server flags', ()
     await userEvent.click(await screen.findByRole('button', { name: 'Mark as reviewed' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('Mark this report as reviewed?')).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Sign & approve' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sign' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Approve as reviewed' })).not.toBeInTheDocument()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Mark as reviewed' }))
     await waitFor(() => expect(api.signBook).toHaveBeenCalledExactlyOnceWith(48, 5))

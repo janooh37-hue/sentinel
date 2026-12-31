@@ -249,7 +249,7 @@ describe('recordNextStep rows', () => {
     expect(r.disabled).toEqual({ deleteDraft: 'books.reason.wordSession' })
   })
 
-  it('pending, I sign: sign & approve is the decide primary', () => {
+  it('pending, I sign: signing is the decide primary', () => {
     const r = recordNextStep(bookOf('pending', { steps: [stepOf({})] }), ctxOf({ isAssignee: true }))
     expect(r.status.key).toBe('pendingMine')
     expect(r.primary).toBe('sign')
