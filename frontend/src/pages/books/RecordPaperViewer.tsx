@@ -18,13 +18,15 @@
  * - `mode` picks the chrome: 'pane' (strip + light toolbar), 'overlay'
  *   (full preview, dark toolbar with the paper switcher) or 'dialog'
  *   (approvals preview, dark toolbar; the strip appears only when there is more
- *   than one paper).
+ *   than one paper) or 'stage' (the signing run: nothing but the paper on a light
+ *   ground, with its few tools floating beside it and the zoom remembered from
+ *   paper to paper; on a phone the paper fills the width and two fingers zoom it).
  *
  * Lazy-loaded by the page (default export) so pdf.js ships in its own chunk.
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import { Download, FilePlus2, FileText, Loader2, Maximize2, MoreHorizontal, Minus, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react'
+import { ArrowDown, Download, FilePlus2, FileText, Loader2, Maximize2, MoreHorizontal, Minus, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { DocumentState } from '@/components/books/DocumentState'
@@ -38,20 +40,40 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Hint } from '@/components/ui/hint'
+import { IconAction } from '@/components/ui/icon-action'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { leasePdfUrl, type PdfDocLease } from '@/lib/pdfDocCache'
+import { useIsMobile } from '@/lib/useIsMobile'
+import { useLocalStorage } from '@/lib/useLocalStorage'
+import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
+import { usePinchZoom } from '@/lib/usePinchZoom'
 import { cn } from '@/lib/utils'
 
 import { cachedThumb, loadThumb, type ThumbInfo } from './recordPaperThumbs'
 import { paperKey, type Paper, type PaperKey } from './recordPapers'
 import { paperLabels } from './recordPaperLabels'
+import { PaperSwitcher } from './record/DeskToolbar'
 
 /** Horizontal padding (px) around the page inside the Books scroll container. */
 const PAPER_PADDING = 32
 /** Below this container width Replace / Delete collapse into a ⋯ menu. */
 const NARROW_TOOLBAR = 420
 
-export type RecordPaperViewerMode = 'pane' | 'overlay' | 'dialog'
+export type RecordPaperViewerMode = 'pane' | 'overlay' | 'dialog' | 'stage'
+
+/** The widest a paper is shown at Fit on the stage. */
+const STAGE_PAPER_MAX = 900
+/** Room kept on both sides of the paper, so that the stage's tools stand beside it and never over it. */
+const STAGE_GUTTER = 136
+const STAGE_ZOOM_KEY = 'gssg.books.sign.zoom'
+
+/** The record page's zoom keys, for the stage's tools. */
+function StageKeys({ onZoomIn, onZoomOut, onFit }: { onZoomIn: () => void; onZoomOut: () => void; onFit: () => void }): null {
+  useShortcutAction('zoomIn', onZoomIn)
+  useShortcutAction('zoomOut', onZoomOut)
+  useShortcutAction('zoomFit', onFit)
+  return null
+}
 
 type DocState =
   | { kind: 'loading' }
@@ -64,20 +86,22 @@ interface PaperCanvasCallbacks {
   onPageCount?: (count: number) => void
   /** the page nearest the top of the viewport (1-based) */
   onCurrentPage?: (page: number) => void
+  /** The pages in view are drawn (true), or the paper failed (false). */
+  onShown?: (shown: boolean) => void
 }
 
 /** Renders one paper (PDF pages stacked, or an image) at `width` px. */
-function PaperCanvas({ paper, width, onNaturalWidth, onPageCount, onCurrentPage }: { paper: Paper; width: number } & PaperCanvasCallbacks): React.JSX.Element {
+function PaperCanvas({ paper, width, onNaturalWidth, onPageCount, onCurrentPage, onShown }: { paper: Paper; width: number } & PaperCanvasCallbacks): React.JSX.Element {
   useEffect(() => {
     if (!paper.isPdf) onPageCount?.(1)
   }, [paper.isPdf, onPageCount])
   if (!paper.isPdf) {
-    return <img src={paper.url} alt={paper.filename} style={{ width }} onLoad={(event) => onNaturalWidth?.(event.currentTarget.naturalWidth)} className="block shadow-md" draggable={false} />
+    return <img src={paper.url} alt={paper.filename} style={{ width }} onLoad={(event) => { onNaturalWidth?.(event.currentTarget.naturalWidth); onShown?.(true) }} onError={() => onShown?.(false)} className="block shadow-md" draggable={false} />
   }
-  return <PdfPaper key={paper.url} url={paper.url} width={width} onNaturalWidth={onNaturalWidth} onPageCount={onPageCount} onCurrentPage={onCurrentPage} />
+  return <PdfPaper key={paper.url} url={paper.url} width={width} onNaturalWidth={onNaturalWidth} onPageCount={onPageCount} onCurrentPage={onCurrentPage} onShown={onShown} />
 }
 
-function PdfPaper({ url, width, onNaturalWidth, onPageCount, onCurrentPage }: { url: string; width: number } & PaperCanvasCallbacks): React.JSX.Element {
+function PdfPaper({ url, width, onNaturalWidth, onPageCount, onCurrentPage, onShown }: { url: string; width: number } & PaperCanvasCallbacks): React.JSX.Element {
   const [state, setState] = useState<DocState>({ kind: 'loading' })
   // Retry bumps this; a failed load is never cached, so the effect refetches.
   const [nonce, setNonce] = useState(0)
@@ -98,14 +122,16 @@ function PdfPaper({ url, width, onNaturalWidth, onPageCount, onCurrentPage }: { 
         onPageCount?.(l.doc.numPages)
       },
       (error: unknown) => {
-        if (!controller.signal.aborted) setState({ kind: 'error', error })
+        if (controller.signal.aborted) return
+        setState({ kind: 'error', error })
+        onShown?.(false)
       },
     )
     return () => {
       controller.abort()
       lease?.release()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- onPageCount is a stable setter; a new one must not refetch
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the callbacks only report; a new one must not refetch
   }, [url, nonce])
 
   if (state.kind === 'loading') {
@@ -136,7 +162,9 @@ function PdfPaper({ url, width, onNaturalWidth, onPageCount, onCurrentPage }: { 
       pageClassName="shadow-[0_2px_8px_rgba(13,40,69,.18)]"
       onLayout={onNaturalWidth}
       onCurrentPage={onCurrentPage}
-      onError={(error) => setState({ kind: 'error', error })}
+      waitForEveryPage={onShown !== undefined}
+      onPainted={() => onShown?.(true)}
+      onError={(error) => { setState({ kind: 'error', error }); onShown?.(false) }}
     />
   )
 }
@@ -254,6 +282,8 @@ export function RecordPaperViewer({
   onAddPages,
   onDeletePage,
   pagesBusy = false,
+  onPaperShown,
+  unseen = false,
 }: {
   papers: Paper[]
   /** key of the selected paper; falls back to the first paper when absent */
@@ -283,10 +313,15 @@ export function RecordPaperViewer({
   /** remove one 0-based page of an uploaded version (parent confirms) */
   onDeletePage?: (paper: Paper, page: number) => void
   pagesBusy?: boolean
+  /** The paper at this URL is drawn on screen, or no longer is because it failed. */
+  onPaperShown?: (url: string, shown: boolean) => void
+  /** Stage: part of the paper has not been in view yet, so it cannot be signed. Says so, and scrolls on when pressed. */
+  unseen?: boolean
 }): React.JSX.Element {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const addToPdfHintId = useId()
-  const isOverlay = mode !== 'pane'
+  const isStage = mode === 'stage'
+  const isOverlay = mode === 'overlay' || mode === 'dialog'
   const [zoom, setZoom] = useState<number | null>(initialFit === 'width' ? null : 1)
   const [naturalSize, setNaturalSize] = useState<{ url: string; width: number } | null>(null)
   const canvasRef = useRef<HTMLDivElement | null>(null)
@@ -311,7 +346,8 @@ export function RecordPaperViewer({
   const naturalWidth = naturalSize?.url === url ? naturalSize?.width ?? 0 : 0
   const [pageInfo, setPageInfo] = useState<{ url: string; count: number } | null>(null)
   const onPageCount = useCallback((count: number): void => {
-    if (url) setPageInfo({ url, count })
+    if (!url) return
+    setPageInfo({ url, count })
   }, [url])
   const pageCount = pageInfo && pageInfo.url === url ? pageInfo.count : 0
   const [currentPage, setCurrentPage] = useState(1)
@@ -333,16 +369,27 @@ export function RecordPaperViewer({
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  const fitWidth = Math.max(0, containerWidth - PAPER_PADDING)
-  const scale = initialFit === 'width' ? (zoom ?? (naturalWidth > 0 ? Math.min(1, fitWidth / naturalWidth) : 1)) : (zoom ?? 1)
+  const isMobile = useIsMobile()
+  // The stage is a whole page: every phone counts, however wide.
+  const narrow = isStage ? isMobile : containerWidth > 0 && containerWidth < NARROW_TOOLBAR
+  // A phone gives the paper every pixel it can.
+  const edgeToEdge = (isOverlay || isStage) && narrow
+  const fitWidth = Math.min(Math.max(0, containerWidth - (edgeToEdge ? 0 : isStage ? STAGE_GUTTER : PAPER_PADDING)), isStage ? STAGE_PAPER_MAX : Infinity)
+  // A size that suits this reader suits the next paper too. A phone starts each paper at full width.
+  const [stageZoom, setStageZoom] = useLocalStorage<unknown>(STAGE_ZOOM_KEY, 1)
+  const remembered = isStage && !edgeToEdge
+  const scale = remembered ? (typeof stageZoom === 'number' && stageZoom >= 0.5 && stageZoom <= 3 ? stageZoom : 1) : initialFit === 'width' ? (zoom ?? (naturalWidth > 0 ? Math.min(1, fitWidth / naturalWidth) : 1)) : (zoom ?? 1)
   const paperWidth = initialFit === 'width' && naturalWidth > 0 ? naturalWidth * scale : fitWidth * (initialFit === 'width' ? 1 : scale)
-  const narrow = containerWidth > 0 && containerWidth < NARROW_TOOLBAR
   const labels = paperLabels(t, papers)
   const labelOf = (p: Paper): string => labels[papers.indexOf(p)] ?? ''
 
-  const minZoom = initialFit === 'width' ? 0.1 : isOverlay ? 0.5 : 0.6
-  const maxZoom = isOverlay ? 3 : 2.4
+  const minZoom = initialFit === 'width' ? 0.1 : isOverlay || isStage ? 0.5 : 0.6
+  const maxZoom = isOverlay || isStage ? 3 : 2.4
   const step = isOverlay ? 0.25 : 0.2
+  const zoomTo = remembered ? setStageZoom : setZoom
+  const zoomBy = (delta: number): void => zoomTo(Math.min(maxZoom, Math.max(minZoom, +(scale + delta).toFixed(2))))
+
+  const pinch = usePinchZoom({ scrollRef: canvasRef, scale, setScale: zoomTo, min: edgeToEdge ? 1 : minZoom, max: maxZoom })
 
   const measureOverflow = useCallback((): void => {
     const cv = canvasRef.current
@@ -353,11 +400,21 @@ export function RecordPaperViewer({
     measureOverflow()
     const id = window.setTimeout(measureOverflow, 450) // after pdf render settles
     return () => window.clearTimeout(id)
-  }, [zoom, activeKey, papers, containerWidth, measureOverflow])
+  }, [scale, activeKey, papers, containerWidth, measureOverflow])
+
+  // A file that arrives late grows the content, and nothing else.
+  useEffect(() => {
+    const content = canvasRef.current?.firstElementChild
+    if (!content || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measureOverflow)
+    ro.observe(content)
+    return () => ro.disconnect()
+  }, [measureOverflow])
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
     const cv = canvasRef.current
-    if (!cv || !canPan) return
+    // A finger scrolls natively; only a mouse needs the drag.
+    if (!cv || !canPan || e.pointerType === 'touch') return
     panState.current = { x: e.clientX, y: e.clientY, active: true }
     cv.setPointerCapture(e.pointerId)
     setGrabbing(true)
@@ -385,10 +442,22 @@ export function RecordPaperViewer({
   // The version bar (which paper + the one upload door) and the page strip
   // (pages of that paper + "Add page") live above the toolbar in pane/dialog;
   // the overlay and compact desks keep their toolbar switcher.
-  const stripMode = !compact && mode !== 'overlay'
+  const stripMode = !compact && mode !== 'overlay' && !isStage
   const showAddToPdf = !!onAddToPdf && !!paper && mode === 'pane'
   const showVersionBar = stripMode && (papers.length > 1 || showAddToPdf || (!!onUpload && mode === 'pane'))
   const showPages = stripMode && !!paper && (pageCount > 1 || canAddPages)
+  /** On by most of a screen, but never past the middle of a page not seen yet: that is what counts it as seen. */
+  const showUnseen = (): void => {
+    const el = canvasRef.current
+    if (!el) return
+    const middle = el.querySelector('[data-pdf-page]:not([data-seen]) [data-pdf-middle]')
+    const box = el.getBoundingClientRect()
+    const toMiddle = middle ? middle.getBoundingClientRect().top - box.top - box.height / 2 : Infinity
+    el.scrollBy({
+      top: Math.min(box.height * 0.8, toMiddle),
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    })
+  }
   const goToPage = (page: number): void => {
     setCurrentPage(page)
     canvasRef.current
@@ -397,7 +466,7 @@ export function RecordPaperViewer({
   }
 
   return (
-    <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', isOverlay && 'h-full')}>
+    <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', isOverlay && 'h-full', isStage && 'relative')}>
       {showVersionBar && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline bg-surface px-3 py-1.5">
           {papers.length > 0 && (
@@ -491,7 +560,70 @@ export function RecordPaperViewer({
         </div>
       )}
 
-      {paper && (
+      {isStage && papers.length > 1 && (
+        <div dir={i18n.dir()} className="flex shrink-0 justify-center px-3 pt-2">
+          <PaperSwitcher papers={papers} labels={labels} selectedKey={activeKey} onSelect={onSelectKey} variant={narrow ? 'chips' : 'segmented'} />
+        </div>
+      )}
+      {isStage && paper && (unseen && canPan ? (
+        <button
+          type="button"
+          dir={i18n.dir()}
+          onClick={showUnseen}
+          className="absolute inset-x-0 bottom-3 z-10 mx-auto inline-flex md:bottom-16 min-h-11 w-fit max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-full bg-primary px-4 text-[0.82em] font-semibold text-primary-foreground shadow-lg transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transition-none"
+        >
+          <ArrowDown className="h-4 w-4 shrink-0" aria-hidden />
+          {t('books.approval.runLoadingPages')}
+          {pageCount > 1 && <bdi dir="ltr" className="font-mono tabular-nums opacity-80">{currentPage}/{pageCount}</bdi>}
+        </button>
+      ) : narrow && pageCount > 1 ? (
+        <span dir={i18n.dir()} className="pointer-events-none absolute inset-x-0 bottom-2 z-10 mx-auto w-fit rounded-full bg-primary px-3 py-1 text-[0.75em] font-semibold text-primary-foreground">
+          {t('books.paper.pageOf', { i: currentPage, n: pageCount })}
+        </span>
+      ) : null)}
+      {isStage && !narrow && paper && (
+        <div
+          role="group"
+          aria-label={t('books.approval.runZoom')}
+          className="absolute end-3 top-3 z-10 flex flex-col items-center rounded-2xl border border-hairline bg-surface p-1 shadow-md"
+        >
+          {paper.isPdf && (
+            <>
+              <StageKeys onZoomIn={() => zoomBy(0.25)} onZoomOut={() => zoomBy(-0.25)} onFit={() => zoomTo(1)} />
+              <IconAction aria-label={t('books.pane.zoomIn')} shortcut="=" hintSide="left" onClick={() => zoomBy(0.25)} disabled={scale >= maxZoom} className="border-0">
+                <Plus className="h-4 w-4" aria-hidden />
+              </IconAction>
+              <Hint label={t('books.paper.fitWidth')} shortcut="0" side="left">
+                <button
+                  type="button"
+                  aria-label={`${t('books.paper.fitWidth')} · ${Math.round(scale * 100)}%`}
+                  onClick={() => zoomTo(1)}
+                  className="min-h-7 rounded-lg px-1 font-mono text-[0.68em] font-semibold tabular-nums text-muted-foreground hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <bdi dir="ltr">{Math.round(scale * 100)}%</bdi>
+                </button>
+              </Hint>
+              <IconAction aria-label={t('books.pane.zoomOut')} shortcut="-" hintSide="left" onClick={() => zoomBy(-0.25)} disabled={scale <= minZoom} className="border-0">
+                <Minus className="h-4 w-4" aria-hidden />
+              </IconAction>
+              <span className="my-1 h-px w-5 bg-hairline" aria-hidden />
+            </>
+          )}
+          {onOpenFull && (
+            <IconAction aria-label={t('books.pane.fullPreview')} hint={t('books.pane.fullPreview')} hintSide="left" onClick={onOpenFull} className="border-0">
+              <Maximize2 className="h-4 w-4" aria-hidden />
+            </IconAction>
+          )}
+          {pageCount > 1 && (
+            <bdi dir="ltr" className="px-1 py-1 font-mono text-[0.72em] font-semibold tabular-nums text-muted-foreground">
+              <span className="sr-only">{t('books.paper.pageOf', { i: currentPage, n: pageCount })}</span>
+              <span aria-hidden>{currentPage}/{pageCount}</span>
+            </bdi>
+          )}
+        </div>
+      )}
+
+      {paper && !isStage && (
         <div
           className={cn(
             'flex shrink-0 flex-wrap items-center gap-1 px-3 py-1.5',
@@ -521,6 +653,7 @@ export function RecordPaperViewer({
           <span
             className={cn(
               'truncate font-mono text-[0.75em]',
+              edgeToEdge && 'hidden',
               isOverlay ? 'max-w-[18rem] text-white/90' : 'min-w-0 flex-1 text-muted-foreground',
             )}
           >
@@ -529,7 +662,7 @@ export function RecordPaperViewer({
           <ToolbarBtn
             isOverlay={isOverlay}
             label={t('books.pane.zoomOut')}
-            onClick={() => setZoom(Math.max(minZoom, +(scale - step).toFixed(2)))}
+            onClick={() => setZoom(Math.max(edgeToEdge ? 1 : minZoom, +(scale - step).toFixed(2)))}
           >
             <Minus className="h-3 w-3" aria-hidden />
           </ToolbarBtn>
@@ -562,7 +695,7 @@ export function RecordPaperViewer({
               interceptPwaFileClick(e, paper.downloadUrl, paper.filename)
             }}
             className={cn(
-              'inline-flex items-center gap-1 rounded-sm px-2 py-1 text-[0.75em] font-semibold transition-colors motion-reduce:transition-none',
+              'inline-flex items-center gap-1 rounded-sm px-2 py-1 text-[0.75em] pointer-coarse:min-h-10 font-semibold transition-colors motion-reduce:transition-none',
               isOverlay
                 ? 'bg-white/15 text-white hover:bg-white/25'
                 : 'border border-hairline bg-surface text-muted-foreground hover:border-primary hover:text-primary',
@@ -644,16 +777,17 @@ export function RecordPaperViewer({
         onPointerMove={onPointerMove}
         onPointerUp={endPan}
         onPointerCancel={endPan}
+        {...pinch}
         className={cn(
-          'flex min-h-0 min-w-0 flex-1 overflow-auto',
-          !isOverlay && 'bg-surface-tinted',
+          'flex min-h-0 min-w-0 flex-1 touch-pan-x touch-pan-y overflow-auto',
+          !isOverlay && !isStage && 'bg-surface-tinted',
           canPan && (grabbing ? 'cursor-grabbing select-none' : 'cursor-grab'),
         )}
       >
-        <div className={cn('m-auto shrink-0', initialFit === 'width' ? 'p-[16px]' : 'p-4')}>
+        <div className={cn('m-auto shrink-0', edgeToEdge ? '' : initialFit === 'width' ? 'p-[16px]' : 'p-4')}>
           {paper ? (
             fitWidth > 0 ? (
-              <PaperCanvas paper={paper} width={Math.round(paperWidth)} onNaturalWidth={initialFit === 'width' ? onNaturalWidth : undefined} onPageCount={onPageCount} onCurrentPage={setCurrentPage} />
+              <PaperCanvas paper={paper} width={Math.round(paperWidth)} onNaturalWidth={initialFit === 'width' ? onNaturalWidth : undefined} onPageCount={onPageCount} onCurrentPage={setCurrentPage} onShown={onPaperShown && ((shown) => onPaperShown(paper.url, shown))} />
             ) : null
           ) : (
             (emptySlot ?? null)
@@ -687,7 +821,7 @@ function ToolbarBtn({
         aria-label={label}
         onClick={onClick}
         className={cn(
-          'inline-flex items-center gap-1 rounded-sm px-2 py-1 text-[0.75em] font-semibold transition-colors motion-reduce:transition-none',
+          'inline-flex items-center justify-center gap-1 rounded-sm px-2 py-1 text-[0.75em] pointer-coarse:min-h-10 pointer-coarse:min-w-10 font-semibold transition-colors motion-reduce:transition-none',
           danger
             ? isOverlay
               ? 'bg-accent/80 text-white hover:bg-accent'

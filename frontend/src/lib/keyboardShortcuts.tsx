@@ -49,6 +49,8 @@ const BARE_KEY_ACTIONS: Readonly<Record<string, ShortcutAction>> = {
   KeyC: 'copyRef',
   KeyF: 'focusDocument',
   KeyS: 'signConfirm',
+  KeyR: 'returnDecision',
+  KeyN: 'laterDecision',
   KeyM: 'toggleMark',
   Equal: 'zoomIn',
   NumpadAdd: 'zoomIn',
@@ -67,6 +69,8 @@ const NO_REPEAT: Readonly<Partial<Record<ShortcutAction, true>>> = {
   copyRef: true,
   focusDocument: true,
   signConfirm: true,
+  returnDecision: true,
+  laterDecision: true,
   toggleMark: true,
   zoomFit: true,
 }

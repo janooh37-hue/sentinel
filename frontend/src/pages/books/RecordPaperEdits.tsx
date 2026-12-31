@@ -17,7 +17,7 @@ export function RecordPaperEdits({
 }: {
   onAdd?: () => void
   word?: WordReopenTrigger | null
-  /** `toolbar`: 32px buttons whose words show from 1180px; `phone`: 44px buttons, Word blocked with its reason. */
+  /** `toolbar`: 32px buttons whose words show from 1180px; `phone`: 44px buttons, without Word. */
   variant: 'toolbar' | 'phone'
 }): React.JSX.Element | null {
   const { t } = useTranslation()
@@ -44,8 +44,8 @@ export function RecordPaperEdits({
     <button
       type="button"
       aria-label={wordLabel}
-      aria-describedby={phone ? `${id}-word ${id}-pc` : `${id}-word`}
-      disabled={word.disabled || phone}
+      aria-describedby={`${id}-word`}
+      disabled={word.disabled}
       onClick={word.onClick}
       className={button}
     >
@@ -56,13 +56,10 @@ export function RecordPaperEdits({
 
   return (
     <div data-print-hide className={cn('flex min-w-0 items-center gap-2', phone && 'flex-wrap')}>
-      {edit && (phone ? edit : <Hint label={`${wordLabel} · ${wordHint}`} side="bottom">{edit}</Hint>)}
+      {edit && <Hint label={`${wordLabel} · ${wordHint}`} side="bottom">{edit}</Hint>}
       {add && (phone ? add : <Hint label={`${addLabel} · ${addHint}`} side="bottom">{add}</Hint>)}
       {onAdd && <span id={`${id}-pdf`} className="sr-only">{addHint}</span>}
       {word && <span id={`${id}-word`} className="sr-only">{wordHint}</span>}
-      {word && phone && (
-        <span id={`${id}-pc`} className="basis-full text-[0.75em] leading-snug text-muted-foreground">{t('books.word.needsPc')}</span>
-      )}
     </div>
   )
 }

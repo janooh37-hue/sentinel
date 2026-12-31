@@ -217,7 +217,8 @@ export function defaultPaperKey(
  */
 export function approvalItemPapers(
   item: ApprovalLogItem,
-  opts: { isScopedRole: boolean },
+  /** `revision`: the book's `included_papers_revision`, so that changed pages load again. */
+  opts: { isScopedRole: boolean; revision?: number | null },
 ): Paper[] {
   const papers: Paper[] = []
   if (item.status === 'approved' && item.version_id != null) {
@@ -246,7 +247,7 @@ export function approvalItemPapers(
     return papers
   }
   if (item.document_id != null) {
-    const url = paperUrl({ documentId: item.document_id, versionId: item.version_id })
+    const url = paperUrl({ documentId: item.document_id, versionId: item.version_id, revision: opts.revision })
     papers.push({
       kind: 'generated',
       url,

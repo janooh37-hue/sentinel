@@ -10,6 +10,7 @@ import {
   loadDebugConsolePage,
   loadApplicationPage,
   loadApprovalsPage,
+  loadSignRunPage,
   loadAttendancePage,
   loadBookRecordPage,
   loadBooksPage,
@@ -63,6 +64,7 @@ const ROUTE_LOADERS: ReadonlyArray<readonly [string, () => Promise<unknown>]> = 
   // /employees itself is eagerly bundled (EmployeeLookupPage) — no prefetch.
   [DUTY_COVER_SERVICE_PATH, loadTemporaryDutyServicePage],
   ['/services', loadApplicationPage],
+  ['/books/approvals/run', loadSignRunPage],
   ['/books/approvals', loadApprovalsPage],
   ['/books/', loadBookRecordPage],
   ['/books', loadBooksPage],

@@ -1926,8 +1926,11 @@ def get_book_detail(db: Session, book_id: int, *, include_deleted: bool = False)
     return row
 
 
-def _get_book_with_versions(db: Session, book_id: int) -> Book:
+def _get_book_with_versions(db: Session, book_id: int, *, lock_for_decision: bool = False) -> Book:
     """get_book + eager-load versions and their steps (approval write paths)."""
+    if lock_for_decision:
+        # Even a preloaded pending step can have been signed in another session.
+        begin_immediate_if_idle(db)
     stmt = (
         select(Book)
         .options(
@@ -1935,6 +1938,7 @@ def _get_book_with_versions(db: Session, book_id: int) -> Book:
             selectinload(Book.versions).selectinload(BookVersion.annotations),
         )
         .where(Book.id == book_id)
+        .execution_options(populate_existing=lock_for_decision)
     )
     book = db.execute(stmt).scalars().first()
     if book is None or book.deleted_at is not None:
@@ -2659,6 +2663,15 @@ def _require_current_revision(
     return version
 
 
+def _require_shown_package(book: Book, package_revision: int | None) -> None:
+    if package_revision is not None and book.included_papers_revision != package_revision:
+        raise AppError(
+            "REVISION_CHANGED",
+            "The pages of this paper changed. Read it again before signing.",
+            http_status=409,
+        )
+
+
 def _require_assignment_action(
     db: Session,
     book: Book,
@@ -2703,7 +2716,7 @@ def decide_step(
             "USE_SIGN_TO_APPROVE",
             "Approval is via sign_book, not decide_step",
         )
-    book = _get_book_with_versions(db, book_id)
+    book = _get_book_with_versions(db, book_id, lock_for_decision=True)
     _require_current_revision(db, book, version_id)
     _require_assignment_action(db, book, user_id)
     current = _current_pending_step(book)
@@ -2920,7 +2933,7 @@ def forward_to_branch(
     note: str | None = None,
 ) -> Book:
     """Approve the line-manager stage unsigned and append a pending branch stage."""
-    book = _get_book_with_versions(db, book_id)
+    book = _get_book_with_versions(db, book_id, lock_for_decision=True)
     version = _require_current_revision(db, book, version_id)
     line_step = _require_line_manager_stage(book, user_id)
     _require_assignment_action(db, book, user_id)
@@ -3138,8 +3151,43 @@ def override_state(
     return book
 
 
+def _lock_signing_step(
+    db: Session,
+    book: Book,
+    version_id: int,
+    package_revision: int | None,
+    step_id: int,
+    user_id: int,
+) -> BookApprovalStep:
+    """Recheck under the write lock, including approvals that need no rendering."""
+    begin_immediate_if_idle(db)
+    _require_current_revision(db, book, version_id)
+    db.refresh(
+        book,
+        attribute_names=["approval_state", "voided_at", "deleted_at", "included_papers_revision"],
+    )
+    _require_shown_package(book, package_revision)
+    step = db.scalar(
+        select(BookApprovalStep)
+        .where(BookApprovalStep.id == step_id)
+        .execution_options(populate_existing=True)
+    )
+    _require_assignment_action(db, book, user_id)
+    if step is None or step.state != "pending":
+        raise ValidationFailedError("NO_PENDING_STEP", "This assignment is already completed")
+    if step.assignee_user_id != user_id:
+        raise ValidationFailedError("NOT_YOUR_STEP", "This signature is assigned to another user")
+    return step
+
+
 def sign_book(
-    db: Session, book_id: int, *, user_id: int, version_id: int, note: str | None = None
+    db: Session,
+    book_id: int,
+    *,
+    user_id: int,
+    version_id: int,
+    note: str | None = None,
+    package_revision: int | None = None,
 ) -> Book:
     """Approve by signing: verify the caller is the pending signer, embed their
     signature into the current version's document, store the signed PDF, mark
@@ -3151,11 +3199,15 @@ def sign_book(
 
     A Report carries its author's signature, so its manager only records the
     review: the step is approved and the paper is left untouched.
+
+    ``package_revision`` is the included-papers revision the signer was shown;
+    pages added or removed since then are never signed unseen.
     """
     from app.services import document_service, included_papers_service, signature_placement_service
 
     book = _get_book_with_versions(db, book_id)
     _require_current_revision(db, book, version_id)
+    _require_shown_package(book, package_revision)
     _require_assignment_action(db, book, user_id)
     current = _current_pending_step(book)
     if current is None:
@@ -3171,6 +3223,7 @@ def sign_book(
             and _is_line_manager_chain(report_version)
         )
     ):
+        current = _lock_signing_step(db, book, version_id, package_revision, current.id, user_id)
         current.state = "approved"
         current.note = note
         current.decided_at = datetime.now(UTC).replace(tzinfo=None)
@@ -3220,19 +3273,7 @@ def sign_book(
         signing_snapshot=signing_snapshot,
         approval_stage=stage,
     )
-    _require_current_revision(db, book, version_id)
-    db.refresh(book, attribute_names=["approval_state", "voided_at", "deleted_at"])
-    refreshed_step = db.scalar(
-        select(BookApprovalStep)
-        .where(BookApprovalStep.id == current.id)
-        .execution_options(populate_existing=True)
-    )
-    _require_assignment_action(db, book, user_id)
-    if refreshed_step is None or refreshed_step.state != "pending":
-        raise ValidationFailedError("NO_PENDING_STEP", "This assignment is already completed")
-    current = refreshed_step
-    if current.assignee_user_id != user_id:
-        raise ValidationFailedError("NOT_YOUR_STEP", "This signature is assigned to another user")
+    current = _lock_signing_step(db, book, version_id, package_revision, current.id, user_id)
     signed_primary = artifact.conversion.pdf_path or artifact.docx_path
     if signed_primary.suffix.lower() != ".pdf" and book.merged_attachment_paths:
         with contextlib.suppress(OSError):
