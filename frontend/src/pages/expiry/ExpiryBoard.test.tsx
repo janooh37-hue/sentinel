@@ -504,6 +504,57 @@ describe('ExpiryBoard', () => {
     expect(api.sendAnnouncement).toHaveBeenCalledOnce()
   })
 
+  it('forgets other windows and their outstanding reads when one board is refused', async () => {
+    vi.mocked(api.getExpiryBoard).mockResolvedValue(board())
+    const { qc, rerender } = renderBoard()
+    const show = (within: number) => rerender(
+      <QueryClientProvider client={qc}>
+        <I18nextProvider i18n={i18n}>
+          <MemoryRouter><ExpiryBoard within={within} expiredOnly={false} search="" /></MemoryRouter>
+        </I18nextProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByText('Ali Hassan')
+    let release!: (result: ExpiryBoardOut) => void
+    vi.mocked(api.getExpiryBoard).mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    const pending = qc.invalidateQueries({ queryKey: ['expiry', 'board', 90] })
+    await waitFor(() => expect(api.getExpiryBoard).toHaveBeenCalledTimes(2))
+    vi.mocked(api.getExpiryBoard).mockRejectedValueOnce(new ApiError(403, 'DENIED', 'Denied'))
+    show(30)
+    await screen.findByRole('button', { name: 'Retry' })
+    await act(async () => { release(board()); await pending })
+    vi.mocked(api.getExpiryBoard).mockRejectedValueOnce(new ApiError(503, 'BUSY', 'Busy'))
+    show(90)
+    await waitFor(() => expect(qc.isFetching()).toBe(0))
+    expect(screen.queryByText('Ali Hassan')).not.toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Ali Hassan')).toBeInTheDocument()
+  })
+
+  it.each(['employees.edit', 'messages.broadcast'])('stops Send if %s disappears during preflight', async permission => {
+    let release!: (result: ExpiryBoardOut) => void
+    vi.mocked(api.getExpiryBoard).mockResolvedValueOnce(board())
+      .mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    const { qc, rerender } = renderBoard()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Tell employee' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(api.getExpiryBoard).toHaveBeenCalledTimes(2))
+    caps.allowed.delete(permission)
+    rerender(
+      <QueryClientProvider client={qc}>
+        <I18nextProvider i18n={i18n}>
+          <MemoryRouter><ExpiryBoard within={90} expiredOnly={false} search="" /></MemoryRouter>
+        </I18nextProvider>
+      </QueryClientProvider>,
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await act(async () => { release(board()) })
+    await waitFor(() => expect(qc.isMutating()).toBe(0))
+    expect(api.sendAnnouncement).not.toHaveBeenCalled()
+    expect(api.setExpiryStage).not.toHaveBeenCalled()
+  })
+
   it('does not offer a send that cannot record the required follow-up', async () => {
     caps.allowed = new Set(['expiry.view', 'messages.broadcast'])
     vi.mocked(api.getExpiryBoard).mockResolvedValue(board({

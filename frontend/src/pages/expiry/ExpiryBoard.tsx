@@ -3,7 +3,7 @@
  * follow-up rows; Needs action means no row and Renewed is a changed expiry
  * within the last 30 days. Stage moves and messages are server-confirmed.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { skipToken, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -75,7 +75,7 @@ export function ExpiryBoard({
   const { t, i18n } = useTranslation()
   const { has } = useCapabilities()
   const queryClient = useQueryClient()
-  const canMoveStages = has('employees.edit')
+  const canMoveStages = has('expiry.view') && has('employees.edit')
   const canBroadcast = has('messages.broadcast')
   const canOpenEmployee = has('employees.view')
   const canScanRenewal =
@@ -109,15 +109,15 @@ export function ExpiryBoard({
   })
 
   const refused = isRefusal(query.error)
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Invalidate old actions, not proof of a send. The receipt has no message
     // text and cannot be used until a permitted read returns the same card.
-    if (refused) {
+    if (refused || !canMoveStages) {
       queryClient.setQueriesData<Accepted>({ queryKey: ACCEPTED }, (now) =>
         now && { ...now, access: now.access + 1 },
       )
     }
-  }, [queryClient, refused])
+  }, [queryClient, refused, canMoveStages])
   const canWrite = () => stillOwner() && !refused && canMoveStages &&
     queryClient.getQueryData<Accepted>(ACCEPTED)?.access === accepted?.access
 
@@ -135,6 +135,13 @@ export function ExpiryBoard({
   // to the newer revision, even if the employee and message text are unchanged.
   const messageCard = preview && canMoveStages && canBroadcast &&
     query.data?.items.some((card) => samePreview(card, preview)) ? preview : null
+  // Only the still-authorized preview that started the read may dispatch.
+  // Its async continuation otherwise keeps permissions from the old render.
+  const livePreview = useRef<ExpiryBoardCard | null>(null)
+  useLayoutEffect(() => {
+    livePreview.current = messageCard
+    return () => { livePreview.current = null }
+  }, [messageCard])
 
   const stageMutation = useMutation({
     mutationFn: async (input: StageMoveInput) => {
@@ -236,7 +243,7 @@ export function ExpiryBoard({
       } catch {
         return { accepted: false, error: null }
       }
-      if (!latest || !canWrite()) {
+      if (!latest || livePreview.current !== card || !canWrite()) {
         return { accepted: false, error: t('expiry.board.messageClosed') }
       }
       const form = new FormData()
@@ -274,9 +281,10 @@ export function ExpiryBoard({
   })
 
   // A message already on its way reports its own result.
-  if (preview !== null && (refused || (!sendMutation.isPending && !messageCard && query.data !== undefined))) {
+  if (preview !== null && (!canMoveStages || !canBroadcast || refused ||
+    (!sendMutation.isPending && !messageCard && query.data !== undefined))) {
     setPreview(null)
-    setMessageClosed(!refused)
+    setMessageClosed(!refused && !sendMutation.isPending)
   }
 
   if (query.isPending) {
