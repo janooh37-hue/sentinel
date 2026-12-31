@@ -125,6 +125,13 @@ describe('permission-filtered quick-action saves', () => {
 
 
 describe('size-based layouts', () => {
+  it('adds Today to an older layout but honors an explicit hide', () => {
+    const saved = { widgets: [{ id: 'pending', visible: true, order: 0, size: 'M' }] }
+    expect(resolveLayout(saved).widgets.filter(w => w.visible).map(w => w.id)).toEqual(['pending', 'today'])
+    const hidden = { id: 'today', visible: false, order: 1, size: 'L' }
+    const updated = resolveLayout({ widgets: [...saved.widgets, hidden] })
+    expect(updated.widgets.filter(w => w.visible).map(w => w.id)).toEqual(['pending'])
+  })
   it('uses the approved HR-admin order and sizes, keeping other widgets hidden', () => {
     expect(DEFAULT_LAYOUT.widgets.filter((item) => item.visible).map(({ id, size }) => [id, size])).toEqual([
       ['today', 'L'], ['waiting_approvals', 'L'], ['pending', 'M'], ['sent_approvals', 'S'], ['inbox', 'S'],
@@ -167,7 +174,7 @@ describe('size-based layouts', () => {
       { id: 'recent_docs', visible: true, order: 3 },
       { id: 'recent_ledger', visible: true, order: 4 },
     ], quick_actions: [], canvas_width: 'invalid' })
-    expect(layout.widgets.filter((item) => item.visible).map((item) => item.id)).toEqual(['waiting_approvals', 'quick_actions'])
+    expect(layout.widgets.filter((item) => item.visible).map((item) => item.id)).toEqual(['waiting_approvals', 'quick_actions', 'today'])
     expect(layout.widgets[0]).toMatchObject({ id: 'pending', visible: false, size: 'M' })
     expect(layout.canvas_width).toBe('compact')
   })
@@ -183,6 +190,7 @@ describe('size-based layouts', () => {
     })
     expect(layout.widgets.filter((item) => item.visible)).toEqual([
       { id: 'quick_actions', visible: true, size: 'W', order: 0 },
+      { id: 'today', visible: true, size: 'L', order: 1 },
     ])
     expect(layout.widgets).toHaveLength(WIDGET_IDS.length)
     expect(layout.quick_actions.slice(0, 2)).toEqual([
@@ -201,7 +209,7 @@ describe('size-based layouts', () => {
       ],
       canvas_width: 'wide',
     })
-    expect(layout.widgets.filter((item) => item.visible)).toEqual([])
+    expect(layout.widgets.filter((item) => item.visible).map((item) => item.id)).toEqual(['today'])
     expect(layout.widgets[0]).toEqual({ id: 'quick_actions', visible: false, order: 0, size: 'W' })
     expect(layout.quick_actions.slice(0, 2)).toEqual([
       { id: 'Report', visible: true, order: 0 },

@@ -11857,7 +11857,7 @@ export interface components {
              * @default operator
              * @enum {string}
              */
-            role: "operator" | "manager" | "admin" | "inmate_reporter" | "fleet_reporter";
+            role: "operator" | "manager" | "admin" | "inmate_reporter" | "fleet_reporter" | "correspondent";
             /** Permissions */
             permissions?: components["schemas"]["InitialPermission"][];
             /** Employee Places */
@@ -14370,6 +14370,11 @@ export interface components {
              * @default false
              */
             can_write: boolean;
+            /**
+             * Can Author
+             * @default false
+             */
+            can_author: boolean;
             /**
              * Can Send
              * @default false
@@ -20435,6 +20440,8 @@ export interface components {
             departments: string[];
             /** Mine */
             mine: string[];
+            /** Inbox */
+            inbox: string[];
             /** People */
             people: components["schemas"]["LedgerDirectoryPerson"][];
             /** Chat Ids */
@@ -30234,7 +30241,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                role: "operator" | "manager" | "admin" | "inmate_reporter" | "fleet_reporter";
+                role: "operator" | "manager" | "admin" | "inmate_reporter" | "fleet_reporter" | "correspondent";
             };
             cookie?: never;
         };

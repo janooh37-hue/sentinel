@@ -38,7 +38,7 @@ class FolderScope:
 def scopes(db: Session, user: User, department: str | None) -> dict[str, FolderScope]:
     from app.services import ld_org
 
-    mine = set(ld_org.memberships(db, user))
+    mine = set(ld_org.inbox_departments(db, user))
     admin = perm_service.has_capability(db, user, "books.routing_admin")
     if admin:
         policy = ld_org.Policy.load(db)
@@ -368,7 +368,7 @@ def audience(db: Session, user: User, folder_id: int) -> PostFolderAudienceRead:
     folder, folders = get_folder(db, user, folder_id, manage=True)
     previous = _allowed_ids(folders, folder.id)
     limit = previous if folder.parent_id is not None else _selection_limit(folder, folders)
-    ids = {member.id for member in ld_org.members(db, folder.department)}
+    ids = {member.id for member in ld_org.inbox_members(db, folder.department)}
     if limit is not None:
         ids &= limit
     options = people(db, ids)
@@ -394,7 +394,7 @@ def set_audience(db: Session, user: User, folder_id: int, user_ids: list[int] | 
     folder, folders = get_folder(db, user, folder_id, manage=True)
     selected = set(user_ids) if user_ids is not None else None
     if selected is not None:
-        members = {member.id for member in ld_org.members(db, folder.department)}
+        members = {member.id for member in ld_org.inbox_members(db, folder.department)}
         if not selected <= members or not _is_subset(selected, _selection_limit(folder, folders)):
             raise AppError(
                 "FOLDER_SHARE_USER_INVALID",

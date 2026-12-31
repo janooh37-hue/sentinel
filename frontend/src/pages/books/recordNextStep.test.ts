@@ -90,6 +90,25 @@ function bookOf(state: string, over: Record<string, unknown> = {}): BookRead {
   } as unknown as BookRead
 }
 
+describe('recordNextStep — the author of the paper without books.edit', () => {
+  const author = ctxOf({}, ['books.author', 'books.submit', 'documents.generate', 'documents.scan'])
+  const own = { can_author: true }
+
+  it('revises a returned paper and continues a draft, but never files or replaces a signed copy', () => {
+    expect(recordNextStep(bookOf('returned', own), author).primary).toBe('revise')
+    const draft = recordNextStep(bookOf('none', own), author)
+    expect([draft.primary, ...draft.secondary, ...draft.overflow]).toContain('continueEditing')
+    const signed = recordNextStep(bookOf('approved', { ...own, signedPdfUrl: '/x' }), author)
+    const waiting = recordNextStep(bookOf('awaiting_scan', own), author)
+    const offered = [draft, signed, waiting].flatMap((step) => [step.primary, ...step.secondary, ...step.overflow])
+    for (const action of ['scanSigned', 'replaceSigned', 'removeSigned']) expect(offered).not.toContain(action)
+  })
+
+  it('offers no revision of a paper someone else wrote', () => {
+    expect(recordNextStep(bookOf('returned', { can_author: false }), author).primary).toBeUndefined()
+  })
+})
+
 describe('recordNextStep — screen-language names', () => {
   it('uses Arabic assignee, manager fallback and editor names, while English keeps English', () => {
     const assignee = bookOf('pending', { steps: [stepOf({ assignee_name: 'Khalid', assignee_name_ar: 'خالد' })] })

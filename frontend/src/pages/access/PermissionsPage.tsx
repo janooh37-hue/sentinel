@@ -14,6 +14,7 @@ import { WorkforceScopeSection } from '@/components/access/WorkforceScopeSection
 import { ServiceArtwork, type ServiceArtworkId } from '@/components/ui/service-artwork'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import {
   api,
   apiErrorMessage,
@@ -74,11 +75,6 @@ const MIRROR_MOBILE_QUERY = '(max-width: 759px)'
 
 function userLabel(user: AdminUserRead): string {
   return (user.display_name || user.name_en || user.email.split('@')[0]) ?? user.email
-}
-
-function initialsOf(user: AdminUserRead): string {
-  const parts = userLabel(user).trim().split(/\s+/).filter(Boolean)
-  return (parts[0]?.[0] ?? user.email[0] ?? '?') + (parts[1]?.[0] ?? '')
 }
 
 function roleTone(role: AdminUserRead['role']): string {
@@ -155,9 +151,7 @@ function MirrorDevice({
           aria-controls="mirror-device-screen"
           onClick={() => onExpandedChange(!expanded)}
         >
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary-foreground/10 text-[0.78em] font-bold">
-            {initialsOf(user)}
-          </span>
+          <DefaultAvatar className="h-8 w-8 shrink-0 rounded-full overflow-hidden" />
           <span className="min-w-0 flex-1">
             <bdi className="block truncate text-[0.82em] font-semibold" dir="auto">
               {t('access.permissions.mirror.viewingAs', { name: userLabel(user) })}
@@ -177,9 +171,7 @@ function MirrorDevice({
         </button>
       ) : (
         <div className="flex items-center gap-3 border-b border-primary-foreground/15 px-5 py-4">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary-foreground/10 text-sm font-bold">
-            {initialsOf(user)}
-          </span>
+          <DefaultAvatar className="h-10 w-10 shrink-0 rounded-full overflow-hidden" />
           <span className="min-w-0">
             <bdi className="block truncate text-[0.86em] font-semibold" dir="auto">
               {t('access.permissions.mirror.viewingAs', { name: userLabel(user) })}
@@ -759,9 +751,7 @@ function PermissionsWorkspace(): React.JSX.Element {
                           adminUser && 'cursor-not-allowed opacity-60',
                         )}
                       >
-                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary text-[0.72em] font-bold text-primary-foreground">
-                          {initialsOf(user)}
-                        </span>
+                        <DefaultAvatar className="h-8 w-8 shrink-0 rounded-full overflow-hidden" />
                         <span className="min-w-0 flex-1">
                           <bdi
                             className="block truncate text-[0.82em] font-semibold text-foreground"
@@ -829,9 +819,7 @@ function PermissionsWorkspace(): React.JSX.Element {
                 >
                   <div className="flex flex-col gap-3 border-b border-hairline px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-[0.74em] font-bold text-primary-foreground">
-                        {initialsOf(selectedUser)}
-                      </span>
+                      <DefaultAvatar className="h-9 w-9 shrink-0 rounded-full overflow-hidden" />
                       <span className="min-w-0">
                         <bdi
                           className="block truncate text-[0.84em] font-semibold text-foreground"

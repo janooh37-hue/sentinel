@@ -18,6 +18,7 @@ from app.core.classifications import CLASSIFICATIONS
 from app.core.form_kind import OTHER_SERVICE_ID, SERVICE_IDS
 from app.core.roles import (
     ADMIN_ROLE,
+    CORRESPONDENT_ROLE,
     FLEET_REPORTER_ROLE,
     INMATE_REPORTER_ROLE,
     MANAGER_ROLE,
@@ -360,6 +361,16 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
         "الكتب التي كتبها أو استلمها أو أُسندت إليه.",
     ),
     Capability(
+        "books.ledger_team",
+        "books_ledger",
+        "See the department's shared correspondence",
+        "الاطلاع على مراسلات القسم المشتركة",
+        "See and work on correspondence shared with the person's department. A department's "
+        "supervisors and managers have it from their position.",
+        "الاطلاع على المراسلات المشتركة لقسم الشخص والعمل عليها. مشرفو القسم ومديروه "
+        "يحصلون عليها بحكم مناصبهم.",
+    ),
+    Capability(
         "books.create",
         "books",
         "Create records",
@@ -374,6 +385,16 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
         "تعديل السجلات والمرفقات",
         "Edit fields, reviewers, attachments, and file scan-backs.",
         "تعديل الحقول والمراجعين والمرفقات وإيداع مسحات الكشف.",
+    ),
+    Capability(
+        "books.author",
+        "books",
+        "Edit own papers",
+        "تعديل الأوراق التي أنشأها الشخص",
+        "Write in Word and correct only the General Books and Reports the person created. "
+        "Their Reports carry their own name and signature.",
+        "الكتابة في وورد وتصحيح الكتب العامة والتقارير التي أنشأها الشخص فقط. "
+        "تحمل تقاريره اسمه وتوقيعه.",
     ),
     Capability(
         "books.submit",
@@ -793,6 +814,7 @@ _OPERATOR_CAPS: Final[frozenset[str]] = frozenset(
         "documents.scan",
         "books.view",
         "books.ledger",
+        "books.ledger_team",
         "permits.view",
         "ledger.view",
         "ledger.create",
@@ -891,12 +913,42 @@ FLEET_REPORTER_CAPS: Final[frozenset[str]] = frozenset(
         *(f"{SERVICE_RECORDS_CAP_PREFIX}{service}" for service in _FLEET_REPORTER_SERVICES),
     }
 )
+# Correspondent: Books Ledger, General Book and Report. No Records page, no Email,
+# and ``books.author`` instead of ``books.edit``, which could also file or replace
+# a signed copy on the person's own paper.
+CORRESPONDENT_CAPS: Final[frozenset[str]] = frozenset(
+    {
+        "app.access",
+        "documents.generate",
+        "books.ledger",
+        "books.create",
+        "books.author",
+        "books.submit",
+    }
+)
+#: What a role receives of the dynamic families in place of the general automatic
+#: set. A starting point, not a ceiling: an administrator can grant more to a person.
+ROLE_DYNAMIC_DEFAULTS: Final[dict[str, frozenset[str]]] = {
+    CORRESPONDENT_ROLE: frozenset(
+        {
+            f"{SERVICE_CAP_PREFIX}General Book",
+            f"{SERVICE_CAP_PREFIX}Report",
+            f"{WRITE_CATEGORY_CAP_PREFIX}12/1",
+            f"{WRITE_CATEGORY_CAP_PREFIX}13/1",
+            f"{WRITE_CATEGORY_CAP_PREFIX}15/1",
+            # Reading is already held to papers they wrote, received or review.
+            *AUTO_GRANTED_SERVICE_RECORDS_CAPABILITY_IDS,
+            *CLASSIFICATION_CATEGORY_CAPABILITY_IDS,
+        }
+    ),
+}
 ROLE_DEFAULTS: Final[dict[str, frozenset[str]]] = {
     OPERATOR_ROLE: _OPERATOR_CAPS,
     MANAGER_ROLE: _MANAGER_CAPS,
     ADMIN_ROLE: ALL_CAPABILITIES,
     INMATE_REPORTER_ROLE: INMATE_REPORTER_CAPS,
     FLEET_REPORTER_ROLE: FLEET_REPORTER_CAPS,
+    CORRESPONDENT_ROLE: CORRESPONDENT_CAPS,
 }
 
 
@@ -913,11 +965,13 @@ __all__ = [
     "CAPABILITY_IDS",
     "CATEGORY_CAP_PREFIX",
     "CLASSIFICATION_CATEGORY_CAPABILITY_IDS",
+    "CORRESPONDENT_CAPS",
     "FLEET_REPORTER_CAPS",
     "INMATE_REPORTER_CAPS",
     "OPT_IN_SERVICE_IDS",
     "PAPER_ACCESS_CAPS",
     "ROLE_DEFAULTS",
+    "ROLE_DYNAMIC_DEFAULTS",
     "SENSITIVE_CAPABILITY_IDS",
     "SERVICE_CAPABILITY_IDS",
     "SERVICE_CAP_PREFIX",

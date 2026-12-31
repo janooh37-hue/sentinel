@@ -17,6 +17,7 @@ vi.mock('@/lib/api', () => ({
     createWordBook: vi.fn(),
     getBook: vi.fn(),
     getBookVersionFields: vi.fn(),
+    getSavedSignature: vi.fn(),
   },
   ApiError: class ApiError extends Error {},
   apiErrorMessage: (error: unknown) => String(error),
@@ -47,6 +48,7 @@ vi.mock('@/components/application/TemplateForm', () => ({
   ),
 }))
 vi.mock('@/components/application/AttachmentsBlock', () => ({ AttachmentsBlock: () => null }))
+vi.mock('@/components/books/ConfidentialitySelect', () => ({ ConfidentialitySelect: () => null }))
 vi.mock('./EmployeeHeader', () => ({ EmployeeHeader: () => null }))
 // A generated job finishes at once: the Preview tab then offers Save.
 vi.mock('./JobStatus', async () => {
@@ -136,6 +138,7 @@ function renderPage(entry = '/services', scopedRole: 'inmate_reporter' | 'fleet_
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/services/:slug?" element={<ApplicationPage />} />
+          <Route path="/books/5" element={<div>Record 5</div>} />
           <Route path="/friday-duty" element={<div>Friday roster destination</div>} />
         </Routes>
       </MemoryRouter>
@@ -179,6 +182,39 @@ describe('ApplicationPage service permissions', () => {
     expect(screen.getByText('General Book')).toBeVisible()
     expect(screen.getByText('Other')).toBeVisible()
     expect(screen.getByText('Demo companion')).toBeVisible()
+  })
+
+  it.each([true, false])('signs a Report as the author only when they edit just their own papers (%s)', async (ownOnly) => {
+    capabilityState.allowed = new Set([
+      'documents.generate', 'books.ledger', 'books.create', 'books.service.Report', ownOnly ? 'books.author' : 'books.edit',
+    ])
+    const report = { ...templates.items[0]!, id: 'Report', name_en: 'Report', name_ar: 'تقرير' }
+    vi.mocked(api.listTemplates).mockResolvedValue({ items: [report] })
+    vi.mocked(api.getSavedSignature).mockResolvedValue(null)
+    vi.mocked(api.createWordBook).mockResolvedValue({ book_id: 9 } as never)
+    vi.mocked(api.getTemplateFields).mockResolvedValue({
+      meta: report, needs_manager: false, needs_submitter: false,
+      fields: [
+        { id: 'signer_id', type: 'employee_picker', label_en: 'Signer', label_ar: 'الموقّع', required: true },
+        { id: 'subject', type: 'text', label_en: 'Subject', label_ar: 'الموضوع', required: true },
+        { id: 'sign', type: 'checkbox', label_en: 'Sign now', label_ar: 'توقيع الآن', required: false, default: 'true' },
+      ],
+    } as never)
+    renderPage('/services/report')
+
+    expect(await screen.findByText('subject')).toBeVisible()
+    if (!ownOnly) {
+      expect(screen.getByText('signer_id')).toBeVisible()
+      expect(screen.queryByText('G7')).not.toBeInTheDocument()
+      return
+    }
+    expect(screen.queryByText('signer_id')).not.toBeInTheDocument()
+    expect(screen.queryByText('sign')).not.toBeInTheDocument()
+    expect(screen.getByText('G7')).toBeVisible()
+    expect(await screen.findByRole('button', { name: 'Add your signature' })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Reserve reference and continue' }))
+    await waitFor(() => expect(api.createWordBook).toHaveBeenCalled())
+    expect(vi.mocked(api.createWordBook).mock.calls[0]![0]).toMatchObject({ signer_employee_id: 'G7', sign: true })
   })
 
   it('hides a non-dashboard service whose capability is denied', async () => {
@@ -316,6 +352,12 @@ describe('ApplicationPage service permissions', () => {
     expect(screen.getByRole('heading', { name: 'Report' })).toBeVisible()
     expect(screen.getByText(/open Services on a PC with Microsoft Word/)).toBeVisible()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('sends an old Report revision address to its record, not to a second Report', () => {
+    capabilityState.allowed = new Set(['documents.generate', 'books.edit', 'books.service.Report'])
+    renderPage('/services/report?revise=5')
+    expect(screen.getByText('Record 5')).toBeVisible()
   })
 
   it('hands off only the authorized report URL on the phone, without query or fragment', async () => {

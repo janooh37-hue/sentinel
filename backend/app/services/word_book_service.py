@@ -52,7 +52,6 @@ from app.db.models import (
     User,
 )
 from app.db.repos import classified_refs_repo
-from app.db.repos._locking import begin_immediate_if_idle
 from app.schemas.book import (
     BookConfidentiality,
     GenerateAttachmentSpec,
@@ -61,6 +60,7 @@ from app.schemas.book import (
 )
 from app.services import (
     artifact_service,
+    book_service,
     book_template_service,
     document_service,
     employee_service,
@@ -602,6 +602,37 @@ def discard_template_session(db: Session, *, user: User, session_id: int) -> Non
     shutil.rmtree(Path(session.working_path).parent, ignore_errors=True)
 
 
+def _signature_required(user: User) -> AppError:
+    code = "SIGNATURE_REQUIRED" if is_scoped_role(user) else "REPORT_SIGNATURE_REQUIRED"
+    return AppError(code, "Save your signature before writing a Report.", http_status=409)
+
+
+def require_own_signature(
+    db: Session, user: User, signer_employee_id: str | None, *, sign: bool = True
+) -> None:
+    """A Report whose author signs only as themselves: the signer is their linked
+    employee, who has a saved signature. Scoped roles keep their own error codes."""
+    from app.services import report_service
+
+    scoped = scoped_role(user.role)
+    prefix = scoped.error_prefix if scoped is not None else "REPORT"
+    if user.employee_id is None:
+        raise AppError(
+            f"{prefix}_EMPLOYEE_REQUIRED",
+            "Your account has no linked employee record yet.",
+            http_status=409,
+        )
+    if signer_employee_id != user.employee_id or not sign:
+        raise AppError(
+            f"{prefix}_IDENTITY_MISMATCH",
+            "The Report signer must be the employee linked to your account.",
+            http_status=403,
+        )
+    _name, _title, signature = report_service._resolve_signer(db, user.employee_id)
+    if signature is None:
+        raise _signature_required(user)
+
+
 def create_report_word_book(
     db: Session,
     *,
@@ -787,29 +818,11 @@ def finish_word_session(
     if session.last_put_at is None:
         raise AppError("NO_SAVES_YET", "Nothing saved from Word yet", http_status=409)
     is_report = book.ref_number.startswith("REPORT-")
-    scoped = scoped_role(user.role)
-    if scoped is not None and is_report:
-        if user.employee_id is None:
-            raise AppError(
-                f"{scoped.error_prefix}_EMPLOYEE_REQUIRED",
-                "Your account has no linked employee record yet.",
-                http_status=409,
-            )
-        if session.signer_employee_id != user.employee_id or not session.sign_on_finish:
-            raise AppError(
-                f"{scoped.error_prefix}_IDENTITY_MISMATCH",
-                "The Report signer must be the employee linked to your account.",
-                http_status=403,
-            )
-        from app.services import report_service
-
-        _name, _title, signature = report_service._resolve_signer(db, user.employee_id)
-        if signature is None:
-            raise AppError(
-                "SIGNATURE_REQUIRED",
-                "Save your signature before finishing a Report.",
-                http_status=409,
-            )
+    own_name = is_report and book_service.signs_only_own_reports(db, user)
+    if own_name:
+        require_own_signature(
+            db, user, session.signer_employee_id, sign=bool(session.sign_on_finish)
+        )
 
     src = Path(session.working_path)
     if src.is_file():
@@ -822,6 +835,7 @@ def finish_word_session(
     # reopened in Word must not come back relabelled a General Book. Only a
     # first finish has no prior version, and then the ref prefix decides.
     prior = book.versions[-1] if book.versions else None
+    started_from = book_service.revision_token(book)
     template_id = (
         prior.template_id
         if prior is not None and prior.template_id
@@ -871,6 +885,17 @@ def finish_word_session(
             "The PDF could not be created; the Word editing session remains open",
             http_status=409,
         )
+    try:
+        book_service.require_unchanged(db, book, started_from)
+        db.refresh(session)
+        if session.state != "active":
+            raise AppError(
+                "NO_ACTIVE_SESSION", "No active editing session for this book", http_status=409
+            )
+    except AppError:
+        db.rollback()  # The Word session and its saved file stay for another try.
+        artifact_service.cleanup_created(artifact, allowed_root=out_dir)
+        raise
     # ------------------------------------------------------------------
     # 3. Create Document row
     # ------------------------------------------------------------------
@@ -885,14 +910,13 @@ def finish_word_session(
         else None
     )
     carried_leave_id = prior_document.leave_id if prior_document is not None else None
-    if carried_leave_id is not None:
-        from app.services import book_service
-
-        # Read ownership under the write lock, as generation's plan does, so a
-        # takeover in flight cannot be overtaken by this revision.
-        begin_immediate_if_idle(db)
-        if book_service.leave_owner(db, carried_leave_id) not in (None, book):
-            carried_leave_id = None
+    # Ownership is read under the write lock taken above, as generation's plan does, so
+    # a takeover in flight cannot be overtaken by this revision.
+    if carried_leave_id is not None and book_service.leave_owner(db, carried_leave_id) not in (
+        None,
+        book,
+    ):
+        carried_leave_id = None
     doc = Document(
         template_id=template_id,
         ref_number=book.ref_number,
@@ -936,16 +960,8 @@ def finish_word_session(
 
         if session.sign_on_finish and session.signer_employee_id:
             _n, _t, sig = report_service._resolve_signer(db, session.signer_employee_id)
-            if (
-                sig is None
-                and is_scoped_role(user)
-                and session.signer_employee_id == user.employee_id
-            ):
-                raise AppError(
-                    "SIGNATURE_REQUIRED",
-                    "Save your signature before finishing a Report.",
-                    http_status=409,
-                )
+            if sig is None and own_name and session.signer_employee_id == user.employee_id:
+                raise _signature_required(user)
             if sig is not None:
                 db.flush()  # version needs a document_id for render_signed_artifact
                 # fields MUST stay {} here → routes render_signed_artifact to

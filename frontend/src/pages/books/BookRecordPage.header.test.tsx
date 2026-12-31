@@ -173,6 +173,19 @@ describe('BookRecordPage — header', () => {
     vi.mocked(api.getDecisionNotices).mockReset().mockResolvedValue({ items: [], total: 0 })
   })
 
+  it('revises a returned Report in Word instead of starting a second one', async () => {
+    mockHas.mockImplementation(cap => ['books.author', 'documents.generate'].includes(cap))
+    const base = fixture() as ApiModule.BookRead
+    vi.mocked(api.getBook).mockResolvedValue({
+      ...base, ref_number: 'REPORT-0048', service_id: 'Report', can_author: true,
+      versions: base.versions!.map(v => ({ ...v, template_id: 'Report', docx_url: '/900.docx' })),
+    })
+    const reopen = vi.spyOn(api, 'reopenWordSession').mockRejectedValue(new Error('stop'))
+    renderRecord()
+    await userEvent.click(await screen.findByRole('button', { name: 'Revise & resubmit' }))
+    await waitFor(() => expect(reopen).toHaveBeenCalledWith(48))
+  })
+
   it.each([false, true])('places supporting pages and Word revision with the paper controls (phone: %s)', async (mobile) => {
     viewport.mobile = mobile
     mockHas.mockImplementation(cap => ['books.edit', 'documents.generate'].includes(cap))

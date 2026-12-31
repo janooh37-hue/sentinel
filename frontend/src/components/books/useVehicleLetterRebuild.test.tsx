@@ -20,7 +20,7 @@ const rebuiltBook: BookRead = {
   id: 42, ref_number: 'FLEET-42', category_id: 'GS', subject: 'Vehicle fines', direction: 'outgoing',
   stamp_style: null, created_at: '2026-11-01T09:00:00', deleted_at: null, priority: 'Normal',
   approval_state: 'none', access_scope: 'full', confidentiality: 'general', original_creator_user_id: 7,
-  can_write: true, can_send: false, can_change_confidentiality: false, can_sign: false, can_review: false,
+  can_write: true, can_author: true, can_send: false, can_change_confidentiality: false, can_sign: false, can_review: false,
   is_draft: false, is_word_book: false, doc_manager_has_signature: false,
   can_forward_to_branch: false, can_rebuild_vehicle_letter: false,
   included_papers_revision: 0, included_papers_fixed_page_count: 1, included_papers_total_page_count: 1,

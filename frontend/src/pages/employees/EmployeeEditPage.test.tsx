@@ -6,6 +6,7 @@ import i18n from 'i18next'
 import { ApiError, api } from '@/lib/api'
 import ar from '@/locales/ar.json'
 import { EmployeeEditPage } from './EmployeeEditPage'
+import { EmployeeNotes } from './EmployeeNotes'
 
 const { has } = vi.hoisted(() => ({ has: vi.fn<(cap: string) => boolean>(() => true) }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has }) }))
@@ -176,8 +177,20 @@ describe('dedicated employee edit page', () => {
   })
 
   it('requires the reason and matching number, then replaces the edit URL and shows confirmation', async () => {
+    const client = new QueryClient()
+    vi.spyOn(api, 'listEmployeeNotes').mockResolvedValue({ items: [] })
+    const notes = (id: string) => render(<QueryClientProvider client={client}><EmployeeNotes employeeId={id} /></QueryClientProvider>)
+    const before = notes('G100')
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Notes' }), { target: { value: 'Call later' } })
+    before.unmount()
     vi.mocked(api.getEmployeeDetail).mockImplementation(async (id) => ({ ...detail, employee: id === 'G200' ? { ...employee, id: 'G200', former_ids: ['G099', 'G100'] } : employee }) as never)
-    renderPage()
+    let confirm!: () => void
+    const pending = new Promise<void>((resolve) => { confirm = resolve })
+    vi.mocked(api.changeEmployeeId).mockImplementationOnce(async () => {
+      await pending
+      return { ...employee, id: 'G200', former_ids: ['G099', 'G100'] } as never
+    })
+    const editor = renderPage(client)
     fireEvent.click(await screen.findByRole('button', { name: 'Correct employee number' }))
     fireEvent.change(screen.getByLabelText('Correct number'), { target: { value: 'g200' } })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled())
@@ -194,10 +207,23 @@ describe('dedicated employee edit page', () => {
     fireEvent.change(screen.getByLabelText('Type G200 again to confirm'), { target: { value: 'G200' } })
     fireEvent.click(apply)
     await waitFor(() => expect(api.changeEmployeeId).toHaveBeenCalledWith('G100', { new_id: 'G200', reason: 'Correct transposed digits' }))
+    const reopened = notes('G100')
+    const draft = await within(reopened.container).findByRole('textbox', { name: 'Notes' })
+    expect(draft).toHaveValue('Call later')
+    expect(draft).toHaveProperty('readOnly', true)
+    reopened.unmount()
+    confirm()
     expect(await screen.findByText(/Employee number changed from G100 to G200/)).toBeInTheDocument()
     expect(screen.getByTestId('edit-location')).toHaveTextContent('/employees/G200/edit')
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss confirmation' }))
     expect(screen.queryByText(/Employee number changed from G100 to G200/)).not.toBeInTheDocument()
+    editor.unmount()
+    notes('G200')
+    try {
+      expect(await screen.findByRole('textbox', { name: 'Notes' })).toHaveValue('Call later')
+    } finally {
+      client.clear()
+    }
   })
 
   it('blocks the correction while profile edits are unsaved until they are discarded', async () => {

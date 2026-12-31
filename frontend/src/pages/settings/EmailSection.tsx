@@ -34,6 +34,7 @@ import { useIdentity } from '@/lib/useIdentity'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { EMAIL_MANAGE_CAP } from '@/lib/paperAccess'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import { SignatureSection } from './SignatureSection'
 
 const DEFAULTS: EmailAccountUpsert = {
@@ -594,17 +595,17 @@ export function EmailSection(): React.JSX.Element | null {
       {hasAccount && identity?.linked && (
         <div className="mt-5 rounded-lg border border-hairline bg-surface-raised p-4">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-primary">
-              {identity.photo_url ? (
+            <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full">
+              <DefaultAvatar />
+              {identity.photo_url && (
                 <img
                   src={identity.photo_url}
                   alt=""
-                  className="h-12 w-12 rounded-full object-cover"
+                  className="absolute inset-0 h-full w-full object-cover"
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none'
+                  }}
                 />
-              ) : (
-                <span className="text-base font-semibold">
-                  {identity.name_en?.[0] ?? '?'}
-                </span>
               )}
             </div>
             <div className="flex min-w-0 flex-1 flex-col">

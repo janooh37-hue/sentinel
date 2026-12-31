@@ -164,8 +164,7 @@
   inline-size: max(44px, 2.5rem);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: var(--surface-tinted);
-  color: var(--primary-text);
+  overflow: hidden;
 }
 
 .phone-lock-label {

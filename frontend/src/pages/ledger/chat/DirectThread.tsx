@@ -15,12 +15,11 @@ import { useDirectRecord } from './useDirectRecord'
 import { DirectComposer } from './DirectComposer'
 import { DirectFileActivity, DirectFilePreview } from './DirectFiles'
 import { type Chat, directApi, directErrorKey, directLabel as label, directRoot } from './directApi'
-import { chatDate, chatTime, displayName, initials } from './directDisplay'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
+import { chatDate, chatTime, displayName } from './directDisplay'
 
-export function DirectAvatar({ name }: { name: string }) {
-  return <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-soft text-sm font-semibold text-primary" aria-hidden>
-    {initials(name)}
-  </span>
+export function DirectAvatar() {
+  return <DefaultAvatar className="size-10 shrink-0 rounded-full overflow-hidden" />
 }
 
 function Message({ entry, mine, read, arabic, onPreview, onActivity, openRecord, opening }: {
@@ -157,7 +156,7 @@ export function DirectThread({ userId, id, onBack }: { userId: number; id: numbe
         <Button variant="ghost" size="icon" className="size-11 shrink-0 lg:hidden" aria-label={t(label + 'back')} onClick={onBack}>
           <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />
         </Button>
-        <DirectAvatar name={name} />
+        <DirectAvatar />
         <div className="min-w-0 flex-1">
           <h2 ref={heading} tabIndex={-1} className="font-semibold"><bdi className="block truncate">{name}</bdi></h2>
           {position && <p className="truncate text-sm text-muted-foreground"><bdi>{position}</bdi></p>}

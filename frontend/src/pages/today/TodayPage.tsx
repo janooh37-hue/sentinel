@@ -4,9 +4,9 @@
  * source shows its own retry instead of an empty list.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import {
   AlarmClockPlus,
   Check,
@@ -15,19 +15,34 @@ import {
   Plus,
   X,
 } from 'lucide-react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useBeforeUnload, useBlocker, useNavigate, useSearchParams } from 'react-router-dom'
 
 import {
   api,
   apiErrorMessage,
   type ReminderRead,
   type TodayItem,
+  type TodayRead,
   type TodaySource,
 } from '@/lib/api'
+import { useAuth } from '@/lib/authContext'
+import { canOpenPapers } from '@/lib/paperAccess'
+import { isRefusal } from '@/lib/queryFailure'
+import { lostAccess } from '@/pages/employees/useScopedRead'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { siteToday } from '@/components/employees/useAttendanceAttention'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { dayDiff, isoDate, todayIcon, todayText } from './todayItems'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { canShowSource, daysFromToday, todayIcon, todayQuery, todayText } from './todayItems'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/lib/toast'
 
@@ -51,11 +66,66 @@ type Row =
   | { type: 'source'; item: TodayItem; source: TodaySource['key'] }
   | { type: 'reminder'; reminder: ReminderRead }
 
+type Draft = {
+  text: string
+  due: string
+  initialDue: string
+  linkKind: 'none' | 'employee' | 'book'
+  linkId: string
+  linkQuery: string
+  reference: string
+}
+
+const noLink = { linkKind: 'none', linkId: '', linkQuery: '', reference: '' } as const
+
+function emptyDraft(): Draft {
+  const due = siteToday()
+  return { ...noLink, text: '', due, initialDue: due }
+}
+
+function ReminderGuard({ dirty, saving }: { dirty: boolean; saving: boolean }) {
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    (dirty || saving) && (nextLocation.pathname !== currentLocation.pathname || nextLocation.search !== currentLocation.search),
+  )
+  useBeforeUnload(event => { if (dirty || saving) event.preventDefault() })
+  const { t } = useTranslation()
+  useEffect(() => {
+    if (saving && blocker.state === 'blocked') blocker.reset()
+  }, [blocker, saving])
+  if (blocker.state !== 'blocked' || saving) return null
+  return (
+    <AlertDialog open onOpenChange={open => { if (!open) blocker.reset() }}>
+      <AlertDialogContent>
+        <AlertDialogTitle>{t('training.form.discardTitle')}</AlertDialogTitle>
+        <AlertDialogFooter>
+          <AlertDialogCancel onClick={blocker.reset}>{t('common.cancel')}</AlertDialogCancel>
+          <AlertDialogAction onClick={blocker.proceed}>{t('training.form.discard')}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
 export function TodayPage(): React.JSX.Element {
   const [params] = useSearchParams()
+  const { user } = useAuth()
+  const { t } = useTranslation()
+  const query = useQuery(todayQuery)
+  if (!query.data) {
+    if (query.isPending) return <Skeleton className="h-[320px] w-full rounded-2xl" />
+    return (
+      <div role="alert" className="flex items-center gap-3 p-4 text-destructive-text">
+        {t('today.loadError')}
+        <Button variant="secondary" disabled={query.isFetching} onClick={() => void query.refetch()}>
+          {t('common.retry')}
+        </Button>
+      </div>
+    )
+  }
   return (
     <TodayPageInner
-      key={params.toString()}
+      key={`${user?.id}:${params.toString()}`}
+      query={query}
       initialEmployeeId={params.get('employee_id')}
       focusNew={params.get('new') === '1'}
     />
@@ -63,9 +133,11 @@ export function TodayPage(): React.JSX.Element {
 }
 
 function TodayPageInner({
+  query,
   initialEmployeeId,
   focusNew,
 }: {
+  query: UseQueryResult<TodayRead>
   initialEmployeeId: string | null
   focusNew: boolean
 }): React.JSX.Element {
@@ -74,25 +146,15 @@ function TodayPageInner({
   const qc = useQueryClient()
   const { has } = useCapabilities()
   const [filter, setFilter] = useState<Filter>('all')
-  const [text, setText] = useState('')
-  const [due, setDue] = useState(() => isoDate(new Date()))
   const canPeople = has('employees.view')
-  const canRecords = has('books.view') || has('books.ledger')
-  const [linkKind, setLinkKind] = useState<'none' | 'employee' | 'book'>(() =>
-    initialEmployeeId && canPeople ? 'employee' : 'none',
-  )
-  const [linkId, setLinkId] = useState(() =>
-    initialEmployeeId && canPeople ? initialEmployeeId : '',
-  )
-  const [linkQuery, setLinkQuery] = useState('')
+  const canRecords = canOpenPapers(has)
+  const [draft, setDraft] = useState<Draft>(() => ({
+    ...emptyDraft(),
+    ...(initialEmployeeId && canPeople ? { linkKind: 'employee', linkId: initialEmployeeId } : {}),
+  }))
+  const { text, due, linkKind, linkId, linkQuery, reference } = draft
   const textInput = useRef<HTMLInputElement>(null)
-
-  const query = useQuery({
-    queryKey: ['today'],
-    queryFn: ({ signal }) => api.getToday(signal),
-    // Finished work must be gone when you come back from doing it.
-    refetchOnMount: 'always',
-  })
+  const dayDiff = daysFromToday()
 
   useEffect(() => {
     if (focusNew) textInput.current?.focus()
@@ -103,63 +165,79 @@ function TodayPageInner({
     const id = window.setTimeout(() => setDebounced(linkQuery.trim()), 200)
     return () => window.clearTimeout(id)
   }, [linkQuery])
+  const search = !linkId && linkQuery.trim() === debounced ? debounced : ''
   const peopleSearch = useQuery({
-    queryKey: ['today-link-people', debounced],
-    queryFn: () => api.lookupEmployees({ q: debounced, limit: 6 }),
-    enabled: linkKind === 'employee' && debounced.length > 0,
-    staleTime: 30_000,
+    queryKey: ['today-link-people', canPeople && linkKind === 'employee' ? search : ''],
+    queryFn: () => api.lookupEmployees({ q: search, limit: 6 }),
+    enabled: canPeople && linkKind === 'employee' && !!search,
+    meta: { dropOnRefusal: true },
+    gcTime: 0,
   })
   const bookSearch = useQuery({
-    queryKey: ['today-link-books', debounced],
-    queryFn: () => api.listBooks({ q: debounced, limit: 6 }),
-    enabled: linkKind === 'book' && debounced.length > 0,
-    staleTime: 30_000,
+    queryKey: ['today-link-books', canRecords && linkKind === 'book' ? search : ''],
+    queryFn: () => api.listBooks({ q: search, limit: 6 }),
+    enabled: canRecords && linkKind === 'book' && !!search,
+    meta: { dropOnRefusal: true },
+    gcTime: 0,
   })
+  if (
+    (linkKind === 'employee' && (!canPeople || lostAccess(peopleSearch.error))) ||
+    (linkKind === 'book' && (!canRecords || lostAccess(bookSearch.error)))
+  ) {
+    setDraft({ ...draft, ...noLink })
+  }
 
   const invalidate = () => {
-    void qc.invalidateQueries({ queryKey: ['today'] })
+    void qc.invalidateQueries({ queryKey: todayQuery.queryKey })
+  }
+
+  function reportError(error: unknown) {
+    if (isRefusal(error)) void qc.resetQueries({ queryKey: todayQuery.queryKey })
+    else if (lostAccess(error) && error.code === 'REMINDER_NOT_FOUND') invalidate()
+    toast.error(apiErrorMessage(error))
   }
 
   const create = useMutation({
-    mutationFn: () =>
+    mutationFn: (sent: Draft) =>
       api.createReminder({
-        text,
-        due_date: due,
-        link_kind: linkKind === 'none' ? null : linkKind,
-        link_id: linkKind === 'none' ? null : linkId,
+        text: sent.text,
+        due_date: sent.due,
+        link_kind: sent.linkKind === 'none' ? null : sent.linkKind,
+        link_id: sent.linkId || null,
       }),
-    onSuccess: () => {
-      setText('')
-      setLinkKind('none')
-      setLinkId('')
-      setLinkQuery('')
+    onSuccess: (_, sent) => {
+      const empty = emptyDraft()
+      setDraft(current => current === sent ? empty : current)
       invalidate()
       toast.success(t('today.reminderAdded'))
     },
-    onError: (e) => toast.error(apiErrorMessage(e)),
+    onError: reportError,
   })
+  const dirty = !!text || due !== draft.initialDue || !!linkQuery || (!!linkId && linkId !== initialEmployeeId)
   const patch = useMutation({
     mutationFn: ({ id, body }: { id: number; body: { done?: boolean; snooze_days?: number } }) =>
       api.patchReminder(id, body),
     onSuccess: invalidate,
-    onError: (e) => toast.error(apiErrorMessage(e)),
+    onError: reportError,
   })
   const remove = useMutation({
     mutationFn: (id: number) => api.deleteReminder(id),
     onSuccess: invalidate,
-    onError: (e) => toast.error(apiErrorMessage(e)),
+    onError: reportError,
   })
 
   const data = query.data
-  const failedSources = data?.sources.filter((s) => !s.ok) ?? []
-  const rows = useMemo<Row[]>(() => {
-    const out: Row[] = []
-    for (const source of data?.sources ?? []) {
-      for (const item of source.items ?? []) out.push({ type: 'source', item, source: source.key })
+  const failedSources: TodaySource[] = []
+  const rows: Row[] = []
+  for (const source of data?.sources ?? []) {
+    if (!canShowSource(source.key, has)) continue
+    if (!source.ok) failedSources.push(source)
+    for (const item of source.items ?? []) {
+      if (item.kind === 'sign' && !has('books.approve')) continue
+      rows.push({ type: 'source', item, source: source.key })
     }
-    for (const reminder of data?.reminders ?? []) out.push({ type: 'reminder', reminder })
-    return out
-  }, [data])
+  }
+  for (const reminder of data?.reminders ?? []) rows.push({ type: 'reminder', reminder })
 
   const filteredRows = rows.filter((row) => {
     if (filter === 'all') return true
@@ -189,8 +267,8 @@ function TodayPageInner({
   const sourceText = (item: TodayItem) => todayText(item, t, i18n.language)
 
   const linkForReminder = (reminder: ReminderRead): string | null => {
-    if (reminder.link_kind === 'employee' && reminder.link_id) return `/employees/${reminder.link_id}`
-    if (reminder.link_kind === 'book' && reminder.link_id) return `/books/${reminder.link_id}`
+    if (canPeople && reminder.link_kind === 'employee' && reminder.link_id) return `/employees/${encodeURIComponent(reminder.link_id)}`
+    if (canRecords && reminder.link_kind === 'book' && reminder.link_id) return `/books/${reminder.link_id}`
     return null
   }
 
@@ -202,12 +280,13 @@ function TodayPageInner({
           <p className="mt-1 text-sm text-muted-foreground">{t('today.subtitle')}</p>
         </header>
 
+        <ReminderGuard dirty={dirty} saving={create.isPending} />
         <form
           onSubmit={(event) => {
             event.preventDefault()
             if (!text.trim() || !due || create.isPending) return
             if (linkKind !== 'none' && !linkId) return
-            create.mutate()
+            create.mutate(draft)
           }}
           className="mb-4 rounded-xl border border-border bg-surface p-3"
         >
@@ -215,7 +294,7 @@ function TodayPageInner({
             <input
               ref={textInput}
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => setDraft({ ...draft, text: e.target.value })}
               placeholder={t('today.reminderPlaceholder')}
               aria-label={t('today.reminderPlaceholder')}
               maxLength={500}
@@ -233,7 +312,8 @@ function TodayPageInner({
                 type="date"
                 required
                 value={due}
-                onChange={(e) => setDue(e.target.value)}
+                dir="ltr"
+                onChange={(e) => setDraft({ ...draft, due: e.target.value })}
                 className="mt-1 block min-h-10 rounded-md border border-border-strong bg-surface px-2 text-sm text-foreground"
               />
             </label>
@@ -242,9 +322,7 @@ function TodayPageInner({
               <select
                 value={linkKind}
                 onChange={(e) => {
-                  setLinkKind(e.target.value as 'none' | 'employee' | 'book')
-                  setLinkId('')
-                  setLinkQuery('')
+                  setDraft({ ...draft, ...noLink, linkKind: e.target.value as Draft['linkKind'] })
                 }}
                 className="mt-1 block min-h-10 rounded-md border border-border-strong bg-surface px-2 text-sm text-foreground"
               >
@@ -258,14 +336,11 @@ function TodayPageInner({
                 {linkId ? (
                   <div className="flex items-center gap-2 rounded-md border border-border bg-surface-tinted px-2 py-1.5 text-sm">
                     <Link2 className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                    <bdi className="min-w-0 flex-1 truncate">{linkId}</bdi>
+                    <bdi dir="ltr" className="min-w-0 flex-1 truncate">{reference || linkId}</bdi>
                     <button
                       type="button"
                       aria-label={t('today.clearLink')}
-                      onClick={() => {
-                        setLinkId('')
-                        setLinkQuery('')
-                      }}
+                      onClick={() => setDraft({ ...draft, ...noLink, linkKind })}
                       className="rounded p-1 text-muted-foreground hover:bg-surface"
                     >
                       <X className="size-4" />
@@ -275,19 +350,19 @@ function TodayPageInner({
                   <>
                     <input
                       value={linkQuery}
-                      onChange={(e) => setLinkQuery(e.target.value)}
+                      onChange={(e) => setDraft({ ...draft, linkQuery: e.target.value })}
                       placeholder={linkKind === 'employee' ? t('today.searchPerson') : t('today.searchRecord')}
                       aria-label={linkKind === 'employee' ? t('today.searchPerson') : t('today.searchRecord')}
                       className="min-h-10 w-full rounded-md border border-border-strong bg-surface px-2 text-sm text-foreground placeholder:text-faint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
-                    {debounced && (
+                    {search && (
                       <ul className="mt-1 max-h-40 overflow-y-auto rounded-md border border-border bg-surface p-1">
                         {linkKind === 'employee' &&
                           (peopleSearch.data?.items ?? []).map((person) => (
                             <li key={person.id}>
                               <button
                                 type="button"
-                                onClick={() => setLinkId(person.id)}
+                                onClick={() => setDraft({ ...draft, linkId: person.id, linkQuery: '' })}
                                 className="flex min-h-10 w-full items-center gap-2 rounded px-2 text-start text-sm hover:bg-surface-tinted"
                               >
                                 <bdi dir="ltr" className="font-mono text-xs text-primary-text">{person.id}</bdi>
@@ -300,7 +375,7 @@ function TodayPageInner({
                             <li key={book.id}>
                               <button
                                 type="button"
-                                onClick={() => setLinkId(String(book.id))}
+                                onClick={() => setDraft({ ...draft, linkId: String(book.id), reference: book.ref_number, linkQuery: '' })}
                                 className="flex min-h-10 w-full items-center gap-2 rounded px-2 text-start text-sm hover:bg-surface-tinted"
                               >
                                 <bdi dir="ltr" className="font-mono text-xs text-primary-text">{book.ref_number}</bdi>
@@ -320,17 +395,14 @@ function TodayPageInner({
           </div>
         </form>
 
-        {query.isError ? (
+        {query.isError && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-y py-4 text-sm text-destructive-text">
-            {t('today.loadError')}
+            {t('common.refreshFailed')}
             <Button variant="secondary" disabled={query.isFetching} onClick={() => void query.refetch()}>
               {t('common.retry')}
             </Button>
           </div>
-        ) : query.isLoading || !data ? (
-          <Skeleton className="h-[320px] w-full rounded-2xl" />
-        ) : (
-          <>
+        )}
             {failedSources.length > 0 && (
               <div role="alert" className="mb-4 space-y-2 rounded-lg border border-destructive/30 bg-accent-soft/50 p-3">
                 {failedSources.map((source: TodaySource) => (
@@ -417,24 +489,23 @@ function TodayPageInner({
                                 <Check className="size-3.5" />
                                 {t('today.done')}
                               </Button>
-                              <label className="sr-only" htmlFor={`snooze-${reminder.id}`}>{t('today.snooze')}</label>
-                              <select
-                                id={`snooze-${reminder.id}`}
-                                aria-label={t('today.snooze')}
-                                value=""
-                                disabled={patch.isPending}
-                                onChange={(e) => {
-                                  const days = Number(e.target.value)
-                                  if (days > 0) patch.mutate({ id: reminder.id, body: { snooze_days: days } })
-                                  e.target.value = ''
-                                }}
-                                className="min-h-9 rounded-md border border-border-strong bg-surface px-2 text-xs text-foreground"
-                              >
-                                <option value="">{t('today.snooze')}</option>
-                                <option value="1">{t('today.snoozeDays', { count: 1 })}</option>
-                                <option value="3">{t('today.snoozeDays', { count: 3 })}</option>
-                                <option value="7">{t('today.snoozeDays', { count: 7 })}</option>
-                              </select>
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button size="sm" variant="secondary" disabled={patch.isPending}>
+                                    {t('today.snooze')}
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent>
+                                  {[1, 3, 7].map(days => (
+                                    <DropdownMenuItem
+                                      key={days}
+                                      onSelect={() => patch.mutate({ id: reminder.id, body: { snooze_days: days } })}
+                                    >
+                                      {t('today.snoozeDays', { count: days })}
+                                    </DropdownMenuItem>
+                                  ))}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
                               <Button
                                 size="icon-sm"
                                 variant="ghost"
@@ -472,8 +543,6 @@ function TodayPageInner({
                 </section>
               )
             })}
-          </>
-        )}
       </div>
     </div>
   )

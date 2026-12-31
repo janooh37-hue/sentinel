@@ -122,7 +122,8 @@ export function useNewAccountAccess(role: UserRole, employeeId: string | null, e
             className={cn(NATIVE_SELECT, 'h-11 w-full max-w-md')}
           >
             <option value={START_ROLE}>{t('access.create.startRole', { role: t(`access.roleName.${role}`) })}</option>
-            <option value={START_LEDGER}>{t('access.create.startLedger')}</option>
+            {/* The correspondent role is that starting point, without editing other papers. */}
+            {role !== 'correspondent' && <option value={START_LEDGER}>{t('access.create.startLedger')}</option>}
             {people.length > 0 ? (
               <optgroup label={t('access.create.startPerson')}>
                 {people.map((user) => (
