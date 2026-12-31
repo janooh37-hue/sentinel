@@ -154,13 +154,13 @@ function TodayPageInner({
   }))
   const { text, due, linkKind, linkId, linkQuery, reference } = draft
   const textInput = useRef<HTMLInputElement>(null)
-  const { key: navigationKey } = useLocation()
+  const { key: navigationKey, hash } = useLocation()
   const dayDiff = daysFromToday()
 
   // Selecting Add reminder again can navigate to the same URL. Keep the draft.
   useEffect(() => {
-    if (focusNew) textInput.current?.focus()
-  }, [focusNew, navigationKey])
+    if (focusNew && !hash) textInput.current?.focus()
+  }, [focusNew, navigationKey, hash])
 
   const [debounced, setDebounced] = useState('')
   useEffect(() => {

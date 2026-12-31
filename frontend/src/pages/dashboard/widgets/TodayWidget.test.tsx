@@ -164,6 +164,11 @@ it('focuses the reminder again without losing text on a repeat Add reminder acti
   screen.getByLabelText('Due').focus()
   await act(() => router.navigate('/today?new=1'))
   expect(screen.getByDisplayValue('Call tomorrow')).toHaveFocus()
+
+  // An explicit anchor such as Skip to content takes precedence over the old action.
+  input.blur()
+  await act(() => router.navigate('/today?new=1#main-content'))
+  expect(input).not.toHaveFocus()
 })
 
 it('keeps the guard active after choosing Today again', async () => {
