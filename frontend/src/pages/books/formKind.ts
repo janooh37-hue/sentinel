@@ -9,6 +9,9 @@
  * (muted) separately.
  */
 
+import type { BookRead } from '@/lib/api'
+import { pickEmployeeName } from '@/lib/employeeName'
+
 export interface FormKindOpts {
   /** Classified General Books carry a REAL operator subject — never parse it
    * as "<form> — <employee>" (a subject containing an em-dash used to display
@@ -31,4 +34,17 @@ export function subjectEmployeePart(
   if (opts?.classified) return s
   const m = s.match(/^([^:—-]{8,}?)\s*[:—-]\s*(.+)$/)
   return m ? m[2].trim() : ''
+}
+
+/** What a record is about: its employee, in the reader's language, or a classified
+ * book's own subject. A generated subject carries the employee's English name, so it
+ * is swapped only when it IS that name; any other text shows as the operator wrote it. */
+export function recordAbout(
+  book: Pick<BookRead, 'subject' | 'classification_code' | 'employee_name_snapshot' | 'employee_name_ar'>,
+  language: string,
+): string {
+  const text = subjectEmployeePart(book.subject, { classified: !!book.classification_code })
+  return text && text === book.employee_name_snapshot?.trim()
+    ? pickEmployeeName({ name_en: text, name_ar: book.employee_name_ar }, language)
+    : text
 }

@@ -89,7 +89,7 @@ import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { reportReviewOf, sealDescriptor, signedSourceOf } from './bookStateLabel'
 import { IncludedPapersDialog } from './IncludedPapersDialog'
 import { isIncludedPapersOwner } from './includedPapersState'
-import { subjectEmployeePart } from './formKind'
+import { recordAbout } from './formKind'
 import { Quote } from './record/Quote'
 import { StatusText } from './record/RecordHeader'
 import {
@@ -291,7 +291,7 @@ export function RecordPane({
   const label = serviceLabel(book.service_id)
   const artwork = serviceArtwork(book.service_id)
   const glyph = serviceGlyph(book.service_id)
-  const who = subjectEmployeePart(book.subject, { classified: !!book.classification_code })
+  const who = recordAbout(book, i18n.language)
   const review = reportReviewOf(book)
   const seal = sealDescriptor(state, { signingPath: book.signing_path, signedSource: signedSourceOf(book), review })
   // Sender and purpose: the More menu's heading, joined for the rail's tooltip.

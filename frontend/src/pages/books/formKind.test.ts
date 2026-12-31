@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from 'vitest'
 
-import { subjectEmployeePart } from './formKind'
+import { recordAbout, subjectEmployeePart } from './formKind'
 
 describe('subjectEmployeePart', () => {
   it('classified subject is shown whole', () => {
@@ -18,5 +18,25 @@ describe('subjectEmployeePart', () => {
 
   it('generated-form subjects still split to the employee part', () => {
     expect(subjectEmployeePart('Leave Application Form — Saif Rashed')).toBe('Saif Rashed')
+  })
+})
+
+describe('recordAbout', () => {
+  const book = {
+    subject: 'Duty Resumption Form — Saif Rashed',
+    classification_code: null,
+    employee_name_snapshot: 'Saif Rashed',
+    employee_name_ar: 'سيف راشد',
+  }
+
+  it('names the employee in the reader language, keeping English when no Arabic name is on file', () => {
+    expect(recordAbout(book, 'ar')).toBe('سيف راشد')
+    expect(recordAbout(book, 'en')).toBe('Saif Rashed')
+    expect(recordAbout({ ...book, employee_name_ar: null }, 'ar')).toBe('Saif Rashed')
+  })
+
+  it('never replaces text that is not the employee name', () => {
+    expect(recordAbout({ ...book, subject: 'Vehicle handover — fleet 14' }, 'ar')).toBe('fleet 14')
+    expect(recordAbout({ ...book, subject: 'Saif Rashed', classification_code: '15/1', employee_name_snapshot: null }, 'ar')).toBe('Saif Rashed')
   })
 })

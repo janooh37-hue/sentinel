@@ -5,7 +5,7 @@
  *   · checkbox        its own labelled control (never nested in a button)
  *   · ref             a real `<Link>` to the record carrying the list's nav
  *                     state (middle-click / Ctrl-click / "open in new tab" work)
- *   · select button   form name · who · creator · snippet · chips, stretched over
+ *   · select button   form name · who it is about (highlighted) · creator (pen) · snippet · chips, stretched over
  *                     the whole row (`after:inset-0`) so a click anywhere selects
  * Click = select (the pane shows the record); double-click, or Enter on a focused
  * row or its ref, opens the record; Ctrl/⌘+Enter and J/K are page-level shortcuts
@@ -17,7 +17,7 @@
  * stays legible beside a wide pane or in the narrow desktop tiers.
  */
 import { useRef, useState } from 'react'
-import { FileText } from 'lucide-react'
+import { FileText, UserPen } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 
@@ -33,7 +33,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { ServiceArtwork } from '@/components/ui/service-artwork'
 import { reportReviewOf, signedSourceOf } from './bookStateLabel'
 import { InboxUnreadDot } from './InboxUnreadDot'
-import { subjectEmployeePart } from './formKind'
+import { recordAbout } from './formKind'
 import { paperCountOf } from './recordPapers'
 import { openRecord, recordLinkProps, type RecordNavState } from './useRecordNavContext'
 import { serviceArtwork, serviceGlyph, useServiceLabel } from './serviceLabels'
@@ -137,11 +137,10 @@ export function RecordsList({
             </span>
           </div>
           {items.map((row) => {
-            const classified = { classified: !!row.classification_code }
             const glyph = serviceGlyph(row.service_id)
             const artwork = serviceArtwork(row.service_id)
             const label = serviceLabel(row.service_id)
-            const who = subjectEmployeePart(row.subject, classified)
+            const who = recordAbout(row, i18n.language)
             const snippet = (row as BookReadWithSnippet).search_snippet
             const paperCount = paperCountOf(row, { isScopedRole })
             const isChecked = selected?.has(row.id) ?? false
@@ -254,19 +253,30 @@ export function RecordsList({
                       <InboxUnreadDot book={row} />
                       {label}
                     </span>
-                    <span className="block truncate text-[0.68em] text-muted-foreground">
+                    {/* Highlighter = who the paper is about; pen = who wrote it up. When room
+                        runs out the creator shortens first. A classified book is about its
+                        own subject, not a person, so it gets no highlighter. */}
+                    <span className="flex min-w-0 items-center gap-2 text-[0.68em] text-muted-foreground">
                       {who && (
-                        <>
-                          <span dir="auto">{who}</span>
-                          <span aria-hidden> · </span>
-                        </>
+                        <bdi
+                          className={cn(
+                            'min-w-0 truncate text-foreground',
+                            !row.classification_code &&
+                              '-mx-0.5 bg-[linear-gradient(transparent_55%,var(--name-marker)_55%)] px-0.5 font-semibold',
+                          )}
+                        >
+                          {who}
+                        </bdi>
                       )}
-                      <span className="sr-only">{t('books.record.createdBy')} </span>
-                      {creator ? (
-                        <bdi>{creator}</bdi>
-                      ) : (
-                        <span className="italic">{t('books.record.creatorUnknown')}</span>
-                      )}
+                      <span className="flex min-w-[6em] shrink-[99] items-center gap-1">
+                        <UserPen className="h-[1.15em] w-[1.15em] shrink-0" strokeWidth={2.2} aria-hidden />
+                        <span className="sr-only">{t('books.record.createdBy')} </span>
+                        {creator ? (
+                          <bdi className="min-w-0 truncate">{creator}</bdi>
+                        ) : (
+                          <span className="truncate italic">{t('books.record.creatorUnknown')}</span>
+                        )}
+                      </span>
                     </span>
                     {snippet && (
                       <span

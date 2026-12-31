@@ -112,6 +112,9 @@
   --primary-hover: #1d3a5e;
   --primary-soft: #ddeff0;
   --primary-on-soft: #0a5159;
+  /* Highlighter stroke under the person a record is about; reads on surface,
+     surface-tinted and primary-soft rows. */
+  --name-marker: #a4dcdd;
   /* Primary-tone TEXT (links, selected chips, inline figures) on surface,
      surface-raised and primary-soft; ≥ 4.5:1 in both themes. */
   --primary-text: #0d2845;
@@ -290,6 +293,7 @@
   --primary-hover: #abc8ff;
   --primary-soft: #15373e;
   --primary-on-soft: #9de0de;
+  --name-marker: #21646c;
   --primary-text: #aac8ff;
   --on-primary: #0a0e18;
   --accent: #ef4858;

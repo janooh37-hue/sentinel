@@ -55228,6 +55228,17 @@
             ],
             "title": "Employee Name Snapshot"
           },
+          "employee_name_ar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Name Ar"
+          },
           "subject": {
             "anyOf": [
               {

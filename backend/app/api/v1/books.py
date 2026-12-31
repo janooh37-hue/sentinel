@@ -957,7 +957,7 @@ def list_books(
             item.filed_by_name, item.filed_by_name_ar, item.filed_at = filing_details[row.id]
         _fill_draft_fields(item, row, db, by_book=by_book, names=editors)
         items.append(item)
-    _attach_creator_names(db, rows, items)
+    _attach_people_names(db, rows, items)
     if inbox is not None or folder_id is not None:
         _attach_desk_fields(db, user, rows, items)
     return BookListResponse(
@@ -968,10 +968,25 @@ def list_books(
     )
 
 
-def _attach_creator_names(db: Session, rows: Sequence[Book], items: Sequence[BookRead]) -> None:
-    """Set ``created_by_user_id`` / ``created_by_name`` on list-shaped items with a
-    single batched name lookup. ``created_by_g`` stays None in lists (like
-    ``submitted_by_g``). ``rows`` and ``items`` are index-aligned."""
+def _attach_employee_names_ar(db: Session, items: Sequence[BookRead]) -> None:
+    """Set the subject employee's Arabic name in one batch, using only the employee
+    link each item already exposes to this caller."""
+    employee_ids = {item.employee_id for item in items if item.employee_id}
+    if not employee_ids:
+        return
+    names_ar = dict(
+        db.execute(select(Employee.id, Employee.name_ar).where(Employee.id.in_(employee_ids))).all()
+    )
+    for item in items:
+        if item.employee_id:
+            item.employee_name_ar = names_ar.get(item.employee_id)
+
+
+def _attach_people_names(db: Session, rows: Sequence[Book], items: Sequence[BookRead]) -> None:
+    """Name the creator and the subject employee on list-shaped items, one batched
+    lookup each. ``created_by_g`` stays None in lists (like ``submitted_by_g``).
+    ``rows`` and ``items`` are index-aligned."""
+    _attach_employee_names_ar(db, items)
     names = book_service.resolve_names_by_ids(
         db, {r.created_by_user_id for r in rows if r.created_by_user_id is not None}
     )
@@ -1091,7 +1106,7 @@ def list_awaiting(
     """Return the caller's actionable signing and advisory assignments."""
     rows = book_service.list_awaiting(db, user_id=user.id)
     items = [_build_book_response(db, row, user, detail=False) for row in rows]
-    _attach_creator_names(db, rows, items)
+    _attach_people_names(db, rows, items)
     return items
 
 
@@ -1118,7 +1133,7 @@ def list_awaiting_scan(
         user=user,
     )
     items = [_build_book_response(db, row, user, detail=False) for row in rows]
-    _attach_creator_names(db, rows, items)
+    _attach_people_names(db, rows, items)
     return items
 
 
@@ -1794,6 +1809,7 @@ def _build_book_response(
         item.can_change_confidentiality = book_send_service.can_change_confidentiality(user, row)
         if detail:
             item.my_inbox = book_send_service.my_inbox(db, user.id, [row.id]).get(row.id)
+            _attach_employee_names_ar(db, [item])
         if is_scoped_role(user):
             item = _project_scoped_book(item, user, access.allowed_version_ids)
         return item
@@ -1802,7 +1818,7 @@ def _build_book_response(
         # Assigned access always requires a real revision. A full versionless
         # legacy record was handled by the branch above.
         raise AppError("FORBIDDEN", "You do not have access to this revision.", http_status=403)
-    return _build_scoped_book_response(
+    item = _build_scoped_book_response(
         db,
         row,
         user,
@@ -1811,6 +1827,9 @@ def _build_book_response(
         access_scope="full" if access.full_access else "assigned_revision",
         resolve_creator_name=detail,
     )
+    if detail:
+        _attach_employee_names_ar(db, [item])
+    return item
 
 
 def _package_proposal(
