@@ -103,8 +103,8 @@ def test_general_book_allowed_classifications_start_unsigned(
     _assert_unsubmitted(book)
 
 
-# 13/1 holds Reports, which a fleet reporter authors by service alone; a General
-# Book there must still answer to the (absent) books.category.13/1 capability.
+# A fleet reporter authors Reports by service alone; a General Book must still
+# answer to the (absent) write capability of its category.
 @pytest.mark.parametrize("classification_code", ["15/1", "13/1"])
 def test_general_book_service_rejects_out_of_scope_classification(
     fleet_env: FleetEnv, classification_code: str

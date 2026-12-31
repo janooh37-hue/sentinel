@@ -211,10 +211,7 @@ def _action_allowed(
         # The writer must also be able to finish their own Word session.
         if not papers or not book_service.may_author(db, user):
             return False
-        return any(
-            f"books.category.{item.code}" in caps and f"books.writecategory.{item.code}" in caps
-            for item in CLASSIFICATIONS
-        )
+        return any(f"books.writecategory.{item.code}" in caps for item in CLASSIFICATIONS)
     return True
 
 

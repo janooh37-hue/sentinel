@@ -369,7 +369,7 @@ function GroupSection({
     ...whole.services.map((id) => has(serviceRecordsCap(id))),
     ...(whole.fridayDuty ? [has(FRIDAY_DUTY_VIEW_CAP) || has(FRIDAY_DUTY_MANAGE_CAP)] : []),
     ...whole.recordCategories.map((code) => has(recordCategoryCap(code))),
-    ...whole.writeCategories.map((code) => has(writeCategoryCap(code)) && has(recordCategoryCap(code))),
+    ...whole.writeCategories.map((code) => has(writeCategoryCap(code))),
   ]
   const changedIds = all.filter(changed)
   const on = whole.main === null || has(whole.main)
@@ -522,9 +522,6 @@ function GroupSection({
               capOf={writeCategoryCap}
               labelOf={(code) => textOf(recordCategoryCap(code)).label}
               has={has}
-              blockedBy={(code) =>
-                has(recordCategoryCap(code)) ? null : t('access.permissions.categoryHiddenInRecords')
-              }
               saving={saving}
               set={set}
               onChange={onChange}
@@ -538,7 +535,6 @@ function GroupSection({
               capOf={recordCategoryCap}
               labelOf={(code) => textOf(recordCategoryCap(code)).label}
               has={has}
-              blockedBy={() => null}
               saving={saving}
               set={set}
               onChange={onChange}
@@ -598,7 +594,6 @@ function CategoryChoices({
   capOf,
   labelOf,
   has,
-  blockedBy,
   saving,
   set,
   onChange,
@@ -609,18 +604,14 @@ function CategoryChoices({
   capOf: (code: string) => string
   labelOf: (code: string) => string
   has: (id: string) => boolean
-  /** Why this category cannot be on, whatever this switch says. */
-  blockedBy: (code: string) => string | null
   saving: boolean
   set: (id: string, granted: boolean) => PermissionChange
   onChange: (changes: PermissionChange[]) => void
 }): React.JSX.Element {
   const { t } = useTranslation()
   const titleId = useId()
-  const free = codes.filter((code) => blockedBy(code) === null)
   const bulk = (granted: boolean): void => {
-    // "None" also clears a category hidden in Records, or showing it again would make it writable.
-    const changes = (granted ? free : codes).filter((code) => has(capOf(code)) !== granted).map((code) => set(capOf(code), granted))
+    const changes = codes.filter((code) => has(capOf(code)) !== granted).map((code) => set(capOf(code), granted))
     if (!saving && changes.length > 0) onChange(changes)
   }
   return (
@@ -644,23 +635,22 @@ function CategoryChoices({
       <p className="mb-2 text-xs leading-relaxed text-muted-foreground">{hint}</p>
       <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
         {codes.map((code) => {
-          const reason = blockedBy(code)
-          const checked = reason === null && has(capOf(code))
+          const checked = has(capOf(code))
           return (
             <button
               key={code}
               type="button"
               role="checkbox"
               aria-checked={checked}
-              aria-disabled={saving || reason !== null}
+              aria-disabled={saving}
               onClick={() => {
-                if (!saving && reason === null) onChange([set(capOf(code), !checked)])
+                if (!saving) onChange([set(capOf(code), !checked)])
               }}
               className={cn(
                 'flex min-h-11 items-center gap-2 rounded-lg border px-3 py-1.5 text-start text-[0.82em] transition-colors motion-reduce:transition-none',
                 FOCUS,
                 checked ? 'border-primary/50 bg-primary-soft text-foreground' : 'border-hairline bg-surface text-muted-foreground',
-                (saving || reason !== null) && 'cursor-not-allowed',
+                saving && 'cursor-not-allowed',
               )}
             >
               <span
@@ -677,7 +667,6 @@ function CategoryChoices({
                   <bdi dir="ltr" className="me-1.5 font-mono text-xs tabular-nums text-muted-foreground">{code}</bdi>{' '}
                   <bdi dir="auto">{labelOf(code)}</bdi>
                 </span>
-                {reason ? <span className="block text-xs">{reason}</span> : null}
               </span>
             </button>
           )

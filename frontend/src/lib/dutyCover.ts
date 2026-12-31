@@ -30,8 +30,9 @@ export function canIssueDutyCoverLetter(has: (capability: string) => boolean): b
   )
 }
 
+/** The server sends each letter's id only to someone who may open that letter. */
 export function canOpenDutyCoverLetter(has: (capability: string) => boolean): boolean {
-  return canOpenPapers(has) && has('books.servicerecords.General Book') && has('books.category.12/1')
+  return canOpenPapers(has) && has('books.servicerecords.General Book')
 }
 
 type Schemas = components['schemas']

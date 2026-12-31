@@ -194,6 +194,99 @@ def test_category_limit_covers_writing_not_a_book_sent_to_him(world):
     assert client.get(f"/api/v1/books/{books['sent'][0].id}").status_code == 200
 
 
+def test_hidden_category_leaves_his_own_general_book_open(world):
+    """The category limits what he reads of others, never what he wrote."""
+    db, employee, _author, books = world
+    perm_service.set_user_override(db, employee.id, "books.category.13/1", "deny")
+    client = _client(db, employee)
+
+    def visible() -> set[str]:
+        return {item["subject"] for item in client.get("/api/v1/books").json()["items"]}
+
+    def documents() -> set[int]:
+        clause = book_service.document_visibility_clause(db, employee)
+        return set(db.scalars(select(Document.id).where(clause)))
+
+    assert visible() == {"own", "sent"}
+    assert documents() == {books["own"][1].id, books["sent"][1].id}
+    assert client.get(f"/api/v1/books/{books['own'][0].id}").status_code == 200
+    book_service.require_full_book_access(db, employee, books["own"][0], write=True)
+    document_service.authorize_interactive_generation(
+        db, employee, "General Book", classification_code="13/1"
+    )
+
+    # The Records page adds other people's books only in the categories he may see.
+    perm_service.set_user_override(db, employee.id, "books.view", "grant")
+    assert visible() == {"own", "sent"}
+    assert client.get(f"/api/v1/books/{books['other'][0].id}").status_code == 403
+    # A book without a recorded creator is not his own.
+    books["own"][0].created_by_user_id = None
+    db.commit()
+    assert visible() == {"sent"}
+    assert documents() == {books["sent"][1].id}
+    perm_service.set_user_override(db, employee.id, "books.category.13/1", None)
+    assert visible() == {"own", "other", "sent"}
+
+
+def test_hidden_category_still_hides_another_form_he_wrote(world):
+    db, employee, _author, books = world
+    book, document = books["own"]
+    book.versions[0].template_id = document.template_id = "Leave Application Form"
+    book.classification_code = "3/1"
+    db.commit()
+    perm_service.set_user_override(db, employee.id, "books.category.3/1", "deny")
+    assert _client(db, employee).get(f"/api/v1/books/{book.id}").status_code == 403
+
+
+def test_no_category_reaches_a_report(world):
+    db, employee, _author, books = world
+    for book, document in books.values():
+        book.versions[0].template_id = document.template_id = "Report"
+        book.classification_code = None
+    db.commit()
+    for code in range(1, 16):
+        perm_service.set_user_override(db, employee.id, f"books.category.{code}/1", "deny")
+        perm_service.set_user_override(db, employee.id, f"books.writecategory.{code}/1", "deny")
+    client = _client(db, employee)
+
+    def visible() -> set[str]:
+        return {item["subject"] for item in client.get("/api/v1/books").json()["items"]}
+
+    document_service.authorize_interactive_generation(db, employee, "Report")
+    assert visible() == {"own", "sent"}
+    assert client.get(f"/api/v1/books/{books['own'][0].id}").status_code == 200
+
+    perm_service.set_user_override(db, employee.id, "books.view", "grant")
+    assert visible() == {"own", "other", "sent"}
+    perm_service.set_user_override(db, employee.id, "books.servicerecords.Report", "deny")
+    assert visible() == {"sent"}
+    perm_service.set_user_override(db, employee.id, "books.service.Report", "deny")
+    with pytest.raises(AppError) as refused:
+        document_service.authorize_interactive_generation(db, employee, "Report")
+    assert refused.value.code == "RECORD_TYPE_FORBIDDEN"
+
+
+def test_unfiled_general_book_preview_answers_to_its_reader(world):
+    db, employee, author, _books = world
+    perm_service.set_user_override(db, employee.id, "books.view", "grant")
+    perm_service.set_user_override(db, employee.id, "books.category.15/1", "deny")
+    previews = {}
+    for creator in (employee, author):
+        previews[creator.id] = Document(
+            submission_id=f"p-{creator.id}",
+            template_id="General Book",
+            role="primary",
+            ref_number="DRAFT",
+            created_by_user_id=creator.id,
+        )
+    db.add_all(previews.values())
+    db.commit()
+    document_service.require_document_record_access(db, employee, previews[employee.id])
+    with pytest.raises(AppError) as refused:
+        document_service.require_document_record_access(db, employee, previews[author.id])
+    assert refused.value.code == "RECORD_TYPE_FORBIDDEN"
+
+
 def test_hidden_service_still_hides_his_own_paper(world):
     db, employee, _author, books = world
     db.add(
@@ -333,6 +426,25 @@ def test_category_limit_covers_rewriting_an_existing_book(world):
         assert response.status_code == 403, response.text
     assert client.post(f"/api/v1/books/{own.id}/word-sessions").status_code == 403
     assert client.get(f"/api/v1/books/{own.id}").status_code == 200
+
+
+def test_unclassified_general_book_is_written_under_miscellaneous(world):
+    db, employee, _author, books = world
+    book, document = books["own"]
+    book.classification_code = None
+    db.commit()
+    _deny_writing(db, employee, "13/1")
+    book_service.require_revise_access(db, employee, book, service_id="General Book")
+    _deny_writing(db, employee, "15/1")
+    with pytest.raises(AppError) as refused:
+        book_service.require_revise_access(db, employee, book, service_id="General Book")
+    assert refused.value.code == "RECORD_TYPE_FORBIDDEN"
+    # Another form without a classification has no write category of its own.
+    book.versions[0].template_id = document.template_id = "Leave Application Form"
+    db.commit()
+    book_service.require_revise_access(db, employee, book, service_id="Leave Application Form")
+    with pytest.raises(AppError):
+        book_service.require_revise_access(db, employee, book, service_id="General Book")
 
 
 def _deny_writing(db, user: User, code: str) -> None:

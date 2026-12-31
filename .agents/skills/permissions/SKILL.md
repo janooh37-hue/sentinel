@@ -27,16 +27,19 @@ over decoration* (`PRODUCT.md`).
 | Frontend gate | `useCapabilities().has(id)` in a component; `<RequireCapability cap>` on a route; `<CapabilityGate cap>` as a JSX wrapper |
 
 Records: the 15 record categories (`backend/app/core/classifications.py`) are
-the only category axis. Every record maps to exactly one through
+the only category axis. A Report has none (`UNCATEGORIZED_SERVICES`): only its
+service opens it. Every other record maps to exactly one through
 `backend/app/core/record_categories.py`: classification code first, then its
 service, then its old filing category. A stray record, stored in a legacy
 category its service never files into, also answers to the `other` records
 gate (`record_services`); one stored in a retired category (`1`/`2`/`12`,
 imported ids) also answers to that category's mapped record category
 (`record_gate_categories`).
+A category never hides a General Book from its author, and writing one answers
+only to `books.writecategory.<code>`.
 Admins control visibility per service and per category; both stay. A new
-service gets an entry in `SERVICE_RECORD_CATEGORY` (a test enforces that the
-map is total).
+service gets an entry in `SERVICE_RECORD_CATEGORY` (a test enforces that every
+service is in it or in `UNCATEGORIZED_SERVICES`).
 
 ## Visibility rule
 

@@ -206,7 +206,10 @@ def test_denied_record_type_also_closes_the_authors_own_returned_paper(
     fields_path = f"/api/v1/books/{book.id}/versions/{version_id}/fields"
     assert client.get(fields_path).status_code == 200
 
+    # A category never hides a General Book from its author; its service does.
     _deny(env, "books.category.11/1")
+    assert client.get(fields_path).status_code == 200
+    _deny(env, "books.servicerecords.General Book")
 
     assert client.get(f"/api/v1/books/{book.id}").status_code == 404
     assert client.get(fields_path).status_code == 404

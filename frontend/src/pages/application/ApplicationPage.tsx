@@ -54,7 +54,7 @@ import { ConfidentialitySelect } from '@/components/books/ConfidentialitySelect'
 import { StationerySelect } from '@/components/stationery/StationerySelect'
 import { api, apiErrorMessage } from '@/lib/api'
 import { AuthContext } from '@/lib/authContext'
-import { booksLedgerHref, createdRecordState, ledgerReturnState, LEDGER_BOOK_SERVICE, readLedgerReturn } from '@/pages/ledger/booksLedgerReturn'
+import { booksLedgerHref, createdRecordState, isLedgerPaperService, ledgerReturnState, readLedgerReturn } from '@/pages/ledger/booksLedgerReturn'
 import type {
   ApprovedViolationImportRead,
   Confidentiality,
@@ -847,9 +847,9 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     },
   })
 
-  // New book from Ledger > Books: only a fresh General Book carries the desk
+  // New book or report from Books Ledger: only a fresh one carries the desk
   // place on, and only to its own Word session.
-  const ledgerReturn = useMemo(() => selectedTemplate === LEDGER_BOOK_SERVICE && reviseBookId === null
+  const ledgerReturn = useMemo(() => isLedgerPaperService(selectedTemplate) && reviseBookId === null
     ? readLedgerReturn(location.state, has, operator)
     : null, [selectedTemplate, reviseBookId, location.state, has, operator])
   const returnToDesk = (): void => {
