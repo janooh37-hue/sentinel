@@ -186,7 +186,7 @@ def test_the_default_name_and_an_older_title_are_replaced_too(desk: Desk) -> Non
 def test_the_signers_own_closing_stays_as_the_author_wrote_it(
     desk: Desk, slot: int | None, typed: str
 ) -> None:
-    paper = ["السيد/ مدير الفرع", ABSENT, ABSENT_TITLE, "", LETTER, "", typed, "مسمى قديم"]
+    paper = ["السيد/ مدير الفرع", ABSENT, ABSENT_TITLE, "", LETTER, "", typed, "مشرف المناوبات"]
     book, version = desk.paper(*paper, slot=slot)
     assert desk.preview(book, version).action == "keep"
     assert desk.sign(book, version) == paper
@@ -375,13 +375,11 @@ def test_a_closing_inside_a_table_is_never_rewritten(desk: Desk, stacked: bool) 
 
 
 @pytest.mark.parametrize("order", [(0, 1), (1, 0)])
-def test_side_by_side_signatories_both_keep_their_names(desk: Desk, order: tuple[int, int]) -> None:
+def test_side_by_side_signatories_are_refused(desk: Desk, order: tuple[int, int]) -> None:
     people = [(SIGNER, SIGNER_TITLE), (ABSENT, ABSENT_TITLE)]
-    rows = [[people[i][line] for i in order] for line in (0, 1)]
     book, version = desk.paper(LETTER)
-    _table(desk, rows)
-    desk.sign(book, version)
-    assert _signed_table(desk, version) == rows
+    _table(desk, [[people[i][line] for i in order] for line in (0, 1)])
+    assert desk.preview(book, version).action == "unclear"
 
 
 def test_a_staff_table_is_never_the_closing(desk: Desk) -> None:
@@ -474,7 +472,8 @@ def test_another_name_and_title_on_one_line_is_refused(
     ],
 )
 def test_the_signers_name_is_known_in_every_usual_form(desk: Desk, typed: str) -> None:
-    book, version = desk.paper(LETTER, "", typed, SIGNER_TITLE, slot=1)
+    under = [] if "مدير" in typed else [SIGNER_TITLE]
+    book, version = desk.paper(LETTER, "", typed, *under, slot=1)
     assert desk.preview(book, version).action == "keep"
 
 
@@ -743,6 +742,87 @@ def test_a_staff_list_and_a_courtesy_line_over_the_closing_do_not_stop_it(
     assert _signed_table(desk, version) == rows
 
 
+@pytest.mark.parametrize("slot", [1, None], ids=["marked", "mark-lost"])
+def test_a_name_right_under_the_signers_is_not_his_title(desk: Desk, slot: int | None) -> None:
+    book, version = desk.paper(LETTER, "", SIGNER, "سيف محمد الظاهري", slot=slot)
+    assert desk.preview(book, version).action == "unclear"
+
+
+@pytest.mark.parametrize(("name", "title"), [(SIGNER, SIGNER_TITLE), (ABSENT, ABSENT_TITLE)])
+def test_a_table_between_the_name_and_its_title_is_refused(
+    desk: Desk, name: str, title: str
+) -> None:
+    book, version = desk.paper(LETTER, "", name, slot=1)
+    _table(desk, [["سيف محمد الظاهري|مدير إدارة العمليات"]], title)
+    assert desk.preview(book, version).action == "unclear"
+    book.ref_number = "1/15/2"
+    book, version = desk.paper(LETTER, "", name, slot=1)
+    _table(desk, [["خالد حسن المنصوري"]], title)
+    assert desk.preview(book, version).action == "unclear"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"سيف محمد الظاهري - {SIGNER}",
+        f"سيف محمد الظاهري / {SIGNER}",
+        f"سيف محمد الظاهري: {SIGNER}",
+        f"سيف محمد الظاهري\n{SIGNER}",
+        f"د. سيف محمد الظاهري - {SIGNER}",
+        f"{SIGNER}- سيف محمد الظاهري",
+        f"{SIGNER} ({ABSENT})",
+    ],
+)
+@pytest.mark.parametrize("slot", [1, None], ids=["marked", "mark-lost"])
+def test_nobody_shares_the_signers_line(desk: Desk, slot: int | None, line: str) -> None:
+    book, version = desk.paper(LETTER, "", line, SIGNER_TITLE, slot=slot)
+    assert desk.preview(book, version).action == "unclear"
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        ["سيف محمد الظاهري - مدير إدارة العمليات"],
+        ["سيف محمد الظاهري\nمدير إدارة العمليات"],
+        ["مدير إدارة العمليات/ سيف محمد الظاهري"],
+        ["سيف محمد الظاهري، مدير إدارة العمليات"],
+        ["مدير إدارة العمليات", "سيف محمد الظاهري"],
+        [f"{ABSENT} 12345"],
+    ],
+)
+@pytest.mark.parametrize("closing", [[SIGNER, SIGNER_TITLE], [ABSENT, ABSENT_TITLE]])
+def test_a_closing_just_over_the_slot_is_refused(
+    desk: Desk, over: list[str], closing: list[str]
+) -> None:
+    book, version = desk.paper(LETTER, "", *over, "", *closing, slot=2 + len(over))
+    assert desk.preview(book, version).action == "unclear"
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [["الاسم", "الوظيفة"], [ABSENT, "حارس"]],
+        [["سيف محمد الظاهري - مدير إدارة العمليات"]],
+        [["سيف محمد الظاهري", "مدير إدارة العمليات"]],
+        [["المادة", "العدد"], ["كراسي مكتبية", "4"]],
+    ],
+)
+@pytest.mark.parametrize("closing", [[SIGNER, SIGNER_TITLE], [ABSENT, ABSENT_TITLE]])
+def test_any_table_inside_the_block_is_refused(
+    desk: Desk, closing: list[str], rows: list[list[str]]
+) -> None:
+    book, version = desk.paper(LETTER, "", closing[0], slot=1)
+    _table(desk, rows, closing[1])
+    assert desk.preview(book, version).action == "unclear"
+
+
+def test_a_materials_table_over_the_closing_does_not_stop_it(desk: Desk) -> None:
+    book, version = desk.paper(LETTER)
+    rows = [["المادة", "العدد"], ["كراسي مكتبية - لون أسود (مع مساند)", "4 قطع"]]
+    _table(desk, rows, "", SIGNER, SIGNER_TITLE)
+    assert desk.preview(book, version).action == "keep"
+
+
 X, X_TITLE = "سيف محمد الظاهري", "مدير إدارة العمليات"
 SOMEBODY_ELSE = [
     [X],
@@ -947,7 +1027,8 @@ def test_another_name_ending_a_layout_table_is_refused(desk: Desk, rows: list[li
     "suffix", [" (بالإنابة)", " (مدير الفرع)", " / مدير الفرع", "- مدير الفرع"]
 )
 def test_the_signers_name_with_a_suffix_is_his_own(desk: Desk, suffix: str) -> None:
-    book, version = desk.paper(LETTER, "", SIGNER + suffix, SIGNER_TITLE, slot=1)
+    under = [] if "مدير" in suffix else [SIGNER_TITLE]
+    book, version = desk.paper(LETTER, "", SIGNER + suffix, *under, slot=1)
     assert desk.preview(book, version).action == "keep"
 
 

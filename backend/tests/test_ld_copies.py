@@ -36,6 +36,7 @@ _URL = "/api/v1/book-post"
 def _docx(text: str) -> bytes:
     document = WordDocument()
     document.add_paragraph(text)
+    document.add_paragraph("Please find the monthly roster attached for your review and approval.")
     document.add_paragraph()
     document.add_paragraph("Test Supervisor")
     out = BytesIO()
