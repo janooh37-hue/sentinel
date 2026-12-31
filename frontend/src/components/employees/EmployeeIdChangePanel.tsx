@@ -53,6 +53,8 @@ export function EmployeeIdChangePanel({ employeeId, onCancel, unsavedProfileChan
   const currentPreview = newId === debouncedId ? preview.data : undefined
   const canContinue = currentPreview?.status === 'ok' && !preview.isFetching && !savingNote
   const mutation = useMutation({
+    // A return to the old file must not change the draft while its key is moving.
+    mutationKey: ['employee-notes', employeeId, viewer, 'change-id'],
     mutationFn: (values: z.output<typeof correctionSchema>) => api.changeEmployeeId(employeeId, {
       new_id: values.new_id,
       reason: values.reason,
