@@ -3,9 +3,9 @@
  * from their own page. Accepting a service opens its usual form, filled in and
  * with the papers the employee sent; accepting changed details saves them.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Check, Copy, FileText, Send, X } from 'lucide-react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 
@@ -16,6 +16,7 @@ import { notificationCountsOptions } from '@/hooks/useNotificationStream'
 import { api, apiErrorMessage, type EmployeeRequest, type EmployeeRequestStatus } from '@/lib/api'
 import { bidi, ltr } from '@/lib/bidi'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
+import { useKeptRead } from '@/lib/keptRead'
 import { serviceHref } from '@/lib/quickActions'
 import { toast } from '@/lib/toast'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -82,13 +83,30 @@ async function formTarget(request: EmployeeRequest) {
 
 export function EmployeeRequestsPage(): React.JSX.Element {
   const { t } = useTranslation()
+  const qc = useQueryClient()
   const [status, setStatus] = useState<EmployeeRequestStatus | undefined>('pending')
-  const query = useQuery({
+  const [refused, setRefused] = useState(false)
+  const read = useKeptRead({
     queryKey: ['employee-requests', status ?? 'all'],
     queryFn: () => api.listEmployeeRequests(status),
     refetchInterval: 30_000,
   })
-  const items = query.data?.items
+  const { query } = read
+  // A refusal from the polled list means the page lost portal.manage: reads that do
+  // not poll and lists cached behind other filters must not keep showing their data.
+  if (read.refused && !refused) setRefused(true)
+  else if (refused && !read.refused && query.isSuccess) setRefused(false)
+  useEffect(() => {
+    if (!refused) return
+    const activeStatus = status ?? 'all'
+    qc.removeQueries({
+      queryKey: ['employee-requests'],
+      predicate: (cached) => cached.queryKey[1] !== activeStatus,
+    })
+    qc.removeQueries({ queryKey: ['employee-page-link'] })
+    qc.removeQueries({ queryKey: ['employee-page-readiness'] })
+  }, [refused, qc, status])
+  const items = refused ? undefined : read.data?.items
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
       <div className="mx-auto w-full max-w-[1080px] flex-1 px-3 pb-12 pt-3 sm:px-6 sm:pt-6 md:px-8">
@@ -122,7 +140,7 @@ export function EmployeeRequestsPage(): React.JSX.Element {
                 </Button>
               </div>
             )}
-            {query.isPending ? (
+            {!refused && query.isPending ? (
               <Skeleton className="h-40 w-full rounded-xl" />
             ) : items?.length === 0 ? (
               <p className="rounded-xl border border-border bg-surface p-10 text-center text-sm text-muted-foreground">{t('employeeRequests.empty')}</p>
@@ -135,8 +153,12 @@ export function EmployeeRequestsPage(): React.JSX.Element {
             )}
           </section>
           <aside className="space-y-5">
-            <PageLink />
-            <Readiness />
+            {!refused && (
+              <>
+                <PageLink />
+                <Readiness />
+              </>
+            )}
           </aside>
         </div>
       </div>
@@ -151,9 +173,12 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
   const { has } = useCapabilities()
   const [declining, setDeclining] = useState(false)
   const [reason, setReason] = useState('')
-  const [identified, setIdentified] = useState(false)
+  const [confirmedPhone, setConfirmedPhone] = useState<string | null | undefined>(undefined)
   const isAr = i18n.language.startsWith('ar')
   const d = request.details as Details
+  const phone = request.call_mobile ?? null
+  if (confirmedPhone !== undefined && confirmedPhone !== phone) setConfirmedPhone(undefined)
+  const identified = confirmedPhone === phone
   const said = request.details?.['lacks']
   const lacks = Array.isArray(said) ? said.map(String) : []
   const field = request.kind === 'profile' ? (d['field'] ?? '') : ''
@@ -166,11 +191,13 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
 
   const day = (value: string | null | undefined, withTime = false): string => {
     if (!value) return ''
+    const dateOnly = value.length === 10
     const text = new Intl.DateTimeFormat(isAr ? 'ar' : 'en', {
       dateStyle: 'medium',
-      ...(withTime ? { timeStyle: 'short' } : {}),
+      ...(withTime && !dateOnly ? { timeStyle: 'short' } : {}),
       numberingSystem: 'latn',
-    }).format(new Date(value.length === 10 ? `${value}T12:00:00` : value))
+      timeZone: dateOnly ? 'UTC' : 'Asia/Dubai',
+    }).format(new Date(dateOnly ? `${value}T12:00:00Z` : value))
     return bidi(text)
   }
   const settled = () => {
@@ -190,8 +217,9 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
     mutationFn: () => api.acceptEmployeeRequest(request.id, identified),
     onSuccess: () => {
       if (saves) {
-        void qc.invalidateQueries({ queryKey: ['employee'] })
+        void qc.invalidateQueries({ queryKey: ['employees'] })
         void qc.invalidateQueries({ queryKey: ['employee-detail', request.employee_id] })
+        void qc.invalidateQueries({ queryKey: ['employee-page-readiness'] })
       }
       toast.success(t(saves ? 'employeeRequests.saved' : 'employeeRequests.accepted'))
       if (hasForm) openForm.mutate()
@@ -359,7 +387,7 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
               <p>{t('employeeRequests.seeInPerson')}</p>
             )}
             <label className="flex cursor-pointer items-start gap-2">
-              <input type="checkbox" checked={identified} onChange={(event) => setIdentified(event.target.checked)} className="mt-1 size-4 shrink-0 accent-primary" />
+              <input type="checkbox" checked={identified} onChange={(event) => setConfirmedPhone(event.target.checked ? phone : undefined)} className="mt-1 size-4 shrink-0 accent-primary" />
               {t(request.call_mobile ? 'employeeRequests.called' : 'employeeRequests.seen')}
             </label>
           </div>
@@ -392,7 +420,7 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
           {mayAccept && (
             <Button size="sm" disabled={busy || (request.needs_identity && !identified)} onClick={() => accept.mutate()}>
               <Check className="size-4" aria-hidden />
-              {t(isPhone ? 'employeeRequests.acceptPhone' : hasForm ? 'employeeRequests.acceptOpen' : saves ? 'employeeRequests.acceptSave' : 'employeeRequests.acceptDone')}
+              {t(isPhone ? 'employeeRequests.acceptPhone' : hasForm ? 'employeeRequests.acceptOpen' : saves ? 'employeeRequests.acceptSave' : form ? 'employeeRequests.accept' : 'employeeRequests.acceptDone')}
             </Button>
           )}
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => setDeclining(true)}>
@@ -411,10 +439,43 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
   )
 }
 
-function PageLink(): React.JSX.Element {
+function PageLink(): React.JSX.Element | null {
+  const { t } = useTranslation()
+  const link = useKeptRead({ queryKey: ['employee-page-link'], queryFn: () => api.getEmployeePageLink() })
+  const data = link.data
+  const url = data?.url
+  if (link.refused) return null
+  return (
+    <section className="space-y-3 rounded-xl border border-border bg-surface p-4 text-sm">
+      <h2 className="font-semibold">{t('employeeRequests.linkTitle')}</h2>
+      <p className="text-muted-foreground">{t('employeeRequests.linkBody')}</p>
+      {data && !url && <p className="text-warning">{t('employeeRequests.noAddress')}</p>}
+      {url && (
+        <>
+          <p dir="ltr" className="select-all break-all rounded-md bg-surface-tinted px-2 py-1.5 font-mono text-xs">{url}</p>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              void navigator.clipboard.writeText(url ?? '').then(
+                () => toast.success(t('employeeRequests.copied')),
+                (error: unknown) => toast.error(apiErrorMessage(error, errorKey)),
+              )
+            }
+          >
+            <Copy className="size-4" aria-hidden />
+            {t('employeeRequests.copy')}
+          </Button>
+          {data?.can_send ? <SendLinkForm /> : <p className="text-warning">{t('employeeRequests.noSend')}</p>}
+        </>
+      )}
+    </section>
+  )
+}
+
+function SendLinkForm(): React.JSX.Element {
   const { t } = useTranslation()
   const [number, setNumber] = useState('')
-  const link = useQuery({ queryKey: ['employee-page-link'], queryFn: () => api.getEmployeePageLink() })
   const send = useMutation({
     mutationFn: () => api.sendEmployeePageLink(number.trim()),
     onSuccess: () => {
@@ -424,49 +485,22 @@ function PageLink(): React.JSX.Element {
     onError: (error) => toast.error(apiErrorMessage(error, errorKey)),
   })
   return (
-    <section className="space-y-3 rounded-xl border border-border bg-surface p-4 text-sm">
-      <h2 className="font-semibold">{t('employeeRequests.linkTitle')}</h2>
-      <p className="text-muted-foreground">{t('employeeRequests.linkBody')}</p>
-      {link.data && !link.data.url && <p className="text-warning">{t('employeeRequests.noAddress')}</p>}
-      {link.data?.url && (
-        <>
-          <p dir="ltr" className="select-all break-all rounded-md bg-surface-tinted px-2 py-1.5 font-mono text-xs">{link.data.url}</p>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() =>
-              void navigator.clipboard.writeText(link.data.url ?? '').then(
-                () => toast.success(t('employeeRequests.copied')),
-                (error: unknown) => toast.error(apiErrorMessage(error, errorKey)),
-              )
-            }
-          >
-            <Copy className="size-4" aria-hidden />
-            {t('employeeRequests.copy')}
-          </Button>
-          {link.data.can_send ? (
-            <form
-              className="space-y-2 border-t border-hairline pt-3"
-              onSubmit={(event) => {
-                event.preventDefault()
-                if (number.trim() && !send.isPending) send.mutate()
-              }}
-            >
-              <label className="block text-xs text-muted-foreground">
-                {t('employeeRequests.sendTo')}
-                <Input dir="ltr" className="mt-1" placeholder="G9004" value={number} onChange={(event) => setNumber(event.target.value)} />
-              </label>
-              <Button type="submit" size="sm" disabled={!number.trim() || send.isPending}>
-                <Send className="size-4" aria-hidden />
-                {t('employeeRequests.send')}
-              </Button>
-            </form>
-          ) : (
-            <p className="text-warning">{t('employeeRequests.noSend')}</p>
-          )}
-        </>
-      )}
-    </section>
+    <form
+      className="space-y-2 border-t border-hairline pt-3"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (number.trim() && !send.isPending) send.mutate()
+      }}
+    >
+      <label className="block text-xs text-muted-foreground">
+        {t('employeeRequests.sendTo')}
+        <Input dir="ltr" className="mt-1" placeholder="G9004" value={number} onChange={(event) => setNumber(event.target.value)} />
+      </label>
+      <Button type="submit" size="sm" disabled={!number.trim() || send.isPending}>
+        <Send className="size-4" aria-hidden />
+        {t('employeeRequests.send')}
+      </Button>
+    </form>
   )
 }
 
@@ -474,8 +508,8 @@ function PageLink(): React.JSX.Element {
 function Readiness(): React.JSX.Element | null {
   const { t } = useTranslation()
   const { has } = useCapabilities()
-  const canEdit = has('employees.edit')
-  const query = useQuery({ queryKey: ['employee-page-readiness'], queryFn: () => api.getEmployeePageReadiness() })
+  const canEdit = has('employees.edit') && has('employees.view')
+  const query = useKeptRead({ queryKey: ['employee-page-readiness'], queryFn: () => api.getEmployeePageReadiness() })
   if (!query.data) return null
   const { staff, ready, cannot, id_only, code_only } = query.data
   const groups = [

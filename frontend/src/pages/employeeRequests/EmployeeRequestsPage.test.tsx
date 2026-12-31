@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import { api, type EmployeeRequest } from '@/lib/api'
+import { api, ApiError, type EmployeeRequest } from '@/lib/api'
+import { createQueryCache } from '@/lib/deviceCache'
 import i18n from '@/lib/i18n'
 import { EmployeeRequestsPage } from './EmployeeRequestsPage'
 
@@ -24,17 +25,32 @@ const request: EmployeeRequest = {
   call_mobile: '+971500000003',
 }
 
+const readiness: { staff: number; ready: number; cannot: string[]; id_only: string[]; code_only: string[] } = {
+  staff: 1,
+  ready: 1,
+  cannot: [],
+  id_only: [],
+  code_only: [],
+}
+
 function OpenedForm() {
   const { pathname, search, state } = useLocation()
   return <output>{JSON.stringify({ to: pathname + search, state })}</output>
 }
 
-function show(row: EmployeeRequest) {
+function show(
+  row: EmployeeRequest,
+  options: { client?: QueryClient; readiness?: typeof readiness } = {},
+) {
+  const client = options.client ?? new QueryClient({
+    queryCache: createQueryCache(),
+    defaultOptions: { queries: { retry: false } },
+  })
   vi.spyOn(api, 'listEmployeeRequests').mockResolvedValue({ items: [row] })
   vi.spyOn(api, 'getEmployeePageLink').mockResolvedValue({ url: 'https://helpdesk.test/', can_send: true })
-  vi.spyOn(api, 'getEmployeePageReadiness').mockResolvedValue({ staff: 1, ready: 1, cannot: [], id_only: [], code_only: [] })
+  vi.spyOn(api, 'getEmployeePageReadiness').mockResolvedValue(options.readiness ?? readiness)
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <Routes>
           <Route path="/" element={<EmployeeRequestsPage />} />
@@ -43,12 +59,17 @@ function show(row: EmployeeRequest) {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return { client }
 }
 
 beforeEach(async () => {
   vi.restoreAllMocks()
   denied.clear()
   await i18n.changeLanguage('en')
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 it('opens the salary transfer with its papers, only after the office called the number on file', async () => {
@@ -68,7 +89,6 @@ it('opens the salary transfer with its papers, only after the office called the 
   await user.click(screen.getByRole('checkbox', { name: /I called this number/ }))
   await user.click(save)
   const opened = JSON.parse((await screen.findByRole('status')).textContent ?? '')
-  vi.unstubAllGlobals()
   expect(accept).toHaveBeenCalledWith(5, true)
   expect(stage.mock.calls[0]?.[0].name).toBe('iban_letter.pdf')
   // The account number travels with the form, never in the address.
@@ -84,10 +104,10 @@ it('keeps decline but hides employee actions without edit and view access', asyn
   denied.add('employees.view')
   show(request)
   expect(await screen.findByText(request.employee_name_en)).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: /Accept/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: /^Accept and/ })).toBeNull()
   expect(screen.queryByRole('link', { name: request.employee_name_en })).toBeNull()
   expect(screen.queryByRole('checkbox')).toBeNull()
-  expect(screen.getByRole('button', { name: /Decline/ })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Decline' })).toBeEnabled()
 })
 
 it('does not offer a form the operator cannot open', async () => {
@@ -95,6 +115,34 @@ it('does not offer a form the operator cannot open', async () => {
   show({ ...request, status: 'accepted' })
   await screen.findByText(request.employee_name_en)
   expect(screen.queryByRole('button', { name: /form/i })).toBeNull()
+})
+
+it('accepts a saving request without starting a form the operator cannot open', async () => {
+  const user = userEvent.setup()
+  denied.add('documents.generate')
+  const accept = vi.spyOn(api, 'acceptEmployeeRequest').mockResolvedValue({ ...request, status: 'accepted' })
+  const stage = vi.spyOn(api, 'stageAttachment')
+  const fetchSpy = vi.fn().mockResolvedValue(new Response(new Blob(['%PDF-'], { type: 'application/pdf' })))
+  vi.stubGlobal('fetch', fetchSpy)
+  show(request)
+  await user.click(await screen.findByRole('checkbox', { name: /I called this number/ }))
+  await user.click(screen.getByRole('button', { name: 'Accept and save' }))
+  await waitFor(() => expect(accept).toHaveBeenCalledWith(5, true))
+  expect(stage).not.toHaveBeenCalled()
+  expect(fetchSpy).not.toHaveBeenCalled()
+  expect(screen.queryByText(/"fromRequest"/)).not.toBeInTheDocument()
+})
+
+it('offers to fill in a non-saving form service the operator cannot open', async () => {
+  denied.add('documents.generate')
+  show({
+    ...request,
+    kind: 'leave',
+    details: { leave_type: 'Annual Leave', start_date: '2026-01-15', end_date: '2026-01-16' },
+    files: [],
+    needs_identity: false,
+  })
+  expect(await screen.findByRole('button', { name: i18n.t('employeeRequests.accept') })).toBeEnabled()
 })
 
 it('carries a one-month loan to the paper in the singular', async () => {
@@ -130,4 +178,210 @@ it('asks to see the person when there is no number to call', async () => {
   show({ ...request, call_mobile: null })
   expect(await screen.findByRole('checkbox', { name: /I saw the employee/ })).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: /971/ })).not.toBeInTheDocument()
+})
+
+it('clears the identity check when the displayed phone changes, including to no number, keeping the decline draft', async () => {
+  const user = userEvent.setup()
+  const { client } = show(request)
+  await screen.findByText('Huda Kareem')
+  await user.click(screen.getByRole('checkbox', { name: /I called this number/ }))
+  await user.click(screen.getByRole('button', { name: 'Decline' }))
+  await user.type(screen.getByRole('textbox', { name: /Reason/ }), 'Please come to the office')
+
+  vi.mocked(api.listEmployeeRequests).mockResolvedValue({ items: [{ ...request, call_mobile: '+971500000009' }] })
+  await act(() => client.invalidateQueries({ queryKey: ['employee-requests'] }))
+  expect(await screen.findByText('+971500000009')).toBeInTheDocument()
+  expect(screen.queryByText('+971500000003')).not.toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: /I called this number/ })).not.toBeChecked()
+  expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Please come to the office')
+
+  await user.click(screen.getByRole('checkbox', { name: /I called this number/ }))
+  expect(screen.getByRole('checkbox', { name: /I called this number/ })).toBeChecked()
+  vi.mocked(api.listEmployeeRequests).mockResolvedValue({ items: [{ ...request, call_mobile: null }] })
+  await act(() => client.invalidateQueries({ queryKey: ['employee-requests'] }))
+  const seen = await screen.findByRole('checkbox', { name: /I saw the employee/ })
+  expect(seen).not.toBeChecked()
+  expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Please come to the office')
+
+  // Returning to the earlier number does not revive its cleared confirmation.
+  vi.mocked(api.listEmployeeRequests).mockResolvedValue({ items: [{ ...request, call_mobile: '+971500000009' }] })
+  await act(() => client.invalidateQueries({ queryKey: ['employee-requests'] }))
+  expect(await screen.findByRole('checkbox', { name: /I called this number/ })).not.toBeChecked()
+  expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Please come to the office')
+  vi.mocked(api.listEmployeeRequests).mockResolvedValue({ items: [{ ...request, call_mobile: null }] })
+  await act(() => client.invalidateQueries({ queryKey: ['employee-requests'] }))
+
+  const seenAgain = await screen.findByRole('checkbox', { name: /I saw the employee/ })
+  expect(seenAgain).not.toBeChecked()
+  await user.click(seenAgain)
+  expect(seenAgain).toBeChecked()
+  vi.mocked(api.listEmployeeRequests).mockResolvedValue({ items: [{ ...request, call_mobile: null }] })
+  await act(() => client.invalidateQueries({ queryKey: ['employee-requests'] }))
+  expect(await screen.findByRole('checkbox', { name: /I saw the employee/ })).toBeChecked()
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByRole('button', { name: 'Accept and open the form' })).toBeEnabled()
+})
+
+it('shows request timestamps in the organization time zone, not the device zone', async () => {
+  const previous = process.env.TZ
+  process.env.TZ = 'UTC'
+  try {
+    show(request)
+    const row = (await screen.findByText('Huda Kareem')).closest('li')
+    const expected = new Intl.DateTimeFormat('en', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      numberingSystem: 'latn',
+      timeZone: 'Asia/Dubai',
+    }).format(new Date(request.created_at!))
+    expect(row?.textContent).toContain(expected)
+    expect(row?.textContent).not.toContain('8:00')
+  } finally {
+    process.env.TZ = previous
+  }
+})
+
+it('keeps date-only request days on their calendar date in any device zone', async () => {
+  const previous = process.env.TZ
+  process.env.TZ = 'Pacific/Pago_Pago'
+  try {
+    show({
+      ...request,
+      kind: 'leave',
+      details: { leave_type: 'Annual Leave', start_date: '2026-01-15', end_date: '2026-01-16' },
+      files: [],
+      needs_identity: false,
+    })
+    const row = (await screen.findByText('Huda Kareem')).closest('li')
+    expect(row?.textContent).toContain('Jan 15, 2026')
+    expect(row?.textContent).toContain('Jan 16, 2026')
+    expect(row?.textContent).not.toContain('Jan 17, 2026')
+  } finally {
+    process.env.TZ = previous
+  }
+})
+
+it('invalidates the employee list, detail and readiness after accepting changed details', async () => {
+  const user = userEvent.setup()
+  const client = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  vi.spyOn(api, 'acceptEmployeeRequest').mockResolvedValue({ ...request, kind: 'profile', status: 'accepted' })
+  show({
+    ...request,
+    kind: 'profile',
+    details: { field: 'mobile', value: '+971500000004' },
+    files: [],
+    needs_identity: false,
+  }, { client })
+  await user.click(await screen.findByRole('button', { name: 'Accept and save' }))
+  await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['employees'] }))
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['employee-detail', 'G9004'] })
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['employee-page-readiness'] })
+})
+
+it('drops page data, cached filters and drafts when the list poll alone is refused, and recovers all reads on retry', async () => {
+  const user = userEvent.setup()
+  const { client } = show(request, { readiness: { ...readiness, ready: 0, cannot: ['G9001'] } })
+  const list = vi.mocked(api.listEmployeeRequests)
+  const linkRead = vi.mocked(api.getEmployeePageLink)
+  list.mockImplementation(async (status) => ({
+    items: status === 'accepted'
+      ? [{ ...request, id: 6, employee_name_en: 'Accepted Person', details: { bank_name: 'Old Bank' } }]
+      : [request],
+  }))
+  await screen.findByText('Huda Kareem')
+  // Cache another status filter behind the active one.
+  await user.click(screen.getByRole('button', { name: 'Accepted' }))
+  expect(await screen.findByText('Accepted Person')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Waiting' }))
+  await screen.findByText('Huda Kareem')
+  expect(client.getQueryState(['employee-requests', 'accepted'])?.data).toBeDefined()
+  expect(screen.getByText('https://helpdesk.test/')).toBeInTheDocument()
+  expect(screen.getByText('G9001')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Decline' }))
+  await user.type(screen.getByRole('textbox', { name: /Reason/ }), 'Please call back')
+  await user.click(screen.getByRole('checkbox', { name: /I called this number/ }))
+  await user.type(screen.getByRole('textbox', { name: 'Employee number' }), 'G9009')
+
+  // The 30-second poll refetches only the active list query.
+  list.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Forbidden'))
+  await act(async () => {
+    await client.refetchQueries({ queryKey: ['employee-requests', 'pending'], exact: true })
+  })
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the requests.')
+  expect(screen.queryByText('Huda Kareem')).not.toBeInTheDocument()
+  expect(screen.queryByText('New Bank')).not.toBeInTheDocument()
+  expect(screen.queryByText(/AE070331234567890123456/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox', { name: /Reason/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+  // The sidebars did not poll, but the shared refusal hides their data and drops their drafts.
+  expect(screen.queryByText('https://helpdesk.test/')).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox', { name: 'Employee number' })).not.toBeInTheDocument()
+  expect(screen.queryByText('G9001')).not.toBeInTheDocument()
+  expect(linkRead).toHaveBeenCalledTimes(1)
+  expect(client.getQueryState(['employee-requests', 'pending'])?.data).toBeUndefined()
+  expect(client.getQueryState(['employee-requests', 'accepted'])).toBeUndefined()
+  expect(client.getQueryState(['employee-page-link'])).toBeUndefined()
+  expect(client.getQueryState(['employee-page-readiness'])).toBeUndefined()
+
+  // Switching filters after the refusal never shows the cached list.
+  await user.click(screen.getByRole('button', { name: 'Accepted' }))
+  expect(await screen.findByRole('alert')).toBeInTheDocument()
+  expect(screen.queryByText('Accepted Person')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Waiting' }))
+  expect(await screen.findByRole('alert')).toBeInTheDocument()
+  expect(screen.queryByText('Huda Kareem')).not.toBeInTheDocument()
+
+  // An outage after the refusal does not bring the protected data back.
+  list.mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'Down'))
+  await act(async () => {
+    await client.refetchQueries({ queryKey: ['employee-requests', 'pending'], exact: true })
+  })
+  expect(screen.queryByText('Huda Kareem')).not.toBeInTheDocument()
+  expect(screen.queryByText('https://helpdesk.test/')).not.toBeInTheDocument()
+
+  // Access returns: retry reloads rows and remounts the sidebars, which read again fresh.
+  list.mockResolvedValue({ items: [request] })
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  await screen.findByText('Huda Kareem')
+  expect(screen.getByRole('checkbox', { name: /I called this number/ })).not.toBeChecked()
+  expect(screen.queryByRole('textbox', { name: /Reason/ })).not.toBeInTheDocument()
+  expect(await screen.findByText('https://helpdesk.test/')).toBeInTheDocument()
+  expect(screen.getByRole('textbox', { name: 'Employee number' })).toHaveValue('')
+  expect(await screen.findByText('G9001')).toBeInTheDocument()
+  expect(linkRead).toHaveBeenCalledTimes(2)
+  expect(vi.mocked(api.getEmployeePageReadiness)).toHaveBeenCalledTimes(2)
+})
+
+it('keeps requests, sidebars and drafts through a transient refresh error', async () => {
+  const user = userEvent.setup()
+  const { client } = show(request, { readiness: { ...readiness, ready: 0, cannot: ['G9001'] } })
+  await screen.findByText('Huda Kareem')
+  await user.click(screen.getByRole('button', { name: 'Decline' }))
+  await user.type(screen.getByRole('textbox', { name: /Reason/ }), 'Please call back')
+  await user.click(screen.getByRole('checkbox', { name: /I called this number/ }))
+  await user.type(screen.getByRole('textbox', { name: 'Employee number' }), 'G9009')
+
+  vi.mocked(api.listEmployeeRequests).mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'Down'))
+  await act(async () => {
+    await client.refetchQueries({ queryKey: ['employee-requests', 'pending'], exact: true })
+  })
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the requests.')
+  expect(screen.getByText('Huda Kareem')).toBeInTheDocument()
+  expect(screen.getByText('https://helpdesk.test/')).toBeInTheDocument()
+  expect(screen.getByText('G9001')).toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: /I called this number/ })).toBeChecked()
+  expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Please call back')
+  expect(screen.getByRole('textbox', { name: 'Employee number' })).toHaveValue('G9009')
+  expect(client.getQueryState(['employee-requests', 'pending'])?.data).toBeDefined()
+})
+
+it.each(['employees.edit', 'employees.view'])('does not link readiness ids with only %s', async (only) => {
+  denied.add(only === 'employees.edit' ? 'employees.view' : 'employees.edit')
+  show(request, { readiness: { ...readiness, ready: 0, cannot: ['G9001'] } })
+  expect(await screen.findByText('G9001')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'G9001' })).toBeNull()
 })
