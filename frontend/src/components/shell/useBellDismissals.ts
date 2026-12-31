@@ -26,7 +26,7 @@ export function useBellDismissals(
   useEffect(() => {
     if (!cleared || !hidden) return
     const changed = Object.keys(hidden).filter(name => {
-      const loaded = name === 'mine' || name === 'feedback' ? feedbackReady : ready
+      const loaded = name === 'mine' || name === 'feedback' || name === 'phones' ? feedbackReady : ready
       return loaded && summaries[name] !== hidden[name]
     })
     if (!changed.length) return

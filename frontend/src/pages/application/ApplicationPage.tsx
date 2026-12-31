@@ -217,6 +217,13 @@ interface IntakeHandover {
   moved?: boolean
 }
 
+/** What an employee wrote and sent on their own page, for the form that finishes it. */
+interface EmployeeRequestHandover {
+  ownerId: number
+  values: Record<string, string>
+  papers: { slotKey: string; staged: StagedAttachmentRead }[]
+}
+
 // Field types whose components span the full form width and carry many columns;
 // the form track widens to accommodate them.
 const WIDE_FIELD_TYPES = new Set([
@@ -307,6 +314,21 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   // This form kept a file of its own in the scan's place, so the scan is not in it.
   const scanLeftOutRef = useRef(false)
 
+  // An employee's own request. Never carried to another employee's form.
+  const [handover] = useState(
+    () => (location.state as { fromRequest?: EmployeeRequestHandover } | null)?.fromRequest,
+  )
+  const fromRequest = handover && handover.ownerId === operator?.id && has('portal.manage') ? handover : undefined
+  // A saved draft already in this form: ask before a request replaces or
+  // blends with it. The stored draft stays untouched until the operator chooses.
+  const [requestChoice, setRequestChoice] = useState<'asked' | 'resume' | 'replace' | null>(null)
+  const requestInitRef = useRef(false)
+  const handoverClearedRef = useRef(false)
+  const clearRequestHandover = useCallback(() => {
+    if (handoverClearedRef.current) return
+    handoverClearedRef.current = true
+    navigate(location.pathname + location.search, { replace: true, state: {} })
+  }, [location.pathname, location.search, navigate])
   // Values brought over by the other paper's tab or the Store's HQ request are
   // not a return to an unfinished draft, so no notice announces them.
   const [carriedDraft] = useState(() => !!(location.state as { carriedDraft?: boolean } | null)?.carriedDraft)
@@ -322,7 +344,8 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   const [preferArabicPaper] = useState(isAr && !reviseParam)
   const reviseBookId = /^\d+$/.test(reviseParam) ? Number(reviseParam) : null
   useEffect(() => {
-    if (pendingInjection || pendingAttachment || carriedDraft) {
+    if (!fromRequest && (handover || pendingInjection || pendingAttachment || carriedDraft)) {
+      handoverClearedRef.current = true
       navigate(location.pathname + location.search, { replace: true, state: {} })
     }
     // Run once on mount only.
@@ -1121,17 +1144,24 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     setCheckingJob(null)
   }
 
-  // Never overwrite an unread draft while loading a schema or revising a record.
+  // Never overwrite an unread draft while loading a schema, asking about a
+  // request vs. draft conflict, or revising a record.
   const schemaReady = !!schemaQuery.data
-  const draftTemplate = schemaReady && mayDraft && !checkingJob ? selectedTemplate : null
-  const writeDraft = useCallback((values: Record<string, unknown>, employeeId: string | null) => {
+  const requestBlocked = !!fromRequest && requestChoice === 'asked'
+  const draftTemplate = schemaReady && mayDraft && !checkingJob && !requestBlocked ? selectedTemplate : null
+  const writeDraft = useCallback((
+    values: Record<string, unknown>,
+    employeeId: string | null,
+    options?: { attachments?: AttachmentsState; fresh?: boolean },
+  ) => {
     if (!draftTemplate) return
     const draftId = draftIdOf(draftTemplate)
     // A shared draft keeps what only the other paper has a field for.
-    const others = paperPairOf(draftTemplate) &&
+    const others = !options?.fresh && paperPairOf(draftTemplate) &&
       paperValues(loadDraft(draftId) ?? {}, schemaQuery.data?.fields ?? [], false)
     heldVersionRef.current = saveDraft(draftId, {
-      ...others, ...values, __ownerId: operator?.id, __employeeId: employeeId, __attachments: attachmentsState,
+      ...(others || {}), ...values, __ownerId: operator?.id, __employeeId: employeeId,
+      __attachments: options?.attachments ?? attachmentsState,
       __stationery: pickedStationery, __confidentiality: confidentiality,
       __classification: pickedClassificationCode, __template: templateName,
     }) ?? heldVersionRef.current
@@ -1255,12 +1285,33 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       }
       return
     }
+    if (requestInitRef.current) return
     const saved = loadDraft(draftIdOf(selectedTemplate))
     const { draft, resumeEmployee, restores } = readRestore(saved)
+    // An accepted request never blends into a saved draft. Ask first and leave
+    // the stored draft untouched until the operator chooses which one this form
+    // holds — including a draft kept for another employee.
+    if (fromRequest && requestChoice === null && draft) {
+      setRequestChoice('asked')
+      return
+    }
+    if (fromRequest && requestChoice === 'asked') return
+    const useRequest = !!fromRequest && requestChoice !== 'resume'
+    if (fromRequest && requestChoice === 'resume' && draft) {
+      const draftEmployee = typeof draft.__employeeId === 'string' ? draft.__employeeId : null
+      if (draftEmployee !== (selectedEmployee ?? null)) {
+        // Resume the draft's own employee, not the request's.
+        const params = new URLSearchParams(searchParams)
+        if (draftEmployee) params.set('employee_id', draftEmployee)
+        else params.delete('employee_id')
+        navigate({ pathname: location.pathname, search: params.toString() }, { replace: true })
+        return
+      }
+    }
     if (resumeEmployee) setSelectedEmployee(resumeEmployee)
     let base: AttachmentsState | null = null
     let restoredValues: Record<string, unknown> | null = null
-    if (draft && restores) {
+    if (!useRequest && draft && (restores || requestChoice === 'resume')) {
       // Metadata is not part of the document's fields.
       const { __attachments, __stationery, __confidentiality, __classification, __template, ...values } = draft
       delete values.__employeeId
@@ -1289,6 +1340,17 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       const unanswered = !!draft.__sent
       setMaybeSaved(unanswered)
       if (!carriedDraft || unanswered) setDraftRestored(true)
+    }
+    // A request seeds only the simple fields the employee's form asked for.
+    if (useRequest && fromRequest) {
+      const allowed: Record<string, true> = { date: true, text: true, textarea: true, select: true, time: true }
+      const seeded: Record<string, string> = {}
+      for (const field of schemaQuery.data?.fields ?? []) {
+        if (!allowed[field.type]) continue
+        const value = fromRequest.values[field.id]
+        if (value) seeded[field.id] = value
+      }
+      restoredValues = Object.keys(seeded).length > 0 ? seeded : null
     }
     // Restore the draft into the form (if any), then prefill the Resignation
     // Letter's date to today — restoreThenSeedResignationDate owns that
@@ -1320,8 +1382,14 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     const slots = schemaQuery.data?.attachment_slots ?? []
     // A scan that only came along never takes the place of this employee's own file.
     scanLeftOutRef.current = !!(handedOver?.moved && pendingAttachment && base?.slots[pendingAttachment.slotKey])
-    if (base || pendingAttachment) {
-      setAttachmentsState(attachmentsWithSeed(base, slots, scanLeftOutRef.current ? undefined : pendingAttachment))
+    const papers = useRequest ? (fromRequest?.papers ?? []) : []
+    let nextAttachments: AttachmentsState | null = base
+    if (base || pendingAttachment || papers.length > 0) {
+      nextAttachments = papers.reduce<AttachmentsState>(
+        (state, paper) => attachmentsWithSeed(state, slots, paper),
+        attachmentsWithSeed(base, slots, scanLeftOutRef.current ? undefined : pendingAttachment),
+      )
+      setAttachmentsState(nextAttachments)
     }
     if (pendingAttachment) {
       // A scan handed over by Intake is the officer's work: keep it from the
@@ -1332,8 +1400,24 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
       }
       setPendingAttachment(undefined)
     }
+    if (useRequest && fromRequest) {
+      // The accepted request's seeded answers and papers become this form's
+      // draft before the handover is cleared, so a refresh restores both for
+      // the same employee even before the officer edits anything.
+      openedRef.current = true
+      changedRef.current = true
+      requestInitRef.current = true
+      writeDraft(form.getValues() as Record<string, unknown>, selectedEmployee, {
+        attachments: nextAttachments ?? emptyAttachmentsState(),
+        fresh: true,
+      })
+      clearRequestHandover()
+    } else if (fromRequest) {
+      requestInitRef.current = true
+      clearRequestHandover()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedTemplate, schemaReady, reviseFields, checkingJob])
+  }, [selectedTemplate, schemaReady, reviseFields, checkingJob, requestChoice])
 
   // Leaving inside the autosave delay must not lose the last words. A reload, a
   // closed tab or a phone putting the page away runs no cleanup, so those write
@@ -1925,6 +2009,30 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
                         </div>
                       )}
                     </>
+                  ) : requestChoice === 'asked' ? (
+                    <div className="rounded-md border border-hairline bg-surface-tinted p-4">
+                      <p role="status" className="text-sm text-foreground">
+                        {t('application.draft.requestConflict')}
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="pointer-coarse:min-h-[44px]"
+                          onClick={() => setRequestChoice('resume')}
+                        >
+                          {t('application.draft.requestResume')}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="commit"
+                          className="pointer-coarse:min-h-[44px]"
+                          onClick={() => setRequestChoice('replace')}
+                        >
+                          {t('application.draft.requestStart')}
+                        </Button>
+                      </div>
+                    </div>
                   ) : schema && (
                     <form
                       noValidate

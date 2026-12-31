@@ -22,6 +22,7 @@ class NotificationCounts(BaseModel):
     feedback_mine: int  # MY Feedback submissions with an unread Reply or status change
     feedback_inbox: int  # unread Feedback inbox submissions; 0 without feedback.manage
     book_post: int = 0  # unseen internal correspondence notices (in-app only)
+    portal_phones: int = 0  # employee phones awaiting approval; 0 without portal.manage
 
 
 class DecisionNotice(ORMBase):

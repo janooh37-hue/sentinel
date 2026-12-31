@@ -775,6 +775,16 @@ CAPABILITIES: Final[tuple[Capability, ...]] = (
         "إدارة حالة مزوّد القوى العاملة والربط واختبارات المزامنة.",
     ),
     Capability(
+        "portal.manage",
+        "portal",
+        "Answer employee requests",
+        "الرد على طلبات الموظفين",
+        "See and answer what employees send from their own page, and send them its link.",
+        "الاطلاع على ما يرسله الموظفون من صفحتهم والرد عليه، وإرسال رابط الصفحة إليهم.",
+        sensitive=True,
+        requestable=False,
+    ),
+    Capability(
         "system.admin",
         "system",
         "Admin key + v3 migration",

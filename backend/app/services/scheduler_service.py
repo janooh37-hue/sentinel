@@ -65,6 +65,7 @@ from app.services import (
     notify_dispatch,
     openwa_client,
     perm_service,
+    portal_service,
     push_service,
     scan_inbox_service,
     settings_service,
@@ -818,6 +819,7 @@ _KIND_META: dict[str, str] = {
     "inbox": "/ledger?tab=books&box=inbox",
     "monthly_review": notification_service.MONTHLY_TASKS_URL,
     "monthly_approval": notification_service.MONTHLY_TASKS_URL,
+    "portal_phone": "/employee-requests",
 }
 
 
@@ -1058,6 +1060,37 @@ def _scanback_push(
     )
 
 
+def _ar_phones_waiting(n: int) -> str:
+    if n == 2:
+        return "جوالان لموظفين بانتظار موافقتك"
+    if 3 <= n % 100 <= 10:
+        return f"{n} جوالات لموظفين بانتظار موافقتك"
+    if 11 <= n % 100 <= 99:
+        return f"{n} جوالًا لموظفين بانتظار موافقتك"
+    return f"{n} جوال لموظفين بانتظار موافقتك"
+
+
+def _phone_push(
+    new_items: list[notification_service.ActionableItem], section_url: str
+) -> tuple[dict[str, tuple[str, str]], str]:
+    """An employee cannot open their page until the office approves the phone."""
+    n = len(new_items)
+    if n == 1:
+        it = new_items[0]
+        return (
+            _localized(
+                f"Phone waiting for approval · {it.requester}\nAsk for the number it shows first",
+                f"""جوال بانتظار موافقتك · {it.requester_ar}
+اسأل أولًا عن الرقم الظاهر عليه""",
+            ),
+            it.url,
+        )
+    return (
+        _localized(f"{n} employee phones waiting for approval", _ar_phones_waiting(n)),
+        section_url,
+    )
+
+
 def _build_push(
     kind: str,
     new_items: list[notification_service.ActionableItem],
@@ -1080,6 +1113,8 @@ def _build_push(
         return _scanback_push(new_items, section_url)
     if kind in {"monthly_review", "monthly_approval"}:
         return _monthly_push(kind, new_items, section_url)
+    if kind == "portal_phone":
+        return _phone_push(new_items, section_url)
     return _doc_push(kind, new_items, section_url)
 
 
@@ -1436,6 +1471,13 @@ def start() -> None:
                 replace_existing=True,
             )
             log.info("scheduler: grant sweep every %d min", _GRANT_SWEEP_INTERVAL_MINUTES)
+            if get_settings().portal_host:
+                _scheduler.add_job(
+                    portal_service.cleanup_request_files,
+                    trigger=IntervalTrigger(hours=1),
+                    id="portal-file-cleanup",
+                    replace_existing=True,
+                )
             _scheduler.add_job(
                 _run_notify_retry,
                 trigger=IntervalTrigger(minutes=_NOTIFY_RETRY_INTERVAL_MINUTES),

@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, CalendarClock, Check, ClipboardCheck, FileInput, Flag, Inbox, MessageSquare, MessageSquareDot, Paperclip, Printer, ScanLine, ShieldCheck, Stamp, Undo2, X } from 'lucide-react'
+import { ArrowRight, CalendarClock, Check, ClipboardCheck, FileInput, Flag, Inbox, MessageSquare, MessageSquareDot, Paperclip, Printer, ScanLine, ShieldCheck, Smartphone, Stamp, Undo2, X } from 'lucide-react'
 import { toast } from '@/lib/toast'
 
 import { bookPostNoticesKey, notificationCountsOptions } from '@/hooks/useNotificationStream'
@@ -93,6 +93,7 @@ interface BellSignals {
   canViewLeaves: boolean
   canViewLedger: boolean
   canScanDocuments: boolean
+  canManagePhones: boolean
   feeds: { isLoading: boolean; isError: boolean; refetch: () => void }[]
   pendingRequests: number
   violationMonths: InmateAwaitingMonth[] | undefined
@@ -187,6 +188,7 @@ function useDefaultBellSignals(): BellSignals {
       ...(canViewExpiry ? [expiryQuery] : []),
     ],
     canViewBooks, canUseBooksLedger, canEditBooks, canViewLeaves, canViewLedger, canScanDocuments,
+    canManagePhones: has('portal.manage'),
     pendingRequests, violationMonths: register?.months, awaitingViolationMonths,
     expiryUrgent, expired: canViewExpiry ? expiryQuery.data?.expired ?? 0 : 0,
     awaitingReturn, scanInbox, followUps, scanBackCount, inboxUnread,
@@ -197,6 +199,7 @@ function useDefaultBellSignals(): BellSignals {
 const selectBellCounts = (counts: NotificationCounts) => ({
   decisions: counts.decisions,
   bookPost: counts.book_post ?? 0,
+  phones: counts.portal_phones ?? 0,
 })
 
 function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSignals }): React.JSX.Element {
@@ -230,6 +233,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const feedbackReady = decisionsOnly
     ? qc.getQueryData(FEEDBACK_MINE_KEY) !== undefined
     : countsQuery.isSuccess
+  const phones = signals?.canManagePhones ? countsQuery.data?.phones ?? 0 : 0
   const mail = canViewLedger ? recentQuery.data : undefined
   const { visible, cleared, clear, restore } = useBellDismissals(user?.id, {
     access: String(signals?.pendingRequests),
@@ -242,6 +246,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     inbox: String(signals?.inboxUnread),
     feedback: String(signals?.feedbackInbox),
     mine: String(mine),
+    phones: String(phones),
     approvals: `${signals?.awaitingApproval}:${approvalSummary?.signature?.oldest?.book_id}:${approvalSummary?.review?.oldest?.book_id}`,
   }, !signals?.feeds.some(feed => feed.isLoading || feed.isError), feedbackReady)
   // The stream only carries unfiltered totals. Once cleared, the filtered
@@ -285,6 +290,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const inboxUnread = visible('inbox', signals?.inboxUnread)
   const feedbackInbox = visible('feedback', signals?.feedbackInbox)
   const feedbackMine = visible('mine', mine)
+  const waitingPhones = visible('phones', phones)
   const awaitingApproval = visible('approvals', signals?.awaitingApproval)
   const moreDecisions = Math.max(0, decisionTotal - decisions.length)
   const postNotices = canUseBooksLedger ? postNoticesQuery.data?.items ?? [] : []
@@ -371,7 +377,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
   const previewUnread = afterId === undefined ? rawUnread : Math.max(items.length, totalUnread)
   const moreCount = Math.max(0, previewUnread - items.length)
   const reminders = pendingRequests + expiryUrgent + awaitingReturn + scanInbox + awaitingApproval +
-    followUps + scanBackCount + awaitingViolationMonths + inboxUnread + feedbackInbox + feedbackMine
+    followUps + scanBackCount + awaitingViolationMonths + inboxUnread + feedbackInbox + feedbackMine + waitingPhones
   const hasNothing = previewUnread + decisionTotal + postTotal + reminders === 0
   const hasHidden = cleared && (
     (canUseBooksLedger && postNoticesQuery.data?.has_earlier) ||
@@ -380,7 +386,7 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
     (signals && (
       signals.pendingRequests + signals.expiryUrgent + signals.awaitingReturn + signals.scanInbox +
       signals.awaitingApproval + signals.followUps + signals.scanBackCount + signals.awaitingViolationMonths +
-      signals.inboxUnread + signals.feedbackInbox + mine > reminders
+      signals.inboxUnread + signals.feedbackInbox + mine + phones > reminders
     ))
   )
 
@@ -469,6 +475,33 @@ function NavBellContent({ phone, signals }: { phone: boolean; signals?: BellSign
                 </span>
                 <span className="text-[0.9em] font-semibold text-foreground [overflow-wrap:anywhere]">
                   {t('access.settingsCard.pending', { count: pendingRequests })}
+                </span>
+              </div>
+              <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground rtl:rotate-180 @max-[13rem]:ms-auto" strokeWidth={1.8} />
+            </button>
+          )}
+
+          {/* An employee is locked out until the office approves the phone — portal.manage only */}
+          {waitingPhones > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                navigate('/employee-requests')
+              }}
+              className="flex w-full items-center gap-3 border-b border-hairline px-4 py-3 @max-[13rem]:flex-wrap @max-[13rem]:px-3 text-start transition-colors hover:bg-surface-tinted focus-visible:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <Avatar className="h-8 w-8 bg-warning-soft text-warning">
+                <AvatarFallback className="bg-transparent">
+                  <Smartphone className="h-4 w-4" strokeWidth={1.8} />
+                </AvatarFallback>
+              </Avatar>
+              <div className="flex min-w-0 flex-1 flex-col @max-[13rem]:order-last @max-[13rem]:basis-full">
+                <span className="text-[0.9em] font-semibold text-foreground [overflow-wrap:anywhere]">
+                  {t('nav.bell.phonesTitle')}
+                </span>
+                <span className="text-[0.78em] text-muted-foreground [overflow-wrap:anywhere]">
+                  {t('nav.bell.phones', { count: waitingPhones })}
                 </span>
               </div>
               <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground rtl:rotate-180 @max-[13rem]:ms-auto" strokeWidth={1.8} />

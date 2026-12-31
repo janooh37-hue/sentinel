@@ -1711,6 +1711,10 @@ export type ReminderUpdate = components['schemas']['ReminderUpdate']
 export type PaletteResult = components['schemas']['PaletteResult']
 export type PaletteAction = components['schemas']['PaletteAction']
 
+export type EmployeeRequest = components['schemas']['PortalRequestStaffRead']
+export type EmployeeRequestStatus = EmployeeRequest['status']
+export type EmployeePageLink = components['schemas']['PortalLinkOut']
+
 export const api = {
   // --- system ---
   health: () => request<HealthResponse>('GET', '/system/health'),
@@ -2561,7 +2565,26 @@ export const api = {
   searchPalette: (q: string, signal?: AbortSignal) =>
     request<PaletteResult>('GET', `/search/palette${qs({ q })}`, undefined, signal),
 
+  // --- what employees send from their own page ---
+  listEmployeeRequests: (status?: EmployeeRequestStatus, page = 1, signal?: AbortSignal) =>
+    request<components['schemas']['PortalRequestList']>('GET', `/employee-requests${qs({ status, page })}`, undefined, signal),
+  acceptEmployeeRequest: (id: number, identity_checked: boolean, match?: string) =>
+    request<EmployeeRequest>('POST', `/employee-requests/${id}/accept`, { identity_checked, match }),
+  declineEmployeeRequest: (id: number, reason: string) =>
+    request<EmployeeRequest>('POST', `/employee-requests/${id}/decline`, { reason }),
+  employeeRequestFileUrl: (id: number, key: string) => `${BASE}/employee-requests/${id}/files/${key}`,
+  downloadEmployeeRequestFile: (id: number, key: string, name: string, signal: AbortSignal) =>
+    requestFile(`/employee-requests/${id}/files/${key}`, name, { signal }),
+  getEmployeePageReadiness: (signal?: AbortSignal) =>
+    request<components['schemas']['PortalReadiness']>('GET', '/employee-requests/readiness', undefined, signal),
+  getEmployeePageLink: (signal?: AbortSignal) => request<EmployeePageLink>('GET', '/employee-requests/page', undefined, signal),
+  revokeEmployeePageAccess: (employee_id: string) =>
+    request<void>('POST', '/employee-requests/page/revoke', { employee_id }),
+  sendEmployeePageLink: (employee_id: string) =>
+    request<void>('POST', '/employee-requests/page/send', { employee_id }),
+
   // --- employee photo (avatar) ---
+  employeePhotoUrl: (employeeId: string) => `${BASE}/employees/${encodeURIComponent(employeeId)}/photo`,
   uploadEmployeePhoto: (employeeId: string, file: File) => {
     const form = new FormData()
     form.append('file', file)
