@@ -11,9 +11,22 @@ from app.api.deps import require_capability
 from app.core.clock import organization_today
 from app.db.models import Employee, User
 from app.db.session import get_db
-from app.schemas.expiry import ExpiryItemOut, ExpiryReview, ExpirySummaryOut
+from app.schemas.expiry import (
+    ExpiryBoardOut,
+    ExpiryItemOut,
+    ExpiryReview,
+    ExpiryStageIn,
+    ExpiryStageOut,
+    ExpirySummaryOut,
+)
 from app.schemas.vault_file import VaultEntry
-from app.services import expiry_renewal, perm_service, training_service, vault_service
+from app.services import (
+    expiry_board_service,
+    expiry_renewal,
+    perm_service,
+    training_service,
+    vault_service,
+)
 from app.services.expiry_service import (
     DocType,
     ExpiryItem,
@@ -88,6 +101,35 @@ def list_expiry(
         )
         for i in _items(db, user, within, type)
     ]
+
+
+@router.get("/board", response_model=ExpiryBoardOut)
+def expiry_board(
+    db: Annotated[Session, Depends(get_db)],
+    _user: Annotated[User, Depends(require_capability("expiry.view"))],
+    within: int = Query(90, ge=0, le=3650),
+) -> ExpiryBoardOut:
+    """Renewal stages for working employees' Emirates ID and passport only."""
+    return expiry_board_service.board(db, within=within)
+
+
+@router.put("/stage", response_model=ExpiryStageOut)
+def set_expiry_stage(
+    payload: ExpiryStageIn,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_capability("expiry.view"))],
+    _edit: Annotated[User, Depends(require_capability("employees.edit"))],
+) -> ExpiryStageOut:
+    """Move one renewal card after checking its date and the stage seen."""
+    return expiry_board_service.change_stage(
+        db,
+        user=user,
+        employee_id=payload.employee_id,
+        doc_type=payload.doc_type,
+        expiry_date=payload.expiry_date,
+        seen_stage=payload.seen_stage,
+        stage=payload.stage,
+    )
 
 
 @router.get("/summary", response_model=ExpirySummaryOut)
