@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { shrinkPhoto } from '@/lib/shrinkPhoto'
 import { portal, PortalError, type Me, type MyRequest, type Service } from './api'
 import { PortalApp } from './PortalApp'
+import { STRINGS } from './strings'
 
 vi.mock('@/lib/shrinkPhoto', () => ({ shrinkPhoto: vi.fn() }))
 
@@ -38,6 +39,15 @@ const TRANSFER: Service = {
 const LETTER: Service = {
   key: 'letter',
   fields: [{ key: 'message', kind: 'note', required: true, options: [] }],
+  papers: [],
+}
+
+const ADVANCE: Service = {
+  key: 'salary_advance',
+  fields: [
+    { key: 'requested_amount', kind: 'number', required: true, options: [] },
+    { key: 'advance_purpose', kind: 'text', required: true, options: [] },
+  ],
   papers: [],
 }
 
@@ -478,6 +488,84 @@ it('keeps a document picture while it is processing across Back and Forward', as
   await user.click(send)
   expect(await screen.findByRole('heading', { name: 'Sent to the office' })).toBeInTheDocument()
   expect(sendDocument).toHaveBeenCalledWith('passport', '2028-01-01', 'A1234567', resized)
+})
+
+it('keeps a decimal amount as entered, shows the whole-number hint, and does not send it', async () => {
+  const user = userEvent.setup()
+  window.location.hash = 'ask/salary_advance'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  vi.spyOn(portal, 'services').mockResolvedValue([ADVANCE])
+  const ask = vi.spyOn(portal, 'ask').mockResolvedValue(SENT_REQUEST)
+  render(<PortalApp />)
+  const amount = await screen.findByLabelText('How much, in dirhams?')
+  await user.type(amount, '1500.50')
+  await user.type(screen.getByLabelText('What is it for?'), 'Travel')
+  expect(amount).toHaveValue('1500.50')
+  expect(amount).toHaveAttribute('aria-invalid', 'true')
+  expect(amount).toHaveAccessibleDescription(STRINGS.en.wholeNumber)
+  expect(screen.getByText(STRINGS.en.wholeNumber)).toBeVisible()
+  const send = screen.getByRole('button', { name: 'Send to the office' })
+  expect(send).toBeDisabled()
+  await user.click(send)
+  expect(ask).not.toHaveBeenCalled()
+})
+
+it('keeps a negative or zero amount and does not send it', async () => {
+  const user = userEvent.setup()
+  window.location.hash = 'ask/salary_advance'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  vi.spyOn(portal, 'services').mockResolvedValue([ADVANCE])
+  const ask = vi.spyOn(portal, 'ask').mockResolvedValue(SENT_REQUEST)
+  render(<PortalApp />)
+  const amount = await screen.findByLabelText('How much, in dirhams?')
+  await user.type(amount, '-1500')
+  await user.type(screen.getByLabelText('What is it for?'), 'Travel')
+  const send = screen.getByRole('button', { name: 'Send to the office' })
+  expect(amount).toHaveValue('-1500')
+  expect(send).toBeDisabled()
+  await user.clear(amount)
+  await user.type(amount, '0')
+  expect(amount).toHaveValue('0')
+  expect(amount).toHaveAttribute('aria-invalid', 'true')
+  expect(send).toBeDisabled()
+  await user.click(send)
+  expect(ask).not.toHaveBeenCalled()
+})
+
+it('keeps an amount longer than seven digits instead of truncating it and does not send it', async () => {
+  const user = userEvent.setup()
+  window.location.hash = 'ask/salary_advance'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  vi.spyOn(portal, 'services').mockResolvedValue([ADVANCE])
+  const ask = vi.spyOn(portal, 'ask').mockResolvedValue(SENT_REQUEST)
+  render(<PortalApp />)
+  const amount = await screen.findByLabelText('How much, in dirhams?')
+  await user.type(amount, '12345678')
+  await user.type(screen.getByLabelText('What is it for?'), 'Travel')
+  expect(amount).toHaveValue('12345678')
+  expect(amount).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getByRole('button', { name: 'Send to the office' })).toBeDisabled()
+  expect(ask).not.toHaveBeenCalled()
+})
+
+it('writes Arabic digits as Latin and sends a valid whole amount', async () => {
+  const user = userEvent.setup()
+  window.location.hash = 'ask/salary_advance'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  vi.spyOn(portal, 'services').mockResolvedValue([ADVANCE])
+  const ask = vi.spyOn(portal, 'ask').mockResolvedValue(SENT_REQUEST)
+  render(<PortalApp />)
+  const amount = await screen.findByLabelText('How much, in dirhams?')
+  await user.type(amount, '١٥٠٠')
+  await user.type(screen.getByLabelText('What is it for?'), 'Travel')
+  expect(amount).toHaveValue('1500')
+  expect(amount).not.toHaveAttribute('aria-invalid')
+  expect(amount).toHaveAccessibleDescription(STRINGS.en.wholeNumber)
+  const send = screen.getByRole('button', { name: 'Send to the office' })
+  expect(send).toBeEnabled()
+  await user.click(send)
+  expect(await screen.findByRole('heading', { name: 'Sent to the office' })).toBeInTheDocument()
+  expect(ask).toHaveBeenCalledWith('salary_advance', { requested_amount: '1500', advance_purpose: 'Travel' }, [], [])
 })
 
 it('keeps the draft when the office could not save the request', async () => {

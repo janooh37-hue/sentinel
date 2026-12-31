@@ -126,6 +126,27 @@ it('allows another sign-in method after the unlocked session is refused', async 
   expect(await screen.findByLabelText('Your employee number')).toBeVisible()
 })
 
+it.each(['success', 'error'])('ignores an earlier logout %s after another sign-in', async (result) => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, mobile_hint: null })
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: false })
+  vi.spyOn(portal, 'signIn').mockResolvedValue()
+  let finish!: () => void
+  vi.spyOn(portal, 'logout').mockReturnValue(new Promise<void>((resolve, reject) => {
+    finish = () => result === 'success' ? resolve() : reject(new PortalError(503, 'UNKNOWN'))
+  }))
+  render(<PortalApp />)
+  await user.click(await screen.findByRole('button', { name: 'Sign out' }))
+  fireEvent(window, new StorageEvent('storage', { key: 'gssg.me.session', newValue: 'changed' }))
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  await user.click(await screen.findByRole('button', { name: 'Add my mobile' }))
+  await user.type(await screen.findByRole('textbox'), '0501234567')
+  await act(async () => { finish() })
+  expect(screen.getByDisplayValue('0501234567')).toBeVisible()
+})
+
 it('sends the original page marker with form data after the cookie changes', async () => {
   const send = vi.fn().mockResolvedValueOnce(Response.json(ME, { headers: { 'X-Portal-Page': 'original' } }))
     .mockResolvedValueOnce(Response.json({ error: { code: 'PORTAL_SIGN_IN' } }, { status: 401 }))

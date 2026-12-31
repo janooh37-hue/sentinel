@@ -308,6 +308,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
           move('id')
         }}
         onFailed={codeFailed}
+        current={current}
         onDone={() => finish(true)}
       />
     )
@@ -529,7 +530,9 @@ function AskCode({
   onRight,
   onFailed,
   onDone,
+  current,
 }: {
+  current: () => boolean
   told: string | null
   number: string
   code: string
@@ -556,6 +559,7 @@ function AskCode({
         void run(async () => {
           const body = { employee_number: number, code: submitted }
           if ((await portal.checkCode(body)).needs_id) return onRight(submitted)
+          if (!current()) return
           await portal.signIn(body)
           onDone()
         }).then((ok) => {

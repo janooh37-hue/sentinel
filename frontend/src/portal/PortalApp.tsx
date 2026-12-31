@@ -128,17 +128,20 @@ export function PortalApp() {
   }, [activePage, enter])
 
   function exit() {
-    ++generation.current
+    const current = ++generation.current
     window.speechSynthesis?.cancel()
     go('')
     setPerson('checking')
     void portal.logout().then(
       () => {
+        if (current !== generation.current) return
         store(SESSION_CHANGE, crypto.randomUUID())
         setReason(null)
         setPerson('out')
       },
-      (error: unknown) => failed(error, 'exitFailed'),
+      (error: unknown) => {
+        if (current === generation.current) failed(error, 'exitFailed')
+      },
     )
   }
 

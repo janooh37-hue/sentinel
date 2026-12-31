@@ -62,16 +62,26 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return (res.status === 204 ? undefined : await res.json()) as T
 }
 
+// The browser applies Set-Cookie before JavaScript sees a response. Order all
+// cookie changes, including logout, so an earlier answer cannot win a race.
+let sessionChanges = Promise.resolve()
+function changeSession<T>(path: string, body?: unknown): Promise<T> {
+  const result = sessionChanges.then(() => call<T>('POST', path, body))
+  // Return the original result to its caller. A refusal cannot block the next sign-in.
+  sessionChanges = result.then(() => undefined, () => undefined)
+  return result
+}
+
 export const portal = {
   askCode: (employee_number: string) =>
     call<S['PortalCodeOut']>('POST', 'code', { employee_number }),
   checkCode: (body: S['PortalCheckIn']) => call<S['PortalCheckOut']>('POST', 'code/check', body),
-  signIn: (body: S['PortalCheckIn'] & { id_digits?: string }) => call<void>('POST', 'sign-in', body),
-  signInWithId: (body: S['PortalIdSignInIn']) => call<S['PortalIdSignInOut']>('POST', 'sign-in/id', body),
+  signIn: (body: S['PortalCheckIn'] & { id_digits?: string }) => changeSession<void>('sign-in', body),
+  signInWithId: (body: S['PortalIdSignInIn']) => changeSession<S['PortalIdSignInOut']>('sign-in/id', body),
   unlockOptions: (credential_id: string) =>
     call<S['PortalKeyOptions']>('POST', 'unlock/options', { credential_id }),
-  unlock: (credential: unknown) => call<void>('POST', 'unlock', { credential }),
-  logout: () => call<void>('POST', 'logout'),
+  unlock: (credential: unknown) => changeSession<void>('unlock', { credential }),
+  logout: () => changeSession<void>('logout'),
   me: () => call<Me>('GET', 'me'),
   leaves: () => call<MyLeave[]>('GET', 'leaves'),
   violations: () => call<MyViolation[]>('GET', 'violations'),

@@ -303,6 +303,22 @@ it('keeps a corrected code when the earlier code attempt fails', async () => {
   expect(code).toHaveValue('654321')
 })
 
+it('does not start a late code-only sign-in after the employee changes', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  let finish!: (answer: { needs_id: boolean }) => void
+  vi.spyOn(portal, 'checkCode').mockReturnValue(new Promise((resolve) => { finish = resolve }))
+  const signIn = vi.spyOn(portal, 'signIn').mockResolvedValue()
+  renderSignIn()
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  await popped(() => window.history.back())
+  await user.clear(await screen.findByLabelText('Your employee number'))
+  await user.type(screen.getByLabelText('Your employee number'), '9007')
+  await act(async () => { finish({ needs_id: false }) })
+  expect(signIn).not.toHaveBeenCalled()
+})
+
 it('uses the checked code when the code was edited while the check was pending', async () => {
   const user = userEvent.setup()
   vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })

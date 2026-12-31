@@ -255,9 +255,18 @@ export function AskService({ me, name }: { me: Me; name: string }) {
 
 const START: Record<string, string> = { leave_type: 'Annual Leave', iban: 'AE' }
 
+function wholeNumber(value: string): boolean {
+  return /^[0-9]{1,7}$/.test(value) && Number(value) > 0
+}
+
 function filled(field: ServiceField, value: string): boolean {
   if (field.kind === 'iban') return value.replace(/\s/g, '').length === 23
   return !!value.trim()
+}
+
+function fieldOk(field: ServiceField, value: string): boolean {
+  if (field.kind === 'number') return value === '' ? !field.required : wholeNumber(value)
+  return !field.required || filled(field, value)
 }
 
 interface ServiceDraft {
@@ -312,7 +321,7 @@ function ServiceForm({ me, service }: { me: Me; service: Service }) {
   const left = Math.floor(me.balance?.annual_remaining ?? 0)
   const complete =
     !pending &&
-    service.fields.every((field) => !field.required || filled(field, values[field.key] ?? '')) &&
+    service.fields.every((field) => fieldOk(field, values[field.key] ?? '')) &&
     asked.every((paper) => !paper.required || papers[paper.key] || lacks(paper))
 
   return (
@@ -448,25 +457,38 @@ function OneField({
     )
   const typed = {
     date: { type: 'date', min: min || undefined },
-    number: { inputMode: 'numeric', dir: 'ltr', maxLength: 7 },
+    number: { inputMode: 'numeric', dir: 'ltr' },
     iban: { dir: 'ltr', autoCapitalize: 'characters', autoComplete: 'off', maxLength: 32 },
     text: { dir: 'auto', maxLength: 120 },
   }[field.kind] as React.InputHTMLAttributes<HTMLInputElement>
+  const inputId = `${field.key}-input`
+  const hintId = `${field.key}-hint`
+  const badNumber = field.kind === 'number' && value !== '' && !wholeNumber(value)
   return (
-    <label className="block font-semibold">
-      {label}
+    <div className="block font-semibold">
+      <label htmlFor={inputId} className="block">
+        {label}
+      </label>
       {field.kind === 'iban' && <span className="block font-normal text-muted-foreground">{s.ibanHint}</span>}
       <input
         {...typed}
+        id={inputId}
+        aria-describedby={field.kind === 'number' ? hintId : undefined}
+        aria-invalid={badNumber || undefined}
         value={value}
         onChange={(event) => {
           const raw = event.target.value
-          if (field.kind === 'number') onChange(latinDigits(raw).replace(/\D/g, ''))
+          if (field.kind === 'number') onChange(latinDigits(raw))
           else onChange(field.kind === 'iban' ? latinDigits(raw).toUpperCase() : raw)
         }}
         className={`${FIELD} mt-2`}
       />
-    </label>
+      {field.kind === 'number' && (
+        <span id={hintId} className="block font-normal text-muted-foreground">
+          {s.wholeNumber}
+        </span>
+      )}
+    </div>
   )
 }
 
