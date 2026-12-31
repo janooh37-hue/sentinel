@@ -332,6 +332,23 @@ it('keeps corrected ID digits when an ID attempt fails', async () => {
   expect(id).toHaveValue('6543')
 })
 
+it('opens a successful sign-in after Back while the employee number is unchanged', async () => {
+  const user = userEvent.setup()
+  const onDone = vi.fn()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: true })
+  let finish!: () => void
+  vi.spyOn(portal, 'signIn').mockReturnValue(new Promise((resolve) => { finish = resolve }))
+  renderSignIn(onDone)
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  await user.type(await screen.findByLabelText('Write its last 4 digits'), '4321{Enter}')
+  await popped(() => window.history.back())
+  await screen.findByLabelText('Write the 6 digits here')
+  await act(async () => { finish() })
+  await waitFor(() => expect(onDone).toHaveBeenCalledWith(true))
+})
+
 it('ignores an old sign-in success after another employee starts signing in', async () => {
   const user = userEvent.setup()
   const onDone = vi.fn()

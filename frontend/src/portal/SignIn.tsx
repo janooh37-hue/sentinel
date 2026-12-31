@@ -163,13 +163,13 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
   function changeNumber(value: string) {
     if (value === number) return
     setNumber(value)
-    identity.current += 1
     updateCode('')
     updateId('')
     setFullId('')
     setFullOffice(null)
     setWait(0)
     nav.current += 1
+    identity.current = nav.current
     setGeneration(nav.current)
     window.history.replaceState(
       withMark(window.history.state, {
@@ -196,7 +196,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
     const base = cut === -1 ? href : href.slice(0, cut)
     if (destination) {
       window.history.replaceState(null, '', base)
-      window.history.pushState(null, '', `${base}${destination}`)
+      window.history.pushState({ portal: true }, '', `${base}${destination}`)
     } else {
       window.history.replaceState(null, '', base)
     }
@@ -208,7 +208,9 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
   })
 
   function finish(offer: boolean) {
-    if (!live.current || finished.current || finishing.current !== null) return
+    // Back can change the step after a code was consumed. Only a change of
+    // employee invalidates a successful sign-in for that number.
+    if (generation < identity.current || !live.current || finished.current || finishing.current !== null) return
     nav.current += 1
     if (depth.current <= 0) {
       finalize(offer)
@@ -275,9 +277,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
         setOffice={(value) => {
           if (current()) setFullOffice(value)
         }}
-        onDone={() => {
-          if (current()) finish(true)
-        }}
+        onDone={() => finish(true)}
         onChangeNumber={() => {
           if (current()) move('number')
         }}
@@ -308,9 +308,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
           move('id')
         }}
         onFailed={codeFailed}
-        onDone={() => {
-          if (current()) finish(true)
-        }}
+        onDone={() => finish(true)}
       />
     )
   return (
@@ -320,9 +318,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
       id={idDigits}
       setId={updateId}
       onFailed={idFailed}
-      onDone={() => {
-        if (current()) finish(true)
-      }}
+      onDone={() => finish(true)}
       onCodeGone={() => {
         if (!current()) return
         updateCode('')
