@@ -282,6 +282,36 @@ it('does not clear a newer draft of the same form when an older submission finis
   expect(await screen.findByLabelText('My new mobile number')).toHaveValue('0509999999')
 })
 
+it.each([false, true])('confirms a reopened submission without reporting sent work as unsent (send again: %s)', async (sendAgain) => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, mobile_hint: null })
+  const receipt = { id: 1, kind: 'mobile', status: 'pending' as const, created_at: '2026-12-31T08:00:00' }
+  let finish!: () => void
+  vi.spyOn(portal, 'askMobile')
+    .mockReturnValueOnce(new Promise<MyRequest>((resolve) => { finish = () => resolve(receipt) }))
+    .mockResolvedValue({ ...receipt, id: 2 })
+  render(<PortalApp />)
+  const open = async () => {
+    await user.click(await screen.findByRole('button', { name: 'Add my mobile' }))
+    return screen.findByLabelText('My new mobile number')
+  }
+  await user.type(await open(), '0501234567')
+  await user.click(screen.getByRole('button', { name: 'Send to the office' }))
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  const field = await open()
+  if (sendAgain) {
+    await user.clear(field)
+    await user.type(field, '0509999999')
+    await user.click(screen.getByRole('button', { name: 'Send to the office' }))
+    await screen.findByRole('heading', { name: 'Sent to the office' })
+  }
+  await act(async () => { finish() })
+  await screen.findByRole('heading', { name: 'Sent to the office' })
+  await user.click(screen.getByRole('button', { name: 'Back to my page' }))
+  expect(await open()).toHaveValue('')
+  expect(screen.queryByText(/changes have not been sent/)).toBeNull()
+})
+
 it('keeps newer edits visible and says the earlier answers were received', async () => {
   const user = userEvent.setup()
   vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, mobile_hint: null })

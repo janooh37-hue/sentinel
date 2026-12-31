@@ -50,12 +50,10 @@ interface DraftSnapshot {
 }
 
 interface DraftStore {
-  drafts: Map<string, unknown>
   earlier: Set<string>
   read<T>(key: string): T | undefined
   update<T>(key: string, change: (now: T | undefined) => T | undefined): void
-  clear(key: string, submitted: unknown): void
-  markEarlier(key: string): void
+  acknowledge(key: string, submitted: unknown): boolean
   resize<T>(
     key: string,
     pending: Picked,
@@ -81,7 +79,6 @@ export function RequestDrafts({ children }: { children: ReactNode }) {
   }, [])
   const store = useMemo<DraftStore>(
     () => ({
-      drafts: snapshot.drafts,
       earlier: snapshot.earlier,
       read<T>(key: string): T | undefined {
         return saved.current.drafts.get(key) as T | undefined
@@ -95,21 +92,25 @@ export function RequestDrafts({ children }: { children: ReactNode }) {
         saved.current = { ...saved.current, drafts }
         setSnapshot(saved.current)
       },
-      clear(key: string, submitted: unknown): void {
-        if (saved.current.drafts.get(key) !== submitted) return
+      acknowledge(key: string, submitted: unknown): boolean {
+        if (!active.current) return false
+        const current = saved.current.drafts.get(key)
+        if (current !== submitted) {
+          // A later submission may already have cleared the draft.
+          if (current !== undefined && !saved.current.earlier.has(key)) {
+            const earlier = new Set(saved.current.earlier).add(key)
+            saved.current = { ...saved.current, earlier }
+            setSnapshot(saved.current)
+          }
+          return false
+        }
         const drafts = new Map(saved.current.drafts)
         drafts.delete(key)
         const earlier = new Set(saved.current.earlier)
         earlier.delete(key)
         saved.current = { drafts, earlier }
         setSnapshot(saved.current)
-      },
-      markEarlier(key: string): void {
-        if (saved.current.earlier.has(key)) return
-        const earlier = new Set(saved.current.earlier)
-        earlier.add(key)
-        saved.current = { ...saved.current, earlier }
-        setSnapshot(saved.current)
+        return true
       },
       resize<T>(
         key: string,
@@ -118,13 +119,7 @@ export function RequestDrafts({ children }: { children: ReactNode }) {
       ): void {
         void shrinkPhoto(pending.blob, 2000).then((blob) => {
           if (!active.current) return
-          const current = saved.current.drafts.get(key) as T | undefined
-          const next = apply(current, blob)
-          if (next === current) return
-          const drafts = new Map(saved.current.drafts)
-          drafts.set(key, next)
-          saved.current = { ...saved.current, drafts }
-          setSnapshot(saved.current)
+          this.update<T>(key, (current) => apply(current, blob))
         })
       },
     }),
@@ -172,13 +167,6 @@ function useAsk(me: Me, form: string) {
   const { go } = usePage()
   const send = useSend()
   const drafts = useDrafts()
-  const mounted = useRef(true)
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
   const key = draftKey(me, form)
   const sentEarlier = drafts.earlier.has(key)
   return {
@@ -189,13 +177,8 @@ function useAsk(me: Me, form: string) {
       if (send.busy) return
       const submitted = drafts.read(key)
       if (!(await send.run(work))) return
-      if (drafts.read(key) !== submitted) {
-        drafts.markEarlier(key)
-        return
-      }
-      drafts.clear(key, submitted)
-      // A response for a screen the employee already left must not close the screen now open.
-      if (!mounted.current || window.location.hash.slice(1) !== form) return
+      // Back and Forward can remount the same draft while the send is in flight.
+      if (!drafts.acknowledge(key, submitted) || window.location.hash.slice(1) !== form) return
       window.history.replaceState(null, '', '#')
       go('sent')
     },
@@ -321,7 +304,7 @@ function ServiceForm({ me, service }: { me: Me; service: Service }) {
     }))
 
   const asked = service.papers.filter((paper) => !paper.only_if || values[paper.only_if[0]] === paper.only_if[1])
-  const pending = asked.some((paper) => papers[paper.key]?.pending)
+  const pending = Object.values(papers).some((paper) => paper.pending)
   const lacks = (paper: ServicePaper) => paper.may_lack && lacking.includes(paper.key)
   const start = values['start_date']
   const end = values['end_date']

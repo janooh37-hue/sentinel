@@ -214,7 +214,7 @@ it('signs in through a deep link with Home beneath it and unwinds only the steps
     .mockResolvedValueOnce({ needs_id: true })
     .mockResolvedValueOnce({ needs_id: false })
   vi.spyOn(portal, 'signIn').mockResolvedValue()
-  render(<PortalApp />)
+  const first = render(<PortalApp />)
 
   await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
   await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
@@ -225,6 +225,11 @@ it('signs in through a deep link with Home beneath it and unwinds only the steps
 
   expect(await screen.findByRole('textbox')).toBeInTheDocument()
   expect(window.location.hash).toBe('#mobile')
+  const entries = window.history.length
+  first.unmount()
+  render(<PortalApp />)
+  await screen.findByRole('textbox')
+  expect(window.history.length).toBe(entries)
   window.history.back()
   expect(await screen.findByRole('heading', { name: 'Hello, Huda' })).toBeInTheDocument()
   expect(window.location.hash).toBe('')
