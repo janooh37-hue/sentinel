@@ -334,7 +334,7 @@ def test_transfer_rejects_a_duplicate_employee(db_session, admin_user, monkeypat
     assert db_session.get(Employee, "G700").duty_unit == "السرية الخامسة"
 
 
-@pytest.mark.parametrize("capability", ["books.service.General Book", "books.category.12/1"])
+@pytest.mark.parametrize("capability", ["books.service.General Book", "books.writecategory.12/1"])
 def test_transfer_refuses_a_user_denied_the_letter_record_type(db_session, monkeypatch, capability):
     """The letter is a General Book: a denied user moves nobody and mints nothing."""
     _seed(db_session, id="G800")

@@ -1,19 +1,23 @@
 import { describe, expect, it } from 'vitest'
 
-import { booksLedgerHref, canStartLedgerBook, createdRecordState, ledgerReturnState, readCreatedRecord, readLedgerReturn } from './booksLedgerReturn'
+import { booksLedgerHref, createdRecordState, ledgerPaperServices, ledgerReturnState, readCreatedRecord, readLedgerReturn } from './booksLedgerReturn'
 
 const CAPS = ['books.ledger', 'documents.generate', 'books.service.General Book', 'books.create', 'books.edit']
 const holding = (caps: readonly string[]) => (capability: string) => caps.includes(capability)
 const operator = { scoped_role: null }
 
 describe('New book from the Books desk', () => {
-  it('needs the desk, the General Book service and Word create and finish', () => {
-    expect(canStartLedgerBook(holding(CAPS), operator)).toBe(true)
-    for (const missing of CAPS) {
-      expect(canStartLedgerBook(holding(CAPS.filter((cap) => cap !== missing)), operator), missing).toBe(false)
+  it('needs the desk, the paper’s own service and Word create and finish', () => {
+    const shared = CAPS.filter((cap) => !cap.startsWith('books.service.'))
+    const both = [...CAPS, 'books.service.Report']
+    expect(ledgerPaperServices(holding(CAPS), operator)).toEqual(['General Book'])
+    expect(ledgerPaperServices(holding([...shared, 'books.service.Report']), operator)).toEqual(['Report'])
+    expect(ledgerPaperServices(holding(both), operator)).toEqual(['General Book', 'Report'])
+    for (const missing of shared) {
+      expect(ledgerPaperServices(holding(both.filter((cap) => cap !== missing)), operator), missing).toEqual([])
     }
     // A scoped role has no Books desk, whatever it holds.
-    expect(canStartLedgerBook(holding(CAPS), { scoped_role: 'fleet_reporter' })).toBe(false)
+    expect(ledgerPaperServices(holding(both), { scoped_role: 'fleet_reporter' })).toEqual([])
   })
 
   it('only attaches a completed Record to the originating account and draft, never via the URL', () => {

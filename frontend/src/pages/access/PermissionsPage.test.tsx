@@ -368,29 +368,18 @@ describe('PermissionsPage', () => {
     await waitFor(() => expect(saved()).toEqual([[operator.id, [{ capability: 'books.writecategory.1/1', effect: 'deny' }]]]))
   })
 
-  it('shows a category hidden in Records as not writable and says why', async () => {
+  it('lets a person write in a category hidden from them in Records', async () => {
     const base = permissionFixture()
     renderPage(permissionFixture({
-      effective: base.effective.filter((id) => id !== 'books.category.1/1'),
-      overrides: { 'books.category.1/1': 'deny' },
-    }), { requests: [] })
-    const group = await openGroup('General Book & Reports')
-    const box = within(group).getByRole('checkbox', { name: /^1\/1 Classification 1 ?Hidden under Records$/ })
-    expect(box).not.toBeChecked()
-    await userEvent.click(box)
-    expect(saved()).toEqual([])
-  })
-
-  it('clears a hidden category too when none is chosen', async () => {
-    const base = permissionFixture()
-    renderPage(permissionFixture({
-      effective: base.effective.filter((id) => id !== 'books.category.1/1'),
-      overrides: { 'books.category.1/1': 'deny' },
+      effective: base.effective.filter((id) => !['books.category.1/1', 'books.writecategory.1/1'].includes(id)),
+      overrides: { 'books.category.1/1': 'deny', 'books.writecategory.1/1': 'deny' },
     }), { requests: [] })
     const group = await openGroup('General Book & Reports')
     const write = within(group).getByRole('group', { name: 'General Book categories this person can write' })
-    await userEvent.click(within(write).getByRole('button', { name: 'None' }))
-    await waitFor(() => expect(saved()).toEqual([[operator.id, [{ capability: 'books.writecategory.1/1', effect: 'deny' }]]]))
+    const box = within(write).getByRole('checkbox', { name: '1/1 Classification 1' })
+    expect(box).not.toBeChecked()
+    await userEvent.click(box)
+    await waitFor(() => expect(saved()).toEqual([[operator.id, [{ capability: 'books.writecategory.1/1', effect: null }]]]))
   })
 
   it.each(['1/1', '١/١', 'books.writecategory.1/1'])('finds a category by %s', async (text) => {

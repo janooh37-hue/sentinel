@@ -53,10 +53,13 @@ SERVICE_RECORD_CATEGORY: Final[Mapping[str, str]] = MappingProxyType(
         "Employee Exit Form – Project or Contract": "12/1",  # noqa: RUF001
         "Staff Attendance Form": "12/1",
         "Inmate Conduct Violations": "13/1",
-        "Report": "13/1",
         "General Book": "15/1",
     }
 )
+
+#: Services whose records belong to no record category. Only their own service
+#: capabilities open or hide them.
+UNCATEGORIZED_SERVICES: Final[frozenset[str]] = frozenset({"Report"})
 
 LEGACY_CATEGORY_RECORD_CATEGORY: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -118,8 +121,11 @@ def record_services(*, service_id: str, category_id: str | None) -> tuple[str, .
 
 def record_category(
     *, service_id: str, classification_code: str | None, category_id: str | None
-) -> str:
-    """The one record category a record is listed under."""
+) -> str | None:
+    """The one record category a record is listed under; ``None`` for a service
+    without categories (``UNCATEGORIZED_SERVICES``)."""
+    if service_id in UNCATEGORIZED_SERVICES:
+        return None
     if classification_code is not None:
         return classification_code
     if service_id != OTHER_SERVICE_ID:
@@ -148,11 +154,14 @@ def record_gate_categories(
     the category that one maps to: a deny on an old-only category, migrated to
     its mapped category, still hides every record filed there, whatever its
     service or classification. Live legacy categories need no such gate; their
-    denies became service denies plus Other (``record_services``).
+    denies became service denies plus Other (``record_services``). A service
+    without categories answers to none.
     """
     listed = record_category(
         service_id=service_id, classification_code=classification_code, category_id=category_id
     )
+    if listed is None:
+        return ()
     if not is_retired_category(category_id):
         return (listed,)
     stored = LEGACY_CATEGORY_RECORD_CATEGORY.get(category_id or "", "15/1")

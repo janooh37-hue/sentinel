@@ -40,7 +40,7 @@ export function editsOnlyOwnPapers(
   return !has('books.edit') && (has('books.author') || user?.role === 'correspondent')
 }
 
-/** A category is writable only when the user may both see and create in it. */
+/** Writing a General Book does not depend on what the user may read in Records. */
 export function canWriteCategory(has: (capability: string) => boolean, code: string): boolean {
-  return has(`books.category.${code}`) && has(`books.writecategory.${code}`)
+  return has(`books.writecategory.${code}`)
 }

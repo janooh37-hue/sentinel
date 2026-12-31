@@ -194,8 +194,13 @@ def test_legacy_deny_keeps_the_stray_record_hidden_without_hiding_permit_letters
     # revisions leave these overrides alone (0119 adds a table, 0120 a nullable
     # users column, 0121 rewrites only departed employees' duty locations, 0122
     # only vehicle_accidents) except 0124, which copies a Passport Release deny
-    # onto the Work ID and UAE ID release lists.
+    # onto the Work ID and UAE ID release lists, and 0162, which copies a category
+    # deny onto writing in that category.
     at_head = dict(repaired)
+    for capability, override in repaired.items():
+        if capability.startswith("books.category."):
+            code = capability.removeprefix("books.category.")
+            at_head[f"books.writecategory.{code}"] = override
     for family in ("books.service.", "books.servicerecords."):
         if f"{family}Passport Release List" in repaired:
             for service in ("Work ID Release List", "UAE ID Release List"):

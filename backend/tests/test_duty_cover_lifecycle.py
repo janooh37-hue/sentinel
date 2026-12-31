@@ -704,7 +704,7 @@ def test_competing_creates_can_commit_only_one_overlapping_window(
         "books.view",
         "books.service.General Book",
         "books.servicerecords.General Book",
-        "books.category.12/1",
+        "books.writecategory.12/1",
     ],
 )
 def test_letter_permission_is_independent_of_assignment(

@@ -34,11 +34,14 @@ function mount(draft: boolean, failure: number, inbox = ['HR']) {
     if (path.endsWith('/tasks/42')) return Response.json({ departments: [], personal_archive_action: null })
     return Response.json([])
   })
-  const router = createMemoryRouter([{ path: '/ledger', element: <PostDesk direct={false} settings={null} /> }], {
+  const router = createMemoryRouter([
+    { path: '/ledger', element: <PostDesk direct={false} settings={null} /> },
+    { path: '*', element: null },
+  ], {
     initialEntries: [`/ledger?tab=books&box=${draft ? 'drafts' : 'inbox'}&post=42`],
   })
   const { container } = render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
-  return { client, requests, container, recover: () => { failing = false } }
+  return { client, requests, container, router, recover: () => { failing = false } }
 }
 
 afterEach(() => { vi.restoreAllMocks(); caps.clear() })
@@ -64,6 +67,18 @@ it.each([503, 401, 403, 404])('preserves draft text and queued files on transien
   await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   expect(screen.getByDisplayValue('Still editing')).toBeVisible()
   expect(screen.getByText('pending.pdf')).toBeVisible()
+})
+
+it.each([
+  ['Create book', '/services/general_book'],
+  ['Create report', '/services/report'],
+])('%s leaves the draft for its service and carries the way back', async (name, path) => {
+  for (const cap of ['books.ledger', 'documents.generate', 'books.create', 'books.edit', 'books.service.General Book', 'books.service.Report']) caps.add(cap)
+  const { recover, router } = mount(true, 503)
+  recover()
+  fireEvent.click(await screen.findByRole('button', { name }, { timeout: 3000 }))
+  await waitFor(() => expect(router.state.location.pathname).toBe(path))
+  expect(router.state.location.state).toEqual({ booksLedgerReturn: { accountId: 1, draftId: 42, revision: 1 } })
 })
 
 it('retries an intentional open before using passive detail refreshes', async () => {

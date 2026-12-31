@@ -1001,7 +1001,10 @@ def _require_owned_document_access(
             "FORBIDDEN", "You don't have permission to access this document", http_status=403
         )
     book_service.require_record_type_access(
-        db, user, service_id=effective_document_service(row.template_id)
+        db,
+        user,
+        service_id=effective_document_service(row.template_id),
+        own=row.created_by_user_id == user.id,
     )
     return None
 

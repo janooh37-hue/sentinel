@@ -254,8 +254,9 @@ def test_reporter_cannot_overwrite_a_vehicle_letter_with_a_general_book(
 
     response = _generate_general_book(env, revise_of_book_id=book.id, commit=commit)
 
+    # Without a classification it would be a 15/1 General Book, which is not theirs to write.
     assert response.status_code == 403, response.text
-    assert response.json()["error"]["code"] == "SCOPED_ROLE_SERVICE_FORBIDDEN"
+    assert response.json()["error"]["code"] == "RECORD_TYPE_FORBIDDEN"
     revised = env.book(book.id)
     assert len(revised.versions) == 1
     assert revised.versions[-1].template_id == template_before

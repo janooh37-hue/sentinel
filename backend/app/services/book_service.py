@@ -60,6 +60,7 @@ from app.core.permissions import WRITE_CATEGORY_CAP_PREFIX, default_caps_for_rol
 from app.core.record_categories import (
     LEGACY_CATEGORY_RECORD_CATEGORY,
     SERVICE_RECORD_CATEGORY,
+    UNCATEGORIZED_SERVICES,
     record_gate_categories,
     record_services,
     service_filing_category,
@@ -67,7 +68,6 @@ from app.core.record_categories import (
 from app.core.roles import ADMIN_ROLE, FLEET_REPORTER_ROLE, INMATE_REPORTER_ROLE
 from app.core.scoped_roles import (
     LINE_MANAGER_ROLES,
-    category_exempt_services,
     is_scoped_role,
     routes_to_line_manager,
 )
@@ -552,6 +552,7 @@ def record_category_in_clause(codes: Collection[str]) -> ColumnElement[bool]:
         and_(
             Book.classification_code.is_not(None),
             Book.classification_code.in_(sorted(code_set)),
+            not_(services_clause(UNCATEGORIZED_SERVICES)),
         ),
         and_(Book.classification_code.is_(None), unclassified),
     )
@@ -571,7 +572,11 @@ def record_gate_category_in_clause(codes: Collection[str]) -> ColumnElement[bool
     )
     return or_(
         record_category_in_clause(code_set),
-        and_(retired, _stored_category_in_clause(code_set)),
+        and_(
+            retired,
+            _stored_category_in_clause(code_set),
+            not_(services_clause(UNCATEGORIZED_SERVICES)),
+        ),
     )
 
 
@@ -668,14 +673,14 @@ def _record_type_clause(db: Session, user: User) -> ColumnElement[bool] | None:
 
 
 def _category_gate_hidden_clause(user: User, denied_categories: set[str]) -> ColumnElement[bool]:
-    """SQL: the correlated Book is hidden by a denied record category. Services the
-    user's scoped role exempts from the category gate never are. Python mirror:
+    """SQL: the correlated Book is hidden by a denied record category. A General
+    Book never is from the person who wrote it. Python mirror:
     ``assert_record_type_visible``."""
-    hidden = record_gate_category_in_clause(denied_categories)
-    exempt = category_exempt_services(user)
-    if exempt:
-        hidden = and_(hidden, not_(services_clause(exempt)))
-    return hidden
+    # Null-safe: a Book without a creator is nobody's own, not unknown.
+    own_general_book = and_(
+        Book.created_by_user_id.is_not_distinct_from(user.id), service_clause("General Book")
+    )
+    return and_(record_gate_category_in_clause(denied_categories), not_(own_general_book))
 
 
 def user_visibility_clause(db: Session, user: User) -> ColumnElement[bool] | None:
@@ -712,7 +717,8 @@ def _paper_access_clause(db: Session, user: User) -> ColumnElement[bool]:
     """SQL: the Records open to ``user`` before the record level and direct sends.
 
     ``books.view`` opens the register; Books Ledger alone opens only what the
-    user wrote. Denied record types stay hidden either way. Python mirror:
+    user wrote. Denied record types stay hidden either way, except that a category
+    never hides the General Books the user wrote. Python mirror:
     ``_has_paper_access`` with ``assert_record_type_visible``."""
     record_types = _record_type_clause(db, user)
     type_ok = record_types if record_types is not None else true()
@@ -875,8 +881,13 @@ def require_record_type_access(
     category_id: str | None = None,
     service_id: str | None = None,
     classification_code: str | None = None,
+    own: bool = True,
 ) -> None:
-    """Require the user's effective dynamic caps for a record type."""
+    """Require the user's effective dynamic caps for a record type.
+
+    A General Book the person writes answers to its write category, not to what
+    they may read in Records. ``own=False`` is reading an unfiled one that someone
+    else generated, which answers to the reading category."""
     if category_id is not None and db.get(BookCategory, category_id) is None:
         raise NotFoundError(
             "BOOK_CATEGORY_NOT_FOUND",
@@ -889,8 +900,8 @@ def require_record_type_access(
         classification_code=classification_code,
         category_id=category_id,
     )
-    category_exempt = service_id is not None and service_id in category_exempt_services(user)
-    category_denied = not category_exempt and any(
+    writes_general_book = own and service_id == "General Book"
+    category_denied = not writes_general_book and any(
         f"books.category.{code}" not in caps for code in gate_categories
     )
     service_denied = service_id is not None and any(
@@ -916,14 +927,13 @@ def require_write_category(
 ) -> None:
     """Refuse rewriting a General Book in a category the user may not write in.
 
-    A revision keeps the Record's own classification, whatever the request says.
+    A revision keeps the Record's own classification, whatever the request says;
+    without one it is listed, and so written, under the General Book category.
     ``service_id`` is what the revision writes, which may turn a form into one."""
-    code = row.classification_code
-    if (
-        code is None
-        or perm_service.has_capability(db, user, f"{WRITE_CATEGORY_CAP_PREFIX}{code}")
-        or "General Book" not in (service_id, _record_service(db, row))
-    ):
+    code = row.classification_code or SERVICE_RECORD_CATEGORY["General Book"]
+    if perm_service.has_capability(
+        db, user, f"{WRITE_CATEGORY_CAP_PREFIX}{code}"
+    ) or "General Book" not in (service_id, _record_service(db, row)):
         return
     raise AppError(
         "RECORD_TYPE_FORBIDDEN", "You don't have access to this record type.", http_status=403
@@ -958,7 +968,7 @@ def assert_record_type_visible(db: Session, user: User, row: Book) -> None:
         category_id=row.category_id,
     )
     gate_services = record_services(service_id=service_id, category_id=row.category_id)
-    if service_id in category_exempt_services(user):
+    if service_id == "General Book" and row.created_by_user_id == user.id:
         # Mirrors ``_category_gate_hidden_clause``.
         denied_categories = set()
     if not denied_categories.isdisjoint(gate_categories) or not denied_services.isdisjoint(
