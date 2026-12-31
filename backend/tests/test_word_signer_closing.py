@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import zipfile
 from pathlib import Path
 
 import pytest
 from docx import Document as DocxFile
+from docx.oxml import OxmlElement
 from docx.shared import Pt
 from PIL import Image
 from sqlalchemy.orm import Session
@@ -201,6 +203,9 @@ def test_the_signers_own_closing_stays_as_the_author_wrote_it(
             ["نص", "", SIGNER, SIGNER_TITLE, "", "نسخة إلى:", "", ABSENT, ABSENT_TITLE], id="cc-gap"
         ),
         pytest.param([f"العقيد/ {SIGNER}", SIGNER_TITLE], id="rank"),
+        pytest.param([f"عقيد {SIGNER}", SIGNER_TITLE], id="bare-rank"),
+        pytest.param([f"العقيد الركن {SIGNER}", SIGNER_TITLE], id="two-ranks"),
+        pytest.param([f"ملازم أول {SIGNER}", SIGNER_TITLE], id="first-lieutenant"),
     ],
 )
 def test_a_name_that_does_not_close_the_letter_is_left_alone(desk: Desk, paper: list[str]) -> None:
@@ -214,12 +219,27 @@ def test_a_name_that_does_not_close_the_letter_is_left_alone(desk: Desk, paper: 
     [
         (f"العقيد/ {ABSENT}", "replace"),
         (f"العقيد {ABSENT}", "replace"),
+        (f"عقيد/ {ABSENT}", "replace"),
+        (f"العقيد ركن/ {ABSENT}", "replace"),
+        (f"الاسم/ {ABSENT}", "replace"),
+        (f"عن/ {ABSENT}", "replace"),
         (f"{ABSENT}.", "replace"),
         (f"\u200f{ABSENT}", "replace"),
         (f"{ABSENT}\n{ABSENT_TITLE}", "unclear"),
         ("سيف محمد الظاهري", "unclear"),
     ],
-    ids=["rank-slash", "rank", "full-stop", "direction-mark", "one-paragraph", "unknown-bare"],
+    ids=[
+        "rank-slash",
+        "rank",
+        "bare-rank",
+        "two-ranks",
+        "label",
+        "for",
+        "full-stop",
+        "direction-mark",
+        "one-paragraph",
+        "unknown-bare",
+    ],
 )
 @pytest.mark.parametrize("slot", [1, None], ids=["marked", "mark-lost"])
 def test_another_name_is_seen_however_it_is_typed(
@@ -375,6 +395,121 @@ def test_a_staff_table_naming_the_signer_does_not_hide_another_closing(desk: Des
     _table(desk, [[SIGNER, SIGNER_TITLE]], "", ABSENT, ABSENT_TITLE)
     assert desk.preview(book, version).action == "replace"
     assert desk.sign(book, version)[-2:] == [SIGNER, SIGNER_TITLE]
+
+
+@pytest.mark.parametrize("rows", [[["الوظيفة", "الاسم"], [ABSENT_TITLE, ABSENT]], [["1", ABSENT]]])
+@pytest.mark.parametrize("slot", [1, None], ids=["marked", "mark-lost"])
+def test_a_staff_table_at_the_end_is_left_alone(
+    desk: Desk, slot: int | None, rows: list[list[str]]
+) -> None:
+    book, version = desk.paper("نص الكتاب", "", slot=slot)
+    _table(desk, rows)
+    desk.sign(book, version)
+    assert _signed_table(desk, version) == rows
+
+
+def test_a_staff_table_after_the_signers_closing_is_left_alone(desk: Desk) -> None:
+    book, version = desk.paper("نص", "", SIGNER, SIGNER_TITLE)
+    _table(desk, [[ABSENT, ABSENT_TITLE]])
+    desk.sign(book, version)
+    assert _signed_table(desk, version) == [[ABSENT, ABSENT_TITLE]]
+
+
+def test_an_addressee_is_not_the_closing_of_a_letter_signed_without_a_name(desk: Desk) -> None:
+    paper = [ABSENT, ABSENT_TITLE, "", "نص الكتاب", ""]
+    book, version = desk.paper(*paper, slot=4)
+    assert desk.sign(book, version) == paper
+
+
+@pytest.mark.parametrize("line", ["صورة لجواز السفر", "نسخة لبطاقة الهوية"])
+def test_an_attachment_line_is_not_the_copy_list(desk: Desk, line: str) -> None:
+    book, version = desk.paper("نرفق لكم", line, "", ABSENT, ABSENT_TITLE)
+    assert desk.sign(book, version)[-2:] == [SIGNER, SIGNER_TITLE]
+
+
+@pytest.mark.parametrize("label", ["نسخة/ إلى:", "نسخ إلى:", "Copy to:", "صورة إلى:"])
+def test_the_copy_list_is_known_by_every_usual_label(desk: Desk, label: str) -> None:
+    book, version = desk.paper("نص", "", ABSENT, ABSENT_TITLE, "", label, SIGNER)
+    assert desk.sign(book, version) == ["نص", "", SIGNER, SIGNER_TITLE, "", label, SIGNER]
+
+
+@pytest.mark.parametrize(
+    ("paper", "slot"),
+    [
+        ([SIGNER, SIGNER_TITLE, "", "نص", "", "سيف محمد الظاهري"], 4),
+        (["نص", "", "سيف محمد الظاهري", "مدير إدارة العمليات", "", "المرفقات: كشف"], None),
+        (["نص", "", "سيف محمد الظاهري", "مدير إدارة", "العمليات"], None),
+    ],
+    ids=["signer-addressed", "enclosures", "title-on-two-lines"],
+)
+def test_an_unlisted_person_closing_the_letter_is_refused(
+    desk: Desk, paper: list[str], slot: int | None
+) -> None:
+    book, version = desk.paper(*paper, slot=slot)
+    assert desk.preview(book, version).action == "unclear"
+
+
+def test_the_letters_closing_phrase_is_not_a_name(desk: Desk) -> None:
+    paper = ["نص", "", "للتفضل بالعلم وإجراءاتكم"]
+    book, version = desk.paper(*paper, slot=1)
+    assert desk.sign(book, version) == paper
+
+
+def test_a_layout_table_with_the_signer_as_addressee_is_refused(desk: Desk) -> None:
+    book, version = desk.paper("")
+    _table(desk, [[SIGNER], [SIGNER_TITLE], ["نص"], [ABSENT], [ABSENT_TITLE]])
+    assert desk.preview(book, version).action == "unclear"
+
+
+def test_a_name_written_with_one_or_two_words_is_the_same_name(desk: Desk) -> None:
+    desk.entry.name_ar = "عبدالله علي سالم الكعبي"
+    desk.db.commit()
+    book, version = desk.paper("نص", "", "عبد الله علي الكعبي", SIGNER_TITLE, slot=1)
+    assert desk.preview(book, version).action == "keep"
+
+
+@pytest.mark.parametrize(
+    ("wrap", "action"),
+    [
+        ("ins", "replace"),
+        ("run-control", "replace"),
+        ("block-control", "unclear"),
+        ("nested", "unclear"),
+    ],
+)
+def test_a_closing_python_docx_does_not_list_is_still_seen(
+    desk: Desk, wrap: str, action: str
+) -> None:
+    book, version = desk.paper("نص", "", ABSENT, ABSENT_TITLE, slot=1)
+    source = desk.root / "paper.docx"
+    doc = DocxFile(str(source))
+    name, title = doc.paragraphs[2:4]
+    if wrap in {"ins", "run-control"}:
+        for paragraph in (name, title):
+            outer = OxmlElement("w:ins" if wrap == "ins" else "w:sdt")
+            inner = outer if wrap == "ins" else OxmlElement("w:sdtContent")
+            if inner is not outer:
+                outer.append(inner)
+            run = paragraph.runs[0]._r
+            run.addprevious(outer)
+            inner.append(run)
+    elif wrap == "block-control":
+        outer, inner = OxmlElement("w:sdt"), OxmlElement("w:sdtContent")
+        outer.append(inner)
+        name._p.addprevious(outer)
+        inner.extend([name._p, title._p])
+    else:
+        cell = doc.add_table(rows=1, cols=1).rows[0].cells[0]
+        inside = cell.add_table(rows=1, cols=1).rows[0].cells[0]
+        inside._tc.extend([name._p, title._p])
+    doc.save(str(source))
+    assert desk.preview(book, version).action == action
+    if action == "replace":
+        book_service.sign_book(desk.db, book.id, user_id=desk.user.id, version_id=version.id)
+        assert version.signed_pdf_path is not None
+        with zipfile.ZipFile(desk.root / version.signed_pdf_path) as signed:
+            xml = signed.read("word/document.xml").decode()
+        assert SIGNER in xml and SIGNER_TITLE in xml and ABSENT not in xml
 
 
 @pytest.mark.parametrize("active", [True, False], ids=["listed", "entry-since-removed"])

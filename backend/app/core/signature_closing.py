@@ -19,7 +19,6 @@ from typing import Any, Final, Literal
 
 from docx import Document
 from docx.oxml.ns import qn
-from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 from app.core._docx_helpers import wrap_paragraph_in_bookmark
@@ -28,35 +27,46 @@ from app.core.book_text import normalize_ar
 _MARK: Final = "GSSG_ManagerSignature"
 _NOISE: Final = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
 _PUNCTUATION: Final = re.compile(r"[.,،؛:;/\\()\-\u2013\u2014]+")
-# Compared after normalize_ar, which leaves one form of each of these letters.
-_CC: Final = re.compile(r"(?:نسخه|صوره)\s*(?:مع\s+التحيه\s*)?(?:الي\b|:|ل)|cc\b", re.IGNORECASE)
+# These run on normalize_ar text, which leaves one form of each letter.
+_CC: Final = re.compile(
+    r"(?:نسخه?|صوره?)\W*(?:مع\s+التحيه\W*)?(?:الي\b|:)|(?:cc|copy to)\b", re.IGNORECASE
+)
+_ENCLOSURES: Final = re.compile(r"(?:ال)?مرفق|attach|enclos", re.IGNORECASE)
+#: The letter's own closing phrases, which are never somebody's name.
+_PHRASE: Final = re.compile(r"للتفضل|وتفضلوا|تفضلوا|شاكرين|مع\s|والسلام|وشكرا|التوقيع|الاسم\W*$")
 _TITLE: Final = re.compile(
     r"(?:ع\s*[\\/.]\s*)?(?:ال)?(?:مدير|نائب|مساعد|رييس|رئيس|مشرف|مسوول|مسؤول|قايد|قائد|ضابط)"
     r"|(?:(?:acting|deputy|assistant|branch|project|general)\s+)*"
     r"(?:manager|director|supervisor|head)\b",
     re.IGNORECASE,
 )
+#: Compared without «ال».
 _RANKS: Final = frozenset(
     [
-        "السيد",
-        "السيده",
-        "المهندس",
-        "المهندسه",
-        "الدكتور",
-        "الدكتوره",
-        "الاستاذ",
-        "اللواء",
-        "العميد",
-        "العقيد",
-        "المقدم",
-        "الرايد",
-        "الرائد",
-        "النقيب",
-        "الملازم",
+        "سيد",
+        "سيده",
+        "مهندس",
+        "مهندسه",
+        "دكتور",
+        "دكتوره",
+        "استاذ",
+        "مستشار",
+        "لواء",
+        "عميد",
+        "عقيد",
+        "مقدم",
+        "رايد",
+        "رائد",
+        "نقيب",
+        "ملازم",
+        "وكيل",
+        "رقيب",
+        "عريف",
+        "مساعد",
+        "شرطي",
+        "ركن",
         "اول",
-        "الوكيل",
-        "الرقيب",
-        "المساعد",
+        "ثاني",
         "م",
         "د",
         "mr",
@@ -65,6 +75,7 @@ _RANKS: Final = frozenset(
         "dr",
         "eng",
         "col",
+        "lt",
         "capt",
         "major",
     ]
@@ -93,10 +104,10 @@ class Closing:
 class _Line:
     paragraph: Any
     text: str
-    #: Paragraphs a reader sees as one column: a stretch of the body, or one table cell.
-    group: int
-    #: The table the cell belongs to, with its row and column; None in the body.
-    cell: tuple[int, int, int] | None
+    #: The table cell a paragraph stands in, or the body: names and titles never cross it.
+    group: Any
+    #: The table with the cell's row and column; None in the body.
+    cell: tuple[Any, int, int] | None
     marked: bool
 
 
@@ -111,14 +122,25 @@ class _People:
         if not words:
             return "unknown"
         # An exact name decides before any tolerance: two managers may share most of theirs.
-        for names, who in ((self.signer, "signer"), (self.others, "other")):
-            if any("".join(words) == "".join(_name_words(name)) for name in names):
-                return who  # type: ignore[return-value]
-        if any(_near(words, _name_words(name)) for name in self.signer):
+        if any(words == _name_words(name) for name in self.signer):
             return "signer"
+        if any(words == _name_words(name) for name in self.others):
+            return "other"
+        # A short form that fits the signer and another manager gives way to the full name.
         if any(_middle_names_differ(words, _name_words(name)) for name in self.others):
             return "other"
-        return "unknown"
+        return (
+            "signer" if any(_near(words, _name_words(name)) for name in self.signer) else "unknown"
+        )
+
+    def mentions_other(self, line: str) -> bool:
+        words = _name_words(line)
+        return any(
+            words[i : i + len(name)] == name
+            for name in map(_name_words, self.others)
+            if len(name) > 1
+            for i in range(len(words) - len(name) + 1)
+        )
 
     def is_title(self, text: str) -> bool:
         words = _words(text)
@@ -139,8 +161,19 @@ def _words(text: str) -> list[str]:
 
 
 def _name_words(text: str) -> list[str]:
-    words = _words(text)
-    while len(words) > 2 and words[0] in _RANKS:
+    """The words of a name, without a label or rank before it: «العقيد الركن/ فلان»."""
+    label, separator, rest = text.rpartition("/")
+    if not separator:
+        label, separator, rest = text.rpartition(":")
+    if separator and len(_words(label)) <= 3 and len(_words(rest)) > 1:
+        text = rest
+    words: list[str] = []
+    for word in _words(text):
+        if words and words[-1] == "عبد":
+            words[-1] += word  # عبد الله and عبدالله are one name
+        else:
+            words.append(word)
+    while len(words) > 2 and words[0].removeprefix("ال") in _RANKS:
         words.pop(0)
     return words
 
@@ -172,39 +205,62 @@ def is_same_person(name: str, names: Sequence[str]) -> bool:
     return any(_near(_name_words(name), _name_words(other)) for other in names)
 
 
+def _own_nodes(paragraph: Any, tag: str) -> list[Any]:
+    """*tag* elements of this paragraph, tracked insertions and content controls included,
+    but not those of a text box anchored in it."""
+    return [
+        node
+        for node in paragraph.iter(qn(tag))
+        if next(node.iterancestors(qn("w:p")), None) is paragraph
+    ]
+
+
+def _text(paragraph: Any) -> str:
+    parts: list[str] = []
+    for node in paragraph.iter(qn("w:t"), qn("w:br"), qn("w:cr"), qn("w:tab")):
+        if next(node.iterancestors(qn("w:p")), None) is paragraph:
+            parts.append(
+                node.text or ""
+                if node.tag == qn("w:t")
+                else " "
+                if node.tag == qn("w:tab")
+                else "\n"
+            )
+    return "".join(parts).strip()
+
+
 def _read_lines(doc: Any) -> list[_Line]:
-    """Every paragraph in reading order, tables where they stand, merged cells once."""
+    """Every paragraph in reading order, wherever it stands: also in nested tables, content
+    controls and text boxes, which python-docx does not list."""
     lines: list[_Line] = []
-    group = tables = 0
-
-    def add(paragraph: Any, cell: tuple[int, int, int] | None) -> None:
-        marked = any(
-            start.get(qn("w:name")) == _MARK for start in paragraph._p.iter(qn("w:bookmarkStart"))
-        )
-        lines.append(_Line(paragraph, paragraph.text.strip(), group, cell, marked))
-
-    for block in doc.iter_inner_content():
-        if isinstance(block, Paragraph):
-            add(block, None)
-        elif isinstance(block, Table):
-            tables += 1
-            seen: set[Any] = set()
-            for row_index, row in enumerate(block.rows):
-                for column, cell in enumerate(row.cells):
-                    if cell._tc in seen:
-                        continue
-                    seen.add(cell._tc)
-                    group += 1
-                    for paragraph in cell.paragraphs:
-                        add(paragraph, (tables, row_index, column))
-            group += 1
+    body = doc.element.body
+    for p in body.iter(qn("w:p")):
+        if any(a.tag.endswith("}Fallback") for a in p.iterancestors()):
+            continue  # the same text box again, for old versions of Word
+        tc = next(p.iterancestors(qn("w:tc")), None)
+        cell = None
+        if tc is not None:
+            row = next(tc.iterancestors(qn("w:tr")))
+            table = next(row.iterancestors(qn("w:tbl")))
+            column = 0
+            for before in row.iter(qn("w:tc")):
+                if before is tc:
+                    break
+                if next(before.iterancestors(qn("w:tr"))) is row:
+                    span = before.find(f"{qn('w:tcPr')}/{qn('w:gridSpan')}")
+                    column += int(span.get(qn("w:val"))) if span is not None else 1
+            cell = (table, list(table.iter(qn("w:tr"))).index(row), column)
+        box = next((a for a in p.iterancestors() if a.tag == qn("w:txbxContent")), None)
+        marked = any(s.get(qn("w:name")) == _MARK for s in _own_nodes(p, "w:bookmarkStart"))
+        group = tc if tc is not None else box if box is not None else body
+        lines.append(_Line(Paragraph(p, doc._body), _text(p), group, cell, marked))
     return lines
 
 
 def _title_under(lines: list[_Line], at: int, people: _People) -> tuple[int | None, bool]:
     """The title belonging to the name at *at*, and whether the block reads one way only."""
     name = lines[at]
-    column = [i for i in range(at + 1, len(lines)) if lines[i].group == name.group]
+    column = [i for i in range(at + 1, len(lines)) if lines[i].group is name.group]
     below = next((i for i in column[:3] if lines[i].text), None)
     if below is None and name.cell is not None and not any(lines[i].text for i in column):
         table, row, col = name.cell
@@ -218,19 +274,26 @@ def _title_under(lines: list[_Line], at: int, people: _People) -> tuple[int | No
         return None, below > at + 1
     wraps = (
         below + 1 < len(lines)
-        and lines[below + 1].group == lines[below].group
+        and lines[below + 1].group is lines[below].group
         and lines[below + 1].text
         and not _CC.match(normalize_ar(lines[below + 1].text))
     )
     return below, people.is_known_title(lines[below].text) or not wraps
 
 
+def _signable(paragraph: Any) -> bool:
+    """Whether the signature can be placed here: in the body or a cell of a body table."""
+    parents = [a.tag for a in paragraph._p.iterancestors()]
+    known = {qn(tag) for tag in ("w:tc", "w:tr", "w:tbl", "w:body", "w:document")}
+    return set(parents) <= known and parents.count(qn("w:tbl")) <= 1
+
+
 def _replaceable(lines: list[_Line], at: int, people: _People) -> Closing:
     name = lines[at]
     title, understood = _title_under(lines, at, people)
-    if not understood or "\n" in name.text:
+    if not understood or "\n" in name.text or not _signable(name.paragraph):
         return Closing("unclear", name.text.splitlines()[0])
-    above = lines[at - 1] if at and lines[at - 1].group == name.group else name
+    above = lines[at - 1] if at and lines[at - 1].group is name.group else name
     return Closing(
         "replace",
         name.text,
@@ -247,88 +310,112 @@ def _who_wrote(line: _Line, people: _People) -> Who:
     return "signer" if "signer" in found else "other" if "other" in found else "unknown"
 
 
-def _looks_like_a_name(text: str) -> bool:
-    return len(_name_words(text)) in range(2, _MAX_NAME_WORDS + 1) and not re.search(
-        r"[\d:/،,]", text
+def _looks_like_a_name(text: str, people: _People) -> bool:
+    return (
+        len(_name_words(text)) in range(2, _MAX_NAME_WORDS + 1)
+        and not re.search(r"\d|[،,]", text)
+        and not people.is_title(text)
+        and not any(rule.match(normalize_ar(text)) for rule in (_PHRASE, _ENCLOSURES, _CC))
     )
+
+
+def _text_after(lines: list[_Line], at: int, title: int | None) -> bool:
+    """Whether the letter goes on after this block, beyond its list of enclosures."""
+    rest = lines[(at if title is None else max(at, title)) + 1 :]
+    return any(line.text and not _ENCLOSURES.match(normalize_ar(line.text)) for line in rest)
+
+
+def _in_a_list(lines: list[_Line], at: int) -> bool:
+    """A name in a table row with other entries is a list entry, not a signature."""
+    cell = lines[at].cell
+    return cell is not None and any(
+        line.text
+        and line.cell is not None
+        and line.cell[:2] == cell[:2]
+        and line.cell[2] != cell[2]
+        for line in lines
+    )
+
+
+def _read_slot(lines: list[_Line], mark: int, people: _People) -> Closing | None:
+    """The closing under the template's signature mark. None when the mark was moved or
+    the author left the slot empty."""
+    filled = [i for i in range(mark, len(lines)) if lines[i].group is lines[mark].group]
+    filled = [i for i in filled if lines[i].text]
+    if filled and filled[0] == mark and _who_wrote(lines[mark], people) == "unknown":
+        if people.mentions_other(lines[mark].text):
+            return Closing("unclear", lines[mark].text)
+        filled = filled[1:]  # the author's text ran into the marked line
+    if not filled:
+        return None
+    at = filled[0]
+    line = lines[at]
+    who = _who_wrote(line, people)
+    if who == "signer":
+        return Closing("keep")
+    if who == "other":
+        return _replaceable(lines, at, people)
+    # Plain text with more text under it is the letter going on, not a name.
+    if _looks_like_a_name(line.text, people) and (
+        _title_under(lines, at, people)[0] is not None or not _text_after(lines, at, None)
+    ):
+        return Closing("unclear", line.text)
+    if len(_words(line.text)) <= _MAX_TITLE_WORDS and people.mentions_other(line.text):
+        return Closing("unclear", line.text)
+    return None
 
 
 def _read(doc: Any, people: _People) -> Closing:
     lines = _read_lines(doc)
     mark = next((i for i, line in enumerate(lines) if line.marked), None)
+    start = mark if mark is not None else -1
     label = next(
-        (
-            i
-            for i, line in enumerate(lines)
-            if i > (mark if mark is not None else -1) and _CC.match(normalize_ar(line.text))
-        ),
+        (i for i, x in enumerate(lines) if i > start and _CC.match(normalize_ar(x.text))),
         len(lines),
     )
     lines = lines[:label]
+    if mark is not None and (slot := _read_slot(lines, mark, people)) is not None:
+        return slot
 
-    unknown_at_mark: Closing | None = None
-    if mark is not None:
-        slot = [i for i in range(mark, len(lines)) if lines[i].group == lines[mark].group]
-        filled = [i for i in slot if lines[i].text]
-        if filled and filled[0] == mark and _who_wrote(lines[mark], people) == "unknown":
-            filled = filled[1:]  # the author's text ran into the marked line
-        if filled:
-            at = filled[0]
-            who = _who_wrote(lines[at], people)
-            if who == "signer":
-                return Closing("keep")
-            if who == "other":
-                return _replaceable(lines, at, people)
-            if not people.is_title(lines[at].text) and _looks_like_a_name(lines[at].text):
-                title, _ = _title_under(lines, at, people)
-                if title is not None or len(filled) == 1:
-                    unknown_at_mark = Closing("unclear", lines[at].text)
-
-    # (index, who, has a title) of every name that could close the paper.
-    names: list[tuple[int, Who, bool]] = []
+    # (index, who, title) of every name that could close the paper.
+    names: list[tuple[int, Who, int | None]] = []
     for at, line in enumerate(lines):
         if not line.text:
             continue
         who = _who_wrote(line, people)
-        title = _title_under(lines, at, people)[0]
+        title, understood = _title_under(lines, at, people)
         if who != "unknown":
-            names.append((at, who, title is not None or "\n" in line.text))
-        elif (
-            title is not None
-            and line.cell is None
-            and not people.is_title(line.text)
-            and _looks_like_a_name(line.text)
-            and not any(rest.text for rest in lines[title + 1 :])
-        ):
-            names.append((at, "unknown", True))
+            if title is not None or not _in_a_list(lines, at):
+                names.append((at, who, title))
+        elif title is not None and _looks_like_a_name(line.text, people):
+            end = title if understood else title + 1  # a title on two lines
+            if not _text_after(lines, at, end):
+                names.append((at, who, title))
     if not names:
-        # Nobody's name closes the paper: there is none to correct.
-        return unknown_at_mark or Closing("keep")
+        return Closing("keep")  # nobody's name closes the paper: there is none to correct
 
-    at, who, _titled = names[-1]
-    last = lines[at]
-    if who == "unknown":
-        return Closing("unclear", last.text)
-    earlier = names[:-1]
+    at, who, title = names[-1]
+    last, earlier = lines[at], names[:-1]
     if who == "signer":
-        closes_elsewhere = last.cell is not None and next(
-            (lines[i] for i, other, titled in earlier if other == "other" and titled), None
-        )
-        if closes_elsewhere and closes_elsewhere.cell is None:
-            return Closing("unclear", closes_elsewhere.text)
+        # The signer listed in a table under somebody else's closing does not sign there.
+        body = next((lines[i] for i, w, _ in reversed(earlier) if lines[i].cell is None), None)
+        if last.cell is not None and body is not None and _who_wrote(body, people) == "other":
+            return Closing("unclear", body.text.splitlines()[0])
         return Closing("keep")
+    if who == "unknown":
+        return Closing("unclear", last.text.splitlines()[0])
     if last.cell is not None and any(
-        other == "signer" and (cell := lines[i].cell) is not None and cell[0] == last.cell[0]
-        for i, other, _ in earlier
+        w == "signer" and (cell := lines[i].cell) is not None and cell[:2] == last.cell[:2]
+        for i, w, _ in earlier
     ):
         return Closing("keep")  # two signatories side by side, and the signer is one of them
-    closing = _replaceable(lines, at, people)
-    end = max(
-        i for i, line in enumerate(lines) if i == at or line.paragraph is closing.title_paragraph
-    )
-    if any(titled for _, _, titled in earlier) or any(rest.text for rest in lines[end + 1 :]):
+    if _text_after(lines, at, title):
+        # Above an empty signature slot it is the addressee. Without the slot, who can tell?
+        addressee = mark is not None and mark > at
+        return Closing("keep") if addressee else Closing("unclear", last.text.splitlines()[0])
+    if any(t is not None or "\n" in lines[i].text for i, _, t in earlier):
         return Closing("unclear", last.text.splitlines()[0])
-    return closing
+    return _replaceable(lines, at, people)
 
 
 def read_closing(
@@ -344,11 +431,7 @@ def read_closing(
 
 def _set_text(paragraph: Any, text: str) -> bool:
     """Replace the words of *paragraph*, keeping the formatting of its longest run."""
-    nodes = [
-        node
-        for node in paragraph._p.iter(qn("w:t"))
-        if next(node.iterancestors(qn("w:p")), None) is paragraph._p
-    ]
+    nodes = _own_nodes(paragraph._p, "w:t")
     if not nodes:
         return False
     keep = max(nodes, key=lambda node: len(node.text or ""))
