@@ -3279,7 +3279,13 @@ def signed_closing(
         name for name in (*signer_names, *(n for m in own for n in (m.name_ar, m.name_en))) if name
     )
     others = tuple(
-        name for m in managers if m not in own for name in (m.name_ar, m.name_en) if name
+        name
+        for m in managers
+        if m not in own
+        for name in (m.name_ar, m.name_en)
+        # Without a linked entry of their own, one under their name is theirs, not linked yet.
+        if name
+        and (own or m.user_id is not None or not signature_closing.is_same_person(name, signer))
     )
     # The default is a short form of a real manager's name, not one more person.
     if not signature_closing.is_same_person(DEFAULT_MANAGER_NAME, signer):

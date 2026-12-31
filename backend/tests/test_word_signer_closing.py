@@ -427,7 +427,9 @@ def test_an_attachment_line_is_not_the_copy_list(desk: Desk, line: str) -> None:
     assert desk.sign(book, version)[-2:] == [SIGNER, SIGNER_TITLE]
 
 
-@pytest.mark.parametrize("label", ["نسخة/ إلى:", "نسخ إلى:", "Copy to:", "صورة إلى:"])
+@pytest.mark.parametrize(
+    "label", ["نسخة/ إلى:", "نسخ إلى:", "Copy to:", "صورة إلى:", "نسخة لكل من:"]
+)
 def test_the_copy_list_is_known_by_every_usual_label(desk: Desk, label: str) -> None:
     book, version = desk.paper("نص", "", ABSENT, ABSENT_TITLE, "", label, SIGNER)
     assert desk.sign(book, version) == ["نص", "", SIGNER, SIGNER_TITLE, "", label, SIGNER]
@@ -449,10 +451,88 @@ def test_an_unlisted_person_closing_the_letter_is_refused(
     assert desk.preview(book, version).action == "unclear"
 
 
-def test_the_letters_closing_phrase_is_not_a_name(desk: Desk) -> None:
-    paper = ["نص", "", "للتفضل بالعلم وإجراءاتكم"]
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "للتفضل بالعلم وإجراءاتكم",
+        "ولكم جزيل الشكر والتقدير",
+        "وتقبلوا فائق الاحترام والتقدير",
+        "هذا للعلم والإحاطة",
+    ],
+)
+@pytest.mark.parametrize("title", [[], ["مدير الفرع"]], ids=["alone", "over-a-title"])
+def test_the_letters_closing_phrase_is_not_a_name(
+    desk: Desk, phrase: str, title: list[str]
+) -> None:
+    paper = ["نص", "", phrase, *title]
     book, version = desk.paper(*paper, slot=1)
     assert desk.sign(book, version) == paper
+
+
+@pytest.mark.parametrize(
+    "title", ["منسق العمليات", "أخصائي الموارد البشرية", "قسم العمليات", "Operations Manager"]
+)
+def test_an_unlisted_person_with_any_title_is_refused(desk: Desk, title: str) -> None:
+    book, version = desk.paper("نص", "", "سيف محمد الظاهري", title, slot=1)
+    assert desk.preview(book, version).action == "unclear"
+
+
+@pytest.mark.parametrize("slot", [1, None], ids=["marked", "mark-lost"])
+@pytest.mark.parametrize("gap", [[], [""]], ids=["together", "apart"])
+def test_a_title_typed_over_the_name_is_replaced_with_it(
+    desk: Desk, slot: int | None, gap: list[str]
+) -> None:
+    book, version = desk.paper("نص", "", ABSENT_TITLE, *gap, ABSENT, slot=slot)
+    assert desk.sign(book, version) == ["نص", "", SIGNER_TITLE, *gap, SIGNER]
+    assert version.signed_pdf_path is not None
+    signed = DocxFile(str(desk.root / version.signed_pdf_path)).paragraphs
+    assert "w:drawing" in signed[1]._p.xml
+
+
+@pytest.mark.parametrize("line", [f"{ABSENT} - {ABSENT_TITLE}", f"{ABSENT_TITLE}/ {ABSENT}"])
+@pytest.mark.parametrize("slot", [1, None], ids=["marked", "mark-lost"])
+def test_another_name_and_title_on_one_line_is_refused(
+    desk: Desk, slot: int | None, line: str
+) -> None:
+    book, version = desk.paper("نص", "", line, slot=slot)
+    assert desk.preview(book, version).action == "unclear"
+
+
+@pytest.mark.parametrize("before", [True, False], ids=["above-the-slot", "below-the-slot"])
+def test_a_list_of_names_is_left_alone(desk: Desk, before: bool) -> None:
+    rows = [["الأسماء"], ["راشد سعيد الشامسي"], [ABSENT]]
+    book, version = desk.paper("نص الكتاب", "", slot=1)
+    _table(desk, rows)
+    if before:
+        source = desk.root / "paper.docx"
+        doc = DocxFile(str(source))
+        doc.paragraphs[0]._p.addnext(doc.tables[0]._tbl)
+        doc.save(str(source))
+    desk.sign(book, version)
+    assert _signed_table(desk, version) == rows
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "ناصر بن علي الكعبي",
+        "ناصرعلي سالم الكعبي",
+        f"{SIGNER} - مدير الفرع",
+        f"مدير الفرع/ {SIGNER}",
+    ],
+)
+def test_the_signers_name_is_known_in_every_usual_form(desk: Desk, typed: str) -> None:
+    book, version = desk.paper("نص", "", typed, SIGNER_TITLE, slot=1)
+    assert desk.preview(book, version).action == "keep"
+
+
+def test_the_signers_own_entry_counts_before_it_is_linked(desk: Desk) -> None:
+    desk.entry.user_id = None
+    desk.db.add(Employee(id="G7002", name_en="Nasser", name_ar="ناصر علي سالم حمد الكعبي"))
+    desk.user.employee_id = "G7002"
+    desk.db.commit()
+    book, version = desk.paper("نص", "", SIGNER, SIGNER_TITLE, slot=1)
+    assert desk.preview(book, version).action == "keep"
 
 
 def test_a_layout_table_with_the_signer_as_addressee_is_refused(desk: Desk) -> None:

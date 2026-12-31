@@ -29,15 +29,18 @@ _NOISE: Final = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
 _PUNCTUATION: Final = re.compile(r"[.,،؛:;/\\()\-\u2013\u2014]+")
 # These run on normalize_ar text, which leaves one form of each letter.
 _CC: Final = re.compile(
-    r"(?:نسخه?|صوره?)\W*(?:مع\s+التحيه\W*)?(?:الي\b|:)|(?:cc|copy to)\b", re.IGNORECASE
+    r"(?:نسخه?|صوره?)\W*(?:مع\s+التحيه\W*)?(?:الي\b|:|لكل\s+من\b|للسيد|للساد)|(?:cc|copy to)\b",
+    re.IGNORECASE,
 )
 _ENCLOSURES: Final = re.compile(r"(?:ال)?مرفق|attach|enclos", re.IGNORECASE)
 #: The letter's own closing phrases, which are never somebody's name.
-_PHRASE: Final = re.compile(r"للتفضل|وتفضلوا|تفضلوا|شاكرين|مع\s|والسلام|وشكرا|التوقيع|الاسم\W*$")
+_PHRASE: Final = re.compile(
+    r"للتفضل|و?تفضلوا|و?تقبلوا|ولكم|شاكرين|مع\s|والسلام|هذا\s|ولا\s|التوقيع|الاسم\W*$"
+    r"|.*\b(?:ال)?(?:شكر|احترام|تقدير|احاطه|تحيه)\b|.*\bللعلم\b"
+)
 _TITLE: Final = re.compile(
     r"(?:ع\s*[\\/.]\s*)?(?:ال)?(?:مدير|نائب|مساعد|رييس|رئيس|مشرف|مسوول|مسؤول|قايد|قائد|ضابط)"
-    r"|(?:(?:acting|deputy|assistant|branch|project|general)\s+)*"
-    r"(?:manager|director|supervisor|head)\b",
+    r"|(?:[a-z&]+\s+){0,5}(?:manager|director|supervisor|head|officer)\b",
     re.IGNORECASE,
 )
 #: Compared without «ال».
@@ -122,9 +125,10 @@ class _People:
         if not words:
             return "unknown"
         # An exact name decides before any tolerance: two managers may share most of theirs.
-        if any(words == _name_words(name) for name in self.signer):
+        joined = "".join(words)
+        if any(joined == "".join(_name_words(name)) for name in self.signer):
             return "signer"
-        if any(words == _name_words(name) for name in self.others):
+        if any(joined == "".join(_name_words(name)) for name in self.others):
             return "other"
         # A short form that fits the signer and another manager gives way to the full name.
         if any(_middle_names_differ(words, _name_words(name)) for name in self.others):
@@ -169,6 +173,8 @@ def _name_words(text: str) -> list[str]:
         text = rest
     words: list[str] = []
     for word in _words(text):
+        if word in {"بن", "بنت", "ابن"}:
+            continue
         if words and words[-1] == "عبد":
             words[-1] += word  # عبد الله and عبدالله are one name
         else:
@@ -259,6 +265,29 @@ def _read_lines(doc: Any) -> list[_Line]:
 
 def _title_under(lines: list[_Line], at: int, people: _People) -> tuple[int | None, bool]:
     """The title belonging to the name at *at*, and whether the block reads one way only."""
+    below, understood = _title_below(lines, at, people)
+    if below is None and understood:
+        return _title_above(lines, at, people), True
+    return below, understood
+
+
+def _title_above(lines: list[_Line], at: int, people: _People) -> int | None:
+    """A title typed over the name, unless it belongs to a name of its own."""
+    column = [i for i in range(at) if lines[i].group is lines[at].group]
+    above = next((i for i in reversed(column[-3:]) if lines[i].text), None)
+    if above is None or len(_parts(lines[above].text, people)) > 1:
+        return None
+    if not people.is_title(lines[above].text):
+        return None
+    owner = lines[above - 1] if above and lines[above - 1].group is lines[at].group else None
+    if owner is not None and (
+        _who_wrote(owner, people) != "unknown" or _looks_like_a_name(owner.text, people)
+    ):
+        return None
+    return above
+
+
+def _title_below(lines: list[_Line], at: int, people: _People) -> tuple[int | None, bool]:
     name = lines[at]
     column = [i for i in range(at + 1, len(lines)) if lines[i].group is name.group]
     below = next((i for i in column[:3] if lines[i].text), None)
@@ -291,9 +320,10 @@ def _signable(paragraph: Any) -> bool:
 def _replaceable(lines: list[_Line], at: int, people: _People) -> Closing:
     name = lines[at]
     title, understood = _title_under(lines, at, people)
-    if not understood or "\n" in name.text or not _signable(name.paragraph):
+    if not understood or len(_parts(name.text, people)) > 1 or not _signable(name.paragraph):
         return Closing("unclear", name.text.splitlines()[0])
-    above = lines[at - 1] if at and lines[at - 1].group is name.group else name
+    top = at if title is None else min(at, title)
+    above = lines[top - 1] if top and lines[top - 1].group is name.group else lines[top]
     return Closing(
         "replace",
         name.text,
@@ -304,9 +334,18 @@ def _replaceable(lines: list[_Line], at: int, people: _People) -> Closing:
     )
 
 
+def _parts(text: str, people: _People) -> list[str]:
+    """One paragraph may hold name and title: on two lines (Shift+Enter), with a dash
+    between them, or as «title/ name»."""
+    parts = [part for part in re.split(r"\n|\s[-\u2013\u2014]\s", text) if part.strip()]
+    label, slash, name = text.partition("/")
+    if len(parts) == 1 and slash and name.strip() and people.is_title(label):
+        return [label, name]
+    return parts
+
+
 def _who_wrote(line: _Line, people: _People) -> Who:
-    """A paragraph may hold name and title on separate lines (Shift+Enter)."""
-    found = {people.who(part) for part in line.text.splitlines() if part.strip()}
+    found = {people.who(part) for part in _parts(line.text, people)}
     return "signer" if "signer" in found else "other" if "other" in found else "unknown"
 
 
@@ -326,13 +365,10 @@ def _text_after(lines: list[_Line], at: int, title: int | None) -> bool:
 
 
 def _in_a_list(lines: list[_Line], at: int) -> bool:
-    """A name in a table row with other entries is a list entry, not a signature."""
+    """A name without a title, among other entries of a table, is on a list."""
     cell = lines[at].cell
     return cell is not None and any(
-        line.text
-        and line.cell is not None
-        and line.cell[:2] == cell[:2]
-        and line.cell[2] != cell[2]
+        line.text and line.cell is not None and line.cell[0] is cell[0] and line.cell != cell
         for line in lines
     )
 
@@ -355,11 +391,17 @@ def _read_slot(lines: list[_Line], mark: int, people: _People) -> Closing | None
         return Closing("keep")
     if who == "other":
         return _replaceable(lines, at, people)
-    # Plain text with more text under it is the letter going on, not a name.
-    if _looks_like_a_name(line.text, people) and (
-        _title_under(lines, at, people)[0] is not None or not _text_after(lines, at, None)
+    # A name-like line with a title or one short line under it closes the paper, unless a
+    # name we know does so further down: then it was the letter going on.
+    if _looks_like_a_name(line.text, people) and not any(
+        _who_wrote(lines[i], people) != "unknown" for i in filled[1:]
     ):
-        return Closing("unclear", line.text)
+        under = lines[at + 1].text if at + 1 < len(lines) else ""
+        short = 0 < len(_words(under)) <= _MAX_NAME_WORDS and not re.search(r"\d", under)
+        if short or _title_below(lines, at, people)[0] is not None:
+            return Closing("unclear", line.text)
+        if not _text_after(lines, at, None):
+            return Closing("unclear", line.text)
     if len(_words(line.text)) <= _MAX_TITLE_WORDS and people.mentions_other(line.text):
         return Closing("unclear", line.text)
     return None
@@ -385,8 +427,20 @@ def _read(doc: Any, people: _People) -> Closing:
         who = _who_wrote(line, people)
         title, understood = _title_under(lines, at, people)
         if who != "unknown":
-            if title is not None or not _in_a_list(lines, at):
+            listed = (
+                line.cell is not None
+                and title is None
+                and (_in_a_list(lines, at) or (mark is not None and lines[mark].cell is None))
+            )
+            if not listed:
                 names.append((at, who, title))
+        elif (
+            len(_words(line.text)) <= _MAX_TITLE_WORDS
+            and people.mentions_other(line.text)
+            and not _in_a_list(lines, at)
+            and not _text_after(lines, at, None)
+        ):
+            names.append((at, who, title))
         elif title is not None and _looks_like_a_name(line.text, people):
             end = title if understood else title + 1  # a title on two lines
             if not _text_after(lines, at, end):
@@ -413,7 +467,7 @@ def _read(doc: Any, people: _People) -> Closing:
         # Above an empty signature slot it is the addressee. Without the slot, who can tell?
         addressee = mark is not None and mark > at
         return Closing("keep") if addressee else Closing("unclear", last.text.splitlines()[0])
-    if any(t is not None or "\n" in lines[i].text for i, _, t in earlier):
+    if any(t is not None or len(_parts(lines[i].text, people)) > 1 for i, _, t in earlier):
         return Closing("unclear", last.text.splitlines()[0])
     return _replaceable(lines, at, people)
 
