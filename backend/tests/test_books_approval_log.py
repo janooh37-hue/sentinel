@@ -1190,14 +1190,25 @@ def test_sign_api_accepts_note_and_rejects_over_limit_before_signing(api_db, mon
     monkeypatch.setattr(book_service, "sign_book", sign)
     client = _client(api_db, signer)
     endpoint = f"/api/v1/books/{book.id}/sign"
-    too_long = client.post(endpoint, json={"version_id": 1, "note": "x" * 1001})
-    assert too_long.status_code == 422, too_long.text
+    for invalid in ({"note": "x" * 1001}, {"confirmed_closing": "not-a-digest"}):
+        rejected = client.post(endpoint, json={"version_id": 1, **invalid})
+        assert rejected.status_code == 422, rejected.text
     sign.assert_not_called()
-    for note in (None, "x" * 1000):
-        result = client.post(endpoint, json={"version_id": 1, "note": note})
+    for note, extra in (
+        (None, {}),
+        ("x" * 1000, {}),
+        ("Reviewed", {"confirmed_closing": "a" * 64}),
+    ):
+        result = client.post(endpoint, json={"version_id": 1, "note": note, **extra})
         assert result.status_code == 200, result.text
         sign.assert_called_with(
-            api_db, book.id, user_id=signer.id, version_id=1, note=note, package_revision=None
+            api_db,
+            book.id,
+            user_id=signer.id,
+            version_id=1,
+            note=note,
+            package_revision=None,
+            confirmed_closing=extra.get("confirmed_closing"),
         )
 
 
