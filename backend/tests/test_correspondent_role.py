@@ -170,6 +170,20 @@ def test_writes_only_general_books_and_reports_in_three_categories(
     assert raw.status_code == 403, raw.text
 
 
+def test_palette_offers_only_forms_the_author_can_write(env: FleetEnv, guard: User) -> None:
+    client = env.client(guard)
+
+    def forms(query: str) -> set[str]:
+        result = client.get(f"{API}/search/palette", params={"q": query}).json()
+        return {a["path"] for a in result["actions"] if a["path"].startswith("/services/")}
+
+    assert "/services/leave_application" not in forms("")
+    assert not forms("leave")
+    assert forms("letter") == {"/services/general_book"}
+    perm_service.set_user_override(env.db, guard.id, "books.author", "deny")
+    assert not forms("letter")
+
+
 def test_an_administrator_can_add_a_service_for_one_person(env: FleetEnv, guard: User) -> None:
     perm_service.set_user_override(
         env.db, guard.id, "books.service.Leave Application Form", "grant"
@@ -196,6 +210,11 @@ def test_opens_only_their_own_papers(env: FleetEnv, guard: User) -> None:
     ):
         assert client.get(path).status_code in (403, 404), path
     assert client.get(f"{API}/books", params={"q": foreign.ref_number}).json()["items"] == []
+    # Both papers match the same subject. Search must apply the same access as opening them.
+    matches = client.get(f"{API}/search/palette", params={"q": own.subject}).json()
+    assert [r["path"] for r in matches["records"]] == [f"/books/{own.id}"]
+    by_ref = client.get(f"{API}/search/palette", params={"q": foreign.ref_number}).json()
+    assert by_ref["records"] == []
 
 
 # ─── The name on a Report ─────────────────────────────────────────────────────

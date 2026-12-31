@@ -166,8 +166,7 @@ _ACTIONS: tuple[_ActionEntry, ...] = (
         "/services/general_book",
         ("new letter", "letter", "paper"),
         ("كتاب جديد", "كتاب"),
-        # Starting the Word session reserves a reference. Finishing it needs edit.
-        ("documents.generate", "books.create", "books.edit", "books.service.General Book"),
+        ("documents.generate", "books.create", "books.service.General Book"),
     ),
     _ActionEntry(
         "open_scans",
@@ -201,7 +200,10 @@ def _action_allowed(
         category = SERVICE_RECORD_CATEGORY["Leave Application Form"]
         return papers and f"books.category.{category}" in caps
     if action.key == "new_letter":
-        return papers and any(
+        # The writer must also be able to finish their own Word session.
+        if not papers or not book_service.may_author(db, user):
+            return False
+        return any(
             f"books.category.{item.code}" in caps and f"books.writecategory.{item.code}" in caps
             for item in CLASSIFICATIONS
         )
