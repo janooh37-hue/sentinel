@@ -743,22 +743,8 @@
       {
         "key": "manager_id",
         "type": "manager_picker",
-        "label_en": "Verifier / Project Manager",
-        "label_ar": "المراجع / مدير المشروع",
-        "required": false
-      },
-      {
-        "key": "hand_sign_employee",
-        "type": "hand_sign_checkbox",
-        "label_en": "Embed my saved signature",
-        "label_ar": "تضمين توقيعي المحفوظ",
-        "required": false
-      },
-      {
-        "key": "employee_sig_path",
-        "type": "signature",
-        "label_en": "Employee Signature",
-        "label_ar": "توقيع الموظف",
+        "label_en": "Center Manager",
+        "label_ar": "مدير المركز",
         "required": false
       }
     ]
@@ -787,8 +773,8 @@
       {
         "key": "manager_id",
         "type": "manager_picker",
-        "label_en": "Verifier / Project Manager",
-        "label_ar": "المراجع / مدير المشروع",
+        "label_en": "Center Manager",
+        "label_ar": "مدير المركز",
         "required": false
       }
     ]

@@ -118,15 +118,15 @@
       "form": "Material Request Form",
       "paper": "protect",
       "template": "backend/templates/GSSG-NAT_300-004_Material_Request_Form__MRF__.docx",
-      "template_sha256": "b226106e0b735861eccf58ef89e648954c572676393e411ef0f494bfeaafb4d6",
-      "docx_text_sha256": "4461ff83c965fc5718ae5dc88ed9326b3652f25b74236f73e2174dfc120cab14"
+      "template_sha256": "aa3b0cb92ae6f76e53a49caf654ce285339765e564bc30b6ddef5b35cd7cb905",
+      "docx_text_sha256": "fdda1173d4b93d313864bb2099f7e9af910d533f631da423d8394d05b0c5a1be"
     },
     {
       "form": "Material Request Form",
       "paper": "gssg",
       "template": "backend/templates/gssg/GSSG-NAT_300-004_Material_Request_Form__MRF__.docx",
-      "template_sha256": "47595be8bcdfec0e4a72825a20178b54e911eebe4b1980e6ba7349f880c972c9",
-      "docx_text_sha256": "145261da108ed59d836495a63a538321aae827d25d81849713f7a91bfb3dde46"
+      "template_sha256": "6954462c5d0f25a830348573635dc87f93788959fc413ec47de4db29b015d6bf",
+      "docx_text_sha256": "b6f9a8cd7bdd24e99cccbd13762fd5381a3a947760f4ea2631577a14b3c01d05"
     },
     {
       "form": "Material Request Form (Arabic)",
