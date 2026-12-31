@@ -36,8 +36,8 @@ export interface ApprovalPreviewActionsProps {
   reviewOnly?: boolean
   /** Called after the server confirms the decision, before `onClose`. */
   onResolved?: (outcome: ApprovalActionOutcome) => void
-  /** Run mode: an unavailable paper says why and offers the next paper. */
-  onNextPaper?: () => void
+  /** A failed read leaves the paper for later; only a confirmed refusal retires it. */
+  onNextPaper?: (status: 'skipped' | 'unavailable') => void
   onInteractionChange?: (busy: boolean, formOpen: boolean) => void
   /** False until the pages to be signed are on screen. */
   pagesShown?: boolean
@@ -106,6 +106,12 @@ function ApprovalPreviewActions(
   const signingBranch = approverStep(steps)?.stage_label === 'branch_manager'
   const [decision, setDecision] = useState<'return' | 'reject' | null>(null)
   const [reason, setReason] = useState('')
+  const [discardReason, setDiscardReason] = useState(false)
+  const clearDecision = (): void => {
+    setDecision(null)
+    setReason('')
+    setDiscardReason(false)
+  }
   // The version and its pages, as shown.
   const shown = `${current?.id}:${book?.included_papers_revision}`
   // The revision the open reason form or sign confirmation is for. A refetch
@@ -158,7 +164,10 @@ function ApprovalPreviewActions(
   // The run is a page of its own, so Back and every link can leave it. The preview dialog is not.
   const running = onNextPaper !== undefined
   const guard = useLeaveGuard(running && typed, running && busy)
-  const nextPaper = (): void => { if (onNextPaper) guard.leave(onNextPaper) }
+  const nextPaper = (): void => {
+    const status = detail.isError && !accessLost ? 'skipped' : 'unavailable'
+    if (onNextPaper) guard.leave(() => onNextPaper(status))
+  }
 
   interactionRef.current = onInteractionChange
   useEffect(() => {
@@ -171,8 +180,7 @@ function ApprovalPreviewActions(
   const accessLost = detail.error instanceof ApiError && [401, 403, 404].includes(detail.error.status)
   if (openFor !== null && (accessLost || !canDecide || openFor !== current?.id)) {
     setOpenFor(null)
-    setDecision(null)
-    setReason('')
+    clearDecision()
     setSignFor(null)
     setSignNote('')
   }
@@ -356,8 +364,17 @@ function ApprovalPreviewActions(
               allowMarks={false}
               inputRef={reasonRef}
               onReasonChange={setReason}
-              onCancel={() => { setDecision(null); setReason('') }}
+              onCancel={() => { if (reason.trim()) setDiscardReason(true); else clearDecision() }}
               onConfirm={(act) => { submitDecision(act) }}
+            />
+            <ConfirmDialog
+              open={discardReason}
+              onOpenChange={setDiscardReason}
+              title={t('permits.form.discardTitle')}
+              description={t('permits.form.discardHelp')}
+              confirmLabel={t('permits.form.discard')}
+              destructive
+              onConfirm={clearDecision}
             />
           </div>
         )}

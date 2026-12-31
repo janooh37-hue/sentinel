@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
@@ -49,6 +49,7 @@ export function ForwardToBranchDialog({
     onForwarded: onClose,
   })
   const forwardMutation = mutation ?? own.forwardMutation
+  const submitting = useRef(false)
   const busy = forwardMutation.isPending || verifying
   const typed = note.trim() !== ''
   useEffect(() => {
@@ -76,10 +77,11 @@ export function ForwardToBranchDialog({
           className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault()
-            if (!selected || busy || retryCheck) return
+            if (!selected || submitting.current || busy || retryCheck) return
+            submitting.current = true
             forwardMutation.mutate(
               { branchApproverUserId: selected.id, note: note.trim() || undefined },
-              { onError: onFailure },
+              { onError: onFailure, onSettled: () => { submitting.current = false } },
             )
           }}
         >
@@ -101,6 +103,7 @@ export function ForwardToBranchDialog({
                 <label htmlFor={`${fieldId}-manager`} className="block text-sm font-medium text-foreground">{t('books.approval.branchManager')}</label>
                 <select
                   id={`${fieldId}-manager`}
+                  disabled={busy}
                   required
                   value={candidateId}
                   onChange={(event) => setCandidateId(event.target.value)}
@@ -117,6 +120,7 @@ export function ForwardToBranchDialog({
               <label htmlFor={`${fieldId}-note`} className="block text-sm font-medium text-foreground">{t('books.fleetReporter.note')}</label>
               <textarea
                 id={`${fieldId}-note`}
+                disabled={busy}
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
                 rows={3}

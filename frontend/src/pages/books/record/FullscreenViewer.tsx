@@ -34,6 +34,7 @@ export function FullscreenViewer({
   selectedKey,
   onSelect,
   onClose,
+  onViewed,
   docxUrl,
 }: {
   papers: readonly Paper[]
@@ -41,6 +42,8 @@ export function FullscreenViewer({
   selectedKey: PaperKey | null
   onSelect: (key: PaperKey) => void
   onClose: () => void
+  /** Signing only: all pages of this exact PDF have been drawn and seen. */
+  onViewed?: (url: string) => void
   docxUrl?: string
 }): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -120,6 +123,8 @@ export function FullscreenViewer({
                   docxUrl={paper.kind === 'generated' ? docxUrl : undefined}
                   sizing="fit"
                   bare
+                  waitForEveryPage={onViewed !== undefined}
+                  onReady={onViewed && (() => onViewed(paper.url))}
                   onPageChange={(p, total) => setPage({ page: p, total })}
                 />
               </Suspense>

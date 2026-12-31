@@ -53,11 +53,11 @@ export function RecordDecisionActions({
 
   if (layout === 'bar') {
     const signLabel = t(canForwardToBranch ? 'books.fleetReporter.approveFinish' : review ? 'books.approval.markReviewed' : 'books.approval.signApprove')
-    const base = 'inline-flex min-w-0 items-center justify-center gap-2 rounded-xl font-semibold transition-[background-color,transform] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
-    const quiet = phone ? 'h-14 flex-1 flex-col gap-0.5 px-1 text-[0.76em]' : 'h-12 px-3.5 text-[0.88em]'
+    const base = 'inline-flex min-w-min items-center justify-center gap-2 rounded-xl font-semibold transition-[background-color,transform] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
+    const quiet = phone ? 'min-h-14 flex-1 flex-col gap-0.5 px-1 text-[0.76em]' : 'min-h-12 px-3.5 text-[0.88em]'
     const icon = 'h-[18px] w-[18px] shrink-0'
     return (
-      <div className={cn('flex min-w-0 items-center gap-1.5', phone ? 'order-2 flex-1 flex-wrap' : 'ms-auto')}>
+      <div className={cn('flex min-w-0 flex-wrap items-center gap-1.5', phone ? 'order-2 flex-1 [&>span]:min-w-min [&>span]:flex-1' : 'ms-auto')}>
         {canForwardToBranch && onForward && (
           <button type="button" disabled={busy} onClick={onForward} className={cn(base, 'border border-hairline text-foreground hover:bg-surface-tinted', phone ? 'min-h-11 basis-full text-[0.8em]' : quiet)}>
             <Send className={icon} aria-hidden />
@@ -97,7 +97,7 @@ export function RecordDecisionActions({
           disabled={busy || signDisabled}
           aria-busy={pending === 'sign' || undefined}
           onClick={onSign}
-          className={cn(base, 'bg-success font-bold text-background hover:bg-success/90', phone ? 'h-14 flex-[1.9] px-2 text-[0.88em] leading-tight' : 'h-12 min-w-[12.5rem] px-6 text-[1em]')}
+          className={cn(base, 'bg-success font-bold text-background hover:bg-success/90', phone ? 'min-h-14 flex-[1.9] px-2 text-[0.88em] leading-tight' : 'min-h-12 min-w-[12.5rem] px-6 text-[1em]')}
         >
           {pending === 'sign' ? spinner : review ? <CheckCheck className="h-5 w-5 shrink-0" aria-hidden /> : <PenLine className="h-5 w-5 shrink-0" aria-hidden />}
           {pending === 'sign' ? t(review ? 'books.approval.markingReviewed' : 'books.approval.signing') : signLabel}

@@ -64,7 +64,10 @@ export function useBookApprovalActions({ bookId, versionId, isReport = false, pa
     toast.error(apiErrorMessage(err))
   }
 
+  // Never queue a decision for reconnect: the observer can receive another
+  // version, package or account while offline. Send now or report failure.
   const decideMutation = useMutation({
+    networkMode: 'always',
     mutationFn: ({ act, note }: { act: BookDecideAction; note?: string }) =>
       api.decideBook(bookId!, versionId!, act, note),
     onSuccess: (book, { act }) => {
@@ -82,6 +85,7 @@ export function useBookApprovalActions({ bookId, versionId, isReport = false, pa
   })
 
   const signMutation = useMutation({
+    networkMode: 'always',
     mutationFn: (note: string | undefined) => packageRevision !== undefined
       ? api.signBook(bookId!, versionId!, note, packageRevision)
       : note === undefined
@@ -106,6 +110,7 @@ export function useBookApprovalActions({ bookId, versionId, isReport = false, pa
   })
 
   const forwardMutation = useMutation({
+    networkMode: 'always',
     mutationFn: ({ branchApproverUserId, note }: { branchApproverUserId: number; note?: string }) =>
       api.forwardToBranch(bookId!, versionId!, branchApproverUserId, note),
     onSuccess: (book) => {

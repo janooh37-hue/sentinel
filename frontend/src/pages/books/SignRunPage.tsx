@@ -251,14 +251,17 @@ function SignRun(): React.JSX.Element {
     })
   }
 
+  function deferCurrent(): void {
+    if (!currentKey) return
+    setSkipped((prev) => new Set(prev).add(currentKey))
+    setCameBack(false)
+    setActionState({ busy: false, formOpen: false })
+    focusNextRef.current = true
+  }
+
   function skipCurrent(): void {
     if (!currentKey || actionState.busy || actionState.formOpen) return
-    leaveBy(() => {
-      setSkipped((prev) => new Set(prev).add(currentKey))
-      setCameBack(false)
-      setActionState({ busy: false, formOpen: false })
-      focusNextRef.current = true
-    })
+    leaveBy(deferCurrent)
   }
 
   function goBack(): void {
@@ -538,7 +541,7 @@ function SignRun(): React.JSX.Element {
         <article aria-label={paperHeading} className="flex min-h-0 min-w-0 flex-1 flex-col">
           {previousReturn && (
             <section
-              className="mx-3 mb-2 flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-xl bg-caution-soft px-3.5 py-2 text-[0.82em] text-foreground md:mx-auto md:mt-3 md:w-[calc(100%-2rem)] md:max-w-[58rem]"
+              className="mx-3 mb-2 flex max-h-[25%] shrink-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 overflow-y-auto rounded-xl bg-caution-soft px-3.5 py-2 text-[0.82em] text-foreground [overflow-wrap:anywhere] md:mx-auto md:mt-3 md:w-[calc(100%-2rem)] md:max-w-[58rem]"
               aria-label={t('books.approval.runReturnedBefore')}
             >
               <h2 className="font-bold">{t('books.approval.runReturnedBefore')}</h2>
@@ -562,6 +565,8 @@ function SignRun(): React.JSX.Element {
             key={currentKey}
             className={cn(
               'flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-300 ease-out motion-reduce:animate-none',
+              // A page behind the full-screen viewer is not in the signer's view.
+              fullscreen && '[&_[data-pdf-middle]]:hidden',
               // The next paper arrives from where reading goes, the previous one from where it came.
               (cameBack !== rtl) ? 'slide-in-from-left-10' : 'slide-in-from-right-10',
             )}
@@ -604,7 +609,7 @@ function SignRun(): React.JSX.Element {
               </button>
             </Hint>
             {!isMobile && count}
-            <span className={cn('inline-flex shrink-0', isMobile && 'order-3')}>
+            <span className={cn('inline-flex shrink-0', isMobile && 'order-3 ms-auto')}>
             <Hint label={t('books.approval.runSkip')} shortcut="J">
               <button type="button" aria-label={t('books.approval.runSkip')} onClick={skipCurrent} disabled={moving} className={moveBtn}>
                 {!isMobile && <span>{t('books.approval.runSkip')}</span>}
@@ -637,7 +642,7 @@ function SignRun(): React.JSX.Element {
               onWordTrigger={setWordTrigger}
               onClose={() => undefined}
               onResolved={(outcome) => resolveCurrent(outcome)}
-              onNextPaper={() => resolveCurrent('unavailable')}
+              onNextPaper={(status) => status === 'skipped' ? deferCurrent() : resolveCurrent(status)}
               onInteractionChange={handleInteraction}
               pagesShown={pagesShown}
             />
@@ -651,6 +656,7 @@ function SignRun(): React.JSX.Element {
           labels={paperLabels(t, papers)}
           selectedKey={selectedKey}
           onSelect={setPicked}
+          onViewed={(url) => handlePaperShown(url, true)}
           onClose={() => setFullscreen(false)}
         />
       )}

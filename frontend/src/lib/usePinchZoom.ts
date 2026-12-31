@@ -29,7 +29,7 @@ export function usePinchZoom({ scrollRef, scale, setScale, min, max }: {
   min: number
   max: number
 }): PinchHandlers {
-  const start = useRef<{ distance: number; scale: number } | null>(null)
+  const start = useRef<{ distance: number; scale: number; fx: number; fy: number } | null>(null)
   const anchor = useRef<{ fx: number; fy: number; x: number; y: number } | null>(null)
 
   useLayoutEffect(() => {
@@ -47,7 +47,16 @@ export function usePinchZoom({ scrollRef, scale, setScale, min, max }: {
 
   return {
     onTouchStart: (e) => {
-      if (e.touches.length === 2) start.current = { distance: distance(e.touches), scale }
+      const el = scrollRef.current
+      if (!el || e.touches.length !== 2) return
+      const box = el.getBoundingClientRect()
+      const x = (e.touches[0].clientX + e.touches[1].clientX) / 2 - box.left
+      const y = (e.touches[0].clientY + e.touches[1].clientY) / 2 - box.top
+      start.current = {
+        distance: distance(e.touches), scale,
+        fx: (el.scrollLeft + leftOffset(el) + x) / el.scrollWidth,
+        fy: (el.scrollTop + y) / el.scrollHeight,
+      }
     },
     onTouchMove: (e) => {
       const el = scrollRef.current
@@ -58,9 +67,7 @@ export function usePinchZoom({ scrollRef, scale, setScale, min, max }: {
       const box = el.getBoundingClientRect()
       const x = (e.touches[0].clientX + e.touches[1].clientX) / 2 - box.left
       const y = (e.touches[0].clientY + e.touches[1].clientY) / 2 - box.top
-      anchor.current = {
-        fx: (el.scrollLeft + leftOffset(el) + x) / el.scrollWidth, fy: (el.scrollTop + y) / el.scrollHeight, x, y,
-      }
+      anchor.current = { fx: from.fx, fy: from.fy, x, y }
       setScale(next)
     },
     onTouchEnd,
