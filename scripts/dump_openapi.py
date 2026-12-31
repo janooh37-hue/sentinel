@@ -18,11 +18,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
+from app.api.v1 import portal  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 
 def main() -> None:
     app = create_app()
+    # Served by its own program (app/portal_main.py); documented here for its types.
+    app.include_router(portal.router, prefix="/api/v1")
     schema = app.openapi()
     out = ROOT / "backend" / "openapi.json"
     out.write_text(json.dumps(schema, indent=2, ensure_ascii=False), encoding="utf-8")

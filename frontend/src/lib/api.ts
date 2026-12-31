@@ -1695,6 +1695,10 @@ export type ReminderUpdate = components['schemas']['ReminderUpdate']
 export type PaletteResult = components['schemas']['PaletteResult']
 export type PaletteAction = components['schemas']['PaletteAction']
 
+export type EmployeeRequest = components['schemas']['PortalRequestStaffRead']
+export type EmployeeRequestStatus = EmployeeRequest['status']
+export type EmployeePageLink = components['schemas']['PortalLinkOut']
+
 export const api = {
   // --- system ---
   health: () => request<HealthResponse>('GET', '/system/health'),
@@ -2545,7 +2549,22 @@ export const api = {
   searchPalette: (q: string, signal?: AbortSignal) =>
     request<PaletteResult>('GET', `/search/palette${qs({ q })}`, undefined, signal),
 
+  // --- what employees send from their own page ---
+  listEmployeeRequests: (status?: EmployeeRequestStatus) =>
+    request<{ items: EmployeeRequest[] }>('GET', `/employee-requests${qs({ status })}`),
+  acceptEmployeeRequest: (id: number, identity_checked: boolean) =>
+    request<EmployeeRequest>('POST', `/employee-requests/${id}/accept`, { identity_checked }),
+  declineEmployeeRequest: (id: number, reason: string) =>
+    request<EmployeeRequest>('POST', `/employee-requests/${id}/decline`, { reason }),
+  employeeRequestFileUrl: (id: number, key: string) => `${BASE}/employee-requests/${id}/files/${key}`,
+  getEmployeePageReadiness: () =>
+    request<components['schemas']['PortalReadiness']>('GET', '/employee-requests/readiness'),
+  getEmployeePageLink: () => request<EmployeePageLink>('GET', '/employee-requests/page'),
+  sendEmployeePageLink: (employee_id: string) =>
+    request<void>('POST', '/employee-requests/page/send', { employee_id }),
+
   // --- employee photo (avatar) ---
+  employeePhotoUrl: (employeeId: string) => `${BASE}/employees/${encodeURIComponent(employeeId)}/photo`,
   uploadEmployeePhoto: (employeeId: string, file: File) => {
     const form = new FormData()
     form.append('file', file)

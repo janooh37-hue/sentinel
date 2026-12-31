@@ -1,0 +1,195 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, it, vi } from 'vitest'
+
+import { portal, PortalError, type Me, type Service } from './api'
+import { PortalApp } from './PortalApp'
+
+const ME: Me = {
+  employee_id: 'G9004',
+  name_en: 'Huda Kareem',
+  name_ar: 'هدى كريم',
+  language: 'en',
+  mobile_hint: '003',
+  documents: [
+    { doc_type: 'uae_id', on_file: true, expiry_date: '2027-01-13', days_remaining: 12 },
+    { doc_type: 'passport', on_file: true, expiry_date: '2030-01-13', days_remaining: 1100 },
+  ],
+  balance: { annual_remaining: 18.4, annual_total: 30, annual_taken: 12, sick_remaining: 90, eligible: true },
+  pending_requests: 0,
+  pending_fields: [],
+}
+const signedOut = new PortalError(401, 'PORTAL_SIGN_IN')
+
+beforeEach(() => {
+  vi.restoreAllMocks()
+  localStorage.clear()
+  localStorage.setItem('gssg.me.lang', 'en')
+  window.location.hash = ''
+})
+
+it('asks for the number, the code and the ID digits, and accepts Arabic digits', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockRejectedValueOnce(signedOut).mockResolvedValue(ME)
+  const ask = vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 60, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: true })
+  const signIn = vi
+    .spyOn(portal, 'signIn')
+    .mockRejectedValueOnce(new PortalError(401, 'PORTAL_ID_WRONG'))
+    .mockResolvedValue()
+  render(<PortalApp />)
+
+  await user.type(await screen.findByLabelText('Your employee number'), '٩٠٠٤{Enter}')
+  expect(ask).toHaveBeenCalledWith('9004')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  const id = await screen.findByLabelText('Write its last 4 digits')
+  await user.type(id, '1111{Enter}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Emirates ID digits are not correct')
+  await user.type(screen.getByLabelText('Write its last 4 digits'), '٤٣٢١{Enter}')
+  // This test browser has no fingerprint, so the page opens without offering it.
+  expect(await screen.findByRole('heading', { name: 'Hello, Huda' })).toBeInTheDocument()
+  expect(signIn).toHaveBeenLastCalledWith({ employee_number: '9004', code: '123456', id_digits: '4321' })
+  expect(screen.getByText('18 days')).toBeInTheDocument()
+  expect(screen.getByText('Your Emirates ID expires in 12 days')).toBeInTheDocument()
+})
+
+it('goes back to the code when it ran out while looking for the card', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockRejectedValue(signedOut)
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: true })
+  vi.spyOn(portal, 'signIn').mockRejectedValue(new PortalError(401, 'PORTAL_CODE_WRONG'))
+  render(<PortalApp />)
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  await user.type(await screen.findByLabelText('Write its last 4 digits'), '4321{Enter}')
+  expect(await screen.findByLabelText('Write the 6 digits here')).toHaveValue('')
+  expect(screen.getByRole('button', { name: 'Send the code again' })).toBeEnabled()
+})
+
+it('opens with the code alone when the office has no Emirates ID number', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockRejectedValueOnce(signedOut).mockResolvedValue(ME)
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 60, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: false })
+  const signIn = vi.spyOn(portal, 'signIn').mockResolvedValue()
+  render(<PortalApp />)
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  expect(await screen.findByRole('heading', { name: 'Hello, Huda' })).toBeInTheDocument()
+  expect(signIn).toHaveBeenCalledWith({ employee_number: '9004', code: '123456' })
+})
+
+it('uses the whole Emirates ID number for someone without WhatsApp, then asks for a mobile', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockRejectedValueOnce(signedOut).mockResolvedValue({ ...ME, mobile_hint: null })
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'id', resend_after_seconds: 60, valid_minutes: 10 })
+  const signIn = vi
+    .spyOn(portal, 'signInWithId')
+    .mockResolvedValueOnce({ state: 'waiting', match: '4821' })
+    .mockResolvedValue({ state: 'open' })
+  render(<PortalApp />)
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  const id = await screen.findByLabelText('Write the whole ID number, 15 digits')
+  await user.type(id, '784-1988-1239900-4')
+  expect(id).toHaveValue('784-1988-1239900-4')
+  await user.type(id, '{Enter}')
+  // The office approves this phone first.
+  expect(await screen.findByText('4821')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: /Check now/ }))
+  expect(await screen.findByRole('button', { name: 'Add my mobile' })).toBeInTheDocument()
+  expect(signIn).toHaveBeenCalledWith({ employee_number: '9004', emirates_id: '784198812399004' })
+})
+
+it('says why the office refused this phone', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockRejectedValue(signedOut)
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'id', resend_after_seconds: 60, valid_minutes: 10 })
+  vi.spyOn(portal, 'signInWithId').mockResolvedValue({ state: 'declined', decline_reason: 'Not your phone' })
+  render(<PortalApp />)
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  await user.type(await screen.findByLabelText('Write the whole ID number, 15 digits'), '784198812399004{Enter}')
+  expect(await screen.findByRole('heading', { name: 'The office did not approve this phone' })).toBeInTheDocument()
+  expect(screen.getByText('Not your phone')).toBeInTheDocument()
+})
+
+it('sends a new photo of the person to the office, pictures only', async () => {
+  const user = userEvent.setup()
+  window.location.hash = 'photo'
+  vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, photo_version: '7' })
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }))
+  const ask = vi.spyOn(portal, 'askPhoto').mockResolvedValue({
+    id: 1, kind: 'profile', status: 'pending', created_at: '2026-12-31T08:00:00',
+  })
+  render(<PortalApp />)
+  expect(await screen.findByRole('img', { name: 'Your photo now' })).toBeInTheDocument()
+  const input = screen.getByLabelText('Choose a picture: My photo')
+  expect(input).toHaveAttribute('accept', 'image/jpeg,image/png')
+  await user.upload(input, new File(['x'], 'me.jpg', { type: 'image/jpeg' }))
+  await screen.findByRole('img', { name: 'Your photo' })
+  await user.click(screen.getByRole('button', { name: 'Send to the office' }))
+  expect(await screen.findByRole('heading', { name: 'Sent to the office' })).toBeInTheDocument()
+  expect(ask).toHaveBeenCalledOnce()
+  vi.unstubAllGlobals()
+})
+
+it('sends someone with neither to the office', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockRejectedValue(signedOut)
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'office', resend_after_seconds: 60, valid_minutes: 10 })
+  render(<PortalApp />)
+  await user.type(await screen.findByLabelText('Your employee number'), '9007{Enter}')
+  expect(await screen.findByRole('heading', { name: 'Please visit the office' })).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Change the number' }))
+  expect(screen.getByLabelText('Your employee number')).toHaveValue('9007')
+})
+
+const TRANSFER: Service = {
+  key: 'salary_transfer',
+  fields: [
+    { key: 'bank_name', kind: 'text', required: true, options: [] },
+    { key: 'iban', kind: 'iban', required: true, options: [] },
+  ],
+  papers: [
+    { key: 'iban_letter', required: true, may_lack: false, only_if: null },
+    { key: 'old_bank_clearance', required: true, may_lack: true, only_if: null },
+  ],
+}
+
+it('sends a salary transfer only with both papers, or a word about the missing clearance', async () => {
+  const user = userEvent.setup()
+  window.location.hash = 'ask/salary_transfer'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  vi.spyOn(portal, 'services').mockResolvedValue([TRANSFER])
+  const ask = vi.spyOn(portal, 'ask').mockResolvedValue({
+    id: 1, kind: 'salary_transfer', status: 'pending', created_at: '2026-12-31T08:00:00',
+  })
+  render(<PortalApp />)
+  await user.type(await screen.findByLabelText('Name of the new bank'), 'New Bank')
+  await user.type(screen.getByLabelText(/New account/), '070331234567890123456')
+  const send = screen.getByRole('button', { name: 'Send to the office' })
+  expect(send).toBeDisabled()
+  // A computer has no camera button; a PDF is accepted.
+  expect(screen.queryByLabelText(/Take a photo/)).not.toBeInTheDocument()
+  const letter = new File(['%PDF-'], 'my iban.pdf', { type: 'application/pdf' })
+  await user.upload(screen.getByLabelText('Choose a file: IBAN certificate from the new bank'), letter)
+  expect(screen.getByText('my iban.pdf')).toBeInTheDocument()
+  expect(send).toBeDisabled()
+  await user.click(screen.getByRole('checkbox', { name: /I do not have one/ }))
+  await user.click(send)
+  expect(await screen.findByRole('heading', { name: 'Sent to the office' })).toBeInTheDocument()
+  expect(ask).toHaveBeenCalledWith(
+    'salary_transfer',
+    { bank_name: 'New Bank', iban: 'AE070331234567890123456' },
+    [['iban_letter', letter]],
+    ['old_bank_clearance'],
+  )
+})
+
+it('does not tell someone they have no leave when only the start date is missing', async () => {
+  const none = { annual_remaining: 0, annual_total: 0, annual_taken: 0, sick_remaining: 0, eligible: false }
+  vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, joined: null, balance: none })
+  render(<PortalApp />)
+  expect(await screen.findByText(/has not recorded the day you started/)).toBeInTheDocument()
+  expect(screen.queryByText(/cannot take annual leave yet/)).not.toBeInTheDocument()
+})

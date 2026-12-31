@@ -1,0 +1,414 @@
+import { useState, type ReactNode } from 'react'
+import {
+  Banknote,
+  BookUser,
+  BriefcaseBusiness,
+  CalendarPlus,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  DoorOpen,
+  FileText,
+  HandCoins,
+  Landmark,
+  MessageCircleQuestion,
+  type LucideIcon,
+} from 'lucide-react'
+
+import { portal, type DocType, type Me, type Service, type ServiceField, type ServicePaper } from './api'
+import { PaperPick, type Picked } from './PaperPick'
+import { FIELD, useLoad, usePage, useSend } from './page'
+import { BigButton, Choice, Loaded, Problem, Rows, Screen } from './parts'
+import { latinDigits, type Strings } from './strings'
+
+const ICONS: Record<string, LucideIcon> = {
+  leave: CalendarPlus,
+  back_to_work: BriefcaseBusiness,
+  leave_permit: DoorOpen,
+  letter: FileText,
+  salary_transfer: Landmark,
+  salary_advance: HandCoins,
+  loan: Banknote,
+  passport: BookUser,
+  other: MessageCircleQuestion,
+}
+
+function isoToday(plusDays = 0): string {
+  const day = new Date()
+  day.setDate(day.getDate() + plusDays)
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+}
+
+function useAsk() {
+  const { go } = usePage()
+  const send = useSend()
+  return {
+    ...send,
+    // Replaces the form in the history, so "back" never returns to a form already sent.
+    submit: async (work: () => Promise<unknown>) => {
+      if (send.busy || !(await send.run(work))) return
+      window.history.replaceState(null, '', '#')
+      go('sent')
+    },
+  }
+}
+
+export function Sent() {
+  const { s } = usePage()
+  return (
+    <div className="space-y-5 py-8 text-center" role="status">
+      <CheckCircle2 className="mx-auto size-20 text-success" strokeWidth={1.6} aria-hidden />
+      <h1 className="text-[1.6em] font-bold">{s.sent}</h1>
+      <p>{s.sentBody}</p>
+      <BigButton onClick={() => window.history.back()}>{s.done}</BigButton>
+    </div>
+  )
+}
+
+/** Everything the office does for an employee, with what each one needs. */
+export function Services() {
+  const { s, lang, go } = usePage()
+  const from = useLoad(portal.services, 'services')
+  const Arrow = lang === 'ar' ? ChevronLeft : ChevronRight
+  return (
+    <Screen title={s.allServices}>
+      <Loaded from={from}>
+        {(services) => (
+          <Rows>
+            {services.map((service) => {
+              const Icon = ICONS[service.key] ?? FileText
+              const needs = service.papers.filter((paper) => paper.required).map((paper) => s.papers[paper.key])
+              return (
+                <li key={service.key}>
+                  <button
+                    type="button"
+                    onClick={() => go(`ask/${service.key}`)}
+                    className="flex min-h-[4.5rem] w-full items-center gap-4 p-4 text-start focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-ring active:bg-surface-tinted"
+                  >
+                    <Icon className="size-8 shrink-0 text-primary-text" strokeWidth={1.8} aria-hidden />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold">{s.services[service.key]}</span>
+                      {needs.length > 0 && (
+                        <span className="block text-[0.85em] text-muted-foreground">
+                          {s.youNeed} {needs.join(s.and)}
+                        </span>
+                      )}
+                    </span>
+                    <Arrow className="size-6 shrink-0 text-muted-foreground" aria-hidden />
+                  </button>
+                </li>
+              )
+            })}
+          </Rows>
+        )}
+      </Loaded>
+    </Screen>
+  )
+}
+
+export function AskService({ me, name }: { me: Me; name: string }) {
+  const { s } = usePage()
+  const from = useLoad(portal.services, 'services')
+  return (
+    <Screen title={s.services[name] ?? s.allServices}>
+      <Loaded from={from}>
+        {(services) => {
+          const service = services.find((one) => one.key === name)
+          return service ? <ServiceForm me={me} service={service} /> : <Problem code="UNKNOWN" />
+        }}
+      </Loaded>
+    </Screen>
+  )
+}
+
+const START: Record<string, string> = { leave_type: 'Annual Leave', iban: 'AE' }
+
+function filled(field: ServiceField, value: string): boolean {
+  if (field.kind === 'iban') return value.replace(/\s/g, '').length === 23
+  return !!value.trim()
+}
+
+function ServiceForm({ me, service }: { me: Me; service: Service }) {
+  const { s } = usePage()
+  const { busy, problem, submit } = useAsk()
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(service.fields.map((field) => [field.key, START[field.key] ?? ''])),
+  )
+  const [papers, setPapers] = useState<Record<string, Picked>>({})
+  const [lacking, setLacking] = useState<string[]>([])
+  const set = (key: string, value: string) =>
+    setValues((now) => ({
+      ...now,
+      [key]: value,
+      // The last day follows the first: it can never be before it.
+      ...(key === 'start_date' && now['end_date'] && now['end_date'] < value ? { end_date: '' } : {}),
+    }))
+
+  const asked = service.papers.filter((paper) => !paper.only_if || values[paper.only_if[0]] === paper.only_if[1])
+  const lacks = (paper: ServicePaper) => paper.may_lack && lacking.includes(paper.key)
+  const start = values['start_date']
+  const end = values['end_date']
+  const length = start && end ? Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1 : 0
+  const left = Math.floor(me.balance?.annual_remaining ?? 0)
+  const complete =
+    service.fields.every((field) => !field.required || filled(field, values[field.key] ?? '')) &&
+    asked.every((paper) => !paper.required || papers[paper.key] || lacks(paper))
+
+  return (
+    <form
+      className="space-y-6"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!complete) return
+        void submit(() =>
+          portal.ask(
+            service.key,
+            Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim())),
+            asked.flatMap((paper) => {
+              const picked = papers[paper.key]
+              return picked && !lacks(paper) ? [[paper.key, picked.blob] as const] : []
+            }),
+            asked.filter(lacks).map((paper) => paper.key),
+          ),
+        )
+      }}
+    >
+      {service.key === 'salary_transfer' && <p>{s.transferBody}</p>}
+      {service.fields.map((field) => (
+        <OneField
+          key={field.key}
+          field={field}
+          value={values[field.key] ?? ''}
+          min={field.key === 'end_date' ? start : undefined}
+          onChange={(value) => set(field.key, value)}
+        />
+      ))}
+      {service.key === 'leave' && length > 0 && (
+        <div role="status" className="rounded-2xl bg-primary-soft p-4 font-semibold text-primary-on-soft">
+          <p>{s.leaveSum(length)}</p>
+          {values['leave_type'] === 'Annual Leave' && length > left && (
+            <p className="mt-1 font-medium">{s.leaveOver(s.days(left))}</p>
+          )}
+        </div>
+      )}
+      {asked.map((paper) => (
+        <section key={paper.key} className="space-y-3 border-t-2 border-border pt-5">
+          <div>
+            <h2 className="text-[1.1em] font-bold">
+              {s.papers[paper.key]} {!paper.required && <Optional />}
+            </h2>
+            {s.paperHints[paper.key] && <p className="text-muted-foreground">{s.paperHints[paper.key]}</p>}
+          </div>
+          {!lacks(paper) && (
+            <PaperPick
+              label={s.papers[paper.key] ?? ''}
+              picked={papers[paper.key] ?? null}
+              onPick={(picked) => setPapers((now) => ({ ...now, [paper.key]: picked }))}
+            />
+          )}
+          {paper.may_lack && (
+            <label className="flex min-h-[3rem] cursor-pointer items-center gap-3 font-medium">
+              <input
+                type="checkbox"
+                checked={lacks(paper)}
+                onChange={(event) =>
+                  setLacking((now) =>
+                    event.target.checked ? [...now, paper.key] : now.filter((key) => key !== paper.key),
+                  )
+                }
+                className="size-6 shrink-0 accent-primary"
+              />
+              {s.lack[paper.key]}
+            </label>
+          )}
+        </section>
+      ))}
+      <Problem code={problem} />
+      <BigButton type="submit" busy={busy} disabled={!complete}>{s.send}</BigButton>
+    </form>
+  )
+}
+
+function Optional() {
+  const { s } = usePage()
+  return <span className="font-normal text-muted-foreground">{s.optional}</span>
+}
+
+function OneField({
+  field,
+  value,
+  min,
+  onChange,
+}: {
+  field: ServiceField
+  value: string
+  min: string | undefined
+  onChange: (value: string) => void
+}) {
+  const { s } = usePage()
+  const label: ReactNode = (
+    <>
+      {s.fields[field.key]} {!field.required && <Optional />}
+    </>
+  )
+  if (field.kind === 'choice') {
+    const names = s.options[field.key as keyof Strings['options']] as Record<string, string>
+    return (
+      <fieldset className="space-y-2">
+        <legend className="font-semibold">{label}</legend>
+        <Choice
+          name={field.key}
+          options={field.options.map((option) => [option, names[option] ?? option])}
+          value={value}
+          onChange={onChange}
+        />
+      </fieldset>
+    )
+  }
+  if (field.kind === 'note')
+    return (
+      <label className="block font-semibold">
+        {label}
+        <textarea
+          rows={3}
+          maxLength={500}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className={`${FIELD} mt-2 py-3 font-normal`}
+        />
+      </label>
+    )
+  const typed = {
+    date: { type: 'date', min: min || undefined },
+    number: { inputMode: 'numeric', dir: 'ltr', maxLength: 7 },
+    iban: { dir: 'ltr', autoCapitalize: 'characters', autoComplete: 'off', maxLength: 32 },
+    text: { dir: 'auto', maxLength: 120 },
+  }[field.kind] as React.InputHTMLAttributes<HTMLInputElement>
+  return (
+    <label className="block font-semibold">
+      {label}
+      {field.kind === 'iban' && <span className="block font-normal text-muted-foreground">{s.ibanHint}</span>}
+      <input
+        {...typed}
+        value={value}
+        onChange={(event) => {
+          const raw = event.target.value
+          if (field.kind === 'number') onChange(latinDigits(raw).replace(/\D/g, ''))
+          else onChange(field.kind === 'iban' ? latinDigits(raw).toUpperCase() : raw)
+        }}
+        className={`${FIELD} mt-2`}
+      />
+    </label>
+  )
+}
+
+export function ChangeMobile({ me }: { me: Me }) {
+  const { s } = usePage()
+  const { busy, problem, submit } = useAsk()
+  const [value, setValue] = useState('')
+  return (
+    <Screen title={s.newMobile}>
+      <p>{me.mobile_hint ? s.newMobileBody : s.firstMobileBody}</p>
+      <input
+        aria-label={s.newMobile}
+        dir="ltr"
+        type="tel"
+        inputMode="tel"
+        autoComplete="tel"
+        maxLength={40}
+        value={value}
+        onChange={(event) => setValue(latinDigits(event.target.value))}
+        className={`${FIELD} font-semibold`}
+      />
+      <Problem code={problem} />
+      <BigButton
+        busy={busy}
+        disabled={value.replace(/\D/g, '').length < 7}
+        onClick={() => void submit(() => portal.askMobile(value))}
+      >
+        {s.send}
+      </BigButton>
+    </Screen>
+  )
+}
+
+export function ChangePhoto({ me }: { me: Me }) {
+  const { s } = usePage()
+  const { busy, problem, submit } = useAsk()
+  const [photo, setPhoto] = useState<Picked | null>(null)
+  return (
+    <Screen title={s.myPhoto}>
+      {me.photo_version && !photo && (
+        <img
+          src={portal.photoUrl(me.photo_version)}
+          alt={s.photoNow}
+          className="mx-auto h-56 w-auto rounded-2xl border-2 border-border bg-surface object-contain"
+        />
+      )}
+      <p>{s.photoAdvice}</p>
+      <PaperPick portrait label={s.myPhoto} picked={photo} onPick={setPhoto} />
+      <Problem code={problem} />
+      <BigButton
+        busy={busy}
+        disabled={!photo}
+        onClick={() => photo && void submit(() => portal.askPhoto(photo.blob))}
+      >
+        {s.send}
+      </BigButton>
+    </Screen>
+  )
+}
+
+export function SendDocument({ me, doc }: { me: Me; doc: DocType }) {
+  const { s } = usePage()
+  const { busy, problem, submit } = useAsk()
+  const [paper, setPaper] = useState<Picked | null>(null)
+  const [expiry, setExpiry] = useState('')
+  const [number, setNumber] = useState('')
+  const label = s.docs[doc]
+  // A renewed passport has a new number; an Emirates ID keeps its number for life.
+  const asksNumber = doc === 'passport' || !me.documents.find((one) => one.doc_type === doc)?.on_file
+  const enough = doc === 'uae_id' ? number.replace(/\D/g, '').length === 15 : number.trim().length >= 5
+  return (
+    <Screen title={s.photoTitle(label)}>
+      <section className="space-y-3">
+        <h2 className="font-semibold">{s.photoStep}</h2>
+        <PaperPick label={label} picked={paper} onPick={setPaper} />
+      </section>
+      <label className="block font-semibold">
+        {s.expiryStep}
+        <input
+          type="date"
+          min={isoToday(1)}
+          value={expiry}
+          onChange={(event) => setExpiry(event.target.value)}
+          className={`${FIELD} mt-2`}
+        />
+      </label>
+      {asksNumber && (
+        <label className="block font-semibold">
+          {s.numberStep[doc]}
+          <input
+            dir="ltr"
+            inputMode={doc === 'uae_id' ? 'numeric' : 'text'}
+            autoCapitalize="characters"
+            autoComplete="off"
+            maxLength={20}
+            placeholder={doc === 'uae_id' ? '784-XXXX-XXXXXXX-X' : undefined}
+            value={number}
+            onChange={(event) => setNumber(latinDigits(event.target.value).toUpperCase())}
+            className={`${FIELD} mt-2`}
+          />
+        </label>
+      )}
+      <Problem code={problem} />
+      <BigButton
+        busy={busy}
+        disabled={!paper || !expiry || (asksNumber && !enough)}
+        onClick={() => paper && void submit(() => portal.sendDocument(doc, expiry, asksNumber ? number : '', paper.blob))}
+      >
+        {s.send}
+      </BigButton>
+    </Screen>
+  )
+}

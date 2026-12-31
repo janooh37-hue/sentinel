@@ -6,6 +6,7 @@ import {
   FileSignature,
   FileText,
   IdCard,
+  MessageCircleQuestion,
   ScanLine,
   type LucideIcon,
 } from 'lucide-react'
@@ -32,12 +33,13 @@ const ICONS: Record<TodayItem['kind'] | 'reminder', LucideIcon> = {
   renewal: IdCard,
   scan: ScanLine,
   task: ClipboardList,
+  request: MessageCircleQuestion,
   reminder: AlarmClockPlus,
 }
 export const todayIcon = (kind: TodayItem['kind'] | 'reminder'): LucideIcon => ICONS[kind]
 
 export function todayText(item: TodayItem, t: TFunction, language: string): { title: string; subtitle?: string } {
-  if (item.kind === 'sign' || item.kind === 'review' || item.kind === 'scan')
+  if (item.kind === 'sign' || item.kind === 'review' || item.kind === 'scan' || item.kind === 'request')
     return { title: t(`today.items.${item.kind}`, { count: item.count ?? 0 }) }
   if (item.kind === 'renewal') {
     const days = item.count ?? 0

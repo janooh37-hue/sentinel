@@ -117,6 +117,7 @@ const GROUPS: readonly PermissionGroupSpec[] = [
   { id: 'uniform', main: 'uniform.view', actions: ['uniform.edit'], exclusive: true },
   { id: 'armory', main: 'armory.view', actions: ['armory.edit'], exclusive: true },
   { id: 'messages', actions: ['messages.broadcast', 'messages.templates'] },
+  { id: 'portal', main: 'portal.manage', exclusive: true },
   { id: 'settings', main: 'settings.view', actions: ['settings.edit'], exclusive: true },
   { id: 'app', actions: ['app.access', 'feedback.manage', 'users.manage', 'system.admin'] },
 ]

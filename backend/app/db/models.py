@@ -4751,6 +4751,155 @@ class UserReminder(Base):
     )
 
 
+class PortalCode(Base):
+    """One sign-in code sent to an employee's registered mobile (0160). Hashed."""
+
+    __tablename__ = "portal_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    )
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    # The mobile it was sent to; the code dies when the registered number changes.
+    phone_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    tries: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (Index("ix_portal_codes_employee_created", "employee_id", "created_at"),)
+
+
+class PortalIdTry(Base):
+    """A wrong Emirates ID number at sign-in (0160). Only counted; the number is not kept."""
+
+    __tablename__ = "portal_id_tries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (Index("ix_portal_id_tries_employee_created", "employee_id", "created_at"),)
+
+
+class PortalDevice(Base):
+    """A phone that asked to open a page with the Emirates ID number alone (0160).
+
+    It opens only while ``request`` is accepted by the office. The phone keeps the
+    token; only its hash is here.
+    """
+
+    __tablename__ = "portal_devices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    )
+    request_id: Mapped[int] = mapped_column(
+        ForeignKey("portal_requests.id", ondelete="CASCADE"), nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Same meaning as PortalSession.phone_hash.
+    phone_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    __table_args__ = (Index("ix_portal_devices_employee_created", "employee_id", "created_at"),)
+
+
+class PortalPasskey(Base):
+    """A phone that opens one employee's page with its fingerprint, face or PIN (0160).
+
+    Only the public key is kept; the phone never sends the fingerprint.
+    """
+
+    __tablename__ = "portal_passkeys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    )
+    credential_id: Mapped[str] = mapped_column(String(1400), nullable=False, unique=True)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    sign_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # The registered mobile when it was set up (or the Emirates ID, for a person no code
+    # reaches); the key dies when that number changes.
+    phone_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    label: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    last_used_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    __table_args__ = (Index("ix_portal_passkeys_employee", "employee_id"),)
+
+
+class PortalSession(Base):
+    """An open employee page (0160). Short: the phone opens it again by itself."""
+
+    __tablename__ = "portal_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    )
+    # The key that opened it, or that was set up in it. NULL after a code sign-in.
+    passkey_id: Mapped[int | None] = mapped_column(
+        ForeignKey("portal_passkeys.id", ondelete="CASCADE"), nullable=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    phone_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    __table_args__ = (Index("ix_portal_sessions_employee", "employee_id"),)
+
+
+class PortalRequest(Base):
+    """Something an employee asked the office for on their own page (0160).
+
+    ``details`` is what they typed. The record changes only when staff accept.
+    """
+
+    __tablename__ = "portal_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    )
+    # A key of portal_catalog.SERVICES, "profile" for changed details, or "sign_in" for a
+    # phone that waits for the office's approval.
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    # Paper key -> file name in data/portal_files.
+    files: Mapped[dict[str, str]] = mapped_column(
+        JSON, nullable=False, default=dict, server_default="{}"
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending", server_default="pending"
+    )
+    decline_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    handled_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'accepted', 'declined')", name="ck_portal_requests_status"
+        ),
+        Index("ix_portal_requests_employee_created", "employee_id", "created_at"),
+        Index("ix_portal_requests_status_created", "status", "created_at"),
+    )
+
+
 # Register workspace tables for metadata-based database creation and Alembic.
 from app.db import (  # noqa: E402, F401
     ld_chat,
@@ -4840,6 +4989,12 @@ __all__ = [
     "LedgerFlag",
     "Manager",
     "PermissionRequest",
+    "PortalCode",
+    "PortalDevice",
+    "PortalIdTry",
+    "PortalPasskey",
+    "PortalRequest",
+    "PortalSession",
     "PushSubscription",
     "RolePermission",
     "ScanInbox",

@@ -29,6 +29,7 @@ const ZERO: NotificationCounts = {
   feedback_mine: 0,
   feedback_inbox: 0,
   book_post: 0,
+  portal_phones: 0,
 }
 
 // The tsconfig lib predates Promise.withResolvers.

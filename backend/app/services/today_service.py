@@ -28,6 +28,7 @@ from app.services import (
     book_service,
     ld_tasks,
     perm_service,
+    portal_service,
     scan_inbox_service,
 )
 from app.services.expiry_service import compute_expiry
@@ -164,12 +165,31 @@ def _source_tasks(db: Session, user: User, today: date) -> list[TodayItem]:
     return items
 
 
+def _source_requests(db: Session, user: User, today: date) -> list[TodayItem]:
+    if not perm_service.has_capability(db, user, "portal.manage"):
+        return []
+    count = portal_service.pending_count(db)
+    if count <= 0:
+        return []
+    return [
+        TodayItem(
+            id="request:pending",
+            kind="request",
+            link="/employee-requests",
+            due_date=today,
+            sort_date=today,
+            count=count,
+        )
+    ]
+
+
 _SOURCES: tuple[tuple[str, Callable[[Session, User, date], list[TodayItem]]], ...] = (
     ("sign", _source_sign),
     ("returned", _source_returned),
     ("renewals", _source_renewals),
     ("scans", _source_scans),
     ("tasks", _source_tasks),
+    ("requests", _source_requests),
 )
 
 

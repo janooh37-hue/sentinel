@@ -170,6 +170,7 @@ vi.mock('@/lib/routeLoaders', async () => {
     Promise.resolve({ default: () => <div>signature-placement-page</div> }),
   loadScanInboxPage: () => Promise.resolve({ default: () => <div>scan-inbox-page</div> }),
   loadTodayPage: () => Promise.resolve({ default: () => <div>today-page</div> }),
+  loadEmployeeRequestsPage: () => Promise.resolve({ default: () => <div>employee-requests-page</div> }),
   loadSendToGroupPage: () => Promise.resolve({ default: () => <div>send-page</div> }),
   loadSettingsPage: () => Promise.resolve({ default: () => <div>settings-page</div> }),
   loadTimesheetPage: () => Promise.resolve({ default: () => <div>timesheet-page</div> }),

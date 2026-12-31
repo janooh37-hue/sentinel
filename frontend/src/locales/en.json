@@ -331,13 +331,18 @@
         "scan": "A scan was attached to a record",
         "email": "New email in your inbox",
         "monthlyReview": "A monthly inmate violations report needs your review",
-        "monthlyApproval": "A monthly inmate violations report needs your approval"
+        "monthlyApproval": "A monthly inmate violations report needs your approval",
+        "phone": "An employee’s phone is waiting for approval"
       },
       "followUpsTitle": "Follow-ups",
       "followUps_one": "{{count}} email flagged for follow-up",
-      "followUps_other": "{{count}} emails flagged for follow-up"
+      "followUps_other": "{{count}} emails flagged for follow-up",
+      "phonesTitle": "Phone waiting for approval",
+      "phones_one": "{{count}} employee can’t open their page yet",
+      "phones_other": "{{count}} employees can’t open their page yet"
     },
-    "today": "Today"
+    "today": "Today",
+    "employeeRequests": "Employee requests"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -9598,7 +9603,8 @@
         "messages": "Messages",
         "settings": "Settings",
         "app": "Application",
-        "more": "Other"
+        "more": "Other",
+        "portal": "Employee requests"
       },
       "editorLabel": "Permissions by service",
       "on": "On",
@@ -12151,7 +12157,8 @@
       "returned": "Returned papers",
       "renewals": "Renewals",
       "scans": "Scans waiting",
-      "tasks": "Department tasks"
+      "tasks": "Department tasks",
+      "requests": "Employee requests"
     },
     "groups": {
       "late": "Late",
@@ -12171,7 +12178,8 @@
       "renewal": "Renewals",
       "scan": "Scans",
       "task": "Tasks",
-      "reminder": "Reminders"
+      "reminder": "Reminders",
+      "request": "Requests"
     },
     "open": {
       "sign": "Open approvals",
@@ -12179,7 +12187,8 @@
       "renewal": "Open renewals",
       "scan": "Review",
       "task": "Open task",
-      "review": "Open approvals"
+      "review": "Open approvals",
+      "request": "Open requests"
     },
     "items": {
       "sign_one": "Paper waiting for your signature: {{count}}",
@@ -12192,7 +12201,9 @@
       "expiresInDays_other": "Expires in {{count}} days",
       "review_one": "Paper waiting for your review: {{count}}",
       "review_other": "Papers waiting for your review: {{count}}",
-      "expiresInDays_zero": "Expires today"
+      "expiresInDays_zero": "Expires today",
+      "request_one": "{{count}} employee request to answer",
+      "request_other": "{{count}} employee requests to answer"
     },
     "snoozeDays_one": "In {{count}} day",
     "snoozeDays_other": "In {{count}} days",
@@ -12229,7 +12240,8 @@
       "expiry": "Document Expiry",
       "permits": "Permits",
       "vehicles": "Vehicles",
-      "holdings": "Assets"
+      "holdings": "Assets",
+      "employee-requests": "Employee requests"
     },
     "actions": {
       "add_reminder": "Add a reminder",
@@ -12238,6 +12250,125 @@
       "new_letter": "New letter",
       "new_paper": "New paper",
       "open_scans": "Open the scan inbox"
+    }
+  },
+  "employeeRequests": {
+    "title": "Employee requests",
+    "subtitle": "What employees send from their own page. Nothing changes until you accept it.",
+    "status": {
+      "pending": "Waiting",
+      "accepted": "Accepted",
+      "declined": "Declined"
+    },
+    "all": "All",
+    "filter": "Request status",
+    "kind": {
+      "leave": "Leave",
+      "back_to_work": "Back from leave",
+      "leave_permit": "Leave work for some hours",
+      "letter": "Certificate or card",
+      "salary_transfer": "Salary transfer to a new bank",
+      "salary_advance": "Salary advance",
+      "loan": "Loan",
+      "passport": "Take the passport",
+      "sign_in": "Open the employee page on a phone",
+      "profile": "Change of details",
+      "other": "Other request"
+    },
+    "field": {
+      "mobile": "New mobile number",
+      "uae_id": "Emirates ID",
+      "passport": "Passport",
+      "photo": "New profile photo"
+    },
+    "letters": {
+      "salary_certificate": "Salary certificate",
+      "employment_certificate": "Employment certificate",
+      "experience_certificate": "Experience certificate",
+      "salary_pay_slip": "Pay slip",
+      "insurance_card": "Insurance card",
+      "id_card": "Work card"
+    },
+    "leaveTypes": {
+      "Annual Leave": "Annual leave",
+      "Sick Leave": "Sick leave",
+      "Emergency Leave": "Emergency leave",
+      "Others": "Other leave"
+    },
+    "dates": "{{start}} to {{end}}",
+    "expires": "expires {{date}}",
+    "acceptOpen": "Accept and open the form",
+    "acceptSave": "Accept and save",
+    "acceptDone": "Mark as done",
+    "decline": "Decline",
+    "reason": "Reason, the employee will read it",
+    "declineConfirm": "Decline",
+    "saved": "Saved in the employee’s record.",
+    "accepted": "Accepted.",
+    "declined": "Declined. The employee sees your reason.",
+    "declinedWhy": "Declined: {{reason}}",
+    "mobileWarning": "Sign-in codes will go to the new number.",
+    "ibanWarning": "Compare the IBAN with the bank’s paper. Accepting saves it as the employee’s account.",
+    "photoWarning": "Compare the date with the document.",
+    "noEdit": "You need permission to edit employees.",
+    "empty": "No requests here.",
+    "error": "Couldn’t load the requests.",
+    "linkTitle": "The employee page",
+    "linkBody": "Employees open this link on their own phone. The first time they need the WhatsApp code we send them. Those without WhatsApp use their Emirates ID number.",
+    "copy": "Copy the link",
+    "copied": "Link copied.",
+    "sendTo": "Employee number",
+    "send": "Send the link by WhatsApp",
+    "sent": "Link sent.",
+    "noSend": "WhatsApp is not connected, so sign-in codes cannot be sent.",
+    "callNumber": "Call the number on file:",
+    "called": "I called this number and the employee confirmed it.",
+    "noAddress": "The employee page has no address yet.",
+    "readyTitle": "Who can sign in",
+    "readyCount": "{{ready}} of {{staff}} can sign in.",
+    "papers": {
+      "iban_letter": "IBAN certificate",
+      "old_bank_clearance": "Old bank clearance",
+      "medical_certificate": "Medical report",
+      "attachment": "Attached file",
+      "photo": "New photo",
+      "uae_id": "Emirates ID",
+      "passport": "Passport"
+    },
+    "fileOpen": "Open {{name}}",
+    "lacks": "The employee says they do not have this: {{name}}",
+    "money": "AED {{amount}}",
+    "hours_one": "{{count}} hour",
+    "hours_other": "{{count}} hours",
+    "months_one": "{{count}} month",
+    "months_other": "{{count}} months",
+    "addressedTo": "for {{name}}",
+    "returns": "back on {{date}}",
+    "openForm": "Open the form",
+    "formFailed": "Accepted, but the form did not open. Open it from “Accepted”.",
+    "seeInPerson": "No mobile is on file. The employee must come with their Emirates ID card.",
+    "seen": "I saw the employee and their Emirates ID card.",
+    "numberWarning": "Compare the number and the date with the document.",
+    "portraitWarning": "Check that it is this person. Accepting replaces the photo everywhere in Sentinel.",
+    "photoNow": "Photo now",
+    "phoneMatch": "The employee’s phone shows",
+    "phoneWarning": "Ask the employee for this number before you approve. Approving closes any phone approved before.",
+    "acceptPhone": "Approve this phone",
+    "cannot_one": "{{count}} person must visit the office",
+    "cannot_other": "{{count}} people must visit the office",
+    "cannotHint": "No mobile and no Emirates ID number on file.",
+    "idOnly_one": "{{count}} person signs in with the Emirates ID only",
+    "idOnly_other": "{{count}} people sign in with the Emirates ID only",
+    "idOnlyHint": "No mobile on file. You approve each phone they use. Add their mobile and they can use a code instead.",
+    "codeOnly_one": "{{count}} person signs in with the code only",
+    "codeOnly_other": "{{count}} people sign in with the code only",
+    "codeOnlyHint": "No full Emirates ID number on file.",
+    "errors": {
+      "PORTAL_NO_MOBILE": "This employee has no mobile number.",
+      "PORTAL_NOT_SENT": "The message was not sent. Try again.",
+      "PORTAL_UNAVAILABLE": "WhatsApp is not connected. Try again later.",
+      "PORTAL_REQUEST_HANDLED": "Someone has already answered this request.",
+      "EMPLOYEE_NOT_FOUND": "This employee was not found."
     }
   }
 }

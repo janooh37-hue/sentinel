@@ -216,6 +216,12 @@ interface IntakeHandover {
   moved?: boolean
 }
 
+/** What an employee wrote and sent on their own page, for the form that finishes it. */
+interface EmployeeRequestHandover {
+  values: Record<string, string>
+  papers: { slotKey: string; staged: StagedAttachmentRead }[]
+}
+
 // Field types whose components span the full form width and carry many columns;
 // the form track widens to accommodate them.
 const WIDE_FIELD_TYPES = new Set([
@@ -303,6 +309,10 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   // This form kept a file of its own in the scan's place, so the scan is not in it.
   const scanLeftOutRef = useRef(false)
 
+  // An employee's own request. Never carried to another employee's form.
+  const [fromRequest] = useState(
+    () => (location.state as { fromRequest?: EmployeeRequestHandover } | null)?.fromRequest,
+  )
   // Values brought over by the other paper's tab or the Store's HQ request are
   // not a return to an unfinished draft, so no notice announces them.
   const [carriedDraft] = useState(() => !!(location.state as { carriedDraft?: boolean } | null)?.carriedDraft)
@@ -318,7 +328,7 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
   const [preferArabicPaper] = useState(isAr && !reviseParam)
   const reviseBookId = /^\d+$/.test(reviseParam) ? Number(reviseParam) : null
   useEffect(() => {
-    if (pendingInjection || pendingAttachment || carriedDraft) {
+    if (pendingInjection || pendingAttachment || carriedDraft || fromRequest) {
       navigate(location.pathname + location.search, { replace: true, state: {} })
     }
     // Run once on mount only.
@@ -1311,8 +1321,14 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     const slots = schemaQuery.data?.attachment_slots ?? []
     // A scan that only came along never takes the place of this employee's own file.
     scanLeftOutRef.current = !!(handedOver?.moved && pendingAttachment && base?.slots[pendingAttachment.slotKey])
-    if (base || pendingAttachment) {
-      setAttachmentsState(attachmentsWithSeed(base, slots, scanLeftOutRef.current ? undefined : pendingAttachment))
+    const papers = fromRequest?.papers ?? []
+    if (base || pendingAttachment || papers.length > 0) {
+      setAttachmentsState(
+        papers.reduce<AttachmentsState>(
+          (state, paper) => attachmentsWithSeed(state, slots, paper),
+          attachmentsWithSeed(base, slots, scanLeftOutRef.current ? undefined : pendingAttachment),
+        ),
+      )
     }
     if (pendingAttachment) {
       // A scan handed over by Intake is the officer's work: keep it from the
@@ -1325,6 +1341,24 @@ function ServiceWorkspace({ restart, onRevisionFiled }: {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTemplate, schemaReady, reviseFields, checkingJob])
+
+  // Prefill from an employee's own request. Only simple field types are seeded; the
+  // employee picker keeps its own param.
+  useEffect(() => {
+    if (!fromRequest || !selectedTemplate || !schemaReady || saveComplete || checkingJob) return
+    const allowed = new Set(['date', 'text', 'textarea', 'select', 'time'])
+    const values: Record<string, string> = {}
+    for (const field of schemaQuery.data?.fields ?? []) {
+      if (!allowed.has(field.type)) continue
+      const value = fromRequest.values[field.id]
+      if (value) values[field.id] = value
+    }
+    for (const [name, value] of Object.entries(values)) {
+      if (form.getValues(name) !== value) {
+        form.setValue(name, value as never, { shouldDirty: false, shouldValidate: false })
+      }
+    }
+  }, [selectedTemplate, schemaReady, schemaQuery.data, fromRequest, form, saveComplete, checkingJob, reviseFields])
 
   // Leaving inside the autosave delay must not lose the last words. A reload, a
   // closed tab or a phone putting the page away runs no cleanup, so those write

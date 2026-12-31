@@ -1,0 +1,312 @@
+"""The employee page's own API, served only by ``app/portal_main.py``.
+
+It accepts only the page's own cookie. The staff app does not mount these
+routes, and this program does not mount any staff route.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from typing import Annotated
+
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Cookie,
+    Depends,
+    File,
+    Form,
+    Header,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
+
+from app.api.errors import ValidationFailedError
+from app.core.ratelimit import RateLimiter, enforce
+from app.db.models import Employee, PortalSession
+from app.db.session import get_db
+from app.schemas.portal import (
+    PortalAttendance,
+    PortalCheckIn,
+    PortalCheckOut,
+    PortalCodeIn,
+    PortalCodeOut,
+    PortalDocType,
+    PortalIdSignInIn,
+    PortalIdSignInOut,
+    PortalKeyIn,
+    PortalKeyOptions,
+    PortalLeave,
+    PortalMe,
+    PortalMobileIn,
+    PortalPhoneRead,
+    PortalRequestRead,
+    PortalServiceRead,
+    PortalSignInIn,
+    PortalUnlockIn,
+    PortalViolation,
+)
+from app.services import portal_service
+from app.services.portal_catalog import SERVICES
+
+# The page's address is a single host, so the browser keeps this cookie to it alone.
+COOKIE = "__Host-gssg_me"
+# Names a phone the office approved. It opens nothing without the Emirates ID number.
+PHONE_COOKIE = "__Host-gssg_me_phone"
+_PHONE_COOKIE_SECONDS = 365 * 24 * 3600
+
+# Whole offices share one address, so these stop scripts, not colleagues. The
+# limits per person are in the service.
+code_limiter = RateLimiter(max_hits=30, window_seconds=600)
+sign_in_limiter = RateLimiter(max_hits=120, window_seconds=600)
+
+
+def _private(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
+
+
+router = APIRouter(prefix="/portal", tags=["portal"], dependencies=[Depends(_private)])
+
+DB = Annotated[Session, Depends(get_db)]
+UserAgent = Annotated[str, Header()]
+
+
+def _signed_in(
+    db: DB, token: Annotated[str | None, Cookie(alias=COOKIE)] = None
+) -> tuple[PortalSession, Employee]:
+    return portal_service.session_from_token(db, token)
+
+
+SignedIn = Annotated[tuple[PortalSession, Employee], Depends(_signed_in)]
+
+
+def _keep_open(response: Response, token: str) -> None:
+    response.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=True, path="/")
+
+
+def _opened(token: str) -> Response:
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    _keep_open(response, token)
+    return response
+
+
+# ─── signing in ──────────────────────────────────────────────────────────────
+
+
+@router.post("/code", response_model=PortalCodeOut)
+def ask_for_code(
+    body: PortalCodeIn, request: Request, db: DB, background: BackgroundTasks
+) -> PortalCodeOut:
+    enforce(code_limiter, request)
+    way = portal_service.sign_in_way(db, body.employee_number)
+    if way == "code":
+        portal_service.require_available(db)
+        # After the answer: sending through the gateway can take a while.
+        background.add_task(portal_service.issue_code_in_background, body.employee_number)
+    return PortalCodeOut(
+        way=way,
+        resend_after_seconds=portal_service.RESEND_SECONDS,
+        valid_minutes=portal_service.CODE_MINUTES,
+    )
+
+
+@router.post("/code/check", response_model=PortalCheckOut)
+def check_code(body: PortalCheckIn, request: Request, db: DB) -> PortalCheckOut:
+    enforce(sign_in_limiter, request)
+    return PortalCheckOut(needs_id=portal_service.check_code(db, body.employee_number, body.code))
+
+
+@router.post("/sign-in/id", response_model=PortalIdSignInOut)
+def sign_in_with_id(
+    body: PortalIdSignInIn,
+    request: Request,
+    response: Response,
+    db: DB,
+    phone: Annotated[str | None, Cookie(alias=PHONE_COOKIE)] = None,
+    user_agent: UserAgent = "",
+) -> PortalIdSignInOut:
+    enforce(sign_in_limiter, request)
+    phone = phone or portal_service.new_phone_token()
+    answer, token = portal_service.sign_in_with_id(
+        db,
+        body.employee_number,
+        body.emirates_id,
+        phone,
+        portal_service.device_label(user_agent),
+    )
+    response.set_cookie(
+        PHONE_COOKIE,
+        phone,
+        max_age=_PHONE_COOKIE_SECONDS,
+        httponly=True,
+        samesite="strict",
+        secure=True,
+        path="/",
+    )
+    if token is not None:
+        _keep_open(response, token)
+    return answer
+
+
+@router.post("/sign-in", status_code=status.HTTP_204_NO_CONTENT)
+def sign_in(
+    body: PortalSignInIn,
+    request: Request,
+    db: DB,
+    background: BackgroundTasks,
+    user_agent: UserAgent = "",
+) -> Response:
+    enforce(sign_in_limiter, request)
+    token, employee_id = portal_service.sign_in(db, body.employee_number, body.code, body.id_digits)
+    background.add_task(
+        portal_service.announce_sign_in, employee_id, portal_service.device_label(user_agent)
+    )
+    response = _opened(token)
+    response.background = background
+    return response
+
+
+@router.post("/unlock/options", response_model=PortalKeyOptions)
+def unlock_options(body: PortalUnlockIn, request: Request) -> PortalKeyOptions:
+    enforce(sign_in_limiter, request)
+    return PortalKeyOptions(options=portal_service.unlock_options(body.credential_id))
+
+
+@router.post("/unlock", status_code=status.HTTP_204_NO_CONTENT)
+def unlock(body: PortalKeyIn, request: Request, db: DB) -> Response:
+    enforce(sign_in_limiter, request)
+    return _opened(portal_service.unlock(db, body.credential))
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(db: DB, who: SignedIn) -> Response:
+    portal_service.close_session(db, who[0])
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    response.delete_cookie(COOKIE, path="/", secure=True)
+    return response
+
+
+@router.get("/phones", response_model=list[PortalPhoneRead])
+def phones(db: DB, who: SignedIn) -> list[PortalPhoneRead]:
+    return portal_service.list_phones(db, who[0])
+
+
+@router.post("/phones/options", response_model=PortalKeyOptions)
+def phone_setup_options(db: DB, who: SignedIn) -> PortalKeyOptions:
+    return PortalKeyOptions(options=portal_service.phone_setup_options(db, *who))
+
+
+@router.post("/phones", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+def set_up_phone(body: PortalKeyIn, db: DB, who: SignedIn, user_agent: UserAgent = "") -> None:
+    portal_service.set_up_phone(db, *who, body.credential, user_agent)
+
+
+@router.post(
+    "/phones/{phone_id}/remove", status_code=status.HTTP_204_NO_CONTENT, response_model=None
+)
+def remove_phone(phone_id: int, db: DB, who: SignedIn) -> None:
+    portal_service.remove_phone(db, who[0], phone_id)
+
+
+# ─── my own data ─────────────────────────────────────────────────────────────
+
+
+@router.get("/me", response_model=PortalMe)
+def me(db: DB, who: SignedIn) -> PortalMe:
+    return portal_service.me(db, *who)
+
+
+@router.get("/leaves", response_model=list[PortalLeave])
+def leaves(db: DB, who: SignedIn) -> list[PortalLeave]:
+    return portal_service.my_leaves(db, who[1])
+
+
+@router.get("/violations", response_model=list[PortalViolation])
+def violations(db: DB, who: SignedIn) -> list[PortalViolation]:
+    return portal_service.my_violations(db, who[1])
+
+
+@router.get("/attendance", response_model=PortalAttendance)
+def attendance(
+    db: DB, who: SignedIn, month: Annotated[str | None, Query(pattern=r"^\d{4}-\d{2}$")] = None
+) -> PortalAttendance:
+    return portal_service.my_attendance(db, who[1], month)
+
+
+@router.get("/requests", response_model=list[PortalRequestRead])
+def requests(db: DB, who: SignedIn) -> list[PortalRequestRead]:
+    return portal_service.my_requests(db, who[1])
+
+
+@router.get("/services", response_model=list[PortalServiceRead])
+def services(_who: SignedIn) -> list[PortalServiceRead]:
+    return [PortalServiceRead.model_validate(service) for service in SERVICES.values()]
+
+
+@router.post(
+    "/services/{key}", response_model=PortalRequestRead, status_code=status.HTTP_201_CREATED
+)
+def ask_for_service(
+    key: str,
+    db: DB,
+    who: SignedIn,
+    values: Annotated[str, Form(max_length=8000)],
+    paper_keys: Annotated[list[str] | None, Form(max_length=4)] = None,
+    papers: Annotated[list[UploadFile] | None, File(max_length=4)] = None,
+    lacking: Annotated[list[str] | None, Form(max_length=4)] = None,
+) -> PortalRequestRead:
+    """``values`` is a JSON object of text; ``papers`` go with ``paper_keys`` in order."""
+    try:
+        given = json.loads(values)
+    except ValueError:
+        given = None
+    keys, uploads = paper_keys or [], papers or []
+    if (
+        not isinstance(given, dict)
+        or not all(isinstance(value, str) for value in given.values())
+        or len(keys) != len(uploads)
+    ):
+        raise ValidationFailedError("PORTAL_FIELD", "Check what you wrote.")
+    files = {
+        name: upload.file.read(portal_service.MAX_FILE_BYTES + 1)
+        for name, upload in zip(keys, uploads, strict=True)
+    }
+    return portal_service.ask_for_service(db, who[1], key, given, lacking or [], files)
+
+
+@router.post("/mobile", response_model=PortalRequestRead, status_code=status.HTTP_201_CREATED)
+def ask_for_mobile(body: PortalMobileIn, db: DB, who: SignedIn) -> PortalRequestRead:
+    return portal_service.ask_for_mobile(db, who[1], body.mobile)
+
+
+@router.get("/photo", response_class=FileResponse)
+def my_photo(who: SignedIn, db: DB) -> FileResponse:
+    return FileResponse(portal_service.my_photo(db, who[1]), headers={"Cache-Control": "no-store"})
+
+
+@router.post("/photo", response_model=PortalRequestRead, status_code=status.HTTP_201_CREATED)
+def ask_for_photo(db: DB, who: SignedIn, file: Annotated[UploadFile, File()]) -> PortalRequestRead:
+    data = file.file.read(portal_service.MAX_FILE_BYTES + 1)
+    return portal_service.ask_for_photo(db, who[1], data)
+
+
+@router.post("/documents", response_model=PortalRequestRead, status_code=status.HTTP_201_CREATED)
+def send_document(
+    db: DB,
+    who: SignedIn,
+    doc_type: Annotated[PortalDocType, Form()],
+    expiry_date: Annotated[date, Form()],
+    file: Annotated[UploadFile, File()],
+    number: Annotated[str, Form(max_length=40)] = "",
+) -> PortalRequestRead:
+    data = file.file.read(portal_service.MAX_FILE_BYTES + 1)
+    return portal_service.send_document(db, who[1], doc_type, expiry_date, number, data)
+
+
+__all__ = ["router"]

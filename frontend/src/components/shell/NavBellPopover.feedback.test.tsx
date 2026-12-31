@@ -62,10 +62,10 @@ function LocationProbe() {
   return <span data-testid="location">{useLocation().pathname}</span>
 }
 
-function renderBell() {
+function renderBell(portal_phones = 0) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   if (!auth.scoped_role) {
-    client.setQueryData(['notifications', 'counts'], { decisions: 0, feedback_mine: 2, feedback_inbox: 4 })
+    client.setQueryData(['notifications', 'counts'], { decisions: 0, feedback_mine: 2, feedback_inbox: 4, portal_phones })
   }
   render(
     <QueryClientProvider client={client}>
@@ -105,6 +105,15 @@ it('counts unread inbox submissions for a feedback.manage holder and opens the F
   expect(row).toHaveTextContent('4 unread submissions')
   await userEvent.click(row)
   expect(screen.getByTestId('location')).toHaveTextContent('/feedback-inbox')
+})
+
+it('shows an employee phone that waits for approval and opens the requests', async () => {
+  renderBell(1)
+  await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 3 unread' }))
+  const row = screen.getByRole('button', { name: /Phone waiting for approval/ })
+  expect(row).toHaveTextContent('1 employee can’t open their page yet')
+  await userEvent.click(row)
+  expect(screen.getByTestId('location')).toHaveTextContent('/employee-requests')
 })
 
 it('keeps cleared fleet feedback hidden while a new session reloads the same list', async () => {
