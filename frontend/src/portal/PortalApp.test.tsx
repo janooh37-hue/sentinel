@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { portal, PortalError, type Me, type Service } from './api'
+import * as phoneKey from './phoneKey'
 import { PortalApp } from './PortalApp'
 
 const ME: Me = {
@@ -75,6 +76,44 @@ it('ignores a refusal from a previous session after signing in again', async () 
   await screen.findByRole('button', { name: 'Sign out' })
   await act(async () => { refuse(signedOut) })
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible()
+})
+
+it.each(['success', 'refusal'])('ignores a late phone setup %s from a previous sign-in', async (outcome) => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockRejectedValueOnce(signedOut).mockResolvedValue(ME)
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: false })
+  vi.spyOn(portal, 'signIn').mockResolvedValue()
+  vi.spyOn(phoneKey, 'phoneCanDoIt').mockResolvedValue(true)
+  let finish!: () => void
+  vi.spyOn(phoneKey, 'setUpPhone').mockReturnValueOnce(new Promise<boolean>((resolve, reject) => {
+    finish = () => outcome === 'success' ? resolve(true) : reject(signedOut)
+  })).mockRejectedValue(signedOut)
+  render(<PortalApp />)
+  const signIn = async () => {
+    await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+    await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+    return screen.findByRole('button', { name: 'Yes, use this phone' })
+  }
+  await user.click(await signIn())
+  fireEvent(window, new StorageEvent('storage', { key: 'gssg.me.session', newValue: 'changed' }))
+  const current = await signIn()
+  await act(async () => { finish() })
+  expect(current).toBeVisible()
+  await user.click(current)
+  expect(await screen.findByLabelText('Your employee number')).toBeVisible()
+})
+
+it('allows another sign-in method after the unlocked session is refused', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(phoneKey, 'rememberedPhone').mockReturnValue('remembered')
+  vi.spyOn(phoneKey, 'unlockWithPhone').mockResolvedValue(true)
+  const me = vi.spyOn(portal, 'me').mockRejectedValue(signedOut)
+  render(<PortalApp />)
+  await user.click(await screen.findByRole('button', { name: 'Open my page' }))
+  await waitFor(() => expect(me).toHaveBeenCalledTimes(2))
+  await user.click(await screen.findByRole('button', { name: 'Sign in another way' }))
+  expect(await screen.findByLabelText('Your employee number')).toBeVisible()
 })
 
 it('sends the original page marker with form data after the cookie changes', async () => {

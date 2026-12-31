@@ -115,6 +115,9 @@ export function PortalApp() {
     )
   }, [chooseLang, failed])
   useEffect(enter, [enter])
+  const finishSetup = useCallback(() => {
+    if (activePage === generation.current) enter()
+  }, [activePage, enter])
 
   function exit() {
     ++generation.current
@@ -185,6 +188,7 @@ export function PortalApp() {
           )}
           {person === 'out' && (
             <SignIn
+              key={activePage}
               reason={reason}
               onDone={(offerPhone) => {
                 store(SESSION_CHANGE, crypto.randomUUID())
@@ -192,11 +196,15 @@ export function PortalApp() {
                 if (offerPhone) {
                   setActivePage(++generation.current)
                   setPerson('offer')
-                } else enter()
+                } else {
+                  setPerson('checking')
+                  enter()
+                  setActivePage(generation.current)
+                }
               }}
             />
           )}
-          {person === 'offer' && <OfferPhone onDone={enter} />}
+          {person === 'offer' && <OfferPhone onDone={finishSetup} />}
           {person === 'in' && (
             <RequestDrafts>
               <SignedIn screen={screen} onExit={exit} />
