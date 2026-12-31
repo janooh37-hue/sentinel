@@ -65,6 +65,7 @@ vi.mock('@/lib/api', async (original) => {
       getBook: vi.fn(),
       getBookVersionFields: vi.fn(),
       signBook: vi.fn(),
+      getSigningClosing: vi.fn(),
       decideBook: vi.fn(),
       forwardToBranch: vi.fn(),
       listBranchCandidates: vi.fn(),
@@ -312,6 +313,21 @@ describe('SignRunPage', () => {
     expect(screen.getByText('Paper 2 of 2')).toBeInTheDocument()
     await waitFor(() => expect(second).toHaveFocus())
     expect(api.getBook).toHaveBeenCalledWith(2, 12)
+  })
+
+  it('signs a Word-written paper only after showing the name it will print', async () => {
+    useItems([items[0]!], { 1: { versions: [version(11, 1, { has_fields: false, document_id: 111 })] } })
+    const closing = deferred<Awaited<ReturnType<typeof api.getSigningClosing>>>()
+    vi.mocked(api.getSigningClosing).mockReturnValue(closing.promise)
+    renderRun()
+
+    const confirm = within(await openSignConfirm()).getByRole('button', { name: 'Sign & approve' })
+    expect(confirm).toBeDisabled()
+    await act(async () => { closing.resolve({ action: 'replace', written_name: 'Absent Manager', name: 'Acting Signer', title: '' }) })
+    expect(await screen.findByText('Acting Signer')).toBeInTheDocument()
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await userEvent.click(confirm)
+    await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(1, 11, undefined, 0))
   })
 
   it('stays on the paper and shows the existing error when the signature fails', async () => {

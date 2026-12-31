@@ -17,9 +17,10 @@ export function useSigningClosing(bookId: number | undefined, versionId: number 
     queryKey: ['books', 'signing-closing', bookId, versionId],
     queryFn: () => api.getSigningClosing(bookId!, versionId!),
     enabled,
+    meta: { dropOnRefusal: true },
     staleTime: 0,
     gcTime: 0,
   })
-  const settled = query.isSuccess && !query.isFetching && (query.data.action === 'keep' || query.data.action === 'replace')
+  const settled = query.isSuccess && !query.isFetching && (query.data?.action === 'keep' || query.data?.action === 'replace')
   return { query, ready: !wordWritten || settled }
 }

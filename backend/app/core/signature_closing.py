@@ -29,10 +29,11 @@ _NOISE: Final = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
 _PUNCTUATION: Final = re.compile(r"[.,،؛:;/\\()\-\u2013\u2014]+")
 # These run on normalize_ar text, which leaves one form of each letter.
 _CC: Final = re.compile(
-    r"(?:نسخه?|صوره?)\W*(?:مع\s+التحيه\W*)?(?:الي\b|:|لكل\s+من\b|للسيد|للساد)|(?:cc|copy to)\b",
+    r"\s*(?:[•·▪●*]\s*نسخه?\b|[•·▪●*\-\s]*(?:نسخه?|صوره?)\W*(?:مع\s+التحيه\W*)?"
+    r"(?:الي\b|[:/]|لكل\s+من\b|للسيد|للساد|$)|\W*(?:cc|copy to)\b)",
     re.IGNORECASE,
 )
-_ENCLOSURES: Final = re.compile(r"(?:ال)?مرفق|attach|enclos", re.IGNORECASE)
+_ENCLOSURES: Final = re.compile(r"\W*(?:(?:ال)?مرفق|attach|enclos)", re.IGNORECASE)
 #: The letter's own closing phrases, which are never somebody's name.
 _PHRASE: Final = re.compile(
     r"للتفضل|و?تفضلوا|و?تقبلوا|ولكم|يرجي|نرجو|لاتخاذ|لاجراء|شاكرين|مع\s|والسلام|هذا\s|ولا\s|التوقيع|الاسم\W*$"
@@ -126,27 +127,30 @@ class _People:
     titles: Sequence[str]
 
     def who(self, line: str) -> Who:
-        words = _name_words(line)
-        if not words:
+        # As written first: «رائد» and «مساعد» are ranks, and first names too.
+        written = [_name_words(line, ranks=False), _name_words(line)]
+        if not written[1]:
             return "unknown"
-        # An exact name decides before any tolerance: two managers may share most of theirs.
-        joined = "".join(words)
-        if any(joined == "".join(_name_words(name)) for name in self.signer):
-            return "signer"
-        if any(joined == "".join(_name_words(name)) for name in self.others):
-            return "other"
+        for words in written:
+            joined = "".join(words)
+            if any(joined == "".join(_known_name(name)) for name in self.signer):
+                return "signer"
+            if any(joined == "".join(_known_name(name)) for name in self.others):
+                return "other"
         # A short form that fits the signer and another manager gives way to the full name.
-        if any(_middle_names_differ(words, _name_words(name)) for name in self.others):
-            return "other"
-        return (
-            "signer" if any(_near(words, _name_words(name)) for name in self.signer) else "unknown"
-        )
+        for near, names, who in (
+            (_middle_names_differ, self.others, "other"),
+            (_near, self.signer, "signer"),
+        ):
+            if any(near(words, _known_name(name)) for words in written for name in names):
+                return "other" if who == "other" else "signer"
+        return "unknown"
 
     def mentions_other(self, line: str) -> bool:
         words = _name_words(line)
         return any(
             words[i : i + len(name)] == name
-            for name in map(_name_words, self.others)
+            for name in map(_known_name, self.others)
             if len(name) > 1
             for i in range(len(words) - len(name) + 1)
         )
@@ -169,7 +173,15 @@ def _words(text: str) -> list[str]:
     return normalize_ar(_PUNCTUATION.sub(" ", _NOISE.sub("", text))).casefold().split()
 
 
-def _name_words(text: str) -> list[str]:
+def _known_name(name: str) -> list[str]:
+    """A name from the system. Only a rank with «ال» is certain not to be his first name."""
+    words = _name_words(name, ranks=False)
+    while len(words) > 2 and words[0].startswith("ال") and words[0].removeprefix("ال") in _RANKS:
+        words.pop(0)
+    return words
+
+
+def _name_words(text: str, *, ranks: bool = True) -> list[str]:
     """The words of a name, without a label or rank before it: «العقيد الركن/ فلان»."""
     label, separator, rest = text.rpartition("/")
     if not separator:
@@ -185,7 +197,7 @@ def _name_words(text: str) -> list[str]:
             words[-1] += word  # عبد الله and عبدالله are one name
         else:
             words.append(word)
-    while len(words) > 2 and words[0].removeprefix("ال") in _RANKS:
+    while ranks and len(words) > 2 and words[0].removeprefix("ال") in _RANKS:
         words.pop(0)
     return words
 
@@ -214,7 +226,7 @@ def _near(a: list[str], b: list[str]) -> bool:
 
 def is_same_person(name: str, names: Sequence[str]) -> bool:
     """Whether *name* is one of *names*, spelled differently or with fewer middle names."""
-    return any(_near(_name_words(name), _name_words(other)) for other in names)
+    return any(_near(_known_name(name), _known_name(other)) for other in names)
 
 
 def _own_nodes(paragraph: Any, tag: str) -> list[Any]:
@@ -289,11 +301,10 @@ def _title_above(lines: list[_Line], at: int, people: _People) -> tuple[int | No
         return None, True
     text = lines[above].text
     owner = lines[above - 1] if above and lines[above - 1].group is lines[at].group else None
-    if owner is not None and (
-        _who_wrote(owner, people) != "unknown"
-        or (people.is_title(text) and _looks_like_a_name(owner.text, people))
-    ):
+    if owner is not None and _who_wrote(owner, people) != "unknown":
         return None, True  # it belongs to the name over it
+    if owner is not None and people.is_title(text) and _looks_like_a_name(owner.text, people):
+        return None, False  # it may belong to either
     if people.is_known_title(text):
         return above, True
     if _PHRASE.match(normalize_ar(text)) or _who_wrote(lines[above], people) != "unknown":
@@ -366,6 +377,17 @@ def _who_wrote(line: _Line, people: _People) -> Who:
     before, *more = re.split(r"[(/\-\u2013\u2014]", line.text, maxsplit=1)
     if more and people.who(before) == "signer" and not people.mentions_other(line.text):
         found.add("signer")
+    # «اعتماد/ فلان»: any short label, since the paper then stays as written.
+    label, separator, after = line.text.rpartition("/")
+    if not separator:
+        label, separator, after = line.text.rpartition(":")
+    if (
+        separator
+        and len(_words(label)) <= 3
+        and people.who(after) == "signer"
+        and not people.mentions_other(line.text)
+    ):
+        found.add("signer")
     return "signer" if "signer" in found else "other" if "other" in found else "unknown"
 
 
@@ -393,16 +415,25 @@ def _in_a_list(lines: list[_Line], at: int) -> bool:
     )
 
 
+def _headed_as_names(lines: list[_Line], at: int) -> bool:
+    cell = lines[at].cell
+    return cell is not None and any(
+        x.cell is not None
+        and x.cell[0] is cell[0]
+        and x.cell[2] == cell[2]
+        and x.cell[1] < cell[1]
+        and re.match(r"(?:ال)?(?:اسم|اسماء)\b|names?\b", normalize_ar(x.text), re.IGNORECASE)
+        for x in lines
+    )
+
+
 def _ends_paper(lines: list[_Line], at: int) -> bool:
     """Whether the paper ends with this table row, in a column that is not headed as names."""
     cell = lines[at].cell
     assert cell is not None
     if any(x.text and (x.cell is None or x.cell[:2] != cell[:2]) for x in lines[at + 1 :]):
         return False
-    column = [x.text for x in lines if x.cell and x.cell[0] is cell[0] and x.cell[2] == cell[2]]
-    return not any(
-        re.match(r"(?:ال)?(?:اسم|اسماء)\b|names?\b", normalize_ar(x), re.I) for x in column
-    )
+    return not _headed_as_names(lines, at)
 
 
 def _read_slot(lines: list[_Line], mark: int, people: _People) -> Closing | None:
@@ -422,15 +453,9 @@ def _read_slot(lines: list[_Line], mark: int, people: _People) -> Closing | None
     if who == "signer":
         return Closing("keep")
     if who == "other":
-        title = _title_under(lines, at, people)[0]
-        later = range((at if title is None else max(at, title)) + 1, len(lines))
-        if any(
-            lines[i].text
-            and _who_wrote(lines[i], people) != "unknown"
-            and (lines[i].cell is None or _title_below(lines, i, people)[0] is not None)
-            for i in later
-        ):
-            return Closing("unclear", line.text)  # a second closing under the marked one
+        # Text under the block makes it the addressee, or one of two closings.
+        if _text_after(lines, at, _title_under(lines, at, people)[0]):
+            return Closing("unclear", line.text.splitlines()[0])
         return _replaceable(lines, at, people)
     # A name-like line with a title or one short line under it closes the paper, unless a
     # name we know does so further down: then it was the letter going on.
@@ -474,10 +499,12 @@ def _read(doc: Any, people: _People) -> Closing:
         who = _who_wrote(line, people)
         title, understood = _title_under(lines, at, people)
         if who != "unknown":
-            listed = (
-                line.cell is not None
-                and title is None
-                and (_in_a_list(lines, at) or (mark is not None and lines[mark].cell is None))
+            listed = line.cell is not None and (
+                _headed_as_names(lines, at)
+                or (
+                    title is None
+                    and (_in_a_list(lines, at) or (mark is not None and lines[mark].cell is None))
+                )
             )
             if not listed:
                 names.append((at, who, title))

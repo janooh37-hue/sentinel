@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { api, type BookSigningClosingRead } from '@/lib/api'
+import { api, ApiError, type BookSigningClosingRead } from '@/lib/api'
+import { createQueryCache } from '@/lib/deviceCache'
 import { SigningClosingNotice } from './SigningClosingNotice'
 import { useSigningClosing } from './useSigningClosing'
 
@@ -38,6 +39,18 @@ describe('SigningClosingNotice', () => {
   it.each(['unclear', 'unlisted'] as const)('warns before signing when the closing is %s', async (action) => {
     show({ action, written_name: 'Someone Else', name: '', title: '' })
     expect(await screen.findByRole('alert')).toHaveTextContent('Someone Else')
+    expect(screen.getByRole('button', { name: 'Sign' })).toBeDisabled()
+  })
+
+  it('drops the names once the server refuses the check', async () => {
+    const client = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
+    read.mockResolvedValue({ action: 'replace', written_name: 'Absent Manager', name: 'Acting Signer', title: '' })
+    render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>)
+    expect(await screen.findByText('Acting Signer')).toBeInTheDocument()
+
+    read.mockRejectedValue(new ApiError(404, 'BOOK_NOT_FOUND', 'gone', {}))
+    await client.refetchQueries({ queryKey: ['books', 'signing-closing', 4, 9] })
+    await waitFor(() => expect(screen.queryByText(/Acting Signer|Absent Manager/)).toBeNull())
     expect(screen.getByRole('button', { name: 'Sign' })).toBeDisabled()
   })
 

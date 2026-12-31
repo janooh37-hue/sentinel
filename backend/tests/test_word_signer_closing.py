@@ -268,6 +268,8 @@ def test_the_default_managers_short_name_is_his_own(desk: Desk) -> None:
     [
         ("محمد علي سالم الكعبي", "حمد علي سالم الكعبي"),
         ("ناصر علي الكعبي", "ناصر سالم علي الكعبي"),
+        ("رائد خالد حسن المنصوري", "خالد حسن المنصوري"),
+        ("خالد حسن المنصوري", "مساعد خالد حسن المنصوري"),
     ],
 )
 def test_a_manager_with_a_similar_name_is_another_person(
@@ -430,7 +432,7 @@ def test_an_attachment_line_is_not_the_copy_list(desk: Desk, line: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "label", ["نسخة/ إلى:", "نسخ إلى:", "Copy to:", "صورة إلى:", "نسخة لكل من:"]
+    "label", ["نسخة/ إلى:", "نسخ إلى:", "Copy to:", "صورة إلى:", "نسخة لكل من:", "• نسخة", "نسخة /"]
 )
 def test_the_copy_list_is_known_by_every_usual_label(desk: Desk, label: str) -> None:
     book, version = desk.paper("نص", "", ABSENT, ABSENT_TITLE, "", label, SIGNER)
@@ -551,6 +553,26 @@ def test_a_second_closing_under_the_marked_one_is_refused(
     assert desk.preview(book, version).action == "unclear"
 
 
+@pytest.mark.parametrize("line", ["• نسخة ملف الفرع", "• مرفق كشف", "المرفقات: كشف"])
+@pytest.mark.parametrize("slot", [1, None], ids=["marked", "mark-lost"])
+def test_the_usual_lines_under_a_closing_do_not_stop_it(
+    desk: Desk, slot: int | None, line: str
+) -> None:
+    book, version = desk.paper("نص", "", ABSENT, ABSENT_TITLE, "", line, slot=slot)
+    assert desk.sign(book, version) == ["نص", "", SIGNER, SIGNER_TITLE, "", line]
+
+
+def test_an_addressee_pasted_under_the_mark_is_refused(desk: Desk) -> None:
+    book, version = desk.paper("", ABSENT, ABSENT_TITLE, "", "نرفق لكم كشف المناوبات", slot=0)
+    assert desk.preview(book, version).action == "unclear"
+
+
+def test_a_headed_staff_table_with_titles_is_left_alone(desk: Desk) -> None:
+    book, version = desk.paper("نص الكتاب")
+    _table(desk, [["الاسم"], [f"{ABSENT}|{ABSENT_TITLE}"]])
+    assert desk.preview(book, version).action == "keep"
+
+
 def test_a_sentence_over_a_bare_name_is_never_overwritten(desk: Desk) -> None:
     body = ["نرفق لكم كشف المناوبات لشهر ديسمبر 2026 للاطلاع.", "مدير الفرع على علم بالموضوع"]
     for slot in (2, None):
@@ -564,6 +586,20 @@ def test_an_english_sentence_is_not_a_title(desk: Desk) -> None:
     body = ["We refer to your letter.", "Kindly inform the branch manager accordingly."]
     book, version = desk.paper(*body, "", "Khalid Almansoori", slot=2)
     assert desk.sign(book, version) == [*body, "", SIGNER]
+
+
+@pytest.mark.parametrize("label", ["اعتماد/", "المفوض بالتوقيع/", "الفاضل/", "Approved by:"])
+@pytest.mark.parametrize("slot", [1, None], ids=["marked", "mark-lost"])
+def test_the_signer_after_any_short_label_is_himself(
+    desk: Desk, slot: int | None, label: str
+) -> None:
+    book, version = desk.paper("نص", "", f"{label} {SIGNER}", SIGNER_TITLE, slot=slot)
+    assert desk.preview(book, version).action == "keep"
+
+
+def test_a_title_between_a_short_sentence_and_the_name_is_refused(desk: Desk) -> None:
+    book, version = desk.paper("نص", "آملين سرعة الرد على الموضوع", ABSENT_TITLE, ABSENT)
+    assert desk.preview(book, version).action == "unclear"
 
 
 @pytest.mark.parametrize("above", [["مدير فرع", "الخدمات العامة"], ["منسق العمليات"]])
