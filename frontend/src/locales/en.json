@@ -9635,10 +9635,9 @@
         "legend": "View: see and download issued rosters for the whole site. Manage: also edit the groups and issue rosters."
       },
       "writeCategories": "General Book categories this person can write",
-      "writeCategoriesHint": "This limits writing only. Books sent to this person still open.",
+      "writeCategoriesHint": "This limits writing only. This person still sees the books they wrote and the books sent to them. Reports have no category.",
       "recordCategories": "Categories shown in Records",
-      "recordCategoriesHint": "Each category covers its records across all services. A hidden category cannot be written either.",
-      "categoryHiddenInRecords": "Hidden under Records",
+      "recordCategoriesHint": "Each category covers its records across all services, except Reports. Hiding one does not hide the General Books this person wrote.",
       "selectAll": "All",
       "selectNone": "None",
       "serviceOtherHint": "Manual register entries, unfinished Word drafts and retired forms."

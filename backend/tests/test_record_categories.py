@@ -11,6 +11,7 @@ from app.core.permissions import SERVICE_RECORDS_CAPABILITY_IDS
 from app.core.record_categories import (
     LEGACY_CATEGORY_RECORD_CATEGORY,
     SERVICE_RECORD_CATEGORY,
+    UNCATEGORIZED_SERVICES,
     record_category,
     record_gate_categories,
     record_services,
@@ -21,13 +22,30 @@ from app.db.models import Book, BookCategory, BookVersion, Document, User, UserP
 from app.services import book_service
 from app.services.document_service import record_category_for_template
 
+CATEGORIZED_SERVICES = tuple(SERVICE_RECORD_CATEGORY)
+
 
 def test_service_map_is_total_and_uses_only_record_classifications() -> None:
-    assert set(SERVICE_RECORD_CATEGORY) == set(SERVICE_IDS)
+    assert set(SERVICE_RECORD_CATEGORY) | UNCATEGORIZED_SERVICES == set(SERVICE_IDS)
+    assert not UNCATEGORIZED_SERVICES & set(SERVICE_RECORD_CATEGORY)
     assert set(SERVICE_RECORD_CATEGORY.values()) <= {c.code for c in CLASSIFICATIONS}
 
 
-@pytest.mark.parametrize("service_id", SERVICE_IDS)
+@pytest.mark.parametrize("category_id", ["GS", "INV", "12", "13/1", "imported-unknown", None])
+@pytest.mark.parametrize("classification_code", [None, "13/1"])
+def test_a_report_answers_to_no_category(
+    category_id: str | None, classification_code: str | None
+) -> None:
+    record = {
+        "service_id": "Report",
+        "classification_code": classification_code,
+        "category_id": category_id,
+    }
+    assert record_category(**record) is None
+    assert record_gate_categories(**record) == ()
+
+
+@pytest.mark.parametrize("service_id", CATEGORIZED_SERVICES)
 def test_classification_always_overrides_the_service_and_legacy_category(service_id: str) -> None:
     assert (
         record_category(service_id=service_id, classification_code="4/1", category_id="INV")
@@ -39,7 +57,7 @@ def test_classification_always_overrides_the_service_and_legacy_category(service
     )
 
 
-@pytest.mark.parametrize("service_id", SERVICE_IDS)
+@pytest.mark.parametrize("service_id", CATEGORIZED_SERVICES)
 def test_a_stray_record_also_answers_to_other(service_id: str) -> None:
     live = next(c for c in ("HR", "GS") if c != service_filing_category(service_id))
     listed = SERVICE_RECORD_CATEGORY[service_id]
@@ -69,7 +87,7 @@ def test_a_record_in_a_retired_category_also_answers_to_its_mapped_category(
     category_id: str,
 ) -> None:
     stored = LEGACY_CATEGORY_RECORD_CATEGORY.get(category_id, "15/1")
-    for service_id in (*SERVICE_IDS, OTHER_SERVICE_ID):
+    for service_id in (*CATEGORIZED_SERVICES, OTHER_SERVICE_ID):
         for classification_code in (None, "5/1"):
             record = {
                 "service_id": service_id,
@@ -120,7 +138,7 @@ def test_legacy_service_filing_helper_reuses_document_generation_rules() -> None
 
 
 @pytest.fixture()
-def categorized_records(db_session: Session) -> list[tuple[Book, str]]:
+def categorized_records(db_session: Session) -> list[tuple[Book, str | None]]:
     # Named forms, including auto-tagged leaves/resignations, retain their old
     # persisted categories; only the permission category changes.
     cases = [
@@ -128,6 +146,11 @@ def categorized_records(db_session: Session) -> list[tuple[Book, str]]:
         for service_id, code in SERVICE_RECORD_CATEGORY.items()
     ]
     cases += [
+        # A Report has no category, wherever it is stored.
+        ("Report", None, "GS", None, None),
+        ("Report", None, "GS", "13/1", None),
+        ("Report", None, "INV", None, None),
+        ("Report", None, "1", None, None),
         ("General Book", None, "GS", "5/1", "5/1"),
         ("Security Permit", None, "GS", "5/1", "5/1"),
         ("Leave Application Form", None, "HR", "3/1", "3/1"),

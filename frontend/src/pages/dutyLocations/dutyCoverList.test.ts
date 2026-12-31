@@ -115,13 +115,12 @@ describe('dutyCoverList logic', () => {
     expect(pickCoverCrewName(codeOnly, 'ar')).toBe('crew_4')
   })
 
-  it('requires all six server capabilities in canIssueDutyCoverLetter', () => {
+  it('requires all five server capabilities in canIssueDutyCoverLetter', () => {
     const required = [
       'documents.generate',
       'books.view',
       'books.service.General Book',
       'books.servicerecords.General Book',
-      'books.category.12/1',
       'books.writecategory.12/1',
     ] as const
     expect(canIssueDutyCoverLetter((cap) => (required as readonly string[]).includes(cap))).toBe(true)

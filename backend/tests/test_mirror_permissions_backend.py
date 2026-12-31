@@ -1671,7 +1671,7 @@ def test_word_session_creation_checks_miscellaneous_category(
     perm_service.set_user_override(
         mirror_api.db,
         manager.id,
-        "books.category.15/1",
+        "books.writecategory.15/1",
         "deny",
         actor=mirror_api.actor,
     )
@@ -1679,7 +1679,7 @@ def test_word_session_creation_checks_miscellaneous_category(
 
     response = mirror_api.client.post(
         "/api/v1/books/word-sessions",
-        json={"subject": "Denied GS"},
+        json={"subject": "Denied GS", "classification_code": "15/1"},
     )
 
     assert response.status_code == 403, response.text
@@ -2172,7 +2172,7 @@ def test_generation_attachment_sources_require_full_source_book_access(
     perm_service.set_user_override(
         mirror_api.db,
         manager.id,
-        "books.category.13/1",
+        "books.servicerecords.Report",
         "deny",
         actor=mirror_api.actor,
     )
@@ -2206,7 +2206,7 @@ def test_generation_attachment_sources_require_full_source_book_access(
     perm_service.set_user_override(
         mirror_api.db,
         manager.id,
-        "books.category.13/1",
+        "books.servicerecords.Report",
         None,
         actor=mirror_api.actor,
     )
@@ -2385,7 +2385,7 @@ def test_generate_attachment_source_preflight_requires_full_record_access(
     perm_service.set_user_override(
         mirror_api.db,
         manager.id,
-        "books.category.13/1",
+        "books.servicerecords.Report",
         "deny",
         actor=admin,
     )
@@ -2417,7 +2417,7 @@ def test_generate_attachment_source_preflight_requires_full_record_access(
     perm_service.set_user_override(
         mirror_api.db,
         manager.id,
-        "books.category.13/1",
+        "books.servicerecords.Report",
         None,
         actor=admin,
     )
@@ -2623,7 +2623,7 @@ def test_classification_denial_blocks_general_book_generation_and_word_creation(
     manager = _user(mirror_api.db, role="manager", email="classified-create@test.ae")
     admin = mirror_api.actor
     perm_service.set_user_override(
-        mirror_api.db, manager.id, "books.category.5/1", "deny", actor=admin
+        mirror_api.db, manager.id, "books.writecategory.5/1", "deny", actor=admin
     )
     mirror_api.as_user(manager)
     payload = {"template_id": "General Book", "fields": {}, "classification_code": "5/1"}

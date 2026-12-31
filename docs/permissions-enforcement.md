@@ -382,11 +382,17 @@ categories are the only category capabilities.
 - **Resolution.** `backend/app/core/record_categories.py::record_category` maps every
   record to one category: its `classification_code` if set (General Books, Security
   Permit `5/1`, Mileage Log `11/1`, annual/sick leave `3/1`/`4/1`, resignation `12/1`),
-  else its service through `SERVICE_RECORD_CATEGORY` (total over `SERVICE_IDS`, enforced by
-  `test_record_categories.py`), else — for the Other bucket — its persisted
+  else its service through `SERVICE_RECORD_CATEGORY` (total over the services with a
+  category, enforced by `test_record_categories.py`), else — for the Other bucket — its persisted
   `category_id` through `LEGACY_CATEGORY_RECORD_CATEGORY` (unknown ids → `15/1`).
   `book_service.record_category_in_clause` is the SQL mirror used by the register's
   category filter.
+- **A Report has no category** (`UNCATEGORIZED_SERVICES`, 2026-12-31). Creating and seeing
+  Reports answer only to `books.service.Report` and `books.servicerecords.Report`, for
+  every role. They used to be listed under `13/1`, so hiding inmate papers also closed
+  Reports. See §13 for the migration.
+- **A category never hides a General Book from the person who wrote it.** Hiding the
+  General Book service (`books.servicerecords.General Book`) still does.
 - **Stray records answer to extra gates.** A record stored in a legacy category its
   service never files into (a form revised into a General Book keeps its HR or INV
   category; hand-filed and imported records) must also pass the `other` records gate
@@ -481,13 +487,9 @@ Fines, Vehicle Accident Report, Vehicle Mileage Log) by anyone: pending or appro
 unsubmitted `auto` letter by an author outside the line-manager chain. Never another
 user's General Book or Report.
 
-**Category-exempt services.** A `ScopedRole` may name services authorised by their
-service capabilities alone (`category_exempt_services`). For `fleet_reporter` that is
-`Report`: a Report's record category (13/1) stays out of the ceiling, so creating, opening,
-listing, revising and submitting it answer only to `books.service.Report` /
-`books.servicerecords.Report`. The SQL side is `book_service._category_gate_hidden_clause`
-(also used by `document_visibility_clause`); the Python side is `assert_record_type_visible`
-and `require_record_type_access`. A General Book under 13/1 is still refused.
+**Reports.** A Report has no record category (§8), so a fleet reporter's Reports answer only
+to `books.service.Report` / `books.servicerecords.Report`. A General Book under 13/1 is
+still refused: its write category stays out of the ceiling.
 
 **Writes without `books.create`/`books.edit`.** A fleet reporter authors through
 `book_service.require_fleet_write_access` (own General Book, Report or vehicle paper in
@@ -633,7 +635,7 @@ The receiving supervisor may handle
 attendance under their existing attendance permissions, not move the employee
 on to another post. The optional General Book letter, one per batch with the
 employees in the order the supervisor chose, requires `documents.generate`,
-paper access (§11), General Book creation and record access, and category `12/1`;
+paper access (§11), General Book creation and record access, and write category `12/1`;
 without them the letter option is hidden. Temporary duty never changes the employee's
 employment status or permanent posting.
 
@@ -658,7 +660,8 @@ Creation also needs `documents.generate` and the service. The gate opens the rou
 **Which papers.** Without `books.view`, a person opens only what they wrote, were sent, or
 were assigned. The rule is `book_service._paper_access_clause` (SQL) and
 `_has_paper_access` (Python); change both together. Denied services and record categories
-still hide their own papers. Lists, counts, facets, folders, search, documents and
+still hide their own papers, except that a category never hides a General Book they wrote.
+Lists, counts, facets, folders, search, documents and
 document counts all follow it. A received paper is read-only. An unfiled preview has no
 Record to answer for it, so it opens only for the person who generated it
 (`documents.created_by_user_id`).
@@ -672,11 +675,12 @@ a Directed book (`book_post_access._permit_levels`).
 
 **Write categories.** `books.writecategory.<code>` limits the categories a person may write a
 General Book in. It is granted by default, deny-only, and never affects reading.
-`require_record_type_access` requires it with `books.category.<code>` whenever a General
+`require_record_type_access` requires it, and not `books.category.<code>`, whenever a General
 Book's classification is chosen, including letters written by other features (duty transfer
 `12/1`, vehicle maintenance `11/1`, the leave report `6/1`). A revision, a reopened Word
-session and a published working copy answer to the Record's own classification
-(`book_service.require_write_category`). A category hidden in Records cannot be written.
+session and a published working copy answer to the Record's own classification, or to `15/1`
+when it has none (`book_service.require_write_category`). What a person reads in Records and what they write
+are separate choices: a category hidden in Records can still be written.
 
 **Access before the first sign-in.** `POST /auth/users` and `POST /auth/users/{id}/approve`
 take `permissions`, the differences from the role. They are saved in the same transaction as
@@ -736,3 +740,19 @@ copied: that id still opens and closes the whole ledger on its own.
 
 **Tests:** `backend/tests/test_correspondent_role.py`; `test_ld_copies.py` runs its publication
 flow with a correspondent as the author.
+
+## 13. Reports and writing leave the Records categories (2026-12-31)
+
+A category used to decide three things: what a person reads in Records, where they write
+General Books, and, for `13/1`, whether they have Reports at all. Now `books.category.<code>`
+is only about reading other people's papers. Writing answers to `books.writecategory.<code>`
+(§11), Reports to the Report service (§8), and a person always reads the General Books they wrote.
+
+**Migration `0160_report_without_category`** keeps what administrators had closed. A category
+hidden from a person becomes a denied write category. For someone who opens the Records page, a
+hidden `13/1` also becomes a denied Report service, since the register would otherwise show them
+everyone's Reports. Someone without the Records page sees only their own Reports, so theirs open.
+An administrator gives any of these back under General Book & Reports.
+
+**Tests:** `backend/tests/test_books_ledger_access.py`, `test_record_categories.py`,
+`test_migration_report_without_category.py`.

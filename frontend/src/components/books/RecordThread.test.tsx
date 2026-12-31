@@ -105,7 +105,7 @@ describe('derive and reply actions', () => {
   })
 
   it('requires the shared General Book classification picker only when the original lacks one, offering only allowed categories', async () => {
-    auth.denied.add('books.category.3/1')
+    auth.denied.add('books.writecategory.3/1')
     vi.spyOn(api, 'listBookClassifications').mockResolvedValue({
       items: [
         { code: '2/1', tab: 2, name_ar: 'شؤون الموظفين', name_en: 'Personnel', unit_ar: '' },
@@ -178,7 +178,7 @@ describe('derive and reply actions', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it.each(['books.service.General Book', 'books.category.1/1', 'books.writecategory.1/1'])('hides Reply and Create from without %s, which the server requires to create the draft', (cap) => {
+  it.each(['books.service.General Book', 'books.writecategory.1/1'])('hides Reply and Create from without %s, which the server requires to create the draft', (cap) => {
     auth.denied.add(cap)
     mount(<Actions />)
     expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull()
@@ -193,14 +193,14 @@ describe('derive and reply actions', () => {
   })
 
   it('offers Reply and Create from on an unclassified original while any category is creatable', () => {
-    auth.denied.add('books.category.15/1')
+    auth.denied.add('books.writecategory.15/1')
     mount(<Actions book={{ ...BOOK, classification_code: null }} />)
     expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Create from' })).toBeInTheDocument()
   })
 
   it('hides Reply and Create from on an unclassified original when no category is creatable', () => {
-    for (let tab = 1; tab <= 15; tab += 1) auth.denied.add(`books.category.${tab}/1`)
+    for (let tab = 1; tab <= 15; tab += 1) auth.denied.add(`books.writecategory.${tab}/1`)
     mount(<Actions book={{ ...BOOK, classification_code: null }} />)
     expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Create from' })).toBeNull()
