@@ -89,23 +89,29 @@ interface OpenOptions<T> {
 function changeSession<T>(path: string, body: unknown, options: OpenOptions<T>): Promise<T> {
   return session.exclusive(async () => {
     const pending = session.pendingExit()
-    if (pending) throw new PortalError(0, pending)
+    if (pending) {
+      session.requireExit(pending)
+      throw new PortalError(0, pending)
+    }
     const sent = await send('POST', path, body)
     const value = await read<T>(sent)
     if (!options.opened(value, sent.marker)) return value
     if (!sent.marker) throw new PortalError(0, 'UNKNOWN')
     // Set-Cookie displaced the old page even if this sign-in was cancelled.
-    session.openSession(sent.marker)
-    if (options.stillWanted && !options.stillWanted()) {
+    const cancelled = options.stillWanted?.() === false
+    session.openSession(sent.marker, cancelled)
+    if (cancelled) {
       try {
         await send('POST', 'logout', undefined, sent.marker)
       } catch (error) {
         if (!(error instanceof PortalError && error.status === 401)) {
-          session.requireExit(sent.marker, error instanceof PortalError ? error.code : 'UNKNOWN')
+          if (session.isCurrentMarker(sent.marker)) {
+            session.requireExit(error instanceof PortalError ? error.code : 'UNKNOWN')
+          }
           throw error
         }
       }
-      session.endSession()
+      if (session.isCurrentMarker(sent.marker)) session.endSession()
     }
     return value
   })

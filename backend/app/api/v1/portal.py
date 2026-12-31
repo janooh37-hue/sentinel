@@ -66,7 +66,7 @@ CODE_COOKIE = "__Host-gssg_me_code"
 _PHONE_COOKIE_SECONDS = 365 * 24 * 3600
 _CODE_COOKIE_SECONDS = 365 * 24 * 3600
 
-# Count one IPv4 address or IPv6 /64 so rotating addresses cannot exhaust the shared codes.
+# Rotating addresses within one IPv6 /64 must not bypass the portal limits.
 code_limiter = RateLimiter(max_hits=20, window_seconds=3600, group_ipv6=True)
 code_day_limiter = RateLimiter(max_hits=60, window_seconds=24 * 3600, group_ipv6=True)
 sign_in_limiter = RateLimiter(max_hits=120, window_seconds=600, group_ipv6=True)

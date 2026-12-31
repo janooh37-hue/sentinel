@@ -102,11 +102,8 @@ export function PortalApp() {
   }, [])
   const enter = useCallback((): void => {
     const pending = session.pendingExit()
-    if (pending) {
-      failed(new PortalError(0, pending), 'exitFailed')
-      return
-    }
-    void portal.me().then(
+    const request = pending ? Promise.reject(new PortalError(0, pending)) : portal.me()
+    void request.then(
       session.whileCurrent((me: Me) => {
         if (directLink.current && window.location.hash) {
           const destination = window.location.href
@@ -118,7 +115,7 @@ export function PortalApp() {
         if (!stored('gssg.me.lang')) chooseLang(me.language)
         setPerson('in')
       }),
-      session.whileCurrent((error: unknown) => failed(error)),
+      session.whileCurrent((error: unknown) => failed(error, pending ? 'exitFailed' : 'failed')),
     )
   }, [chooseLang, failed])
   // Commit the transition away from SignIn before reading the new session.

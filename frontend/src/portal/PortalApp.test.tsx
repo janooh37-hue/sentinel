@@ -308,6 +308,49 @@ it('blocks the next employee until Retry closes a cancelled sign-in, even after 
   expect(sessionMarker()).toBeNull()
 })
 
+it('does not open the cancelled employee page if reloaded while cleanup is waiting', async () => {
+  resetSession()
+  localStorage.removeItem('gssg.me.open')
+  const me = vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  let finish!: (response: Response) => void
+  const send = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 204, headers: { 'X-Portal-Page': 'cancelled' } }))
+    .mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve }))
+  vi.stubGlobal('fetch', send)
+  const cancelled = portal.signIn({ employee_number: 'G9004', code: '123456' }, () => false)
+  try {
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    resetSession()
+    render(<PortalApp />)
+    expect(me).not.toHaveBeenCalled()
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeVisible()
+  } finally {
+    finish(new Response(null, { status: 401 }))
+    await cancelled
+  }
+})
+
+it('offers Retry when another tab needs to finish signing out during sign-in', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockRejectedValue(signedOut)
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: false })
+  const send = vi.fn().mockResolvedValue(new Response(null, { status: 401 }))
+  vi.stubGlobal('fetch', send)
+  render(<PortalApp />)
+  await user.type(await screen.findByLabelText('Your employee number'), '9007{Enter}')
+  localStorage.setItem('gssg.me.open', 'other')
+  localStorage.setItem('gssg.me.exit', 'other')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  expect(send).not.toHaveBeenCalled()
+  await user.click(await screen.findByRole('button', { name: 'Try again' }))
+  expect(await screen.findByLabelText('Your employee number')).toHaveValue('')
+  expect(send).toHaveBeenCalledOnce()
+  expect(send.mock.calls[0][0]).toBe('/api/v1/portal/logout')
+  expect(new Headers(send.mock.calls[0][1].headers).get('X-Portal-Page')).toBe('other')
+  expect(localStorage.getItem('gssg.me.exit')).toBeNull()
+})
+
 it('retries sign-out instead of opening the page again after a connection failure', async () => {
   vi.spyOn(portal, 'me').mockResolvedValue(ME)
   const logout = vi.spyOn(portal, 'logout').mockRejectedValueOnce(new PortalError(0, 'OFFLINE')).mockResolvedValue()

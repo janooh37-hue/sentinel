@@ -83,15 +83,18 @@ export function adoptMarker(marker: string, started: number, seconds = IDLE_SECO
   reschedule?.()
 }
 
-export function openSession(marker: string): void {
+export function openSession(marker: string, cancelled = false): void {
   // This tab may still be on the sign-in screen when another tab opens a page.
   // Its next Set-Cookie replaces that page even though we never loaded it here.
   let previous = scope.marker
   let stored = false
+  exitError = cancelled ? 'UNKNOWN' : null
   try {
     previous = localStorage.getItem(ACTIVE_KEY) ?? previous
     localStorage.setItem(ACTIVE_KEY, marker)
     stored = true
+    // A reload can interrupt the cleanup request before its failure is reported.
+    if (cancelled) localStorage.setItem(EXIT_KEY, marker)
   } catch {
     // Storage is optional. Never send the header of another tab.
   }
@@ -125,14 +128,8 @@ export function endSession(): void {
 }
 
 /** The sign-in form that started the cancelled request may no longer exist. */
-export function requireExit(marker: string, code: string): void {
-  if (!isCurrentMarker(marker)) return
+export function requireExit(code: string): void {
   exitError = code
-  try {
-    localStorage.setItem(EXIT_KEY, marker)
-  } catch {
-    // Keep the retry screen in this tab even without storage.
-  }
   onExitFailed?.(code)
 }
 
