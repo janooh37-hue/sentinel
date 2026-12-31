@@ -583,6 +583,64 @@ it('keeps the draft when the office could not save the request', async () => {
   expect(await screen.findByLabelText('What do you want to tell the office?')).toHaveValue('Still unsent')
 })
 
+it('does not send a document whose expiry is before tomorrow in Dubai', async () => {
+  const user = userEvent.setup()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-31T10:00:00+04:00'))
+  window.location.hash = 'document/passport'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  const sendDocument = vi.spyOn(portal, 'sendDocument').mockResolvedValue(SENT_REQUEST)
+  render(<PortalApp />)
+  const paper = new File(['%PDF-'], 'passport.pdf', { type: 'application/pdf' })
+  await user.upload(await screen.findByLabelText('Choose a file: Passport'), paper)
+  await user.type(screen.getByLabelText('3. The new passport number'), 'A1234567')
+  const expiry = screen.getByLabelText('2. Expiry date written on it')
+  const send = screen.getByRole('button', { name: 'Send to the office' })
+  expect(expiry).toHaveAttribute('min', '2027-01-01')
+
+  fireEvent.change(expiry, { target: { value: '2026-12-30' } })
+  expect(send).toBeDisabled()
+  await user.click(send)
+  expect(sendDocument).not.toHaveBeenCalled()
+  fireEvent.change(expiry, { target: { value: '2026-12-31' } })
+  expect(send).toBeDisabled()
+  await user.click(send)
+  expect(sendDocument).not.toHaveBeenCalled()
+
+  fireEvent.change(expiry, { target: { value: '2027-01-01' } })
+  expect(send).toBeEnabled()
+  await user.click(send)
+  expect(await screen.findByRole('heading', { name: 'Sent to the office' })).toBeInTheDocument()
+  expect(sendDocument).toHaveBeenCalledWith('passport', '2027-01-01', 'A1234567', paper)
+})
+
+it('blocks a send when the expiry becomes too soon after midnight', async () => {
+  const user = userEvent.setup()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-31T23:59:00+04:00'))
+  window.location.hash = 'document/passport'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  const sendDocument = vi.spyOn(portal, 'sendDocument').mockResolvedValue(SENT_REQUEST)
+  render(<PortalApp />)
+  await user.upload(
+    await screen.findByLabelText('Choose a file: Passport'),
+    new File(['%PDF-'], 'passport.pdf', { type: 'application/pdf' }),
+  )
+  await user.type(screen.getByLabelText('3. The new passport number'), 'A1234567')
+  fireEvent.change(screen.getByLabelText('2. Expiry date written on it'), { target: { value: '2027-01-01' } })
+  const send = screen.getByRole('button', { name: 'Send to the office' })
+  expect(send).toBeEnabled()
+
+  vi.setSystemTime(new Date('2027-01-01T00:00:01+04:00'))
+  await user.click(send)
+  expect(sendDocument).not.toHaveBeenCalled()
+  expect(screen.queryByRole('heading', { name: 'Sent to the office' })).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Your new Passport' })).toBeInTheDocument()
+
+  fireEvent.change(screen.getByLabelText('3. The new passport number'), { target: { value: 'A1234568' } })
+  expect(screen.getByRole('button', { name: 'Send to the office' })).toBeDisabled()
+})
+
 it('allows an expiry date that is already tomorrow in Dubai, even where the phone is a day ahead', async () => {
   const previousZone = process.env.TZ
   process.env.TZ = 'Pacific/Kiritimati'

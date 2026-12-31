@@ -152,12 +152,12 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
     setIdDigits(value)
   }
 
-  function codeFailed(submitted: string) {
-    if (current() && codeRef.current === submitted) updateCode('')
+  function codeFailed(submitted: string, code: string) {
+    if (code === 'PORTAL_CODE_WRONG' && current() && codeRef.current === submitted) updateCode('')
   }
 
-  function idFailed(submitted: string) {
-    if (current() && idRef.current === submitted) updateId('')
+  function idFailed(submitted: string, code: string) {
+    if (code === 'PORTAL_ID_WRONG' && current() && idRef.current === submitted) updateId('')
   }
 
   function changeNumber(value: string) {
@@ -508,8 +508,11 @@ function AskFullId({
           autoComplete="off"
           dir="ltr"
           placeholder="784-XXXX-XXXXXXX-X"
+          disabled={busy}
           value={shown}
-          onChange={(event) => setId(digits(event.target.value, 15))}
+          onChange={(event) => {
+            if (!busy) setId(digits(event.target.value, 15))
+          }}
           className={`${FIELD} mt-2 text-center text-[1.3em] font-bold`}
         />
       </div>
@@ -547,7 +550,7 @@ function AskCode({
   onChangeNumber: () => void
   /** The Emirates ID digits are needed too. */
   onRight: (submitted: string) => void
-  onFailed: (submitted: string) => void
+  onFailed: (submitted: string, code: string) => void
   onDone: () => void
 }) {
   const { s } = usePage()
@@ -562,13 +565,16 @@ function AskCode({
         if (code.length !== 6 || busy) return
         const submitted = code
         void run(async () => {
-          const body = { employee_number: number, code: submitted }
-          if ((await portal.checkCode(body)).needs_id) return onRight(submitted)
-          if (!current()) return
-          await portal.signIn(body)
-          onDone()
-        }).then((ok) => {
-          if (!ok) onFailed(submitted)
+          try {
+            const body = { employee_number: number, code: submitted }
+            if ((await portal.checkCode(body)).needs_id) return onRight(submitted)
+            if (!current()) return
+            await portal.signIn(body)
+            onDone()
+          } catch (error) {
+            onFailed(submitted, error instanceof PortalError ? error.code : 'UNKNOWN')
+            throw error
+          }
         })
       }}
     >
@@ -629,7 +635,7 @@ function AskId({
   code: string
   id: string
   setId: (value: string) => void
-  onFailed: (submitted: string) => void
+  onFailed: (submitted: string, code: string) => void
   onDone: () => void
   onCodeGone: () => void
 }) {
@@ -649,7 +655,7 @@ function AskId({
             await portal.signIn({ employee_number: number, code, id_digits: submitted })
             onDone()
           } catch (error) {
-            onFailed(submitted)
+            onFailed(submitted, error instanceof PortalError ? error.code : 'UNKNOWN')
             // Too old, or too many tries: only a new code helps.
             if (error instanceof PortalError && error.code === 'PORTAL_CODE_WRONG') onCodeGone()
             else throw error

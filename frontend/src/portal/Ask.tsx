@@ -590,6 +590,8 @@ export function SendDocument({ me, doc }: { me: Me; doc: DocType }) {
   // A renewed passport has a new number; an Emirates ID keeps its number for life.
   const asksNumber = doc === 'passport' || !me.documents.find((one) => one.doc_type === doc)?.on_file
   const enough = doc === 'uae_id' ? number.replace(/\D/g, '').length === 15 : number.trim().length >= 5
+  const sendable =
+    !!paper && !pending && !!expiry && expiry >= organizationDate(1) && (!asksNumber || enough)
   return (
     <Screen title={s.photoTitle(label)}>
       <section className="space-y-3">
@@ -626,10 +628,11 @@ export function SendDocument({ me, doc }: { me: Me; doc: DocType }) {
       <EarlierSent sent={sentEarlier} />
       <BigButton
         busy={busy}
-        disabled={!paper || pending || !expiry || (asksNumber && !enough)}
-        onClick={() =>
-          paper && !pending && void submit(() => portal.sendDocument(doc, expiry, asksNumber ? number : '', paper.blob))
-        }
+        disabled={!sendable}
+        onClick={() => {
+          if (!paper || pending || !expiry || expiry < organizationDate(1) || (asksNumber && !enough)) return
+          void submit(() => portal.sendDocument(doc, expiry, asksNumber ? number : '', paper.blob))
+        }}
       >
         {s.send}
       </BigButton>
