@@ -547,12 +547,17 @@ def _close_other_phones(db: Session, request: PortalRequest) -> None:
         )
         .values(revoked_at=now)
     )
+    _revoke_approval_access(db, device.employee_id, device.phone_hash, now)
+
+
+def _revoke_approval_access(db: Session, employee_id: str, anchor: str, now: datetime) -> None:
+    """End all sign-ins deriving from the office's one phone approval, including ID-only sessions."""
     for table in (PortalPasskey, PortalSession):
         db.execute(
             update(table)
             .where(
-                table.employee_id == device.employee_id,
-                table.phone_hash == device.phone_hash,
+                table.employee_id == employee_id,
+                table.phone_hash == anchor,
                 table.revoked_at.is_(None),
             )
             .values(revoked_at=now)
@@ -839,13 +844,14 @@ def list_phones(db: Session, session: PortalSession) -> list[PortalPhoneRead]:
 
 
 def remove_phone(db: Session, session: PortalSession, phone_id: int) -> None:
-    row = db.get(PortalPasskey, phone_id)
-    if row is None or row.employee_id != session.employee_id:
+    begin_immediate_if_idle(db)
+    row = db.get(PortalPasskey, phone_id, populate_existing=True)
+    if row is None or row.employee_id != session.employee_id or row.revoked_at is not None:
+        db.rollback()
         raise NotFoundError("PORTAL_PHONE_NOT_FOUND", "Phone not found")
     now = utcnow()
-    _retire_key(db, row, now)
     # End the approval, not a different phone's pending request or a recent refusal.
-    db.execute(
+    removed = db.scalar(
         update(PortalDevice)
         .where(
             PortalDevice.employee_id == row.employee_id,
@@ -856,7 +862,12 @@ def remove_phone(db: Session, session: PortalSession, phone_id: int) -> None:
             PortalDevice.revoked_at.is_(None),
         )
         .values(revoked_at=now)
+        .returning(PortalDevice.id)
     )
+    if removed is not None:
+        _revoke_approval_access(db, row.employee_id, row.phone_hash, now)
+    else:
+        _retire_key(db, row, now)
     db.commit()
 
 

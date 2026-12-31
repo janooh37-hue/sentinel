@@ -621,6 +621,8 @@ def test_a_waiting_phone_alerts_those_who_may_answer_once(
         return notification_service.relevant_counts(api_db, user).portal_phones
 
     assert tick() == []
+    # The comparison number must not also occur in the synthetic employee's name.
+    monkeypatch.setattr(secrets, "randbelow", lambda _limit: 3821)
     page = _page(api_db)
     match = page.post(
         "/api/v1/portal/sign-in/id", json={"employee_number": "G9001", "emirates_id": FULL_ID}
@@ -651,6 +653,23 @@ def test_removing_an_approved_phone_ends_its_approval(api_db: Session) -> None:
     phone = page.get("/api/v1/portal/phones").json()[0]["id"]
     assert page.post(f"/api/v1/portal/phones/{phone}/remove").status_code == 204
     assert _id_state(page) == "waiting"
+
+
+def test_removing_id_approval_closes_later_sessions_and_other_keys(api_db: Session) -> None:
+    _employee(api_db, "G9001", contact=None)
+    phone = _page(api_db)
+    assert _id_state(phone) == "waiting"
+    _approve(api_db)
+    assert _id_state(phone) == "open"
+    assert _set_up(phone, _Phone()) == 204
+    key = phone.get("/api/v1/portal/phones").json()[0]["id"]
+    assert _id_state(phone) == "open"
+    other_key = _Phone()
+    assert _set_up(phone, other_key) == 204
+    assert _id_state(phone) == "open"
+    assert phone.post(f"/api/v1/portal/phones/{key}/remove").status_code == 204
+    assert phone.get("/api/v1/portal/me").status_code == 401
+    assert _unlock(_page(api_db), other_key) == 401
 
 
 def test_removing_a_key_keeps_a_different_phone_waiting(api_db: Session) -> None:
