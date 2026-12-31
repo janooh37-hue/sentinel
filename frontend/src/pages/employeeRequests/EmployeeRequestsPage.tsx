@@ -131,8 +131,10 @@ function EmployeeRequestsQueue(): React.JSX.Element {
   const page = Number.isSafeInteger(parsedPage) && parsedPage >= 1 && parsedPage <= MAX_PAGE ? parsedPage : 1
   // Own the visit here: accepting may remove the row while its papers are loading.
   const visit = useRef<AbortController | null>(null)
+  const hadRows = useRef(false)
   useLayoutEffect(() => {
     watchPortalAccess(qc)
+    hadRows.current = false
     const controller = new AbortController()
     visit.current = controller
     return () => controller.abort()
@@ -140,6 +142,7 @@ function EmployeeRequestsQueue(): React.JSX.Element {
   const read = useKeptRead({
     queryKey: ['employee-requests', status ?? 'all', page],
     queryFn: guardedRead(qc, (signal) => api.listEmployeeRequests(status, page, signal)),
+    refetchOnMount: 'always',
     refetchInterval: 30_000,
   })
   const linkRead = useKeptRead({
@@ -165,10 +168,17 @@ function EmployeeRequestsQueue(): React.JSX.Element {
     }, { replace: true })
   }, [setSearchParams])
   useEffect(() => {
-    // Don't automatically leave the visit while its accepted form is opening.
-    if (visit.current?.signal.aborted || answering || page <= 1 || !query.isSuccess || !items || items.length > 0) return
-    updateQuery(status, page - 1)
-  }, [answering, items, page, query.isSuccess, status, updateQuery])
+    if (!query.isSuccess || !items || page === 1) return
+    if (items.length) {
+      hadRows.current = true
+      return
+    }
+    // Never walk an out-of-range URL down one page at a time. Step back only
+    // if this visit actually showed rows, and don't interrupt an opening form.
+    if (query.isFetchedAfterMount && !visit.current?.signal.aborted && !answering) {
+      updateQuery(status, hadRows.current ? page - 1 : 1)
+    }
+  }, [answering, items, page, query.isSuccess, query.isFetchedAfterMount, status, updateQuery])
   const failedRead = query.isError || linkRead.query.isError || readinessRead.query.isError
   const retry = () => {
     void Promise.all([

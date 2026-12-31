@@ -82,7 +82,7 @@ function EmployeeFile() {
 
 function show(
   row: EmployeeRequest,
-  options: { client?: QueryClient; readiness?: typeof readiness; entry?: string; link?: { url: string | null; can_send: boolean } } = {},
+  options: { client?: QueryClient; readiness?: typeof readiness; entry?: string; link?: { url: string | null; can_send: boolean }; emptyFirstPageRead?: boolean } = {},
 ) {
   const client = options.client ?? new QueryClient({
     queryCache: createQueryCache(),
@@ -93,6 +93,7 @@ function show(
   client.setQueryData(['auth-me'], { id: auth.userId })
   client.setQueryData(['my-capabilities'], ['portal.manage'])
   vi.spyOn(api, 'listEmployeeRequests').mockResolvedValue({ items: [row] })
+  if (options.emptyFirstPageRead) vi.mocked(api.listEmployeeRequests).mockResolvedValueOnce({ items: [] })
   vi.spyOn(api, 'getEmployeePageLink').mockResolvedValue(options.link ?? { url: 'https://helpdesk.test/', can_send: true })
   vi.spyOn(api, 'getEmployeePageReadiness').mockResolvedValue(options.readiness ?? readiness)
   const view = render(
@@ -478,6 +479,14 @@ it('accepts the largest page number the server allows', async () => {
   show(request, { entry: '/?page=2147483647' })
   await screen.findByText('Huda Kareem')
   expect(vi.mocked(api.listEmployeeRequests)).toHaveBeenCalledWith('pending', 2147483647, expect.anything())
+})
+
+it('returns from an empty deep link to page one without walking the entire queue', async () => {
+  show(request, { entry: '/?status=accepted&page=2147483647', emptyFirstPageRead: true })
+  await screen.findByText('Huda Kareem')
+  expect(vi.mocked(api.listEmployeeRequests).mock.calls.map(([filter, page]) => [filter, page]))
+    .toEqual([['accepted', 2147483647], ['accepted', 1]])
+  expect(screen.getByRole('button', { name: 'Accepted' })).toHaveAttribute('aria-pressed', 'true')
 })
 
 it('drops a decline draft after the request is declined', async () => {
@@ -1081,13 +1090,14 @@ it('moves an emptied page back to the previous page and keeps the filter', async
     ...request, kind: 'loan', status: 'accepted' as const, files: [],
     id: 7, employee_id: 'T0123', employee_name_en: 'Earlier Employee', details: {},
   }
-  const { client } = show(request, { entry: '/?status=accepted&page=2' })
+  const { client } = show(request, { entry: '/?status=accepted&page=3' })
   await screen.findByText('Huda Kareem')
   vi.mocked(api.listEmployeeRequests).mockImplementation(async (status, page = 1) => {
-    if (status === 'accepted' && page === 2) return { items: [] }
+    if (status === 'accepted' && page === 3) return { items: [] }
     return { items: [accepted] }
   })
-  await act(() => client.invalidateQueries({ queryKey: ['employee-requests', 'accepted', 2], exact: true }))
-  await waitFor(() => expect(vi.mocked(api.listEmployeeRequests)).toHaveBeenCalledWith('accepted', 1, expect.anything()))
+  await act(() => client.invalidateQueries({ queryKey: ['employee-requests', 'accepted', 3], exact: true }))
+  expect(await screen.findByText('Earlier Employee')).toBeVisible()
+  expect(vi.mocked(api.listEmployeeRequests)).toHaveBeenLastCalledWith('accepted', 2, expect.anything())
   expect(screen.getByRole('button', { name: 'Accepted' })).toHaveAttribute('aria-pressed', 'true')
 })
