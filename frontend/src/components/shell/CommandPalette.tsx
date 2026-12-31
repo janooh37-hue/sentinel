@@ -101,7 +101,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }): React.JSX.
             />
             <Kbd className="hidden sm:inline-flex">Ctrl K</Kbd>
           </div>
-          <Command.List label={t('palette.title')} className="max-h-[60dvh] overflow-y-auto p-2">
+          <Command.List label={t('palette.title')} className="h-[min(22rem,60dvh)] overflow-y-auto p-2">
             {!answer && !error && (
               <div role="status" className="px-3 py-3 text-sm text-muted-foreground">
                 {t('common.loading')}
@@ -246,7 +246,7 @@ function Item({
       )}
     >
       <span className="shrink-0 text-current opacity-70">{icon}</span>
-      <span dir="auto" className="min-w-0 flex-1 truncate">{label}</span>
+      <span dir="auto" className="min-w-0 flex-1 truncate [text-align:match-parent]">{label}</span>
       {hint && <bdi className="shrink-0 text-xs text-muted-foreground">{hint}</bdi>}
     </Command.Item>
   )

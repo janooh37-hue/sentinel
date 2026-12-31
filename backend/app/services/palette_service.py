@@ -166,7 +166,8 @@ _ACTIONS: tuple[_ActionEntry, ...] = (
         "/services/general_book",
         ("new letter", "letter", "paper"),
         ("كتاب جديد", "كتاب"),
-        ("documents.generate", "books.create", "books.service.General Book"),
+        # Starting the Word session reserves a reference. Finishing it needs edit.
+        ("documents.generate", "books.create", "books.edit", "books.service.General Book"),
     ),
     _ActionEntry(
         "open_scans",
