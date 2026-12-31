@@ -57,12 +57,13 @@ Material Request is one service in Services. An `English | العربية` tab i
 form picks the paper to preview and save, and opens on the interface language.
 Switching keeps the delivery date, items, and manager, which both papers share
 with the same in-app manager-signing workflow. The Arabic paper has 17 item
-slots and asks only for delivery date, items, and the verifying manager.
-English-only delivery location, shipping address, justification, and requester
-signature fields are not offered on the Arabic form. Requester name,
-designation/contact, and manager signing date do not print because its design
-has no slots. The selected manager fills the center-manager approval; the
-contract-manager and final approvals stay blank for hand signing.
+slots and asks only for delivery date, items, and the center manager.
+English-only delivery location, shipping address, and justification fields are
+not offered on the Arabic form. Neither paper prints the operator or the
+manager's signing date. On the English paper the selected manager is printed
+and signs under "Requested by", and "Verified by" stays blank for the company's
+officials. On the Arabic paper the selected manager fills the center-manager
+approval; the contract-manager and final approvals stay blank for hand signing.
 
 Approval preserves the original generated paper when its form has no manager
 signature slot (including salary-transfer and salary-deduction requests): employee
@@ -70,8 +71,7 @@ signatures, blank signature choices, dates, and other content stay unchanged.
 The manager's approval is recorded without adding a signature to an arbitrary
 position. This also applies to pending older papers without signing snapshots
 or signature markers; the original DOCX must still be available.
-New Material Requests retain their employee-signature choice when the manager
-signs. Existing manager-slot papers without a generation-time signing snapshot
+Material Requests carry no employee signature. Existing manager-slot papers without a generation-time signing snapshot
 are not automatically recovered or repaired by this change.
 
 Record printing uses the displayed PDF-canvas surface and waits for every source

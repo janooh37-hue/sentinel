@@ -162,6 +162,8 @@ def test_approval_preserves_employee_signature_choice(
     db_session, tmp_path, monkeypatch, embed_employee, template_id, legacy
 ):
     """Approval retains employee opt-in/out, including pending pre-snapshot papers."""
+    # The Material Request has no employee slot: its requester is the manager.
+    employee_printed = embed_employee and template_id != "Material Request Form"
     settings = Settings(
         data_dir=tmp_path / "data",
         templates_dir=_TEMPLATES_DIR,
@@ -242,7 +244,7 @@ def test_approval_preserves_employee_signature_choice(
         version = book.versions[-1]
         original = settings.data_dir / book.doc_path
         original_images = _body_image_blobs(original)
-        assert bool(inspect_signature_drawings(original)) is embed_employee
+        assert bool(inspect_signature_drawings(original)) is employee_printed
         if legacy:
             # Already-pending papers can predate both snapshots and role markers.
             version.fields = {k: v for k, v in version.fields.items() if k != "_signing"}
@@ -283,7 +285,7 @@ def test_approval_preserves_employee_signature_choice(
         else:
             drawings = inspect_signature_drawings(signed_path)
             assert any(d.role == "manager" for d in drawings)
-            assert any(d.role == "employee" for d in drawings) is embed_employee
+            assert any(d.role == "employee" for d in drawings) is employee_printed
     finally:
         get_settings.cache_clear()
 
