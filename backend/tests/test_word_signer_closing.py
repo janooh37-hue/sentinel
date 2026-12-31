@@ -1074,6 +1074,30 @@ def test_a_personal_name_is_not_a_one_letter_title_correction(desk: Desk, typed:
     assert refused.value.code == "SIGNATURE_CLOSING_UNCLEAR"
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "سيف فرع الخدمات العامة",
+        "سيف محمد مركز الإصلاح والتأهيل الوثبة 2",
+        "منير فرع الخدمات العامة",
+    ],
+)
+@pytest.mark.parametrize("closing", [(SIGNER, SIGNER_TITLE), (ABSENT, ABSENT_TITLE)])
+@pytest.mark.parametrize("in_table", [False, True], ids=["above", "signature-table"])
+def test_a_person_with_a_unit_is_not_an_older_title(
+    desk: Desk, line: str, closing: tuple[str, str], in_table: bool
+) -> None:
+    if in_table:
+        book, version = desk.paper(LETTER, "", *closing, slot=1)
+        _table(desk, [["الاسم", "التوقيع"], [line, ""]])
+    else:
+        book, version = desk.paper(LETTER, "", line, "", *closing)
+    assert desk.preview(book, version).action == "unclear"
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version)
+    assert refused.value.code == "SIGNATURE_CLOSING_UNCLEAR"
+
+
 @pytest.mark.parametrize("place", ["السلام", "الرحب"])
 @pytest.mark.parametrize("manager", [SIGNER, ABSENT])
 def test_a_family_name_is_not_a_spelling_variant_of_a_title(

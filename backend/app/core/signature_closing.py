@@ -214,6 +214,8 @@ class _People:
             if (
                 len(words) <= len(title)
                 and words[-1] in title
+                # A personal name followed by a unit is not an older job title.
+                and self.is_title(text)
                 and SequenceMatcher(None, "".join(words), "".join(title)).ratio() >= 0.8
             ):
                 return True
