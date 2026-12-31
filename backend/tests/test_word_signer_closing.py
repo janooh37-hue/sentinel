@@ -1278,6 +1278,24 @@ def test_an_unknown_title_above_the_mark_is_part_of_the_review(desk: Desk) -> No
     assert desk.sign(book, version, confirmed=shown.closing_digest)[-1] == SIGNER_TITLE
 
 
+@pytest.mark.parametrize("title", [DEFAULT_MANAGER_TITLE, "مدير شؤون النزلاء"])
+@pytest.mark.parametrize("in_table", [False, True], ids=["above-mark", "table"])
+@pytest.mark.parametrize("label", ["سيف", "التوقيع"])
+def test_a_title_outside_the_signers_block_still_needs_review(
+    desk: Desk, title: str, in_table: bool, label: str
+) -> None:
+    if in_table:
+        book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE, slot=1)
+        _table(desk, [[label, title]])
+    else:
+        book, version = desk.paper(LETTER, label, title, "", SIGNER, SIGNER_TITLE, slot=3)
+    shown = desk.preview(book, version)
+    assert shown.action == "keep" and title in shown.closing_lines
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version)
+    assert refused.value.code == "SIGNATURE_CLOSING_CONFIRMATION"
+
+
 def test_a_change_beyond_the_first_title_line_invalidates_the_review(desk: Desk) -> None:
     book, version = desk.paper(LETTER, "", SIGNER, "مدير إدارة", "سيف", slot=1)
     digest = desk.preview(book, version).closing_digest
@@ -1344,6 +1362,7 @@ def test_a_family_name_is_not_a_spelling_variant_of_a_title(
     [
         (SIGNER, "مدير فرع شؤون السجناء"),
         (SIGNER, "مدير مشروع مركز الإصلاح والتأهيل العين 2"),
+        (ABSENT, DEFAULT_MANAGER_TITLE),
         (ABSENT, "مدير فرع الخدمات"),
         (ABSENT, "مدير مشروع مركز الإصلاح والتأهيل الوثبة"),
         (ABSENT, "مدير الإصلاح والتأهيل الوثبة 2"),

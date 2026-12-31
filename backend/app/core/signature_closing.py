@@ -567,13 +567,9 @@ def _review_block(
 ) -> tuple[tuple[str, ...], bool]:
     """The stamp has a narrow anchor. The review includes the surrounding closing,
     even across a bookmark, a table or a line that the name check could not classify."""
-
-    def known_title(text: str) -> bool:
-        return people.is_known_title(text, stored_only=replacing)
-
     top, end = min(block), max(block)
     title = " ".join(lines[i].text for i in sorted(block) if i != name)
-    review = bool(title and not known_title(title))
+    review = bool(title and not people.is_known_title(title, stored_only=replacing))
     written = lines[name].text
     if people.who(written) == "unknown":
         # When a title shares the name paragraph, check the whole remainder, not
@@ -582,17 +578,19 @@ def _review_block(
         if len(parts) == 1:
             parts = _split(written, signer_line=True)
         review |= any(
-            people.who(part) != "signer" and _title_words(part) and not known_title(part)
+            people.who(part) != "signer"
+            and _title_words(part)
+            and not people.is_known_title(part, stored_only=replacing)
             for part in parts
         )
-    # Before the slot, stop at the letter. A title above the mark is still
-    # visible on the signed page, even if it did not prove who signs.
+    # Outside the proven block a title may belong to someone else. Keep the
+    # stored-title check on both sides of the slot, including in tables.
     for i in range(top - 1, -1, -1):
         text = lines[i].text
         if not text:
             continue
         if people.is_title(text):
-            if not known_title(text) and not _staff_entry(lines, i):
+            if not people.is_known_title(text, stored_only=True) and not _staff_entry(lines, i):
                 top, review = i, True
         elif lines[i].cell is None and _kind(text, people) in {"text", "copy"}:
             break
@@ -607,7 +605,9 @@ def _review_block(
             break
         end = i
         if people.is_title(line.text):
-            review |= not known_title(line.text) and not _staff_entry(lines, i)
+            review |= not people.is_known_title(line.text, stored_only=True) and not _staff_entry(
+                lines, i
+            )
         elif (
             line.cell is None
             and kind != "aside"
