@@ -54,6 +54,8 @@ vi.mock('@/lib/api', () => ({
   },
   api: {
     getEmployeeDetail: vi.fn(),
+    listEmployeeNotes: vi.fn().mockResolvedValue({ items: [] }),
+    createEmployeeNote: vi.fn(),
     listEmployeeAbsenceEpisodes: vi.fn(),
     getVault: vi.fn(),
     updateEmployee: vi.fn(),
@@ -258,6 +260,30 @@ test('Tab stays on the profile until the directory link is activated', async () 
   expect(screen.getByTestId('location')).toHaveTextContent('/employees/G100')
   await user.keyboard('{Enter}')
   expect(await screen.findByText('lookup-page')).toBeInTheDocument()
+})
+
+test('the note and pin survive a failed save, directory search and Back until a successful retry', async () => {
+  const user = userEvent.setup()
+  vi.mocked(api.getEmployeeDetail).mockResolvedValue(detail as never)
+  const save = vi.mocked(api.createEmployeeNote).mockRejectedValueOnce(new ApiError(503, 'OFFLINE', ''))
+    .mockResolvedValueOnce({
+      id: 1, employee_id: 'G100', body: 'Call after 4', pinned: true, author_name: 'Staff',
+      created_at: '2026-01-01T12:00:00Z', updated_at: '2026-01-01T12:00:00Z', can_delete: true,
+    })
+  renderPage()
+  const field = () => screen.findByRole('textbox', { name: 'employees.notes.title' })
+  await user.type(await field(), 'Call after 4')
+  await user.click(screen.getByRole('checkbox', { name: 'employees.notes.pinNew' }))
+  await user.click(screen.getByRole('button', { name: 'employees.notes.add' }))
+  await user.click(screen.getByRole('link', { name: 'employees.lookup.searchDirectory' }))
+  await screen.findByText('lookup-page')
+  await user.click(screen.getByRole('button', { name: 'back' }))
+  expect(await field()).toHaveValue('Call after 4')
+  expect(screen.getByRole('checkbox', { name: 'employees.notes.pinNew' })).toBeChecked()
+  await user.click(screen.getByRole('button', { name: 'employees.notes.add' }))
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+  expect(save).toHaveBeenLastCalledWith('G100', { body: 'Call after 4', pinned: true })
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'employees.notes.title' })).toHaveValue(''))
 })
 
 test('Ctrl+K opens the directory without having to focus the link', async () => {

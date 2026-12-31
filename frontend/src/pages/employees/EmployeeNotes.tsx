@@ -2,7 +2,7 @@
 
 import { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { Pin, Trash2 } from 'lucide-react'
 
 import { api, apiErrorMessage, type EmployeeNoteRead } from '@/lib/api'
@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useNoteDraft } from './noteDraft'
 import { lostAccess } from './useScopedRead'
 
 function formatWhen(iso: string, lang: string): string {
@@ -22,6 +23,7 @@ function formatWhen(iso: string, lang: string): string {
   return new Intl.DateTimeFormat(lang.startsWith('ar') ? 'ar' : 'en', {
     dateStyle: 'medium',
     timeStyle: 'short',
+    timeZone: 'Asia/Dubai',
     numberingSystem: 'latn',
   })
     .format(d)
@@ -40,21 +42,25 @@ function NotesRead({ employeeId, viewer }: { employeeId: string; viewer?: number
   const read = useKeptRead({
     queryKey,
     queryFn: () => api.listEmployeeNotes(employeeId),
+    refetchOnMount: 'always',
     gcTime: 0,
   })
   if (read.refused) return null
-  return <NotesEditor employeeId={employeeId} queryKey={queryKey} read={read} />
+  return <NotesEditor employeeId={employeeId} viewer={viewer} queryKey={queryKey} read={read} />
 }
 
-function NotesEditor({ employeeId, queryKey, read }: {
+function NotesEditor({ employeeId, viewer, queryKey, read }: {
   employeeId: string
+  viewer?: number
   queryKey: QueryKey
   read: KeptRead<{ items: EmployeeNoteRead[] }>
 }) {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
-  const [body, setBody] = useState('')
-  const [pinned, setPinned] = useState(false)
+  const { draft, edit, discard, dirty } = useNoteDraft(employeeId, viewer)
+  const { body, pinned } = draft
+  const [restoring] = useState(dirty)
+  const saving = useIsMutating({ mutationKey: queryKey }) > 0
   const [deleteId, setDeleteId] = useState<number | null>(null)
   const { query, data, failed, refreshFailed } = read
   const notes = data?.items ?? []
@@ -69,16 +75,15 @@ function NotesEditor({ employeeId, queryKey, read }: {
       invalidate()
       return
     }
-    setBody('')
-    setPinned(false)
+    discard()
     setDeleteId(null)
     void refuse(qc, queryKey, error)
   }
   const create = useMutation({
-    mutationFn: () => api.createEmployeeNote(employeeId, { body, pinned }),
+    mutationKey: queryKey,
+    mutationFn: () => api.createEmployeeNote(employeeId, draft),
     onSuccess: () => {
-      setBody('')
-      setPinned(false)
+      discard()
       invalidate()
       toast.success(t('employees.notes.added'))
     },
@@ -107,18 +112,19 @@ function NotesEditor({ employeeId, queryKey, read }: {
           <h2 className="text-sm font-semibold">{t('employees.notes.title')}</h2>
           <span className="text-xs text-muted-foreground">{t('employees.notes.subtitle')}</span>
         </div>
-        <form
+        {/* Do not reveal a returning draft until this visit's read succeeds. */}
+        {(!restoring || !dirty || (data && query.isFetchedAfterMount)) && <form
           onSubmit={(event) => {
             event.preventDefault()
-            if (!body.trim() || create.isPending) return
+            if (!body.trim() || saving) return
             create.mutate()
           }}
         >
           <textarea
             dir={body ? 'auto' : undefined}
-            readOnly={create.isPending}
+            readOnly={saving}
             value={body}
-            onChange={(e) => setBody(e.target.value)}
+            onChange={(e) => edit({ ...draft, body: e.target.value })}
             rows={2}
             maxLength={2000}
             placeholder={t('employees.notes.placeholder')}
@@ -129,18 +135,18 @@ function NotesEditor({ employeeId, queryKey, read }: {
             <label className="flex min-h-9 items-center gap-2 text-xs text-muted-foreground">
               <input
                 type="checkbox"
-                disabled={create.isPending}
+                disabled={saving}
                 checked={pinned}
-                onChange={(e) => setPinned(e.target.checked)}
+                onChange={(e) => edit({ ...draft, pinned: e.target.checked })}
                 className="size-4 accent-[var(--primary)]"
               />
               {t('employees.notes.pinNew')}
             </label>
-            <Button type="submit" size="sm" disabled={!body.trim() || create.isPending}>
-              {create.isPending ? t('common.saving') : t('employees.notes.add')}
+            <Button type="submit" size="sm" disabled={!body.trim() || saving}>
+              {saving ? t('common.saving') : t('employees.notes.add')}
             </Button>
           </div>
-        </form>
+        </form>}
         {(failed || refreshFailed) && (
           <div role="alert" className="mt-2 flex items-center gap-2 text-xs text-destructive-text">
             {t(refreshFailed ? 'common.refreshFailed' : 'employees.notes.loadError')}

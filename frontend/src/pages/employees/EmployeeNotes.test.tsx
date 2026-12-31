@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { api, ApiError, type EmployeeNoteRead } from '@/lib/api'
 import { createQueryCache } from '@/lib/deviceCache'
@@ -19,18 +19,22 @@ const note: EmployeeNoteRead = {
   created_at: '2026-01-01T12:00:00Z', updated_at: '2026-01-01T12:00:00Z', can_delete: true,
 }
 
+let client: QueryClient
+
+function page(employeeId: string) {
+  return <QueryClientProvider client={client}><EmployeeNotes employeeId={employeeId} /></QueryClientProvider>
+}
+
 const show = (...allowed: string[]) => {
   caps.allowed = new Set(allowed)
-  const client = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
-  render(
-    <QueryClientProvider client={client}>
-      <EmployeeNotes employeeId="G1" />
-    </QueryClientProvider>,
-  )
+  render(page('G1'))
   return client
 }
 
+afterEach(() => client.clear())
+
 beforeEach(async () => {
+  client = new QueryClient({ queryCache: createQueryCache(), defaultOptions: { queries: { retry: false } } })
   vi.restoreAllMocks()
   await i18n.changeLanguage('en')
 })
@@ -52,6 +56,39 @@ it('keeps the typed note and says so when it could not be saved', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Add note' }))
   await vi.waitFor(() => expect(failed).toHaveBeenCalled())
   expect(field).toHaveValue('Call after 4')
+})
+
+it.each(['en', 'ar'])('shows the organization time in %s regardless of the device time zone', async (language) => {
+  await i18n.changeLanguage(language)
+  vi.spyOn(api, 'listEmployeeNotes').mockResolvedValue({ items: [note] })
+  show('employees.view', 'employees.edit')
+  await screen.findByText(note.body)
+  expect(screen.getByRole('listitem')).toHaveTextContent(/4:00/)
+})
+
+it('keeps a draft only for the same employee, checks access again and drops it on sign-out', async () => {
+  const list = vi.spyOn(api, 'listEmployeeNotes').mockResolvedValue({ items: [] })
+  caps.allowed = new Set(['employees.view', 'employees.edit'])
+  const view = render(page('G1'))
+  await userEvent.type(await screen.findByRole('textbox'), 'Private')
+  view.rerender(page('G2'))
+  expect(await screen.findByRole('textbox')).toHaveValue('')
+  const unload = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(unload)
+  expect(unload.defaultPrevented).toBe(true)
+  list.mockRejectedValueOnce(new ApiError(503, 'OFFLINE', 'offline'))
+  view.rerender(page('G1'))
+  await screen.findByRole('alert')
+  expect(screen.queryByDisplayValue('Private')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: i18n.t('common.retry') }))
+  expect(await screen.findByRole('textbox')).toHaveValue('Private')
+  view.unmount()
+  client.clear()
+  render(page('G1'))
+  expect(await screen.findByRole('textbox')).toHaveValue('')
+  const clean = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(clean)
+  expect(clean.defaultPrevented).toBe(false)
 })
 
 it('does not accept changes that a pending save would erase', async () => {
