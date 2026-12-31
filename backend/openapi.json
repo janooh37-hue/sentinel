@@ -27311,6 +27311,18 @@
               ],
               "title": "Status"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
           }
         ]
       }
@@ -81272,6 +81284,17 @@
             },
             "type": "array",
             "title": "Items"
+          },
+          "next_page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Page"
           }
         },
         "type": "object",

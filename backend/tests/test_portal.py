@@ -401,6 +401,27 @@ def test_a_person_sees_only_their_own_data(api_db: Session) -> None:
     assert other.get("/api/v1/portal/me").status_code == 200
 
 
+def test_office_can_reopen_requests_beyond_the_first_page(api_db: Session) -> None:
+    _employee(api_db, "G9001")
+    api_db.add_all(
+        PortalRequest(
+            employee_id="G9001", kind="letter", status="accepted", details={"message": str(i)}
+        )
+        for i in range(101)
+    )
+    api_db.add(PortalRequest(employee_id="G9001", kind="other", status="pending"))
+    api_db.commit()
+    office = _client(api_db, _staff(api_db))
+    base = "/api/v1/employee-requests"
+    first = office.get(base, params={"status": "accepted"}).json()
+    second = office.get(base, params={"status": "accepted", "page": 2}).json()
+    assert [item["details"]["message"] for item in second["items"]] == ["0"]
+    assert first["next_page"] == 2 and second["next_page"] is None
+    assert first["items"][-1]["details"]["message"] == "1"
+    assert office.get(base).json()["items"][0]["status"] == "pending"
+    assert office.get(base, params={"page": 0}).status_code == 422
+
+
 def test_the_two_programs_share_no_route_and_no_sign_in(api_db: Session) -> None:
     _employee(api_db, "G9001")
     page = _sign_in(api_db, "G9001")

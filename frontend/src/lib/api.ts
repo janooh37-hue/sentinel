@@ -2550,8 +2550,8 @@ export const api = {
     request<PaletteResult>('GET', `/search/palette${qs({ q })}`, undefined, signal),
 
   // --- what employees send from their own page ---
-  listEmployeeRequests: (status?: EmployeeRequestStatus) =>
-    request<{ items: EmployeeRequest[] }>('GET', `/employee-requests${qs({ status })}`),
+  listEmployeeRequests: (status?: EmployeeRequestStatus, page = 1) =>
+    request<components['schemas']['PortalRequestList']>('GET', `/employee-requests${qs({ status, page })}`),
   acceptEmployeeRequest: (id: number, identity_checked: boolean) =>
     request<EmployeeRequest>('POST', `/employee-requests/${id}/accept`, { identity_checked }),
   declineEmployeeRequest: (id: number, reason: string) =>

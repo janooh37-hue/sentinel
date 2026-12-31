@@ -35,8 +35,9 @@ def list_requests(
     status_filter: Annotated[
         Literal["pending", "accepted", "declined"] | None, Query(alias="status")
     ] = None,
+    page: Annotated[int, Query(ge=1, le=2**31 - 1)] = 1,
 ) -> PortalRequestList:
-    return PortalRequestList(items=portal_service.list_requests(db, status_filter))
+    return portal_service.list_requests(db, status_filter, page)
 
 
 @router.get("/page", response_model=PortalLinkOut)

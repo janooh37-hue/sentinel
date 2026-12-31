@@ -203,6 +203,7 @@ class PortalRequestStaffRead(PortalRequestRead):
 
 class PortalRequestList(BaseModel):
     items: list[PortalRequestStaffRead]
+    next_page: int | None = None
 
 
 class PortalAcceptIn(BaseModel):

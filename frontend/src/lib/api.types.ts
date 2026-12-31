@@ -23418,6 +23418,8 @@ export interface components {
         PortalRequestList: {
             /** Items */
             items: components["schemas"]["PortalRequestStaffRead"][];
+            /** Next Page */
+            next_page?: number | null;
         };
         /** PortalRequestRead */
         PortalRequestRead: {
@@ -46022,6 +46024,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: ("pending" | "accepted" | "declined") | null;
+                page?: number;
             };
             header?: never;
             path?: never;

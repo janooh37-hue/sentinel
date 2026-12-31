@@ -87,10 +87,11 @@ export function EmployeeRequestsPage(): React.JSX.Element {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [status, setStatus] = useState<EmployeeRequestStatus | undefined>('pending')
+  const [page, setPage] = useState(1)
   const [refused, setRefused] = useState(false)
   const read = useKeptRead({
-    queryKey: ['employee-requests', status ?? 'all'],
-    queryFn: () => api.listEmployeeRequests(status),
+    queryKey: ['employee-requests', status ?? 'all', page],
+    queryFn: () => api.listEmployeeRequests(status, page),
     refetchInterval: 30_000,
   })
   const { query } = read
@@ -103,12 +104,13 @@ export function EmployeeRequestsPage(): React.JSX.Element {
     const activeStatus = status ?? 'all'
     qc.removeQueries({
       queryKey: ['employee-requests'],
-      predicate: (cached) => cached.queryKey[1] !== activeStatus,
+      predicate: (cached) => cached.queryKey[1] !== activeStatus || cached.queryKey[2] !== page,
     })
     qc.removeQueries({ queryKey: ['employee-page-link'] })
     qc.removeQueries({ queryKey: ['employee-page-readiness'] })
-  }, [refused, qc, status])
+  }, [refused, qc, status, page])
   const items = refused ? undefined : read.data?.items
+  const nextPage = read.data?.next_page
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
       <div className="mx-auto w-full max-w-[1080px] flex-1 px-3 pb-12 pt-3 sm:px-6 sm:pt-6 md:px-8">
@@ -124,7 +126,10 @@ export function EmployeeRequestsPage(): React.JSX.Element {
                   key={value ?? 'all'}
                   type="button"
                   aria-pressed={status === value}
-                  onClick={() => setStatus(value)}
+                  onClick={() => {
+                    setStatus(value)
+                    setPage(1)
+                  }}
                   className={cn(
                     'min-h-9 rounded px-3 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
                     status === value ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
@@ -152,6 +157,16 @@ export function EmployeeRequestsPage(): React.JSX.Element {
                   {items.map((request) => <RequestRow key={request.id} request={request} />)}
                 </ul>
               )
+            )}
+            {!refused && (page > 1 || nextPage != null) && (
+              <div className="mt-3 flex justify-between gap-2">
+                <Button variant="secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>
+                  {t('common.previous')}
+                </Button>
+                <Button variant="secondary" disabled={nextPage == null} onClick={() => nextPage && setPage(nextPage)}>
+                  {t('common.next')}
+                </Button>
+              </div>
             )}
           </section>
           <aside className="space-y-5">

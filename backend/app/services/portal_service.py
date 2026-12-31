@@ -28,6 +28,7 @@ import threading
 import time
 from calendar import monthrange
 from datetime import date, datetime, timedelta
+from itertools import islice
 from pathlib import Path
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
@@ -79,6 +80,7 @@ from app.schemas.portal import (
     PortalMe,
     PortalPhoneRead,
     PortalReadiness,
+    PortalRequestList,
     PortalRequestRead,
     PortalRequestStaffRead,
     PortalViolation,
@@ -1311,13 +1313,16 @@ def waiting_phones(db: Session) -> list[tuple[int, Employee]]:
     return [(request_id, employee) for request_id, employee in rows]
 
 
-def list_requests(db: Session, status: str | None) -> list[PortalRequestStaffRead]:
+def list_requests(db: Session, status: str | None, page: int) -> PortalRequestList:
+    page_size = 100
     stmt = select(PortalRequest).order_by(
         PortalRequest.status != "pending", PortalRequest.id.desc()
     )
     if status is not None:
         stmt = stmt.where(PortalRequest.status == status)
-    return [_staff_read(db, row) for row in db.scalars(stmt.limit(100))]
+    rows = iter(db.scalars(stmt.offset((page - 1) * page_size).limit(page_size + 1)))
+    items = [_staff_read(db, row) for row in islice(rows, page_size)]
+    return PortalRequestList(items=items, next_page=page + 1 if next(rows, None) else None)
 
 
 def _files_folder() -> Path:

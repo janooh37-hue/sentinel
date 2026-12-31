@@ -154,6 +154,29 @@ it('carries a one-month loan to the paper in the singular', async () => {
   expect(opened.state.fromRequest.values.loan_duration).toBe('1 month')
 })
 
+it('reopens an older accepted form and starts each filter on the first page', async () => {
+  const user = userEvent.setup()
+  show(request)
+  const accepted = { ...request, kind: 'loan', files: [], status: 'accepted' as const }
+  vi.mocked(api.listEmployeeRequests).mockImplementation(async (status, page = 1) => {
+    if (status !== 'accepted') return { items: page === 1 ? [request] : [] }
+    return page === 1
+      ? { items: [accepted], next_page: 2 }
+      : { items: [{ ...accepted, id: 1, employee_name_en: 'Earlier Employee', employee_id: 'T0123' }] }
+  })
+  await user.click(await screen.findByRole('button', { name: 'Accepted' }))
+  await user.click(await screen.findByRole('button', { name: 'Next' }))
+  expect(await screen.findByText('Earlier Employee')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Waiting' }))
+  expect(await screen.findByText('Huda Kareem')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Accepted' }))
+  await user.click(await screen.findByRole('button', { name: 'Next' }))
+  await user.click(await screen.findByRole('button', { name: 'Previous' }))
+  await user.click(await screen.findByRole('button', { name: 'Next' }))
+  await user.click(await screen.findByRole('button', { name: 'Open the form' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('employee_id=T0123')
+})
+
 it('approves one phone, by the number it shows', async () => {
   const user = userEvent.setup()
   const phone: EmployeeRequest = {
@@ -299,7 +322,7 @@ it('drops page data, cached filters and drafts when the list poll alone is refus
   expect(await screen.findByText('Accepted Person')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Waiting' }))
   await screen.findByText('Huda Kareem')
-  expect(client.getQueryState(['employee-requests', 'accepted'])?.data).toBeDefined()
+  expect(client.getQueryState(['employee-requests', 'accepted', 1])?.data).toBeDefined()
   expect(screen.getByText('https://helpdesk.test/')).toBeInTheDocument()
   expect(screen.getByText('G9001')).toBeInTheDocument()
 
@@ -311,7 +334,7 @@ it('drops page data, cached filters and drafts when the list poll alone is refus
   // The 30-second poll refetches only the active list query.
   list.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Forbidden'))
   await act(async () => {
-    await client.refetchQueries({ queryKey: ['employee-requests', 'pending'], exact: true })
+    await client.refetchQueries({ queryKey: ['employee-requests', 'pending', 1], exact: true })
   })
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the requests.')
@@ -325,8 +348,8 @@ it('drops page data, cached filters and drafts when the list poll alone is refus
   expect(screen.queryByRole('textbox', { name: 'Employee number' })).not.toBeInTheDocument()
   expect(screen.queryByText('G9001')).not.toBeInTheDocument()
   expect(linkRead).toHaveBeenCalledTimes(1)
-  expect(client.getQueryState(['employee-requests', 'pending'])?.data).toBeUndefined()
-  expect(client.getQueryState(['employee-requests', 'accepted'])).toBeUndefined()
+  expect(client.getQueryState(['employee-requests', 'pending', 1])?.data).toBeUndefined()
+  expect(client.getQueryState(['employee-requests', 'accepted', 1])).toBeUndefined()
   expect(client.getQueryState(['employee-page-link'])).toBeUndefined()
   expect(client.getQueryState(['employee-page-readiness'])).toBeUndefined()
 
@@ -341,7 +364,7 @@ it('drops page data, cached filters and drafts when the list poll alone is refus
   // An outage after the refusal does not bring the protected data back.
   list.mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'Down'))
   await act(async () => {
-    await client.refetchQueries({ queryKey: ['employee-requests', 'pending'], exact: true })
+    await client.refetchQueries({ queryKey: ['employee-requests', 'pending', 1], exact: true })
   })
   expect(screen.queryByText('Huda Kareem')).not.toBeInTheDocument()
   expect(screen.queryByText('https://helpdesk.test/')).not.toBeInTheDocument()
@@ -370,7 +393,7 @@ it('keeps requests, sidebars and drafts through a transient refresh error', asyn
 
   vi.mocked(api.listEmployeeRequests).mockRejectedValue(new ApiError(503, 'UNAVAILABLE', 'Down'))
   await act(async () => {
-    await client.refetchQueries({ queryKey: ['employee-requests', 'pending'], exact: true })
+    await client.refetchQueries({ queryKey: ['employee-requests', 'pending', 1], exact: true })
   })
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the requests.')
@@ -380,7 +403,7 @@ it('keeps requests, sidebars and drafts through a transient refresh error', asyn
   expect(screen.getByRole('checkbox', { name: /I called this number/ })).toBeChecked()
   expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Please call back')
   expect(screen.getByRole('textbox', { name: 'Employee number' })).toHaveValue('G9009')
-  expect(client.getQueryState(['employee-requests', 'pending'])?.data).toBeDefined()
+  expect(client.getQueryState(['employee-requests', 'pending', 1])?.data).toBeDefined()
 })
 
 it.each(['employees.edit', 'employees.view'])('does not link readiness ids with only %s', async (only) => {
