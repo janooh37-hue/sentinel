@@ -5,20 +5,21 @@
  */
 import { useEffect, useState } from 'react'
 import { Check, Copy, FileText, Send, X } from 'lucide-react'
-import { skipToken, useMutation, useQueryClient } from '@tanstack/react-query'
+import { skipToken, type QueryClient, type QueryKey, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { notificationCountsOptions } from '@/hooks/useNotificationStream'
-import { api, apiErrorMessage, type EmployeeRequest, type EmployeeRequestStatus } from '@/lib/api'
+import { api, apiErrorMessage, type EmployeePageLink, type EmployeeRequest, type EmployeeRequestStatus } from '@/lib/api'
 import { lostAccess } from '@/pages/employees/useScopedRead'
 import { useAuth } from '@/lib/authContext'
 import { bidi, ltr } from '@/lib/bidi'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { useKeptRead } from '@/lib/keptRead'
+import { isRefusal } from '@/lib/queryFailure'
 import { serviceHref } from '@/lib/quickActions'
 import { toast } from '@/lib/toast'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -27,8 +28,44 @@ import { cn } from '@/lib/utils'
 type Details = Record<string, string | null | undefined>
 type Prefill = Record<string, string | null | undefined>
 type DeclineDraft = { declining: boolean; reason: string }
+type ReadinessData = { staff: number; ready: number; cannot: string[]; id_only: string[]; code_only: string[] }
 const DECLINE_DRAFT = 'employee-request-decline-draft'
+const INVITE_DRAFT = 'employee-page-invite-draft'
+const MAX_PAGE = 2_147_483_647
 const FILTERS: (EmployeeRequestStatus | undefined)[] = ['pending', 'accepted', 'declined', undefined]
+
+/** Session-only drafts live in memory, long enough for a visit, and leave with access. */
+function keepDraftQuery(qc: QueryClient, draftKey: QueryKey): void {
+  if (qc.getQueryState(draftKey)) return
+  // Like direct-message drafts, this is session data, not a five-minute read cache.
+  const cache = qc.getQueryCache()
+  const draft = cache.build(qc, { queryKey: draftKey, queryFn: skipToken, gcTime: Infinity })
+  const unsubscribe = cache.subscribe((event) => {
+    if (event.type === 'removed' && event.query === draft) unsubscribe()
+    if (event.type !== 'updated' || event.query.queryKey[0] !== 'my-capabilities') return
+    const { data, error } = event.query.state
+    if ((Array.isArray(data) && !data.includes('portal.manage')) || lostAccess(error)) {
+      cache.remove(draft)
+    }
+  })
+}
+
+/** Access ended: remove every protected read and draft this page holds. */
+function clearPageData(qc: QueryClient, activeKey: QueryKey, accountId: number | undefined): void {
+  void qc.cancelQueries({ queryKey: ['employee-requests'] })
+  void qc.cancelQueries({ queryKey: ['employee-page-link'] })
+  void qc.cancelQueries({ queryKey: ['employee-page-readiness'] })
+  qc.removeQueries({
+    queryKey: ['employee-requests'],
+    predicate: (cached) => cached.queryKey[1] !== activeKey[1] || cached.queryKey[2] !== activeKey[2],
+  })
+  const active = qc.getQueryCache().find({ queryKey: activeKey, exact: true })
+  if (active) active.setState({ ...active.state, data: undefined, dataUpdatedAt: 0 })
+  qc.removeQueries({ queryKey: ['employee-page-link'] })
+  qc.removeQueries({ queryKey: ['employee-page-readiness'] })
+  qc.removeQueries({ queryKey: [DECLINE_DRAFT, accountId] })
+  qc.removeQueries({ queryKey: [INVITE_DRAFT, accountId] })
+}
 
 /** The office form that finishes each service. Answers with the form's own field names pass as they are. */
 const FORMS: Record<string, { template: string; fill?: (d: Details) => Prefill }> = {
@@ -90,32 +127,58 @@ export function EmployeeRequestsPage(): React.JSX.Element {
   const { t } = useTranslation()
   const { user } = useAuth()
   const qc = useQueryClient()
-  const [status, setStatus] = useState<EmployeeRequestStatus | undefined>('pending')
-  const [page, setPage] = useState(1)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const statusParam = searchParams.get('status')
+  const status: EmployeeRequestStatus | undefined =
+    statusParam === 'accepted' || statusParam === 'declined' ? statusParam
+      : statusParam === 'all' ? undefined
+        : 'pending'
+  const pageParam = searchParams.get('page')
+  const parsedPage = pageParam === null ? 1 : Number(pageParam)
+  const page = Number.isSafeInteger(parsedPage) && parsedPage >= 1 && parsedPage <= MAX_PAGE ? parsedPage : 1
   const [refused, setRefused] = useState(false)
   const read = useKeptRead({
     queryKey: ['employee-requests', status ?? 'all', page],
     queryFn: () => api.listEmployeeRequests(status, page),
     refetchInterval: 30_000,
+    enabled: !refused,
+  })
+  const linkRead = useKeptRead({
+    queryKey: ['employee-page-link'],
+    queryFn: () => api.getEmployeePageLink(),
+    enabled: !refused,
+  })
+  const readinessRead = useKeptRead({
+    queryKey: ['employee-page-readiness'],
+    queryFn: () => api.getEmployeePageReadiness(),
+    enabled: !refused,
   })
   const { query } = read
-  // A refusal from the polled list means the page lost portal.manage: reads that do
-  // not poll and lists cached behind other filters must not keep showing their data.
-  if (read.refused && !refused) setRefused(true)
-  else if (refused && !read.refused && query.isSuccess) setRefused(false)
+  // Any refused read means the page lost portal.manage: withhold all its protected
+  // data until a fresh read proves access is back.
+  if ((read.refused || linkRead.refused || readinessRead.refused) && !refused) setRefused(true)
   useEffect(() => {
     if (!refused) return
-    const activeStatus = status ?? 'all'
-    qc.removeQueries({
-      queryKey: ['employee-requests'],
-      predicate: (cached) => cached.queryKey[1] !== activeStatus || cached.queryKey[2] !== page,
-    })
-    qc.removeQueries({ queryKey: ['employee-page-link'] })
-    qc.removeQueries({ queryKey: ['employee-page-readiness'] })
-    qc.removeQueries({ queryKey: [DECLINE_DRAFT, user?.id] })
+    clearPageData(qc, ['employee-requests', status ?? 'all', page], user?.id)
   }, [refused, qc, status, page, user?.id])
   const items = refused ? undefined : read.data?.items
-  const nextPage = read.data?.next_page
+  const rawNextPage = read.data?.next_page
+  const nextPage = typeof rawNextPage === 'number' && Number.isSafeInteger(rawNextPage) && rawNextPage > page && rawNextPage <= MAX_PAGE ? rawNextPage : null
+  const updateQuery = (nextStatus: EmployeeRequestStatus | undefined, nextPageValue: number) => {
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous)
+      const safePage = Number.isSafeInteger(nextPageValue) && nextPageValue >= 1 && nextPageValue <= MAX_PAGE ? nextPageValue : 1
+      next.set('status', nextStatus ?? 'all')
+      next.set('page', String(safePage))
+      return next
+    }, { replace: true })
+  }
+  const recover = async () => {
+    const result = await query.refetch()
+    if (!refused) return
+    if (result.isSuccess) setRefused(false)
+    else clearPageData(qc, ['employee-requests', status ?? 'all', page], user?.id)
+  }
   return (
     <div className="flex flex-1 flex-col overflow-auto bg-background">
       <div className="mx-auto w-full max-w-[1080px] flex-1 px-3 pb-12 pt-3 sm:px-6 sm:pt-6 md:px-8">
@@ -131,10 +194,7 @@ export function EmployeeRequestsPage(): React.JSX.Element {
                   key={value ?? 'all'}
                   type="button"
                   aria-pressed={status === value}
-                  onClick={() => {
-                    setStatus(value)
-                    setPage(1)
-                  }}
+                  onClick={() => updateQuery(value, 1)}
                   className={cn(
                     'min-h-9 rounded px-3 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
                     status === value ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
@@ -144,10 +204,15 @@ export function EmployeeRequestsPage(): React.JSX.Element {
                 </button>
               ))}
             </div>
-            {query.isError && (
+            {(refused || query.isError) && (
               <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 border-y py-3 text-sm text-destructive-text">
                 {t('employeeRequests.error')}
-                <Button variant="secondary" size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={query.isFetching || (refused && (linkRead.query.isFetching || readinessRead.query.isFetching))}
+                  onClick={() => void recover()}
+                >
                   {t('common.retry')}
                 </Button>
               </div>
@@ -165,10 +230,10 @@ export function EmployeeRequestsPage(): React.JSX.Element {
             )}
             {!refused && (page > 1 || nextPage != null) && (
               <div className="mt-3 flex justify-between gap-2">
-                <Button variant="secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>
+                <Button variant="secondary" disabled={page === 1} onClick={() => updateQuery(status, page - 1)}>
                   {t('common.previous')}
                 </Button>
-                <Button variant="secondary" disabled={nextPage == null} onClick={() => nextPage && setPage(nextPage)}>
+                <Button variant="secondary" disabled={nextPage == null} onClick={() => nextPage && updateQuery(status, nextPage)}>
                   {t('common.next')}
                 </Button>
               </div>
@@ -177,8 +242,8 @@ export function EmployeeRequestsPage(): React.JSX.Element {
           <aside className="space-y-5">
             {!refused && (
               <>
-                <PageLink />
-                <Readiness />
+                <PageLink key={user?.id ?? ''} data={linkRead.data} />
+                <Readiness data={readinessRead.data} />
               </>
             )}
           </aside>
@@ -230,19 +295,7 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
       qc.removeQueries({ queryKey: draftKey, exact: true })
       return
     }
-    if (!qc.getQueryState(draftKey)) {
-      // Like direct-message drafts, this is session data, not a five-minute read cache.
-      const cache = qc.getQueryCache()
-      const draft = cache.build(qc, { queryKey: draftKey, queryFn: skipToken, gcTime: Infinity })
-      const unsubscribe = cache.subscribe((event) => {
-        if (event.type === 'removed' && event.query === draft) unsubscribe()
-        if (event.type !== 'updated' || event.query.queryKey[0] !== 'my-capabilities') return
-        const { data, error } = event.query.state
-        if ((Array.isArray(data) && !data.includes('portal.manage')) || lostAccess(error)) {
-          cache.remove(draft)
-        }
-      })
-    }
+    keepDraftQuery(qc, draftKey)
     qc.setQueryData(draftKey, next)
   }
   const discardDraft = () => {
@@ -521,12 +574,9 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
   )
 }
 
-function PageLink(): React.JSX.Element | null {
+function PageLink({ data }: { data?: EmployeePageLink }): React.JSX.Element | null {
   const { t } = useTranslation()
-  const link = useKeptRead({ queryKey: ['employee-page-link'], queryFn: () => api.getEmployeePageLink() })
-  const data = link.data
   const url = data?.url
-  if (link.refused) return null
   return (
     <section className="space-y-3 rounded-xl border border-border bg-surface p-4 text-sm">
       <h2 className="font-semibold">{t('employeeRequests.linkTitle')}</h2>
@@ -557,14 +607,38 @@ function PageLink(): React.JSX.Element | null {
 
 function SendLinkForm(): React.JSX.Element {
   const { t } = useTranslation()
-  const [number, setNumber] = useState('')
+  const { user } = useAuth()
+  const qc = useQueryClient()
+  const draftKey = [INVITE_DRAFT, user?.id] as const
+  const [number, setNumber] = useState(() => qc.getQueryData<string>(draftKey) ?? '')
+  const changeNumber = (next: string) => {
+    setNumber(next)
+    if (!next) {
+      qc.removeQueries({ queryKey: draftKey, exact: true })
+      return
+    }
+    keepDraftQuery(qc, draftKey)
+    qc.setQueryData(draftKey, next)
+  }
   const send = useMutation({
     mutationFn: (employeeNumber: string) => api.sendEmployeePageLink(employeeNumber),
     onSuccess: (_result, employeeNumber) => {
-      setNumber((current) => (current.trim() === employeeNumber ? '' : current))
+      // Compare with the shared draft, not this mount's state: a newer recipient
+      // may have been typed after the page remounted while this send was in flight.
+      const current = qc.getQueryData<string>(draftKey)
+      if (current === undefined || current.trim() === employeeNumber) {
+        setNumber((shown) => (shown.trim() === employeeNumber ? '' : shown))
+        qc.removeQueries({ queryKey: draftKey, exact: true })
+      }
       toast.success(t('employeeRequests.sent'))
     },
-    onError: (error) => toast.error(apiErrorMessage(error, errorKey)),
+    onError: (error) => {
+      if (isRefusal(error)) {
+        setNumber('')
+        qc.removeQueries({ queryKey: draftKey, exact: true })
+      }
+      toast.error(apiErrorMessage(error, errorKey))
+    },
   })
   return (
     <form
@@ -576,7 +650,7 @@ function SendLinkForm(): React.JSX.Element {
     >
       <label className="block text-xs text-muted-foreground">
         {t('employeeRequests.sendTo')}
-        <Input dir="ltr" className="mt-1" placeholder="G9004" value={number} onChange={(event) => setNumber(event.target.value)} />
+        <Input dir="ltr" className="mt-1" placeholder="G9004" value={number} onChange={(event) => changeNumber(event.target.value)} />
       </label>
       <Button type="submit" size="sm" disabled={!number.trim() || send.isPending}>
         <Send className="size-4" aria-hidden />
@@ -587,13 +661,12 @@ function SendLinkForm(): React.JSX.Element {
 }
 
 /** How each person can sign in, so the office can complete their records before sharing the link. */
-function Readiness(): React.JSX.Element | null {
+function Readiness({ data }: { data?: ReadinessData }): React.JSX.Element | null {
   const { t } = useTranslation()
   const { has } = useCapabilities()
   const canEdit = has('employees.edit') && has('employees.view')
-  const query = useKeptRead({ queryKey: ['employee-page-readiness'], queryFn: () => api.getEmployeePageReadiness() })
-  if (!query.data) return null
-  const { staff, ready, cannot, id_only, code_only } = query.data
+  if (!data) return null
+  const { staff, ready, cannot, id_only, code_only } = data
   const groups = [
     ['cannot', cannot],
     ['idOnly', id_only],
