@@ -104,7 +104,7 @@ export function RecordDesk({ book, caps, view, actions }: RecordPieceProps): Rea
   // --- Word session: the preview is the last saved version; the live draft is opt-in, never polled ---
   const sessionBook = book && !book.voided_at && book.edit_session?.state === 'active' ? book : undefined
   const session = sessionBook?.edit_session
-  const canShowLive = !!sessionBook && caps.canEdit && sessionBook.access_scope !== 'assigned_revision'
+  const canShowLive = !!sessionBook && (caps.canEdit || sessionBook.can_author === true) && sessionBook.access_scope !== 'assigned_revision'
   const liveActive = canShowLive && liveFor === bookId
   const liveUrl =
     liveActive && sessionBook && session

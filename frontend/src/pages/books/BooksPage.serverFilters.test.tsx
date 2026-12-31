@@ -119,7 +119,7 @@ function makeBook(id: number, overrides: Partial<BookRead> = {}): BookRead {
     included_papers_fixed_page_count: 0,
     included_papers_total_page_count: 0,
     access_scope: 'full',
-    can_write: true,
+    can_write: true, can_author: true,
     can_sign: false,
     can_review: false,
     confidentiality: 'general',

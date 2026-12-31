@@ -100,9 +100,9 @@ function Envelope({ row, directory, own, selected, onOpen }: { row: PostRow; dir
   </button>
 }
 
-function PostPage({ value, close, show, initial, expand, expanded, department }: {
+function PostPage({ value, close, show, initial, expand, expanded, department, canFile }: {
   value: string; close: () => void; show: (value: string, sent?: PostDetail) => void; initial?: PostDetail
-  expand: () => void; expanded: boolean; department: string | null
+  expand: () => void; expanded: boolean; department: string | null; canFile: boolean
 }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -177,7 +177,7 @@ function PostPage({ value, close, show, initial, expand, expanded, department }:
         <Button variant="ghost" className="hidden size-11 xl:inline-flex" aria-label={t(desk + (expanded ? 'collapse' : 'expand'))} onClick={expand}><Expand aria-hidden className="size-4" /></Button>
         {!current.data.revoked && <>
           {!!current.data.record?.book_id && <FolderActions compact kind="record" ids={[current.data.record.book_id]} onChange={refresh} />}
-          {!!current.data.department && !current.data.previous && <FolderActions compact departments={!!current.data.record?.book_id} kind="post" ids={[id]} onChange={refresh} />}
+          {canFile && !!current.data.department && !current.data.previous && <FolderActions compact departments={!!current.data.record?.book_id} kind="post" ids={[id]} onChange={refresh} />}
         </>}
         {current.data.state === 'released' && <WorkActions postId={id} onChange={changed} />}
       </>} /> : <Compose draft={draft} source={writing ? (current.data ?? null) : (parent.data ?? null)} kind={draft?.kind ?? (writing ? mode : 'new')}
@@ -236,12 +236,16 @@ export function PostDesk({ direct, settings }: {
   const bookPage = useUrlOverlay('book', [], ['post'])
   const bookId = !page.value && /^[1-9]\d*$/.test(bookPage.value ?? '') ? Number(bookPage.value) : null
   const reading = !!page.value || bookId !== null
-  const box = LEDGER_BOXES.find(key => key === params.get('box')) ?? 'inbox'
   const mine = directory.data?.mine ?? []
+  // Belonging to a department lets a person write for it; only these share its inbox.
+  const shared = directory.data?.inbox ?? []
+  // Routing administrators manage department folders without sharing an inbox.
+  const personal = !!directory.data && shared.length === 0 && !has('books.routing_admin')
+  const box = LEDGER_BOXES.find(key => key === params.get('box') && !(personal && key === 'team')) ?? 'inbox'
   const requested = params.get('department')
   // A missing filter follows current membership. An explicit empty filter is All.
-  const department = requested === '' ? null : requested && mine.includes(requested) ? requested : mine[0] ?? null
-  const folder = Number(params.get('filing')) || null
+  const department = requested === '' ? null : requested && shared.includes(requested) ? requested : shared[0] ?? null
+  const folder = personal ? null : Number(params.get('filing')) || null
   const recordFolder = !folder && /^[1-9]\d*$/.test(params.get('folder') ?? '') ? Number(params.get('folder')) : null
   const [search, setSearch] = useState('')
   const [q, setQ] = useState('')
@@ -322,7 +326,7 @@ export function PostDesk({ direct, settings }: {
     go(copy => {
       copy.set('box', next)
       if (filing) copy.set('filing', String(filing))
-      if (origin === mine[0]) copy.delete('department')
+      if (origin === (shared[0] ?? null)) copy.delete('department')
       else copy.set('department', origin ?? '')
     })
   }
@@ -343,7 +347,7 @@ export function PostDesk({ direct, settings }: {
   if (requested !== null) directParams.set('department', requested)
   const rail = <nav aria-label={t(desk + 'inbox')}
     className="flex min-h-0 min-w-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain bg-rail px-2 pb-2 text-rail-text [scrollbar-color:var(--rail-faint)_transparent] [scrollbar-width:thin] [&_:focus-visible]:outline-rail-text! [&_:focus-visible]:-outline-offset-2!">
-    {places.map(key => {
+    {places.filter(key => key !== 'team' || !personal).map(key => {
       const Icon = boxes[key]
       const rowClass = 'flex min-h-11 shrink-0 items-center gap-2 rounded-md px-2 text-start text-sm xl:pointer-fine:min-h-9 hover:bg-rail-2 aria-[current=page]:bg-rail-3 aria-[current=page]:font-semibold aria-[current=page]:text-white'
       if (key === 'direct') return <Link key={key} to={`?${directParams}`} aria-current={direct ? 'page' : undefined}
@@ -356,7 +360,7 @@ export function PostDesk({ direct, settings }: {
         {key === 'inbox' && !!query.data?.unread && <span className="ms-auto text-xs font-semibold tabular-nums">{query.data.unread}</span>}
       </button>
     })}
-    {mine.length > 0 && <div className="mx-1 mt-1.5 grid min-w-0 shrink-0 gap-1.5 border-t border-rail-line! pt-2">
+    {shared.length > 0 && <div className="mx-1 mt-1.5 grid min-w-0 shrink-0 gap-1.5 border-t border-rail-line! pt-2">
       <span className="px-1 text-xs font-medium text-rail-text">{t(desk + 'department')}</span>
       <Select value={department ? `dept:${department}` : 'all'}
         onValueChange={value => choose('inbox', null, value === 'all' ? null : value.slice(5))}>
@@ -367,13 +371,13 @@ export function PostDesk({ direct, settings }: {
         <SelectContent align="start" collisionPadding={12}
           className="w-[var(--radix-select-trigger-width)] border-rail-line! bg-rail-2 text-rail-text">
           <SelectItem className={departmentOption} value="all">{t(desk + 'allDepartments')}</SelectItem>
-          {mine.map(key => <SelectItem key={key} className={departmentOption} value={`dept:${key}`}>
+          {shared.map(key => <SelectItem key={key} className={departmentOption} value={`dept:${key}`}>
             <bdi>{departmentLabel(directory.data, key, i18n.language)}</bdi>
           </SelectItem>)}
         </SelectContent>
       </Select>
     </div>}
-    {directory.data && <PostFolders selected={folder} onSelect={id => choose('inbox', id)} department={department} />}
+    {directory.data && !personal && <PostFolders selected={folder} onSelect={id => choose('inbox', id)} department={department} />}
     <RecordFolders selected={recordFolder} onSelect={chooseRecords} />
   </nav>
   const navigation = <Sheet open={drawer} onOpenChange={setDrawer}>
@@ -437,7 +441,7 @@ export function PostDesk({ direct, settings }: {
         <Button className="size-11" variant="ghost" aria-label={t(prefix + 'clear')} onClick={clear}><X className="size-4" aria-hidden /></Button>
         {!!q && !recordFolder && <label className="flex min-h-11 w-full items-center gap-2"><input type="checkbox" checked={all} onChange={e => { setAll(e.target.checked); setOffset(0) }} />{t(desk + 'broader')}</label>}
       </div>}
-      <SelectionBar selection={selection} kind={recordFolder ? 'record' : 'post'} department={wide || recordFolder ? null : department} onChange={() => {
+      <SelectionBar selection={selection} kind={recordFolder ? 'record' : 'post'} canFile={!!recordFolder || !personal} department={wide || recordFolder ? null : department} onChange={() => {
         // One action updates the box, the rail counts and the same Record in Records.
         void qc.invalidateQueries({ queryKey: ['book-post', 'list'] })
         void qc.invalidateQueries({ queryKey: ['books'] })
@@ -472,7 +476,7 @@ export function PostDesk({ direct, settings }: {
         <Button variant="ghost" className="size-11" aria-label={t(prefix + 'next')} disabled={offset + pageSize >= total} onClick={() => setOffset(offset + pageSize)}><ChevronRight className="size-4 rtl:rotate-180" aria-hidden /></Button>
       </div>}
     </div>
-    {page.value ? <div className="flex min-h-0 min-w-0 flex-1 flex-col"><PostPage key={page.value} value={page.value} close={page.close} show={show} initial={sent?.id === Number(page.value) ? sent : undefined} expand={() => setExpanded(!expanded)} expanded={expanded} department={department} /></div>
+    {page.value ? <div className="flex min-h-0 min-w-0 flex-1 flex-col"><PostPage key={page.value} value={page.value} close={page.close} show={show} initial={sent?.id === Number(page.value) ? sent : undefined} expand={() => setExpanded(!expanded)} expanded={expanded} department={department} canFile={!personal} /></div>
       : bookId !== null ? <div className="flex min-h-0 min-w-0 flex-1 flex-col"><RecordPage key={bookId} bookId={bookId} close={bookPage.close} expand={() => setExpanded(!expanded)} expanded={expanded} onWrite={() => show(`book:${bookId}`)} /></div>
       : <div className="hidden min-w-0 flex-1 place-content-center justify-items-center gap-4 px-6 text-center text-muted-foreground xl:grid"><MailOpen strokeWidth={1.25} className="size-10" aria-hidden /><p>{t(desk + 'choose')}</p></div>}
   </section>

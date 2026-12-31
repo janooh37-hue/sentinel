@@ -24,7 +24,7 @@ const pendingBook: BookRead = {
   id: 42, ref_number: 'FLEET-42', category_id: 'GS', subject: 'Fleet paper', direction: 'outgoing',
   stamp_style: null, created_at: '2026-11-01T09:00:00', deleted_at: null, priority: 'Normal',
   approval_state: 'pending', access_scope: 'assigned_revision', confidentiality: 'general',
-  can_write: false, can_send: false, can_change_confidentiality: false, can_sign: true, can_review: false,
+  can_write: false, can_author: false, can_send: false, can_change_confidentiality: false, can_sign: true, can_review: false,
   is_draft: false, is_word_book: false, doc_manager_has_signature: true,
   included_papers_revision: 0, included_papers_fixed_page_count: 1, included_papers_total_page_count: 1,
   current_template_id: 'General Book', service_id: 'General Book', selected_version_id: 101,
@@ -70,7 +70,7 @@ it('forwards the chosen branch candidate and note against the current version', 
 
 it('offers Word on a writable review preview without exposing signer decisions', async () => {
   vi.mocked(api.getBook).mockResolvedValue({
-    ...pendingBook, access_scope: 'full', can_write: true,
+    ...pendingBook, access_scope: 'full', can_write: true, can_author: true,
     versions: pendingBook.versions!.map(v => ({ ...v, docx_url: '/55.docx' })),
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })

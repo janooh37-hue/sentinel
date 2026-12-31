@@ -22,6 +22,8 @@ interface Props {
   ids: number[]
   onChange: () => void
   department?: string | null
+  /** False when the person has no department folder to file into. */
+  canFile?: boolean
 }
 
 const icons = {
@@ -52,7 +54,7 @@ async function apply(action: Action, selection: Selection) {
   return { ...result, unconfirmed: 0 }
 }
 
-export function BulkActions({ kind, ids, onChange, department }: Props) {
+export function BulkActions({ kind, ids, onChange, department, canFile = true }: Props) {
   const { t, i18n } = useTranslation('translation', { keyPrefix: 'ledger.tasks' })
   const { user } = useAuth()
   const qc = useQueryClient()
@@ -115,7 +117,7 @@ export function BulkActions({ kind, ids, onChange, department }: Props) {
           })}
         </DropdownMenuContent>
       </DropdownMenu>
-      <FolderActions kind={kind} ids={ids} onChange={onChange} />
+      {canFile && <FolderActions kind={kind} ids={ids} onChange={onChange} />}
     </div>
   )
 }

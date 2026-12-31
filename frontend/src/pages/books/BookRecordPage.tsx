@@ -42,7 +42,7 @@ import {
   type BookAnnotationRead,
 } from '@/lib/api'
 import { useAuth } from '@/lib/authContext'
-import { BOOKS_LEDGER_CAP, canOpenPapers, RECORDS_CAP } from '@/lib/paperAccess'
+import { BOOKS_LEDGER_CAP, canAuthorBook, canOpenPapers, editsOnlyOwnPapers, RECORDS_CAP } from '@/lib/paperAccess'
 import { scopedRoleOf } from '@/lib/scopedRole'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useDecisionNotices } from '@/lib/useDecisionNotices'
@@ -451,6 +451,7 @@ function BookRecordPageBody(): React.JSX.Element {
     : (book?.imported_doc?.pdf_url ?? null)
   const canManageIncludedPapers =
     !isScopedRole &&
+    !editsOnlyOwnPapers(has, user) &&
     book !== undefined &&
     canMutateCurrent &&
     current?.document_id != null &&
@@ -489,6 +490,8 @@ function BookRecordPageBody(): React.JSX.Element {
   const isScopedFleetLetter = isScopedRole && book != null && isFleetLetter(book)
   const canEditScopedWord = isScopedRole && reporterAction !== 'read-only' && canGenerate &&
     (isInmateReport || book?.is_word_book === true || isReport)
+  // A Report is written only in Word: its form would start a second Report.
+  const revisesInWord = canEditScopedWord || (isReport && !isScopedRole)
   const showSendForApproval = shouldShowSendForApproval(book, {
     canMutateCurrent,
     canSubmitBook,
@@ -525,7 +528,7 @@ function BookRecordPageBody(): React.JSX.Element {
     : footerActionFor(state, {
         // Every mutation targets the live revision. Historical pending steps are
         // retained for context but end when a newer revision exists.
-        canRevise: canEdit && canMutateCurrent,
+        canRevise: canAuthorBook(book, has) && canMutateCurrent,
         canSubmitBook: canSubmitBook && canMutateCurrent,
         canApprove,
         isAssignee,
@@ -770,12 +773,12 @@ function BookRecordPageBody(): React.JSX.Element {
 
   const handleRevise = useCallback((): void => {
     if (!book) return
-    if (canEditScopedWord) {
+    if (revisesInWord) {
       if (!isMobile && !wordReopenTrigger?.disabled) wordReopenTrigger?.onClick()
       return
     }
     if (current?.template_id) navigate(`${serviceHref(current.template_id)}?revise=${book.id}`)
-  }, [book, current, navigate, canEditScopedWord, wordReopenTrigger, isMobile])
+  }, [book, current, navigate, revisesInWord, wordReopenTrigger, isMobile])
   const reporterSubmitMutation = useScopedReporterSubmit({
     onSuccess: () => toast.success(t('books.approval.submitted')),
     onRevise: handleRevise,
@@ -953,6 +956,7 @@ function BookRecordPageBody(): React.JSX.Element {
       isScopedRole,
       isInmateReport,
       canEditScopedWord,
+      revisesInWord,
       canOverrideState,
       canManageRevisionAccess,
       canManageIncludedPapers,
@@ -969,6 +973,7 @@ function BookRecordPageBody(): React.JSX.Element {
       isScopedRole,
       isInmateReport,
       canEditScopedWord,
+      revisesInWord,
       canOverrideState,
       canManageRevisionAccess,
       canManageIncludedPapers,
