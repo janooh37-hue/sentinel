@@ -489,6 +489,20 @@ it('returns from an empty deep link to page one without walking the entire queue
   expect(screen.getByRole('button', { name: 'Accepted' })).toHaveAttribute('aria-pressed', 'true')
 })
 
+it('refreshes a cached empty page immediately when following Next', async () => {
+  const user = userEvent.setup()
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000, retry: false } } })
+  client.setQueryData(['employee-requests', 'pending', 2], { items: [], next_page: null })
+  show(request, { client })
+  await screen.findByText('Huda Kareem')
+  const second = { ...request, id: 8, employee_name_en: 'New arrival' }
+  vi.mocked(api.listEmployeeRequests).mockImplementation(async (_status, page) =>
+    page === 2 ? { items: [second] } : { items: [request], next_page: 2 })
+  await act(() => client.invalidateQueries({ queryKey: ['employee-requests', 'pending', 1], exact: true }))
+  await user.click(await screen.findByRole('button', { name: 'Next' }))
+  expect(await screen.findByText('New arrival')).toBeVisible()
+})
+
 it('drops a decline draft after the request is declined', async () => {
   const user = userEvent.setup()
   vi.spyOn(api, 'declineEmployeeRequest').mockResolvedValue({ ...request, status: 'declined' })

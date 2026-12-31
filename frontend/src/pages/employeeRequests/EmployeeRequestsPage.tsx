@@ -142,7 +142,8 @@ function EmployeeRequestsQueue(): React.JSX.Element {
   const read = useKeptRead({
     queryKey: ['employee-requests', status ?? 'all', page],
     queryFn: guardedRead(qc, (signal) => api.listEmployeeRequests(status, page, signal)),
-    refetchOnMount: 'always',
+    // Switching pages reuses the observer. Always verify a cached empty page.
+    staleTime: 0,
     refetchInterval: 30_000,
   })
   const linkRead = useKeptRead({
