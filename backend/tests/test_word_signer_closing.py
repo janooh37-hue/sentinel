@@ -416,6 +416,27 @@ def test_a_staff_table_naming_the_signer_does_not_hide_another_closing(desk: Des
     assert desk.sign(book, version)[-2:] == [SIGNER, SIGNER_TITLE]
 
 
+@pytest.mark.parametrize("closing", [(SIGNER, SIGNER_TITLE), (ABSENT, ABSENT_TITLE)])
+@pytest.mark.parametrize("heading", ["نسخة إلى:", "Copy to:", "CC:"])
+@pytest.mark.parametrize("inside", [False, True])
+def test_the_copy_list_can_name_managers_in_a_table(
+    desk: Desk, closing: tuple[str, str], heading: str, inside: bool
+) -> None:
+    book, version = desk.paper(LETTER, "", *closing, *([] if inside else [heading]), slot=1)
+    rows = ([[heading]] if inside else []) + [[ABSENT]]
+    _table(desk, rows)
+    assert desk.sign(book, version)[2:4] == [SIGNER, SIGNER_TITLE]
+    assert _signed_table(desk, version) == rows
+    assert _image_lines(desk, version) == [1]
+
+
+@pytest.mark.parametrize("person", [ABSENT, "سيف محمد الظاهري"])
+def test_an_explicit_signature_table_is_not_a_copy_list(desk: Desk, person: str) -> None:
+    book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE, "نسخة إلى:", slot=1)
+    _table(desk, [["الاسم", "التوقيع"], [person, ""]])
+    assert desk.preview(book, version).action == "unclear"
+
+
 def test_a_staff_table_after_the_signers_closing_needs_a_heading(desk: Desk) -> None:
     book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE)
     _table(desk, [[ABSENT, ABSENT_TITLE]])
@@ -1402,6 +1423,21 @@ def test_an_english_sentence_is_not_a_title(desk: Desk) -> None:
     body = ["We refer to your letter.", "Kindly inform the branch manager accordingly."]
     book, version = desk.paper(*body, "", "Khalid Almansoori", slot=2)
     assert desk.sign(book, version) == [*body, "", SIGNER]
+
+
+@pytest.mark.parametrize("separator", ["/", ":"])
+@pytest.mark.parametrize("position", ["closing", "below"])
+@pytest.mark.parametrize("slot", [1, None])
+def test_a_two_word_name_before_the_signer_is_not_a_label(
+    desk: Desk, separator: str, position: str, slot: int | None
+) -> None:
+    shared = f"سيف محمد {separator} {SIGNER}"
+    closing = [shared, SIGNER_TITLE] if position == "closing" else [SIGNER, SIGNER_TITLE, shared]
+    book, version = desk.paper(LETTER, "", *closing, slot=slot)
+    assert desk.preview(book, version).action == "unclear"
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version)
+    assert refused.value.code == "SIGNATURE_CLOSING_UNCLEAR"
 
 
 @pytest.mark.parametrize("label", ["اعتماد/", "المفوض بالتوقيع/", "الفاضل/", "Approved by:"])

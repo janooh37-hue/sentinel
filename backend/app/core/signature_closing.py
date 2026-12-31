@@ -116,6 +116,8 @@ _RANKS: Final = frozenset(
 )
 #: What may stand before a name with a slash or colon, besides a rank.
 _LABELS: Final = frozenset(["اسم", "عن", "توقيع", "name", "signed", "by", "for"])
+_PREFIX_WORDS: Final = _RANKS | _LABELS
+_PREFIX_LABELS: Final = {"اعتماد", "الفاضل", "اعداد", "المفوض بالتوقيع", "approved by"}
 #: One wrong letter in the signer's own name is still the signer.
 _SAME_NAME: Final = 0.95
 _MAX_NAME_WORDS: Final = 7
@@ -601,12 +603,15 @@ def _keep(lines: list[_Line], block: set[int], signer: int, people: _People) -> 
 
 
 def _split(text: str) -> list[str]:
-    """The parts of a line that may each name a person or a title. A label before a slash or
-    colon is one only from three words up: «المفوض بالتوقيع/ فلان»."""
+    """Keep both sides of a separator unless the prefix is a label or rank."""
     parts: list[str] = []
     for part, mark in re.findall(r"([^\n/:()،,]*)([\n/:()،,]|$)", _ITEM.sub("", text, count=1)):
-        if mark in {"/", ":"} and len(_words(part)) < 3:
-            continue
+        if mark in {"/", ":"}:
+            words = _words(part)
+            if " ".join(words) in _PREFIX_LABELS or all(
+                word.removeprefix("ال") in _PREFIX_WORDS for word in words
+            ):
+                continue
         parts += re.split(r"\s+[-\u2013\u2014]\s*|\s*[-\u2013\u2014]\s+", part)
     return [part for part in parts if part.strip()]
 
@@ -686,7 +691,7 @@ def _somebody_else(lines: list[_Line], block: set[int], people: _People) -> str 
             continue
         kind = _kind(line.text, people)
         if line.cell is not None:
-            if i < end or _signs_in_table(lines, i, kind, people):
+            if i < end or _signs_in_table(lines, i, kind, people, copies=copies):
                 return line.text
             continue
         long = kind == "text" and len(_words(line.text)) > _MAX_NAME_WORDS
@@ -720,18 +725,24 @@ def _staff_entry(lines: list[_Line], at: int) -> bool:
     return headed
 
 
-def _signs_in_table(lines: list[_Line], at: int, kind: Kind, people: _People) -> bool:
+def _signs_in_table(
+    lines: list[_Line], at: int, kind: Kind, people: _People, *, copies: bool = False
+) -> bool:
     """Whether this cell may hold somebody who signs, and not an entry of a list."""
     if _staff_entry(lines, at):
         return False
     cell = lines[at].cell
     assert cell is not None
+    others = [(x, x.cell) for x in lines if x.cell is not None and x.cell[0] is cell[0] and x.text]
+    signs = any(_SIGN_HEAD.match(normalize_ar(x.text)) for x, _ in others)
+    # A copy heading may be above the table or its first cell. An explicit
+    # signature heading always takes precedence over the copy list.
+    if not signs and (copies or _CC.match(normalize_ar(others[0][0].text))):
+        return False
     if kind in {"other", "mention"}:
         return True
     if kind == "signer" and not _shares_the_line(lines[at].text, people):
         return False
-    others = [(x, x.cell) for x in lines if x.cell is not None and x.cell[0] is cell[0] and x.text]
-    signs = any(_SIGN_HEAD.match(normalize_ar(x.text)) for x, _ in others)
     near = [
         x.text
         for x, c in others
