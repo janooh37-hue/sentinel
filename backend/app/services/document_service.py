@@ -2312,6 +2312,7 @@ def generate_document(
     # ref (no allocation, no new Book row) and append a fresh version.
     # ------------------------------------------------------------------
     revise_book: Book | None = None
+    revised_from: tuple[object, ...] | None = None
     if revise_of_book_id is not None:
         if not commit:
             raise ValidationFailedError(
@@ -2344,6 +2345,9 @@ def generate_document(
                 "Only a draft, returned, rejected, or awaiting-scan book can be revised",
                 state=revise_book.approval_state,
             )
+        from app.services import book_service
+
+        revised_from = book_service.revision_token(revise_book)
 
     # ------------------------------------------------------------------
     # 1c. Attachments (spec §6) — validate slots + resolve sources BEFORE
@@ -2596,6 +2600,15 @@ def generate_document(
                 "PDF conversion failed — the attachments cannot be merged",
                 template_id=template_id,
             )
+
+    if revise_book is not None and revised_from is not None:
+        from app.services import book_service
+
+        try:
+            book_service.require_unchanged(db, revise_book, revised_from)
+        except AppError:
+            artifact_service.cleanup_created(primary_artifact, allowed_root=out_dir)
+            raise
 
     # ------------------------------------------------------------------
     # 11. Persist primary Document row

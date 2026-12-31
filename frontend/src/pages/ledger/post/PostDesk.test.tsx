@@ -7,11 +7,12 @@ import '@/lib/i18n'
 import { PostDesk } from './PostDesk'
 
 vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ status: 'authed', user: { id: 1 } }) }))
-vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => false }) }))
+const caps = vi.hoisted(() => new Set<string>())
+vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => caps.has(cap) }) }))
 
-function mount(draft: boolean, failure: number) {
+function mount(draft: boolean, failure: number, inbox = ['HR']) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  client.setQueryData(['ld-org', 1], { mine: ['HR'], people: [], departments: ['HR'], department_names: {}, department_labels: {} })
+  client.setQueryData(['ld-org', 1], { mine: ['HR'], inbox, people: [], departments: ['HR'], department_names: {}, department_labels: {} })
   client.setQueryData(['notifications', 'counts'], { book_post: 1 })
   const message = {
     id: 42, sender: { id: draft ? 1 : 2, name: 'Test' }, subject: 'Original', kind: 'new', revision: 1,
@@ -40,7 +41,7 @@ function mount(draft: boolean, failure: number) {
   return { client, requests, container, recover: () => { failing = false } }
 }
 
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => { vi.restoreAllMocks(); caps.clear() })
 
 it.each([503, 401, 403, 404])('preserves draft text and queued files on transient refresh errors only (%i)', async status => {
   const { client, container, recover } = mount(true, status)
@@ -75,4 +76,51 @@ it('retries an intentional open before using passive detail refreshes', async ()
   expect(client.getQueryState(['notifications', 'counts'])?.isInvalidated).toBe(true)
   await act(async () => { await client.refetchQueries({ queryKey: ['book-post', 'message'] }) })
   expect(requests).toEqual(['POST', 'POST', 'GET'])
+})
+
+it.each([
+  { who: 'a member who shares the inbox', mine: ['HR'], inbox: ['HR'], admin: false, box: true, folders: true },
+  { who: 'a member without the shared inbox', mine: ['HR'], inbox: [], admin: false, box: false, folders: false },
+  { who: 'a person without a department', mine: [], inbox: [], admin: false, box: false, folders: false },
+  { who: 'a routing administrator without a department', mine: [], inbox: [], admin: true, box: true, folders: true },
+])('shows shared places and follows their saved links for $who', async ({ mine, inbox, admin, box, folders }) => {
+  if (admin) caps.add('books.routing_admin')
+  const lists: URLSearchParams[] = []
+  let folderRequests = 0
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    const url = new URL(String(input), 'http://test')
+    if (url.pathname.endsWith('/book-post')) { lists.push(url.searchParams); return Response.json({ items: [], total: 0, unread: 0 }) }
+    if (url.pathname.includes('/book-post/folders/post')) folderRequests += 1
+    return Response.json([])
+  })
+  const open = (search: string) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(['ld-org', 1], { mine, inbox, people: [], departments: ['HR'], department_names: {}, department_labels: {} })
+    const router = createMemoryRouter([{ path: '/ledger', element: <PostDesk direct={false} settings={null} /> }], { initialEntries: [`/ledger?tab=books&${search}`] })
+    return render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
+  }
+  const team = open('box=team&department=HR')
+  await waitFor(() => expect(lists).toHaveLength(1))
+  expect(lists[0]!.get('workspace')).toBe(box ? 'team' : 'department')
+  expect(lists[0]!.get('department')).toBe(inbox[0] ?? null)
+  expect(screen.queryAllByRole('combobox', { name: 'Department' }).length > 0).toBe(inbox.length > 0)
+  expect(folderRequests > 0).toBe(folders)
+  // Writing for the department stays open to every member.
+  expect(screen.queryAllByRole('button', { name: 'Compose' }).length > 0).toBe(mine.length > 0)
+  team.unmount()
+
+  // Without the folder's own place, its link opens the person's inbox.
+  open('filing=3')
+  await waitFor(() => expect(lists).toHaveLength(2))
+  expect(lists[1]!.get('folder_id')).toBe(folders ? '3' : null)
+  expect(lists[1]!.get('scope')).toBe(folders ? 'all' : 'inbox')
+})
+
+it.each([[['HR'], 1], [[], 0]])('offers filing only with department folders to file into (%j)', async (inbox, buttons) => {
+  const { recover } = mount(false, 503, inbox as string[])
+  const retry = await screen.findByRole('button', { name: 'Try again' })
+  recover()
+  fireEvent.click(retry)
+  await screen.findByText('P-42', {}, { timeout: 3000 })
+  expect(screen.queryAllByRole('button', { name: 'File in folders' })).toHaveLength(buttons as number)
 })

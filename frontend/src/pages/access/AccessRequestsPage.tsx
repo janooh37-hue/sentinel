@@ -52,6 +52,7 @@ import {
   type AdminUserCreateResult,
   type AdminUserRead,
   type AuditEntryRead,
+  type UserRole,
 } from '@/lib/api'
 import { approversQuery, managersQuery } from '@/lib/signerQueries'
 import { authUsersQuery } from '@/lib/accessQueries'
@@ -86,10 +87,10 @@ import { EmployeePicker } from '@/pages/application/EmployeePicker'
 
 /** What an approval sets with the account. */
 type ApproveBody = Parameters<typeof api.approveAuthUser>[1]
-type Role = 'admin' | 'manager' | 'operator' | 'inmate_reporter' | 'fleet_reporter'
+type Role = UserRole
 type TabId = 'pending' | 'active' | 'suspended' | 'history' | 'permission-requests'
 
-const ROLE_ORDER: Role[] = ['admin', 'manager', 'operator', 'inmate_reporter', 'fleet_reporter']
+const ROLE_ORDER: Role[] = ['admin', 'manager', 'operator', 'correspondent', 'inmate_reporter', 'fleet_reporter']
 
 // ---------------------------------------------------------------------------
 // Small helpers

@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { ExternalLink, Loader2, PencilLine, Send, Trash2, X } from 'lucide-react'
 
 import { api } from '@/lib/api'
+import { canAuthorBook } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
 import { useAuth } from '@/lib/authContext'
 import { scopedRoleOf } from '@/lib/scopedRole'
@@ -51,7 +52,6 @@ export function BookPreview({ bookId, onClose, onSubmitForApproval }: Props): Re
     queryFn: () => api.getBook(bookId!),
     enabled: bookId !== null,
   })
-  const canEdit = has('books.edit') && !!book?.can_write
   // Submit is independent of edit, but still requires this record's write access.
   const canSubmitBook = has('books.submit') && !!book?.can_write
 
@@ -66,7 +66,7 @@ export function BookPreview({ bookId, onClose, onSubmitForApproval }: Props): Re
   const current = versions.length > 0 ? versions[versions.length - 1] : undefined
   const reporterAction = book ? scopedReporterActionFor(book, user?.id) : 'read-only'
   const canDiscard = book ? deleteBlockReason(book, { has, isScopedRole }) === null : false
-  const canContinue = !!book?.can_write && has('documents.generate') && (isScopedRole ? reporterAction === 'edit-submit' && !isFleetLetter(book) : canEdit)
+  const canContinue = !!book?.can_write && has('documents.generate') && (isScopedRole ? reporterAction === 'edit-submit' && !isFleetLetter(book) : canAuthorBook(book, has))
   const canSubmitCurrent = !!book?.can_write && (isScopedRole ? has('books.submit') && reporterAction === 'edit-submit' : canSubmitBook)
   const pdfUrl = current?.document_id
     ? paperUrl({ documentId: current.document_id })
