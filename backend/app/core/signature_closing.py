@@ -414,6 +414,7 @@ def _read(doc: Any, people: _People) -> Closing:
         [k for _, k in slot] == ["signer", "title"]
         and _names_only_signer(lines[slot[0][0]].text, people)
         and not _holds_a_name(lines[slot[1][0]].text, people)
+        and not any(people.is_title(part) for part in _split(lines[slot[0][0]].text))
         and _somebody_else(lines, {i for i, _ in slot}, people) is None
     ):
         return Closing("keep")
@@ -458,6 +459,8 @@ def _read(doc: Any, people: _People) -> Closing:
     own_title = any(people.is_title(part) for part in _split(lines[block[at][0]].text)) or (
         at > 0 and block[at - 1][1] == "title"
     )
+    if at > 0 and block[at - 1][1] == "title":
+        mine.add(block[at - 1][0])
     if (
         under
         and not own_title
@@ -491,7 +494,9 @@ def _could_be_a_name(text: str, people: _People) -> bool:
         return False  # a sentence
     parts = _split(text)
     titled = any(people.is_title(part) for part in parts)
-    if any(len(_words(part)) > _MAX_NAME_WORDS and not people.is_title(part) for part in parts) or (
+    if any(
+        len(_name_words(part)) > _MAX_NAME_WORDS and not people.is_title(part) for part in parts
+    ) or (
         len(parts) > 1
         and not titled
         and len(_words(text)) > _MAX_NAME_WORDS
@@ -545,6 +550,7 @@ def _somebody_else(lines: list[_Line], block: set[int], people: _People) -> str 
         under = next((k for k in kinds[i + 1 : top] if k is not None), None)
         over_him = next((k for k in reversed(kinds[:i]) if k is not None), None)
         titled = "title" in {under, over_him} or _holds_a_name(line.text, people)
+        titled = titled or _name_words(line.text) != _words(line.text)  # a rank or a label
         if kind in {"other", "mention"} or (named[i] and (in_slot or titled)):
             return line.text
     copies = False
@@ -622,7 +628,11 @@ def _shares_the_line(text: str, people: _People) -> bool:
 
 def _holds_a_name(text: str, people: _People) -> bool:
     """A title line with a person on it too: «مدير الفرع/ فلان»."""
-    parts = _split(text)
+    parts, words = _split(text), _words(text)
+    for title in map(_words, people.titles):
+        # «مدير الفرع    فلان», with nothing but space between them.
+        if title and words[: len(title)] == title and len(words) > len(title) + 1:
+            return _could_be_a_name(" ".join(words[len(title) :]), people)
     return (
         any(people.is_title(part) for part in parts)
         and not people.is_replaceable_title(text)

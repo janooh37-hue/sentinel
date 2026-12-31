@@ -823,6 +823,36 @@ def test_a_materials_table_over_the_closing_does_not_stop_it(desk: Desk) -> None
     assert desk.preview(book, version).action == "keep"
 
 
+OTHER_NAME = "سيف محمد الظاهري"
+LONG = "العقيد الركن المهندس سيف محمد سعيد علي الظاهري"
+
+
+@pytest.mark.parametrize(
+    ("paper", "slot"),
+    [
+        ([LETTER, "", LONG, "", SIGNER, SIGNER_TITLE], 1),
+        ([LETTER, "", LONG, "", ABSENT, ABSENT_TITLE], None),
+        ([LETTER, "", LONG, "", SIGNER, SIGNER_TITLE], 3),
+        ([LETTER, "", SIGNER, SIGNER_TITLE, "", LONG], 1),
+        ([LETTER, "", f"د. {OTHER_NAME}", "", SIGNER, SIGNER_TITLE], 3),
+        ([LETTER, "", f"{SIGNER} - {SIGNER_TITLE}", "مدير إدارة العمليات"], 1),
+        ([LETTER, "", SIGNER, f"{SIGNER_TITLE}\t{OTHER_NAME}"], 1),
+        ([LETTER, "", SIGNER, f"{SIGNER_TITLE} {OTHER_NAME}"], None),
+    ],
+)
+def test_a_decorated_or_joined_person_is_still_seen(
+    desk: Desk, paper: list[str], slot: int | None
+) -> None:
+    book, version = desk.paper(*paper, slot=slot)
+    assert desk.preview(book, version).action == "unclear"
+
+
+def test_a_table_between_a_title_and_the_name_under_it_is_refused(desk: Desk) -> None:
+    book, version = desk.paper(LETTER, "", SIGNER_TITLE, slot=1)
+    _table(desk, [["المادة", "العدد"], ["كراسي مكتبية", "4"]], SIGNER)
+    assert desk.preview(book, version).action == "unclear"
+
+
 X, X_TITLE = "سيف محمد الظاهري", "مدير إدارة العمليات"
 SOMEBODY_ELSE = [
     [X],
