@@ -33,7 +33,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { ServiceArtwork } from '@/components/ui/service-artwork'
 import { reportReviewOf, signedSourceOf } from './bookStateLabel'
 import { InboxUnreadDot } from './InboxUnreadDot'
-import { recordAbout } from './formKind'
+import { PERSON_MARKER, recordAbout } from './formKind'
 import { paperCountOf } from './recordPapers'
 import { openRecord, recordLinkProps, type RecordNavState } from './useRecordNavContext'
 import { serviceArtwork, serviceGlyph, useServiceLabel } from './serviceLabels'
@@ -261,8 +261,7 @@ export function RecordsList({
                         <bdi
                           className={cn(
                             'min-w-0 truncate text-foreground',
-                            !row.classification_code &&
-                              '-mx-0.5 bg-[linear-gradient(transparent_55%,var(--name-marker)_55%)] px-0.5 font-semibold',
+                            !row.classification_code && PERSON_MARKER,
                           )}
                         >
                           {who}
