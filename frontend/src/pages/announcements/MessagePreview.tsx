@@ -5,6 +5,7 @@
  * Colors come from the --wa-* tokens in index.css (light+dark).
  */
 import { useTranslation } from 'react-i18next'
+import { Users } from 'lucide-react'
 import { splitMentionParts } from './mention'
 
 export interface PreviewAttachment { title: string; subtitle?: string }
@@ -65,8 +66,8 @@ function ChatHeader({ groupName, desktop }: { groupName: string | null; desktop?
         ? 'flex items-center gap-2.5 bg-[var(--wa-web-bar)] px-3.5 py-2.5 text-[var(--wa-web-ink)]'
         : 'flex items-center gap-2.5 bg-[var(--wa-header)] px-3.5 py-2.5 pt-7 text-white'
     }>
-      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#25d366] to-[#128c4b] text-[0.75em] font-bold text-white" aria-hidden>
-        {(groupName ?? '?').slice(0, 2).toUpperCase()}
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#25d366] to-[#128c4b] text-white" aria-hidden>
+        <Users className="h-4 w-4" strokeWidth={1.8} />
       </span>
       <span dir="auto" className="truncate text-[0.85em] font-semibold">
         {groupName ?? t('sendToGroup.preview.noGroup')}

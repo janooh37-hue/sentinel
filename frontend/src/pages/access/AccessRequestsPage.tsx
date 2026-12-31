@@ -64,7 +64,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { DashboardAlert } from '@/components/dashboard/DashboardAlert'
 import { useNewAccountAccess } from '@/components/access/NewAccountAccess'
 import { PermissionRequestsTab } from '@/components/access/PermissionRequestsTab'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
   DropdownMenu,
@@ -94,14 +94,6 @@ const ROLE_ORDER: Role[] = ['admin', 'manager', 'operator', 'inmate_reporter', '
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
-
-function initialsOf(name: string | null | undefined, fallback: string): string {
-  const source = (name ?? '').trim() || fallback
-  const parts = source.split(/[\s._@-]+/).filter(Boolean)
-  if (parts.length === 0) return source[0]?.toUpperCase() ?? '·'
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase()
-  return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase()
-}
 
 function displayName(u: AdminUserRead): string {
   return (u.display_name || u.name_en || u.email.split('@')[0]) ?? u.email
@@ -160,15 +152,9 @@ function isNew(iso: string | null): boolean {
 // Shared bits
 // ---------------------------------------------------------------------------
 
-function UserAvatar({ u, size = 'md' }: { u: AdminUserRead; size?: 'sm' | 'md' }): React.JSX.Element {
-  const cls = size === 'sm' ? 'h-8 w-8 text-[0.72em]' : 'h-11 w-11 text-[0.82em]'
-  return (
-    <Avatar className={`${cls} shrink-0 bg-primary-soft text-primary`}>
-      <AvatarFallback className="font-semibold">
-        {initialsOf(displayName(u), u.email)}
-      </AvatarFallback>
-    </Avatar>
-  )
+function UserAvatar({ size = 'md' }: { size?: 'sm' | 'md' }): React.JSX.Element {
+  const cls = size === 'sm' ? 'h-8 w-8' : 'h-11 w-11'
+  return <DefaultAvatar className={`${cls} shrink-0 rounded-full overflow-hidden`} />
 }
 
 function RolePill({ role, status }: { role: Role; status: AdminUserRead['status'] }): React.JSX.Element {
@@ -386,7 +372,7 @@ function RequestCard({
         force the action buttons to their own line via `basis-full`.
       */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <UserAvatar u={req} />
+        <UserAvatar />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate text-[0.95em] font-semibold text-foreground" dir="auto">
@@ -711,7 +697,7 @@ export function UsersTable({
                 className={`border-b border-hairline/70 last:border-0 ${locked ? 'opacity-60' : ''}`}
               >
                 <td className="ps-3.5">
-                  <UserAvatar u={u} size="sm" />
+                  <UserAvatar size="sm" />
                 </td>
                 <td className="px-2 py-2.5">
                   <div className="flex flex-col">

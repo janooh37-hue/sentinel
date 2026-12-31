@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
 import { pickEmployeeName } from '@/lib/employeeName'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import { compareOrgPeople, isBelow, type OrgPerson } from '@/lib/orgTree'
 
 interface SupervisorPickerProps {
@@ -147,7 +148,7 @@ export function SupervisorPicker({
               disabled={invalid}
               onClick={() => onPick(candidate.id)}
             >
-              <span className="org-picker-avatar">{initials(candidate, lang)}</span>
+              <span className="org-picker-avatar"><DefaultAvatar /></span>
               <span className="org-picker-copy">
                 <b dir="auto">{pickEmployeeName(candidate, lang)}</b>
                 <small dir="auto">{[lang === 'ar' && candidate.position_ar?.trim() ? candidate.position_ar : candidate.position, candidate.duty_post].filter(Boolean).join(' · ')}</small>
@@ -162,7 +163,3 @@ export function SupervisorPicker({
   )
 }
 
-function initials(person: OrgPerson, language: string): string {
-  const words = (pickEmployeeName(person, language) || person.id).trim().split(/\s+/)
-  return `${words[0]?.[0] ?? ''}${words.at(-1)?.[0] ?? ''}`.toUpperCase()
-}

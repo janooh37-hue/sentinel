@@ -14,11 +14,12 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { Pencil, User } from 'lucide-react'
+import { Pencil } from 'lucide-react'
 
 import { useRecordEmployee } from '@/components/application/recordEmployees'
 import { api } from '@/lib/api'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import { pickEmployeeName } from '@/lib/employeeName'
 
 import { EmployeePicker } from './EmployeePicker'
@@ -26,15 +27,6 @@ import { EmployeePicker } from './EmployeePicker'
 type EmployeeHeaderProps =
   | { selectedId: string | null; onSelect: (id: string | null) => void }
   | { selectedId: string; onSelect?: never }
-
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? '')
-    .join('')
-}
 
 export function EmployeeHeader({ selectedId, onSelect }: EmployeeHeaderProps): React.JSX.Element {
   const { t, i18n } = useTranslation()
@@ -84,15 +76,15 @@ export function EmployeeHeader({ selectedId, onSelect }: EmployeeHeaderProps): R
         {onSelect && <span className="text-accent">*</span>}
       </p>
       <div className="flex items-center gap-3 rounded-lg border border-hairline px-3.5 py-2.5 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)] max-md:items-start">
-        <Avatar className="h-7 w-7 bg-primary/10 text-primary">
+        <Avatar className="h-7 w-7">
           {selectedId && detail?.has_photo && (
             <AvatarImage
               src={`/api/v1/employees/${encodeURIComponent(selectedId)}/photo`}
               alt=""
             />
           )}
-          <AvatarFallback className="text-[0.7em] font-semibold">
-            {person ? initials(person.name_en) : <User className="h-3.5 w-3.5" />}
+          <AvatarFallback>
+            <DefaultAvatar />
           </AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-1 flex-col">

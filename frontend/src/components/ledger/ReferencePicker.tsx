@@ -34,6 +34,7 @@ import { currentBookDocId } from '@/lib/bookDocument'
 import { pickEmployeeName } from '@/lib/employeeName'
 import { interceptPwaFileClick } from '@/lib/pwaFileTransfer'
 import { cn } from '@/lib/utils'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 
 /** A reference attached to a compose — links the sent entry + a body token. */
 export type ComposeReference =
@@ -60,19 +61,6 @@ export interface ReferencePickerProps {
 type PreviewTarget =
   | { kind: 'book'; b: BookRead }
   | { kind: 'employee'; e: EmployeeLookupItem }
-
-/** First-letters initials for the employee preview avatar. */
-function initials(name: string): string {
-  return (
-    name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((w) => w[0] ?? '')
-      .join('')
-      .toUpperCase() || '?'
-  )
-}
 
 export function ReferencePicker({
   anchorRef,
@@ -212,9 +200,7 @@ export function ReferencePicker({
       const name = pickEmployeeName(e, i18n.language)
       return (
         <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center">
-          <div className="grid h-16 w-16 place-items-center rounded-full bg-primary-soft text-lg font-semibold text-primary">
-            {initials(name)}
-          </div>
+          <DefaultAvatar className="h-16 w-16 shrink-0 rounded-full overflow-hidden" />
           <div>
             <div className="text-sm font-semibold text-foreground" dir="auto">
               {name}
