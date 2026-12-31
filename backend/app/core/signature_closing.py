@@ -117,7 +117,17 @@ _RANKS: Final = frozenset(
 #: What may stand before a name with a slash or colon, besides a rank.
 _LABELS: Final = frozenset(["اسم", "عن", "توقيع", "name", "signed", "by", "for"])
 _PREFIX_WORDS: Final = _RANKS | _LABELS
-_PREFIX_LABELS: Final = {"اعتماد", "الفاضل", "اعداد", "المفوض بالتوقيع", "approved by"}
+_PREFIX_LABELS: Final = {
+    "اعتماد",
+    "الفاضل",
+    "اعداد",
+    "المفوض بالتوقيع",
+    "اسم الموظف",
+    "مقدم الطلب",
+    "معد التقرير",
+    "approved by",
+    "prepared by",
+}
 #: One wrong letter in the signer's own name is still the signer.
 _SAME_NAME: Final = 0.95
 _MAX_NAME_WORDS: Final = 7
@@ -545,7 +555,7 @@ def _review_block(
         # just a recognized prefix. Preserve labels and ranks handled by who().
         parts = _parts(written, people)
         if len(parts) == 1:
-            parts = _split(written)
+            parts = _split(written, signer_line=True)
         review |= any(
             people.who(part) != "signer" and _title_words(part) and not people.is_known_title(part)
             for part in parts
@@ -602,14 +612,17 @@ def _keep(lines: list[_Line], block: set[int], signer: int, people: _People) -> 
     )
 
 
-def _split(text: str) -> list[str]:
-    """Keep both sides of a separator unless the prefix is a label or rank."""
+def _split(text: str, *, signer_line: bool = False) -> list[str]:
+    """Short prefixes need not prove the closing and may be labels on notes.
+    On a signer's line, check them for another name and include titles in review."""
     parts: list[str] = []
     for part, mark in re.findall(r"([^\n/:()،,]*)([\n/:()،,]|$)", _ITEM.sub("", text, count=1)):
         if mark in {"/", ":"}:
             words = _words(part)
-            if " ".join(words) in _PREFIX_LABELS or all(
-                word.removeprefix("ال") in _PREFIX_WORDS for word in words
+            if (
+                (not signer_line and len(words) < 3)
+                or " ".join(words) in _PREFIX_LABELS
+                or all(word.removeprefix("ال") in _PREFIX_WORDS for word in words)
             ):
                 continue
         parts += re.split(r"\s+[-\u2013\u2014]\s*|\s*[-\u2013\u2014]\s+", part)
@@ -695,7 +708,9 @@ def _somebody_else(lines: list[_Line], block: set[int], people: _People) -> str 
                 return line.text
             continue
         long = kind == "text" and len(_words(line.text)) > _MAX_NAME_WORDS
-        copies = kind == "copy" or (copies and not long)
+        copies = kind == "copy" or (
+            copies and not long and not _SIGN_HEAD.match(normalize_ar(line.text))
+        )
         if copies or (kind == "signer" and not _shares_the_line(line.text, people)):
             continue
         below = next((x.text for x in lines[i + 1 :] if x.text), "")
@@ -771,7 +786,8 @@ def _shares_the_line(text: str, people: _People) -> bool:
     if people.who(text) == "signer":
         return False
     return any(
-        people.who(part) != "signer" and _could_be_a_name(part, people) for part in _split(text)
+        people.who(part) != "signer" and _could_be_a_name(part, people)
+        for part in _split(text, signer_line=True)
     )
 
 

@@ -437,6 +437,22 @@ def test_an_explicit_signature_table_is_not_a_copy_list(desk: Desk, person: str)
     assert desk.preview(book, version).action == "unclear"
 
 
+@pytest.mark.parametrize(
+    ("copy", "heading"), [("نسخة إلى:", "التوقيع:"), ("Copy to:", "Signature:")]
+)
+@pytest.mark.parametrize("table", [False, True])
+def test_a_signature_heading_ends_the_copy_list(
+    desk: Desk, copy: str, heading: str, table: bool
+) -> None:
+    body = [LETTER, "", SIGNER, SIGNER_TITLE, copy, "ملف الفرع", heading]
+    book, version = desk.paper(*body, *([] if table else [ABSENT, ABSENT_TITLE]), slot=1)
+    if table:
+        _table(desk, [[ABSENT], [ABSENT_TITLE]])
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version)
+    assert refused.value.code == "SIGNATURE_CLOSING_UNCLEAR"
+
+
 def test_a_staff_table_after_the_signers_closing_needs_a_heading(desk: Desk) -> None:
     book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE)
     _table(desk, [[ABSENT, ABSENT_TITLE]])
@@ -1440,13 +1456,48 @@ def test_a_two_word_name_before_the_signer_is_not_a_label(
     assert refused.value.code == "SIGNATURE_CLOSING_UNCLEAR"
 
 
-@pytest.mark.parametrize("label", ["اعتماد/", "المفوض بالتوقيع/", "الفاضل/", "Approved by:"])
+@pytest.mark.parametrize(
+    "label",
+    [
+        "اعتماد/",
+        "المفوض بالتوقيع/",
+        "الفاضل/",
+        "Approved by:",
+        "Prepared by:",
+        "اسم الموظف/",
+        "مقدم الطلب/",
+        "معد التقرير/",
+    ],
+)
 @pytest.mark.parametrize("slot", [1, None], ids=["marked", "mark-lost"])
 def test_the_signer_after_any_short_label_is_himself(
     desk: Desk, slot: int | None, label: str
 ) -> None:
     book, version = desk.paper(LETTER, "", f"{label} {SIGNER}", SIGNER_TITLE, slot=slot)
     assert desk.preview(book, version).action == "keep"
+
+
+@pytest.mark.parametrize("separator", ["/", ":"])
+@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize("below", [False, True])
+def test_a_short_title_before_the_signer_is_reviewed_unless_stored(
+    desk: Desk, separator: str, stored: bool, below: bool
+) -> None:
+    title = "مدير الفرع"
+    if stored:
+        desk.absent.title = title
+        desk.db.commit()
+    line = f"{title}{separator} {SIGNER}"
+    book, version = desk.paper(LETTER, "", line, *([SIGNER_TITLE] if below else []))
+    shown = desk.preview(book, version)
+    assert shown.action == "keep" and shown.requires_confirmation is not stored
+    assert desk.sign(book, version, confirmed=shown.closing_digest)[2] == line
+
+
+@pytest.mark.parametrize("note", ["جوال العمل: 0501234567", "صندوق بريد: 1234"])
+def test_a_numbered_contact_note_is_not_a_shared_name(desk: Desk, note: str) -> None:
+    book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE, note, slot=1)
+    assert desk.sign(book, version)[-1] == note
 
 
 def test_a_title_between_a_short_sentence_and_the_name_is_refused(desk: Desk) -> None:
