@@ -6,9 +6,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.roles import CORRESPONDENT_ROLE
 from app.db.models import Employee, User
 from app.db.session import get_db
 from app.main import create_app
+from app.services import perm_service
 
 
 def _user(db: Session, email: str, role: str) -> User:
@@ -38,6 +40,42 @@ def _employee(db: Session, gid: str = "G-PAGE-1", **kw: object) -> Employee:
     db.add(row)
     db.commit()
     return row
+
+
+def test_correspondent_cannot_access_notes_even_on_their_own_page(api_db: Session) -> None:
+    employee = _employee(api_db)
+    author = _user(api_db, "author@test.ae", CORRESPONDENT_ROLE)
+    author.employee_id = employee.id
+    api_db.commit()
+    manager = _client(api_db, _user(api_db, "manager@test.ae", "manager"))
+    client = _client(api_db, author)
+    notes = f"/api/v1/employees/{employee.id}/notes"
+    saved = manager.post(notes, json={"body": "For staff"})
+    assert saved.status_code == 201
+    note = f"{notes}/{saved.json()['id']}"
+
+    assert client.get(notes).status_code == 403
+    assert client.post(notes, json={"body": "New note"}).status_code == 403
+    assert client.patch(note, json={"pinned": True}).status_code == 403
+    assert client.delete(note).status_code == 403
+    assert manager.get(notes).json()["items"] == [saved.json()]
+
+
+def test_losing_view_blocks_writes_even_for_the_note_author(api_db: Session) -> None:
+    _employee(api_db)
+    user = _user(api_db, "manager@test.ae", "manager")
+    client = _client(api_db, user)
+    notes = "/api/v1/employees/G-PAGE-1/notes"
+    saved = client.post(notes, json={"body": "For staff"})
+    assert saved.status_code == 201
+    note = f"{notes}/{saved.json()['id']}"
+    perm_service.set_user_override(api_db, user.id, "employees.view", "deny")
+    assert perm_service.has_capability(api_db, user, "employees.edit")
+
+    assert client.get(notes).status_code == 403
+    assert client.patch(note, json={"pinned": True}).status_code == 403
+    assert client.post(notes, json={"body": "Not allowed"}).status_code == 403
+    assert client.delete(note).status_code == 403
 
 
 def test_notes_permissions_one_pinned_and_delete_own_or_admin(api_db: Session) -> None:

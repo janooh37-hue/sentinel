@@ -12,7 +12,7 @@ from app.core.clock import utcnow
 from app.core.roles import ADMIN_ROLE
 from app.db.models import Employee, EmployeeNote, User
 from app.schemas.employee_notes import EmployeeNoteCreate, EmployeeNotePatch, EmployeeNoteRead
-from app.services import book_service, perm_service
+from app.services import book_service
 
 
 def _employee_or_404(db: Session, employee_id: str) -> Employee:
@@ -20,17 +20,6 @@ def _employee_or_404(db: Session, employee_id: str) -> Employee:
     if row is None:
         raise NotFoundError("EMPLOYEE_NOT_FOUND", f"Employee {employee_id!r} does not exist")
     return row
-
-
-def _require_note_read(db: Session, user: User) -> None:
-    if not perm_service.has_capability(
-        db, user, "employees.view"
-    ) or not perm_service.has_capability(db, user, "employees.edit"):
-        raise AppError(
-            "FORBIDDEN",
-            "Reading notes requires employees.view and employees.edit.",
-            http_status=403,
-        )
 
 
 def _notes_read(db: Session, rows: Sequence[EmployeeNote], user: User) -> list[EmployeeNoteRead]:
@@ -56,7 +45,6 @@ def _notes_read(db: Session, rows: Sequence[EmployeeNote], user: User) -> list[E
 
 def list_notes(db: Session, user: User, employee_id: str) -> list[EmployeeNoteRead]:
     _employee_or_404(db, employee_id)
-    _require_note_read(db, user)
     rows = db.scalars(
         select(EmployeeNote)
         .where(EmployeeNote.employee_id == employee_id)
