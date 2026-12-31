@@ -166,7 +166,7 @@ function EmployeeRequestsQueue(): React.JSX.Element {
   }, [setSearchParams])
   useEffect(() => {
     // Don't automatically leave the visit while its accepted form is opening.
-    if (answering || page <= 1 || !query.isSuccess || !items || items.length > 0) return
+    if (visit.current?.signal.aborted || answering || page <= 1 || !query.isSuccess || !items || items.length > 0) return
     updateQuery(status, page - 1)
   }, [answering, items, page, query.isSuccess, status, updateQuery])
   const failedRead = query.isError || linkRead.query.isError || readinessRead.query.isError
@@ -305,7 +305,11 @@ function RequestRow({ request, visit }: {
     mutationFn: async (signal: AbortSignal) =>
       ownerId === undefined ? null : formTarget(request, ownerId, () => !signal.aborted && stillOwner(), signal),
     onSuccess: (target, signal) => {
-      if (target && !signal.aborted && stillOwner()) navigate(target.path, { state: target.state })
+      if (!target || signal.aborted || !stillOwner()) return
+      // The lazy form may suspend. End this visit before requesting navigation
+      // so neither automatic paging nor a second download replaces its state.
+      visit.current?.abort()
+      navigate(target.path, { state: target.state })
     },
     onError: (error, signal, guard) => {
       const lost = guard?.(error)

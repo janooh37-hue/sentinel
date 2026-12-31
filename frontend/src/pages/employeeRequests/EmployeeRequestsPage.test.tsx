@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider, skipToken, useQuery } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { lazy, Suspense } from 'react'
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { RequireCapability } from '@/components/shell/RequireCapability'
@@ -852,6 +853,41 @@ it('opens the accepted form after the last row on page two disappears', async ()
   await user.click(screen.getByRole('button', { name: 'Accept and open the form' }))
   await waitFor(() => expect(client.getQueryData(['employee-requests', 'pending', 2])).toEqual({ items: [] }))
   await act(async () => { finish(new Response(new Blob(['PDF']))) })
+  expect(await screen.findByRole('status')).toHaveTextContent('salary_transfer_request')
+})
+
+it('does not replace the accepted form while the first visit loads its code', async () => {
+  const user = userEvent.setup()
+  const client = new QueryClient()
+  client.setQueryData(['auth-me'], { id: auth.userId })
+  client.setQueryData(['my-capabilities'], ['portal.manage'])
+  vi.spyOn(api, 'listEmployeeRequests').mockResolvedValueOnce({ items: [request] }).mockResolvedValue({ items: [] })
+  vi.spyOn(api, 'getEmployeePageLink').mockResolvedValue({ can_send: false })
+  vi.spyOn(api, 'getEmployeePageReadiness').mockResolvedValue(readiness)
+  vi.spyOn(api, 'acceptEmployeeRequest').mockResolvedValue({ ...request, status: 'accepted' })
+  let finish!: (response: Response) => void
+  vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise<Response>((resolve) => { finish = resolve })))
+  vi.spyOn(api, 'stageAttachment').mockResolvedValue({ token: 't1', filename: 'file.pdf', size: 3 })
+  let load!: () => void
+  const Form = lazy(() => new Promise<{ default: typeof OpenedForm }>(resolve => {
+    load = () => resolve({ default: OpenedForm })
+  }))
+  const router = createMemoryRouter([{
+    path: '*',
+    element: <Suspense fallback="Loading">
+      <Routes>
+        <Route path="/employee-requests" element={<EmployeeRequestsPage />} />
+        <Route path="/services/:slug" element={<Form />} />
+      </Routes>
+    </Suspense>,
+  }], { initialEntries: ['/employee-requests?status=pending&page=2'] })
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
+  await user.click(await screen.findByRole('checkbox', { name: /I called this number/ }))
+  await user.click(screen.getByRole('button', { name: 'Accept and open the form' }))
+  await waitFor(() => expect(client.getQueryData(['employee-requests', 'pending', 2])).toEqual({ items: [] }))
+  await act(async () => { finish(new Response(new Blob(['PDF']))) })
+  await waitFor(() => expect(load).toBeDefined())
+  await act(async () => { load() })
   expect(await screen.findByRole('status')).toHaveTextContent('salary_transfer_request')
 })
 

@@ -487,6 +487,30 @@ it('locks the full ID while checking and uses the submitted ID for Check', async
   expect(check).toHaveBeenLastCalledWith({ employee_number: 'G9004', emirates_id: '784198812399004' }, expect.any(Function))
 })
 
+it.each([false, true])('keeps a full-ID error with the original employee (late: %s)', async (late) => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'id', resend_after_seconds: 0, valid_minutes: 10 })
+  let refuse!: () => void
+  vi.spyOn(portal, 'signInWithId').mockReturnValue(new Promise((_, reject) => {
+    refuse = () => reject(new PortalError(401, 'PORTAL_ID_WRONG'))
+  }))
+  renderSignIn()
+  await user.type(await screen.findByLabelText('Your employee number'), 'G9004{Enter}')
+  const label = 'Write the whole ID number, 15 digits'
+  await user.type(await screen.findByLabelText(label), '784198812399004{Enter}')
+  if (!late) {
+    await act(async () => { refuse() })
+    expect(await screen.findByRole('alert')).toBeVisible()
+  }
+  await popped(() => window.history.back())
+  const number = await screen.findByLabelText('Your employee number')
+  await user.clear(number)
+  await user.type(number, 'G9007{Enter}')
+  expect(await screen.findByLabelText(label)).toHaveValue('')
+  if (late) await act(async () => { refuse() })
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
 it('keeps a full-ID sign-in pending through Back and Forward', async () => {
   const user = userEvent.setup()
   const onDone = vi.fn()

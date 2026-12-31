@@ -72,7 +72,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
   const [code, setCode] = useState('')
   const [idDigits, setIdDigits] = useState('')
   const [fullId, setFullId] = useState('')
-  const fullIdSend = useSend()
+  const fullIdSend = useSend(number)
   const [fullOffice, setFullOffice] = useState<{ match: string } | { declined: string } | null>(null)
   const [wait, setWait] = useState(0)
 

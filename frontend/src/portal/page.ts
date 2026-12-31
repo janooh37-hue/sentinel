@@ -27,29 +27,29 @@ export interface SendState {
 }
 
 /** Run one send at a time and turn a failure into words. */
-export function useSend(): SendState {
+export function useSend(owner?: string): SendState {
   const { signedOut } = usePage()
   const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
+  const [failure, setFailure] = useState<{ owner?: string; code: string } | null>(null)
   const run = useCallback(
     async (work: () => Promise<unknown>): Promise<boolean> => {
       setBusy(true)
-      setProblem(null)
+      setFailure(null)
       try {
         await work()
         return true
       } catch (error) {
         const code = error instanceof PortalError ? error.code : 'UNKNOWN'
         if (code === 'PORTAL_SIGN_IN') signedOut()
-        else setProblem(code)
+        else setFailure({ owner, code })
         return false
       } finally {
         setBusy(false)
       }
     },
-    [signedOut],
+    [signedOut, owner],
   )
-  return { busy, problem, run }
+  return { busy, problem: failure && failure.owner === owner ? failure.code : null, run }
 }
 
 export function useLoad<T>(load: () => Promise<T>, key: string) {
