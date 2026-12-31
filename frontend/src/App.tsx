@@ -49,6 +49,7 @@ import {
   loadActivityPrintPage,
   loadApplicationPage,
   loadApprovalsPage,
+  loadSignRunPage,
   loadAttendancePage,
   loadAttendancePrintPage,
   loadBookRecordPage,
@@ -114,6 +115,7 @@ import '@/lib/i18n'
 const ApplicationPage = lazy(loadApplicationPage)
 const BooksPage = lazy(loadBooksPage)
 const ApprovalsPage = lazy(loadApprovalsPage)
+const SignRunPage = lazy(loadSignRunPage)
 const BookRecordPage = lazy(loadBookRecordPage)
 const WordSessionPage = lazy(() => import('@/pages/books/WordSessionPage').then((m) => ({ default: m.WordSessionPage })))
 const WordTemplateSessionPage = lazy(() => import('@/pages/books/WordTemplateSessionPage').then((m) => ({ default: m.WordTemplateSessionPage })))
@@ -546,6 +548,7 @@ function Shell(): React.JSX.Element {
                   without books.view/books.approve — the API owns that decision,
                   same as /books/:id below. */}
               <Route path="/books/approvals" element={<ApprovalsPage />} />
+              <Route path="/books/approvals/run" element={<SignRunPage />} />
               <Route
                 path="/books/word-templates/:sessionId"
                 element={<RequireCapability cap="books.templates"><WordTemplateSessionPage /></RequireCapability>}

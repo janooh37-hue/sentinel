@@ -20,6 +20,8 @@ interface Params {
   versionId: number | undefined
   /** A Report's "sign" only records the manager's review. */
   isReport?: boolean
+  /** The included-papers revision on screen: the server refuses to sign any other. */
+  packageRevision?: number
   onDecided?: (act: BookDecideAction) => void
   onSigned?: () => void
   onForwarded?: () => void
@@ -31,7 +33,7 @@ interface Actions {
   forwardMutation: UseMutationResult<BookRead, unknown, { branchApproverUserId: number; note?: string }>
 }
 
-export function useBookApprovalActions({ bookId, versionId, isReport = false, onDecided, onSigned, onForwarded }: Params): Actions {
+export function useBookApprovalActions({ bookId, versionId, isReport = false, packageRevision, onDecided, onSigned, onForwarded }: Params): Actions {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
@@ -62,7 +64,10 @@ export function useBookApprovalActions({ bookId, versionId, isReport = false, on
     toast.error(apiErrorMessage(err))
   }
 
+  // Never queue a decision for reconnect: the observer can receive another
+  // version, package or account while offline. Send now or report failure.
   const decideMutation = useMutation({
+    networkMode: 'always',
     mutationFn: ({ act, note }: { act: BookDecideAction; note?: string }) =>
       api.decideBook(bookId!, versionId!, act, note),
     onSuccess: (book, { act }) => {
@@ -80,7 +85,10 @@ export function useBookApprovalActions({ bookId, versionId, isReport = false, on
   })
 
   const signMutation = useMutation({
-    mutationFn: (note: string | undefined) => note === undefined
+    networkMode: 'always',
+    mutationFn: (note: string | undefined) => packageRevision !== undefined
+      ? api.signBook(bookId!, versionId!, note, packageRevision)
+      : note === undefined
       ? api.signBook(bookId!, versionId!)
       : api.signBook(bookId!, versionId!, note),
     onSuccess: (book) => {
@@ -102,6 +110,7 @@ export function useBookApprovalActions({ bookId, versionId, isReport = false, on
   })
 
   const forwardMutation = useMutation({
+    networkMode: 'always',
     mutationFn: ({ branchApproverUserId, note }: { branchApproverUserId: number; note?: string }) =>
       api.forwardToBranch(bookId!, versionId!, branchApproverUserId, note),
     onSuccess: (book) => {

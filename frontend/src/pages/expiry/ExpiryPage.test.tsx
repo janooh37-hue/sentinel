@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { api, ApiError, type ExpiryItem } from '@/lib/api'
@@ -9,6 +9,11 @@ import i18n from '@/lib/i18n'
 import { ExpiryPage } from './ExpiryPage'
 
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => false }) }))
+
+function LocationProbe(): React.JSX.Element {
+  const loc = useLocation()
+  return <span data-testid="location">{loc.pathname}{loc.search}</span>
+}
 
 const expired: ExpiryItem = {
   employee_id: 'G1', name_en: 'Test Employee', name_ar: 'موظف', doc_type: 'passport',
@@ -40,6 +45,34 @@ it.each(['en', 'ar'])('keeps overdue documents and their dates in both expiry wi
   await screen.findByText('2026-10-31')
   expect(screen.getByText(expired.expiry_date)).toHaveAttribute('dir', 'ltr')
   expect(screen.queryByText('2026-12-30')).toBeNull()
+})
+
+it('switches between board and list and remembers the choice in the URL', async () => {
+  vi.spyOn(api, 'getExpiry').mockResolvedValue([expired])
+  const getBoard = vi.spyOn(api, 'getExpiryBoard').mockResolvedValue({ items: [], missing: [] })
+  const user = userEvent.setup()
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/expiry']}>
+        <ExpiryPage />
+        <LocationProbe />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByRole('heading', { name: 'Document Expiry' })).toBeInTheDocument()
+  expect(getBoard).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('tab', { name: 'Board' }))
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/expiry?view=board'))
+  expect(getBoard).toHaveBeenCalledWith(90)
+  expect(await screen.findByRole('heading', { name: 'Renewals' })).toBeInTheDocument()
+  expect(
+    screen.getByText('Training certificates are renewed by another course and stay in the list.'),
+  ).toBeInTheDocument()
+
+  await user.click(screen.getByRole('tab', { name: 'List' }))
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/expiry$/))
+  expect(await screen.findByRole('heading', { name: 'Document Expiry' })).toBeInTheDocument()
 })
 
 it.each([

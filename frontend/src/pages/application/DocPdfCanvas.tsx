@@ -62,6 +62,8 @@ interface DocPdfCanvasCommonProps {
    * every page, after each completed pass.
    */
   onReady?: () => void
+  /** Signing: onReady waits for every painted page to come into view. */
+  waitForEveryPage?: boolean
   /**
    * Paint every page before `onReady` (and never release one): print mode,
    * where a page that has not painted prints as a blank box.
@@ -121,6 +123,7 @@ function DocPdfCanvasRenderer({
   docxUrl,
   renderOverlay,
   onReady,
+  waitForEveryPage,
   eager = false,
   sizing = 'natural',
   bare = false,
@@ -250,6 +253,7 @@ function DocPdfCanvasRenderer({
             sizing={{ kind: sizing === 'fit' ? 'fit' : 'natural' }}
             pageClassName="rounded-lg shadow-lg"
             eager={eager}
+            waitForEveryPage={waitForEveryPage}
             onLayout={renderOverlay ? measure : undefined}
             onCurrentPage={onPageChange}
             onPainted={handlePainted}

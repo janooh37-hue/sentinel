@@ -144,6 +144,8 @@ class BookDecisionRequest(BaseModel):
 
 class BookSignRequest(BaseModel):
     version_id: int = Field(gt=0)
+    # The included-papers revision on screen. Given, a changed package is refused.
+    package_revision: int | None = Field(default=None, ge=0)
     note: str | None = Field(default=None, max_length=1000)
 
 

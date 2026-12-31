@@ -57,6 +57,7 @@ from app.services import (
     digest_service,
     email_service,
     employee_service,
+    expiry_reminder_service,
     friday_attendance,
     holiday_announcements,
     inmate_violation_whatsapp,
@@ -102,6 +103,7 @@ _WORKFORCE_RETENTION_JOB_ID = "workforce-retention"
 _WORKFORCE_PROFILE_JOB_ID = "workforce-punch-profiles"
 _WORKFORCE_LEAVE_EXCUSAL_JOB_ID = "workforce-leave-excusal-reconciliation"
 _VEHICLE_REMINDER_JOB_ID = "vehicle_reminders"
+_EXPIRY_REMINDER_JOB_ID = "expiry_reminders"
 _WORKFORCE_OCCURRENCE_INTERVAL_MINUTES = 15
 _WORKFORCE_QUEUE_DRAIN_INTERVAL_MINUTES = 1
 _ATTENDANCE_FAILURE_ESCALATION = 3
@@ -1169,6 +1171,33 @@ def _run_vehicle_reminders() -> None:
             log.exception("scheduler: vehicle reminders failed")
 
 
+def _run_expiry_reminders() -> bool:
+    """09:20 Asia/Dubai — expiry threshold pushes, counts only.
+
+    Runs again each hour until 16:20: a person already told today is skipped, and one
+    missed because the server or the internet was down still gets the day's reminder.
+    """
+    with SessionLocal() as session:
+        try:
+            result = expiry_reminder_service.send_due_reminders(
+                session,
+                today=datetime.now(ZoneInfo("Asia/Dubai")).date(),
+            )
+        except Exception:
+            log.exception("scheduler: expiry reminders failed")
+            return False
+    if result.failed:
+        log.error(
+            "scheduler: expiry reminders incomplete sent=%d failed=%d",
+            result.sent,
+            result.failed,
+        )
+        return False
+    if result.sent:
+        log.info("scheduler: %d expiry reminder(s) sent", result.sent)
+    return True
+
+
 _DEPARTURE_LABELS: Final[dict[str, tuple[str, str]]] = {
     EMPLOYEE_STATUS_RESIGNED: ("Resigned", "مستقيل"),
     EMPLOYEE_STATUS_TERMINATED: ("Terminated", "مفصول"),
@@ -1465,6 +1494,13 @@ def start() -> None:
                 replace_existing=True,
             )
             log.info("scheduler: vehicle reminders daily at 09:10 Asia/Dubai")
+            _scheduler.add_job(
+                _run_expiry_reminders,
+                trigger=CronTrigger(hour="9-16", minute=20, timezone="Asia/Dubai"),
+                id=_EXPIRY_REMINDER_JOB_ID,
+                replace_existing=True,
+            )
+            log.info("scheduler: expiry reminders at 09:20 Asia/Dubai, retried hourly to 16:20")
     reschedule_workforce_sync()
 
 

@@ -316,6 +316,7 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
       TONE[a.tone],
       'gap-1 px-2 py-1 whitespace-normal',
       a === primary ? 'flex-[2_1_7em]' : 'flex-[1_1_5em]',
+      decide && inline.length === 3 && (a === primary ? 'min-w-min flex-[1.5]' : 'min-w-min flex-1'),
       hideForObserver && 'pointer-events-none opacity-0',
     )
     const hiddenProps = hideForObserver ? { 'aria-hidden': true as const, inert: true } : {}
@@ -385,7 +386,7 @@ export function RecordDock({ book, caps, view, actions }: RecordPieceProps): Rea
           {(nextStep.primary === 'rebuildVehicleLetter' || nextStep.secondary.includes('rebuildVehicleLetter')) && (
             <p className="mb-2 text-[0.76em] leading-snug text-muted-foreground">{t('books.fleetReporter.rebuildHint')}</p>
           )}
-          <div data-record-dock className={cn('items-stretch gap-1.5', decide && inline.length === 3 ? 'grid grid-cols-2' : 'flex flex-wrap')}>
+          <div data-record-dock className="flex flex-wrap items-stretch gap-1.5">
             <button
               type="button"
               data-dock-more
