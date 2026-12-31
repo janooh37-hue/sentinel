@@ -8,11 +8,15 @@ import json
 import secrets
 from collections.abc import Iterator
 from datetime import date, timedelta
+from importlib import import_module
+from pathlib import Path
 from typing import Any
 
 import cbor2
 import pymupdf
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
@@ -855,6 +859,46 @@ def test_an_open_page_closes(api_db: Session, change: str) -> None:
     assert client.get("/api/v1/portal/me").status_code == 401
 
 
+@pytest.mark.parametrize("change", ["mobile", "id", "left"])
+def test_restoring_an_employee_record_never_reopens_old_access(
+    api_db: Session, change: str
+) -> None:
+    # Exercise the migration itself, including the inverse, not just ORM metadata.
+    migration = import_module("app.db.migrations.versions.0160_employee_page")
+    with Operations.context(MigrationContext.configure(api_db.connection())):
+        migration.downgrade()
+        migration.upgrade()
+    api_db.commit()
+    employee = _employee(api_db, "G9001")
+    page = _sign_in(api_db, employee.id)
+    key = _Phone()
+    assert _set_up(page, key) == 204
+    api_db.scalars(select(PortalCode)).one().created_at -= timedelta(minutes=2)
+    api_db.commit()
+    assert _way(page, "9001") == "code"
+    code = _code()
+    original = employee.contact, employee.uae_id_no, employee.status
+    if change == "mobile":
+        employee.contact = "0507654321"
+    elif change == "id":
+        employee.uae_id_no = "784-1990-1234432-2"
+    else:
+        employee.status = "Resigned"
+        employee.end_date = date(2026, 1, 1)
+    api_db.commit()
+    employee.contact, employee.uae_id_no, employee.status = original
+    employee.end_date = None
+    api_db.commit()
+    assert page.get("/api/v1/portal/me").status_code == 401
+    assert _unlock(_page(api_db), key) == 401
+    body = {"employee_number": "G9001", "code": code, "id_digits": ID}
+    assert page.post("/api/v1/portal/sign-in", json=body).status_code == 401
+    with Operations.context(MigrationContext.configure(api_db.connection())):
+        migration.downgrade()
+    employee.contact = "0509999999"
+    api_db.commit()  # No trigger left referring to dropped tables.
+
+
 def test_a_new_mobile_changes_the_record_only_when_the_office_accepts(api_db: Session) -> None:
     row = _employee(api_db, "G9001")
     client = _sign_in(api_db, "G9001")
@@ -1055,6 +1099,35 @@ def test_a_missing_emirates_id_number_comes_with_the_card(api_db: Session) -> No
     assert accepted.status_code == 200
     api_db.refresh(row)
     assert row.uae_id_no == "784-1990-1234432-1"
+
+
+def test_locked_preview_does_not_undo_a_decline_and_is_cleaned_later(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _employee(api_db, "G9001")
+    client = _sign_in(api_db, "G9001")
+    sent = _ask(client, "other", {"message": "First"}, {"attachment": _photo()}).json()
+    folder = get_settings().data_dir / "portal_files"
+    locked = next(folder.iterdir())
+    kept = _ask(client, "other", {"message": "Second"}, {"attachment": _photo()}).json()
+    admin = _client(api_db, _staff(api_db))
+    base = "/api/v1/employee-requests"
+    unlink = Path.unlink
+
+    def busy(path: Path, *, missing_ok: bool = False) -> None:
+        if path == locked:
+            raise PermissionError("preview still open")
+        unlink(path, missing_ok=missing_ok)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", busy)
+        response = admin.post(f"{base}/{sent['id']}/decline", json={"reason": "Please replace"})
+        assert response.status_code == 200 and response.json()["status"] == "declined"
+        assert locked.exists()
+        assert admin.get(f"{base}/{sent['id']}/files/attachment").status_code == 404
+    portal_service.cleanup_request_files()
+    assert not locked.exists()
+    assert admin.get(f"{base}/{kept['id']}/files/attachment").status_code == 200
 
 
 def test_declining_keeps_the_record_and_tells_why(api_db: Session) -> None:

@@ -1465,7 +1465,28 @@ def _drop_files(db: Session, row: PortalRequest) -> None:
     row.files = {}
     db.commit()
     for name in names:
-        (_files_folder() / name).unlink(missing_ok=True)
+        path = _files_folder() / name
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            # A Windows preview can keep a file locked after the answer commits.
+            log.warning("portal: deferred file removal for request %s", row.id)
+            try:
+                path.with_suffix(path.suffix + ".delete").touch()
+            except OSError:
+                log.exception("portal: could not queue file removal for request %s", row.id)
+
+
+def cleanup_request_files() -> None:
+    """Retry only removals queued by a committed answer, including after restart."""
+    for marker in _files_folder().glob("*.delete"):
+        if not re.fullmatch(r"[0-9a-f]{32}[.](jpg|pdf)[.]delete", marker.name):
+            continue
+        try:
+            marker.with_suffix("").unlink(missing_ok=True)
+            marker.unlink(missing_ok=True)
+        except OSError:
+            log.warning("portal: a deferred file removal is still blocked")
 
 
 def decline_request(
@@ -1539,6 +1560,7 @@ __all__ = [
     "ask_for_photo",
     "ask_for_service",
     "check_code",
+    "cleanup_request_files",
     "close_session",
     "decline_request",
     "device_label",

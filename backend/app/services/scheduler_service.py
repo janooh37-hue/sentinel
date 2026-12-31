@@ -64,6 +64,7 @@ from app.services import (
     notify_dispatch,
     openwa_client,
     perm_service,
+    portal_service,
     push_service,
     scan_inbox_service,
     settings_service,
@@ -1441,6 +1442,13 @@ def start() -> None:
                 replace_existing=True,
             )
             log.info("scheduler: grant sweep every %d min", _GRANT_SWEEP_INTERVAL_MINUTES)
+            if get_settings().portal_host:
+                _scheduler.add_job(
+                    portal_service.cleanup_request_files,
+                    trigger=IntervalTrigger(hours=1),
+                    id="portal-file-cleanup",
+                    replace_existing=True,
+                )
             _scheduler.add_job(
                 _run_notify_retry,
                 trigger=IntervalTrigger(minutes=_NOTIFY_RETRY_INTERVAL_MINUTES),

@@ -1,7 +1,7 @@
 """The employee page: sign-in, phones and requests (0160).
 
-New tables only; nothing existing is altered. Reversible by dropping them in
-reverse dependency order.
+New tables and an employee identity-change trigger. Drop the trigger first,
+then the tables in reverse dependency order.
 """
 
 from collections.abc import Sequence
@@ -123,9 +123,34 @@ def upgrade() -> None:
     op.create_index(
         "ix_portal_devices_employee_created", "portal_devices", ["employee_id", "created_at"]
     )
+    # Every writer, including bulk imports, must retire credentials in the same
+    # transaction. Restoring yesterday's details must not restore yesterday's access.
+    op.execute(
+        """
+        CREATE TRIGGER portal_revoke_identity
+        AFTER UPDATE OF contact, uae_id_no, status ON employees
+        WHEN OLD.contact IS NOT NEW.contact
+          OR OLD.uae_id_no IS NOT NEW.uae_id_no
+          OR (OLD.status IN ('Active', 'Loaned') AND NEW.status NOT IN ('Active', 'Loaned'))
+        BEGIN
+          UPDATE portal_codes SET used_at = CURRENT_TIMESTAMP
+            WHERE employee_id = NEW.id AND used_at IS NULL;
+          UPDATE portal_sessions SET revoked_at = CURRENT_TIMESTAMP
+            WHERE employee_id = NEW.id AND revoked_at IS NULL;
+          UPDATE portal_passkeys SET revoked_at = CURRENT_TIMESTAMP
+            WHERE employee_id = NEW.id AND revoked_at IS NULL;
+          UPDATE portal_devices SET revoked_at = CURRENT_TIMESTAMP
+            WHERE employee_id = NEW.id AND revoked_at IS NULL;
+          UPDATE portal_requests
+            SET status = 'declined', handled_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+            WHERE employee_id = NEW.id AND kind = 'sign_in' AND status = 'pending';
+        END
+        """
+    )
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER IF EXISTS portal_revoke_identity")
     op.drop_table("portal_devices")
     op.drop_table("portal_requests")
     op.drop_table("portal_sessions")
