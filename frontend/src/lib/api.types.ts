@@ -14916,6 +14916,8 @@ export interface components {
             employee_id?: string | null;
             /** Employee Name Snapshot */
             employee_name_snapshot?: string | null;
+            /** Employee Name Ar */
+            employee_name_ar?: string | null;
             /** Subject */
             subject: string | null;
             /** Direction */

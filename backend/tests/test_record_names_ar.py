@@ -179,3 +179,28 @@ def test_arabic_name_resolution_is_batched(db_session: Session, count_queries):
     with count_queries() as queries:
         assert book_service.resolve_names_ar_by_ids(db_session, set()) == {}
     assert queries.count == 0
+
+
+def test_subject_employee_arabic_name_on_record_list_and_detail(api_db: Session):
+    viewer = make_user(api_db, role="admin", email="viewer@names.ae")
+    api_db.add_all(
+        [
+            BookCategory(id="HR", prefix="HR"),
+            Employee(id="G-about", name_en="About", name_ar="المعني"),
+            Employee(id="G-plain", name_en="Plain"),
+        ]
+    )
+    api_db.flush()
+    expected = {"G-about": "المعني", "G-plain": None, None: None}
+    for number, employee_id in enumerate(expected):
+        api_db.add(Book(category_id="HR", ref_number=f"HR-{number}", employee_id=employee_id))
+    api_db.commit()
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: api_db
+    app.dependency_overrides[get_current_user] = lambda: viewer
+    with TestClient(app) as client:
+        items = client.get("/api/v1/books").json()["items"]
+        assert {item["employee_id"]: item["employee_name_ar"] for item in items} == expected
+        for item in items:
+            detail = client.get(f"/api/v1/books/{item['id']}").json()
+            assert detail["employee_name_ar"] == expected[item["employee_id"]]

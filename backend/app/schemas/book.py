@@ -609,6 +609,8 @@ class BookRead(ORMBase):
     # without re-parsing the subject. None for admin-category books with no employee.
     employee_id: str | None = None
     employee_name_snapshot: str | None = None
+    # Current Arabic name of that employee; the snapshot is the English one.
+    employee_name_ar: str | None = None
     subject: str | None
     direction: str | None
     stamp_style: str | None

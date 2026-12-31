@@ -10,7 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { BookRead } from '@/lib/api'
+import { api, type BookRead } from '@/lib/api'
 import { BooksMobileList, type BooksMobileListProps } from './BooksMobileList'
 
 const mocks = vi.hoisted(() => ({
@@ -176,6 +176,41 @@ describe('BooksMobileList cards', () => {
     expect(first).toHaveTextContent('books.pane.papers:2')
     expect(second).toHaveTextContent('books.record.creatorUnknown')
     expect(second).not.toHaveTextContent('books.pane.papers')
+  })
+
+  it('names the form and its employee in Arabic, and leaves operator text alone', async () => {
+    vi.spyOn(api, 'listTemplates').mockResolvedValue({
+      items: [{ id: 'Duty Resumption Form', name_en: 'Duty Resumption Form', name_ar: 'استئناف العمل' }],
+    } as Awaited<ReturnType<typeof api.listTemplates>>)
+    const employee = { service_id: 'Duty Resumption Form', employee_name_snapshot: 'Saif Rashed', employee_name_ar: 'سيف راشد' }
+    renderList({
+      rows: [
+        book(1, { ...employee, subject: 'Duty Resumption Form — Saif Rashed' }),
+        book(2, { ...employee, subject: 'Vehicle handover — fleet 14' }),
+        book(3, { ...employee, subject: 'Vehicle handover — Omar Saleh', employee_name_snapshot: 'Omar Saleh' }),
+        book(4, { ...employee, subject: 'Omar Saleh', employee_name_snapshot: 'Omar Saleh', classification_code: '15/1' }),
+      ],
+    })
+    expect(await screen.findByText(/استئناف العمل/)).toHaveTextContent('استئناف العمل — سيف راشد')
+    expect(screen.queryByText(/Saif Rashed/)).toBeNull()
+    for (const typed of ['Vehicle handover — fleet 14', 'Vehicle handover — Omar Saleh', 'Omar Saleh'])
+      expect(screen.getByText(typed)).toBeInTheDocument()
+  })
+
+  it('keeps the stored subject when the form name is unknown or could not load', async () => {
+    const templates = vi.spyOn(api, 'listTemplates').mockRejectedValue(new Error('offline'))
+    const employee = { employee_name_snapshot: 'Saif Rashed', employee_name_ar: 'سيف راشد' }
+    const known = 'Duty Resumption Form — Saif Rashed'
+    const unknown = 'Experience Certificate — Saif Rashed'
+    renderList({
+      rows: [
+        book(1, { ...employee, subject: known, service_id: 'Duty Resumption Form' }),
+        book(2, { ...employee, subject: unknown, service_id: 'other' }),
+      ],
+    })
+    await waitFor(() => expect(templates).toHaveBeenCalled())
+    expect(screen.getByText(known)).toBeInTheDocument()
+    expect(screen.getByText(unknown)).toBeInTheDocument()
   })
 
   it('empty + filtered offers Clear filters', async () => {
