@@ -723,6 +723,18 @@ def test_transparent_paper_keeps_black_ink_on_white(api_db: Session) -> None:
         assert max(saved.getpixel((56, 16))) < 15
 
 
+def test_form_validation_keeps_the_authenticated_page_deadline(api_db: Session) -> None:
+    _employee(api_db, "G9001")
+    page = _sign_in(api_db, "G9001")
+    marker = page.get("/api/v1/portal/me").headers["X-Portal-Page"]
+    api_db.scalars(select(PortalSession)).one().last_seen_at -= timedelta(minutes=25)
+    api_db.commit()
+    refused = page.post("/api/v1/portal/mobile", json={"mobile": "12"})
+    assert refused.status_code == 422
+    assert refused.headers.get("X-Portal-Page") == marker
+    assert 1790 <= int(refused.headers["X-Portal-Seconds-Left"]) <= 1800
+
+
 def test_reopening_a_page_reports_only_the_remaining_session_time(api_db: Session) -> None:
     _employee(api_db, "G9001")
     page = _sign_in(api_db, "G9001")

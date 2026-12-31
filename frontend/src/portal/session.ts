@@ -86,6 +86,22 @@ export function listenForEnd(onEnd: () => void): () => void {
   const check = () => {
     window.clearTimeout(timer)
     if (!scope.marker) return
+    // A frozen page can resume before the other tab's storage event arrives.
+    try {
+      const shared = localStorage.getItem(DEADLINE_KEY)
+      if (shared) {
+        const [marker, start, end] = shared.split(':')
+        const started = Number(start)
+        const deadline = Number(end)
+        if (marker === scope.marker && started > scope.latest && started <= Date.now() &&
+            Number.isFinite(deadline) && deadline <= started + IDLE_SECONDS * 1000) {
+          scope.latest = started
+          scope.deadline = deadline
+        }
+      }
+    } catch {
+      // Keep this tab's own server deadline.
+    }
     const remaining = scope.deadline - Date.now()
     if (remaining > 0) {
       timer = window.setTimeout(check, remaining)
@@ -96,11 +112,6 @@ export function listenForEnd(onEnd: () => void): () => void {
   }
   const handler = (event: StorageEvent) => {
     if (event.key === DEADLINE_KEY && event.newValue) {
-      const [marker, started, deadline] = event.newValue.split(':')
-      if (!marker || !isCurrentMarker(marker) || Number(started) < scope.latest) return
-      if (!Number.isFinite(Number(deadline)) || !Number.isFinite(Number(started))) return
-      scope.latest = Number(started)
-      scope.deadline = Math.min(Number(deadline), Date.now() + IDLE_SECONDS * 1000)
       check()
     } else if (event.key === SESSION_END_KEY && isCurrentMarker(event.newValue)) {
       resetSession()

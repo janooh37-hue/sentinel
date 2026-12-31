@@ -529,6 +529,25 @@ it('shows the waiting number after Back and Forward while approval is pending', 
   expect(signIn).toHaveBeenCalledOnce()
 })
 
+it('checks the submitted ID after Back and Next while waiting for the phone number', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'id', resend_after_seconds: 0, valid_minutes: 10 })
+  let finish!: (result: { state: 'waiting'; match: string }) => void
+  const check = vi.spyOn(portal, 'signInWithId')
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    .mockResolvedValue({ state: 'open' })
+  renderSignIn()
+  await user.type(await screen.findByLabelText('Your employee number'), 'G9004{Enter}')
+  const label = 'Write the whole ID number, 15 digits'
+  await user.type(await screen.findByLabelText(label), '784198812399004{Enter}')
+  await popped(() => window.history.back())
+  await user.click(await screen.findByRole('button', { name: 'Next' }))
+  await screen.findByLabelText(label)
+  await act(async () => { finish({ state: 'waiting', match: '4821' }) })
+  await user.click(await screen.findByRole('button', { name: /Check now/ }))
+  expect(check).toHaveBeenLastCalledWith({ employee_number: 'G9004', emirates_id: '784198812399004' }, expect.any(Function))
+})
+
 it('keeps a full-ID sign-in pending through Back and Forward', async () => {
   const user = userEvent.setup()
   const onDone = vi.fn()

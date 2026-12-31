@@ -57,7 +57,10 @@ class _OnlyThisAddress:
 
         async def with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
-                MutableHeaders(scope=message).update(_HEADERS)
+                headers = MutableHeaders(scope=message)
+                headers.update(_HEADERS)
+                if message["status"] not in (401, 403):
+                    headers.update(scope.get("state", {}).get("portal_headers", {}))
             await send(message)
 
         await self.app(scope, receive, with_headers)

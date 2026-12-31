@@ -89,7 +89,6 @@ _PAGE_HEADER = "X-Portal-Page"
 def _signed_in(
     db: DB,
     request: Request,
-    response: Response,
     token: Annotated[str | None, Cookie(alias=COOKIE)] = None,
 ) -> tuple[PortalSession, Employee]:
     # The cookie is shared across tabs. A draft belongs to the session that loaded it.
@@ -102,8 +101,13 @@ def _signed_in(
     end = min(
         session.last_seen_at + portal_service.IDLE, session.created_at + portal_service.LONGEST
     )
-    response.headers[_PAGE_HEADER] = marker
-    response.headers["X-Portal-Seconds-Left"] = str(max(0, int((end - utcnow()).total_seconds())))
+    # The response may be a file or a validation error, not FastAPI's injected
+    # response. Attach the deadline to the authenticated request instead.
+    request.state.portal_headers = {
+        _PAGE_HEADER: marker,
+        "X-Portal-Seconds-Left": str(max(0, int((end - utcnow()).total_seconds()))),
+        "Cache-Control": "no-store",
+    }
     return session, employee
 
 

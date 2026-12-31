@@ -231,8 +231,12 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
     setTold(null)
     updateCode('')
     updateId('')
-    setFullId('')
-    setFullOffice(null)
+    // Returning via Next is the same employee's visit, just like Forward.
+    // changeNumber already clears the ID and the outstanding phone request.
+    if (way !== 'id') {
+      setFullId('')
+      setFullOffice(null)
+    }
     setWait(seconds)
     move(WAY_STEP[way])
   }

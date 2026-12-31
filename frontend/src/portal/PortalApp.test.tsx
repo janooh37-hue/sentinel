@@ -467,6 +467,33 @@ it('respects a shorter server deadline when reopening a mobile draft near the se
   expect(screen.getByLabelText('Your employee number')).toBeVisible()
 })
 
+it.each(['validation', 'other tab'])('keeps the form through the original deadline after renewal by %s', async (via) => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  const now = Date.now()
+  openSession('renewed')
+  window.history.replaceState(null, '', '/#mobile')
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  await act(async () => { render(<PortalApp />) })
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '0501234567' } })
+  await act(async () => { await vi.advanceTimersByTimeAsync(25 * 60_000) })
+  if (via === 'other tab') {
+    // A suspended tab can resume before the storage event arrives.
+    localStorage.setItem('gssg.me.deadline', `renewed:${Date.now()}:${now + 55 * 60_000}`)
+  } else {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: { code: 'PORTAL_MOBILE' } }, {
+      status: 422, headers: { 'X-Portal-Page': 'renewed', 'X-Portal-Seconds-Left': '1800' },
+    })))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send to the office' })) })
+    expect(screen.getByRole('alert')).toBeVisible()
+  }
+  vi.setSystemTime(now + 31 * 60_000)
+  fireEvent(window, new Event('pageshow'))
+  expect(screen.getByDisplayValue('0501234567')).toBeVisible()
+  vi.setSystemTime(now + 56 * 60_000)
+  fireEvent(window, new Event('focus'))
+  expect(screen.queryByDisplayValue('0501234567')).toBeNull()
+})
+
 it('closes only for its own session marker', async () => {
   vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, mobile_hint: null })
   render(<PortalApp />)

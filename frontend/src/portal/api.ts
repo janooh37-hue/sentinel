@@ -57,14 +57,15 @@ async function send(
   } catch {
     throw new PortalError(0, 'OFFLINE')
   }
-  if (!res.ok) {
-    const problem = (await res.json().catch(() => null)) as { error?: { code?: string } } | null
-    throw new PortalError(res.status, problem?.error?.code ?? 'UNKNOWN')
-  }
+  // An authenticated validation error also touches the server's idle clock.
   const returned = res.headers.get(session.PAGE_HEADER)
   if (returned && (path === 'me' || marker === returned)) {
     const seconds = res.headers.get('X-Portal-Seconds-Left')
     refresh(returned, started, seconds === null ? undefined : Number(seconds))
+  }
+  if (!res.ok) {
+    const problem = (await res.json().catch(() => null)) as { error?: { code?: string } } | null
+    throw new PortalError(res.status, problem?.error?.code ?? 'UNKNOWN')
   }
   return { res, marker: returned }
 }
