@@ -4695,7 +4695,7 @@ class FeedbackBrief(Base):
 
 
 class EmployeeNote(Base):
-    """A note staff leave on an employee file for the next person (0158).
+    """A note staff leave on an employee file for the next person (0159).
 
     Only one note per employee may be pinned; the service unpins the previous
     one in the same transaction. ``author_user_id`` survives the author's
