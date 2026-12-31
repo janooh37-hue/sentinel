@@ -3170,13 +3170,12 @@ def signing_closing(
     from app.services import document_service
 
     book = _get_book_with_versions(db, book_id)
-    _require_current_revision(db, book, version_id)
-    _require_assignment_action(db, book, user_id)
     current = _current_pending_step(book)
-    if current is None:
-        raise ValidationFailedError("NO_PENDING_STEP", "Book has no step awaiting a signature")
-    if current.assignee_user_id != user_id:
-        raise ValidationFailedError("NOT_YOUR_STEP", "This signature is assigned to another user")
+    if current is None or current.assignee_user_id != user_id:
+        # Same answer as for a missing record: whoever is not the signer learns nothing.
+        raise NotFoundError("BOOK_NOT_FOUND", f"Book {book_id} does not exist", id=book_id)
+    _require_assignment_action(db, book, user_id)
+    _require_current_revision(db, book, version_id)
     version = _current_version(book)
     assert version is not None  # _require_current_revision matched it
     signer = db.get_one(User, user_id)

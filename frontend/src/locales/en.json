@@ -4671,7 +4671,7 @@
       "signConfirmTitle": "Sign & approve this record?",
       "signConfirmBody": "This applies your signature to {{ref}} · v{{version}} · {{subject}}.",
       "closingReplaced": "The paper ends with the name {{name}}. The signed copy will show this instead:",
-      "closingCheckFailed": "Couldn't check the name at the end of the paper. Close this window and try again before signing.",
+      "closingCheckFailed": "Couldn't check the name at the end of the paper, so it can't be signed yet.",
       "closingChecking": "Checking the name at the end of the paper…",
       "closingUnclear": "The paper ends with the name {{name}}, so it can't be signed. Use “Return for changes” so the author can correct the name and title in Word.",
       "closingUnlisted": "The paper ends with the name {{name}}, and Settings → Managers has no active entry linked to your account to print instead. Ask an administrator to add or link one.",

@@ -1,17 +1,23 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api, type BookSigningClosingRead } from '@/lib/api'
 import { SigningClosingNotice } from './SigningClosingNotice'
+import { useSigningClosing } from './useSigningClosing'
 
 const read = vi.spyOn(api, 'getSigningClosing')
+
+function Harness(): React.JSX.Element {
+  const closing = useSigningClosing(4, 9, true, true)
+  return <><SigningClosingNotice closing={closing} /><button disabled={!closing.ready}>Sign</button></>
+}
 
 function show(closing: BookSigningClosingRead): void {
   read.mockResolvedValue(closing)
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <SigningClosingNotice bookId={4} versionId={9} />
+      <Harness />
     </QueryClientProvider>,
   )
 }
@@ -26,11 +32,13 @@ describe('SigningClosingNotice', () => {
     expect(notice).toHaveTextContent('Acting Signer')
     expect(notice).toHaveTextContent('Branch Manager')
     expect(read).toHaveBeenCalledWith(4, 9)
+    expect(screen.getByRole('button', { name: 'Sign' })).toBeEnabled()
   })
 
   it.each(['unclear', 'unlisted'] as const)('warns before signing when the closing is %s', async (action) => {
     show({ action, written_name: 'Someone Else', name: '', title: '' })
     expect(await screen.findByRole('alert')).toHaveTextContent('Someone Else')
+    expect(screen.getByRole('button', { name: 'Sign' })).toBeDisabled()
   })
 
   it('says nothing when the paper already names the signer', async () => {
@@ -43,9 +51,14 @@ describe('SigningClosingNotice', () => {
     read.mockRejectedValue(new Error('offline'))
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <SigningClosingNotice bookId={4} versionId={9} />
+        <Harness />
       </QueryClientProvider>,
     )
-    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    const alert = await screen.findByRole('alert')
+    expect(screen.getByRole('button', { name: 'Sign' })).toBeDisabled()
+
+    read.mockResolvedValue({ action: 'keep', written_name: '', name: '', title: '' })
+    fireEvent.click(within(alert).getByRole('button'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sign' })).toBeEnabled())
   })
 })

@@ -397,7 +397,9 @@ def test_a_staff_table_naming_the_signer_does_not_hide_another_closing(desk: Des
     assert desk.sign(book, version)[-2:] == [SIGNER, SIGNER_TITLE]
 
 
-@pytest.mark.parametrize("rows", [[["الوظيفة", "الاسم"], [ABSENT_TITLE, ABSENT]], [["1", ABSENT]]])
+@pytest.mark.parametrize(
+    "rows", [[["الوظيفة", "الاسم"], [ABSENT_TITLE, ABSENT]], [["م", "الاسم"], ["1", ABSENT]]]
+)
 @pytest.mark.parametrize("slot", [1, None], ids=["marked", "mark-lost"])
 def test_a_staff_table_at_the_end_is_left_alone(
     desk: Desk, slot: int | None, rows: list[list[str]]
@@ -535,6 +537,83 @@ def test_the_signers_own_entry_counts_before_it_is_linked(desk: Desk) -> None:
     assert desk.preview(book, version).action == "keep"
 
 
+def test_a_sentence_ending_with_a_name_is_never_overwritten(desk: Desk) -> None:
+    paper = ["نص", "", f"حضر الاجتماع: {ABSENT}"]
+    book, version = desk.paper(*paper)
+    assert desk.preview(book, version).action != "replace"
+
+
+@pytest.mark.parametrize("second", [(ABSENT, ABSENT_TITLE), (SIGNER, SIGNER_TITLE)])
+def test_a_second_closing_under_the_marked_one_is_refused(
+    desk: Desk, second: tuple[str, str]
+) -> None:
+    book, version = desk.paper("نص", "", ABSENT, ABSENT_TITLE, "", *second, slot=1)
+    assert desk.preview(book, version).action == "unclear"
+
+
+def test_a_sentence_over_a_bare_name_is_never_overwritten(desk: Desk) -> None:
+    body = ["نرفق لكم كشف المناوبات لشهر ديسمبر 2026 للاطلاع.", "مدير الفرع على علم بالموضوع"]
+    for slot in (2, None):
+        book, version = desk.paper(*body, "", ABSENT, slot=slot)
+        assert desk.sign(book, version) == [*body, "", SIGNER]
+        desk.db.delete(book)
+        desk.db.commit()
+
+
+def test_an_english_sentence_is_not_a_title(desk: Desk) -> None:
+    body = ["We refer to your letter.", "Kindly inform the branch manager accordingly."]
+    book, version = desk.paper(*body, "", "Khalid Almansoori", slot=2)
+    assert desk.sign(book, version) == [*body, "", SIGNER]
+
+
+@pytest.mark.parametrize("above", [["مدير فرع", "الخدمات العامة"], ["منسق العمليات"]])
+@pytest.mark.parametrize("slot", [1, None], ids=["marked", "mark-lost"])
+def test_an_unknown_title_over_the_name_is_refused(
+    desk: Desk, slot: int | None, above: list[str]
+) -> None:
+    book, version = desk.paper("نص", "", *above, ABSENT, slot=slot)
+    assert desk.preview(book, version).action == "unclear"
+
+
+@pytest.mark.parametrize("title", [["", "منسق العمليات"], ["منسق مشروع الوثبة 2"]])
+def test_an_unlisted_persons_title_may_stand_lower_or_hold_a_number(
+    desk: Desk, title: list[str]
+) -> None:
+    book, version = desk.paper("نص", "", "سيف محمد الظاهري", *title, slot=1)
+    assert desk.preview(book, version).action == "unclear"
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [["التاريخ: 1/1/2027", ABSENT]],
+        [["إعداد", f"{ABSENT}|منسق العمليات"]],
+        [["نص الكتاب"], [""], [ABSENT]],
+    ],
+    ids=["date-beside", "prepared-by", "whole-letter"],
+)
+def test_another_name_ending_a_layout_table_is_refused(desk: Desk, rows: list[list[str]]) -> None:
+    book, version = desk.paper("")
+    _table(desk, rows)
+    assert desk.preview(book, version).action == "unclear"
+
+
+@pytest.mark.parametrize(
+    "suffix", [" (بالإنابة)", " (مدير الفرع)", " / مدير الفرع", "- مدير الفرع"]
+)
+def test_the_signers_name_with_a_suffix_is_his_own(desk: Desk, suffix: str) -> None:
+    book, version = desk.paper("نص", "", SIGNER + suffix, SIGNER_TITLE, slot=1)
+    assert desk.preview(book, version).action == "keep"
+
+
+@pytest.mark.parametrize(
+    "phrase", [["Best regards"], ["Yours sincerely"], ["يرجى الإيعاز لمن يلزم", "لاتخاذ اللازم"]]
+)
+def test_a_courtesy_line_is_not_a_person(desk: Desk, phrase: list[str]) -> None:
+    book, version = desk.paper("نص", "", *phrase, slot=1)
+    assert desk.preview(book, version).action == "keep"
+
+
 def test_a_layout_table_with_the_signer_as_addressee_is_refused(desk: Desk) -> None:
     book, version = desk.paper("")
     _table(desk, [[SIGNER], [SIGNER_TITLE], ["نص"], [ABSENT], [ABSENT_TITLE]])
@@ -615,4 +694,9 @@ def test_only_the_pending_signer_may_read_the_closing(desk: Desk) -> None:
     other: User = make_user(desk.db, role="admin", email="other@x.ae")
     with pytest.raises(AppError) as refused:
         book_service.signing_closing(desk.db, book.id, user_id=other.id, version_id=version.id)
-    assert refused.value.code == "NOT_YOUR_STEP"
+    with pytest.raises(AppError) as missing:
+        book_service.signing_closing(desk.db, 999, user_id=other.id, version_id=version.id)
+    with pytest.raises(AppError) as stale:
+        book_service.signing_closing(desk.db, book.id, user_id=other.id, version_id=999)
+    answers = {(e.value.code, e.value.http_status) for e in (refused, missing, stale)}
+    assert answers == {("BOOK_NOT_FOUND", 404)}

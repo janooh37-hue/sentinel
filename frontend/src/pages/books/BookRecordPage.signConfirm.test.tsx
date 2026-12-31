@@ -32,6 +32,7 @@ vi.mock('@/lib/api', async (orig) => {
       getBook: vi.fn(),
       getBookThread: vi.fn().mockResolvedValue([]),
       signBook: vi.fn(),
+      getSigningClosing: vi.fn(),
       decideBook: vi.fn(),
       submitBook: vi.fn(),
       listApprovers: vi.fn().mockResolvedValue([]),
@@ -201,6 +202,27 @@ describe('BookRecordPage — unified sign confirmation', () => {
 
     await waitFor(() => expect(api.signBook).toHaveBeenCalledTimes(1))
     expect(api.signBook).toHaveBeenCalledWith(48, 5)
+  })
+
+  it('waits for the name a Word-written paper will print before it can be signed', async () => {
+    const word = pendingFixture() as { versions: object[] }
+    word.versions = [{ ...word.versions[0], has_fields: false }]
+    vi.mocked(api.getBook).mockResolvedValue(word as never)
+    vi.mocked(api.signBook).mockResolvedValue(pendingFixture({ approval_state: 'approved' }) as never)
+    let answer!: (closing: Awaited<ReturnType<typeof api.getSigningClosing>>) => void
+    vi.mocked(api.getSigningClosing).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    renderRecord(makeQc())
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign & approve' }))
+    const dialog = await screen.findByRole('dialog')
+    const confirm = within(dialog).getByRole('button', { name: 'Sign & approve' })
+    expect(confirm).toBeDisabled()
+
+    answer({ action: 'replace', written_name: 'Absent Manager', name: 'Acting Signer', title: 'Branch Manager' })
+    expect(await within(dialog).findByText('Acting Signer')).toBeVisible()
+    await waitFor(() => expect(confirm).toBeEnabled())
+    await userEvent.click(confirm)
+    await waitFor(() => expect(api.signBook).toHaveBeenCalledWith(48, 5))
   })
 
   it('collects optional branch notes with a limit and sends them atomically with signing', async () => {
