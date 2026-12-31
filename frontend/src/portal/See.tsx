@@ -5,7 +5,7 @@ import { portal, type Me, type MyRequest } from './api'
 import { usePage, useLoad, useSend } from './page'
 import { BigButton, Loaded, Problem, Rows, Screen } from './parts'
 import { forgetPhone } from './phoneKey'
-import { formatDate, type Strings } from './strings'
+import { formatDate, organizationDate, type Strings } from './strings'
 
 const TONE: Record<string, string> = {
   good: 'bg-success-soft text-success',
@@ -80,10 +80,9 @@ export function Violations() {
 }
 
 function monthOf(back: number): string {
-  const day = new Date()
-  day.setDate(1)
-  day.setMonth(day.getMonth() - back)
-  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}`
+  const day = new Date(organizationDate())
+  day.setUTCMonth(day.getUTCMonth() - back, 1)
+  return day.toISOString().slice(0, 7)
 }
 
 export function Attendance() {

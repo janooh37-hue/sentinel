@@ -9,14 +9,50 @@ import { latinDigits } from './strings'
 
 const digits = (value: string, most: number) => latinDigits(value).replace(/\D/g, '').slice(0, most)
 
+// The employee number is an optional G or T prefix followed by 3 or 4 digits.
+// Letters that are neither are kept visible instead of becoming a G number.
+const COMPLETE_NUMBER = /^[GT]?\d{3,4}$/
+const NUMBER_SO_FAR = /^[GT]?\d{0,4}$/
+const numberInput = (value: string) => latinDigits(value).toUpperCase().replace(/\s+/g, '').slice(0, 6)
+
 type Step = 'unlock' | 'number' | 'code' | 'id' | 'full_id' | 'office'
+type Way = 'code' | 'id' | 'office'
+
+const STEPS: readonly Step[] = ['unlock', 'number', 'code', 'id', 'full_id', 'office']
+const WAY_STEP: Record<Way, Step> = { code: 'code', id: 'full_id', office: 'office' }
+const SIGN_IN_STATE = 'gssgPortalSignIn'
+
+type SignInMark = { session: string; step: Step; identity: number }
+
+function readMark(state: unknown): SignInMark | null {
+  if (!state || typeof state !== 'object') return null
+  const raw = (state as Record<string, unknown>)[SIGN_IN_STATE]
+  if (!raw || typeof raw !== 'object') return null
+  const { session, step, identity } = raw as { session?: unknown; step?: unknown; identity?: unknown }
+  if (typeof session !== 'string' || typeof identity !== 'number' || !STEPS.includes(step as Step)) return null
+  return { session, step: step as Step, identity }
+}
+
+function withMark(base: unknown, mark: SignInMark): Record<string, unknown> {
+  const rest = base && typeof base === 'object' && !Array.isArray(base) ? (base as Record<string, unknown>) : {}
+  return { ...rest, [SIGN_IN_STATE]: mark }
+}
 
 /** `onDone(true)`: signed in without the phone's own key, so the page may offer to set it up. */
 export function SignIn({ reason, onDone }: { reason: string | null; onDone: (offerPhone: boolean) => void }) {
+  const [session] = useState(() => crypto.randomUUID())
   const [step, setStep] = useState<Step>(() => (rememberedPhone() ? 'unlock' : 'number'))
+  const stepRef = useRef(step)
+  const [generation, setGeneration] = useState(0)
+  const nav = useRef(0)
+  const identity = useRef(0)
+  const live = useRef(true)
   const [told, setTold] = useState(reason)
   const [number, setNumber] = useState('')
   const [code, setCode] = useState('')
+  const [idDigits, setIdDigits] = useState('')
+  const [fullId, setFullId] = useState('')
+  const [fullOffice, setFullOffice] = useState<{ match: string } | { declined: string } | null>(null)
   const [wait, setWait] = useState(0)
 
   useEffect(() => {
@@ -25,13 +61,80 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
     return () => window.clearTimeout(timer)
   }, [wait])
 
+  useEffect(() => {
+    live.current = true
+    window.history.replaceState(
+      withMark(window.history.state, { session, step: stepRef.current, identity: identity.current }),
+      '',
+    )
+    const onPop = (event: PopStateEvent) => {
+      const mark = readMark(event.state)
+      if (!mark || mark.session !== session || mark.identity !== identity.current) return
+      if (mark.step === stepRef.current) return
+      stepRef.current = mark.step
+      nav.current += 1
+      setGeneration(nav.current)
+      setStep(mark.step)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => {
+      live.current = false
+      window.removeEventListener('popstate', onPop)
+    }
+  }, [session])
+
+  const current = () => live.current && generation === nav.current
+
+  function move(next: Step) {
+    if (next === stepRef.current) return
+    stepRef.current = next
+    nav.current += 1
+    setGeneration(nav.current)
+    setStep(next)
+    window.history.pushState({ [SIGN_IN_STATE]: { session, step: next, identity: identity.current } }, '')
+  }
+
+  function changeNumber(value: string) {
+    if (value === number) return
+    setNumber(value)
+    identity.current += 1
+    setCode('')
+    setIdDigits('')
+    setFullId('')
+    setFullOffice(null)
+    setWait(0)
+    nav.current += 1
+    setGeneration(nav.current)
+    window.history.replaceState(
+      withMark(window.history.state, { session, step: stepRef.current, identity: identity.current }),
+      '',
+    )
+  }
+
+  function finish(offer: boolean) {
+    if (!live.current) return
+    nav.current += 1
+    onDone(offer)
+  }
+
+  function route(way: Way, seconds: number) {
+    setTold(null)
+    setCode('')
+    setIdDigits('')
+    setFullId('')
+    setFullOffice(null)
+    setWait(seconds)
+    move(WAY_STEP[way])
+  }
+
   if (step === 'unlock')
     return (
       <Unlock
-        onDone={() => onDone(false)}
+        onDone={() => finish(false)}
         onOther={(why) => {
+          if (!current()) return
           setTold(why)
-          setStep('number')
+          move('number')
         }}
       />
     )
@@ -40,18 +143,36 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
       <AskNumber
         told={told}
         number={number}
-        setNumber={setNumber}
+        setNumber={changeNumber}
         onWay={(way, seconds) => {
-          setTold(null)
-          setCode('')
-          setWait(seconds)
-          setStep(way === 'id' ? 'full_id' : way)
+          if (!current()) return
+          route(way, seconds)
         }}
       />
     )
-  if (step === 'office') return <VisitOffice number={number} onChangeNumber={() => setStep('number')} />
+  if (step === 'office')
+    return (
+      <VisitOffice
+        number={number}
+        onChangeNumber={() => {
+          if (current()) move('number')
+        }}
+      />
+    )
   if (step === 'full_id')
-    return <AskFullId number={number} onDone={() => onDone(true)} onChangeNumber={() => setStep('number')} />
+    return (
+      <AskFullId
+        number={number}
+        id={fullId}
+        setId={setFullId}
+        office={fullOffice}
+        setOffice={setFullOffice}
+        onDone={() => finish(true)}
+        onChangeNumber={() => {
+          if (current()) move('number')
+        }}
+      />
+    )
   if (step === 'code')
     return (
       <AskCode
@@ -60,24 +181,37 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
         code={code}
         setCode={setCode}
         wait={wait}
-        onSent={setWait}
-        onChangeNumber={() => setStep('number')}
-        onRight={() => {
-          setTold(null)
-          setStep('id')
+        onSent={(way, seconds) => {
+          if (!current()) return
+          if (way === 'code') {
+            setCode('')
+            setWait(seconds)
+          } else route(way, seconds)
         }}
-        onDone={() => onDone(true)}
+        onChangeNumber={() => {
+          if (current()) move('number')
+        }}
+        onRight={() => {
+          if (!current()) return
+          setTold(null)
+          move('id')
+        }}
+        onDone={() => finish(true)}
       />
     )
   return (
     <AskId
       number={number}
       code={code}
-      onDone={() => onDone(true)}
+      id={idDigits}
+      setId={setIdDigits}
+      onDone={() => finish(true)}
       onCodeGone={() => {
+        if (!current()) return
         setCode('')
+        setIdDigits('')
         setTold('PORTAL_CODE_WRONG')
-        setStep('code')
+        move('code')
       }}
     />
   )
@@ -128,12 +262,14 @@ function AskNumber({
 }) {
   const { s } = usePage()
   const { busy, problem, run } = useSend()
+  const invalid = number !== '' && !NUMBER_SO_FAR.test(number)
+  const complete = COMPLETE_NUMBER.test(number)
   return (
     <form
       className="space-y-5"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!number || busy) return
+        if (!complete || busy) return
         void run(async () => {
           const next = await portal.askCode(number)
           onWay(next.way, next.resend_after_seconds)
@@ -141,22 +277,24 @@ function AskNumber({
       }}
     >
       <Heading title={s.welcome} body={s.welcomeBody} />
-      <Problem code={problem ?? told} />
+      <Problem code={problem ?? (invalid ? 'PORTAL_FIELD' : told)} />
       <div>
         <label htmlFor="number" className="block text-[1.1em] font-semibold">{s.numberLabel}</label>
         <p id="number-hint" className="text-muted-foreground">{s.numberHint}</p>
         <input
           id="number"
           aria-describedby="number-hint"
-          inputMode="numeric"
+          aria-invalid={invalid || undefined}
+          inputMode="text"
+          autoCapitalize="characters"
           autoComplete="username"
           dir="ltr"
           value={number}
-          onChange={(event) => setNumber(digits(event.target.value, 6))}
+          onChange={(event) => setNumber(numberInput(event.target.value))}
           className={`${FIELD} mt-2 text-center text-[1.6em] font-bold tracking-widest`}
         />
       </div>
-      <BigButton type="submit" busy={busy} disabled={!number}>{s.next}</BigButton>
+      <BigButton type="submit" busy={busy} disabled={!complete}>{s.next}</BigButton>
     </form>
   )
 }
@@ -180,17 +318,23 @@ function VisitOffice({ number, onChangeNumber }: { number: string; onChangeNumbe
 /** For a person no code can reach: the whole number on the card. */
 function AskFullId({
   number,
+  id,
+  setId,
+  office,
+  setOffice,
   onDone,
   onChangeNumber,
 }: {
   number: string
+  id: string
+  setId: (value: string) => void
+  office: { match: string } | { declined: string } | null
+  setOffice: (value: { match: string } | { declined: string } | null) => void
   onDone: () => void
   onChangeNumber: () => void
 }) {
   const { s } = usePage()
   const { busy, problem, run } = useSend()
-  const [id, setId] = useState('')
-  const [office, setOffice] = useState<{ match: string } | { declined: string } | null>(null)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => input.current?.focus(), [])
   const ask = () =>
@@ -278,7 +422,7 @@ function AskCode({
   code: string
   setCode: (value: string) => void
   wait: number
-  onSent: (seconds: number) => void
+  onSent: (way: Way, seconds: number) => void
   onChangeNumber: () => void
   /** The Emirates ID digits are needed too. */
   onRight: () => void
@@ -332,7 +476,12 @@ function AskCode({
           <BigButton
             quiet
             disabled={busy}
-            onClick={() => void run(async () => onSent((await portal.askCode(number)).resend_after_seconds))}
+            onClick={() =>
+              void run(async () => {
+                const next = await portal.askCode(number)
+                onSent(next.way, next.resend_after_seconds)
+              })
+            }
           >
             {s.again}
           </BigButton>
@@ -346,17 +495,20 @@ function AskCode({
 function AskId({
   number,
   code,
+  id,
+  setId,
   onDone,
   onCodeGone,
 }: {
   number: string
   code: string
+  id: string
+  setId: (value: string) => void
   onDone: () => void
   onCodeGone: () => void
 }) {
   const { s } = usePage()
   const { busy, problem, run } = useSend()
-  const [id, setId] = useState('')
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => input.current?.focus(), [])
   return (

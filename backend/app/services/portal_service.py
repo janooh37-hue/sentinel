@@ -50,6 +50,7 @@ from webauthn.helpers.structs import (
 from app.api.errors import AppError, ConflictError, NotFoundError, ValidationFailedError
 from app.config import get_settings
 from app.core.clock import utcnow
+from app.core.employee_number import with_letter
 from app.core.phone import normalize_phone
 from app.core.security import hash_token
 from app.db.models import (
@@ -153,8 +154,8 @@ def _digits(raw: str) -> str:
 
 def _number(raw: str) -> str:
     """``9004``, ``g9004`` and ``G 9004`` are the same person."""
-    digits = _digits(raw)
-    return f"G{digits}" if digits else ""
+    number = re.sub(r"\s", "", _latin(raw))
+    return with_letter(number) if number else ""
 
 
 def _phone(employee: Employee) -> str | None:
@@ -1505,7 +1506,7 @@ def send_link(db: Session, user: User, employee_id: str) -> None:
     result = openwa_client.send(phone, text)
     if result.unknown:
         raise AppError("PORTAL_SEND_UNKNOWN", "The message may have arrived.", http_status=502)
-    if result.not_registered:
+    if result.not_registered and openwa_client.is_registered(phone) is False:
         raise ValidationFailedError("PORTAL_NO_WHATSAPP", "This number is not on WhatsApp.")
     if not result.ok:
         raise AppError("PORTAL_NOT_SENT", "The message could not be sent.", http_status=502)

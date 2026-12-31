@@ -1,7 +1,24 @@
-import type { ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 
-import { usePage } from './page'
+import { portal } from './api'
+import { useLoad, usePage } from './page'
+
+/** Each mounted preview owns its URL. Only the blob survives navigation. */
+export function BlobImage({ blob, alt, className }: { blob: Blob; alt: string; className: string }) {
+  const attach = useCallback((image: HTMLImageElement | null) => {
+    if (!image) return
+    const url = URL.createObjectURL(blob)
+    image.src = url
+    return () => URL.revokeObjectURL(url)
+  }, [blob])
+  return <img ref={attach} alt={alt} className={className} />
+}
+
+export function CurrentPhoto({ version, alt, className }: { version: string; alt: string; className: string }) {
+  const { data } = useLoad(() => portal.photo(version), version)
+  return data ? <BlobImage blob={data} alt={alt} className={className} /> : null
+}
 
 export function BigButton({
   busy = false,

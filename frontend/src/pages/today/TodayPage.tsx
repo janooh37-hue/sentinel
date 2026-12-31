@@ -73,7 +73,9 @@ function TodayPageInner({
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { has } = useCapabilities()
-  const [filter, setFilter] = useState<Filter>('all')
+  const canRequests = has('portal.manage')
+  const [selectedFilter, setFilter] = useState<Filter>('all')
+  const filter = selectedFilter === 'request' && !canRequests ? 'all' : selectedFilter
   const [text, setText] = useState('')
   const [due, setDue] = useState(() => isoDate(new Date()))
   const canPeople = has('employees.view')
@@ -151,7 +153,7 @@ function TodayPageInner({
   })
 
   const data = query.data
-  const failedSources = data?.sources.filter((s) => !s.ok) ?? []
+  const failedSources = data?.sources.filter((s) => !s.ok && (canRequests || s.key !== 'requests')) ?? []
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = []
     for (const source of data?.sources ?? []) {
@@ -162,6 +164,7 @@ function TodayPageInner({
   }, [data])
 
   const filteredRows = rows.filter((row) => {
+    if (row.type === 'source' && row.source === 'requests' && !canRequests) return false
     if (filter === 'all') return true
     if (row.type === 'reminder') return filter === 'reminder'
     return row.item.kind === filter
@@ -357,7 +360,7 @@ function TodayPageInner({
                   ['request', t('today.filters.request')],
                   ['reminder', t('today.filters.reminder')],
                 ] as const
-              ).map(([value, label]) => (
+              ).filter(([value]) => value !== 'request' || canRequests).map(([value, label]) => (
                 <button
                   key={value}
                   type="button"

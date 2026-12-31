@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { portal, PortalError, type Me, type Service } from './api'
 import { PortalApp } from './PortalApp'
@@ -26,6 +26,81 @@ beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('gssg.me.lang', 'en')
   window.location.hash = ''
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+it('keeps the requested screen through first sign-in', async () => {
+  window.location.hash = 'mobile'
+  vi.spyOn(portal, 'me').mockRejectedValueOnce(signedOut).mockResolvedValue(ME)
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 60, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: false })
+  vi.spyOn(portal, 'signIn').mockResolvedValue()
+  render(<PortalApp />)
+  await userEvent.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  await userEvent.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  expect(await screen.findByRole('button', { name: 'Send to the office' })).toBeVisible()
+})
+
+it('drops an unfinished request when another tab changes the account', async () => {
+  window.location.hash = 'mobile'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  render(<PortalApp />)
+  await userEvent.type(await screen.findByRole('textbox'), '0501234567')
+  fireEvent(window, new StorageEvent('storage', { key: 'gssg.me.session', newValue: 'changed' }))
+  expect(screen.queryByDisplayValue('0501234567')).toBeNull()
+  expect(await screen.findByLabelText('Your employee number')).toBeVisible()
+})
+
+it('sends the original page marker with form data after the cookie changes', async () => {
+  const send = vi.fn().mockResolvedValueOnce(Response.json(ME, { headers: { 'X-Portal-Page': 'original' } }))
+    .mockResolvedValueOnce(Response.json({ error: { code: 'PORTAL_SIGN_IN' } }, { status: 401 }))
+  vi.stubGlobal('fetch', send)
+  await portal.me()
+  await expect(portal.askMobile('0501234567')).rejects.toMatchObject({ status: 401 })
+  expect(new Headers(send.mock.calls[1][1].headers).get('X-Portal-Page')).toBe('original')
+})
+
+it('hides the editor when the protected photo read is refused', async () => {
+  window.location.hash = 'photo'
+  vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, photo_version: '7' })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ error: { code: 'PORTAL_SIGN_IN' } }, { status: 401 })))
+  render(<PortalApp />)
+  expect(await screen.findByLabelText('Your employee number')).toBeVisible()
+  expect(screen.queryByLabelText('Choose a picture: My photo')).toBeNull()
+})
+
+it('reads the missing mobile warning rather than an all-clear', async () => {
+  const speak = vi.fn()
+  vi.stubGlobal('speechSynthesis', { getVoices: () => [{ lang: 'en' }], cancel: vi.fn(), speak })
+  vi.stubGlobal('SpeechSynthesisUtterance', class { text: string; constructor(text: string) { this.text = text } })
+  vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, mobile_hint: null, documents: [] })
+  render(<PortalApp />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Read this to me' }))
+  expect(speak.mock.calls[0][0].text).toContain('does not have your mobile')
+  expect(speak.mock.calls[0][0].text).not.toContain('Everything is in order')
+})
+
+it('requests the current organization month even when the device is on a different date', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-31T21:30:00Z'))
+  window.location.hash = 'attendance'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  const attendance = vi.spyOn(portal, 'attendance').mockResolvedValue({ month: '2027-01', linked: false, days: [] })
+  render(<PortalApp />)
+  await waitFor(() => expect(attendance).toHaveBeenCalledWith('2027-01'))
+})
+
+it('shows the date the phone was registered in the organization', async () => {
+  window.location.hash = 'details'
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  const stamp = '2026-12-31T21:30:00'
+  vi.spyOn(portal, 'phones').mockResolvedValue([{ id: 1, label: 'Tablet', current: false, created_at: stamp, last_used_at: stamp }])
+  render(<PortalApp />)
+  expect(await screen.findByText(/since 1 January 2027/)).toBeVisible()
 })
 
 it('returns to sign-in when the session already expired before sign-out', async () => {
@@ -149,6 +224,7 @@ it('sends a new photo of the person to the office, pictures only', async () => {
   window.location.hash = 'photo'
   vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, photo_version: '7' })
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }))
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new Blob(['portrait'], { type: 'image/jpeg' }))))
   const ask = vi.spyOn(portal, 'askPhoto').mockResolvedValue({
     id: 1, kind: 'profile', status: 'pending', created_at: '2026-12-31T08:00:00',
   })

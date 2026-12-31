@@ -1,4 +1,13 @@
-import { useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import {
   Banknote,
   BookUser,
@@ -18,8 +27,8 @@ import {
 import { portal, type DocType, type Me, type Service, type ServiceField, type ServicePaper } from './api'
 import { PaperPick, type Picked } from './PaperPick'
 import { FIELD, useLoad, usePage, useSend } from './page'
-import { BigButton, Choice, Loaded, Problem, Rows, Screen } from './parts'
-import { latinDigits, type Strings } from './strings'
+import { BigButton, Choice, CurrentPhoto, Loaded, Problem, Rows, Screen } from './parts'
+import { latinDigits, organizationDate, type Strings } from './strings'
 
 const ICONS: Record<string, LucideIcon> = {
   leave: CalendarPlus,
@@ -33,20 +42,83 @@ const ICONS: Record<string, LucideIcon> = {
   other: MessageCircleQuestion,
 }
 
-function isoToday(plusDays = 0): string {
-  const day = new Date()
-  day.setDate(day.getDate() + plusDays)
-  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+interface DraftStore {
+  read<T>(key: string): T | undefined
+  write<T>(key: string, value: T): void
+  clear(key: string, submitted: unknown): void
 }
 
-function useAsk() {
+const Drafts = createContext<DraftStore | null>(null)
+
+/** Unfinished forms, kept in memory above the route switch while this session stays open. */
+export function RequestDrafts({ children }: { children: ReactNode }) {
+  const saved = useRef(new Map<string, unknown>())
+  const store = useMemo<DraftStore>(
+    () => ({
+      read<T>(key: string): T | undefined {
+        return saved.current.get(key) as T | undefined
+      },
+      write<T>(key: string, value: T): void {
+        saved.current.set(key, value)
+      },
+      clear(key: string, submitted: unknown): void {
+        if (saved.current.get(key) === submitted) saved.current.delete(key)
+      },
+    }),
+    [],
+  )
+  return <Drafts.Provider value={store}>{children}</Drafts.Provider>
+}
+
+function useDrafts(): DraftStore {
+  const store = useContext(Drafts)
+  if (!store) throw new Error('Outside the request drafts')
+  return store
+}
+
+const draftKey = (me: Me, form: string): string => `${me.employee_id}:${form}`
+
+function useDraft<T>(key: string, initial: () => T): [T, (next: T | ((now: T) => T)) => void] {
+  const store = useDrafts()
+  const [value, setValue] = useState<T>(() => {
+    const saved = store.read<T>(key)
+    return saved === undefined ? initial() : saved
+  })
+  const latest = useRef(value)
+  const set = useCallback(
+    (next: T | ((now: T) => T)) => {
+      const updated = typeof next === 'function' ? (next as (now: T) => T)(latest.current) : next
+      latest.current = updated
+      store.write(key, updated)
+      setValue(updated)
+    },
+    [key, store],
+  )
+  return [value, set]
+}
+
+function useAsk(me: Me, form: string) {
   const { go } = usePage()
   const send = useSend()
+  const drafts = useDrafts()
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const key = draftKey(me, form)
   return {
     ...send,
     // Replaces the form in the history, so "back" never returns to a form already sent.
     submit: async (work: () => Promise<unknown>) => {
-      if (send.busy || !(await send.run(work))) return
+      if (send.busy) return
+      const submitted = drafts.read(key)
+      if (!(await send.run(work))) return
+      drafts.clear(key, submitted)
+      // A response for a screen the employee already left must not close the screen now open.
+      if (!mounted.current || window.location.hash.slice(1) !== form) return
       window.history.replaceState(null, '', '#')
       go('sent')
     },
@@ -128,20 +200,42 @@ function filled(field: ServiceField, value: string): boolean {
   return !!value.trim()
 }
 
+interface ServiceDraft {
+  values: Record<string, string>
+  papers: Record<string, Picked>
+  lacking: string[]
+}
+
 function ServiceForm({ me, service }: { me: Me; service: Service }) {
   const { s } = usePage()
-  const { busy, problem, submit } = useAsk()
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(service.fields.map((field) => [field.key, START[field.key] ?? ''])),
-  )
-  const [papers, setPapers] = useState<Record<string, Picked>>({})
-  const [lacking, setLacking] = useState<string[]>([])
+  const form = `ask/${service.key}`
+  const { busy, problem, submit } = useAsk(me, form)
+  const [draft, setDraft] = useDraft<ServiceDraft>(draftKey(me, form), () => ({
+    values: Object.fromEntries(service.fields.map((field) => [field.key, START[field.key] ?? ''])),
+    papers: {},
+    lacking: [],
+  }))
+  const { values, papers, lacking } = draft
+  const [shrinking, setShrinking] = useState<Record<string, boolean>>({})
+  const pending = Object.values(shrinking).some(Boolean)
   const set = (key: string, value: string) =>
-    setValues((now) => ({
+    setDraft((now) => ({
       ...now,
-      [key]: value,
-      // The last day follows the first: it can never be before it.
-      ...(key === 'start_date' && now['end_date'] && now['end_date'] < value ? { end_date: '' } : {}),
+      values: {
+        ...now.values,
+        [key]: value,
+        // The last day follows the first: it can never be before it.
+        ...(key === 'start_date' && now.values['end_date'] && now.values['end_date'] < value
+          ? { end_date: '' }
+          : {}),
+      },
+    }))
+  const pickPaper = (key: string, picked: Picked) =>
+    setDraft((now) => ({ ...now, papers: { ...now.papers, [key]: picked } }))
+  const setMissing = (key: string, missing: boolean) =>
+    setDraft((now) => ({
+      ...now,
+      lacking: missing ? [...now.lacking, key] : now.lacking.filter((one) => one !== key),
     }))
 
   const asked = service.papers.filter((paper) => !paper.only_if || values[paper.only_if[0]] === paper.only_if[1])
@@ -151,6 +245,7 @@ function ServiceForm({ me, service }: { me: Me; service: Service }) {
   const length = start && end ? Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1 : 0
   const left = Math.floor(me.balance?.annual_remaining ?? 0)
   const complete =
+    !pending &&
     service.fields.every((field) => !field.required || filled(field, values[field.key] ?? '')) &&
     asked.every((paper) => !paper.required || papers[paper.key] || lacks(paper))
 
@@ -203,7 +298,10 @@ function ServiceForm({ me, service }: { me: Me; service: Service }) {
             <PaperPick
               label={s.papers[paper.key] ?? ''}
               picked={papers[paper.key] ?? null}
-              onPick={(picked) => setPapers((now) => ({ ...now, [paper.key]: picked }))}
+              onPick={(picked) => pickPaper(paper.key, picked)}
+              onProcessing={(processing) =>
+                setShrinking((now) => ({ ...now, [paper.key]: processing }))
+              }
             />
           )}
           {paper.may_lack && (
@@ -211,11 +309,7 @@ function ServiceForm({ me, service }: { me: Me; service: Service }) {
               <input
                 type="checkbox"
                 checked={lacks(paper)}
-                onChange={(event) =>
-                  setLacking((now) =>
-                    event.target.checked ? [...now, paper.key] : now.filter((key) => key !== paper.key),
-                  )
-                }
+                onChange={(event) => setMissing(paper.key, event.target.checked)}
                 className="size-6 shrink-0 accent-primary"
               />
               {s.lack[paper.key]}
@@ -304,8 +398,10 @@ function OneField({
 
 export function ChangeMobile({ me }: { me: Me }) {
   const { s } = usePage()
-  const { busy, problem, submit } = useAsk()
-  const [value, setValue] = useState('')
+  const form = 'mobile'
+  const { busy, problem, submit } = useAsk(me, form)
+  const [draft, setDraft] = useDraft<{ value: string }>(draftKey(me, form), () => ({ value: '' }))
+  const value = draft.value
   return (
     <Screen title={s.newMobile}>
       <p>{me.mobile_hint ? s.newMobileBody : s.firstMobileBody}</p>
@@ -317,7 +413,7 @@ export function ChangeMobile({ me }: { me: Me }) {
         autoComplete="tel"
         maxLength={40}
         value={value}
-        onChange={(event) => setValue(latinDigits(event.target.value))}
+        onChange={(event) => setDraft({ value: latinDigits(event.target.value) })}
         className={`${FIELD} font-semibold`}
       />
       <Problem code={problem} />
@@ -334,24 +430,33 @@ export function ChangeMobile({ me }: { me: Me }) {
 
 export function ChangePhoto({ me }: { me: Me }) {
   const { s } = usePage()
-  const { busy, problem, submit } = useAsk()
-  const [photo, setPhoto] = useState<Picked | null>(null)
+  const form = 'photo'
+  const { busy, problem, submit } = useAsk(me, form)
+  const [draft, setDraft] = useDraft<{ photo: Picked | null }>(draftKey(me, form), () => ({ photo: null }))
+  const photo = draft.photo
+  const [shrinking, setShrinking] = useState(false)
   return (
     <Screen title={s.myPhoto}>
       {me.photo_version && !photo && (
-        <img
-          src={portal.photoUrl(me.photo_version)}
+        <CurrentPhoto
+          version={me.photo_version}
           alt={s.photoNow}
           className="mx-auto h-56 w-auto rounded-2xl border-2 border-border bg-surface object-contain"
         />
       )}
       <p>{s.photoAdvice}</p>
-      <PaperPick portrait label={s.myPhoto} picked={photo} onPick={setPhoto} />
+      <PaperPick
+        portrait
+        label={s.myPhoto}
+        picked={photo}
+        onPick={(picked) => setDraft({ photo: picked })}
+        onProcessing={setShrinking}
+      />
       <Problem code={problem} />
       <BigButton
         busy={busy}
-        disabled={!photo}
-        onClick={() => photo && void submit(() => portal.askPhoto(photo.blob))}
+        disabled={!photo || shrinking}
+        onClick={() => photo && !shrinking && void submit(() => portal.askPhoto(photo.blob))}
       >
         {s.send}
       </BigButton>
@@ -361,10 +466,14 @@ export function ChangePhoto({ me }: { me: Me }) {
 
 export function SendDocument({ me, doc }: { me: Me; doc: DocType }) {
   const { s } = usePage()
-  const { busy, problem, submit } = useAsk()
-  const [paper, setPaper] = useState<Picked | null>(null)
-  const [expiry, setExpiry] = useState('')
-  const [number, setNumber] = useState('')
+  const form = `document/${doc}`
+  const { busy, problem, submit } = useAsk(me, form)
+  const [draft, setDraft] = useDraft<{ paper: Picked | null; expiry: string; number: string }>(
+    draftKey(me, form),
+    () => ({ paper: null, expiry: '', number: '' }),
+  )
+  const { paper, expiry, number } = draft
+  const [shrinking, setShrinking] = useState(false)
   const label = s.docs[doc]
   // A renewed passport has a new number; an Emirates ID keeps its number for life.
   const asksNumber = doc === 'passport' || !me.documents.find((one) => one.doc_type === doc)?.on_file
@@ -373,15 +482,20 @@ export function SendDocument({ me, doc }: { me: Me; doc: DocType }) {
     <Screen title={s.photoTitle(label)}>
       <section className="space-y-3">
         <h2 className="font-semibold">{s.photoStep}</h2>
-        <PaperPick label={label} picked={paper} onPick={setPaper} />
+        <PaperPick
+          label={label}
+          picked={paper}
+          onPick={(picked) => setDraft((now) => ({ ...now, paper: picked }))}
+          onProcessing={setShrinking}
+        />
       </section>
       <label className="block font-semibold">
         {s.expiryStep}
         <input
           type="date"
-          min={isoToday(1)}
+          min={organizationDate(1)}
           value={expiry}
-          onChange={(event) => setExpiry(event.target.value)}
+          onChange={(event) => setDraft((now) => ({ ...now, expiry: event.target.value }))}
           className={`${FIELD} mt-2`}
         />
       </label>
@@ -396,7 +510,7 @@ export function SendDocument({ me, doc }: { me: Me; doc: DocType }) {
             maxLength={20}
             placeholder={doc === 'uae_id' ? '784-XXXX-XXXXXXX-X' : undefined}
             value={number}
-            onChange={(event) => setNumber(latinDigits(event.target.value).toUpperCase())}
+            onChange={(event) => setDraft((now) => ({ ...now, number: latinDigits(event.target.value).toUpperCase() }))}
             className={`${FIELD} mt-2`}
           />
         </label>
@@ -404,8 +518,10 @@ export function SendDocument({ me, doc }: { me: Me; doc: DocType }) {
       <Problem code={problem} />
       <BigButton
         busy={busy}
-        disabled={!paper || !expiry || (asksNumber && !enough)}
-        onClick={() => paper && void submit(() => portal.sendDocument(doc, expiry, asksNumber ? number : '', paper.blob))}
+        disabled={!paper || !expiry || (asksNumber && !enough) || shrinking}
+        onClick={() =>
+          paper && !shrinking && void submit(() => portal.sendDocument(doc, expiry, asksNumber ? number : '', paper.blob))
+        }
       >
         {s.send}
       </BigButton>

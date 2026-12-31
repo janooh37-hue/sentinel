@@ -1,19 +1,18 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Camera, FileText, FolderOpen } from 'lucide-react'
 
 import { shrinkPhoto } from '@/lib/shrinkPhoto'
 import { useTouchDevice } from '@/lib/useTouchDevice'
 
 import { usePage } from './page'
+import { BlobImage } from './parts'
 
 export interface Picked {
   blob: Blob
   name: string
-  /** Set for a photo, which can be shown. */
-  url: string | null
 }
 
-const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+const isPdf = (file: Blob, name: string) => file.type === 'application/pdf' || /\.pdf$/i.test(name)
 
 /** One paper: a photo taken now, or a picture or PDF already on the device. A portrait is a picture of the person. */
 export function PaperPick({
@@ -21,34 +20,69 @@ export function PaperPick({
   picked,
   onPick,
   portrait = false,
+  onProcessing,
 }: {
   label: string
   picked: Picked | null
   onPick: (picked: Picked) => void
   portrait?: boolean
+  onProcessing?: (processing: boolean) => void
 }) {
   const { s } = usePage()
   const touch = useTouchDevice()
-  useEffect(() => () => {
-    if (picked?.url) URL.revokeObjectURL(picked.url)
-  }, [picked])
+  const latest = useRef(0)
+  const mounted = useRef(true)
+  const processing = useRef(false)
+  const notify = useRef(onProcessing)
+  const image = picked && !isPdf(picked.blob, picked.name) ? picked.blob : null
+
+  useEffect(() => {
+    notify.current = onProcessing
+  }, [onProcessing])
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      if (processing.current) {
+        processing.current = false
+        notify.current?.(false)
+      }
+    }
+  }, [])
+
+  const setProcessing = (value: boolean) => {
+    if (processing.current === value) return
+    processing.current = value
+    notify.current?.(value)
+  }
 
   const take = (file: File | undefined) => {
     if (!file) return
-    if (isPdf(file)) onPick({ blob: file, name: file.name, url: null })
-    else void shrinkPhoto(file, 2000).then((blob) => onPick({ blob, name: file.name, url: URL.createObjectURL(blob) }))
+    const token = ++latest.current
+    if (isPdf(file, file.name)) {
+      setProcessing(false)
+      onPick({ blob: file, name: file.name })
+      return
+    }
+    setProcessing(true)
+    void shrinkPhoto(file, 2000).then((blob) => {
+      if (!mounted.current || token !== latest.current) return
+      setProcessing(false)
+      onPick({ blob, name: file.name })
+    })
   }
   return (
     <div role="group" aria-label={label} className="space-y-3">
       <div aria-live="polite">
-        {picked?.url && (
-          <img
-            src={picked.url}
+        {image && (
+          <BlobImage
+            blob={image}
             alt={s.photoAlt}
             className="max-h-72 w-full rounded-2xl border-2 border-border bg-surface object-contain"
           />
         )}
-        {picked && !picked.url && (
+        {picked && !image && (
           <p className="flex items-center gap-3 rounded-2xl border-2 border-success/40 bg-success-soft p-4 font-semibold">
             <FileText className="size-7 shrink-0 text-success" aria-hidden />
             <bdi className="min-w-0 [overflow-wrap:anywhere]">{picked.name}</bdi>
@@ -59,7 +93,7 @@ export function PaperPick({
         {touch && (
           <PickButton
             Icon={Camera}
-            label={picked?.url ? s.photoAgain : s.photoTake}
+            label={image ? s.photoAgain : s.photoTake}
             of={label}
             camera={portrait ? 'user' : 'environment'}
             onFile={take}

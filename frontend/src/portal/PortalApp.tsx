@@ -3,7 +3,7 @@
  * one question on a screen, large targets, words beside every icon, and the
  * phone's own back button works everywhere.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   CalendarDays,
@@ -25,14 +25,15 @@ import {
 } from 'lucide-react'
 
 import { portal, PortalError, type Me } from './api'
-import { AskService, ChangeMobile, ChangePhoto, SendDocument, Sent, Services } from './Ask'
+import { AskService, ChangeMobile, ChangePhoto, RequestDrafts, SendDocument, Sent, Services } from './Ask'
 import { Attendance, Details, Leaves, Requests, Violations } from './See'
 import { OfferPhone, SignIn } from './SignIn'
 import { Page, usePage, useLoad } from './page'
-import { BigButton, Loaded, Problem } from './parts'
+import { BigButton, CurrentPhoto, Loaded, Problem } from './parts'
 import { STRINGS, formatDate, formatMoment, type Lang } from './strings'
 
 const SOON_DAYS = 60
+const SESSION_CHANGE = 'gssg.me.session'
 
 function stored(key: string): string | null {
   try {
@@ -74,6 +75,7 @@ export function PortalApp() {
   const [person, setPerson] = useState<'checking' | 'out' | 'offer' | 'in' | 'failed' | 'exitFailed'>('checking')
   const [reason, setReason] = useState<string | null>(null)
   const [screen, go] = useScreen()
+  const generation = useRef(0)
   const s = STRINGS[lang]
 
   const chooseLang = useCallback((next: Lang) => {
@@ -97,22 +99,29 @@ export function PortalApp() {
     setPerson(retry)
   }, [])
   const enter = useCallback((): void => {
+    const current = ++generation.current
     void portal.me().then(
       (me) => {
+        if (current !== generation.current) return
         // Before the person chose a language here, use the one the office has.
         if (!stored('gssg.me.lang')) chooseLang(me.language)
         setPerson('in')
       },
-      failed,
+      (error: unknown) => {
+        if (current === generation.current) failed(error)
+      },
     )
   }, [chooseLang, failed])
   useEffect(enter, [enter])
 
   function exit() {
+    ++generation.current
     window.speechSynthesis?.cancel()
+    go('')
     setPerson('checking')
     void portal.logout().then(
       () => {
+        store(SESSION_CHANGE, crypto.randomUUID())
         setReason(null)
         setPerson('out')
       },
@@ -121,10 +130,19 @@ export function PortalApp() {
   }
 
   const signedOut = useCallback(() => {
+    ++generation.current
     window.speechSynthesis?.cancel()
+    window.location.hash = ''
     setReason('PORTAL_SIGN_IN')
     setPerson('out')
   }, [])
+  useEffect(() => {
+    const onChange = (event: StorageEvent) => {
+      if (event.key === SESSION_CHANGE) signedOut()
+    }
+    window.addEventListener('storage', onChange)
+    return () => window.removeEventListener('storage', onChange)
+  }, [signedOut])
   const page = useMemo(() => ({ lang, s, go, signedOut }), [lang, s, go, signedOut])
 
   return (
@@ -163,15 +181,19 @@ export function PortalApp() {
             <SignIn
               reason={reason}
               onDone={(offerPhone) => {
+                store(SESSION_CHANGE, crypto.randomUUID())
                 setReason(null)
-                go('')
                 if (offerPhone) setPerson('offer')
                 else enter()
               }}
             />
           )}
           {person === 'offer' && <OfferPhone onDone={enter} />}
-          {person === 'in' && <SignedIn screen={screen} onExit={exit} />}
+          {person === 'in' && (
+            <RequestDrafts>
+              <SignedIn screen={screen} onExit={exit} />
+            </RequestDrafts>
+          )}
         </main>
       </div>
     </Page>
@@ -251,7 +273,8 @@ function Home({ me, onExit }: { me: Me; onExit: () => void }) {
   const spoken = [
     s.hello(first),
     balance?.eligible ? `${s.leaveLeft}: ${left}` : '',
-    ...(urgent.length ? urgent.map(line) : waiting.length ? [] : [s.allGood]),
+    askMobile ? s.noMobile : '',
+    ...(urgent.length ? urgent.map(line) : waiting.length || askMobile ? [] : [s.allGood]),
     ...waiting.map((d) => s.docWaiting(s.docs[d.doc_type])),
   ].filter(Boolean)
 
@@ -259,8 +282,8 @@ function Home({ me, onExit }: { me: Me; onExit: () => void }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {me.photo_version && (
-          <img
-            src={portal.photoUrl(me.photo_version)}
+          <CurrentPhoto
+            version={me.photo_version}
             alt=""
             className="size-16 shrink-0 rounded-full border-2 border-border bg-surface object-cover object-top"
           />

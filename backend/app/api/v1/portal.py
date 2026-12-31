@@ -27,8 +27,9 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from app.api.errors import ValidationFailedError
+from app.api.errors import AppError, ValidationFailedError
 from app.core.ratelimit import RateLimiter, enforce
+from app.core.security import hash_token
 from app.db.models import Employee, PortalSession
 from app.db.session import get_db
 from app.schemas.portal import (
@@ -77,9 +78,21 @@ DB = Annotated[Session, Depends(get_db)]
 UserAgent = Annotated[str, Header()]
 
 
+_PAGE_HEADER = "X-Portal-Page"
+
+
 def _signed_in(
-    db: DB, token: Annotated[str | None, Cookie(alias=COOKIE)] = None
+    db: DB,
+    request: Request,
+    response: Response,
+    token: Annotated[str | None, Cookie(alias=COOKIE)] = None,
 ) -> tuple[PortalSession, Employee]:
+    # The cookie is shared across tabs. A draft belongs to the session that loaded it.
+    # This marker is not a credential: only the HttpOnly cookie can open a page.
+    marker = hash_token(f"portal-page:{token}")
+    if request.headers.get(_PAGE_HEADER, marker) != marker:
+        raise AppError("PORTAL_SIGN_IN", "Sign in again.", http_status=401)
+    response.headers[_PAGE_HEADER] = marker
     return portal_service.session_from_token(db, token)
 
 
@@ -87,6 +100,7 @@ SignedIn = Annotated[tuple[PortalSession, Employee], Depends(_signed_in)]
 
 
 def _keep_open(response: Response, token: str) -> None:
+    response.headers[_PAGE_HEADER] = hash_token(f"portal-page:{token}")
     response.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=True, path="/")
 
 

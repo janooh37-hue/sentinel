@@ -26,14 +26,21 @@ export class PortalError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+// Memory only. A cookie change in another tab must never reassign a draft in this tab.
+const PAGE_HEADER = 'X-Portal-Page'
+let pageMarker: string | null = null
+
+async function request(method: string, path: string, body?: unknown): Promise<Response> {
   const form = body instanceof FormData
+  const headers = new Headers()
+  if (body !== undefined && !form) headers.set('content-type', 'application/json')
+  if (pageMarker) headers.set(PAGE_HEADER, pageMarker)
   let res: Response
   try {
     res = await fetch(`/api/v1/portal/${path}`, {
       method,
       cache: 'no-store',
-      headers: body === undefined || form ? undefined : { 'content-type': 'application/json' },
+      headers,
       body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     })
   } catch {
@@ -43,6 +50,15 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     const problem = (await res.json().catch(() => null)) as { error?: { code?: string } } | null
     throw new PortalError(res.status, problem?.error?.code ?? 'UNKNOWN')
   }
+  const marker = res.headers.get(PAGE_HEADER)
+  if (marker && (!pageMarker || path === 'sign-in' || path === 'sign-in/id' || path === 'unlock')) {
+    pageMarker = marker
+  }
+  return res
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await request(method, path, body)
   return (res.status === 204 ? undefined : await res.json()) as T
 }
 
@@ -77,7 +93,7 @@ export const portal = {
     for (const name of lacking) form.append('lacking', name)
     return call<MyRequest>('POST', `services/${key}`, form)
   },
-  photoUrl: (version: string) => `/api/v1/portal/photo?v=${encodeURIComponent(version)}`,
+  photo: async (version: string) => (await request('GET', `photo?v=${encodeURIComponent(version)}`)).blob(),
   askPhoto: (file: Blob) => {
     const form = new FormData()
     form.append('file', file, 'photo.jpg')

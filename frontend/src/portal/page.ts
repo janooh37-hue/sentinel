@@ -58,7 +58,7 @@ export function useLoad<T>(load: () => Promise<T>, key: string) {
       (error: unknown) => {
         if (!current) return
         const code = error instanceof PortalError ? error.code : 'UNKNOWN'
-        if (code === 'PORTAL_SIGN_IN') signedOut()
+        if (error instanceof PortalError && (error.status === 401 || error.status === 403)) signedOut()
         else setState({ key: wanted, problem: code })
       },
     )

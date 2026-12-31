@@ -23,7 +23,7 @@ const en = {
   welcome: 'Your GSSG page',
   welcomeBody: 'Your leave, attendance and documents in one place.',
   numberLabel: 'Your employee number',
-  numberHint: 'It is on your work card, for example 9004.',
+  numberHint: 'It is on your work card, for example G9004 or T0123. Include the T if you have one.',
   sending: 'Please wait…',
   officeTitle: 'Please visit the office',
   officeBody:
@@ -62,7 +62,7 @@ const en = {
   unlockOther: 'Sign in another way',
   again: 'Send the code again',
   againIn: (s: number) => `You can request another code in ${s} s.`,
-  noCode: 'No code? Check your number. If you have requested several codes, try again later or visit the office.',
+  noCode: 'No code? Check your employee number and ask the office to confirm your mobile. If you requested several codes, try again later.',
   changeNumber: 'Change the number',
   secret: 'Never give this code to anyone, not even the office.',
   hello: (name: string) => `Hello, ${name}`,
@@ -268,7 +268,7 @@ const ar: Strings = {
   welcome: 'صفحتك في GSSG',
   welcomeBody: 'إجازاتك وحضورك ووثائقك في مكان واحد.',
   numberLabel: 'رقمك الوظيفي',
-  numberHint: 'تجده على بطاقة العمل، مثل 9004.',
+  numberHint: 'تجده على بطاقة العمل، مثل G9004 أو T0123. إذا بدأ رقمك بحرف T فاكتبه مع الرقم.',
   officeTitle: 'يرجى مراجعة المكتب',
   officeBody:
     'لا تكتمل لدى المكتب البيانات اللازمة لفتح صفحتك. إذا كان الرقم أدناه صحيحًا، فسيكمل المكتب التسجيل معك.',
@@ -307,7 +307,7 @@ const ar: Strings = {
   unlockOther: 'الدخول بطريقة أخرى',
   again: 'أرسلوا الرمز مرة أخرى',
   againIn: (s) => `يمكنك طلب رمز جديد. الثواني المتبقية: ${s}`,
-  noCode: 'لم يصلك الرمز؟ تأكد من رقمك الوظيفي. إذا طلبت الرمز عدة مرات، فحاول لاحقًا أو راجع المكتب.',
+  noCode: 'لم يصلك الرمز؟ تأكد من رقمك الوظيفي واسأل المكتب عن رقم جوالك المسجل. إذا طلبت الرمز عدة مرات، فحاول لاحقًا.',
   changeNumber: 'تغيير الرقم',
   secret: 'لا تعط هذا الرمز لأي شخص، ولا حتى لموظفي المكتب.',
   hello: (name) => `أهلًا ${name}`,
@@ -511,6 +511,16 @@ export function latinDigits(raw: string): string {
     .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
 }
 
+const officeDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Dubai', numberingSystem: 'latn' })
+
+export function organizationDate(plusDays = 0): string {
+  return officeDate.format(Date.now() + plusDays * 86_400_000)
+}
+
+function utcMoment(iso: string): Date {
+  return new Date(/Z|[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`)
+}
+
 /** A moment stored in UTC, shown in the time of this device. */
 export function formatMoment(iso: string, lang: Lang): string {
   return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-AE' : 'en-GB', {
@@ -520,12 +530,13 @@ export function formatMoment(iso: string, lang: Lang): string {
     minute: '2-digit',
     numberingSystem: 'latn',
     calendar: 'gregory',
-  }).format(new Date(/Z|[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`))
+  }).format(utcMoment(iso))
 }
 
 export function formatDate(iso: string, lang: Lang, withYear = true): string {
-  const day = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso)
+  const day = iso.length === 10 ? new Date(`${iso}T00:00:00Z`) : utcMoment(iso)
   return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-AE' : 'en-GB', {
+    timeZone: 'Asia/Dubai',
     day: 'numeric',
     month: 'long',
     ...(withYear ? { year: 'numeric' } : { weekday: 'long' }),

@@ -260,6 +260,36 @@ def test_code_goes_only_to_the_registered_mobile_and_is_never_stored(api_db: Ses
     assert api_db.scalars(select(OutboundMessage)).all() == []
 
 
+def test_explicit_t_number_is_not_the_g_employee_with_the_same_digits(api_db: Session) -> None:
+    _employee(api_db, "G0123")
+    _employee(api_db, "T0123", contact="0507654321")
+    page = _sign_in(api_db, "t ٠١٢٣")
+    assert page.get("/api/v1/portal/me").json()["employee_id"] == "T0123"
+    office = _client(api_db, _staff(api_db))
+    url = "/api/v1/employee-requests/page/send"
+    assert office.post(url, json={"employee_id": "T0123"}).status_code == 204
+    assert [phone for phone, _ in SENT] == ["+971507654321"] * 2
+    assert _way(page, "X0123") == "office"
+    assert _sign_in(api_db, "0123").get("/api/v1/portal/me").json()["employee_id"] == "G0123"
+
+
+def test_open_page_cannot_submit_under_a_replaced_cookie(api_db: Session) -> None:
+    _employee(api_db, "G9001")
+    _employee(api_db, "G9002", contact="0507654321")
+    original = _sign_in(api_db, "G9001")
+    other = _sign_in(api_db, "G9002")
+    base = "/api/v1/portal"
+    marker = original.get(f"{base}/me").headers.get("X-Portal-Page", "")
+    headers = {"X-Portal-Page": marker}
+    body = {"mobile": "0509876543"}
+    assert other.post(f"{base}/mobile", headers=headers, json=body).status_code == 401
+    assert marker and marker != original.cookies[portal_api.COOKIE]
+    assert other.get(f"{base}/me", headers=headers).status_code == 401
+    assert other.post(f"{base}/logout", headers=headers).status_code == 401
+    assert other.get(f"{base}/requests").json() == []
+    assert original.post(f"{base}/mobile", headers=headers, json=body).status_code == 201
+
+
 def test_no_code_for_people_who_left_or_have_no_mobile(api_db: Session) -> None:
     _employee(api_db, "G9001", contact=None)
     gone = _employee(api_db, "G9002")
@@ -686,7 +716,9 @@ def test_a_flood_of_codes_stops_before_the_number_is_blocked(
     assert len(SENT) == 1
 
 
-def test_queued_sends_share_the_hourly_limit(api_db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_queued_sends_share_the_hourly_limit(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(portal_service, "MAX_CODES_PER_HOUR_FOR_ALL", 1)
     queued: list[str] = []
     monkeypatch.setattr(portal_service, "issue_code_in_background", queued.append)
@@ -998,16 +1030,26 @@ def test_declining_keeps_the_record_and_tells_why(api_db: Session) -> None:
 
 
 @pytest.mark.parametrize(
-    ("result", "code"),
+    ("result", "registered", "code"),
     [
-        (openwa_client.SendResult(ok=False, unknown=True), "PORTAL_SEND_UNKNOWN"),
-        (openwa_client.SendResult(ok=False, not_registered=True), "PORTAL_NO_WHATSAPP"),
+        (openwa_client.SendResult(ok=False, unknown=True), True, "PORTAL_SEND_UNKNOWN"),
+        (openwa_client.SendResult(ok=False, not_registered=True), False, "PORTAL_NO_WHATSAPP"),
+        (
+            openwa_client.SendResult(ok=False, not_registered=True, not_taken=True),
+            None,
+            "PORTAL_NOT_SENT",
+        ),
     ],
 )
 def test_invitation_reports_delivery_outcome(
-    api_db: Session, monkeypatch: pytest.MonkeyPatch, result: openwa_client.SendResult, code: str
+    api_db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    result: openwa_client.SendResult,
+    registered: bool | None,
+    code: str,
 ) -> None:
     _employee(api_db, "G9001")
+    WHATSAPP["+971501234567"] = registered
     monkeypatch.setattr(openwa_client, "send", lambda *_: result)
     response = _client(api_db, _staff(api_db)).post(
         "/api/v1/employee-requests/page/send", json={"employee_id": "G9001"}
