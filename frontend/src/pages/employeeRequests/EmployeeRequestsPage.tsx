@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from 'react'
 import { Check, Copy, FileText, Send, X } from 'lucide-react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 
@@ -226,8 +226,24 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
     return bidi(text)
   }
   const holdDraft = (next: DeclineDraft) => {
-    if (next.declining || next.reason) qc.setQueryData(draftKey, next)
-    else qc.removeQueries({ queryKey: draftKey, exact: true })
+    if (!next.declining && !next.reason) {
+      qc.removeQueries({ queryKey: draftKey, exact: true })
+      return
+    }
+    if (!qc.getQueryState(draftKey)) {
+      // Like direct-message drafts, this is session data, not a five-minute read cache.
+      const cache = qc.getQueryCache()
+      const draft = cache.build(qc, { queryKey: draftKey, queryFn: skipToken, gcTime: Infinity })
+      const unsubscribe = cache.subscribe((event) => {
+        if (event.type === 'removed' && event.query === draft) unsubscribe()
+        if (event.type !== 'updated' || event.query.queryKey[0] !== 'my-capabilities') return
+        const { data, error } = event.query.state
+        if ((Array.isArray(data) && !data.includes('portal.manage')) || lostAccess(error)) {
+          cache.remove(draft)
+        }
+      })
+    }
+    qc.setQueryData(draftKey, next)
   }
   const discardDraft = () => {
     setDeclining(false)
@@ -260,10 +276,9 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
       toast.success(t(saves ? 'employeeRequests.saved' : 'employeeRequests.accepted'))
       if (hasForm) openForm.mutate()
     },
-    onError: (error) => {
-      if (lostAccess(error)) discardDraft()
-      toast.error(apiErrorMessage(error, errorKey))
-    },
+    // Accept can fail for a missing file or edit permission. Only a refused
+    // request read also takes away the operator's ability to decline.
+    onError: (error) => toast.error(apiErrorMessage(error, errorKey)),
     onSettled: settled,
   })
   const decline = useMutation({

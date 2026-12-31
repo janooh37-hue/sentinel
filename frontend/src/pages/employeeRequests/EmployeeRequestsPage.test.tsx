@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -299,6 +299,28 @@ it('keeps an unsent decline reason across filters, pages and the employee file',
   expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Please call back')
 })
 
+it.each([false, true])('keeps a draft during a long visit unless access ends (refused: %s)', async (refused) => {
+  const user = userEvent.setup()
+  const { client } = show(request)
+  await screen.findByText('Huda Kareem')
+  client.setQueryData(['my-capabilities'], ['portal.manage'])
+  vi.useFakeTimers()
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Decline' }))
+    fireEvent.change(screen.getByRole('textbox', { name: /Reason/ }), { target: { value: 'Keep until I return' } })
+    fireEvent.click(screen.getByRole('link', { name: 'Huda Kareem' }))
+    if (refused) client.setQueryData(['my-capabilities'], [])
+    else await act(() => vi.advanceTimersByTimeAsync(360_000))
+  } finally {
+    vi.useRealTimers()
+  }
+  client.setQueryData(['my-capabilities'], ['portal.manage'])
+  await user.click(screen.getByRole('link', { name: 'Back to requests' }))
+  await screen.findByText('Huda Kareem')
+  if (refused) expect(screen.queryByDisplayValue('Keep until I return')).toBeNull()
+  else expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Keep until I return')
+})
+
 it('keeps decline drafts per account, keeps them off disk and drops them on sign-out', async () => {
   const user = userEvent.setup()
   const { client, view } = show(request)
@@ -346,8 +368,9 @@ it('drops a decline draft after the request is declined', async () => {
 
 it('keeps the next employee number when an earlier link send succeeds', async () => {
   const user = userEvent.setup()
-  const first = Promise.withResolvers<void>()
-  const send = vi.spyOn(api, 'sendEmployeePageLink').mockReturnValueOnce(first.promise)
+  let resolveFirst!: () => void
+  const first = new Promise<void>((resolve) => { resolveFirst = resolve })
+  const send = vi.spyOn(api, 'sendEmployeePageLink').mockReturnValueOnce(first)
   show(request)
   const input = await screen.findByRole('textbox', { name: 'Employee number' })
   await user.type(input, 'G9004')
@@ -355,7 +378,7 @@ it('keeps the next employee number when an earlier link send succeeds', async ()
   await user.clear(input)
   await user.type(input, 'G9005')
   await act(async () => {
-    first.resolve()
+    resolveFirst()
   })
   expect(input).toHaveValue('G9005')
   expect(send).toHaveBeenCalledWith('G9004')
