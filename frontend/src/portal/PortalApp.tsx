@@ -121,7 +121,15 @@ export function PortalApp() {
   // Commit the transition away from SignIn before reading the new session.
   // Even an immediate refusal must start a fresh, usable sign-in screen.
   useEffect(() => {
-    if (person === 'checking') enter()
+    if (person !== 'checking') return
+    if (!navigator.locks) return enter()
+    // Another tab may still be deciding whether to accept the cookie. Do not
+    // offer to sign it out while it holds the lock to read the answer.
+    let active = true
+    void session.exclusive(async () => {
+      if (active) enter()
+    })
+    return () => { active = false }
   }, [person, enter])
 
   function exit() {

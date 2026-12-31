@@ -330,6 +330,23 @@ it('does not open the cancelled employee page if reloaded while cleanup is waiti
   }
 })
 
+it('does not offer to sign out a wanted ID sign-in while another tab reads its answer', async () => {
+  resetSession()
+  localStorage.setItem('gssg.me.open', 'approved')
+  localStorage.setItem('gssg.me.exit', 'approved')
+  let accept!: () => void
+  const pending = new Promise<void>(resolve => { accept = resolve })
+  vi.stubGlobal('navigator', { locks: {
+    request: (_name: string, work: () => Promise<void>) => pending.then(work),
+  } })
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  await act(async () => { render(<PortalApp />) })
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  localStorage.removeItem('gssg.me.exit')
+  await act(async () => { accept() })
+  expect(await screen.findByRole('button', { name: 'Sign out' })).toBeVisible()
+})
+
 it('offers Retry when another tab needs to finish signing out during sign-in', async () => {
   const user = userEvent.setup()
   vi.spyOn(portal, 'me').mockRejectedValue(signedOut)
