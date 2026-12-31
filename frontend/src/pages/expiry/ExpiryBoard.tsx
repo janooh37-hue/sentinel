@@ -4,7 +4,7 @@
  * within the last 30 days. Stage moves and messages are server-confirmed.
  */
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { ArrowRightLeft, Clock, MessageSquare } from 'lucide-react'
@@ -19,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { api, ApiError, apiErrorMessage, type ExpiryActiveStage, type ExpiryBoardCard } from '@/lib/api'
 import { bidi } from '@/lib/bidi'
 import { pickEmployeeName } from '@/lib/employeeName'
+import { draftSession } from '@/lib/formDrafts'
 import { hasResult } from '@/lib/queryFailure'
 import { OUTCOME_UNKNOWN } from '@/lib/smsDelivery'
 import { toast } from '@/lib/toast'
@@ -26,6 +27,11 @@ import { useCapabilities } from '@/lib/useCapabilities'
 import { cn } from '@/lib/utils'
 import { BulkRenewal } from './BulkRenewal'
 import { matchesPerson } from './personSearch'
+
+// Not under ['expiry']: the device cache persists that entire namespace.
+const ACCEPTED = ['accepted-renewal-messages'] as const
+const SEND = ['expiry', 'send'] as const
+type Accepted = ReadonlyMap<string, string | null>
 
 const STAGES: readonly ExpiryBoardCard['stage'][] = [
   'needs_action',
@@ -48,6 +54,12 @@ function renewalKey(card: Pick<ExpiryBoardCard, 'employee_id' | 'doc_type' | 'ex
   return `${card.employee_id}:${card.doc_type}:${card.expiry_date}`
 }
 
+function samePreview(card: ExpiryBoardCard, preview: ExpiryBoardCard): boolean {
+  return renewalKey(card) === renewalKey(preview) && card.has_usable_phone &&
+    card.stage === preview.stage && card.stage_since === preview.stage_since &&
+    card.message_text === preview.message_text
+}
+
 export function ExpiryBoard({
   within,
   expiredOnly,
@@ -68,19 +80,29 @@ export function ExpiryBoard({
     has('employees.edit') &&
     has('employees.vault.manage') &&
     has('documents.scan')
-  const [messageKey, setMessageKey] = useState<string | null>(null)
+  const [preview, setPreview] = useState<ExpiryBoardCard | null>(null)
   const [messageClosed, setMessageClosed] = useState(false)
-  // Told, but the card did not move: finishing that must not send the message again. Holds the
-  // card's `stage_since` at sending; a newer one means the server did record the move.
-  const [toldSince, setToldSince] = useState<ReadonlyMap<string, string | null>>(new Map())
+  // List and employee editing unmount the board. Keep accepted sends in the account
+  // cache until the stage is saved. Sign-out removes the cache, including this entry.
+  const { data: toldSince } = useQuery<Accepted>({
+    queryKey: ACCEPTED,
+    queryFn: skipToken,
+    initialData: () => new Map(),
+    gcTime: Infinity,
+  })
+  const sending = useIsMutating({ mutationKey: SEND }) > 0
+  const session = draftSession()
+  const owner = queryClient.getQueryCache().find({ queryKey: ACCEPTED })
+  const stillOwner = () => session === draftSession() &&
+    owner === queryClient.getQueryCache().find({ queryKey: ACCEPTED })
   const [updateOpen, setUpdateOpen] = useState(false)
   const [dragOver, setDragOver] = useState<ExpiryBoardCard['stage'] | null>(null)
 
   const query = useQuery({
     queryKey: ['expiry', 'board', within],
     queryFn: () => api.getExpiryBoard(within),
-    // A date typed on the employee's page moves the card: do not come back to an old board.
-    refetchOnMount: 'always',
+    // Refetch even on a switch back to a recently visited date window.
+    staleTime: 0,
   })
 
   const cards = useMemo(() => {
@@ -93,11 +115,10 @@ export function ExpiryBoard({
     [cards],
   )
 
-  // Always the card as the server last described it, never the copy that was clicked: a renewed
-  // document, a changed date or a withdrawn permission closes the message instead of sending it.
-  const messageCard = (messageKey !== null && canMoveStages && canBroadcast &&
-    query.data?.items.find((card) => renewalKey(card) === messageKey &&
-      (card.stage === 'needs_action' || card.stage === 'told') && card.has_usable_phone)) || null
+  // A reminder can change only stage_since. Never silently switch an open preview
+  // to the newer revision, even if the employee and message text are unchanged.
+  const messageCard = preview && canMoveStages && canBroadcast &&
+    query.data?.items.some((card) => samePreview(card, preview)) ? preview : null
 
   const stageMutation = useMutation({
     mutationFn: (input: StageMoveInput) =>
@@ -109,7 +130,14 @@ export function ExpiryBoard({
         stage: input.stage,
       }),
     onSuccess: (_data, input) => {
-      setToldSince((now) => new Map([...now].filter(([key]) => key !== renewalKey(input.card))))
+      if (!stillOwner()) return
+      queryClient.setQueriesData<Accepted>({ queryKey: ACCEPTED }, (now) => {
+        const key = renewalKey(input.card)
+        if (!now?.has(key)) return now
+        const next = new Map(now)
+        next.delete(key)
+        return next
+      })
       void queryClient.invalidateQueries({ queryKey: ['expiry', 'board'] })
       if (input.silent) return
       toast.success(
@@ -155,6 +183,7 @@ export function ExpiryBoard({
   }
 
   const sendMutation = useMutation({
+    mutationKey: SEND,
     mutationFn: async (card: ExpiryBoardCard): Promise<{ accepted: boolean; error: string | null }> => {
       // Someone may have recorded the renewal while this message was open: ask before sending.
       let latest: ExpiryBoardCard | undefined
@@ -164,11 +193,11 @@ export function ExpiryBoard({
           queryFn: () => api.getExpiryBoard(within),
           staleTime: 0,
         })
-        latest = fresh.items.find((item) => renewalKey(item) === renewalKey(card))
+        latest = fresh.items.find((item) => samePreview(item, card))
       } catch {
         return { accepted: false, error: null }
       }
-      if (!latest?.has_usable_phone || latest.stage !== card.stage || latest.message_text !== card.message_text) {
+      if (!latest || !stillOwner()) {
         return { accepted: false, error: t('expiry.board.messageClosed') }
       }
       const form = new FormData()
@@ -189,22 +218,25 @@ export function ExpiryBoard({
       }
     },
     onSuccess: (result, card) => {
-      setMessageKey(null)
+      if (!stillOwner()) return
+      setPreview(null)
       if (!result.accepted) {
         toast.error(result.error || t('expiry.board.sendFailed'))
         return
       }
       toast.success(t('expiry.board.sent'))
       if (card.stage === 'needs_action' || card.stage === 'told') {
-        setToldSince((now) => new Map(now).set(renewalKey(card), card.stage_since ?? null))
+        queryClient.setQueriesData<Accepted>({ queryKey: ACCEPTED }, (now) =>
+          new Map(now).set(renewalKey(card), card.stage_since ?? null),
+        )
         moveCard(card, 'told', true)
       }
     },
   })
 
   // A message already on its way reports its own result.
-  if (!sendMutation.isPending && messageKey !== null && messageCard === null && query.data !== undefined) {
-    setMessageKey(null)
+  if (!sendMutation.isPending && preview !== null && messageCard === null && query.data !== undefined) {
+    setPreview(null)
     setMessageClosed(true)
   }
 
@@ -313,7 +345,7 @@ export function ExpiryBoard({
                       (card.no_news_days ?? 0) > 7
                     const movable = canMoveStages && card.stage !== 'renewed'
                     const tellable = card.stage === 'needs_action' || card.stage === 'told'
-                    const unfinished = toldSince.has(key) && toldSince.get(key) === (card.stage_since ?? null)
+                    const unfinished = toldSince?.get(key) === (card.stage_since ?? null)
                     const tellReason = !tellable
                       ? null
                       : !canMoveStages
@@ -394,8 +426,8 @@ export function ExpiryBoard({
                               type="button"
                               size="xs"
                               variant="secondary"
-                              onClick={() => { setMessageClosed(false); setMessageKey(key) }}
-                              disabled={sendMutation.isPending}
+                              onClick={() => { setMessageClosed(false); setPreview(card) }}
+                              disabled={sending}
                             >
                               <MessageSquare className="size-3.5" aria-hidden />
                               {card.stage === 'needs_action'
@@ -529,7 +561,7 @@ export function ExpiryBoard({
       <DialogRoot
         open={messageCard !== null}
         onOpenChange={(open) => {
-          if (!open && !sendMutation.isPending) setMessageKey(null)
+          if (!open && !sendMutation.isPending) setPreview(null)
         }}
       >
         {messageCard && (
@@ -553,7 +585,7 @@ export function ExpiryBoard({
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => setMessageKey(null)}
+                onClick={() => setPreview(null)}
                 disabled={sendMutation.isPending}
               >
                 {t('common.cancel')}

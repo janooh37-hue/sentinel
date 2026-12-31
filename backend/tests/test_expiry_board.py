@@ -235,8 +235,9 @@ def test_a_document_nobody_moved_still_shows_as_renewed(db_session: Session) -> 
     employee.updated_at = _at(_TODAY - timedelta(days=1))
     db_session.commit()
 
-    out = expiry_board_service.board(db_session, today=_TODAY)
-    assert [(c.employee_id, c.stage) for c in out.items] == [("G13", "renewed")]
+    for within in (90, 3650):
+        out = expiry_board_service.board(db_session, today=_TODAY, within=within)
+        assert [(c.employee_id, c.stage) for c in out.items] == [("G13", "renewed")]
 
 
 @pytest.mark.parametrize(

@@ -248,6 +248,10 @@ def board(db: Session, *, today: date | None = None, within: int = 90) -> Expiry
             continue
         doc_type = item.doc_type
         key = (item.employee_id, doc_type)
+        # "All dates" includes years ahead. A recent renewal is not actionable
+        # again until the replacement enters the tracking window.
+        if key in renewed and item.days_remaining > _TRACK_DAYS and key not in active:
+            continue
         employee = by_id.get(item.employee_id)
         if employee is None:
             continue

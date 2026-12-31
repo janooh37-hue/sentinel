@@ -11,7 +11,8 @@ from __future__ import annotations
 import base64
 import logging
 import os
-from datetime import timedelta
+import ssl
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -24,14 +25,16 @@ from py_vapid import Vapid
 from sqlalchemy import delete, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from urllib3.exceptions import MaxRetryError, NewConnectionError, ProtocolError
+from urllib3.exceptions import SSLError as TransportSSLError
 
 from app.api.deps import COOKIE_NAME
 from app.core.roles import INMATE_REPORTER_ROLE
 from app.core.security import hash_token
-from app.db.models import AuthSession, PushSubscription
+from app.db.models import AuthSession, Employee, PushSubscription
 from app.db.session import get_db
 from app.main import create_app
-from app.services import auth_service, push_service
+from app.services import auth_service, expiry_reminder_service, push_service
 from tests.conftest import make_user
 
 _WNS_TOKEN = "wns-secret-channel-token"
@@ -297,6 +300,75 @@ def test_push_does_not_follow_a_redirect_and_has_a_time_limit(
     assert seen[0][1] is not None
 
 
+@pytest.mark.parametrize("fault", ["lost_reply", "dead_device", "accepted_then_dead"])
+def test_expiry_retries_only_if_no_device_could_have_received_the_push(
+    db_session: Session, vapid_key: None, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    today = date(2026, 12, 30)
+    user_id = make_user(db_session).id
+    db_session.add(Employee(id="G1", name_en="Test", passport_expiry=today))
+    _subscribe(db_session, user_id, _FCM)
+    if fault != "lost_reply":
+        _subscribe(db_session, user_id, _WNS)
+    attempts: list[str] = []
+
+    def post(endpoint: str, **kwargs: object) -> requests.Response:
+        attempts.append(endpoint)
+        if fault == "lost_reply":
+            raise requests.ConnectionError(
+                ProtocolError("Connection aborted", ConnectionResetError())
+            )
+        if endpoint == (_FCM if fault == "dead_device" else _WNS):
+            return _response(410)
+        return _response(201)
+
+    execute = db_session.execute
+
+    def busy_delete(stmt: Any, *args: Any, **kwargs: Any) -> Any:
+        if getattr(stmt, "is_delete", False) and stmt.table.name == "push_subscriptions":
+            raise OperationalError("delete", {}, Exception("database is locked"))
+        return execute(stmt, *args, **kwargs)
+
+    monkeypatch.setattr(push_service._PushSession, "post", staticmethod(post))
+    with monkeypatch.context() as patch:
+        patch.setattr(db_session, "execute", busy_delete)
+        expiry_reminder_service.send_due_reminders(db_session, today=today)
+    expiry_reminder_service.send_due_reminders(db_session, today=today)
+    if fault == "dead_device":
+        assert attempts.count(_WNS) == 1
+    else:
+        assert attempts.count(_FCM) == 1
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        requests.exceptions.ProxyError("proxy unavailable"),
+        requests.exceptions.SSLError(
+            MaxRetryError(None, _FCM, TransportSSLError(ssl.SSLCertVerificationError()))
+        ),
+    ],
+)
+def test_expiry_retries_after_a_failed_handshake(
+    db_session: Session, vapid_key: None, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    today = date(2026, 12, 30)
+    user_id = make_user(db_session).id
+    db_session.add(Employee(id="G1", name_en="Test", passport_expiry=today))
+    _subscribe(db_session, user_id, _FCM)
+
+    def offline(endpoint: str, **kwargs: object) -> requests.Response:
+        raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(push_service._PushSession, "post", staticmethod(offline))
+        first = expiry_reminder_service.send_due_reminders(db_session, today=today)
+    sent = _push_services(monkeypatch)
+    for _ in range(2):
+        expiry_reminder_service.send_due_reminders(db_session, today=today)
+    assert (first.failed, len(sent)) == (1, 1)
+
+
 def test_a_slow_push_service_does_not_block_the_other_devices(
     db_session: Session,
     vapid_key: None,
@@ -331,7 +403,8 @@ def test_an_outage_is_reported_only_when_no_device_got_the_push(
     def offline(endpoint: str, **kwargs: object) -> requests.Response:
         if fcm_works and endpoint == _FCM:
             return _response(201)
-        raise requests.ConnectionError(f"no route: {endpoint}")
+        cause = NewConnectionError(None, "no route")
+        raise requests.ConnectionError(MaxRetryError(None, endpoint, cause))
 
     monkeypatch.setattr(push_service._PushSession, "post", staticmethod(offline))
     if fcm_works:
@@ -350,7 +423,7 @@ def test_a_push_that_may_have_arrived_is_not_sent_again(
     _subscribe(db_session, user.id, _WNS)
 
     def fail(endpoint: str, **kwargs: object) -> requests.Response:
-        raise requests.ReadTimeout if endpoint == _FCM else requests.ConnectionError
+        raise requests.ReadTimeout if endpoint == _FCM else requests.ConnectTimeout
 
     monkeypatch.setattr(push_service._PushSession, "post", staticmethod(fail))
     # Returning, not raising, lets the notifier mark the item as sent.

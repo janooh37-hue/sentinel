@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import contextlib
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db.models import Employee, ExpiryFollowup, UserPermission
 from app.services import expiry_reminder_service, scheduler_service
 from app.services.push_service import PushOutcome
@@ -250,6 +252,30 @@ def test_a_busy_database_does_not_cost_an_undelivered_person_the_day(
     for _hour in range(2):
         assert expiry_reminder_service.send_due_reminders(db_session, today=_TODAY).failed == 1
     assert len(attempts) == 2
+
+
+def test_a_lock_that_outlasts_both_deletes_recovers_the_next_hour(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
+    _viewer(db_session, "viewer@x.ae")
+    _employee(db_session, "G1", uae=_TODAY)
+    pushes = _capture_pushes(monkeypatch)
+
+    def locked(*args: Any) -> None:
+        raise OperationalError("delete", {}, Exception("database is locked"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(expiry_reminder_service.push_service, "prune_sent", locked)
+        patch.setattr(
+            expiry_reminder_service.push_service,
+            "deliver_to_user",
+            lambda *a, **kw: PushOutcome(rejected=1, started=True),
+        )
+        assert expiry_reminder_service.send_due_reminders(db_session, today=_TODAY).failed == 1
+    for _hour in range(7):
+        expiry_reminder_service.send_due_reminders(db_session, today=_TODAY)
+    assert len(pushes) == 1
 
 
 def test_scheduler_reports_failure_and_registers_at_0920_dubai(

@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import ssl
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -26,6 +27,8 @@ import requests
 from pywebpush import WebPushException, webpush
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
+from urllib3.exceptions import MaxRetryError, NewConnectionError
+from urllib3.exceptions import SSLError as TransportSSLError
 
 from app.core import vapid
 from app.core.roles import INMATE_REPORTER_ROLE
@@ -157,8 +160,20 @@ class PushOutcome:
     unreachable: int = 0
     # No answer in time: it may have been accepted.
     uncertain: int = 0
-    # A push has been handed to the network: a later error no longer means nobody got it.
+    # At least one device may have received the push, even if bookkeeping raises.
     started: bool = False
+
+
+def _never_connected(error: requests.RequestException) -> bool:
+    # A ConnectionError can also mean a reset while reading the response.
+    if isinstance(error, (requests.ConnectTimeout, requests.exceptions.ProxyError)):
+        return True
+    cause = error.args[0] if error.args else None
+    if isinstance(cause, MaxRetryError):
+        cause = cause.reason
+    if isinstance(cause, TransportSSLError) and cause.args:
+        cause = cause.args[0]
+    return isinstance(cause, (NewConnectionError, ssl.SSLCertVerificationError))
 
 
 def send_to_user(
@@ -232,6 +247,7 @@ def deliver_to_user(
         data = json.dumps({"title": title, "body": body, "url": url})
         try:
             with _PushSession() as http:
+                private_key = vapid.private_pem_path()
                 outcome.started = True
                 webpush(
                     subscription_info={
@@ -239,7 +255,7 @@ def deliver_to_user(
                         "keys": {"p256dh": s.p256dh, "auth": s.auth},
                     },
                     data=data,
-                    vapid_private_key=vapid.private_pem_path(),
+                    vapid_private_key=private_key,
                     vapid_claims={"sub": _VAPID_SUB},
                     timeout=_PUSH_TIMEOUT_SECONDS,
                     ttl=_PUSH_TTL_SECONDS,
@@ -256,11 +272,15 @@ def deliver_to_user(
             # One slow service must not cost the user's other devices the push.
             # The exception text holds the device's channel token: log its type.
             log.warning("push: send failed for sub %s: %s", s.id, type(e).__name__)
-            if isinstance(e, requests.ConnectionError):
+            if _never_connected(e):
                 outcome.unreachable += 1
+                outcome.started = bool(outcome.delivered or outcome.uncertain)
             else:
                 outcome.uncertain += 1
         except WebPushException as e:
+            # This endpoint did not accept it. A failed 410 cleanup must not
+            # hide an untried phone, nor undo a prior success on another one.
+            outcome.started = bool(outcome.delivered or outcome.uncertain)
             resp = getattr(e, "response", None)
             code = getattr(resp, "status_code", None)
             if code in (404, 410):

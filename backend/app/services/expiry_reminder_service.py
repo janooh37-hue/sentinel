@@ -7,17 +7,18 @@ reaches exactly 14 days without news.
 
 from __future__ import annotations
 
-import contextlib
 import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.core.clock import ORGANIZATION_TIMEZONE
-from app.db.models import Employee, ExpiryFollowup, User
+from app.db.models import Employee, ExpiryFollowup, PushSent, User
 from app.schemas.employee import WORKING_STATUSES
 from app.services import expiry_board_service, perm_service, push_service
 
@@ -88,14 +89,50 @@ def _messages(documents: int, followups: int) -> dict[str, tuple[str, str]]:
     return {"en": (_TITLE, "\n".join(en)), "ar": (_TITLE, "\n".join(ar))}
 
 
-def _allow_retry(db: Session, user_id: int) -> None:
-    """Nothing arrived, so the next hourly run may try this person again."""
-    try:
-        push_service.prune_sent(db, user_id, _SENT_KIND, set())
-    except OperationalError:
-        # Another writer was busy: once more, or the whole day would be lost.
-        db.rollback()
-        push_service.prune_sent(db, user_id, _SENT_KIND, set())
+def _retry_marker(claim: PushSent) -> Path:
+    # Empty file, no message data. A replacement claim (even with a reused
+    # SQLite row id) must never inherit permission to resend.
+    stamp = claim.created_at.strftime("%Y%m%d%H%M%S%f")
+    return get_settings().data_dir / "expiry-retries" / f"{claim.id}-{stamp}"
+
+
+def _claim_for(db: Session, user_id: int, ref: str) -> PushSent | None:
+    return db.scalar(select(PushSent).filter_by(user_id=user_id, kind=_SENT_KIND, ref=ref))
+
+
+def _allow_retry(db: Session, user_id: int, ref: str) -> None:
+    """Only a confirmed non-delivery may release a daily claim."""
+    for _ in range(2):
+        try:
+            push_service.prune_sent(db, user_id, _SENT_KIND, set())
+            return
+        except OperationalError:
+            db.rollback()
+    # SQLite is still busy. Carry the release across scheduler sessions and
+    # restarts without holding a database write lock during a network call.
+    claim = _claim_for(db, user_id, ref)
+    if claim is not None:
+        marker = _retry_marker(claim)
+        marker.parent.mkdir(exist_ok=True)
+        marker.touch()
+        log.error("expiry reminders: deferred release of claim %s", claim.id)
+
+
+def _already_sent(db: Session, user_id: int, ref: str) -> bool:
+    claim = _claim_for(db, user_id, ref)
+    if claim is None:
+        return False
+    marker = _retry_marker(claim)
+    if not marker.is_file():
+        return True
+    db.execute(
+        delete(PushSent).filter_by(
+            id=claim.id, created_at=claim.created_at, user_id=user_id, kind=_SENT_KIND, ref=ref
+        )
+    )
+    db.commit()
+    marker.unlink(missing_ok=True)
+    return False
 
 
 def send_due_reminders(db: Session, *, today: date) -> ExpiryReminderResult:
@@ -109,30 +146,38 @@ def send_due_reminders(db: Session, *, today: date) -> ExpiryReminderResult:
     ref = today.isoformat()
     sent = 0
     failed = 0
-    for user in recipients(db):
-        user_id = user.id
+    # A rollback expires ORM objects, including the next recipient.
+    for user_id in [user.id for user in recipients(db)]:
         outcome = push_service.PushOutcome()
         claimed = False
         try:
-            if ref in push_service.sent_refs_by_kind(db, user_id).get(_SENT_KIND, set()):
+            if _already_sent(db, user_id, ref):
                 continue
             # Written first: whatever goes wrong after the push is out, it is not sent twice.
             push_service.mark_sent(db, user_id, _SENT_KIND, [ref])
             claimed = True
             outcome = push_service.deliver_to_user(db, user_id, messages, _URL, outcome=outcome)
-            if not outcome.delivered and not outcome.uncertain:
-                _allow_retry(db, user_id)
         except Exception:
             db.rollback()
             log.exception("expiry reminders: push failed for user %s", user_id)
-            if claimed and not outcome.started:
-                with contextlib.suppress(OperationalError):
-                    _allow_retry(db, user_id)
-            failed += 1
-            continue
-        if outcome.delivered:
-            sent += 1
-        elif outcome.rejected or outcome.unreachable:
+            if not claimed or outcome.started:
+                failed += 1
+                continue
+            missed = True
+        else:
+            if outcome.delivered:
+                sent += 1
+                continue
+            if outcome.uncertain:
+                continue
+            missed = bool(outcome.rejected or outcome.unreachable)
+        try:
+            _allow_retry(db, user_id, ref)
+        except (OperationalError, OSError):
+            db.rollback()
+            log.exception("expiry reminders: cannot release claim for user %s", user_id)
+            missed = True
+        if missed:
             failed += 1
     return ExpiryReminderResult(sent=sent, failed=failed, documents=documents, followups=followups)
 
