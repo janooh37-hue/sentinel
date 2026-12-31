@@ -1,16 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { api, ApiError, type EmployeeRequest } from '@/lib/api'
+import { forgetAccountData } from '@/lib/accountData'
 import { createQueryCache } from '@/lib/deviceCache'
 import i18n from '@/lib/i18n'
 import { EmployeeRequestsPage } from './EmployeeRequestsPage'
 
 const denied = vi.hoisted(() => new Set<string>())
-vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: { id: 7 } }) }))
+const auth = vi.hoisted(() => ({ userId: 7 }))
+vi.mock('@/lib/authContext', () => ({ useAuth: () => ({ user: { id: auth.userId } }) }))
 vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => !denied.has(cap) }) }))
 
 const request: EmployeeRequest = {
@@ -39,6 +41,16 @@ function OpenedForm() {
   return <output>{JSON.stringify({ to: pathname + search, state })}</output>
 }
 
+function EmployeeFile() {
+  const { id } = useParams()
+  return (
+    <div>
+      <p>Employee file {id}</p>
+      <Link to="/">Back to requests</Link>
+    </div>
+  )
+}
+
 function show(
   row: EmployeeRequest,
   options: { client?: QueryClient; readiness?: typeof readiness } = {},
@@ -50,22 +62,24 @@ function show(
   vi.spyOn(api, 'listEmployeeRequests').mockResolvedValue({ items: [row] })
   vi.spyOn(api, 'getEmployeePageLink').mockResolvedValue({ url: 'https://helpdesk.test/', can_send: true })
   vi.spyOn(api, 'getEmployeePageReadiness').mockResolvedValue(options.readiness ?? readiness)
-  render(
+  const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <Routes>
           <Route path="/" element={<EmployeeRequestsPage />} />
           <Route path="/services/:slug" element={<OpenedForm />} />
+          <Route path="/employees/:id" element={<EmployeeFile />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   )
-  return { client }
+  return { client, view }
 }
 
 beforeEach(async () => {
   vi.restoreAllMocks()
   denied.clear()
+  auth.userId = 7
   await i18n.changeLanguage('en')
 })
 
@@ -245,6 +259,111 @@ it('clears the identity check when the displayed phone changes, including to no 
   expect(await screen.findByRole('checkbox', { name: /I saw the employee/ })).toBeChecked()
   await user.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(screen.getByRole('button', { name: 'Accept and open the form' })).toBeEnabled()
+})
+
+it('keeps an unsent decline reason across filters, pages and the employee file', async () => {
+  const user = userEvent.setup()
+  const second = { ...request, id: 6, employee_name_en: 'Second Person' }
+  const { client } = show(request)
+  await screen.findByText('Huda Kareem')
+  vi.mocked(api.listEmployeeRequests).mockImplementation(async (status, page = 1) => {
+    if (status !== 'pending') return { items: [] }
+    return page === 1 ? { items: [request], next_page: 2 } : { items: [second] }
+  })
+  await act(() => client.invalidateQueries({ queryKey: ['employee-requests', 'pending', 1], exact: true }))
+  await screen.findByRole('button', { name: 'Next' })
+
+  await user.click(screen.getByRole('button', { name: 'Decline' }))
+  await user.type(screen.getByRole('textbox', { name: /Reason/ }), 'Please call back')
+
+  // Filter hides the row, then brings it back.
+  await user.click(screen.getByRole('button', { name: 'Accepted' }))
+  expect(await screen.findByText('No requests here.')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Waiting' }))
+  expect(await screen.findByText('Huda Kareem')).toBeVisible()
+  expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Please call back')
+
+  // Paging away to another request keeps this request's draft only.
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  expect(await screen.findByText('Second Person')).toBeVisible()
+  expect(screen.queryByRole('textbox', { name: /Reason/ })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Previous' }))
+  expect(await screen.findByText('Huda Kareem')).toBeVisible()
+  expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Please call back')
+
+  // Opening the employee file and returning restores the draft too.
+  await user.click(screen.getByRole('link', { name: 'Huda Kareem' }))
+  expect(await screen.findByText('Employee file G9004')).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Back to requests' }))
+  await screen.findByText('Huda Kareem')
+  expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('Please call back')
+})
+
+it('keeps decline drafts per account, keeps them off disk and drops them on sign-out', async () => {
+  const user = userEvent.setup()
+  const { client, view } = show(request)
+  await screen.findByText('Huda Kareem')
+  await user.click(screen.getByRole('button', { name: 'Decline' }))
+  await user.type(screen.getByRole('textbox', { name: /Reason/ }), 'Confidential note')
+  const stored = () => Array.from({ length: localStorage.length }, (_, index) => {
+    const key = localStorage.key(index) ?? ''
+    return `${key}=${localStorage.getItem(key) ?? ''}`
+  }).join('|')
+  expect(stored()).not.toContain('Confidential note')
+
+  // Another account never sees this account's draft.
+  await user.click(screen.getByRole('link', { name: 'Huda Kareem' }))
+  expect(await screen.findByText('Employee file G9004')).toBeVisible()
+  auth.userId = 8
+  await user.click(screen.getByRole('link', { name: 'Back to requests' }))
+  await screen.findByText('Huda Kareem')
+  expect(screen.queryByRole('textbox', { name: /Reason/ })).not.toBeInTheDocument()
+
+  // Sign-out removes the draft from the in-memory cache as well.
+  view.unmount()
+  forgetAccountData(client)
+  auth.userId = 7
+  show(request, { client })
+  await screen.findByText('Huda Kareem')
+  expect(screen.queryByRole('textbox', { name: /Reason/ })).not.toBeInTheDocument()
+})
+
+it('drops a decline draft after the request is declined', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(api, 'declineEmployeeRequest').mockResolvedValue({ ...request, status: 'declined' })
+  const { client } = show(request)
+  await screen.findByText('Huda Kareem')
+  await user.click(screen.getByRole('button', { name: 'Decline' }))
+  await user.type(screen.getByRole('textbox', { name: /Reason/ }), 'Please call back')
+  vi.mocked(api.listEmployeeRequests).mockResolvedValue({ items: [] })
+  await user.click(screen.getByRole('button', { name: 'Decline' }))
+  expect(await screen.findByText('No requests here.')).toBeVisible()
+  vi.mocked(api.listEmployeeRequests).mockResolvedValue({ items: [request] })
+  await act(() => client.invalidateQueries({ queryKey: ['employee-requests', 'pending', 1], exact: true }))
+  await screen.findByText('Huda Kareem')
+  expect(screen.queryByRole('textbox', { name: /Reason/ })).not.toBeInTheDocument()
+})
+
+it('keeps the next employee number when an earlier link send succeeds', async () => {
+  const user = userEvent.setup()
+  const first = Promise.withResolvers<void>()
+  const send = vi.spyOn(api, 'sendEmployeePageLink').mockReturnValueOnce(first.promise)
+  show(request)
+  const input = await screen.findByRole('textbox', { name: 'Employee number' })
+  await user.type(input, 'G9004')
+  await user.click(screen.getByRole('button', { name: 'Send the link by WhatsApp' }))
+  await user.clear(input)
+  await user.type(input, 'G9005')
+  await act(async () => {
+    first.resolve()
+  })
+  expect(input).toHaveValue('G9005')
+  expect(send).toHaveBeenCalledWith('G9004')
+
+  send.mockResolvedValue(undefined)
+  await user.click(screen.getByRole('button', { name: 'Send the link by WhatsApp' }))
+  await waitFor(() => expect(input).toHaveValue(''))
+  expect(send).toHaveBeenLastCalledWith('G9005')
 })
 
 it('shows request timestamps in the organization time zone, not the device zone', async () => {

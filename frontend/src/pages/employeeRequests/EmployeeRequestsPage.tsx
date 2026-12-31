@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { notificationCountsOptions } from '@/hooks/useNotificationStream'
 import { api, apiErrorMessage, type EmployeeRequest, type EmployeeRequestStatus } from '@/lib/api'
+import { lostAccess } from '@/pages/employees/useScopedRead'
 import { useAuth } from '@/lib/authContext'
 import { bidi, ltr } from '@/lib/bidi'
 import { isQuickActionAllowed } from '@/lib/dashboardLayout'
@@ -25,6 +26,8 @@ import { cn } from '@/lib/utils'
 
 type Details = Record<string, string | null | undefined>
 type Prefill = Record<string, string | null | undefined>
+type DeclineDraft = { declining: boolean; reason: string }
+const DECLINE_DRAFT = 'employee-request-decline-draft'
 const FILTERS: (EmployeeRequestStatus | undefined)[] = ['pending', 'accepted', 'declined', undefined]
 
 /** The office form that finishes each service. Answers with the form's own field names pass as they are. */
@@ -85,6 +88,7 @@ async function formTarget(request: EmployeeRequest, ownerId: number) {
 
 export function EmployeeRequestsPage(): React.JSX.Element {
   const { t } = useTranslation()
+  const { user } = useAuth()
   const qc = useQueryClient()
   const [status, setStatus] = useState<EmployeeRequestStatus | undefined>('pending')
   const [page, setPage] = useState(1)
@@ -108,7 +112,8 @@ export function EmployeeRequestsPage(): React.JSX.Element {
     })
     qc.removeQueries({ queryKey: ['employee-page-link'] })
     qc.removeQueries({ queryKey: ['employee-page-readiness'] })
-  }, [refused, qc, status, page])
+    qc.removeQueries({ queryKey: [DECLINE_DRAFT, user?.id] })
+  }, [refused, qc, status, page, user?.id])
   const items = refused ? undefined : read.data?.items
   const nextPage = read.data?.next_page
   return (
@@ -154,7 +159,7 @@ export function EmployeeRequestsPage(): React.JSX.Element {
             ) : (
               items && (
                 <ul className="divide-y divide-hairline overflow-hidden rounded-xl border border-border bg-surface">
-                  {items.map((request) => <RequestRow key={request.id} request={request} />)}
+                  {items.map((request) => <RequestRow key={`${user?.id ?? ''}:${request.id}`} request={request} />)}
                 </ul>
               )
             )}
@@ -189,8 +194,10 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
   const { user } = useAuth()
   const qc = useQueryClient()
   const { has } = useCapabilities()
-  const [declining, setDeclining] = useState(false)
-  const [reason, setReason] = useState('')
+  const draftKey = [DECLINE_DRAFT, user?.id, request.id] as const
+  const heldDraft = qc.getQueryData<DeclineDraft>(draftKey)
+  const [declining, setDeclining] = useState(heldDraft?.declining ?? false)
+  const [reason, setReason] = useState(heldDraft?.reason ?? '')
   const [confirmedPhone, setConfirmedPhone] = useState<string | null | undefined>(undefined)
   const isAr = i18n.language.startsWith('ar')
   const d = request.details as Details
@@ -218,6 +225,15 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
     }).format(new Date(dateOnly ? `${value}T12:00:00Z` : value))
     return bidi(text)
   }
+  const holdDraft = (next: DeclineDraft) => {
+    if (next.declining || next.reason) qc.setQueryData(draftKey, next)
+    else qc.removeQueries({ queryKey: draftKey, exact: true })
+  }
+  const discardDraft = () => {
+    setDeclining(false)
+    setReason('')
+    qc.removeQueries({ queryKey: draftKey, exact: true })
+  }
   const settled = () => {
     void qc.invalidateQueries({ queryKey: ['employee-requests'] })
     void qc.invalidateQueries({ queryKey: ['today'] })
@@ -234,6 +250,7 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
   const accept = useMutation({
     mutationFn: () => api.acceptEmployeeRequest(request.id, identified),
     onSuccess: () => {
+      discardDraft()
       if (saves) {
         void qc.invalidateQueries({ queryKey: ['employees'] })
         void qc.invalidateQueries({ queryKey: ['employee', request.employee_id] })
@@ -243,13 +260,22 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
       toast.success(t(saves ? 'employeeRequests.saved' : 'employeeRequests.accepted'))
       if (hasForm) openForm.mutate()
     },
-    onError: (error) => toast.error(apiErrorMessage(error, errorKey)),
+    onError: (error) => {
+      if (lostAccess(error)) discardDraft()
+      toast.error(apiErrorMessage(error, errorKey))
+    },
     onSettled: settled,
   })
   const decline = useMutation({
     mutationFn: () => api.declineEmployeeRequest(request.id, reason.trim()),
-    onSuccess: () => toast.success(t('employeeRequests.declined')),
-    onError: (error) => toast.error(apiErrorMessage(error, errorKey)),
+    onSuccess: () => {
+      discardDraft()
+      toast.success(t('employeeRequests.declined'))
+    },
+    onError: (error) => {
+      if (lostAccess(error)) discardDraft()
+      toast.error(apiErrorMessage(error, errorKey))
+    },
     onSettled: settled,
   })
   const busy = accept.isPending || decline.isPending || openForm.isPending
@@ -427,10 +453,24 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
               aria-label={t('employeeRequests.reason')}
               placeholder={t('employeeRequests.reason')}
               value={reason}
-              onChange={(event) => setReason(event.target.value)}
+              onChange={(event) => {
+                const next = event.target.value
+                setReason(next)
+                holdDraft({ declining, reason: next })
+              }}
             />
             <Button type="submit" variant="destructive" disabled={!reason.trim() || busy}>{t('employeeRequests.declineConfirm')}</Button>
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => setDeclining(false)}>{t('common.cancel')}</Button>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setDeclining(false)
+                holdDraft({ declining: false, reason })
+              }}
+            >
+              {t('common.cancel')}
+            </Button>
           </form>
         )}
       </div>
@@ -442,7 +482,15 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
               {t(isPhone ? 'employeeRequests.acceptPhone' : hasForm ? 'employeeRequests.acceptOpen' : saves ? 'employeeRequests.acceptSave' : form ? 'employeeRequests.accept' : 'employeeRequests.acceptDone')}
             </Button>
           )}
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setDeclining(true)}>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => {
+              setDeclining(true)
+              holdDraft({ declining: true, reason })
+            }}
+          >
             <X className="size-4" aria-hidden />
             {t('employeeRequests.decline')}
           </Button>
@@ -496,9 +544,9 @@ function SendLinkForm(): React.JSX.Element {
   const { t } = useTranslation()
   const [number, setNumber] = useState('')
   const send = useMutation({
-    mutationFn: () => api.sendEmployeePageLink(number.trim()),
-    onSuccess: () => {
-      setNumber('')
+    mutationFn: (employeeNumber: string) => api.sendEmployeePageLink(employeeNumber),
+    onSuccess: (_result, employeeNumber) => {
+      setNumber((current) => (current.trim() === employeeNumber ? '' : current))
       toast.success(t('employeeRequests.sent'))
     },
     onError: (error) => toast.error(apiErrorMessage(error, errorKey)),
@@ -508,7 +556,7 @@ function SendLinkForm(): React.JSX.Element {
       className="space-y-2 border-t border-hairline pt-3"
       onSubmit={(event) => {
         event.preventDefault()
-        if (number.trim() && !send.isPending) send.mutate()
+        if (number.trim() && !send.isPending) send.mutate(number.trim())
       }}
     >
       <label className="block text-xs text-muted-foreground">
