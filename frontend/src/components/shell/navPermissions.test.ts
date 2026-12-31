@@ -10,6 +10,7 @@ import {
 
 const expectedPrimaryCaps: Record<string, string | undefined> = {
   '/': undefined,
+  '/today': 'app.access',
   '/employees': 'employees.view',
   '/vehicles': 'vehicles.view',
   '/holdings': undefined,

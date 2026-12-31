@@ -8,7 +8,7 @@
  *
  * Photo upload button (camera icon) is copied from the old EmployeeHero pattern.
  * A real photo is an `EmployeePhotoPreview`: hover or focus enlarges it, a
- * click or tap opens it full size. The initials tile has nothing to enlarge.
+ * click or tap opens it full size. The default picture has nothing to enlarge.
  * Gate: profile edit & camera need `employees.edit`; number correction needs
  * `employees.change_id`. The time sheet is hidden without `timesheet.view`.
  * Create document needs `documents.generate` + a paper capability, and Add leave
@@ -33,6 +33,7 @@ import { pickEmployeeName } from '@/lib/employeeName'
 import { pickPosition } from '@/lib/employeePosition'
 import { canOpenPapers } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import { PendingDepartureBadge } from '@/components/employees/PendingDepartureBadge'
 import { statusDetailText } from '@/components/employees/statusDetail'
 import { useEmployeePhoto } from '@/components/employees/useEmployeePhoto'
@@ -46,16 +47,6 @@ const STATUS_DOT_CLS: Record<EmployeeStatus, string> = {
   Terminated: 'bg-destructive',
   Transferred: 'bg-info',
   Loaned: 'bg-success',
-}
-
-/** First letters of the first two space-separated name parts — avatar fallback. */
-function cardInitials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? '')
-    .join('')
 }
 
 /**
@@ -175,9 +166,9 @@ export function EmployeeIdCard({
           ) : (
             <div
               aria-hidden
-              className="flex h-20 w-20 items-center justify-center rounded-[14px] bg-white/15 text-[1.5em] font-bold ring-2 ring-white/20"
+              className="h-20 w-20 overflow-hidden rounded-[14px] ring-2 ring-white/20"
             >
-              {cardInitials(name)}
+              <DefaultAvatar />
             </div>
           )}
           {canEdit && (

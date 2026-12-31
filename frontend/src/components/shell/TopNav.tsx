@@ -44,11 +44,11 @@ export function TopNav({ onLock, onOpenSettings, onSignOut }: TopNavProps): Reac
   const destinations = role && scopedDestinations(role, has)
   const replaceEmployees = !scoped && !has('employees.view') && canOpenDutyLocations(has)
   const navItems = NAV_ITEMS
-    .filter(item => destinations ? destinations.includes(item.to) : item.group === 'desk')
+    .filter(item => destinations ? destinations.includes(item.to) : item.group === 'desk' && !item.menuOnly)
     .map(item => replaceEmployees && item.to === '/employees' ? DUTY_LOCATIONS_NAV_ITEM : item)
     .filter(item => isNavEntryAllowed(item, has, scoped))
   const activeSection = !scoped && NAV_ITEMS.find(item =>
-    item.group === 'operations' && isNavEntryAllowed(item, has) &&
+    (item.group === 'operations' || item.menuOnly) && isNavEntryAllowed(item, has) &&
     (pathname === item.to || pathname.startsWith(`${item.to}/`)))
 
   // The strip scrolls independently at tablet widths, on mouse as well as touch.

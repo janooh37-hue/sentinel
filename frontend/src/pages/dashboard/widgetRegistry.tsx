@@ -22,6 +22,7 @@ import { WorkforcePulseWidget } from './widgets/WorkforcePulseWidget'
 import { PunchLogWidget } from './widgets/PunchLogWidget'
 import { StoreExpiringWidget } from './widgets/StoreExpiringWidget'
 import { StoreLowStockWidget } from './widgets/StoreLowStockWidget'
+import { TodayWidget } from './widgets/TodayWidget'
 import type { WidgetProps } from './widgets/types'
 
 export interface WidgetAvailabilityContext {
@@ -41,6 +42,7 @@ const leaves = ({ has }: WidgetAvailabilityContext) => has('leaves.view')
 const employees = ({ has }: WidgetAvailabilityContext) => has('employees.view')
 
 export const widgetRegistry: Record<WidgetId, WidgetRegistration> = {
+  today: { titleKey: 'nav.today', source: 'today', available: ({ has }) => has('app.access'), Component: TodayWidget },
   pending: { titleKey: 'dashboard.widgets.pending.title', source: 'records', available: books, Component: MyDocumentsWidget },
   workspace: { titleKey: 'dashboard.widgets.workspace.title', source: 'employees', available: employees, Component: WorkforceWidget },
   waiting_approvals: { titleKey: 'dashboard.widgets.waiting_approvals.title', source: 'approvals', available: ({ approvalSummary }) => (approvalSummary?.available_received_kinds?.length ?? 0) > 0, Component: WaitingApprovalsWidget },

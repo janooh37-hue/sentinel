@@ -70,7 +70,7 @@ const HOME_GROUPS = ['services', 'work', 'people', 'operations'] as const
 type HomeGroup = (typeof HOME_GROUPS)[number]
 const HOME_GROUP: Record<WidgetSource, HomeGroup> = {
   services: 'services',
-  approvals: 'work', records: 'work', ledger: 'work',
+  today: 'work', approvals: 'work', records: 'work', ledger: 'work',
   employees: 'people', leaves: 'people', workforce: 'people',
   permits: 'operations', store: 'operations',
 }

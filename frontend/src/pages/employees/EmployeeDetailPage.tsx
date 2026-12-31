@@ -21,6 +21,7 @@ import { useUrlOverlay } from '@/lib/urlState'
 import {
   DocumentViewerDialog,
 } from '@/components/ui/document-viewer-dialog'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 import { statusDetailText } from '@/components/employees/statusDetail'
 import { ApiError, api } from '@/lib/api'
 import type { EmployeeStatus } from '@/lib/api'
@@ -38,6 +39,7 @@ import { useEmployeeSheetDownload } from '@/pages/timesheet/useTimesheet'
 
 import { EmployeeGapsCard } from './EmployeeGapsCard'
 import { EmployeeLoadError } from './EmployeeLoadError'
+import { EmployeeNotes } from './EmployeeNotes'
 import { EmployeeIdCard } from './EmployeeIdCard'
 import type { Tab } from './EmployeeTabChips'
 import { EmployeeTabChips } from './EmployeeTabChips'
@@ -106,15 +108,6 @@ function formatCompactDays(days: number, language: string): string {
   } catch {
     return String(days)
   }
-}
-
-function compactInitials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? '')
-    .join('')
 }
 
 function tabFromSearch(params: URLSearchParams): Tab {
@@ -346,12 +339,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <span
-                        aria-hidden
-                        className="flex h-full w-full items-center justify-center text-sm font-bold"
-                      >
-                        {compactInitials(name)}
-                      </span>
+                      <DefaultAvatar />
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
@@ -495,6 +483,7 @@ export function EmployeeDetailPage(): React.JSX.Element {
 
           {/* Main column — chip tabs + active tab body */}
           <div className="min-w-0" key={data.employee.id}>
+            <EmployeeNotes employeeId={data.employee.id} />
             <EmployeeTabChips
               active={tab}
               counts={{

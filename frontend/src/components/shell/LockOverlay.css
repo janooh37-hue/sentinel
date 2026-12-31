@@ -182,15 +182,6 @@ body:has([data-lock-overlay='true']) :is([data-sileo-viewport], [data-toast-anno
   height: auto;
   aspect-ratio: 1;
   margin-block: 1.25rem 0.875rem;
-  font-size: 1.625rem;
-  font-weight: 700;
-  color: #102a44;
-  background: #d4f2ef;
-}
-
-.lock-avatar > span {
-  color: inherit;
-  background: inherit;
 }
 
 .lock-name {

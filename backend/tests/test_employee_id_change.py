@@ -43,6 +43,7 @@ from app.db.models import (
     UniformIssue,
     User,
     UserPermission,
+    UserReminder,
     VaultFile,
     Violation,
     WhatsAppMessage,
@@ -365,6 +366,30 @@ def test_rename_moves_live_references_paths_folder_and_preserves_history(setup):
         "actor_name": "ALPHA",
     }
     assert db.execute(text("PRAGMA foreign_key_check")).all() == []
+
+
+def test_a_reminder_follows_the_person_but_not_a_record_with_the_same_text(setup):
+    db, user, settings, client = setup
+    (settings.vault_dir / "G100").mkdir()
+    for kind in ("employee", "book"):
+        db.add(
+            UserReminder(
+                owner_user_id=user.id,
+                text=kind,
+                due_date=date(2026, 12, 31),
+                link_kind=kind,
+                link_id="G100",
+            )
+        )
+    db.commit()
+    response = client.post(
+        "/api/v1/employees/G100/id-change",
+        json={"new_id": "G300", "reason": "Correction reason"},
+    )
+    assert response.status_code == 200, response.text
+    db.expire_all()
+    links = {row.text: row.link_id for row in db.scalars(select(UserReminder))}
+    assert links == {"employee": "G300", "book": "G100"}
 
 
 def test_employee_added_keeps_its_identity_when_the_employee_number_changes(setup):

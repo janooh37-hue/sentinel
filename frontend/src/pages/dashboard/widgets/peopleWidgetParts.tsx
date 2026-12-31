@@ -7,6 +7,7 @@ import { englishPart, splitBilingual } from '@/lib/bilingualValue'
 import { isTrainingLabel, trainingHref } from '@/lib/training'
 import { leaveSubtypeLabel } from '@/pages/employees/attendance/attendanceStatusLabel'
 import { summaryEmployeeName } from './peopleWidgetData'
+import { DefaultAvatar } from '@/components/employees/DefaultAvatar'
 
 export const PEOPLE_LINK = 'rounded-sm text-primary-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 export const PEOPLE_BIG = 'text-[1.5em] font-semibold leading-tight tabular-nums text-foreground'
@@ -34,10 +35,8 @@ export function MorePeople({ count, to, label }: { count: number; to: string; la
 }
 
 
-export function PeopleAvatar({ name }: { name: string }): React.JSX.Element {
-  const parts = name.trim().split(/\s+/)
-  const initials = parts.map((part) => part[0]).filter(Boolean)
-  return <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-[0.75em] font-semibold text-primary">{[initials[0], initials.length > 1 ? initials.at(-1) : parts[0]?.[1]].join('').toUpperCase()}</span>
+export function PeopleAvatar(): React.JSX.Element {
+  return <DefaultAvatar className="size-7 shrink-0 rounded-full overflow-hidden" />
 }
 
 /** The record behind a row, or plain text for a course this user may not open. */

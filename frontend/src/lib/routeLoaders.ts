@@ -164,6 +164,8 @@ export const loadTemporaryDutyServicePage = () =>
   }))
 export const loadScanInboxPage = () =>
   import('@/pages/scanInbox/ScanInboxPage').then((m) => ({ default: m.ScanInboxPage }))
+export const loadTodayPage = () =>
+  import('@/pages/today/TodayPage').then((m) => ({ default: m.TodayPage }))
 export const loadSendToGroupPage = () =>
   import('@/pages/announcements/SendToGroupPage').then((m) => ({ default: m.SendToGroupPage }))
 export const loadScanBackPage = () =>
