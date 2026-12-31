@@ -3,9 +3,9 @@
  * from their own page. Accepting a service opens its usual form, filled in and
  * with the papers the employee sent; accepting changed details saves them.
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { Check, Copy, FileText, Send, X } from 'lucide-react'
-import { skipToken, type QueryClient, type QueryKey, useMutation, useQueryClient } from '@tanstack/react-query'
+import { skipToken, type QueryClient, type QueryKey, useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
@@ -610,9 +610,12 @@ function SendLinkForm(): React.JSX.Element {
   const { user } = useAuth()
   const qc = useQueryClient()
   const draftKey = [INVITE_DRAFT, user?.id] as const
-  const [number, setNumber] = useState(() => qc.getQueryData<string>(draftKey) ?? '')
+  const subscribe = useCallback((notify: () => void) => qc.getQueryCache().subscribe(({ query }) => {
+    if (query.queryKey[0] === INVITE_DRAFT && query.queryKey[1] === user?.id) notify()
+  }), [qc, user?.id])
+  const number = useSyncExternalStore(subscribe, () => qc.getQueryData<string>(draftKey) ?? '')
+  const sending = useIsMutating({ mutationKey: draftKey }) > 0
   const changeNumber = (next: string) => {
-    setNumber(next)
     if (!next) {
       qc.removeQueries({ queryKey: draftKey, exact: true })
       return
@@ -621,22 +624,14 @@ function SendLinkForm(): React.JSX.Element {
     qc.setQueryData(draftKey, next)
   }
   const send = useMutation({
+    mutationKey: draftKey,
     mutationFn: (employeeNumber: string) => api.sendEmployeePageLink(employeeNumber),
     onSuccess: (_result, employeeNumber) => {
-      // Compare with the shared draft, not this mount's state: a newer recipient
-      // may have been typed after the page remounted while this send was in flight.
-      const current = qc.getQueryData<string>(draftKey)
-      if (current === undefined || current.trim() === employeeNumber) {
-        setNumber((shown) => (shown.trim() === employeeNumber ? '' : shown))
-        qc.removeQueries({ queryKey: draftKey, exact: true })
-      }
+      if (qc.getQueryData<string>(draftKey)?.trim() === employeeNumber) changeNumber('')
       toast.success(t('employeeRequests.sent'))
     },
     onError: (error) => {
-      if (isRefusal(error)) {
-        setNumber('')
-        qc.removeQueries({ queryKey: draftKey, exact: true })
-      }
+      if (isRefusal(error)) changeNumber('')
       toast.error(apiErrorMessage(error, errorKey))
     },
   })
@@ -645,14 +640,14 @@ function SendLinkForm(): React.JSX.Element {
       className="space-y-2 border-t border-hairline pt-3"
       onSubmit={(event) => {
         event.preventDefault()
-        if (number.trim() && !send.isPending) send.mutate(number.trim())
+        if (number.trim() && !sending) send.mutate(number.trim())
       }}
     >
       <label className="block text-xs text-muted-foreground">
         {t('employeeRequests.sendTo')}
         <Input dir="ltr" className="mt-1" placeholder="G9004" value={number} onChange={(event) => changeNumber(event.target.value)} />
       </label>
-      <Button type="submit" size="sm" disabled={!number.trim() || send.isPending}>
+      <Button type="submit" size="sm" disabled={!number.trim() || sending}>
         <Send className="size-4" aria-hidden />
         {t('employeeRequests.send')}
       </Button>

@@ -464,6 +464,22 @@ it('keeps the invite recipient when the employee number is unknown', async () =>
   expect(await screen.findByRole('textbox', { name: 'Employee number' })).toHaveValue('G9999')
 })
 
+it('keeps an invitation pending after Back and clears the restored number on success', async () => {
+  const user = userEvent.setup()
+  let finish!: () => void
+  vi.spyOn(api, 'sendEmployeePageLink').mockReturnValue(new Promise<void>((resolve) => { finish = resolve }))
+  show(request)
+  await user.type(await screen.findByRole('textbox', { name: 'Employee number' }), 'G9004')
+  await user.click(screen.getByRole('button', { name: 'Send the link by WhatsApp' }))
+  await user.click(screen.getByRole('link', { name: 'Huda Kareem' }))
+  await user.click(await screen.findByRole('link', { name: 'Back to requests' }))
+  const recipient = await screen.findByRole('textbox', { name: 'Employee number' })
+  expect(recipient).toHaveValue('G9004')
+  expect(screen.getByRole('button', { name: 'Send the link by WhatsApp' })).toBeDisabled()
+  await act(async () => { finish() })
+  await waitFor(() => expect(recipient).toHaveValue(''))
+})
+
 it('does not let an older send clear a recipient typed after returning', async () => {
   const user = userEvent.setup()
   let resolveFirst!: () => void
