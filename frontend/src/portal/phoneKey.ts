@@ -88,8 +88,9 @@ export async function setUpPhone(): Promise<boolean> {
 }
 
 /** Open the page with this phone. False when the person changed their mind. */
-export async function unlockWithPhone(name: string): Promise<boolean> {
+export async function unlockWithPhone(name: string, current: () => boolean): Promise<boolean> {
   const { options } = await portal.unlockOptions(name)
+  if (!current()) return false
   const o = options as unknown as PublicKeyCredentialRequestOptionsJSON
   let used: PublicKeyCredential | null
   try {
@@ -106,7 +107,7 @@ export async function unlockWithPhone(name: string): Promise<boolean> {
     if (cancelled(error)) return false
     throw new PortalError(0, 'PORTAL_PHONE_FAILED')
   }
-  if (!used) return false
+  if (!used || !current()) return false
   const answer = used.response as AuthenticatorAssertionResponse
   try {
     await portal.unlock({

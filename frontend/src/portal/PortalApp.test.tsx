@@ -114,6 +114,32 @@ it.each(['success', 'refusal'])('ignores a late phone setup %s from a previous s
   expect(await screen.findByLabelText('Your employee number')).toBeVisible()
 })
 
+it('does not unlock with a previous phone after switching sign-in methods', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'me').mockRejectedValue(signedOut)
+  vi.spyOn(phoneKey, 'rememberedPhone').mockReturnValue('key')
+  vi.spyOn(portal, 'unlockOptions').mockResolvedValue({ options: { challenge: 'YWJj' } })
+  const unlock = vi.spyOn(portal, 'unlock').mockResolvedValue()
+  let answer!: (value: unknown) => void
+  const get = vi.fn().mockReturnValue(new Promise((resolve) => { answer = resolve }))
+  vi.stubGlobal('navigator', { credentials: { get } })
+  render(<PortalApp />)
+  await user.click(await screen.findByRole('button', { name: 'Sign in another way' }))
+  await screen.findByLabelText('Your employee number')
+  window.history.back()
+  await user.click(await screen.findByRole('button', { name: 'Open my page' }))
+  await waitFor(() => expect(get).toHaveBeenCalledOnce())
+  window.history.forward()
+  await screen.findByLabelText('Your employee number')
+  const bytes = new Uint8Array([1]).buffer
+  await act(async () => {
+    answer({ id: 'key', rawId: bytes, type: 'public-key', response: {
+      clientDataJSON: bytes, authenticatorData: bytes, signature: bytes,
+    } })
+  })
+  expect(unlock).not.toHaveBeenCalled()
+})
+
 it('allows another sign-in method after the unlocked session is refused', async () => {
   const user = userEvent.setup()
   vi.spyOn(phoneKey, 'rememberedPhone').mockReturnValue('remembered')
@@ -370,6 +396,7 @@ it('sends a salary transfer only with both papers, or a word about the missing c
   })
   render(<PortalApp />)
   await user.type(await screen.findByLabelText('Name of the new bank'), 'New Bank')
+  expect(screen.getByLabelText(/New account/)).toHaveAccessibleDescription('AE and then 21 digits')
   await user.type(screen.getByLabelText(/New account/), '070331234567890123456')
   const send = screen.getByRole('button', { name: 'Send to the office' })
   expect(send).toBeDisabled()

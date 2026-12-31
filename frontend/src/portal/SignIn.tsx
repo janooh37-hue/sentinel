@@ -236,6 +236,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
   if (step === 'unlock')
     return (
       <Unlock
+        current={current}
         onDone={() => {
           if (current()) finish(false)
         }}
@@ -339,13 +340,17 @@ function Heading({ title, body }: { title: string; body: string }) {
   )
 }
 
-function Unlock({ onDone, onOther }: { onDone: () => void; onOther: (why: string | null) => void }) {
+function Unlock({ current, onDone, onOther }: {
+  current: () => boolean
+  onDone: () => void
+  onOther: (why: string | null) => void
+}) {
   const { s } = usePage()
   const { busy, problem, run } = useSend()
   const open = () =>
     void run(async () => {
       try {
-        if (await unlockWithPhone(rememberedPhone() ?? '')) onDone()
+        if (await unlockWithPhone(rememberedPhone() ?? '', current)) onDone()
       } catch (error) {
         if (error instanceof PortalError && error.code === 'PORTAL_PHONE_UNKNOWN') onOther(error.code)
         else throw error

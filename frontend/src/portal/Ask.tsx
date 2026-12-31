@@ -469,11 +469,11 @@ function OneField({
       <label htmlFor={inputId} className="block">
         {label}
       </label>
-      {field.kind === 'iban' && <span className="block font-normal text-muted-foreground">{s.ibanHint}</span>}
+      {field.kind === 'iban' && <span id={hintId} className="block font-normal text-muted-foreground">{s.ibanHint}</span>}
       <input
         {...typed}
         id={inputId}
-        aria-describedby={field.kind === 'number' ? hintId : undefined}
+        aria-describedby={field.kind === 'number' || field.kind === 'iban' ? hintId : undefined}
         aria-invalid={badNumber || undefined}
         value={value}
         onChange={(event) => {
