@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nextProvider } from 'react-i18next'
@@ -409,6 +409,31 @@ describe('SignRunPage', () => {
     expect(screen.getByRole('button', { name: /Later/ })).toBeDisabled()
     await act(async () => { checking.resolve(bookFor(items[0]!)); await checking.promise })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeEnabled())
+  })
+
+  it('holds the decision while verification is paused offline and counts it on reconnect', async () => {
+    useItems([items[0]!])
+    const qc = renderRun()
+    const dialog = await openSignConfirm()
+    const done = version(11, 1, { status: 'approved' })
+    done.approval_steps![0]!.state = 'approved'
+    vi.mocked(api.getBook).mockResolvedValue(bookFor(items[0]!, {
+      approval_state: 'approved', can_sign: false, versions: [done],
+    }))
+    vi.mocked(api.signBook).mockImplementationOnce(async () => {
+      onlineManager.setOnline(false)
+      throw new TypeError('Offline')
+    })
+    try {
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
+      await waitFor(() => expect(qc.getQueryState(['books', 'detail', 1, 11])?.fetchStatus).toBe('paused'))
+      expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: /Later/ })).toBeDisabled()
+    } finally {
+      act(() => onlineManager.setOnline(true))
+    }
+    expect(await screen.findByText('Signed: 1')).toBeInTheDocument()
+    expect(api.signBook).toHaveBeenCalledOnce()
   })
 
   it('offers retry rather than dropping a paper after a failed capability read', async () => {

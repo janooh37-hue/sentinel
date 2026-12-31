@@ -145,7 +145,8 @@ function ApprovalPreviewActions(
       onClose()
     },
   })
-  const verifying = checking !== null && (!detail.isError || detail.isFetching)
+  // An offline read is paused, not finished. Its cached pending step is not an answer.
+  const verifying = checking !== null && (!detail.isError || detail.fetchStatus !== 'idle')
   const busy = decideMutation.isPending || signMutation.isPending || forwardMutation.isPending || verifying
   const isOpenFor = current != null && openFor === current.id
   const formOpen = decision !== null || signOpen || forwardOpen
@@ -220,7 +221,7 @@ function ApprovalPreviewActions(
   // A failed verification is not a verdict. Reconcile the same step on the
   // next successful read, whether from Retry or a background refresh.
   useEffect(() => {
-    if (!checking || !detail.isSuccess || detail.isFetching) return
+    if (!checking || !detail.isSuccess || detail.fetchStatus !== 'idle') return
     setChecking(null)
     const version = book?.versions?.find(({ id }) => id === checking.versionId)
     const chain = version?.approval_steps ?? []
@@ -232,7 +233,7 @@ function ApprovalPreviewActions(
     if (recorded !== checking.expected) return
     toast.success(t('books.approval.runRecorded'), { reference: book?.ref_number })
     onResolved?.(recorded)
-  }, [checking, detail.isSuccess, detail.isFetching, book, user?.id, onResolved, t])
+  }, [checking, detail.isSuccess, detail.fetchStatus, book, user?.id, onResolved, t])
 
   const submitDecision = (act: 'return' | 'reject'): void => {
     if (!isOpenFor || submittingRef.current || busy) return
