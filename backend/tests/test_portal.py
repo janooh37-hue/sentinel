@@ -885,7 +885,7 @@ def test_restoring_an_employee_record_never_reopens_old_access(
     api_db: Session, change: str
 ) -> None:
     # Exercise the migration itself, including the inverse, not just ORM metadata.
-    migration = import_module("app.db.migrations.versions.0160_employee_page")
+    migration = import_module("app.db.migrations.versions.0162_employee_page")
     with Operations.context(MigrationContext.configure(api_db.connection())):
         migration.downgrade()
         migration.upgrade()

@@ -4802,7 +4802,7 @@ class UserReminder(Base):
 
 
 class PortalCode(Base):
-    """One sign-in code sent to an employee's registered mobile (0160). Hashed."""
+    """One sign-in code sent to an employee's registered mobile (0162). Hashed."""
 
     __tablename__ = "portal_codes"
 
@@ -4822,7 +4822,7 @@ class PortalCode(Base):
 
 
 class PortalIdTry(Base):
-    """A wrong Emirates ID number at sign-in (0160). Only counted; the number is not kept."""
+    """A wrong Emirates ID number at sign-in (0162). Only counted; the number is not kept."""
 
     __tablename__ = "portal_id_tries"
 
@@ -4836,7 +4836,7 @@ class PortalIdTry(Base):
 
 
 class PortalDevice(Base):
-    """A phone that asked to open a page with the Emirates ID number alone (0160).
+    """A phone that asked to open a page with the Emirates ID number alone (0162).
 
     It opens only while ``request`` is accepted by the office. The phone keeps the
     token; only its hash is here.
@@ -4861,7 +4861,7 @@ class PortalDevice(Base):
 
 
 class PortalPasskey(Base):
-    """A phone that opens one employee's page with its fingerprint, face or PIN (0160).
+    """A phone that opens one employee's page with its fingerprint, face or PIN (0162).
 
     Only the public key is kept; the phone never sends the fingerprint.
     """
@@ -4887,7 +4887,7 @@ class PortalPasskey(Base):
 
 
 class PortalSession(Base):
-    """An open employee page (0160). Short: the phone opens it again by itself."""
+    """An open employee page (0162). Short: the phone opens it again by itself."""
 
     __tablename__ = "portal_sessions"
 
@@ -4909,7 +4909,7 @@ class PortalSession(Base):
 
 
 class PortalRequest(Base):
-    """Something an employee asked the office for on their own page (0160).
+    """Something an employee asked the office for on their own page (0162).
 
     ``details`` is what they typed. The record changes only when staff accept.
     """

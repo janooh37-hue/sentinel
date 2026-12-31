@@ -1,4 +1,4 @@
-"""The employee page: sign-in, phones and requests (0160).
+"""The employee page: sign-in, phones and requests (0162).
 
 New tables and an employee identity-change trigger. Drop the trigger first,
 then the tables in reverse dependency order.
@@ -9,8 +9,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0160_employee_page"
-down_revision: str | Sequence[str] | None = "0159_user_reminders"
+revision: str = "0162_employee_page"
+down_revision: str | Sequence[str] | None = "0161_expiry_followups"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
