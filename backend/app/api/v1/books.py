@@ -1701,7 +1701,8 @@ def _build_scoped_book_response(
         attachment_paths=[],
         versions=versions,
         original_creator_user_id=None,
-        included_papers_revision=0,
+        # Only the active signer needs the current package token. Keep history private.
+        included_papers_revision=row.included_papers_revision if can_sign else 0,
         included_papers_fixed_page_count=0,
         included_papers_total_page_count=0,
         included_papers=[],
@@ -2232,6 +2233,7 @@ def sign_book(
         user_id=user.id,
         version_id=payload.version_id,
         note=payload.note,
+        package_revision=payload.package_revision,
     )
     return _build_book_response(
         db,

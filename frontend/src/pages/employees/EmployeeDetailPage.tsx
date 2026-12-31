@@ -1,7 +1,7 @@
 /**
  * Employee Detail page — `/employees/:id`.
  *
- * The directory link and Ctrl+K hand off to search. The employee stays in
+ * The directory link opens employee search. The employee stays in
  * view alongside the selected section on desktop and above it on phones.
  *
  * Default tab: profile.
@@ -13,7 +13,6 @@ import { ChevronDown, Pencil, Search } from 'lucide-react'
 import { useCallback, useContext, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useShortcutAction } from '@/lib/useKeyboardShortcuts'
 
 import { canOpenPapers } from '@/lib/paperAccess'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -187,14 +186,6 @@ export function EmployeeDetailPage(): React.JSX.Element {
   // One employee's own sheet. `download` never rejects — `onError` has already
   // shown the operator the server's message — so `void` is the whole handler.
   const employeeSheet = useEmployeeSheetDownload()
-
-
-  useShortcutAction('focusSearch', () => {
-    // Never leave a modal (including a pending batch upload) behind.
-    if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return false
-    void navigate('/employees', { state: { focusEmployeeSearch: true } })
-  })
-
   const { snapshot: data, data: current, isPending, error, refetch } = useScopedRead(
     ['employee-detail', id, 'profile'],
     (signal) => api.getEmployeeDetail(id!, signal),
@@ -306,14 +297,10 @@ export function EmployeeDetailPage(): React.JSX.Element {
           <Link
             to="/employees"
             state={{ focusEmployeeSearch: true }}
-            aria-keyshortcuts="Control+k Meta+k"
             className="inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-sm font-medium text-primary-text hover:bg-surface-tinted"
           >
             <Search className="size-4 shrink-0" aria-hidden />
             {t('employees.lookup.searchDirectory')}
-            <kbd aria-hidden dir="ltr" className="hidden rounded border px-1.5 py-0.5 text-xs text-muted-foreground md:inline-flex pointer-coarse:hidden">
-              Ctrl K
-            </kbd>
           </Link>
         </div>
       </header>

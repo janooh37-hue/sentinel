@@ -26,6 +26,8 @@ export const loadBooksPage = () =>
   import('@/pages/books/BooksPage').then((m) => ({ default: m.BooksPage }))
 export const loadApprovalsPage = () =>
   import('@/pages/books/ApprovalsPage').then((m) => ({ default: m.ApprovalsPage }))
+export const loadSignRunPage = () =>
+  import('@/pages/books/SignRunPage').then((m) => ({ default: m.SignRunPage }))
 export const loadBookRecordPage = () =>
   import('@/pages/books/BookRecordPage').then((m) => ({ default: m.BookRecordPage }))
 export const loadLeavesPage = () =>
@@ -162,6 +164,8 @@ export const loadTemporaryDutyServicePage = () =>
   }))
 export const loadScanInboxPage = () =>
   import('@/pages/scanInbox/ScanInboxPage').then((m) => ({ default: m.ScanInboxPage }))
+export const loadTodayPage = () =>
+  import('@/pages/today/TodayPage').then((m) => ({ default: m.TodayPage }))
 export const loadSendToGroupPage = () =>
   import('@/pages/announcements/SendToGroupPage').then((m) => ({ default: m.SendToGroupPage }))
 export const loadScanBackPage = () =>

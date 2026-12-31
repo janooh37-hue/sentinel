@@ -19,6 +19,8 @@ export type ShortcutAction =
   | 'copyRef'           // C
   | 'focusDocument'     // F
   | 'signConfirm'       // S — only opens the confirm, never signs
+  | 'returnDecision'    // R — open the return reason form
+  | 'laterDecision'     // N — leave this paper for later
   | 'toggleMark'        // M
   | 'zoomIn'            // = / numpad +
   | 'zoomOut'           // - / numpad −
@@ -54,6 +56,8 @@ export const RECORD_SHORTCUTS: readonly RecordShortcutDescriptor[] = [
   { action: 'copyRef', keys: ['C'], labelKey: 'shortcuts.records.copyRef' },
   { action: 'focusDocument', keys: ['F'], labelKey: 'shortcuts.records.focus' },
   { action: 'signConfirm', keys: ['S'], labelKey: 'shortcuts.records.sign' },
+  { action: 'returnDecision', keys: ['R'], labelKey: 'shortcuts.records.return' },
+  { action: 'laterDecision', keys: ['N'], labelKey: 'shortcuts.records.later' },
   { action: 'toggleMark', keys: ['M'], labelKey: 'shortcuts.records.mark' },
   { action: 'zoomIn', keys: ['+', '−', '0'], labelKey: 'shortcuts.records.zoom' },
   { action: 'escape', keys: ['Esc'], labelKey: 'shortcuts.records.back' },

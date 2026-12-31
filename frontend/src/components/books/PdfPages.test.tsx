@@ -2,7 +2,7 @@ import { render, waitFor } from '@testing-library/react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
-import { installMockIntersectionObserver, setNearPages as setNear } from '@/test/mockIntersectionObserver'
+import { installMockIntersectionObserver, setNearPages as setNear, setVisiblePages } from '@/test/mockIntersectionObserver'
 import { PdfPages } from './PdfPages'
 
 interface StubDoc {
@@ -75,6 +75,26 @@ describe('PdfPages', () => {
     await setNear([1])
 
     await waitFor(() => expect(canvasCount(view.container)).toBe(1))
+  })
+
+  it('waits for every painted page to enter view when signing, even after earlier pages are released', async () => {
+    const { doc } = makeDoc(5)
+    const painted = vi.fn()
+    const view = render(<PdfPages doc={doc} sizing={{ kind: 'fit' }} waitForEveryPage onPainted={painted} />)
+    await setNear([1, 2])
+    // Page 2 has been prefetched and painted, but only its top margin is visible.
+    setVisiblePages([1], [2])
+    await waitFor(() => expect(canvasCount(view.container)).toBe(2))
+    expect(painted).not.toHaveBeenCalled()
+    await setNear([3, 4, 5])
+    setVisiblePages([3, 4, 5])
+    await waitFor(() => expect(boxOf(view.container, 5).querySelector('canvas')).not.toBeNull())
+    expect(painted).not.toHaveBeenCalled()
+    await setNear([5])
+    expect(boxOf(view.container, 1).querySelector('canvas')).toBeNull()
+    await setNear([2])
+    setVisiblePages([2])
+    await waitFor(() => expect(painted).toHaveBeenCalledOnce())
   })
 
   it('with eager, onPainted waits until every page of a long document has painted', async () => {

@@ -11,11 +11,13 @@
  * `sign`/`review`; the API vocabulary is `approver`/`reviewer` — this module
  * is the one place that translates between them.
  */
+import { api } from './api'
 import type {
   ApprovalKindParam,
   ApprovalLogItem,
   ApprovalStatusParam,
   ApprovalSummaryResponse,
+  BookRead,
 } from './api'
 
 export type ApprovalScope = 'sent' | 'received'
@@ -29,6 +31,9 @@ export type ApprovalContext =
 
 /** The approvals-log route. */
 export const APPROVALS_LOG_PATH = '/books/approvals'
+
+/** The one-at-a-time signing run opened from the pending signature worklist. */
+export const SIGN_RUN_PATH = '/books/approvals/run'
 
 /** Fixed page size — `page` is one-based; API `offset = (page - 1) * PAGE_SIZE`. */
 export const APPROVALS_PAGE_SIZE = 100
@@ -182,4 +187,92 @@ export function approvalRecordUrl(
  *  first page rather than keeping a now-meaningless offset. */
 export function resetPage(context: ApprovalContext): ApprovalContext {
   return { ...context, page: 1 }
+}
+
+/** Stable identity of one worklist row: a record pinned to a revision. */
+export function approvalItemKey(
+  item: Pick<ApprovalLogItem, 'book_id' | 'version_id'>,
+): string {
+  return `${item.book_id}:${item.version_id ?? ''}`
+}
+
+/**
+ * The signing run's one-time snapshot: every pending signature row across all
+ * pages of the approvals API, oldest first. Duplicate rows (a row moving
+ * between pages while it is paged) are kept once.
+ */
+export interface PreviousReturn {
+  versionNo: number
+  note: string | null
+  decidedAt: string | null
+}
+
+/**
+ * The signer's own latest returned decision on an earlier revision of the
+ * record, read from the detail response's retained decisions/steps. Only a
+ * revision the signer can already read is present in `book.versions`.
+ */
+export function previousReturnFor(
+  book: Pick<BookRead, 'versions'> | null | undefined,
+  currentVersionId: number | null | undefined,
+  userId: number | undefined,
+): PreviousReturn | null {
+  if (!book?.versions?.length || userId === undefined) return null
+  const current = book.versions.find((version) => version.id === currentVersionId) ??
+    book.versions[book.versions.length - 1]
+  if (!current) return null
+  const candidates: PreviousReturn[] = []
+  for (const version of book.versions) {
+    if (version.version_no >= current.version_no) continue
+    for (const decision of version.retained_decisions ?? []) {
+      if (decision.assignee_user_id !== userId || decision.state !== 'returned') continue
+      candidates.push({
+        versionNo: version.version_no,
+        note: decision.note ?? null,
+        decidedAt: decision.decided_at ?? null,
+      })
+    }
+    for (const step of version.approval_steps ?? []) {
+      if (step.assignee_user_id !== userId || step.state !== 'returned') continue
+      candidates.push({
+        versionNo: version.version_no,
+        note: step.note ?? null,
+        decidedAt: step.decided_at ?? null,
+      })
+    }
+  }
+  if (candidates.length === 0) return null
+  candidates.sort(
+    (a, b) =>
+      b.versionNo - a.versionNo ||
+      (b.decidedAt ?? '').localeCompare(a.decidedAt ?? ''),
+  )
+  return candidates[0]!
+}
+
+export async function fetchPendingSignatureRun(): Promise<ApprovalLogItem[]> {
+  const items: ApprovalLogItem[] = []
+  const seen = new Set<string>()
+  let offset = 0
+  let total = Number.POSITIVE_INFINITY
+  while (offset < total) {
+    const page = await api.listApprovalLog({
+      scope: 'received',
+      kind: 'approver',
+      status: 'pending',
+      sort: 'oldest',
+      limit: APPROVALS_PAGE_SIZE,
+      offset,
+    })
+    total = page.total
+    for (const item of page.items) {
+      const key = approvalItemKey(item)
+      if (seen.has(key)) continue
+      seen.add(key)
+      items.push(item)
+    }
+    if (page.items.length === 0) break
+    offset += page.items.length
+  }
+  return items
 }

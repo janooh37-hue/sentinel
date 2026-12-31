@@ -1690,6 +1690,16 @@ async function sheetPdf(path: string, body: object): Promise<Blob> {
 
 export type EmployeeNoteRead = components['schemas']['EmployeeNoteRead']
 
+export type TodayRead = components['schemas']['TodayRead']
+export type TodaySource = components['schemas']['TodaySource']
+export type TodayItem = components['schemas']['TodayItem']
+export type ReminderRead = components['schemas']['ReminderRead']
+export type ReminderCreate = components['schemas']['ReminderCreate']
+export type ReminderUpdate = components['schemas']['ReminderUpdate']
+
+export type PaletteResult = components['schemas']['PaletteResult']
+export type PaletteAction = components['schemas']['PaletteAction']
+
 export const api = {
   // --- system ---
   health: () => request<HealthResponse>('GET', '/system/health'),
@@ -2528,6 +2538,18 @@ export const api = {
   deleteEmployeeNote: (employeeId: string, noteId: number) =>
     request<void>('DELETE', `/employees/${encodeURIComponent(employeeId)}/notes/${noteId}`),
 
+  // --- today ---
+  getToday: (signal?: AbortSignal) => request<TodayRead>('GET', '/today', undefined, signal),
+  createReminder: (body: ReminderCreate) =>
+    request<ReminderRead>('POST', '/today/reminders', body),
+  patchReminder: (id: number, body: ReminderUpdate) =>
+    request<ReminderRead>('PATCH', `/today/reminders/${id}`, body),
+  deleteReminder: (id: number) => request<void>('DELETE', `/today/reminders/${id}`),
+
+  // --- command palette ---
+  searchPalette: (q: string, signal?: AbortSignal) =>
+    request<PaletteResult>('GET', `/search/palette${qs({ q })}`, undefined, signal),
+
   // --- employee photo (avatar) ---
   uploadEmployeePhoto: (employeeId: string, file: File) => {
     const form = new FormData()
@@ -2889,8 +2911,12 @@ export const api = {
    * signature and marks the book approved. `versionId` must be the record's
    * current revision; a stale target raises REVISION_CHANGED (409). Error
    * codes: NO_SIGNATURE, SIGNATURE_MISSING, NOT_YOUR_STEP. */
-  signBook: (id: number, versionId: number, note?: string) =>
-    request<BookRead>('POST', `/books/${id}/sign`, { version_id: versionId, ...(note !== undefined ? { note } : {}) }),
+  signBook: (id: number, versionId: number, note?: string, packageRevision?: number) =>
+    request<BookRead>('POST', `/books/${id}/sign`, {
+      version_id: versionId,
+      ...(note !== undefined ? { note } : {}),
+      ...(packageRevision !== undefined ? { package_revision: packageRevision } : {}),
+    }),
   /** POST /books/{id}/review — submit a reviewer decision (`reviewed` or
    * `changes_requested`) with an optional note. `versionId` must be the
    * assigned revision; a stale target raises REVISION_CHANGED (409). */

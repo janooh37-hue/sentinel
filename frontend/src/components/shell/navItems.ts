@@ -6,6 +6,7 @@ import {
   FileText,
   MapPin,
   LayoutDashboard,
+  ListTodo,
   MessagesSquare,
   ShieldCheck,
   Users,
@@ -27,6 +28,8 @@ export interface NavItem {
   /** Independent gate that also opens this shared destination (document catalog OR standalone services). */
   canOpen?: (has: (capability: string) => boolean) => boolean
   group: 'desk' | 'operations'
+  /** Listed under All sections, but not in the top bar. */
+  menuOnly?: boolean
 }
 
 export const DUTY_LOCATIONS_NAV_ITEM: NavItem = {
@@ -38,6 +41,7 @@ export const DUTY_LOCATIONS_NAV_ITEM: NavItem = {
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { group: 'desk', to: '/', key: 'nav.dashboard', Icon: LayoutDashboard },
+  { group: 'desk', to: '/today', key: 'nav.today', Icon: ListTodo, cap: 'app.access', menuOnly: true },
   { group: 'desk', to: '/employees', key: 'nav.employees', Icon: Users, cap: 'employees.view' },
   {
     group: 'desk', to: '/services', key: 'nav.services', Icon: FileText,

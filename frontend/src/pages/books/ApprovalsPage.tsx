@@ -22,9 +22,10 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { differenceInCalendarDays, format, parseISO } from 'date-fns'
 import { ar as arLocale } from 'date-fns/locale'
-import { ChevronLeft, ChevronRight, FileText, Inbox } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileText, Inbox, PenLine } from 'lucide-react'
 
 import { RefreshButton } from '@/components/refresh/RefreshButton'
+import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { SkeletonRow } from '@/components/ui/skeleton'
 import { api } from '@/lib/api'
@@ -34,6 +35,7 @@ import {
   APPROVALS_PAGE_SIZE,
   RECEIVED_STATUSES,
   SENT_STATUSES,
+  SIGN_RUN_PATH,
   apiKindOf,
   approvalQueueUrl,
   approvalRecordUrl,
@@ -387,6 +389,11 @@ export function ApprovalsPage(): React.JSX.Element {
         : t('books.approvals.headingReview')
   const statusOptions =
     context.tab === 'sent' ? SENT_STATUSES : context.kind === 'review' ? REVIEW_STATUSES : RECEIVED_STATUSES
+  const showStartSigning =
+    context.tab === 'received' &&
+    context.kind === 'sign' &&
+    context.status === 'pending' &&
+    summary.signature.count > 0
 
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto px-3 pb-6 pt-3 sm:px-6 sm:pt-5">
@@ -399,7 +406,23 @@ export function ApprovalsPage(): React.JSX.Element {
             </div>
           )}
         </div>
-        <RefreshButton />
+        <div className="flex shrink-0 items-center gap-2">
+          {showStartSigning && (
+            <Button
+              type="button"
+              data-testid="start-signing"
+              onClick={() =>
+                navigate(SIGN_RUN_PATH, {
+                  state: { from: location.pathname + location.search },
+                })
+              }
+            >
+              <PenLine className="h-4 w-4" aria-hidden />
+              {t('books.approvals.startSigning')}
+            </Button>
+          )}
+          <RefreshButton />
+        </div>
       </header>
 
       {/* Outer tabs */}

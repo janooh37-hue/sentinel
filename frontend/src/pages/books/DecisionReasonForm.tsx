@@ -39,6 +39,7 @@ export function DecisionReasonForm({
       <textarea
         ref={inputRef}
         id="rec-reason"
+        disabled={busy}
         rows={2}
         value={reason}
         onChange={(e) => onReasonChange(e.target.value)}
@@ -54,6 +55,7 @@ export function DecisionReasonForm({
         )}
         <button
           type="button"
+          disabled={busy}
           onClick={() => onCancel(act)}
           className="rounded-lg border border-hairline px-3 py-1.5 text-[0.8em] font-medium text-muted-foreground transition-colors hover:bg-surface-tinted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >

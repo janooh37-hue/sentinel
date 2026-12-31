@@ -336,12 +336,13 @@
       "followUpsTitle": "Follow-ups",
       "followUps_one": "{{count}} email flagged for follow-up",
       "followUps_other": "{{count}} emails flagged for follow-up"
-    }
+    },
+    "today": "Today"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
     "subtitle": "Available shortcuts on this page.",
-    "focusSearch": "Focus search",
+    "focusSearch": "Find or do anything (or search the list you are in)",
     "newItem": "New item on current page",
     "showHelp": "Show this help",
     "records": {
@@ -353,6 +354,8 @@
       "copyRef": "Copy reference",
       "focus": "Focus on document",
       "sign": "Sign & approve (opens confirm)",
+      "return": "Return for changes (opens reason)",
+      "later": "Later (skip paper)",
       "mark": "Mark up",
       "zoom": "Zoom in / out / fit",
       "back": "Back · close · exit focus",
@@ -4592,7 +4595,8 @@
       "daysAgo_other": "{{count}} days ago",
       "previewTitle": "Document preview",
       "previewThumb": "Preview document {{ref}}",
-      "openRecord": "Open full record"
+      "openRecord": "Open full record",
+      "startSigning": "Start signing"
     },
     "approval": {
       "awaitingTitle": "Books · awaiting your approval",
@@ -4693,7 +4697,42 @@
       "stateAwaitingReview": "Awaiting review",
       "signing": "Signing…",
       "returning": "Returning…",
-      "rejecting": "Rejecting…"
+      "rejecting": "Rejecting…",
+      "runHiddenPaper": "Paper hidden",
+      "runRecorded": "The server had already recorded your decision",
+      "runLoadingPages": "View every page before signing.",
+      "runTitle": "Signing",
+      "runPaperOf": "Paper {{current}} of {{total}}",
+      "runProgress": "Progress",
+      "runStop": "Stop here",
+      "runSkip": "Skip",
+      "runList": "Papers to sign",
+      "runSkipped": "Skipped",
+      "runZoom": "Paper size",
+      "runNextPaper": "Next paper",
+      "runReturnedBefore": "You returned an earlier version",
+      "runReturnReason": "Return reason",
+      "runReturnedOn": "Returned {{date}}",
+      "runNoPermission": "You no longer have permission to act on this paper.",
+      "runRevisionChanged": "This paper has a newer revision. Open the worklist to see the current revision.",
+      "runAlreadyDecided": "This paper has already been decided.",
+      "runNotYourStep": "This approval stage is no longer yours to sign.",
+      "runVoided": "This paper was voided.",
+      "runAccessLost": "You no longer have access to this paper.",
+      "runNoLongerSignable": "This paper is no longer waiting for your signature.",
+      "runEndAllDone": "All papers are done",
+      "runEndOfList": "End of the list",
+      "runCountSigned": "Signed: {{total}}",
+      "runCountReturned": "Returned: {{total}}",
+      "runCountRejected": "Rejected: {{total}}",
+      "runCountForwarded": "Forwarded: {{total}}",
+      "runCountLater": "Left for later: {{total}}",
+      "runCountUnavailable": "No longer waiting: {{total}}",
+      "runAgain": "Go through them again",
+      "runBackToWorklist": "Back to worklist",
+      "runNothingWaiting": "Nothing is waiting for your signature.",
+      "runForwarded": "Forwarded to branch manager",
+      "runNoLonger": "No longer waiting"
     },
     "annotations": {
       "pin": "Pin",
@@ -8279,6 +8318,7 @@
       "closeCatalog": "Close widget catalogue",
       "addAria": "Add {{name}}",
       "sources": {
+        "today": "Today",
         "records": "Records",
         "approvals": "Approvals",
         "ledger": "Mail",
@@ -12133,6 +12173,121 @@
       "withdrawTitle": "Withdraw this feedback?",
       "withdrawBody": "It will be closed with the reason {{reason}}. You can reopen it later.",
       "withdrawn": "Feedback withdrawn"
+    }
+  },
+  "today": {
+    "title": "Today",
+    "subtitle": "Everything waiting for you, most urgent first. It leaves the list when the work is done.",
+    "add": "Add",
+    "due": "Due",
+    "linkTo": "Link to",
+    "linkNone": "No link",
+    "linkPerson": "Person",
+    "linkRecord": "Record",
+    "searchPerson": "Search people",
+    "searchRecord": "Search records",
+    "clearLink": "Clear link",
+    "reminderPlaceholder": "Remind me to…",
+    "reminderAdded": "Reminder added.",
+    "done": "Done",
+    "snooze": "Snooze",
+    "removeReminder": "Remove reminder",
+    "openPerson": "Open person",
+    "openRecord": "Open record",
+    "empty": "Nothing is waiting here.",
+    "loadError": "Couldn’t load your work.",
+    "sourceFailed": "{{source}} could not load.",
+    "sources": {
+      "sign": "Papers to sign",
+      "returned": "Returned papers",
+      "renewals": "Renewals",
+      "scans": "Scans waiting",
+      "tasks": "Department tasks"
+    },
+    "groups": {
+      "late": "Late",
+      "today": "Today",
+      "week": "Next 7 days",
+      "later": "Later"
+    },
+    "docType": {
+      "uae_id": "Emirates ID",
+      "passport": "Passport"
+    },
+    "filters": {
+      "all": "All",
+      "sign": "To sign",
+      "review": "To review",
+      "returned": "Returned",
+      "renewal": "Renewals",
+      "scan": "Scans",
+      "task": "Tasks",
+      "reminder": "Reminders"
+    },
+    "open": {
+      "sign": "Open approvals",
+      "returned": "Open paper",
+      "renewal": "Open renewals",
+      "scan": "Review",
+      "task": "Open task",
+      "review": "Open approvals"
+    },
+    "items": {
+      "sign_one": "Paper waiting for your signature: {{count}}",
+      "sign_other": "Papers waiting for your signature: {{count}}",
+      "scan_one": "Scan waiting for an answer: {{count}}",
+      "scan_other": "Scans waiting for an answer: {{count}}",
+      "expiredDays_one": "Expired {{count}} day ago",
+      "expiredDays_other": "Expired {{count}} days ago",
+      "expiresInDays_one": "Expires in {{count}} day",
+      "expiresInDays_other": "Expires in {{count}} days",
+      "review_one": "Paper waiting for your review: {{count}}",
+      "review_other": "Papers waiting for your review: {{count}}",
+      "expiresInDays_zero": "Expires today"
+    },
+    "snoozeDays_one": "In {{count}} day",
+    "snoozeDays_other": "In {{count}} days",
+    "partial": "Some items could not load.",
+    "toDo": "to do",
+    "addReminder": "Add a reminder",
+    "lateCount_one": "{{count}} is late",
+    "lateCount_other": "{{count}} are late",
+    "more_one": "{{count}} more",
+    "more_other": "{{count}} more"
+  },
+  "palette": {
+    "title": "Find or do anything",
+    "description": "Type a name, number, paper or action",
+    "placeholder": "Try “leave 9004” or “Salem”",
+    "open": "Search or run an action",
+    "empty": "No results",
+    "error": "Search failed. Try again.",
+    "groups": {
+      "actions": "Actions",
+      "people": "People",
+      "records": "Records",
+      "pages": "Pages"
+    },
+    "pages": {
+      "today": "Today",
+      "home": "Dashboard",
+      "employees": "Employees",
+      "services": "Services",
+      "records": "Records",
+      "leaves": "Leaves",
+      "ledger": "Ledger",
+      "scans": "Scan Inbox",
+      "expiry": "Document Expiry",
+      "permits": "Permits",
+      "vehicles": "Vehicles",
+      "holdings": "Assets"
+    },
+    "actions": {
+      "add_reminder": "Add a reminder",
+      "open_approvals": "Open approvals",
+      "new_leave": "New leave request",
+      "new_letter": "New letter",
+      "open_scans": "Open the scan inbox"
     }
   }
 }

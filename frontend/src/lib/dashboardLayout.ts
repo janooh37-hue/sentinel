@@ -13,13 +13,13 @@ export const DEFAULT_CANVAS_WIDTH: CanvasWidth = 'compact'
 export const WIDGET_SIZES = ['S', 'M', 'L', 'W', 'XL'] as const
 export type WidgetSize = (typeof WIDGET_SIZES)[number]
 export const WIDGET_IDS = [
-  'waiting_approvals', 'pending', 'sent_approvals', 'inbox', 'ledger', 'workspace',
+  'today', 'waiting_approvals', 'pending', 'sent_approvals', 'inbox', 'ledger', 'workspace',
   'quick_actions', 'on_leave_today', 'upcoming_leave', 'drafts', 'expiring_soon',
   'violation_months', 'violations', 'pending_departures', 'workforce_pulse', 'punch_log', 'permits',
   'store_expiring', 'store_low_stock',
 ] as const
 export type WidgetId = (typeof WIDGET_IDS)[number]
-export type WidgetSource = 'records' | 'approvals' | 'ledger' | 'employees' | 'leaves' | 'workforce' | 'permits' | 'services' | 'store'
+export type WidgetSource = 'records' | 'approvals' | 'ledger' | 'employees' | 'leaves' | 'workforce' | 'permits' | 'services' | 'store' | 'today'
 export const MAX_VISIBLE_QUICK_ACTIONS = 8
 export const QUICK_ACTION_IDS = [
   'General Book', 'Acknowledgment Form', 'Salary Transfer Request', 'Leave Permit Form',
@@ -53,6 +53,7 @@ export function mergeQuickActionsPreservingDenied(
 }
 
 const DEFAULT_SIZES: Record<WidgetId, WidgetSize> = {
+  today: 'L',
   waiting_approvals: 'L', pending: 'M', sent_approvals: 'S', inbox: 'S', ledger: 'M',
   workspace: 'M', quick_actions: 'W', on_leave_today: 'L', upcoming_leave: 'S',
   drafts: 'S', expiring_soon: 'S', violation_months: 'S', violations: 'S',
@@ -60,7 +61,7 @@ const DEFAULT_SIZES: Record<WidgetId, WidgetSize> = {
   store_expiring: 'L', store_low_stock: 'L',
 }
 export const DEFAULT_LAYOUT: ResolvedDashboardLayout = {
-  widgets: WIDGET_IDS.map((id, order) => ({ id, visible: order < 12, order, size: DEFAULT_SIZES[id] })),
+  widgets: WIDGET_IDS.map((id, order) => ({ id, visible: order < 13, order, size: DEFAULT_SIZES[id] })),
   quick_actions: QUICK_ACTION_IDS.map((id, order) => ({ id, visible: order < 4, order })),
   canvas_width: DEFAULT_CANVAS_WIDTH,
 }
@@ -104,7 +105,7 @@ export function resolveLayout(saved: SavedLayout | null | undefined): ResolvedDa
     seen.add('quick_actions')
   }
   for (const id of WIDGET_IDS) {
-    if (!seen.has(id)) kept.push({ id, visible: false, order: kept.length, size: DEFAULT_SIZES[id] })
+    if (!seen.has(id)) kept.push({ id, visible: id === 'today', order: kept.length, size: DEFAULT_SIZES[id] })
   }
   const actionSeen = new Set<string>()
   const quick_actions: DashboardQuickActionConfig[] = []
