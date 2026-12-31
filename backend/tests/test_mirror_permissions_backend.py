@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.api.errors import AppError
 from app.core import permissions
+from app.core.clock import organization_today
 from app.core.form_kind import OTHER_SERVICE_ID, SERVICE_IDS
 from app.core.roles import INMATE_REPORTER_ROLE
 from app.db.models import (
@@ -2041,6 +2042,8 @@ def test_pending_assignees_can_read_linked_documents_until_their_decision(
 def test_dashboard_document_stats_exclude_denied_service_and_category(
     mirror_api: ApiHarness,
 ) -> None:
+    # The dashboard counts by the organisation's month, which starts before UTC's.
+    created_at = datetime.combine(organization_today(), datetime.min.time())
     _category(mirror_api.db, "OPEN", name_en="Open")
     _category(mirror_api.db, "HIDDEN", name_en="Hidden")
 
@@ -2055,7 +2058,7 @@ def test_dashboard_document_stats_exclude_denied_service_and_category(
             ref_number=ref,
             submission_id=ref,
             role="primary",
-            created_at=datetime.now(),
+            created_at=created_at,
         )
         mirror_api.db.add(document)
         mirror_api.db.flush()
@@ -2086,7 +2089,7 @@ def test_dashboard_document_stats_exclude_denied_service_and_category(
         ref_number=hidden_category.ref_number,
         submission_id=hidden_category.submission_id,
         role="companion",
-        created_at=datetime.now(),
+        created_at=created_at,
     )
     mirror_api.db.add(hidden_category_companion)
     mirror_api.db.commit()

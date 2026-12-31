@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.clock import organization_today
 from app.db.models import (
     AuditLog,
     Employee,
@@ -124,7 +125,7 @@ def test_list_org_tree_returns_current_effective_designation_rank(api_db: Sessio
     )
     api_db.add_all([employee, current, future])
     api_db.flush()
-    month_start = date.today().replace(day=1)
+    month_start = organization_today().replace(day=1)
     next_month = date(
         month_start.year + month_start.month // 12,
         month_start.month % 12 + 1,
@@ -183,7 +184,7 @@ def test_set_supervisor_returns_current_effective_designation_rank(api_db: Sessi
         TimesheetRosterAssignment(
             employee_id=employee.id,
             designation_id=designation.id,
-            effective_from=date.today().replace(day=1),
+            effective_from=organization_today().replace(day=1),
         )
     )
     api_db.commit()
@@ -225,7 +226,7 @@ def test_set_supervisor_returns_cleared_current_designation(api_db: Session) -> 
             TimesheetRosterAssignment(
                 employee_id=employee.id,
                 designation_id=None,
-                effective_from=date.today().replace(day=1),
+                effective_from=organization_today().replace(day=1),
             ),
         ]
     )

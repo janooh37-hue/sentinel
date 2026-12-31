@@ -34,9 +34,9 @@ def _make_sig_png(path: Path) -> Path:
 
 
 def _mrf_sig_cell(doc):
-    """Table 4 / row 5 / cell 3 holds {{ manager_sig }} (the verifier
+    """Table 4 / row 2 / cell 3 holds {{ manager_sig }} (the "Requested by"
     Signature cell)."""
-    return doc.tables[4].rows[5].cells[3]
+    return doc.tables[4].rows[2].cells[3]
 
 
 def test_manager_signature_is_floated_behind_text(tmp_path):
@@ -53,7 +53,7 @@ def test_manager_signature_is_floated_behind_text(tmp_path):
     doc = Document(str(out))
     cell_xml = _mrf_sig_cell(doc)._tc.xml
     # Manager name still renders in its own cell.
-    assert "SAEED RASHED" in doc.tables[4].rows[4].cells[1].text
+    assert "SAEED RASHED" in doc.tables[4].rows[1].cells[1].text
     # The signature image must be present...
     assert "w:drawing" in cell_xml, "signature image missing from signature cell"
     # ...and FLOATING (behind text), not inline — inline would add row height
@@ -67,6 +67,30 @@ def test_manager_signature_is_floated_behind_text(tmp_path):
 
     voffsets = re.findall(r"<wp:positionV[^>]*>\s*<wp:posOffset>(-?\d+)</wp:posOffset>", cell_xml)
     assert voffsets and int(voffsets[0]) < 0, f"signature not lifted up (vOffset={voffsets})"
+
+
+def test_center_manager_requests_and_company_officials_verify(tmp_path):
+    """The center manager is the requester. The verifier block stays empty for
+    the company's officials, and the operator who typed the order is not named."""
+    sig = _make_sig_png(tmp_path / "sig.png")
+    out = tmp_path / "mrf.docx"
+    data = {
+        "name": "ORDER TYPIST",
+        "designation": "Assistant",
+        "phone": "0500000000",
+        "employee_sig_path": str(sig),
+        "manager_name": "CENTER MANAGER",
+        "manager_sig_path": str(sig),
+        "items": [{"sno": "1", "description": "Widget", "qty": "2"}],
+    }
+    DocxEngine(_TEMPLATES_DIR).fill("Material Request Form", data, out)
+
+    block = Document(str(out)).tables[4]
+    assert block.rows[1].cells[1].text.strip() == "CENTER MANAGER"
+    for row, cell in ((1, 3), (2, 1), (4, 1), (4, 3), (5, 1), (5, 3)):
+        assert block.rows[row].cells[cell].text.strip() == "", (row, cell)
+    assert "w:drawing" in block.rows[2].cells[3]._tc.xml
+    assert "w:drawing" not in block.rows[5].cells[3]._tc.xml
 
 
 def test_arabic_material_request_renders_three_items_and_center_manager_signature(tmp_path):
@@ -136,7 +160,7 @@ def test_word_authored_material_request_signs_in_its_signature_cell(tmp_path):
     sig = _make_sig_png(tmp_path / "sig.png")
     engine = DocxEngine(_TEMPLATES_DIR)
     cases = (
-        ("Material Request Form", "SAEED RASHED", (4, 4, 1), (4, 5, 3), "wp:anchor"),
+        ("Material Request Form", "SAEED RASHED", (4, 1, 1), (4, 2, 3), "wp:anchor"),
         ("Material Request Form (Arabic)", "سعيد راشد", (1, 1, 1), (1, 1, 3), "wp:inline"),
     )
     for template_id, name, name_cell, sig_cell, container in cases:
