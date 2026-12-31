@@ -469,6 +469,36 @@ def test_a_body_signature_heading_also_governs_an_unlisted_name_in_a_table(desk:
     assert desk.preview(book, version).action == "unclear"
 
 
+@pytest.mark.parametrize(
+    "heading", ["الاسم والتوقيع", "Name and Signature", "Authorized Signature"]
+)
+@pytest.mark.parametrize("person", [ABSENT, "سيف محمد الظاهري"])
+@pytest.mark.parametrize("layout", ["table", "copy-table", "above-table", "body"])
+def test_a_combined_signature_heading_still_identifies_a_second_signer(
+    desk: Desk, heading: str, person: str, layout: str
+) -> None:
+    lines = [LETTER, "", SIGNER, SIGNER_TITLE]
+    if layout != "table":
+        lines.append("نسخة إلى:")
+    if layout in {"above-table", "body"}:
+        lines.append(heading)
+    if layout == "body":
+        lines.append(person)
+    book, version = desk.paper(*lines, slot=1)
+    if layout != "body":
+        _table(desk, [[person]] if layout == "above-table" else [[heading], [person]])
+    assert desk.preview(book, version).action == "unclear"
+
+
+@pytest.mark.parametrize("label", ["المسمى الوظيفي", "Job title"])
+def test_a_job_title_label_is_not_a_second_person(desk: Desk, label: str) -> None:
+    title = f"{label}: {SIGNER_TITLE}"
+    book, version = desk.paper(LETTER, "", SIGNER, title, slot=1)
+    shown = desk.preview(book, version)
+    assert shown.closing_lines == (SIGNER, title)
+    assert desk.sign(book, version, confirmed=shown.closing_digest)[-1] == title
+
+
 def test_a_staff_table_after_the_signers_closing_needs_a_heading(desk: Desk) -> None:
     book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE)
     _table(desk, [[ABSENT, ABSENT_TITLE]])

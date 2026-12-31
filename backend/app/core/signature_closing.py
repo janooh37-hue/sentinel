@@ -70,8 +70,9 @@ _NAMES_HEAD: Final = re.compile(
 _SIGN_HEAD: Final = re.compile(r".*(?:توقيع|اعتماد|معتمد|ختم|signature|approved)", re.IGNORECASE)
 # A heading starts a new section; a recipient such as «قسم الاعتمادات المالية» does not.
 _SIGN_SECTION: Final = re.compile(
-    r"\W*(?:(?:ال)?(?:توقيع|اعتماد|معتمد|ختم)|signature|approved)\b"
-    r"|.*(?:توقيع|اعتماد|معتمد|ختم|signature|approved)\s*[:/]",
+    r".*(?:توقيع|ختم|signature)"
+    r"|\W*(?:(?:ال)?(?:اعتماد|معتمد)|approved)\b"
+    r"|.*(?:اعتماد|معتمد|approved)\s*[:/]",
     re.IGNORECASE,
 )
 #: Words of a sentence, never of a name. «على» is not one: normalized, it is the name «علي».
@@ -133,6 +134,8 @@ _PREFIX_LABELS: Final = {
     "معد التقرير",
     "approved by",
     "prepared by",
+    "المسمي الوظيفي",
+    "job title",
 }
 #: One wrong letter in the signer's own name is still the signer.
 _SAME_NAME: Final = 0.95
