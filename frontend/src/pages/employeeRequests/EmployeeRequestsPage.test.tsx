@@ -928,6 +928,25 @@ it('keeps the employee file open when the accepted form arrives late', async () 
   expect(screen.getByText('Employee file G9004')).toBeVisible()
 })
 
+it('keeps the lost-phone number through Back but not through access loss', async () => {
+  const user = userEvent.setup()
+  const { client } = show(request)
+  const field = () => within(screen.getByRole('region', { name: 'Lost phone' })).getByRole('textbox')
+  await screen.findByText('Huda Kareem')
+  await user.type(field(), 'G9004')
+  for (const revoked of [false, true]) {
+    await user.click(screen.getByRole('link', { name: 'Huda Kareem' }))
+    await screen.findByText('Employee file G9004')
+    if (revoked) {
+      client.setQueryData(['my-capabilities'], [])
+      client.setQueryData(['my-capabilities'], ['portal.manage'])
+    }
+    await user.click(screen.getByRole('link', { name: 'Back to requests' }))
+    await screen.findByText('Huda Kareem')
+    expect(field()).toHaveValue(revoked ? '' : 'G9004')
+  }
+})
+
 it('revokes all phones from the lost-phone form even without WhatsApp', async () => {
   const user = userEvent.setup()
   const revoke = vi.spyOn(api, 'revokeEmployeePageAccess').mockResolvedValue(undefined)

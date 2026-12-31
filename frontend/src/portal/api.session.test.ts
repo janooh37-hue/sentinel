@@ -38,6 +38,22 @@ it('ends the previous tab’s session when a signed-out tab replaces its cookie'
   expect(localStorage.getItem('gssg.me.session')).toBe('alice')
 })
 
+it('notifies the displaced tab even when the new sign-in is cancelled', async () => {
+  const opened = (marker: string) => new Response(null, { status: 204, headers: { 'X-Portal-Page': marker } })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(opened('first')).mockResolvedValueOnce(opened('second'))
+    .mockResolvedValueOnce(new Response(null, { status: 204 })))
+  await portal.signIn({ employee_number: 'G9004', code: '123456' })
+  resetSession()
+  const store = vi.spyOn(Storage.prototype, 'setItem')
+  try {
+    await portal.signIn({ employee_number: 'G9007', code: '654321' }, () => false)
+    expect(store).toHaveBeenCalledWith('gssg.me.session', 'first')
+    expect(localStorage.getItem('gssg.me.session')).toBe('second')
+  } finally {
+    store.mockRestore()
+  }
+})
+
 it('logs out an unwanted sign-in in the same queue slot before the next sign-in runs', async () => {
   let release!: (response: Response) => void
   const pending = new Promise<Response>((resolve) => { release = resolve })

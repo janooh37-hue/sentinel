@@ -53,7 +53,13 @@ def _clean_photo(data: bytes) -> bytes:
         with Image.open(io.BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as image:
             if image.width * image.height > _MAX_PHOTO_PIXELS:
                 raise ValidationFailedError("PORTAL_PHOTO", "Take the photo again.")
-            clean = ImageOps.exif_transpose(image).convert("RGB")
+            oriented = ImageOps.exif_transpose(image)
+            if oriented.has_transparency_data:
+                rgba = oriented.convert("RGBA")
+                clean = Image.new("RGB", rgba.size, "white")
+                clean.paste(rgba, mask=rgba.getchannel("A"))
+            else:
+                clean = oriented.convert("RGB")
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         raise ValidationFailedError("PORTAL_PHOTO", "Take the photo again.") from None
     clean.thumbnail((_LONGEST_SIDE, _LONGEST_SIDE))

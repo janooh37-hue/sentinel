@@ -214,6 +214,7 @@ it('requests the current organization month even when the device is on a differe
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.stubEnv('TZ', 'Pacific/Kiritimati')
   vi.setSystemTime(new Date('2026-12-31T10:30:00Z'))
+  openSession('fixture')
   try {
     window.location.hash = 'attendance'
     vi.spyOn(portal, 'me').mockResolvedValue(ME)
@@ -449,6 +450,21 @@ it('shows the expiry message on the unlock screen after the session ends', async
   expect(screen.getByRole('alert')).toHaveTextContent(
     'Please sign in again. If you had an unsent form, fill it in again.',
   )
+})
+
+it('respects a shorter server deadline when reopening a mobile draft near the session limit', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  window.history.replaceState(null, '', '/#mobile')
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(ME, { headers: {
+    'X-Portal-Page': 'fixture', 'X-Portal-Seconds-Left': '30',
+  } })))
+  await act(async () => { render(<PortalApp />) })
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '0501234567' } })
+  await act(async () => { await vi.advanceTimersByTimeAsync(29_000) })
+  expect(screen.getByDisplayValue('0501234567')).toBeVisible()
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+  expect(screen.queryByDisplayValue('0501234567')).toBeNull()
+  expect(screen.getByLabelText('Your employee number')).toBeVisible()
 })
 
 it('closes only for its own session marker', async () => {

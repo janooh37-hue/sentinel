@@ -13,6 +13,7 @@ const PORTAL_QUERY_PREFIXES = [
   'employee-page-readiness',
   'employee-request-decline-draft',
   'employee-page-invite-draft',
+  'employee-page-revoke',
 ] as const
 
 const watched = new WeakSet<object>()

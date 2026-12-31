@@ -708,6 +708,31 @@ def test_removing_a_key_closes_other_waiting_phones_too(api_db: Session) -> None
     assert _id_state(other) == "waiting"
 
 
+def test_transparent_paper_keeps_black_ink_on_white(api_db: Session) -> None:
+    _employee(api_db, "G9001")
+    page = _sign_in(api_db, "G9001")
+    image = Image.new("RGBA", (64, 32), (0, 0, 0, 0))
+    image.paste((0, 0, 0, 255), (32, 0, 64, 32))
+    data = io.BytesIO()
+    image.save(data, format="PNG")
+    sent = _ask(page, "other", {"message": "Paper"}, {"attachment": data.getvalue()})
+    office = _client(api_db, _staff(api_db))
+    paper = office.get(f"/api/v1/employee-requests/{sent.json()['id']}/files/attachment")
+    with Image.open(io.BytesIO(paper.content)) as saved:
+        assert min(saved.getpixel((8, 16))) > 240
+        assert max(saved.getpixel((56, 16))) < 15
+
+
+def test_reopening_a_page_reports_only_the_remaining_session_time(api_db: Session) -> None:
+    _employee(api_db, "G9001")
+    page = _sign_in(api_db, "G9001")
+    session = api_db.scalars(select(PortalSession)).one()
+    session.created_at = utcnow() - portal_service.LONGEST + timedelta(seconds=30)
+    api_db.commit()
+    me = page.get("/api/v1/portal/me")
+    assert 0 < int(me.headers.get("X-Portal-Seconds-Left", 0)) <= 30
+
+
 def test_a_profile_photo_changes_only_when_the_office_accepts(api_db: Session) -> None:
     _employee(api_db, "G9001")
     _employee(api_db, "G9002", contact="0507654321")

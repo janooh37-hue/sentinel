@@ -283,7 +283,7 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
         office={fullOffice}
         stillWanted={stillWanted}
         setOffice={(value) => {
-          if (current()) setFullOffice(value)
+          if (stillWanted()) setFullOffice(value)
         }}
         onDone={() => finish(true)}
         onChangeNumber={() => {

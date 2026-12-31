@@ -44,7 +44,8 @@ async function send(
   if (body !== undefined && !form) headers.set('content-type', 'application/json')
   const marker = overrideMarker !== undefined ? overrideMarker : session.sessionMarker()
   if (marker) headers.set(session.PAGE_HEADER, marker)
-  const adopt = session.whileCurrent(session.adoptMarker)
+  const started = Date.now()
+  const refresh = session.whileCurrent(session.adoptMarker)
   let res: Response
   try {
     res = await fetch(`/api/v1/portal/${path}`, {
@@ -61,7 +62,10 @@ async function send(
     throw new PortalError(res.status, problem?.error?.code ?? 'UNKNOWN')
   }
   const returned = res.headers.get(session.PAGE_HEADER)
-  if (path === 'me') adopt(returned)
+  if (returned && (path === 'me' || marker === returned)) {
+    const seconds = res.headers.get('X-Portal-Seconds-Left')
+    refresh(returned, started, seconds === null ? undefined : Number(seconds))
+  }
   return { res, marker: returned }
 }
 
@@ -87,17 +91,17 @@ function changeSession<T>(path: string, body: unknown, options: OpenOptions<T>):
     const value = await read<T>(sent)
     if (!options.opened(value, sent.marker)) return value
     if (!sent.marker) throw new PortalError(0, 'UNKNOWN')
+    // Set-Cookie displaced the old page even if this sign-in was cancelled.
+    session.openSession(sent.marker)
     if (options.stillWanted && !options.stillWanted()) {
       try {
         await send('POST', 'logout', undefined, sent.marker)
       } catch (error) {
         if (!(error instanceof PortalError && error.status === 401)) throw error
       } finally {
-        session.broadcastEnd(sent.marker)
+        session.endSession()
       }
-      return value
     }
-    session.openSession(sent.marker)
     return value
   })
 }

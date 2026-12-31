@@ -666,9 +666,9 @@ function RevokeAccess(): React.JSX.Element {
   const { t } = useTranslation()
   const { user } = useAuth()
   const qc = useQueryClient()
-  const [number, setNumber] = useState('')
   const [confirming, setConfirming] = useState(false)
   const mutationKey = useMemo(() => ['employee-page-revoke', user?.id] as const, [user?.id])
+  const { value: number, set: setNumber, clear } = useSessionDraft(mutationKey, '')
   const busy = useIsMutating({ mutationKey }) > 0
   const target = number.trim()
   const revoke = useMutation({
@@ -677,7 +677,7 @@ function RevokeAccess(): React.JSX.Element {
     mutationFn: (employeeNumber: string) => api.revokeEmployeePageAccess(employeeNumber),
     onSuccess: (_result, sent) => {
       if (accountOf(qc) !== user?.id) return
-      setNumber(current => current.trim() === sent ? '' : current)
+      if (qc.getQueryData<string>(mutationKey)?.trim() === sent) clear()
       for (const queryKey of [['employee-requests'], ['today'], notificationCountsOptions.queryKey]) {
         void qc.invalidateQueries({ queryKey })
       }

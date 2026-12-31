@@ -28,6 +28,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.errors import AppError, ValidationFailedError
+from app.core.clock import utcnow
 from app.core.ratelimit import RateLimiter, enforce
 from app.core.security import hash_token
 from app.db.models import Employee, PortalSession
@@ -96,8 +97,14 @@ def _signed_in(
     marker = hash_token(f"portal-page:{token}")
     if request.headers.get(_PAGE_HEADER, marker) != marker:
         raise AppError("PORTAL_SIGN_IN", "Sign in again.", http_status=401)
+    session, employee = portal_service.session_from_token(db, token)
+    # A reload must not grant another full idle period near the absolute limit.
+    end = min(
+        session.last_seen_at + portal_service.IDLE, session.created_at + portal_service.LONGEST
+    )
     response.headers[_PAGE_HEADER] = marker
-    return portal_service.session_from_token(db, token)
+    response.headers["X-Portal-Seconds-Left"] = str(max(0, int((end - utcnow()).total_seconds())))
+    return session, employee
 
 
 SignedIn = Annotated[tuple[PortalSession, Employee], Depends(_signed_in)]

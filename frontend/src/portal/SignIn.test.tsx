@@ -511,6 +511,24 @@ it.each([false, true])('keeps a full-ID error with the original employee (late: 
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
+it('shows the waiting number after Back and Forward while approval is pending', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'id', resend_after_seconds: 0, valid_minutes: 10 })
+  let finish!: (result: { state: 'waiting'; match: string }) => void
+  const signIn = vi.spyOn(portal, 'signInWithId').mockReturnValue(new Promise(resolve => { finish = resolve }))
+  renderSignIn()
+  await user.type(await screen.findByLabelText('Your employee number'), 'G9004{Enter}')
+  const label = 'Write the whole ID number, 15 digits'
+  await user.type(await screen.findByLabelText(label), '784198812399004{Enter}')
+  await popped(() => window.history.back())
+  await screen.findByLabelText('Your employee number')
+  await popped(() => window.history.forward())
+  await screen.findByLabelText(label)
+  await act(async () => { finish({ state: 'waiting', match: '4821' }) })
+  expect(screen.getByText('4821')).toBeVisible()
+  expect(signIn).toHaveBeenCalledOnce()
+})
+
 it('keeps a full-ID sign-in pending through Back and Forward', async () => {
   const user = userEvent.setup()
   const onDone = vi.fn()

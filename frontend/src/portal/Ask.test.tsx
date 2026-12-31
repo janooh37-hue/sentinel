@@ -111,6 +111,41 @@ it('keeps an unfinished salary transfer, including its files, across Back and Fo
   expect(screen.getByText('my iban.pdf')).toBeInTheDocument()
 })
 
+it.each(['timer', 'pageshow', 'visibilitychange'])('evicts an idle IBAN and attachment on %s', async (event) => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  const now = Date.now()
+  window.history.replaceState(null, '', '/#ask/salary_transfer')
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(ME, { headers: {
+    'X-Portal-Page': 'idle-page', 'X-Portal-Seconds-Left': '1800',
+  } })))
+  vi.spyOn(portal, 'services').mockResolvedValue([TRANSFER])
+  try {
+    await act(async () => { render(<PortalApp />) })
+    const iban = screen.getByLabelText(/New account/)
+    fireEvent.change(iban, { target: { value: 'AE070331234567890123456' } })
+    const file = new File(['image'], 'bank.jpg', { type: 'image/jpeg' })
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Choose a file: IBAN certificate from the new bank'), {
+        target: { files: [file] },
+      })
+    })
+    await act(async () => { await vi.advanceTimersByTimeAsync(29 * 60_000) })
+    expect(iban).toHaveValue('AE070331234567890123456')
+    expect(activeUrls.size).toBe(1)
+    if (event === 'timer') await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    else {
+      vi.setSystemTime(now + 31 * 60_000)
+      fireEvent(event === 'pageshow' ? window : document, new Event(event))
+    }
+    expect(screen.queryByDisplayValue('AE070331234567890123456')).toBeNull()
+    expect(activeUrls.size).toBe(0)
+    expect(screen.getByLabelText('Your employee number')).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent(/fill it in again/)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 it('shows a retained attachment preview again after it is hidden and shown', async () => {
   const user = userEvent.setup()
   window.location.hash = 'ask/salary_transfer'
