@@ -62,10 +62,10 @@ function LocationProbe() {
   return <span data-testid="location">{useLocation().pathname}</span>
 }
 
-function renderBell() {
+function renderBell(portal_phones: number | null = 0) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  if (!auth.scoped_role) {
-    client.setQueryData(['notifications', 'counts'], { decisions: 0, feedback_mine: 2, feedback_inbox: 4 })
+  if (!auth.scoped_role && portal_phones !== null) {
+    client.setQueryData(['notifications', 'counts'], { decisions: 0, feedback_mine: 2, feedback_inbox: 4, portal_phones })
   }
   render(
     <QueryClientProvider client={client}>
@@ -75,6 +75,7 @@ function renderBell() {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return client
 }
 
 beforeEach(async () => {
@@ -105,6 +106,40 @@ it('counts unread inbox submissions for a feedback.manage holder and opens the F
   expect(row).toHaveTextContent('4 unread submissions')
   await userEvent.click(row)
   expect(screen.getByTestId('location')).toHaveTextContent('/feedback-inbox')
+})
+
+it('hides a cached phone count and its action after access ends', async () => {
+  renderBell(1)
+  await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 2 unread' }))
+  expect(screen.queryByRole('button', { name: /Phone waiting for approval/ })).toBeNull()
+  expect(screen.getByRole('button', { name: /My feedback/ })).toBeVisible()
+})
+
+it('shows an employee phone that waits for approval and opens the requests', async () => {
+  capabilityState.allowed.add('portal.manage')
+  renderBell(1)
+  await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 3 unread' }))
+  const row = screen.getByRole('button', { name: /Phone waiting for approval/ })
+  expect(row).toHaveTextContent('1 employee can’t open their page yet')
+  await userEvent.click(row)
+  expect(screen.getByTestId('location')).toHaveTextContent('/employee-requests')
+})
+
+it('keeps a dismissed phone hidden while counts reload', async () => {
+  capabilityState.allowed.add('portal.manage')
+  try {
+    renderBell(1)
+    await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 3 unread' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear all' }))
+    cleanup()
+    const client = renderBell(null)
+    client.setQueryData(['notifications', 'counts'], { decisions: 0, feedback_mine: 2, portal_phones: 1 })
+    await userEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+    await screen.findByRole('button', { name: 'Show cleared notifications' })
+    expect(screen.queryByText('Phone waiting for approval')).toBeNull()
+  } finally {
+    localStorage.removeItem('bell-cleared:7')
+  }
 })
 
 it('keeps cleared fleet feedback hidden while a new session reloads the same list', async () => {

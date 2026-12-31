@@ -116,6 +116,9 @@ class Settings(BaseSettings):
     # Base URL the service is reachable at; used to build the WebDAV URL handed
     # to Word when it opens a document for editing.
     public_base_url: str = "https://gssg.lan"  # env: GSSG_PUBLIC_BASE_URL
+    # The employee page's own address, e.g. helpdesk.gssg.app. It is served by its own
+    # program (app/portal_main.py), never by the staff app. GSSG_PORTAL_HOST.
+    portal_host: str = ""
 
     # --- WhatsApp via self-hosted OpenWA gateway ------------------------------
     # All GSSG_OPENWA_* env vars. Disabled by default; the router falls back to

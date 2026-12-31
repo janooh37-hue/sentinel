@@ -43,14 +43,33 @@ def get_photo_version(db: Session, employee_id: str) -> str | None:
     return str(row_id) if row_id is not None else None
 
 
+def photo_path(db: Session, employee_id: str) -> Path | None:
+    """The photo's file inside the vault, or None."""
+    rel = db.execute(
+        select(VaultFile.path)
+        .where(VaultFile.employee_id == employee_id, VaultFile.kind == PHOTO_KIND)
+        .order_by(VaultFile.created_at.asc())
+        .limit(1)
+    ).scalar_one_or_none()
+    if rel is None:
+        return None
+    root = _vault().root.resolve()
+    path = (root / rel).resolve()
+    return path if root in path.parents and path.is_file() else None
+
+
 def _purge_existing(db: Session, employee_id: str) -> None:
     """Delete every existing photo row + its on-disk file (within the vault)."""
     root = _vault().root.resolve()
-    rows = db.execute(
-        select(VaultFile).where(
-            VaultFile.employee_id == employee_id, VaultFile.kind == PHOTO_KIND
+    rows = (
+        db.execute(
+            select(VaultFile).where(
+                VaultFile.employee_id == employee_id, VaultFile.kind == PHOTO_KIND
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     for row in rows:
         abs_path = (root / row.path).resolve()
         if root in abs_path.parents and abs_path.is_file():
@@ -66,9 +85,7 @@ def _purge_existing(db: Session, employee_id: str) -> None:
         db.delete(row)
 
 
-def save_photo(
-    db: Session, employee_id: str, filename: str, data: bytes
-) -> VaultFile:
+def save_photo(db: Session, employee_id: str, filename: str, data: bytes) -> VaultFile:
     """Replace the employee's photo. Returns the new VaultFile row."""
     if len(data) == 0:
         raise ValidationFailedError("VAULT_EMPTY_FILE", "Uploaded file is empty")

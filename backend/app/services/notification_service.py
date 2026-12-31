@@ -28,7 +28,9 @@ from app.services import (
     feedback_service,
     inmate_statistics_service,
     ledger_service,
+    notify_format,
     perm_service,
+    portal_service,
     scan_inbox_service,
 )
 
@@ -93,6 +95,27 @@ def _monthly_items(db: Session, user: User) -> list[ActionableItem]:
             label=f"{year}-{month:02d}",
         )
         for year, month, stage in inmate_statistics_service.assigned_stages(db, user)
+    ]
+
+
+def _phone_items(db: Session, user: User) -> list[ActionableItem]:
+    """Employee phones the office must approve before their page opens.
+
+    For everyone who may answer: the employee is locked out until one of them does.
+    The number to compare is left out, so nobody approves without asking for it.
+    """
+    if not perm_service.has_capability(db, user, "portal.manage"):
+        return []
+    return [
+        ActionableItem(
+            kind="portal_phone",
+            ref=f"portal-phone:{request_id}",
+            url="/employee-requests",
+            label=employee.id,
+            requester=notify_format.employee_name(employee, "en"),
+            requester_ar=notify_format.employee_name(employee, "ar"),
+        )
+        for request_id, employee in portal_service.waiting_phones(db)
     ]
 
 
@@ -251,6 +274,7 @@ def actionable_items(
     )
 
     items.extend(_monthly_items(db, user))
+    items.extend(_phone_items(db, user))
     return items
 
 
@@ -301,6 +325,7 @@ def relevant_counts(
     - inbox:     unread active direct sends on records this user can open.
     - feedback_mine:  this user's Feedback submissions with an unread Reply or status change.
     - feedback_inbox: unread Feedback inbox submissions; 0 without ``feedback.manage``.
+    - portal_phones:  employee phones awaiting approval; 0 without ``portal.manage``.
 
     This is the Phase 5 contract: Phase 5 Web Push calls the same function.
     Keep it pure (no side effects, no request objects).
@@ -341,4 +366,5 @@ def relevant_counts(
         monthly_approvals=sum(item.kind == "monthly_approval" for item in monthly),
         feedback_mine=feedback_mine,
         feedback_inbox=feedback_inbox,
+        portal_phones=len(_phone_items(db, user)),
     )

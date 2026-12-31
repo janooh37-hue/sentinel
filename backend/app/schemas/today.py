@@ -9,8 +9,8 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.schemas._base import ORMBase
 
-TodaySourceKey = Literal["sign", "returned", "renewals", "scans", "tasks"]
-TodayItemKind = Literal["sign", "review", "returned", "renewal", "scan", "task"]
+TodaySourceKey = Literal["sign", "returned", "renewals", "scans", "tasks", "requests"]
+TodayItemKind = Literal["sign", "review", "returned", "renewal", "scan", "task", "request"]
 ReminderLinkKind = Literal["employee", "book"]
 
 

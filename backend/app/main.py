@@ -12,10 +12,8 @@ from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware.gzip import GZipMiddleware, GZipResponder
-from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import __version__
@@ -39,6 +37,7 @@ from app.api.v1 import duty_supervisors as duty_supervisors_v1
 from app.api.v1 import editor_templates as editor_templates_v1
 from app.api.v1 import email as email_v1
 from app.api.v1 import employee_notes as employee_notes_v1
+from app.api.v1 import employee_requests as employee_requests_v1
 from app.api.v1 import employees as employees_v1
 from app.api.v1 import expiry as expiry_v1
 from app.api.v1 import extractions as extractions_v1
@@ -74,6 +73,7 @@ from app.api.v1 import training as training_v1
 from app.api.v1 import uniform as uniform_v1
 from app.api.v1 import vehicles as vehicles_v1
 from app.config import get_settings
+from app.core.web import BodySizeLimitMiddleware, ImmutableStaticFiles
 from app.logging import configure_logging
 from app.services import _certificate_executor, scheduler_service, vehicle_evg_jobs
 
@@ -90,24 +90,6 @@ for _type, _ext in (("font/woff2", ".woff2"), ("font/woff", ".woff"), ("image/we
 MAX_BODY_BYTES = 30 * 1024 * 1024
 
 log = logging.getLogger(__name__)
-
-
-class _ImmutableStaticFiles(StaticFiles):
-    """StaticFiles that marks built assets as permanently cacheable.
-
-    Vite emits ``/assets/*`` with content-hashed filenames — a new deploy
-    means new URLs, so cached bytes can never go stale. Without the explicit
-    header the browser revalidates every chunk on every page load: dozens of
-    conditional requests per navigation on the LAN for zero benefit.
-    """
-
-    async def get_response(self, path: str, scope: Scope) -> Response:
-        response = await super().get_response(path, scope)
-        if response.status_code == 200:
-            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-            if path.endswith(".mjs"):
-                response.headers["Content-Type"] = "application/javascript"
-        return response
 
 
 #: Bodies that are compressed already. Compression runs on the event loop, so
@@ -157,63 +139,6 @@ class _SelectiveGZip(GZipMiddleware):
                 await responder(scope, receive, send)
                 return
         await self.app(scope, receive, send)
-
-
-class BodySizeLimitMiddleware:
-    """ASGI middleware rejecting over-large request bodies with a 413.
-
-    Two layers: a fast ``Content-Length`` check (the common case — clients send
-    it) and an incremental byte counter over the streamed body so a chunked /
-    Content-Length-less upload is still capped before it is fully buffered.
-    """
-
-    def __init__(self, app: object, *, max_bytes: int = MAX_BODY_BYTES) -> None:
-        self.app = app
-        self.max_bytes = max_bytes
-
-    async def __call__(self, scope, receive, send):  # type: ignore[no-untyped-def]
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)  # type: ignore[operator]
-            return
-
-        for name, value in scope.get("headers", []):
-            if name == b"content-length":
-                try:
-                    if int(value) > self.max_bytes:
-                        await self._reject(send)
-                        return
-                except ValueError:
-                    pass
-                break
-
-        seen = 0
-
-        async def _capped_receive():  # type: ignore[no-untyped-def]
-            nonlocal seen
-            message = await receive()
-            if message["type"] == "http.request":
-                seen += len(message.get("body", b""))
-                if seen > self.max_bytes:
-                    # Signal end-of-stream so the app doesn't hang awaiting more.
-                    return {"type": "http.disconnect"}
-            return message
-
-        await self.app(scope, _capped_receive, send)  # type: ignore[operator]
-
-    @staticmethod
-    async def _reject(send) -> None:  # type: ignore[no-untyped-def]
-        body = b'{"error":{"code":"PAYLOAD_TOO_LARGE","message":"Request body too large.","details":{}}}'
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 413,
-                "headers": [
-                    (b"content-type", b"application/json"),
-                    (b"content-length", str(len(body)).encode()),
-                ],
-            }
-        )
-        await send({"type": "http.response.body", "body": body})
 
 
 class RequestTimingMiddleware:
@@ -450,6 +375,7 @@ def create_app() -> FastAPI:
     app.include_router(employee_notes_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(today_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(search_v1.router, prefix="/api/v1", dependencies=auth_gate)
+    app.include_router(employee_requests_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(notifications_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(notify_v1.router, prefix="/api/v1", dependencies=auth_gate)
     app.include_router(push_v1.router, prefix="/api/v1", dependencies=auth_gate)
@@ -473,7 +399,7 @@ def create_app() -> FastAPI:
         # Serve the built React app. `html=True` lets `/` resolve index.html.
         app.mount(
             "/assets",
-            _ImmutableStaticFiles(directory=STATIC_DIR / "assets", check_dir=False),
+            ImmutableStaticFiles(directory=STATIC_DIR / "assets", check_dir=False),
             name="assets",
         )
 

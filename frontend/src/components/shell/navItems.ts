@@ -7,6 +7,7 @@ import {
   MapPin,
   LayoutDashboard,
   ListTodo,
+  MessageCircleQuestion,
   MessagesSquare,
   ShieldCheck,
   Users,
@@ -53,4 +54,5 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { group: 'operations', to: '/vehicles', key: 'nav.vehicles', Icon: Car, cap: 'vehicles.view' },
   { group: 'operations', to: '/holdings', key: 'nav.assets', Icon: Boxes, anyCaps: ['store.view', 'uniform.view', 'armory.view'] },
   { group: 'operations', to: '/permits', key: 'nav.permits', Icon: ShieldCheck, cap: 'permits.view' },
+  { group: 'operations', to: '/employee-requests', key: 'nav.employeeRequests', Icon: MessageCircleQuestion, cap: 'portal.manage' },
 ]

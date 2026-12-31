@@ -124,6 +124,13 @@ _PAGES: tuple[_Entry, ...] = (
         ("الأصول", "العهد", "المخزن", "الزي", "السلاح"),
         (("store.view",), ("uniform.view",), ("armory.view",)),
     ),
+    _Entry(
+        "employee-requests",
+        "/employee-requests",
+        ("employee requests", "requests", "helpdesk"),
+        ("طلبات الموظفين", "الطلبات"),
+        (("portal.manage",),),
+    ),
 )
 
 

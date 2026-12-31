@@ -7,6 +7,7 @@ import {
   FileSignature,
   FileText,
   IdCard,
+  MessageCircleQuestion,
   ScanLine,
   type LucideIcon,
 } from 'lucide-react'
@@ -29,6 +30,7 @@ export function canShowSource(key: TodaySource['key'], has: (cap: string) => boo
     case 'renewals': return has('expiry.view')
     case 'scans': return has('documents.scan')
     case 'tasks': return has('books.ledger')
+    case 'requests': return has('portal.manage')
     case 'returned': return canOpenPapers(has)
     case 'sign': return true // A pending review grants its own access.
   }
@@ -47,12 +49,13 @@ const ICONS: Record<TodayItem['kind'] | 'reminder', LucideIcon> = {
   renewal: IdCard,
   scan: ScanLine,
   task: ClipboardList,
+  request: MessageCircleQuestion,
   reminder: AlarmClockPlus,
 }
 export const todayIcon = (kind: TodayItem['kind'] | 'reminder'): LucideIcon => ICONS[kind]
 
 export function todayText(item: TodayItem, t: TFunction, language: string): { title: string; subtitle?: string } {
-  if (item.kind === 'sign' || item.kind === 'review' || item.kind === 'scan')
+  if (item.kind === 'sign' || item.kind === 'review' || item.kind === 'scan' || item.kind === 'request')
     return { title: t(`today.items.${item.kind}`, { count: item.count ?? 0 }) }
   if (item.kind === 'renewal') {
     const days = item.count ?? 0

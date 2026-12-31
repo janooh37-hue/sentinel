@@ -46,6 +46,11 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        // The employee page: its own entry, so it never downloads the staff app.
+        portal: fileURLToPath(new URL('./portal.html', import.meta.url)),
+      },
       output: {
         // Split the heavy, rarely-changing vendor deps out of the shared
         // `index` chunk so they cache independently of app code. Lazy route

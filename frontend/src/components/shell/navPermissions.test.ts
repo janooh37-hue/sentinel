@@ -19,6 +19,7 @@ const expectedPrimaryCaps: Record<string, string | undefined> = {
   '/services': undefined,
   '/books': 'books.view',
   '/permits': 'permits.view',
+  '/employee-requests': 'portal.manage',
 }
 
 describe('permission-aware navigation', () => {
