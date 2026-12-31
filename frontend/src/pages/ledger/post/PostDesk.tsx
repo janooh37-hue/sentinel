@@ -336,7 +336,7 @@ export function PostDesk({ direct, settings }: {
   }
   function show(value: string, handoff?: PostDetail) { setSent(handoff); setFiledId(null); setExpanded(false); page.open(value, direct ? { workspace: null, chat: null } : undefined) }
   const total = listing.data?.total ?? 0
-  const compose = !!mine.length && <Button className="min-h-11 xl:border xl:border-rail-faint/60! xl:bg-rail-2 xl:text-white xl:hover:bg-rail-3 xl:focus-visible:ring-white xl:focus-visible:ring-offset-rail" onClick={() => show('new')}><PenLine aria-hidden className="size-4" />{t(prefix + 'write')}</Button>
+  const compose = !!mine.length && <Button title={t(prefix + 'write')} className="min-h-11 max-sm:w-11 max-sm:px-0 xl:border xl:border-rail-faint/60! xl:bg-rail-2 xl:text-white xl:hover:bg-rail-3 xl:focus-visible:ring-white xl:focus-visible:ring-offset-rail" onClick={() => show('new')}><PenLine aria-hidden className="size-4" /><span className="max-sm:sr-only">{t(prefix + 'write')}</span></Button>
   const papers = ledgerPaperServices(has, user)
   const newPapers = papers.map(service => {
     const Icon = service === 'Report' ? ClipboardPlus : FilePlus2
