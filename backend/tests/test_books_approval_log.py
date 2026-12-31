@@ -908,6 +908,42 @@ def test_revoked_retained_access_is_skipped_not_a_500_across_the_callers_worklis
     assert summary.json()["review"]["count"] == 1
 
 
+def test_assigned_signer_can_recheck_the_current_package_without_register_access(api_db):
+    from app.db.models import UserPermission
+    from app.services import book_service
+
+    submitter = _user(api_db, "submitter@x.ae", "operator")
+    signer = _user(api_db, "assigned@x.ae", "manager")
+    api_db.add(UserPermission(user_id=signer.id, capability="books.view", effect="deny"))
+    book = _submitted_book(
+        api_db, book_id=1, ref="HR-0001", submitter=submitter, approver=signer, document_id=111
+    )
+    version = book.versions[0]
+    book_service.capture_approval_context(
+        api_db, book, version, submitted_by_user_id=submitter.id, submitted_at=_days_ago(1)
+    )
+    book.included_papers_revision = 3
+    api_db.commit()
+    client = _client(api_db, signer)
+    endpoint = f"/api/v1/books/{book.id}?version_id={version.id}"
+    detail = client.get(endpoint).json()
+    assert detail["access_scope"] == "assigned_revision"
+    assert detail["can_sign"]
+    assert detail["included_papers_revision"] == 3
+    assert detail["included_papers"] == []
+    assert detail["included_papers_history"] == []
+
+    step = version.approval_steps[0]
+    step.state = version.status = book.approval_state = "returned"
+    step.decided_at = _days_ago(0)
+    book_service.retain_revision_access(api_db, version, step)
+    book.included_papers_revision = 4
+    api_db.commit()
+    retained = client.get(endpoint).json()
+    assert not retained["can_sign"]
+    assert retained["included_papers_revision"] == 0
+
+
 def test_restricted_worklist_row_never_leaks_the_live_current_submitter_name(api_db: Session):
     """`submitted_by_name` (unlike `submitted_by_user_id`) must never fall back
     to the Book's LIVE, current submitter for a restricted (assigned_revision)

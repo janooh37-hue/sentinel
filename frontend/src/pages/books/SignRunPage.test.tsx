@@ -356,6 +356,12 @@ describe('SignRunPage', () => {
     expect(document.body).not.toHaveTextContent('HR-0001')
     expect(document.body).not.toHaveTextContent('Private reason')
     expect(JSON.stringify(qc.getQueryData(['approval-run', 7]))).not.toContain('First paper')
+
+    viewer.slow = true
+    vi.mocked(api.getBook).mockResolvedValue(bookFor(items[0]!))
+    await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }) })
+    expect(await screen.findByRole('button', { name: 'Sign & approve' })).toBeDisabled()
+    expect(screen.getByTestId('record-paper-viewer')).toBeInTheDocument()
   })
 
   it('keeps a typed reason and the list through a failed "refresh everything"', async () => {
@@ -411,6 +417,7 @@ describe('SignRunPage', () => {
     const readable = vi.mocked(api.getBook).getMockImplementation()!
     vi.mocked(api.getBook).mockRejectedValue(new ApiError(503, 'BUSY', 'Busy'))
     await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }).catch(() => undefined) })
+    await screen.findByRole('button', { name: 'Retry', hidden: true })
     expect(screen.getByDisplayValue('Please check the dates')).toBeInTheDocument()
     vi.mocked(api.getBook).mockImplementation(readable)
     await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }) })
@@ -524,6 +531,15 @@ describe('SignRunPage', () => {
     expect(screen.getByRole('button', { name: 'Stop here' })).toBeEnabled()
   })
 
+  it('cannot sign when the assigned revision has no document to show', async () => {
+    useItems([row({ document_id: null })], { 1: { versions: [version(11, 1, { document_id: null })] } })
+    renderRun()
+    expect(await screen.findByRole('button', { name: 'Sign & approve' })).toBeDisabled()
+    fireEvent.keyDown(document.body, { code: 'KeyS', key: 's' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Later/ })).toBeEnabled()
+  })
+
   it('does not sign pages that never loaded', async () => {
     viewer.fails = true
     useItems(items)
@@ -589,8 +605,10 @@ describe('SignRunPage', () => {
     const qc = renderRun()
     await user.click(await screen.findByRole('button', { name: /Return for changes/ }))
     await user.type(await screen.findByRole('textbox'), 'Wrong dates')
+    const before = screen.getByTestId('record-paper-viewer').dataset.url
     vi.mocked(api.getBook).mockResolvedValue(bookFor(items[0]!, { included_papers_revision: 1 }))
     await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }) })
+    await waitFor(() => expect(screen.getByTestId('record-paper-viewer').dataset.url).not.toBe(before))
     expect(screen.getByDisplayValue('Wrong dates')).toBeInTheDocument()
   })
 
@@ -810,7 +828,7 @@ describe('SignRunPage', () => {
         kind: 'approver',
         state: 'returned',
         note: 'Wrong expiry date',
-        decided_at: '2026-11-02T10:00:00',
+        decided_at: '2026-11-02T10:00:00Z',
         assignee_user_id: 7,
         assignee_name: null,
         assignee_name_ar: null,

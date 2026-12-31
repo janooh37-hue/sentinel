@@ -114,13 +114,19 @@ function SignRun(): React.JSX.Element {
   }, [accessLost, currentKey, queryClient, user?.id])
 
   // The pages on screen are the package that will be signed, so wait to learn which one it is.
-  const revision = detailQuery.data?.included_papers_revision
-  const papers = current && !accessLost && revision !== undefined
-    ? approvalItemPapers(current, { isScopedRole: isScoped, revision })
+  const detail = detailQuery.data
+  const revision = detail?.included_papers_revision
+  const version = detail?.versions?.find(({ id }) => id === current?.version_id)
+  // A restored grant must reopen the authorized document, not trust the redacted snapshot.
+  const paperItem = current && !accessLost && detail && version && (
+    !current.ref_number || current.document_id !== version.document_id
+  ) ? { ...current, ref_number: detail.ref_number, subject: detail.subject, document_id: version.document_id } : current
+  const papers = paperItem && !accessLost && version && revision !== undefined
+    ? approvalItemPapers(paperItem, { isScopedRole: isScoped, revision })
     : []
   // Signing waits for the pages themselves: a revision number alone says nothing was read.
   const [shownUrl, setShownUrl] = useState<string | null>(null)
-  const pagesShown = revision !== undefined && (papers.length === 0 || papers.some((paper) => paper.url === shownUrl))
+  const pagesShown = papers.some((paper) => paper.url === shownUrl)
   if (pickedFor !== (currentKey ?? null)) {
     setPickedFor(currentKey ?? null)
     setPicked(null)
@@ -294,7 +300,7 @@ function SignRun(): React.JSX.Element {
     )
   }
 
-  const paperHeading = accessLost ? t('books.approval.runHiddenPaper') : current.subject || current.ref_number
+  const paperHeading = accessLost ? t('books.approval.runHiddenPaper') : paperItem?.subject || paperItem?.ref_number || ''
   return (
     <div className="flex h-full w-full flex-col overflow-hidden px-3 pb-2 pt-3 sm:px-6 sm:pt-5">
       <header className="mb-3 flex shrink-0 flex-wrap items-start justify-between gap-3">
@@ -347,9 +353,9 @@ function SignRun(): React.JSX.Element {
               >
                 {paperHeading}
               </h2>
-              {!accessLost && current.subject && (
+              {!accessLost && paperItem?.subject && (
                 <span className="shrink-0 font-mono text-xs font-semibold text-primary">
-                  <bdi dir="ltr">{current.ref_number}</bdi>
+                  <bdi dir="ltr">{paperItem.ref_number}</bdi>
                 </span>
               )}
             </div>
