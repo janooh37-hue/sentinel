@@ -8,8 +8,8 @@ so no administrator's restriction opens by itself:
 
 - a hidden category becomes a denied write category;
 - for a person who browses the whole register, a hidden ``13/1`` becomes a denied
-  Report service. Without the Records page a person sees only their own Reports,
-  which the old rule closed by mistake, so theirs are left open.
+  Report service. Without the Records page a person sees only their own Reports
+  and those someone sends them, which the old rule closed by mistake, so both open.
 
 A temporary category grant narrows its target to the same end. A journal keeps the
 prior rows; downgrade restores them, so later edits to those same rows are lost.
@@ -99,13 +99,17 @@ def upgrade() -> None:
     register_roles = set(
         db.scalars(sa.text("SELECT role FROM role_permissions WHERE capability = 'books.view'"))
     )
-    register_overrides = dict(
-        db.execute(
-            sa.text("SELECT user_id, effect FROM user_permissions WHERE capability = 'books.view'")
+    # An expired grant gives nothing, even over a role default, until it is swept.
+    register_overrides = {
+        row.user_id: row.reads
+        for row in db.execute(
+            sa.text(
+                "SELECT user_id, effect = 'grant' AND "
+                "(expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) AS reads "
+                "FROM user_permissions WHERE capability = 'books.view'"
+            )
         )
-        .tuples()
-        .all()
-    )
+    }
     sources = db.execute(
         sa.text(
             "SELECT p.user_id, p.capability, p.effect, p.expires_at, u.role "
@@ -119,10 +123,7 @@ def upgrade() -> None:
         code = source.capability.removeprefix(_CATEGORY)
         defaults = _WRITE_DEFAULTS.get(source.role)
         _narrow(db, source, _WRITE + code, default=defaults is None or code in defaults)
-        override = register_overrides.get(source.user_id)
-        reads_register = (
-            override == "grant" if override is not None else source.role in register_roles
-        )
+        reads_register = register_overrides.get(source.user_id, source.role in register_roles)
         if code == _REPORT_CATEGORY and reads_register and source.role != _REPORT_EXEMPT_ROLE:
             for capability in _REPORTS:
                 _narrow(db, source, capability, default=True)

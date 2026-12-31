@@ -751,7 +751,9 @@ is only about reading other people's papers. Writing answers to `books.writecate
 **Migration `0162_report_without_category`** keeps what administrators had closed. A category
 hidden from a person becomes a denied write category. For someone who opens the Records page, a
 hidden `13/1` also becomes a denied Report service, since the register would otherwise show them
-everyone's Reports. Someone without the Records page sees only their own Reports, so theirs open.
+everyone's Reports. Someone without the Records page sees only their own Reports and those a sender
+permits them to read in a Books Ledger message, so both open. Giving that person the Records page
+later also shows them other people's Reports, unless the Report service is denied.
 An administrator gives any of these back under General Book & Reports.
 
 **Tests:** `backend/tests/test_books_ledger_access.py`, `test_record_categories.py`,

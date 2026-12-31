@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, text
 ROOT = Path(__file__).resolve().parents[2]
 BASE = "0161_expiry_followups"
 REVISION = "0162_report_without_category"
+PAST = "2026-01-02 03:04:05.000000"
 SOON = "2027-03-04 05:06:07.000000"
 LATER = "2027-06-04 05:06:07.000000"
 DENY = ("deny", None)
@@ -28,6 +29,10 @@ def test_closed_categories_stay_closed_and_come_back_on_downgrade(tmp_path: Path
     accounts: dict[str, tuple[str, dict[str, tuple[str, str | None]]]] = {
         "register": ("operator", {CATEGORY + "13/1": DENY, CATEGORY + "1/1": DENY}),
         "ledger-only": ("operator", {CATEGORY + "13/1": DENY, "books.view": DENY}),
+        "expired-register": (
+            "operator",
+            {CATEGORY + "13/1": DENY, "books.view": ("grant", PAST)},
+        ),
         "untouched": ("operator", {CATEGORY + "5/1": ("grant", None)}),
         "already-closed": ("operator", {CATEGORY + "2/1": DENY, WRITE + "2/1": DENY}),
         "granted-write": ("operator", {CATEGORY + "2/1": DENY, WRITE + "2/1": ("grant", None)}),
@@ -107,6 +112,7 @@ def test_closed_categories_stay_closed_and_come_back_on_downgrade(tmp_path: Path
                 **dict.fromkeys(REPORTS, DENY),
             },
             "ledger-only": {WRITE + "13/1": DENY},
+            "expired-register": {WRITE + "13/1": DENY},
             "untouched": {},
             "already-closed": {},
             "granted-write": {WRITE + "2/1": DENY},
