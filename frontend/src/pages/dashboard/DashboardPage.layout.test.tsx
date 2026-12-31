@@ -166,12 +166,12 @@ describe('packed per-user dashboard', () => {
     await waitFor(() => expect(boardIds()[0]).toBe('quick_actions'))
     const work = screen.getByRole('region', { name: 'Your work' })
     expect(Array.from(work.querySelectorAll('[data-widget-id]'), (node) => node.getAttribute('data-widget-id')))
-      .toEqual(['waiting_approvals', 'pending', 'sent_approvals', 'inbox', 'ledger', 'drafts', 'violation_months'])
+      .toEqual(['today', 'waiting_approvals', 'pending', 'sent_approvals', 'inbox', 'ledger', 'drafts', 'violation_months'])
     expect(within(screen.getByRole('region', { name: 'People and attendance' })).getByRole('article', { name: i18n.t('dashboard.widgets.workspace.title') })).toBeInTheDocument()
 
     await customize()
     expect(screen.queryByRole('region', { name: 'Your work' })).not.toBeInTheDocument()
-    expect(boardIds().slice(0, 3)).toEqual(['quick_actions', 'waiting_approvals', 'pending'])
+    expect(boardIds().slice(0, 3)).toEqual(['quick_actions', 'today', 'waiting_approvals'])
   })
 
   it('keeps saved order without repeating headings for interleaved widgets', async () => {
@@ -413,7 +413,7 @@ describe('packed per-user dashboard', () => {
     state.received = []
     renderPage()
     await customize()
-    expect(boardIds()).toEqual(['ledger', 'workspace', 'expiring_soon'])
+    expect(boardIds()).toEqual(['today', 'ledger', 'workspace', 'expiring_soon'])
     const panel = screen.getByRole('complementary', { name: 'Add widgets' })
     expect(within(panel).queryByText('My documents')).not.toBeInTheDocument()
     expect(within(panel).queryByText('Needs your signature')).not.toBeInTheDocument()
@@ -433,6 +433,8 @@ describe('packed per-user dashboard', () => {
     await customize()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     const trigger = within(widget('pending')).getByRole('button', { name: 'Edit widget: My documents' })
+    await openWidgetMenu('pending')
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move My documents earlier' }))
     await openWidgetMenu('pending')
     await userEvent.click(screen.getByRole('menuitem', { name: 'Move My documents earlier' }))
     expect(boardIds()[0]).toBe('pending')
@@ -526,7 +528,7 @@ describe('packed per-user dashboard', () => {
     expect(boardIds()).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
     expect(boardIds()).toEqual([
-      'quick_actions', 'waiting_approvals', 'pending', 'sent_approvals', 'inbox', 'ledger', 'drafts', 'violation_months',
+      'quick_actions', 'today', 'waiting_approvals', 'pending', 'sent_approvals', 'inbox', 'ledger', 'drafts', 'violation_months',
       'workspace', 'on_leave_today', 'upcoming_leave', 'expiring_soon',
     ])
     expect(screen.getByTestId('widget-grid')).toHaveAttribute('data-columns', '4')

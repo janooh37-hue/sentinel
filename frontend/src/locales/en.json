@@ -336,7 +336,8 @@
       "followUpsTitle": "Follow-ups",
       "followUps_one": "{{count}} email flagged for follow-up",
       "followUps_other": "{{count}} emails flagged for follow-up"
-    }
+    },
+    "today": "Today"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -12122,5 +12123,85 @@
       "withdrawBody": "It will be closed with the reason {{reason}}. You can reopen it later.",
       "withdrawn": "Feedback withdrawn"
     }
+  },
+  "today": {
+    "title": "Today",
+    "subtitle": "Everything waiting for you, most urgent first. It leaves the list when the work is done.",
+    "add": "Add",
+    "due": "Due",
+    "linkTo": "Link to",
+    "linkNone": "No link",
+    "linkPerson": "Person",
+    "linkRecord": "Record",
+    "searchPerson": "Search people",
+    "searchRecord": "Search records",
+    "clearLink": "Clear link",
+    "reminderPlaceholder": "Remind me to…",
+    "reminderAdded": "Reminder added.",
+    "done": "Done",
+    "snooze": "Snooze",
+    "removeReminder": "Remove reminder",
+    "openPerson": "Open person",
+    "openRecord": "Open record",
+    "empty": "Nothing is waiting here.",
+    "loadError": "Couldn’t load your work.",
+    "sourceFailed": "{{source}} could not load.",
+    "sources": {
+      "sign": "Papers to sign",
+      "returned": "Returned papers",
+      "renewals": "Renewals",
+      "scans": "Scans waiting",
+      "tasks": "Department tasks"
+    },
+    "groups": {
+      "late": "Late",
+      "today": "Today",
+      "week": "Next 7 days",
+      "later": "Later"
+    },
+    "docType": {
+      "uae_id": "Emirates ID",
+      "passport": "Passport"
+    },
+    "filters": {
+      "all": "All",
+      "sign": "To sign",
+      "review": "To review",
+      "returned": "Returned",
+      "renewal": "Renewals",
+      "scan": "Scans",
+      "task": "Tasks",
+      "reminder": "Reminders"
+    },
+    "open": {
+      "sign": "Open approvals",
+      "returned": "Open paper",
+      "renewal": "Open renewals",
+      "scan": "Review",
+      "task": "Open task",
+      "review": "Open approvals"
+    },
+    "items": {
+      "sign_one": "Paper waiting for your signature: {{count}}",
+      "sign_other": "Papers waiting for your signature: {{count}}",
+      "scan_one": "Scan waiting for an answer: {{count}}",
+      "scan_other": "Scans waiting for an answer: {{count}}",
+      "expiredDays_one": "Expired {{count}} day ago",
+      "expiredDays_other": "Expired {{count}} days ago",
+      "expiresInDays_one": "Expires in {{count}} day",
+      "expiresInDays_other": "Expires in {{count}} days",
+      "review_one": "Paper waiting for your review: {{count}}",
+      "review_other": "Papers waiting for your review: {{count}}",
+      "expiresInDays_zero": "Expires today"
+    },
+    "snoozeDays_one": "In {{count}} day",
+    "snoozeDays_other": "In {{count}} days",
+    "partial": "Some items could not load.",
+    "toDo": "to do",
+    "addReminder": "Add a reminder",
+    "lateCount_one": "{{count}} is late",
+    "lateCount_other": "{{count}} are late",
+    "more_one": "{{count}} more",
+    "more_other": "{{count}} more"
   }
 }

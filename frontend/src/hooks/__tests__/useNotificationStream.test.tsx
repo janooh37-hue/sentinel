@@ -97,7 +97,7 @@ describe('useNotificationStream', () => {
     es.emit(ZERO)
 
     es.emit({ ...ZERO, scans: 1 })
-    expect(invalidated).toEqual([['scan-inbox', 'count']])
+    expect(invalidated).toEqual([['scan-inbox', 'count'], ['today']])
 
     invalidated.length = 0
     es.emit({ ...ZERO, scans: 1, emails: 2 })
@@ -113,7 +113,7 @@ describe('useNotificationStream', () => {
     const es = FakeEventSource.last!
     es.emit(ZERO)
     es.emit({ ...ZERO, book_post: 1 })
-    expect(invalidated).toEqual([['book-post', 'notices'], ['book-post', 'list'], ['book-post', 'message']])
+    expect(invalidated).toEqual([['book-post', 'notices'], ['book-post', 'list'], ['book-post', 'message'], ['today']])
     expect(notify).not.toHaveBeenCalled()
   })
 
@@ -123,10 +123,10 @@ describe('useNotificationStream', () => {
     const es = FakeEventSource.last!
     es.emit(ZERO)
     es.emit({ ...ZERO, decisions: 1 })
-    expect(invalidated).toEqual([['notifications', 'decisions'], ['books', 'approval-log']])
+    expect(invalidated).toEqual([['notifications', 'decisions'], ['books', 'approval-log'], ['today']])
     invalidated.length = 0
     es.emit(ZERO)
-    expect(invalidated).toEqual([['notifications', 'decisions'], ['books', 'approval-log']])
+    expect(invalidated).toEqual([['notifications', 'decisions'], ['books', 'approval-log'], ['today']])
   })
 
   it('applies the same targeted refetch when the safety poll sees a change', async () => {
@@ -140,6 +140,7 @@ describe('useNotificationStream', () => {
       expect(invalidated).toEqual([
         ['books', 'approval-summary'],
         ['books', 'awaiting'],
+        ['today'],
       ]),
     )
   })

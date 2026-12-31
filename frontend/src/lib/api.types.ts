@@ -7363,6 +7363,58 @@ export interface paths {
         patch: operations["patch_employee_note_api_v1_employees__employee_id__notes__note_id__patch"];
         trace?: never;
     };
+    "/api/v1/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Today */
+        get: operations["get_today_api_v1_today_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/today/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Reminder */
+        post: operations["create_reminder_api_v1_today_reminders_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/today/reminders/{reminder_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Reminder */
+        delete: operations["remove_reminder_api_v1_today_reminders__reminder_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch Reminder */
+        patch: operations["patch_reminder_api_v1_today_reminders__reminder_id__patch"];
+        trace?: never;
+    };
     "/api/v1/notifications/counts": {
         parameters: {
             query?: never;
@@ -15946,7 +15998,7 @@ export interface components {
              * Id
              * @enum {string}
              */
-            id: "pending" | "workspace" | "violations" | "drafts" | "ledger" | "on_leave_today" | "upcoming_leave" | "quick_actions" | "waiting_approvals" | "sent_approvals" | "expiring_soon" | "pending_departures" | "workforce_pulse" | "violation_months" | "inbox" | "permits" | "store_expiring" | "store_low_stock" | "punch_log";
+            id: "pending" | "workspace" | "violations" | "drafts" | "ledger" | "on_leave_today" | "upcoming_leave" | "quick_actions" | "waiting_approvals" | "sent_approvals" | "expiring_soon" | "pending_departures" | "workforce_pulse" | "violation_months" | "inbox" | "permits" | "store_expiring" | "store_low_stock" | "today" | "punch_log";
             /**
              * Visible
              * @default true
@@ -23674,6 +23726,59 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** ReminderCreate */
+        ReminderCreate: {
+            /** Text */
+            text: string;
+            /**
+             * Due Date
+             * Format: date
+             */
+            due_date: string;
+            /** Link Kind */
+            link_kind?: ("employee" | "book") | null;
+            /** Link Id */
+            link_id?: string | null;
+        };
+        /** ReminderRead */
+        ReminderRead: {
+            /** Id */
+            id: number;
+            /** Text */
+            text: string;
+            /**
+             * Due Date
+             * Format: date
+             */
+            due_date: string;
+            /** Snoozed Until */
+            snoozed_until?: string | null;
+            /**
+             * Effective Date
+             * Format: date
+             */
+            effective_date: string;
+            /** Done At */
+            done_at?: string | null;
+            /** Link Kind */
+            link_kind?: ("employee" | "book") | null;
+            /** Link Id */
+            link_id?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** ReminderUpdate */
+        ReminderUpdate: {
+            /** Done */
+            done?: boolean | null;
+            /** Snooze Days */
+            snooze_days?: number | null;
+            /** Snooze Until */
+            snooze_until?: string | null;
+        };
         /** RenameTemplateRequest */
         RenameTemplateRequest: {
             /** New Name */
@@ -26084,6 +26189,65 @@ export interface components {
         TimesheetStartAckRequest: {
             /** Employee Id */
             employee_id: string;
+        };
+        /** TodayItem */
+        TodayItem: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "sign" | "review" | "returned" | "renewal" | "scan" | "task";
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /** Title Ar */
+            title_ar?: string | null;
+            /** Subtitle */
+            subtitle?: string | null;
+            /** Subtitle Ar */
+            subtitle_ar?: string | null;
+            /** Link */
+            link: string;
+            /** Due Date */
+            due_date?: string | null;
+            /**
+             * Sort Date
+             * Format: date
+             */
+            sort_date: string;
+            /** Count */
+            count?: number | null;
+            /** Employee Id */
+            employee_id?: string | null;
+            /** Book Id */
+            book_id?: number | null;
+            /** Ref */
+            ref?: string | null;
+        };
+        /** TodayRead */
+        TodayRead: {
+            /** Sources */
+            sources: components["schemas"]["TodaySource"][];
+            /** Reminders */
+            reminders: components["schemas"]["ReminderRead"][];
+        };
+        /** TodaySource */
+        TodaySource: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "sign" | "returned" | "renewals" | "scans" | "tasks";
+            /** Ok */
+            ok: boolean;
+            /** Error Code */
+            error_code?: string | null;
+            /** Items */
+            items?: components["schemas"]["TodayItem"][];
         };
         /** TrainingCourseCreate */
         TrainingCourseCreate: {
@@ -44697,6 +44861,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeNoteRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_today_api_v1_today_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodayRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_reminder_api_v1_today_reminders_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReminderCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    remove_reminder_api_v1_today_reminders__reminder_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reminder_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    patch_reminder_api_v1_today_reminders__reminder_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reminder_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReminderUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderRead"];
                 };
             };
             /** @description Validation Error */

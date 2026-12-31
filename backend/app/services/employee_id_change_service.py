@@ -245,6 +245,13 @@ def change(db: Session, user: User, employee_id: str, new_id: str, reason: str) 
                 .where(table.c[column_name] == employee_id)
                 .values({column_name: new_id})
             )
+        # A reminder's link may also hold a record id, so it is not a plain employee column.
+        reminders = Base.metadata.tables["user_reminders"]
+        db.execute(
+            reminders.update()
+            .where(reminders.c.link_kind == "employee", reminders.c.link_id == employee_id)
+            .values(link_id=new_id)
+        )
         workflows = Base.metadata.tables["inmate_violation_workflows"]
         for state, column_name in _PENDING_ASSIGNEE_COLUMNS:
             db.execute(

@@ -1685,6 +1685,13 @@ async function sheetPdf(path: string, body: object): Promise<Blob> {
 
 export type EmployeeNoteRead = components['schemas']['EmployeeNoteRead']
 
+export type TodayRead = components['schemas']['TodayRead']
+export type TodaySource = components['schemas']['TodaySource']
+export type TodayItem = components['schemas']['TodayItem']
+export type ReminderRead = components['schemas']['ReminderRead']
+export type ReminderCreate = components['schemas']['ReminderCreate']
+export type ReminderUpdate = components['schemas']['ReminderUpdate']
+
 export const api = {
   // --- system ---
   health: () => request<HealthResponse>('GET', '/system/health'),
@@ -2522,6 +2529,14 @@ export const api = {
     ),
   deleteEmployeeNote: (employeeId: string, noteId: number) =>
     request<void>('DELETE', `/employees/${encodeURIComponent(employeeId)}/notes/${noteId}`),
+
+  // --- today ---
+  getToday: (signal?: AbortSignal) => request<TodayRead>('GET', '/today', undefined, signal),
+  createReminder: (body: ReminderCreate) =>
+    request<ReminderRead>('POST', '/today/reminders', body),
+  patchReminder: (id: number, body: ReminderUpdate) =>
+    request<ReminderRead>('PATCH', `/today/reminders/${id}`, body),
+  deleteReminder: (id: number) => request<void>('DELETE', `/today/reminders/${id}`),
 
   // --- employee photo (avatar) ---
   uploadEmployeePhoto: (employeeId: string, file: File) => {

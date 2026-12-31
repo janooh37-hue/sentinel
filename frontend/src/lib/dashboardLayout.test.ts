@@ -127,7 +127,7 @@ describe('permission-filtered quick-action saves', () => {
 describe('size-based layouts', () => {
   it('uses the approved HR-admin order and sizes, keeping other widgets hidden', () => {
     expect(DEFAULT_LAYOUT.widgets.filter((item) => item.visible).map(({ id, size }) => [id, size])).toEqual([
-      ['waiting_approvals', 'L'], ['pending', 'M'], ['sent_approvals', 'S'], ['inbox', 'S'],
+      ['today', 'L'], ['waiting_approvals', 'L'], ['pending', 'M'], ['sent_approvals', 'S'], ['inbox', 'S'],
       ['ledger', 'M'], ['workspace', 'M'], ['quick_actions', 'W'], ['on_leave_today', 'L'],
       ['upcoming_leave', 'S'], ['drafts', 'S'], ['expiring_soon', 'S'], ['violation_months', 'S'],
     ])
