@@ -15,7 +15,7 @@ import {
   Plus,
   X,
 } from 'lucide-react'
-import { Link, useBeforeUnload, useBlocker, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useBeforeUnload, useBlocker, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
 import {
   api,
@@ -154,11 +154,13 @@ function TodayPageInner({
   }))
   const { text, due, linkKind, linkId, linkQuery, reference } = draft
   const textInput = useRef<HTMLInputElement>(null)
+  const { key: navigationKey } = useLocation()
   const dayDiff = daysFromToday()
 
+  // Selecting Add reminder again can navigate to the same URL. Keep the draft.
   useEffect(() => {
     if (focusNew) textInput.current?.focus()
-  }, [focusNew])
+  }, [focusNew, navigationKey])
 
   const [debounced, setDebounced] = useState('')
   useEffect(() => {

@@ -4,7 +4,7 @@
  * requests are cancelled as the query changes.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
@@ -30,6 +30,8 @@ export function CommandPalette({ onClose }: { onClose: () => void }): React.JSX.
   const qc = useQueryClient()
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const navigating = useRef(false)
+  const input = useRef<HTMLInputElement>(null)
   const [q, setQ] = useState('')
   const [answer, setAnswer] = useState<PaletteResult | null>(null)
   const results = answer ?? EMPTY
@@ -80,20 +82,28 @@ export function CommandPalette({ onClose }: { onClose: () => void }): React.JSX.
 
   const go = (path: string): void => {
     if (!answer) return
+    navigating.current = true
     onClose()
     navigate(path)
   }
 
   return (
     <DialogRoot open onOpenChange={(next) => { if (!next) onClose() }}>
-      <DialogContent hideClose className="max-w-xl overflow-hidden p-0">
+      <DialogContent
+        hideClose
+        className="max-w-xl overflow-hidden p-0"
+        onCloseAutoFocus={(event) => {
+          // Escape returns to the opener. A chosen destination owns its own focus.
+          if (navigating.current) event.preventDefault()
+        }}
+      >
         <DialogTitle className="sr-only">{t('palette.title')}</DialogTitle>
         <DialogDescription className="sr-only">{t('palette.description')}</DialogDescription>
         <Command shouldFilter={false} label={t('palette.title')} className="flex flex-col overflow-hidden">
           <div className="flex items-center gap-3 border-b border-border px-4">
             <Search className="size-5 shrink-0 text-muted-foreground" aria-hidden />
             <Command.Input
-              autoFocus
+              ref={input}
               value={q}
               onValueChange={changeQuery}
               placeholder={t('palette.placeholder')}
@@ -112,7 +122,12 @@ export function CommandPalette({ onClose }: { onClose: () => void }): React.JSX.
                 {t('palette.error')}
                 <button
                   type="button"
+                  onKeyDown={(event) => {
+                    // cmdk handles Enter as a selection, even on a native button.
+                    if (event.key === 'Enter') event.stopPropagation()
+                  }}
                   onClick={() => {
+                    input.current?.focus()
                     setError(false)
                     setAttempt((n) => n + 1)
                   }}

@@ -155,6 +155,17 @@ it('protects an unsaved reminder when opening work, including after a failed ref
   expect(await screen.findByPlaceholderText('Remind me to…')).toHaveValue('')
 })
 
+it('focuses the reminder again without losing text on a repeat Add reminder action', async () => {
+  vi.spyOn(api, 'getToday').mockResolvedValue(work)
+  const { router } = visit('/today?new=1')
+  const input = await screen.findByPlaceholderText('Remind me to…')
+  expect(input).toHaveFocus()
+  fireEvent.change(input, { target: { value: 'Call tomorrow' } })
+  screen.getByLabelText('Due').focus()
+  await act(() => router.navigate('/today?new=1'))
+  expect(screen.getByDisplayValue('Call tomorrow')).toHaveFocus()
+})
+
 it('keeps the guard active after choosing Today again', async () => {
   vi.spyOn(api, 'getToday').mockResolvedValue(work)
   const { router } = visit()

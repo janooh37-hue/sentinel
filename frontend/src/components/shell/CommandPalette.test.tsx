@@ -15,11 +15,11 @@ const found = (name: string): PaletteResult => ({
   actions: [],
 })
 const Where = () => <output>{useLocation().pathname}</output>
-const show = () =>
+const show = (onClose: () => void = () => undefined) =>
   render(
     <MemoryRouter>
       <QueryClientProvider client={new QueryClient()}>
-        <CommandPalette onClose={() => undefined} />
+        <CommandPalette onClose={onClose} />
       </QueryClientProvider>
       <Where />
     </MemoryRouter>,
@@ -28,6 +28,18 @@ const show = () =>
 beforeEach(async () => {
   vi.restoreAllMocks()
   await i18n.changeLanguage('en')
+})
+
+it('returns to the previous field on Escape', async () => {
+  vi.spyOn(api, 'searchPalette').mockResolvedValue(found('Salem'))
+  render(<input aria-label="Subject" />)
+  const field = screen.getByLabelText('Subject')
+  field.focus()
+  const palette = show(() => palette.unmount())
+  await screen.findByText('Salem')
+  expect(screen.getByRole('combobox')).toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  await vi.waitFor(() => expect(field).toHaveFocus())
 })
 
 it('opens the person first, not one of the actions for them', async () => {
@@ -61,11 +73,18 @@ it('does not run a leftover from the question before', async () => {
   expect(document.querySelector('output')).toHaveTextContent(/^\/$/)
 })
 
-it('offers a retry when the search fails', async () => {
+it.each(['click', 'Enter'])('retries a failed search with %s', async (method) => {
   const search = vi.spyOn(api, 'searchPalette').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(found('Salem'))
   show()
-  await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  if (method === 'click') await userEvent.click(retry)
+  else {
+    await userEvent.tab()
+    expect(retry).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+  }
   expect(await screen.findByText('Salem')).toBeInTheDocument()
+  expect(screen.getByRole('combobox')).toHaveFocus()
   expect(search).toHaveBeenCalledTimes(2)
 })
 
