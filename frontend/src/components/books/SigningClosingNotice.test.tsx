@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api, ApiError, type BookSigningClosingRead } from '@/lib/api'
 import { createQueryCache } from '@/lib/deviceCache'
+import i18n from '@/lib/i18n'
 import { SigningClosingNotice } from './SigningClosingNotice'
 import { useSigningClosing } from './useSigningClosing'
 
@@ -35,6 +36,24 @@ describe('SigningClosingNotice', () => {
     expect(notice).toHaveTextContent('Branch Manager')
     expect(read).toHaveBeenCalledWith(4, 9)
     expect(screen.getByRole('button', { name: 'Sign' })).toBeEnabled()
+  })
+
+  it.each(['en', 'ar'])('announces the original lines check separately from a replacement in %s', async (lang) => {
+    await i18n.changeLanguage(lang)
+    try {
+      show({
+        action: 'replace', written_name: 'Absent Manager', name: 'Acting Signer', title: 'Branch Manager',
+        requires_confirmation: true, closing_lines: ['Absent Manager', 'Older title'], closing_digest: 'd'.repeat(64),
+      })
+      const check = await screen.findByRole('checkbox', { name: i18n.t('books.approval.closingConfirmReplacement') })
+      expect(screen.getByRole('status')).toHaveTextContent(i18n.t('books.approval.closingReview'))
+      expect(check).not.toBeChecked()
+      expect(screen.getByRole('button', { name: 'Sign' })).toBeDisabled()
+      fireEvent.click(check)
+      expect(screen.getByRole('button', { name: 'Sign' })).toBeEnabled()
+    } finally {
+      await i18n.changeLanguage('en')
+    }
   })
 
   it.each(['unclear', 'unlisted'] as const)('warns before signing when the closing is %s', async (action) => {

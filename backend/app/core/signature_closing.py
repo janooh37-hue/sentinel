@@ -206,7 +206,7 @@ class _People:
                 or (
                     len(words) >= 3
                     and len(words) == len(title) - 1
-                    and any(words == title[:i] + title[i + 1 :] for i in range(1, len(title) - 1))
+                    and any(words == title[:i] + title[i + 1 :] for i in range(len(title)))
                 )
             ):
                 return True
@@ -232,6 +232,8 @@ class _People:
                 min(len(typed), len(stored)) >= 4
                 and typed.isalpha()
                 and stored.isalpha()
+                # A different ending can turn a place into a family name.
+                and typed[-1] == stored[-1]
                 and not any(typed in _words(name) for name in (*self.signer, *self.others))
                 and _one_letter_apart(typed, stored)
             ):
@@ -516,6 +518,7 @@ def _read(doc: Any, people: _People) -> Closing:
     if (
         under
         and not own_title
+        and block[at + 1][1] != "aside"
         and (has_title or not _could_be_a_name(lines[under[0]].text, people))
     ):
         if not _holds_a_name(lines[under[0]].text, people):
@@ -541,9 +544,61 @@ def _place(lines: list[_Line], top: int) -> Any | None:
     return None
 
 
-def _original(lines: list[_Line], top: int, end: int) -> tuple[str, ...]:
-    # Do not trim, normalize or discard blank lines in what the signer confirms.
-    return tuple(_text(lines[i].paragraph._p) for i in range(top, end + 1))
+def _review_block(
+    lines: list[_Line], block: set[int], name: int, people: _People
+) -> tuple[tuple[str, ...], bool]:
+    """The stamp has a narrow anchor. The review includes the surrounding closing,
+    even across a bookmark, a table or a line that the name check could not classify."""
+    top, end = min(block), max(block)
+    title = " ".join(lines[i].text for i in sorted(block) if i != name)
+    review = bool(title and not people.is_known_title(title))
+    written = lines[name].text
+    if people.who(written) == "unknown":
+        # When a title shares the name paragraph, check the whole remainder, not
+        # just a recognized prefix. Preserve labels and ranks handled by who().
+        parts = _parts(written, people)
+        if len(parts) == 1:
+            parts = _split(written)
+        review |= any(
+            people.who(part) != "signer" and _title_words(part) and not people.is_known_title(part)
+            for part in parts
+        )
+    # Before the slot, stop at the letter. A title above the mark is still
+    # visible on the signed page, even if it did not prove who signs.
+    for i in range(top - 1, -1, -1):
+        text = lines[i].text
+        if not text:
+            continue
+        if people.is_title(text):
+            if not people.is_known_title(text) and not _staff_entry(lines, i):
+                top, review = i, True
+        elif lines[i].cell is None and _kind(text, people) in {"text", "copy"}:
+            break
+    # After the slot, show everything up to the copy list. Ordinary notes,
+    # enclosures and list entries do not by themselves require a review.
+    for i in range(end + 1, len(lines)):
+        line = lines[i]
+        if not line.text:
+            continue
+        kind = _kind(line.text, people)
+        if line.cell is None and kind == "copy":
+            break
+        end = i
+        if people.is_title(line.text):
+            review |= not people.is_known_title(line.text) and not _staff_entry(lines, i)
+        elif (
+            line.cell is None
+            and kind != "aside"
+            and not (
+                _ITEM.match(line.text)
+                or normalize_ar(line.text).startswith("يرفق ")
+                or _CONTACT.match(normalize_ar(line.text))
+                or _SENTENCE.match(normalize_ar(line.text))
+            )
+        ):
+            review = True
+    # Do not trim, normalize or discard internal blank lines.
+    return tuple(_text(lines[i].paragraph._p) for i in range(top, end + 1)), review
 
 
 def _keep(lines: list[_Line], block: set[int], signer: int, people: _People) -> Closing:
@@ -551,25 +606,11 @@ def _keep(lines: list[_Line], block: set[int], signer: int, people: _People) -> 
     anchor = _place(lines, min(block))
     if anchor is None:
         return Closing("unclear", lines[min(block)].text.splitlines()[0])
-    name = lines[signer].text
-    title = " ".join(lines[i].text for i in sorted(block) if i != signer)
-    # A title can share the name paragraph (Shift+Enter, slash or dash).
-    inline = [
-        part
-        for part in _parts(name, people)
-        if people.is_title(part) and people.who(part) != "signer"
-    ]
-    if not inline:
-        inline = [
-            part for part in _split(name) if people.is_title(part) and people.who(part) != "signer"
-        ]
-    review = bool(title and not people.is_known_title(title)) or any(
-        not people.is_known_title(part) for part in inline
-    )
+    original, review = _review_block(lines, block, signer, people)
     return Closing(
         "keep",
         anchor=anchor,
-        lines=_original(lines, min(block), max(block)),
+        lines=original,
         requires_confirmation=review,
     )
 
@@ -676,24 +717,36 @@ def _somebody_else(lines: list[_Line], block: set[int], people: _People) -> str 
     return None
 
 
+def _staff_entry(lines: list[_Line], at: int) -> bool:
+    """A name column in a staff list, not a signature table."""
+    cell = lines[at].cell
+    if cell is None:
+        return False
+    headed = False
+    for line in lines:
+        c = line.cell
+        if c is None or c[0] is not cell[0] or not line.text:
+            continue
+        text = normalize_ar(line.text)
+        if _SIGN_HEAD.match(text):
+            return False
+        if c[1:] < cell[1:] or (c[1] == 0 and c[2] != cell[2]):
+            headed |= _NAMES_HEAD.match(text) is not None
+    return headed
+
+
 def _signs_in_table(lines: list[_Line], at: int, kind: Kind, people: _People) -> bool:
     """Whether this cell may hold somebody who signs, and not an entry of a list."""
+    if _staff_entry(lines, at):
+        return False
     cell = lines[at].cell
     assert cell is not None
-    others = [(x, x.cell) for x in lines if x.cell is not None and x.cell[0] is cell[0] and x.text]
-    heads = [
-        normalize_ar(x.text)
-        for x, c in others
-        if c[1] < cell[1] or (c[1] == cell[1] and c[2] < cell[2])
-    ]
-    signs = any(_SIGN_HEAD.match(normalize_ar(x.text)) for x, _ in others)
-    heads += [normalize_ar(x.text) for x, c in others if c[1] == 0 and c[2] != cell[2]]
-    if any(_NAMES_HEAD.match(head) for head in heads) and not signs:
-        return False
     if kind in {"other", "mention"}:
         return True
     if kind == "signer" and not _shares_the_line(lines[at].text, people):
         return False
+    others = [(x, x.cell) for x in lines if x.cell is not None and x.cell[0] is cell[0] and x.text]
+    signs = any(_SIGN_HEAD.match(normalize_ar(x.text)) for x, _ in others)
     near = [
         x.text
         for x, c in others
@@ -790,16 +843,18 @@ def _another(
     paragraphs = [name.paragraph] if title is None else [name.paragraph, lines[title].paragraph]
     if anchor is None or not all(_signable(paragraph) for paragraph in paragraphs):
         return refused
-    if _somebody_else(lines, {index} if title is None else {index, title}, people) is not None:
+    selected = {index} if title is None else {index, title}
+    if _somebody_else(lines, selected, people) is not None:
         return refused
+    original, review = _review_block(lines, selected, index, people)
     return Closing(
         "replace",
         name.text,
         name.paragraph,
         lines[title].paragraph if title is not None else None,
         anchor,
-        _original(lines, top, max(index, title) if title is not None else index),
-        title is not None and not people.is_known_title(lines[title].text),
+        original,
+        review,
     )
 
 

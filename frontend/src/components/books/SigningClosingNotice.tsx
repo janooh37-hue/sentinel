@@ -25,7 +25,7 @@ export function SigningClosingNotice({ closing }: { closing: SigningClosing }): 
         role="status"
         className={replacing
           ? 'space-y-1 rounded-lg border border-hairline bg-surface-tinted px-3 py-2 text-start text-foreground'
-          : checking ? 'text-start' : 'sr-only'}
+          : checking || data?.requires_confirmation ? 'text-start text-foreground' : 'sr-only'}
       >
         {checking && t('books.approval.closingChecking')}
         {replacing && (
@@ -35,10 +35,10 @@ export function SigningClosingNotice({ closing }: { closing: SigningClosing }): 
             {data.title && <p><bdi>{data.title}</bdi></p>}
           </>
         )}
+        {data?.requires_confirmation && <p>{t('books.approval.closingReview')}</p>}
       </div>
       {data?.requires_confirmation && (
         <div className="space-y-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-start text-foreground">
-          <p>{t('books.approval.closingReview')}</p>
           <div dir="auto" className="whitespace-pre-wrap rounded-md bg-surface px-3 py-2 font-medium [overflow-wrap:anywhere] [unicode-bidi:plaintext]">
             {data.closing_lines.join('\n')}
           </div>

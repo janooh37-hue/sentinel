@@ -557,7 +557,9 @@ def test_a_signature_table_naming_another_manager_is_refused(desk: Desk) -> None
 def test_a_sentence_over_a_bare_name_is_never_overwritten(desk: Desk) -> None:
     body = ["نرفق لكم كشف المناوبات لشهر ديسمبر 2026 للاطلاع.", "مدير الفرع على علم بالموضوع"]
     book, version = desk.paper(*body, "", ABSENT, slot=2)
-    assert desk.sign(book, version) == [*body, "", SIGNER]
+    shown = desk.preview(book, version)
+    assert shown.closing_lines == (body[-1], "", ABSENT)
+    assert desk.sign(book, version, confirmed=shown.closing_digest) == [*body, "", SIGNER]
 
 
 def test_a_bare_name_outside_the_slot_is_refused(desk: Desk) -> None:
@@ -992,6 +994,115 @@ def test_stored_title_needs_no_confirmation(desk: Desk, title: str) -> None:
     book, version = desk.paper(LETTER, "", SIGNER, title, slot=1)
     assert not desk.preview(book, version).requires_confirmation
     assert desk.sign(book, version)[-1] == title
+
+
+UNFAMILIAR = "مدير إدارة العمليات سيف محمد الظاهري"
+
+
+@pytest.mark.parametrize(
+    ("above", "below", "row"),
+    [
+        ([UNFAMILIAR, "وتفضلوا بقبول فائق الاحترام", ""], [SIGNER_TITLE], []),
+        (["Operations Manager - Saif", "Best regards", ""], [SIGNER_TITLE], []),
+        ([], [SIGNER_TITLE], ["التوقيع", UNFAMILIAR]),
+        ([], [SIGNER_TITLE], [UNFAMILIAR, ""]),
+        ([UNFAMILIAR, "مدير قسم المشتريات"], [], []),
+        ([], ["مدير إدارة العمليات", "سيف"], []),
+        ([], ["مدير إدارة", "العمليات"], []),
+        ([], [SIGNER_TITLE, "", f"{SIGNER} - {UNFAMILIAR}"], []),
+        ([], [SIGNER_TITLE, "", f"{SIGNER} / {UNFAMILIAR}"], []),
+        ([], [SIGNER_TITLE, "", "سيف محمد سعيد الظاهري."], []),
+        ([], ["مدير إدارة العمليات", "", "سيف محمد سعيد الظاهري."], []),
+    ],
+)
+def test_review_includes_unfamiliar_lines_around_the_slot(
+    desk: Desk, above: list[str], below: list[str], row: list[str]
+) -> None:
+    book, version = desk.paper(LETTER, "", *above, SIGNER, *below, slot=None if above else 1)
+    if row:
+        _table(desk, [row])
+    shown = desk.preview(book, version)
+    assert shown.closing_lines == (*above, SIGNER, *below, *(cell for cell in row if cell))
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version)
+    assert refused.value.code == "SIGNATURE_CLOSING_CONFIRMATION"
+    assert desk.sign(book, version, confirmed=shown.closing_digest) == [
+        LETTER,
+        "",
+        *above,
+        SIGNER,
+        *below,
+    ]
+
+
+def test_review_includes_an_unfamiliar_inline_title(desk: Desk) -> None:
+    line = f"{SIGNER} - المكلف بإدارة العمليات والشؤون الإدارية العقيد سيف محمد الظاهري"
+    book, version = desk.paper(LETTER, "", line, slot=1)
+    shown = desk.preview(book, version)
+    assert shown.closing_lines == (line,)
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version)
+    assert refused.value.code == "SIGNATURE_CLOSING_CONFIRMATION"
+
+
+def test_an_unknown_title_above_the_mark_is_part_of_the_review(desk: Desk) -> None:
+    book, version = desk.paper(LETTER, UNFAMILIAR, "", SIGNER, SIGNER_TITLE, slot=2)
+    shown = desk.preview(book, version)
+    assert shown.closing_lines == (UNFAMILIAR, "", SIGNER, SIGNER_TITLE)
+    assert desk.sign(book, version, confirmed=shown.closing_digest)[-1] == SIGNER_TITLE
+
+
+def test_a_change_beyond_the_first_title_line_invalidates_the_review(desk: Desk) -> None:
+    book, version = desk.paper(LETTER, "", SIGNER, "مدير إدارة", "سيف", slot=1)
+    digest = desk.preview(book, version).closing_digest
+    assert digest
+    path = desk.root / "paper.docx"
+    doc = DocxFile(str(path))
+    doc.paragraphs[-1].text = "راشد"
+    doc.save(str(path))
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version, confirmed=digest)
+    assert refused.value.code == "SIGNATURE_CLOSING_CONFIRMATION"
+
+
+@pytest.mark.parametrize("place", ["السلام", "الرحب"])
+@pytest.mark.parametrize("manager", [SIGNER, ABSENT])
+def test_a_family_name_is_not_a_spelling_variant_of_a_title(
+    desk: Desk, place: str, manager: str
+) -> None:
+    desk.absent.title = f"مدير إدارة {place}ة"
+    desk.db.commit()
+    book, version = desk.paper(LETTER, "", manager, f"مدير إدارة {place}ي", slot=1)
+    shown = desk.preview(book, version)
+    if manager == ABSENT:
+        assert shown.action == "unclear"
+    else:
+        assert shown.action == "keep" and shown.requires_confirmation
+
+
+@pytest.mark.parametrize(
+    ("manager", "title"),
+    [
+        (SIGNER, "فرع شؤون النزلاء"),
+        (SIGNER, "مشروع مركز الإصلاح والتأهيل الوثبة 2"),
+        (ABSENT, "مدير فرع الخدمات"),
+        (ABSENT, "مدير مشروع مركز الإصلاح والتأهيل الوثبة"),
+    ],
+)
+def test_an_older_title_missing_a_word_can_still_be_confirmed(
+    desk: Desk, manager: str, title: str
+) -> None:
+    book, version = desk.paper(LETTER, "", manager, title, slot=1)
+    shown = desk.preview(book, version)
+    assert shown.closing_lines == (manager, title)
+    assert desk.sign(book, version, confirmed=shown.closing_digest)[2] == SIGNER
+
+
+@pytest.mark.parametrize("aside", ["المرفقات: كشف بالأسماء", "التاريخ: 31/12/2026"])
+def test_a_note_under_a_bare_name_is_not_an_unknown_title(desk: Desk, aside: str) -> None:
+    book, version = desk.paper(LETTER, "", SIGNER, aside, slot=1)
+    assert not desk.preview(book, version).requires_confirmation
+    assert desk.sign(book, version)[-1] == aside
 
 
 @pytest.mark.parametrize("change", ["version", "space", "name", "known", "blank"])
