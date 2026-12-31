@@ -1,4 +1,4 @@
-"""0160 keeps every closed category closed once Reports and writing leave the categories."""
+"""0161 keeps every closed category closed once Reports and writing leave the categories."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from alembic.config import Config
 from sqlalchemy import create_engine, text
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = "0159_employee_notes"
-REVISION = "0160_report_without_category"
+BASE = "0160_user_reminders"
+REVISION = "0161_report_without_category"
 SOON = "2027-03-04 05:06:07.000000"
 LATER = "2027-06-04 05:06:07.000000"
 DENY = ("deny", None)
