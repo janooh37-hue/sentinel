@@ -26,8 +26,8 @@ const signedOut = new PortalError(401, 'PORTAL_SIGN_IN')
 beforeEach(() => {
   vi.restoreAllMocks()
   resetSession()
-  openSession('fixture')
   localStorage.clear()
+  openSession('fixture')
   localStorage.setItem('gssg.me.lang', 'en')
   window.location.hash = ''
 })
@@ -70,6 +70,36 @@ it('drops an unfinished request when another tab changes the account', async () 
   fireEvent(window, new StorageEvent('storage', { key: SESSION_END_KEY, newValue: marker }))
   expect(screen.queryByDisplayValue('0501234567')).toBeNull()
   expect(await screen.findByLabelText('Your employee number')).toBeVisible()
+})
+
+it.each(['pageshow', 'focus', 'visibilitychange'])('drops private text on %s without a storage event', async (event) => {
+  resetSession()
+  localStorage.removeItem('gssg.me.open')
+  window.location.hash = 'mobile'
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(ME, { headers: { 'X-Portal-Page': 'old' } })))
+  render(<PortalApp />)
+  await userEvent.type(await screen.findByRole('textbox'), '0501234567')
+  if (event === 'focus') localStorage.setItem('gssg.me.open', 'other')
+  else localStorage.removeItem('gssg.me.open')
+  if (event === 'pageshow') fireEvent(window, new PageTransitionEvent(event, { persisted: true }))
+  else fireEvent(event === 'focus' ? window : document, new Event(event))
+  expect(screen.queryByDisplayValue('0501234567')).toBeNull()
+  expect(screen.getByLabelText('Your employee number')).toBeVisible()
+  if (event === 'focus') expect(localStorage.getItem('gssg.me.open')).toBe('other')
+})
+
+it('still applies the in-memory deadline when the marker cannot be stored', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  localStorage.clear()
+  localStorage.setItem('gssg.me.lang', 'en')
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException() })
+  openSession('offline')
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  await act(async () => { render(<PortalApp />) })
+  fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await act(async () => { await vi.advanceTimersByTimeAsync(30 * 60_000) })
+  expect(screen.getByLabelText('Your employee number')).toBeVisible()
 })
 
 it('ignores a refusal from a previous session after signing in again', async () => {
@@ -241,6 +271,41 @@ it('returns to sign-in when the session already expired before sign-out', async 
   render(<PortalApp />)
   await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
   expect(await screen.findByLabelText('Your employee number')).toBeVisible()
+})
+
+it('blocks the next employee until Retry closes a cancelled sign-in, even after a remount', async () => {
+  const user = userEvent.setup()
+  const me = vi.spyOn(portal, 'me').mockRejectedValueOnce(signedOut).mockResolvedValue(ME)
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'code', resend_after_seconds: 0, valid_minutes: 10 })
+  vi.spyOn(portal, 'checkCode').mockResolvedValue({ needs_id: false })
+  let open!: (response: Response) => void
+  const send = vi.fn().mockReturnValueOnce(new Promise<Response>(resolve => { open = resolve }))
+    .mockRejectedValueOnce(new TypeError('offline'))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  vi.stubGlobal('fetch', send)
+  const first = render(<PortalApp />)
+  await user.type(await screen.findByLabelText('Your employee number'), '9004{Enter}')
+  await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
+  await waitFor(() => expect(send).toHaveBeenCalledOnce())
+  window.history.back()
+  const number = await screen.findByLabelText('Your employee number')
+  await user.clear(number)
+  await user.type(number, '9007')
+  await act(async () => { open(new Response(null, { status: 204, headers: { 'X-Portal-Page': 'first' } })) })
+  expect(screen.getByRole('alert')).toBeVisible()
+  expect(screen.queryByDisplayValue('9007')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible()
+  first.unmount()
+  resetSession() // A reload also loses the in-memory marker.
+  render(<PortalApp />)
+  await user.click(await screen.findByRole('button', { name: 'Try again' }))
+  expect(await screen.findByLabelText('Your employee number')).toHaveValue('')
+  expect(me).toHaveBeenCalledOnce()
+  expect(send.mock.calls.map(([url]) => url)).toEqual([
+    '/api/v1/portal/sign-in', '/api/v1/portal/logout', '/api/v1/portal/logout',
+  ])
+  expect(new Headers(send.mock.calls[2][1].headers).get('X-Portal-Page')).toBe('first')
+  expect(sessionMarker()).toBeNull()
 })
 
 it('retries sign-out instead of opening the page again after a connection failure', async () => {

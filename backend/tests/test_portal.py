@@ -22,6 +22,7 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi import Request
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import func, select
@@ -1482,6 +1483,29 @@ def test_code_requests_are_limited_per_address_below_the_shared_limit(
     assert blocked.status_code == 429
     monkeypatch.setattr(ratelimit, "_client_ip", lambda request: "192.0.2.1")
     assert _way(page, "G9001") == "code"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        ("2001:db8:1:2::1", "2001:db8:1:2:ffff::9", 429),
+        ("2001:db8:1:2::1", "2001:db8:1:3::1", 200),
+        ("192.0.2.1", "::ffff:c000:201", 429),
+    ],
+)
+def test_portal_code_limit_counts_networks_but_staff_counts_addresses(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch, first: str, second: str, expected: int
+) -> None:
+    import app.core.ratelimit as ratelimit
+
+    page = _page(api_db)
+    monkeypatch.setattr(portal_api.code_limiter, "max_hits", 1)
+    staff = ratelimit.RateLimiter(max_hits=1, window_seconds=60)
+    for address, status in [(first, 200), (second, expected)]:
+        monkeypatch.setattr(ratelimit, "_client_ip", lambda request, ip=address: ip)
+        response = page.post("/api/v1/portal/code", json={"employee_number": "G9001"})
+        assert response.status_code == status
+        ratelimit.enforce(staff, Request({"type": "http"}))
 
 
 def test_a_code_is_tied_to_the_browser_that_requested_it(api_db: Session) -> None:

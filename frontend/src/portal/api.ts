@@ -88,6 +88,8 @@ interface OpenOptions<T> {
 /** Cookie-changing calls run in order. An unwanted opened session is closed in its own slot. */
 function changeSession<T>(path: string, body: unknown, options: OpenOptions<T>): Promise<T> {
   return session.exclusive(async () => {
+    const pending = session.pendingExit()
+    if (pending) throw new PortalError(0, pending)
     const sent = await send('POST', path, body)
     const value = await read<T>(sent)
     if (!options.opened(value, sent.marker)) return value
@@ -98,10 +100,12 @@ function changeSession<T>(path: string, body: unknown, options: OpenOptions<T>):
       try {
         await send('POST', 'logout', undefined, sent.marker)
       } catch (error) {
-        if (!(error instanceof PortalError && error.status === 401)) throw error
-      } finally {
-        session.endSession()
+        if (!(error instanceof PortalError && error.status === 401)) {
+          session.requireExit(sent.marker, error instanceof PortalError ? error.code : 'UNKNOWN')
+          throw error
+        }
       }
+      session.endSession()
     }
     return value
   })

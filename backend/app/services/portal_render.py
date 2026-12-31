@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import faulthandler
 import io
 from multiprocessing.connection import Connection
 
@@ -18,6 +19,8 @@ _MAX_PHOTO_PIXELS = 60_000_000
 def render_upload(conn: Connection, kind: str, data: bytes) -> None:
     """Return only visible pixels. A crash closes the pipe with no result."""
     with conn:
+        # A force-killed portal cannot enforce its usual five-second limit.
+        faulthandler.dump_traceback_later(10, exit=True)
         try:
             if kind == "file" and b"%PDF-" in data[:1024]:
                 conn.send((".pdf", _clean_pdf(data)))
@@ -25,6 +28,8 @@ def render_upload(conn: Connection, kind: str, data: bytes) -> None:
                 conn.send((".jpg", _clean_photo(data)))
         except ValidationFailedError as exc:
             conn.send((exc.code, exc.message))
+        finally:
+            faulthandler.cancel_dump_traceback_later()
 
 
 def _clean_pdf(data: bytes) -> bytes:

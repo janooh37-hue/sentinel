@@ -101,6 +101,11 @@ export function PortalApp() {
     setPerson(retry)
   }, [])
   const enter = useCallback((): void => {
+    const pending = session.pendingExit()
+    if (pending) {
+      failed(new PortalError(0, pending), 'exitFailed')
+      return
+    }
     void portal.me().then(
       session.whileCurrent((me: Me) => {
         if (directLink.current && window.location.hash) {
@@ -146,7 +151,9 @@ export function PortalApp() {
     session.endSession()
     closePage()
   })
-  useEffect(() => session.listenForEnd(closePage), [closePage])
+  useEffect(() => session.listenForEnd(closePage, (code) => {
+    failed(new PortalError(0, code), 'exitFailed')
+  }), [closePage, failed])
   const page = { lang, s, go, signedOut }
 
   return (

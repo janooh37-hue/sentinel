@@ -66,11 +66,10 @@ CODE_COOKIE = "__Host-gssg_me_code"
 _PHONE_COOKIE_SECONDS = 365 * 24 * 3600
 _CODE_COOKIE_SECONDS = 365 * 24 * 3600
 
-# Per-address limits, below the shared hourly limit so one office or phone network
-# cannot use all the codes other people need.
-code_limiter = RateLimiter(max_hits=20, window_seconds=3600)
-code_day_limiter = RateLimiter(max_hits=60, window_seconds=24 * 3600)
-sign_in_limiter = RateLimiter(max_hits=120, window_seconds=600)
+# Count one IPv4 address or IPv6 /64 so rotating addresses cannot exhaust the shared codes.
+code_limiter = RateLimiter(max_hits=20, window_seconds=3600, group_ipv6=True)
+code_day_limiter = RateLimiter(max_hits=60, window_seconds=24 * 3600, group_ipv6=True)
+sign_in_limiter = RateLimiter(max_hits=120, window_seconds=600, group_ipv6=True)
 
 
 def _private(response: Response) -> None:
