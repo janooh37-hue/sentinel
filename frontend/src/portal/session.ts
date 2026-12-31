@@ -83,24 +83,33 @@ export function adoptMarker(marker: string, started: number, seconds = IDLE_SECO
   reschedule?.()
 }
 
-export function openSession(marker: string, cancelled = false): void {
+export function openSession(marker: string, pending = false): void {
   // This tab may still be on the sign-in screen when another tab opens a page.
   // Its next Set-Cookie replaces that page even though we never loaded it here.
   let previous = scope.marker
   let stored = false
-  exitError = cancelled ? 'UNKNOWN' : null
+  exitError = pending ? 'UNKNOWN' : null
   try {
     previous = localStorage.getItem(ACTIVE_KEY) ?? previous
     localStorage.setItem(ACTIVE_KEY, marker)
     stored = true
-    // A reload can interrupt the cleanup request before its failure is reported.
-    if (cancelled) localStorage.setItem(EXIT_KEY, marker)
+    // A reload can interrupt either the response body or a cleanup logout.
+    if (pending) localStorage.setItem(EXIT_KEY, marker)
   } catch {
     // Storage is optional. Never send the header of another tab.
   }
   if (previous && previous !== marker) broadcastEnd(previous)
   scope = { marker, deadline: Date.now() + IDLE_SECONDS * 1000, latest: 0, stored }
   reschedule?.()
+}
+
+export function acceptSession(marker: string): void {
+  exitError = null
+  try {
+    if (localStorage.getItem(EXIT_KEY) === marker) localStorage.removeItem(EXIT_KEY)
+  } catch {
+    // This tab can still use the accepted in-memory session.
+  }
 }
 
 export function resetSession(): void {

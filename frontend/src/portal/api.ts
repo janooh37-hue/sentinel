@@ -81,8 +81,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 interface OpenOptions<T> {
   /** Whether the sign-in or unlock answer is still wanted for the page that asked. */
   stillWanted?: () => boolean
-  /** Whether this answer opened a page session (not, for example, a waiting phone). */
-  opened: (value: T, marker: string | null) => boolean
+  /** Only phone approval can answer successfully without opening a page. */
+  withoutSession?: (value: T) => boolean
 }
 
 /** Cookie-changing calls run in order. An unwanted opened session is closed in its own slot. */
@@ -94,44 +94,57 @@ function changeSession<T>(path: string, body: unknown, options: OpenOptions<T>):
       throw new PortalError(0, pending)
     }
     const sent = await send('POST', path, body)
-    const value = await read<T>(sent)
-    if (!options.opened(value, sent.marker)) return value
-    if (!sent.marker) throw new PortalError(0, 'UNKNOWN')
-    // Set-Cookie displaced the old page even if this sign-in was cancelled.
-    const cancelled = options.stillWanted?.() === false
-    session.openSession(sent.marker, cancelled)
-    if (cancelled) {
-      try {
-        await send('POST', 'logout', undefined, sent.marker)
-      } catch (error) {
-        if (!(error instanceof PortalError && error.status === 401)) {
-          if (session.isCurrentMarker(sent.marker)) {
-            session.requireExit(error instanceof PortalError ? error.code : 'UNKNOWN')
-          }
-          throw error
-        }
-      }
-      if (session.isCurrentMarker(sent.marker)) session.endSession()
+    if (!sent.marker) {
+      const value = await read<T>(sent)
+      if (options.withoutSession?.(value)) return value
+      throw new PortalError(0, 'UNKNOWN')
     }
-    return value
+    // Set-Cookie takes effect at the headers. Keep the page closed until the
+    // complete answer is accepted, even if reading its body is interrupted.
+    session.openSession(sent.marker, true)
+    let accepted = false
+    try {
+      const value = await read<T>(sent)
+      if (options.stillWanted?.() !== false && session.isCurrentMarker(sent.marker)) {
+        session.acceptSession(sent.marker)
+        accepted = true
+      }
+      return value
+    } finally {
+      if (!accepted) await closeUnwanted(sent.marker)
+    }
   })
+}
+
+async function closeUnwanted(marker: string): Promise<void> {
+  try {
+    await send('POST', 'logout', undefined, marker)
+  } catch (error) {
+    if (!(error instanceof PortalError && error.status === 401)) {
+      if (session.isCurrentMarker(marker)) {
+        session.requireExit(error instanceof PortalError ? error.code : 'UNKNOWN')
+      }
+      throw error
+    }
+  }
+  if (session.isCurrentMarker(marker)) session.endSession()
 }
 
 export const portal = {
   askCode: (employee_number: string) =>
-    call<S['PortalCodeOut']>('POST', 'code', { employee_number }),
+    session.exclusive(() => call<S['PortalCodeOut']>('POST', 'code', { employee_number })),
   checkCode: (body: S['PortalCheckIn']) => call<S['PortalCheckOut']>('POST', 'code/check', body),
   signIn: (body: S['PortalCheckIn'] & { id_digits?: string }, stillWanted?: () => boolean) =>
-    changeSession<void>('sign-in', body, { stillWanted, opened: () => true }),
+    changeSession<void>('sign-in', body, { stillWanted }),
   signInWithId: (body: S['PortalIdSignInIn'], stillWanted?: () => boolean) =>
     changeSession<S['PortalIdSignInOut']>('sign-in/id', body, {
       stillWanted,
-      opened: (value) => value.state === 'open',
+      withoutSession: (value) => value.state !== 'open',
     }),
   unlockOptions: (credential_id: string) =>
     call<S['PortalKeyOptions']>('POST', 'unlock/options', { credential_id }),
   unlock: (credential: unknown, stillWanted?: () => boolean) =>
-    changeSession<void>('unlock', { credential }, { stillWanted, opened: () => true }),
+    changeSession<void>('unlock', { credential }, { stillWanted }),
   logout: () => {
     const opened = session.sessionMarker()
     return session.exclusive(async () => {

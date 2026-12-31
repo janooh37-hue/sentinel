@@ -48,7 +48,19 @@ it('keeps a newer deadline when an earlier page read finishes before the storage
   }
 })
 
-it('serializes a logout and a new sign-in from independent tabs using the same cookie', async () => {
+it('closes a cancelled ID sign-in even when the body breaks after Set-Cookie', async () => {
+  const send = vi.fn()
+    .mockResolvedValueOnce(new Response('{"state":', { headers: { 'X-Portal-Page': 'cancelled' } }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  vi.stubGlobal('fetch', send)
+  const result = portal.signInWithId({ employee_number: 'G9004', emirates_id: '784198812399004' }, () => false)
+  await expect(result).rejects.toMatchObject({ name: 'SyntaxError' })
+  expect(send.mock.calls.map(([url]) => url)).toEqual(['/api/v1/portal/sign-in/id', '/api/v1/portal/logout'])
+  expect(new Headers(send.mock.calls[1][1].headers).get('X-Portal-Page')).toBe('cancelled')
+  expect(localStorage.getItem('gssg.me.session')).toBe('cancelled')
+})
+
+async function secondTab() {
   // A static import shares the first tab's module-local promise queue.
   vi.resetModules()
   const { portal: other } = await import('./api')
@@ -60,6 +72,33 @@ it('serializes a logout and a new sign-in from independent tabs using the same c
       return next
     },
   } })
+  return other
+}
+
+it('keeps both codes usable when two fresh tabs request them together', async () => {
+  const other = await secondTab()
+  let cookie: string | undefined
+  const issued = new Map<string, string>()
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    const { employee_number: employee } = JSON.parse(String(init.body))
+    if (url.endsWith('/code/check')) {
+      return issued.get(employee) === cookie
+        ? Response.json({ needs_id: false })
+        : Response.json({ error: { code: 'PORTAL_CODE_WRONG' } }, { status: 401 })
+    }
+    const browser = cookie ?? `browser-${issued.size}`
+    issued.set(employee, browser)
+    await Promise.resolve()
+    cookie = browser
+    return Response.json({ way: 'code', resend_after_seconds: 60, valid_minutes: 10 })
+  }))
+  await Promise.all([portal.askCode('G9004'), other.askCode('G9007')])
+  await expect(portal.checkCode({ employee_number: 'G9004', code: '123456' })).resolves.toEqual({ needs_id: false })
+  await expect(other.checkCode({ employee_number: 'G9007', code: '654321' })).resolves.toEqual({ needs_id: false })
+})
+
+it('serializes a logout and a new sign-in from independent tabs using the same cookie', async () => {
+  const other = await secondTab()
   const calls: string[] = []
   let finish!: () => void
   const pending = new Promise<void>(resolve => { finish = resolve })
