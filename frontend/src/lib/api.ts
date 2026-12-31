@@ -2562,16 +2562,18 @@ export const api = {
     request<PaletteResult>('GET', `/search/palette${qs({ q })}`, undefined, signal),
 
   // --- what employees send from their own page ---
-  listEmployeeRequests: (status?: EmployeeRequestStatus, page = 1) =>
-    request<components['schemas']['PortalRequestList']>('GET', `/employee-requests${qs({ status, page })}`),
-  acceptEmployeeRequest: (id: number, identity_checked: boolean) =>
-    request<EmployeeRequest>('POST', `/employee-requests/${id}/accept`, { identity_checked }),
+  listEmployeeRequests: (status?: EmployeeRequestStatus, page = 1, signal?: AbortSignal) =>
+    request<components['schemas']['PortalRequestList']>('GET', `/employee-requests${qs({ status, page })}`, undefined, signal),
+  acceptEmployeeRequest: (id: number, identity_checked: boolean, match?: string) =>
+    request<EmployeeRequest>('POST', `/employee-requests/${id}/accept`, { identity_checked, match }),
   declineEmployeeRequest: (id: number, reason: string) =>
     request<EmployeeRequest>('POST', `/employee-requests/${id}/decline`, { reason }),
   employeeRequestFileUrl: (id: number, key: string) => `${BASE}/employee-requests/${id}/files/${key}`,
-  getEmployeePageReadiness: () =>
-    request<components['schemas']['PortalReadiness']>('GET', '/employee-requests/readiness'),
-  getEmployeePageLink: () => request<EmployeePageLink>('GET', '/employee-requests/page'),
+  getEmployeePageReadiness: (signal?: AbortSignal) =>
+    request<components['schemas']['PortalReadiness']>('GET', '/employee-requests/readiness', undefined, signal),
+  getEmployeePageLink: (signal?: AbortSignal) => request<EmployeePageLink>('GET', '/employee-requests/page', undefined, signal),
+  revokeEmployeePageAccess: (employee_id: string) =>
+    request<void>('POST', '/employee-requests/page/revoke', { employee_id }),
   sendEmployeePageLink: (employee_id: string) =>
     request<void>('POST', '/employee-requests/page/send', { employee_id }),
 

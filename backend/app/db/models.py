@@ -4802,7 +4802,7 @@ class UserReminder(Base):
 
 
 class PortalCode(Base):
-    """One sign-in code sent to an employee's registered mobile (0162). Hashed."""
+    """One sign-in code sent to an employee's registered mobile (0163). Hashed."""
 
     __tablename__ = "portal_codes"
 
@@ -4813,6 +4813,8 @@ class PortalCode(Base):
     code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     # The mobile it was sent to; the code dies when the registered number changes.
     phone_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    # The browser cookie that asked for it. Only that browser can use or spend its tries.
+    browser_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     tries: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -4822,7 +4824,7 @@ class PortalCode(Base):
 
 
 class PortalIdTry(Base):
-    """A wrong Emirates ID number at sign-in (0162). Only counted; the number is not kept."""
+    """A wrong Emirates ID number at sign-in (0163). Only counted; the number is not kept."""
 
     __tablename__ = "portal_id_tries"
 
@@ -4830,13 +4832,40 @@ class PortalIdTry(Base):
     employee_id: Mapped[str] = mapped_column(
         String(16), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
     )
+    approved: Mapped[bool] = mapped_column(Boolean, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
-    __table_args__ = (Index("ix_portal_id_tries_employee_created", "employee_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_portal_id_tries_employee_scope_created", "employee_id", "approved", "created_at"),
+    )
+
+
+class PortalCodeTry(Base):
+    """A wrong code guess from a browser that does not own an active code (0163)."""
+
+    __tablename__ = "portal_code_tries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    )
+    # The stranger browser's cookie hash. Kept apart from the code owner's tries.
+    browser_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+    __table_args__ = (
+        Index("ix_portal_code_tries_employee_created", "employee_id", "created_at"),
+        Index(
+            "ix_portal_code_tries_employee_browser_created",
+            "employee_id",
+            "browser_hash",
+            "created_at",
+        ),
+    )
 
 
 class PortalDevice(Base):
-    """A phone that asked to open a page with the Emirates ID number alone (0162).
+    """A phone that asked to open a page with the Emirates ID number alone (0163).
 
     It opens only while ``request`` is accepted by the office. The phone keeps the
     token; only its hash is here.
@@ -4861,7 +4890,7 @@ class PortalDevice(Base):
 
 
 class PortalPasskey(Base):
-    """A phone that opens one employee's page with its fingerprint, face or PIN (0162).
+    """A phone that opens one employee's page with its fingerprint, face or PIN (0163).
 
     Only the public key is kept; the phone never sends the fingerprint.
     """
@@ -4887,7 +4916,7 @@ class PortalPasskey(Base):
 
 
 class PortalSession(Base):
-    """An open employee page (0162). Short: the phone opens it again by itself."""
+    """An open employee page (0163). Short: the phone opens it again by itself."""
 
     __tablename__ = "portal_sessions"
 
@@ -4909,7 +4938,7 @@ class PortalSession(Base):
 
 
 class PortalRequest(Base):
-    """Something an employee asked the office for on their own page (0162).
+    """Something an employee asked the office for on their own page (0163).
 
     ``details`` is what they typed. The record changes only when staff accept.
     """
@@ -5041,6 +5070,7 @@ __all__ = [
     "Manager",
     "PermissionRequest",
     "PortalCode",
+    "PortalCodeTry",
     "PortalDevice",
     "PortalIdTry",
     "PortalPasskey",

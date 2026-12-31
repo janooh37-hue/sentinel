@@ -60,11 +60,15 @@ from app.services.portal_catalog import SERVICES
 COOKIE = "__Host-gssg_me"
 # Names a phone the office approved. It opens nothing without the Emirates ID number.
 PHONE_COOKIE = "__Host-gssg_me_phone"
+# Names the browser that asked for a code. Only that browser can use the code.
+CODE_COOKIE = "__Host-gssg_me_code"
 _PHONE_COOKIE_SECONDS = 365 * 24 * 3600
+_CODE_COOKIE_SECONDS = 365 * 24 * 3600
 
-# Whole offices share one address, so these stop scripts, not colleagues. The
-# limits per person are in the service.
-code_limiter = RateLimiter(max_hits=30, window_seconds=600)
+# Per-address limits, below the shared hourly limit so one office or phone network
+# cannot use all the codes other people need.
+code_limiter = RateLimiter(max_hits=20, window_seconds=3600)
+code_day_limiter = RateLimiter(max_hits=60, window_seconds=24 * 3600)
 sign_in_limiter = RateLimiter(max_hits=120, window_seconds=600)
 
 
@@ -115,14 +119,32 @@ def _opened(token: str) -> Response:
 
 @router.post("/code", response_model=PortalCodeOut)
 def ask_for_code(
-    body: PortalCodeIn, request: Request, db: DB, background: BackgroundTasks
+    body: PortalCodeIn,
+    request: Request,
+    response: Response,
+    db: DB,
+    background: BackgroundTasks,
+    browser: Annotated[str | None, Cookie(alias=CODE_COOKIE)] = None,
 ) -> PortalCodeOut:
     enforce(code_limiter, request)
+    enforce(code_day_limiter, request)
     way = portal_service.sign_in_way(db, body.employee_number)
+    browser_token = browser or portal_service.new_phone_token()
     if way == "code":
         portal_service.require_available(db)
         # After the answer: sending through the gateway can take a while.
-        background.add_task(portal_service.issue_code_in_background, body.employee_number)
+        background.add_task(
+            portal_service.issue_code_in_background, body.employee_number, browser_token
+        )
+    response.set_cookie(
+        CODE_COOKIE,
+        browser_token,
+        max_age=_CODE_COOKIE_SECONDS,
+        httponly=True,
+        samesite="strict",
+        secure=True,
+        path="/",
+    )
     return PortalCodeOut(
         way=way,
         resend_after_seconds=portal_service.RESEND_SECONDS,
@@ -131,9 +153,16 @@ def ask_for_code(
 
 
 @router.post("/code/check", response_model=PortalCheckOut)
-def check_code(body: PortalCheckIn, request: Request, db: DB) -> PortalCheckOut:
+def check_code(
+    body: PortalCheckIn,
+    request: Request,
+    db: DB,
+    browser: Annotated[str | None, Cookie(alias=CODE_COOKIE)] = None,
+) -> PortalCheckOut:
     enforce(sign_in_limiter, request)
-    return PortalCheckOut(needs_id=portal_service.check_code(db, body.employee_number, body.code))
+    return PortalCheckOut(
+        needs_id=portal_service.check_code(db, body.employee_number, body.code, browser)
+    )
 
 
 @router.post("/sign-in/id", response_model=PortalIdSignInOut)
@@ -175,9 +204,12 @@ def sign_in(
     db: DB,
     background: BackgroundTasks,
     user_agent: UserAgent = "",
+    browser: Annotated[str | None, Cookie(alias=CODE_COOKIE)] = None,
 ) -> Response:
     enforce(sign_in_limiter, request)
-    token, employee_id = portal_service.sign_in(db, body.employee_number, body.code, body.id_digits)
+    token, employee_id = portal_service.sign_in(
+        db, body.employee_number, body.code, body.id_digits, browser
+    )
     background.add_task(
         portal_service.announce_sign_in, employee_id, portal_service.device_label(user_agent)
     )
@@ -291,12 +323,12 @@ def ask_for_service(
         name: upload.file.read(portal_service.MAX_FILE_BYTES + 1)
         for name, upload in zip(keys, uploads, strict=True)
     }
-    return portal_service.ask_for_service(db, who[1], key, given, lacking or [], files)
+    return portal_service.ask_for_service(db, who[0], key, given, lacking or [], files)
 
 
 @router.post("/mobile", response_model=PortalRequestRead, status_code=status.HTTP_201_CREATED)
 def ask_for_mobile(body: PortalMobileIn, db: DB, who: SignedIn) -> PortalRequestRead:
-    return portal_service.ask_for_mobile(db, who[1], body.mobile)
+    return portal_service.ask_for_mobile(db, who[0], body.mobile)
 
 
 @router.get("/photo", response_class=FileResponse)
@@ -307,7 +339,7 @@ def my_photo(who: SignedIn, db: DB) -> FileResponse:
 @router.post("/photo", response_model=PortalRequestRead, status_code=status.HTTP_201_CREATED)
 def ask_for_photo(db: DB, who: SignedIn, file: Annotated[UploadFile, File()]) -> PortalRequestRead:
     data = file.file.read(portal_service.MAX_FILE_BYTES + 1)
-    return portal_service.ask_for_photo(db, who[1], data)
+    return portal_service.ask_for_photo(db, who[0], data)
 
 
 @router.post("/documents", response_model=PortalRequestRead, status_code=status.HTTP_201_CREATED)
@@ -320,7 +352,7 @@ def send_document(
     number: Annotated[str, Form(max_length=40)] = "",
 ) -> PortalRequestRead:
     data = file.file.read(portal_service.MAX_FILE_BYTES + 1)
-    return portal_service.send_document(db, who[1], doc_type, expiry_date, number, data)
+    return portal_service.send_document(db, who[0], doc_type, expiry_date, number, data)
 
 
 __all__ = ["router"]

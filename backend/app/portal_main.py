@@ -8,6 +8,8 @@ programs use the same database; only the staff app migrates it and runs jobs.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -20,6 +22,8 @@ from app.api.errors import install_handlers
 from app.api.v1 import portal
 from app.config import get_settings
 from app.core.web import BodySizeLimitMiddleware, ImmutableStaticFiles
+from app.db import session as session_mod
+from app.db.portal_schema import verify_portal_trigger
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -59,11 +63,18 @@ class _OnlyThisAddress:
         await self.app(scope, receive, with_headers)
 
 
+@asynccontextmanager
+async def _portal_lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    with session_mod.SessionLocal() as db:
+        verify_portal_trigger(db)
+    yield
+
+
 def create_portal_app() -> FastAPI:
     host = get_settings().portal_host
     if not host:
         raise RuntimeError("Set GSSG_PORTAL_HOST to the employee page's own address first.")
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=_portal_lifespan)
     install_handlers(app)
     app.include_router(portal.router, prefix="/api/v1")
     app.mount("/assets", ImmutableStaticFiles(directory=STATIC_DIR / "assets", check_dir=False))

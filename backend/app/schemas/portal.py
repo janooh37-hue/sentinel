@@ -5,7 +5,8 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from pydantic_core import to_json
 
 from app.schemas._base import ORMBase
 
@@ -48,7 +49,7 @@ class PortalIdSignInOut(BaseModel):
     """``waiting``: the office must approve this phone first."""
 
     state: Literal["open", "waiting", "declined"]
-    # Shown on the phone and in the office, so the office knows which phone it approves.
+    # Only the waiting phone sees this. Staff enter the number the employee reads out.
     match: str | None = None
     decline_reason: str | None = None
 
@@ -63,6 +64,14 @@ class PortalKeyIn(BaseModel):
     """What the phone answered (WebAuthn)."""
 
     credential: dict[str, Any]
+
+    @field_validator("credential")
+    @classmethod
+    def validate_credential_text(cls, value: dict[str, Any]) -> dict[str, Any]:
+        # Unlike the typed string inputs, opaque WebAuthn fields bypass Pydantic's
+        # UTF-8 checks. Validate nested text before consuming a challenge or using an ID.
+        to_json(value)
+        return value
 
 
 class PortalUnlockIn(BaseModel):
@@ -208,6 +217,7 @@ class PortalRequestList(BaseModel):
 
 class PortalAcceptIn(BaseModel):
     identity_checked: bool = False
+    match: str | None = Field(default=None, max_length=4)
 
 
 class PortalDeclineIn(BaseModel):

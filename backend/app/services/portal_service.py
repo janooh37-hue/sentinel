@@ -22,6 +22,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import multiprocessing
 import re
 import secrets
 import threading
@@ -29,14 +30,17 @@ import time
 from calendar import monthrange
 from datetime import date, datetime, timedelta
 from itertools import islice
+from multiprocessing.connection import Connection
+from multiprocessing.process import BaseProcess
 from pathlib import Path
 from typing import Any, Literal
+from weakref import WeakValueDictionary
 from zoneinfo import ZoneInfo
 
 import pymupdf
 import webauthn
 from PIL import Image, ImageOps, UnidentifiedImageError
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 from webauthn.helpers.exceptions import WebAuthnException
@@ -58,6 +62,7 @@ from app.db.models import (
     AuditLog,
     Employee,
     PortalCode,
+    PortalCodeTry,
     PortalDevice,
     PortalIdTry,
     PortalPasskey,
@@ -106,6 +111,8 @@ RESEND_SECONDS = 60
 MAX_CODES_PER_HOUR = 5
 MAX_CODES_PER_DAY = 10
 MAX_CODE_TRIES = 5
+MAX_STRANGER_CODE_TRIES = 5
+MAX_STRANGER_CODE_TRIES_FOR_ALL = 20
 MAX_ID_TRIES_PER_DAY = 5
 MAX_NEW_PHONES_PER_DAY = 3
 # Every code leaves through one WhatsApp number; a flood would get it blocked.
@@ -124,8 +131,14 @@ MAX_PDF_PAGES = 10
 _LONGEST_SIDE = 2400
 _MAX_PHOTO_PIXELS = 60_000_000
 _FILE_TYPES = {".pdf": "application/pdf", ".jpg": "image/jpeg"}
+_RENDER_SECONDS = 5.0
+_ORPHAN_FILE_AGE_SECONDS = 24 * 60 * 60
 _MONTHS_BACK = 6
 _ZONE = ZoneInfo("Asia/Dubai")
+_PDF_ERRORS = (RuntimeError, ValueError, ZeroDivisionError, pymupdf.mupdf.FzErrorBase)
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
+_render_locks: WeakValueDictionary[str, threading.Lock] = WeakValueDictionary()
+_render_locks_guard = threading.Lock()
 _IBAN_RE = re.compile(r"^AE\d{21}$")
 _PASSPORT_RE = re.compile(r"^[A-Z0-9]{5,15}$")
 # Whether a number has WhatsApp changes rarely; asking the gateway each time would not help it.
@@ -136,14 +149,38 @@ _whatsapp_known: dict[str, tuple[bool, float]] = {}
 # ─── small helpers ───────────────────────────────────────────────────────────
 
 
+def _safe_text(value: str) -> str:
+    """Text safe to encode as UTF-8, even when one old row carries a lone surrogate."""
+    return _SURROGATE.sub("\ufffd", value)
+
+
+def _safe_json(value: object) -> object:
+    if isinstance(value, str):
+        return _safe_text(value)
+    if isinstance(value, list):
+        return [_safe_json(item) for item in value]
+    if isinstance(value, dict):
+        return {_safe_text(key): _safe_json(item) for key, item in value.items()}
+    return value
+
+
+def _require_text(
+    value: str, code: str = "PORTAL_FIELD", message: str = "Check what you wrote."
+) -> str:
+    """Refuse text that cannot be saved as UTF-8 (a lone surrogate)."""
+    if _SURROGATE.search(value):
+        raise ValidationFailedError(code, message)
+    return value
+
+
 def _audit(db: Session, *, actor: str, action: str, employee_id: str, **payload: object) -> None:
     db.add(
         AuditLog(
-            actor=actor,
+            actor=_safe_text(actor),
             action=action,
             entity_type="employee",
             entity_id=employee_id,
-            payload=json.dumps(payload, ensure_ascii=False),
+            payload=json.dumps(_safe_json(payload), ensure_ascii=False),
             ts=utcnow(),
         )
     )
@@ -172,6 +209,10 @@ def _hint(value: str | None, keep: int = 4) -> str | None:
 
 def _code_hash(employee_id: str, code: str) -> str:
     return hash_token(f"portal:{employee_id}:{code}")
+
+
+def _browser_hash(token: str | None) -> str:
+    return hash_token(f"portal-browser:{token or ''}")
 
 
 def _lang(employee: Employee) -> str:
@@ -218,6 +259,7 @@ def _has_whatsapp(phone: str) -> bool | None:
 
 def sign_in_way(db: Session, raw_number: str) -> Literal["code", "id", "office"]:
     """A code wherever one can arrive. An unknown number answers like an incomplete record."""
+    _require_text(raw_number)
     employee = db.get(Employee, _number(raw_number))
     if employee is None or employee.status not in WORKING_STATUSES:
         return "office"
@@ -251,9 +293,14 @@ def require_available(db: Session) -> None:
         raise AppError("PORTAL_BUSY", "Too many people are signing in. Try later.", http_status=503)
 
 
-def issue_code(db: Session, raw_number: str) -> None:
+def issue_code(db: Session, raw_number: str, browser_token: str) -> None:
     """Send a new code when this is a working employee with a mobile on file."""
     begin_immediate_if_idle(db)
+    try:
+        _require_text(raw_number)
+    except ValidationFailedError:
+        db.rollback()
+        return
     employee = db.get(Employee, _number(raw_number))
     phone = _phone(employee) if employee is not None else None
     if (
@@ -286,10 +333,15 @@ def issue_code(db: Session, raw_number: str) -> None:
         db.rollback()
         return
     code = f"{secrets.randbelow(10**6):06d}"
-    # Only the newest code works.
+    # Only the newest code for the same browser works.
+    browser_hash = _browser_hash(browser_token)
     db.execute(
         update(PortalCode)
-        .where(PortalCode.employee_id == employee.id, PortalCode.used_at.is_(None))
+        .where(
+            PortalCode.employee_id == employee.id,
+            PortalCode.browser_hash == browser_hash,
+            PortalCode.used_at.is_(None),
+        )
         .values(used_at=now)
     )
     db.add(
@@ -297,6 +349,7 @@ def issue_code(db: Session, raw_number: str) -> None:
             employee_id=employee.id,
             code_hash=_code_hash(employee.id, code),
             phone_hash=_phone_anchor(phone),
+            browser_hash=browser_hash,
             expires_at=now + timedelta(minutes=CODE_MINUTES),
             created_at=now,
         )
@@ -314,12 +367,12 @@ def issue_code(db: Session, raw_number: str) -> None:
         log.warning("portal: a sign-in code could not be sent")
 
 
-def issue_code_in_background(raw_number: str) -> None:
+def issue_code_in_background(raw_number: str, browser_token: str) -> None:
     from app.db import session as session_mod
 
     try:
         with session_mod.SessionLocal() as db:
-            issue_code(db, raw_number)
+            issue_code(db, raw_number, browser_token)
     except Exception:
         log.exception("portal: issuing a sign-in code failed")
 
@@ -337,26 +390,36 @@ def device_label(user_agent: str) -> str:
     return "—"
 
 
-def _open_code(db: Session, raw_number: str, raw_code: str) -> tuple[PortalCode, Employee, str]:
+def _open_code(
+    db: Session, raw_number: str, raw_code: str, browser_token: str | None
+) -> tuple[PortalCode, Employee, str]:
     """The waiting code these digits belong to. A wrong try is counted and saved."""
     failure = AppError("PORTAL_CODE_WRONG", "This code is not correct.", http_status=401)
+    _require_text(raw_number)
+    _require_text(raw_code)
     employee_id = _number(raw_number)
     # The write lock first, so parallel guesses are counted one by one.
     begin_immediate_if_idle(db)
     now = utcnow()
+    employee = db.get(Employee, employee_id)
+    if employee is None:
+        db.rollback()
+        raise failure
+    browser_hash = _browser_hash(browser_token)
     row = db.scalar(
         select(PortalCode)
         .where(
             PortalCode.employee_id == employee_id,
+            PortalCode.browser_hash == browser_hash,
             PortalCode.used_at.is_(None),
             PortalCode.expires_at > now,
         )
         .order_by(PortalCode.id.desc())
         .limit(1)
     )
-    employee = db.get(Employee, employee_id) if row is not None else None
-    if row is None or employee is None:
-        db.rollback()
+    if row is None:
+        # A different browser, or no waiting code: count it apart from the owner's tries.
+        _count_stranger_code_try(db, employee_id, browser_hash, now)
         raise failure
     phone = _phone(employee)
     if (
@@ -370,6 +433,40 @@ def _open_code(db: Session, raw_number: str, raw_code: str) -> tuple[PortalCode,
     return row, employee, row.phone_hash
 
 
+def _count_stranger_code_try(
+    db: Session, employee_id: str, browser_hash: str, now: datetime
+) -> None:
+    since = now - timedelta(days=1)
+    mine = (
+        db.scalar(
+            select(func.count())
+            .select_from(PortalCodeTry)
+            .where(
+                PortalCodeTry.employee_id == employee_id,
+                PortalCodeTry.browser_hash == browser_hash,
+                PortalCodeTry.created_at > since,
+            )
+        )
+        or 0
+    )
+    total = (
+        db.scalar(
+            select(func.count())
+            .select_from(PortalCodeTry)
+            .where(
+                PortalCodeTry.employee_id == employee_id,
+                PortalCodeTry.created_at > since,
+            )
+        )
+        or 0
+    )
+    if mine >= MAX_STRANGER_CODE_TRIES or total >= MAX_STRANGER_CODE_TRIES_FOR_ALL:
+        db.rollback()
+        return
+    db.add(PortalCodeTry(employee_id=employee_id, browser_hash=browser_hash, created_at=now))
+    db.commit()
+
+
 def _count_wrong(db: Session, row: PortalCode) -> None:
     row.tries += 1
     if row.tries >= MAX_CODE_TRIES:
@@ -377,17 +474,24 @@ def _count_wrong(db: Session, row: PortalCode) -> None:
     db.commit()
 
 
-def check_code(db: Session, raw_number: str, raw_code: str) -> bool:
+def check_code(db: Session, raw_number: str, raw_code: str, browser_token: str | None) -> bool:
     """Check the code first, using nothing up. True when the Emirates ID digits are needed too."""
-    _row, employee, _phone_hash = _open_code(db, raw_number, raw_code)
+    _row, employee, _phone_hash = _open_code(db, raw_number, raw_code, browser_token)
     needs_id = _emirates_id(employee) is not None
     db.rollback()
     return needs_id
 
 
-def sign_in(db: Session, raw_number: str, raw_code: str, raw_id: str) -> tuple[str, str]:
+def sign_in(
+    db: Session,
+    raw_number: str,
+    raw_code: str,
+    raw_id: str,
+    browser_token: str | None,
+) -> tuple[str, str]:
     """The code opens the page, with the Emirates ID digits when the office has the number."""
-    row, employee, phone_hash = _open_code(db, raw_number, raw_code)
+    _require_text(raw_id)
+    row, employee, phone_hash = _open_code(db, raw_number, raw_code, browser_token)
     emirates_id = _emirates_id(employee)
     if emirates_id is not None and not secrets.compare_digest(
         emirates_id[-ID_DIGITS:], _digits(raw_id)
@@ -419,6 +523,8 @@ def sign_in_with_id(
     Only for a person no code can reach. Returns the answer, and the token once it is open.
     """
     failure = AppError("PORTAL_ID_WRONG", "This number is not correct.", http_status=401)
+    _require_text(raw_number)
+    _require_text(raw_id)
     # Before the write lock: this may ask the WhatsApp gateway.
     way = sign_in_way(db, raw_number)
     db.rollback()
@@ -431,22 +537,6 @@ def sign_in_with_id(
         db.rollback()
         raise failure
     now = utcnow()
-    tries = db.scalar(
-        select(func.count())
-        .select_from(PortalIdTry)
-        .where(
-            PortalIdTry.employee_id == employee.id,
-            PortalIdTry.created_at > now - timedelta(days=1),
-        )
-    )
-    if (tries or 0) >= MAX_ID_TRIES_PER_DAY:
-        db.rollback()
-        raise AppError("PORTAL_ID_LOCKED", "Too many wrong tries today.", http_status=429)
-    if not secrets.compare_digest(emirates_id, _digits(raw_id)):
-        db.add(PortalIdTry(employee_id=employee.id, created_at=now))
-        db.commit()
-        raise failure
-    db.execute(delete(PortalIdTry).where(PortalIdTry.employee_id == employee.id))
     anchor = _id_anchor(employee, emirates_id)
     asked = db.scalar(
         select(PortalRequest)
@@ -460,7 +550,26 @@ def sign_in_with_id(
         .order_by(PortalDevice.id.desc())
         .limit(1)
     )
-    if asked is not None and asked.status == "accepted":
+    # One approved phone and one shared budget for every other browser. Neither a
+    # fresh cookie nor a successful sign-in replenishes either rolling allowance.
+    approved = asked is not None and asked.status == "accepted"
+    tries = db.scalar(
+        select(func.count())
+        .select_from(PortalIdTry)
+        .where(
+            PortalIdTry.employee_id == employee.id,
+            PortalIdTry.approved == approved,
+            PortalIdTry.created_at > now - timedelta(days=1),
+        )
+    )
+    if (tries or 0) >= MAX_ID_TRIES_PER_DAY:
+        db.rollback()
+        raise AppError("PORTAL_ID_LOCKED", "Too many wrong tries today.", http_status=429)
+    if not secrets.compare_digest(emirates_id, _digits(raw_id)):
+        db.add(PortalIdTry(employee_id=employee.id, approved=approved, created_at=now))
+        db.commit()
+        raise failure
+    if approved:
         token = _open_session(db, employee, anchor, None)
         _audit(
             db,
@@ -526,42 +635,51 @@ def _close_other_phones(db: Session, request: PortalRequest) -> None:
     if device is None or device.revoked_at is not None:
         db.rollback()
         raise ConflictError("PORTAL_REQUEST_HANDLED", "This phone request is no longer active.")
-    now = utcnow()
-    # A second answer to a superseded request must not revoke the phone just approved.
+    _close_all_access(
+        db, device.employee_id, utcnow(), keep_device_id=device.id, keep_request_id=request.id
+    )
+
+
+def _close_all_access(
+    db: Session,
+    employee_id: str,
+    now: datetime,
+    *,
+    keep_session_id: int | None = None,
+    keep_device_id: int | None = None,
+    keep_request_id: int | None = None,
+) -> None:
+    """Close every way into this employee's page: codes, phones, sessions and approvals."""
     db.execute(
-        update(PortalRequest)
-        .where(
-            PortalRequest.employee_id == request.employee_id,
-            PortalRequest.kind == "sign_in",
-            PortalRequest.id != request.id,
-            PortalRequest.status == "pending",
-        )
-        .values(status="declined", handled_at=now, updated_at=now)
+        update(PortalCode)
+        .where(PortalCode.employee_id == employee_id, PortalCode.used_at.is_(None))
+        .values(used_at=now)
     )
     db.execute(
-        update(PortalDevice)
-        .where(
-            PortalDevice.employee_id == device.employee_id,
-            PortalDevice.id != device.id,
-            PortalDevice.revoked_at.is_(None),
-        )
+        update(PortalPasskey)
+        .where(PortalPasskey.employee_id == employee_id, PortalPasskey.revoked_at.is_(None))
         .values(revoked_at=now)
     )
-    _revoke_approval_access(db, device.employee_id, device.phone_hash, now)
-
-
-def _revoke_approval_access(db: Session, employee_id: str, anchor: str, now: datetime) -> None:
-    """End all sign-ins deriving from the office's one phone approval, including ID-only sessions."""
-    for table in (PortalPasskey, PortalSession):
-        db.execute(
-            update(table)
-            .where(
-                table.employee_id == employee_id,
-                table.phone_hash == anchor,
-                table.revoked_at.is_(None),
-            )
-            .values(revoked_at=now)
-        )
+    sessions = update(PortalSession).where(
+        PortalSession.employee_id == employee_id, PortalSession.revoked_at.is_(None)
+    )
+    if keep_session_id is not None:
+        sessions = sessions.where(PortalSession.id != keep_session_id)
+    db.execute(sessions.values(revoked_at=now))
+    devices = update(PortalDevice).where(
+        PortalDevice.employee_id == employee_id, PortalDevice.revoked_at.is_(None)
+    )
+    if keep_device_id is not None:
+        devices = devices.where(PortalDevice.id != keep_device_id)
+    db.execute(devices.values(revoked_at=now))
+    pending_requests = update(PortalRequest).where(
+        PortalRequest.employee_id == employee_id,
+        PortalRequest.kind == "sign_in",
+        PortalRequest.status == "pending",
+    )
+    if keep_request_id is not None:
+        pending_requests = pending_requests.where(PortalRequest.id != keep_request_id)
+    db.execute(pending_requests.values(status="declined", handled_at=now, updated_at=now))
 
 
 def _open_session(db: Session, employee: Employee, phone_hash: str, passkey_id: int | None) -> str:
@@ -638,6 +756,24 @@ def _still_valid(employee: Employee, anchor: str) -> bool:
         (phone is not None and _phone_anchor(phone) == anchor)
         or (emirates_id is not None and _id_anchor(employee, emirates_id) == anchor)
     )
+
+
+def _locked_session(db: Session, session: PortalSession) -> tuple[PortalSession, Employee]:
+    """Re-read the open page and its employee under the write lock before writing."""
+    failure = AppError("PORTAL_SIGN_IN", "Sign in again.", http_status=401)
+    current = db.get(PortalSession, session.id, populate_existing=True)
+    if current is None or current.revoked_at is not None:
+        db.rollback()
+        raise failure
+    now = utcnow()
+    if current.last_seen_at <= now - IDLE or current.created_at <= now - LONGEST:
+        db.rollback()
+        raise failure
+    employee = db.get(Employee, current.employee_id, populate_existing=True)
+    if employee is None or not _still_valid(employee, current.phone_hash):
+        db.rollback()
+        raise failure
+    return current, employee
 
 
 def close_session(db: Session, session: PortalSession) -> None:
@@ -732,7 +868,7 @@ def _retire_key(db: Session, key: PortalPasskey, now: datetime) -> None:
 def set_up_phone(
     db: Session,
     session: PortalSession,
-    employee: Employee,
+    _employee: Employee,
     credential: dict[str, Any],
     user_agent: str,
 ) -> None:
@@ -754,10 +890,7 @@ def set_up_phone(
     begin_immediate_if_idle(db)
     # Verification ran outside the lock. A sign-out, departure or another
     # approval may have closed this session before we can register the key.
-    current = db.get(PortalSession, session.id, populate_existing=True)
-    if current is None or current.revoked_at is not None:
-        db.rollback()
-        raise AppError("PORTAL_SIGN_IN", "Sign in again.", http_status=401)
+    current, employee = _locked_session(db, session)
     _require_fresh_code(current)
     phones = _phones(db, employee.id)
     now = utcnow()
@@ -768,14 +901,14 @@ def set_up_phone(
         credential_id=bytes_to_base64url(verified.credential_id),
         public_key=verified.credential_public_key,
         sign_count=verified.sign_count,
-        phone_hash=session.phone_hash,
+        phone_hash=current.phone_hash,
         label=device_label(user_agent),
         created_at=now,
         last_used_at=now,
     )
     db.add(key)
     db.flush()
-    session.passkey_id = key.id
+    current.passkey_id = key.id
     _audit(
         db,
         actor=f"employee:{employee.id}",
@@ -852,29 +985,16 @@ def list_phones(db: Session, session: PortalSession) -> list[PortalPhoneRead]:
 
 def remove_phone(db: Session, session: PortalSession, phone_id: int) -> None:
     begin_immediate_if_idle(db)
+    current, employee = _locked_session(db, session)
     row = db.get(PortalPasskey, phone_id, populate_existing=True)
-    if row is None or row.employee_id != session.employee_id or row.revoked_at is not None:
+    if row is None or row.employee_id != employee.id or row.revoked_at is not None:
         db.rollback()
         raise NotFoundError("PORTAL_PHONE_NOT_FOUND", "Phone not found")
     now = utcnow()
-    # End the approval, not a different phone's pending request or a recent refusal.
-    removed = db.scalar(
-        update(PortalDevice)
-        .where(
-            PortalDevice.employee_id == row.employee_id,
-            PortalDevice.phone_hash == row.phone_hash,
-            PortalDevice.request_id.in_(
-                select(PortalRequest.id).where(PortalRequest.status == "accepted")
-            ),
-            PortalDevice.revoked_at.is_(None),
-        )
-        .values(revoked_at=now)
-        .returning(PortalDevice.id)
-    )
-    if removed is not None:
-        _revoke_approval_access(db, row.employee_id, row.phone_hash, now)
-    else:
-        _retire_key(db, row, now)
+    # Removing the phone you are using still signs you out; removing another phone
+    # leaves only this session open.
+    keep_session = None if row.id == current.passkey_id else current.id
+    _close_all_access(db, employee.id, now, keep_session_id=keep_session)
     db.commit()
 
 
@@ -937,7 +1057,7 @@ def me(db: Session, session: PortalSession, employee: Employee) -> PortalMe:
         ),
         pending_requests=len(pending),
         pending_fields=sorted(
-            {str(row.details.get("field")) for row in pending if row.kind == "profile"}
+            {_safe_text(str(row.details.get("field"))) for row in pending if row.kind == "profile"}
             | {"iban" for row in pending if row.kind == "salary_transfer"}
         ),
     )
@@ -1057,6 +1177,8 @@ def _clean_values(service: Service, values: dict[str, str]) -> dict[str, object]
     fields = {field.key: field for field in service.fields}
     if values.keys() - fields.keys():
         raise ValidationFailedError("PORTAL_FIELD", "Check what you wrote.")
+    for raw in values.values():
+        _require_text(raw)
     details: dict[str, object] = {}
     for key, field in fields.items():
         if values.get(key, "").strip():
@@ -1068,15 +1190,31 @@ def _clean_values(service: Service, values: dict[str, str]) -> dict[str, object]
     return details
 
 
+def _remove_named_files(names: list[str], request_id: int | None = None) -> None:
+    folder = _files_folder()
+    for name in names:
+        path = folder / name
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            # A Windows preview can keep a file locked after the answer commits.
+            log.warning("portal: deferred file removal for request %s", request_id)
+            try:
+                path.with_suffix(path.suffix + ".delete").touch()
+            except OSError:
+                log.exception("portal: could not queue file removal for request %s", request_id)
+
+
 def _add_request(
     db: Session,
-    employee: Employee,
+    session: PortalSession,
     kind: str,
     details: dict[str, object],
     files: dict[str, tuple[str, bytes]],
 ) -> PortalRequestRead:
     # The lock first: two quick taps must not both pass the checks below.
     begin_immediate_if_idle(db)
+    session, employee = _locked_session(db, session)
     pending = [row for row in _pending(db, employee.id) if row.kind != "sign_in"]
     if len(pending) >= MAX_PENDING_REQUESTS:
         db.rollback()
@@ -1098,19 +1236,28 @@ def _add_request(
     db.add(row)
     names: dict[str, str] = {}
     folder = _files_folder()
-    folder.mkdir(parents=True, exist_ok=True)
-    for key, (suffix, data) in files.items():
-        names[key] = f"{secrets.token_hex(16)}{suffix}"
-        (folder / names[key]).write_bytes(data)
-    row.files = names
-    db.commit()
+    written: list[str] = []
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        for key, (suffix, data) in files.items():
+            filename = f"{secrets.token_hex(16)}{suffix}"
+            written.append(filename)
+            (folder / filename).write_bytes(data)
+            names[key] = filename
+        row.files = names
+        db.commit()
+    except Exception:
+        db.rollback()
+        if written:
+            _remove_named_files(written)
+        raise
     db.refresh(row)
     return _read(row)
 
 
 def ask_for_service(
     db: Session,
-    employee: Employee,
+    session: PortalSession,
     key: str,
     values: dict[str, str],
     lacking: list[str],
@@ -1135,30 +1282,28 @@ def ask_for_service(
         raise ValidationFailedError("PORTAL_PAPER", "A paper is missing.", papers=missing)
     if lacks:
         details["lacks"] = lacks
+    employee_id = session.employee_id
     return _add_request(
-        db, employee, key, details, {name: _clean_file(data) for name, data in files.items()}
+        db,
+        session,
+        key,
+        details,
+        {name: _render_isolated("file", data, employee_id) for name, data in files.items()},
     )
 
 
-def ask_for_mobile(db: Session, employee: Employee, raw: str) -> PortalRequestRead:
+def ask_for_mobile(db: Session, session: PortalSession, raw: str) -> PortalRequestRead:
+    _require_text(raw, "PORTAL_MOBILE", "This mobile number is not complete.")
     phone = normalize_phone(_latin(raw), default_cc=get_settings().sms_country_code)
     if phone is None or not 11 <= len(phone) <= 16:
         raise ValidationFailedError("PORTAL_MOBILE", "This mobile number is not complete.")
-    return _add_request(db, employee, "profile", {"field": "mobile", "value": phone}, {})
+    return _add_request(db, session, "profile", {"field": "mobile", "value": phone}, {})
 
 
-def ask_for_photo(db: Session, employee: Employee, data: bytes) -> PortalRequestRead:
+def ask_for_photo(db: Session, session: PortalSession, data: bytes) -> PortalRequestRead:
     """A new profile photo. The office's own photo stays until they accept this one."""
-    if any(
-        row.kind == "profile" and row.details.get("field") == "photo"
-        for row in _pending(db, employee.id)
-    ):
-        raise ConflictError("PORTAL_ALREADY_SENT", "You already sent this to the office.")
-    if len(data) > MAX_FILE_BYTES:
-        raise ValidationFailedError("PORTAL_FILE_BIG", "This file is too large.")
-    return _add_request(
-        db, employee, "profile", {"field": "photo"}, {"photo": (".jpg", _clean_photo(data))}
-    )
+    cleaned = _render_isolated("photo", data, session.employee_id)
+    return _add_request(db, session, "profile", {"field": "photo"}, {"photo": cleaned})
 
 
 def my_photo(db: Session, employee: Employee) -> Path:
@@ -1168,13 +1313,70 @@ def my_photo(db: Session, employee: Employee) -> Path:
     return path
 
 
-def _clean_file(data: bytes) -> tuple[str, bytes]:
-    """Keep only what can be seen: no scripts, links, location data or hidden files."""
+def _render_lock(employee_id: str) -> threading.Lock:
+    with _render_locks_guard:
+        return _render_locks.setdefault(employee_id, threading.Lock())
+
+
+def _render_upload_worker(conn: Connection, kind: str, data: bytes) -> None:
+    """Keep only rendered pixels. A crash closes the pipe with no result."""
+    with conn:
+        try:
+            if kind == "file" and b"%PDF-" in data[:1024]:
+                conn.send((".pdf", _clean_pdf(data)))
+            else:
+                conn.send((".jpg", _clean_photo(data)))
+        except ValidationFailedError as exc:
+            conn.send((exc.code, exc.message))
+
+
+def _start_render_process(kind: str, data: bytes) -> tuple[BaseProcess, Connection]:
+    ctx = multiprocessing.get_context("spawn")
+    parent, child = ctx.Pipe(duplex=False)
+    process = ctx.Process(target=_render_upload_worker, args=(child, kind, data), daemon=True)
+    try:
+        process.start()
+    except Exception:
+        parent.close()
+        child.close()
+        raise
+    child.close()
+    return process, parent
+
+
+def _render_isolated(
+    kind: Literal["photo", "file"], data: bytes, employee_id: str
+) -> tuple[str, bytes]:
+    """Render one upload in a fresh process, one at a time per employee, with a hard limit."""
     if len(data) > MAX_FILE_BYTES:
         raise ValidationFailedError("PORTAL_FILE_BIG", "This file is too large.")
-    if b"%PDF-" in data[:1024]:
-        return ".pdf", _clean_pdf(data)
-    return ".jpg", _clean_photo(data)
+    lock = _render_lock(employee_id)
+    if not lock.acquire(blocking=False):
+        raise AppError(
+            "RATE_LIMITED",
+            "Another upload is still being checked. Try again in a moment.",
+            http_status=429,
+        )
+    try:
+        process, parent = _start_render_process(kind, data)
+        try:
+            if not parent.poll(_RENDER_SECONDS):
+                raise ValidationFailedError("PORTAL_PHOTO", "This file cannot be read.")
+            suffix, result = parent.recv()
+        finally:
+            parent.close()
+            process.join(timeout=0.2)
+            if process.is_alive():
+                process.kill()
+                process.join()
+            process.close()
+        if isinstance(result, str):
+            raise ValidationFailedError(suffix, result)
+        return suffix, result
+    except (EOFError, OSError):
+        raise ValidationFailedError("PORTAL_PHOTO", "This file cannot be read.") from None
+    finally:
+        lock.release()
 
 
 def _clean_pdf(data: bytes) -> bytes:
@@ -1194,7 +1396,7 @@ def _clean_pdf(data: bytes) -> bytes:
                 sheet = clean.new_page(width=width * fit, height=height * fit)
                 sheet.insert_image(sheet.rect, stream=picture.tobytes("jpeg", jpg_quality=80))
             return bytes(clean.tobytes(garbage=3, deflate=True))
-    except (RuntimeError, ValueError, ZeroDivisionError):  # what PyMuPDF raises on a broken file
+    except _PDF_ERRORS:  # what PyMuPDF raises on a broken file
         raise ValidationFailedError("PORTAL_PHOTO", "This file cannot be read.") from None
 
 
@@ -1214,7 +1416,7 @@ def _clean_photo(data: bytes) -> bytes:
 
 def send_document(
     db: Session,
-    employee: Employee,
+    session: PortalSession,
     doc_type: PortalDocType,
     expiry: date,
     raw_number: str,
@@ -1222,6 +1424,13 @@ def send_document(
 ) -> PortalRequestRead:
     if expiry <= datetime.now(_ZONE).date():
         raise ValidationFailedError("PORTAL_EXPIRY", "The new expiry date must be in the future.")
+    if doc_type == "passport":
+        _require_text(raw_number, "PORTAL_PASSPORT_NUMBER", "Check the passport number.")
+    else:
+        _require_text(raw_number, "PORTAL_ID_NUMBER", "Check the Emirates ID number.")
+    employee = db.get(Employee, session.employee_id)
+    if employee is None:
+        raise AppError("PORTAL_SIGN_IN", "Sign in again.", http_status=401)
     details: dict[str, object] = {"field": doc_type, "expiry_date": expiry.isoformat()}
     # A renewed passport has a new number. An Emirates ID number never changes, so it is
     # asked for only when the office does not have it.
@@ -1235,7 +1444,13 @@ def send_document(
         if digits is None:
             raise ValidationFailedError("PORTAL_ID_NUMBER", "Check the Emirates ID number.")
         details["number"] = f"{digits[:3]}-{digits[3:7]}-{digits[7:14]}-{digits[14]}"
-    return _add_request(db, employee, "profile", details, {doc_type: _clean_file(data)})
+    return _add_request(
+        db,
+        session,
+        "profile",
+        details,
+        {doc_type: _render_isolated("file", data, session.employee_id)},
+    )
 
 
 def _read(row: PortalRequest) -> PortalRequestRead:
@@ -1250,9 +1465,9 @@ def _read(row: PortalRequest) -> PortalRequestRead:
     return PortalRequestRead(
         id=row.id,
         kind=row.kind,
-        details=details,
+        details={_safe_text(k): _safe_json(v) for k, v in details.items()},
         status=row.status,
-        decline_reason=row.decline_reason,
+        decline_reason=(_safe_text(row.decline_reason) if row.decline_reason is not None else None),
         created_at=row.created_at,
         handled_at=row.handled_at,
     )
@@ -1285,19 +1500,24 @@ def _is_photo(row: PortalRequest) -> bool:
 def _staff_read(db: Session, row: PortalRequest) -> PortalRequestStaffRead:
     employee = db.get(Employee, row.employee_id)
     handler = db.get(User, row.handled_by_user_id) if row.handled_by_user_id else None
+    # Staff ask the employee for the comparison number; it is never shown here.
     return PortalRequestStaffRead(
         id=row.id,
         kind=row.kind,
-        details=row.details or {},
+        details={_safe_text(k): _safe_json(v) for k, v in row.details.items() if k != "match"},
         status=row.status,
-        decline_reason=row.decline_reason,
+        decline_reason=(_safe_text(row.decline_reason) if row.decline_reason is not None else None),
         created_at=row.created_at,
         handled_at=row.handled_at,
         employee_id=row.employee_id,
-        employee_name_en=employee.name_en if employee else row.employee_id,
-        employee_name_ar=employee.name_ar if employee else None,
+        employee_name_en=(
+            _safe_text(employee.name_en) if employee else _safe_text(row.employee_id)
+        ),
+        employee_name_ar=(
+            _safe_text(employee.name_ar) if employee and employee.name_ar is not None else None
+        ),
         files=[
-            PortalFile(key=key, is_pdf=name.endswith(".pdf"))
+            PortalFile(key=_safe_text(str(key)), is_pdf=str(name).endswith(".pdf"))
             for key, name in (row.files or {}).items()
         ],
         needs_identity=_needs_identity(row),
@@ -1400,11 +1620,54 @@ def _record_change(row: PortalRequest) -> EmployeeUpdate | None:
     return EmployeeUpdate.model_validate(changes)
 
 
+def _is_vault_document(row: PortalRequest) -> bool:
+    return row.kind == "profile" and row.details.get("field") in ("uae_id", "passport")
+
+
+def _require_capability(db: Session, user: User, capability: str) -> None:
+    if not perm_service.has_capability(db, user, capability):
+        raise AppError(
+            "FORBIDDEN",
+            f"Missing capability: {capability}",
+            http_status=403,
+            details={"capability": capability},
+        )
+
+
+def _match_ok(row: PortalRequest, raw: str | None) -> bool:
+    stored = str((row.details or {}).get("match", ""))
+    if len(stored) != ID_DIGITS or not stored.isascii() or not stored.isdigit():
+        return False
+    if not isinstance(raw, str):
+        return False
+    try:
+        raw.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    entered = _digits(raw)
+    return len(entered) == ID_DIGITS and secrets.compare_digest(stored, entered)
+
+
 def accept_request(
-    db: Session, user: User, request_id: int, *, identity_checked: bool
+    db: Session,
+    user: User,
+    request_id: int,
+    *,
+    identity_checked: bool,
+    match: str | None = None,
 ) -> PortalRequestStaffRead:
     """Save what changes the record. The office form does the rest, with the papers sent here."""
+    pre = db.get(PortalRequest, request_id)
+    if pre is None:
+        raise NotFoundError("PORTAL_REQUEST_NOT_FOUND", "Request not found")
+    if pre.kind in ("profile", "salary_transfer"):
+        _require_capability(db, user, "employees.edit")
+    if _is_vault_document(pre):
+        _require_capability(db, user, "employees.vault.manage")
     row = _claim(db, user, request_id, "accepted")
+    if row.kind == "sign_in" and not _match_ok(row, match):
+        db.rollback()
+        raise ValidationFailedError("PORTAL_MATCH", "The number does not match.")
     if _needs_identity(row) and not identity_checked:
         db.rollback()
         raise ValidationFailedError(
@@ -1417,9 +1680,6 @@ def accept_request(
     if patch is None and not _is_photo(row):
         db.commit()
         return _staff_read(db, row)
-    if not perm_service.has_capability(db, user, "employees.edit"):
-        db.rollback()
-        raise AppError("FORBIDDEN", "You cannot change employee records.", http_status=403)
     if patch is None:
         source = _files_folder() / row.files["photo"]
         try:
@@ -1471,35 +1731,50 @@ def _drop_files(db: Session, row: PortalRequest) -> None:
     names = list((row.files or {}).values())
     row.files = {}
     db.commit()
-    for name in names:
-        path = _files_folder() / name
-        try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            # A Windows preview can keep a file locked after the answer commits.
-            log.warning("portal: deferred file removal for request %s", row.id)
-            try:
-                path.with_suffix(path.suffix + ".delete").touch()
-            except OSError:
-                log.exception("portal: could not queue file removal for request %s", row.id)
+    _remove_named_files(names, row.id)
 
 
 def cleanup_request_files() -> None:
-    """Retry only removals queued by a committed answer, including after restart."""
-    for marker in _files_folder().glob("*.delete"):
-        if not re.fullmatch(r"[0-9a-f]{32}[.](jpg|pdf)[.]delete", marker.name):
+    """Remove deferred removals and old files no request names. Never a named file."""
+    from app.db import session as session_mod
+
+    try:
+        with session_mod.SessionLocal() as db:
+            referenced: set[str] = set()
+            for files in db.scalars(select(PortalRequest.files)):
+                if isinstance(files, dict):
+                    referenced.update(str(name) for name in files.values() if name)
+    except Exception:
+        log.exception("portal: could not read request files to clean")
+        return
+    folder = _files_folder()
+    if not folder.is_dir():
+        return
+    now = time.time()
+    for path in folder.iterdir():
+        name = path.name
+        marker = name.endswith(".delete")
+        base_name = name[:-7] if marker else name
+        if not re.fullmatch(r"[0-9a-f]{32}[.](jpg|pdf)", base_name):
+            continue
+        if base_name in referenced:
             continue
         try:
-            marker.with_suffix("").unlink(missing_ok=True)
-            marker.unlink(missing_ok=True)
+            if not marker and now - path.stat().st_mtime < _ORPHAN_FILE_AGE_SECONDS:
+                continue
+            (folder / base_name).unlink(missing_ok=True)
+            if marker:
+                path.unlink(missing_ok=True)
         except OSError:
-            log.warning("portal: a deferred file removal is still blocked")
+            log.warning("portal: a file removal is still blocked: %s", name)
 
 
 def decline_request(
     db: Session, user: User, request_id: int, reason: str
 ) -> PortalRequestStaffRead:
-    text = reason.strip()
+    text = _require_text(
+        reason, "PORTAL_DECLINE_REASON", "Write a reason for the employee."
+    ).strip()
     if not text:
         raise ValidationFailedError("PORTAL_DECLINE_REASON", "Write a reason for the employee.")
     row = _claim(db, user, request_id, "declined")
@@ -1528,11 +1803,37 @@ def readiness(db: Session) -> PortalReadiness:
     )
 
 
+def revoke_access(db: Session, user: User, employee_id: str) -> None:
+    """Sign one employee out of every phone and cancel every saved sign-in and unused code."""
+    try:
+        _require_text(employee_id, "EMPLOYEE_NOT_FOUND", "Employee not found")
+    except ValidationFailedError:
+        raise NotFoundError("EMPLOYEE_NOT_FOUND", "Employee not found") from None
+    target = _number(employee_id)
+    begin_immediate_if_idle(db)
+    employee = db.get(Employee, target, populate_existing=True) if target else None
+    if employee is None:
+        db.rollback()
+        raise NotFoundError("EMPLOYEE_NOT_FOUND", "Employee not found")
+    _close_all_access(db, employee.id, utcnow())
+    _audit(
+        db,
+        actor=user.email,
+        action="portal.access.revoke",
+        employee_id=employee.id,
+    )
+    db.commit()
+
+
 def send_link(db: Session, user: User, employee_id: str) -> None:
     """Send the page's address to one employee. It opens nothing by itself."""
     url = page_url()
     if url is None or not get_settings().openwa_enabled:
         raise AppError("PORTAL_UNAVAILABLE", "The link cannot be sent now.", http_status=503)
+    try:
+        _require_text(employee_id, "EMPLOYEE_NOT_FOUND", "Employee not found")
+    except ValidationFailedError:
+        raise NotFoundError("EMPLOYEE_NOT_FOUND", "Employee not found") from None
     employee = db.get(Employee, _number(employee_id))
     if employee is None or employee.status not in WORKING_STATUSES:
         raise NotFoundError("EMPLOYEE_NOT_FOUND", "Employee not found")
@@ -1590,6 +1891,7 @@ __all__ = [
     "remove_phone",
     "request_file",
     "require_available",
+    "revoke_access",
     "send_document",
     "send_link",
     "session_from_token",

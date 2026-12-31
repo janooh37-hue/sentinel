@@ -27501,6 +27501,45 @@
         ]
       }
     },
+    "/api/v1/employee-requests/page/revoke": {
+      "post": {
+        "tags": [
+          "employee-requests"
+        ],
+        "summary": "Revoke Access",
+        "operationId": "revoke_access_api_v1_employee_requests_page_revoke_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortalInviteIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/employee-requests/readiness": {
       "get": {
         "tags": [
@@ -44530,15 +44569,33 @@
         ],
         "summary": "Ask For Code",
         "operationId": "ask_for_code_api_v1_portal_code_post",
+        "parameters": [
+          {
+            "name": "__Host-gssg_me_code",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Gssg Me Code"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PortalCodeIn"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -44572,15 +44629,33 @@
         ],
         "summary": "Check Code",
         "operationId": "check_code_api_v1_portal_code_check_post",
+        "parameters": [
+          {
+            "name": "__Host-gssg_me_code",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Gssg Me Code"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PortalCheckIn"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -44693,6 +44768,22 @@
               "type": "string",
               "default": "",
               "title": "User-Agent"
+            }
+          },
+          {
+            "name": "__Host-gssg_me_code",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "  Host-Gssg Me Code"
             }
           }
         ],
@@ -80978,6 +81069,18 @@
             "type": "boolean",
             "title": "Identity Checked",
             "default": false
+          },
+          "match": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match"
           }
         },
         "type": "object",

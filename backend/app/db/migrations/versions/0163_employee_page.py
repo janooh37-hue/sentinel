@@ -1,4 +1,4 @@
-"""The employee page: sign-in, phones and requests (0162).
+"""The employee page: sign-in, phones and requests (0163).
 
 New tables and an employee identity-change trigger. Drop the trigger first,
 then the tables in reverse dependency order.
@@ -9,8 +9,10 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0162_employee_page"
-down_revision: str | Sequence[str] | None = "0161_expiry_followups"
+from app.db.portal_schema import PORTAL_TRIGGER_SQL
+
+revision: str = "0163_employee_page"
+down_revision: str | Sequence[str] | None = "0162_report_without_category"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -22,6 +24,7 @@ def upgrade() -> None:
         sa.Column("employee_id", sa.String(length=16), nullable=False),
         sa.Column("code_hash", sa.String(length=64), nullable=False),
         sa.Column("phone_hash", sa.String(length=64), nullable=False),
+        sa.Column("browser_hash", sa.String(length=64), nullable=False),
         sa.Column("tries", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("expires_at", sa.DateTime(), nullable=False),
         sa.Column("used_at", sa.DateTime(), nullable=True),
@@ -37,12 +40,33 @@ def upgrade() -> None:
         "portal_id_tries",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
         sa.Column("employee_id", sa.String(length=16), nullable=False),
+        sa.Column("approved", sa.Boolean(), nullable=False),
         sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.ForeignKeyConstraint(["employee_id"], ["employees.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(
-        "ix_portal_id_tries_employee_created", "portal_id_tries", ["employee_id", "created_at"]
+        "ix_portal_id_tries_employee_scope_created",
+        "portal_id_tries",
+        ["employee_id", "approved", "created_at"],
+    )
+
+    op.create_table(
+        "portal_code_tries",
+        sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
+        sa.Column("employee_id", sa.String(length=16), nullable=False),
+        sa.Column("browser_hash", sa.String(length=64), nullable=False),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.ForeignKeyConstraint(["employee_id"], ["employees.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        "ix_portal_code_tries_employee_created", "portal_code_tries", ["employee_id", "created_at"]
+    )
+    op.create_index(
+        "ix_portal_code_tries_employee_browser_created",
+        "portal_code_tries",
+        ["employee_id", "browser_hash", "created_at"],
     )
 
     op.create_table(
@@ -125,28 +149,7 @@ def upgrade() -> None:
     )
     # Every writer, including bulk imports, must retire credentials in the same
     # transaction. Restoring yesterday's details must not restore yesterday's access.
-    op.execute(
-        """
-        CREATE TRIGGER portal_revoke_identity
-        AFTER UPDATE OF contact, uae_id_no, status ON employees
-        WHEN OLD.contact IS NOT NEW.contact
-          OR OLD.uae_id_no IS NOT NEW.uae_id_no
-          OR (OLD.status IN ('Active', 'Loaned') AND NEW.status NOT IN ('Active', 'Loaned'))
-        BEGIN
-          UPDATE portal_codes SET used_at = CURRENT_TIMESTAMP
-            WHERE employee_id = NEW.id AND used_at IS NULL;
-          UPDATE portal_sessions SET revoked_at = CURRENT_TIMESTAMP
-            WHERE employee_id = NEW.id AND revoked_at IS NULL;
-          UPDATE portal_passkeys SET revoked_at = CURRENT_TIMESTAMP
-            WHERE employee_id = NEW.id AND revoked_at IS NULL;
-          UPDATE portal_devices SET revoked_at = CURRENT_TIMESTAMP
-            WHERE employee_id = NEW.id AND revoked_at IS NULL;
-          UPDATE portal_requests
-            SET status = 'declined', handled_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-            WHERE employee_id = NEW.id AND kind = 'sign_in' AND status = 'pending';
-        END
-        """
-    )
+    op.execute(PORTAL_TRIGGER_SQL)
 
 
 def downgrade() -> None:
@@ -156,4 +159,5 @@ def downgrade() -> None:
     op.drop_table("portal_sessions")
     op.drop_table("portal_passkeys")
     op.drop_table("portal_id_tries")
+    op.drop_table("portal_code_tries")
     op.drop_table("portal_codes")

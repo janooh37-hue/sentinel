@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import secrets
+import time
 from collections.abc import Iterator
 from datetime import date, timedelta
 from importlib import import_module
@@ -21,7 +23,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from webauthn.helpers import bytes_to_base64url as b64
 
@@ -36,9 +38,12 @@ from app.db.models import (
     Leave,
     OutboundMessage,
     PortalCode,
+    PortalCodeTry,
+    PortalIdTry,
     PortalRequest,
     PortalSession,
     User,
+    UserPermission,
     VaultFile,
     Violation,
 )
@@ -80,10 +85,13 @@ def _portal(api_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> 
 
     monkeypatch.setattr(openwa_client, "send", send)
     monkeypatch.setattr(
-        portal_service, "issue_code_in_background", lambda n: portal_service.issue_code(api_db, n)
+        portal_service,
+        "issue_code_in_background",
+        lambda n, browser=None: portal_service.issue_code(api_db, n, browser),
     )
     monkeypatch.setattr(portal_service, "announce_sign_in", lambda *_a: None)
     portal_api.code_limiter.reset()
+    portal_api.code_day_limiter.reset()
     portal_api.sign_in_limiter.reset()
     yield
 
@@ -300,16 +308,16 @@ def test_no_code_for_people_who_left_or_have_no_mobile(api_db: Session) -> None:
     gone.status = "Resigned"
     gone.end_date = date(2026, 1, 1)
     api_db.commit()
-    portal_service.issue_code(api_db, "G9001")
-    portal_service.issue_code(api_db, "G9002")
+    portal_service.issue_code(api_db, "G9001", "browser")
+    portal_service.issue_code(api_db, "G9002", "browser")
     assert SENT == []
 
 
 def test_code_limits_and_only_the_newest_works(api_db: Session) -> None:
     _employee(api_db, "G9001")
-    portal_service.issue_code(api_db, "G9001")
+    portal_service.issue_code(api_db, "G9001", "browser")
     first = _code()
-    portal_service.issue_code(api_db, "G9001")
+    portal_service.issue_code(api_db, "G9001", "browser")
     assert len(SENT) == 1  # within a minute
 
     def age(minutes: int) -> None:
@@ -319,12 +327,12 @@ def test_code_limits_and_only_the_newest_works(api_db: Session) -> None:
 
     for _ in range(6):
         age(2)
-        portal_service.issue_code(api_db, "G9001")
+        portal_service.issue_code(api_db, "G9001", "browser")
     assert len(SENT) == portal_service.MAX_CODES_PER_HOUR
     if first != _code():
         with pytest.raises(AppError):
-            portal_service.sign_in(api_db, "G9001", first, ID)
-    portal_service.sign_in(api_db, "G9001", _code(), ID)
+            portal_service.sign_in(api_db, "G9001", first, ID, "browser")
+    portal_service.sign_in(api_db, "G9001", _code(), ID, "browser")
 
 
 def test_code_dies_after_five_wrong_tries_after_use_and_after_ten_minutes(api_db: Session) -> None:
@@ -332,7 +340,7 @@ def test_code_dies_after_five_wrong_tries_after_use_and_after_ten_minutes(api_db
 
     def attempt(code: str) -> str | None:
         try:
-            return portal_service.sign_in(api_db, "G9001", code, ID)[0]
+            return portal_service.sign_in(api_db, "G9001", code, ID, "browser")[0]
         except AppError as error:
             assert error.code == "PORTAL_CODE_WRONG"
             return None
@@ -341,7 +349,7 @@ def test_code_dies_after_five_wrong_tries_after_use_and_after_ten_minutes(api_db
         for row in api_db.scalars(select(PortalCode)):
             row.created_at -= timedelta(days=2)
         api_db.commit()
-        portal_service.issue_code(api_db, "G9001")
+        portal_service.issue_code(api_db, "G9001", "browser")
         return _code()
 
     code = fresh()
@@ -545,6 +553,9 @@ def _approve(db: Session, answer: str = "accept", **body: Any) -> dict[str, Any]
     office = _client(db, staff)
     waiting = office.get("/api/v1/employee-requests?status=pending").json()["items"][0]
     assert waiting["kind"] == "sign_in"
+    if answer == "accept" and "match" not in body:
+        row = db.get(PortalRequest, waiting["id"])
+        body["match"] = str((row.details or {})["match"])
     done = office.post(f"/api/v1/employee-requests/{waiting['id']}/{answer}", json=body)
     assert done.status_code == 200
     return dict(waiting)
@@ -560,7 +571,8 @@ def test_the_office_approves_one_phone_and_not_the_person(api_db: Session) -> No
     mine, thief, new = _page(api_db), _page(api_db), _page(api_db)
     assert _id_state(mine) == "waiting"
     asked = _approve(api_db)
-    assert set(asked["details"]) == {"device", "match"}
+    assert set(asked["details"]) == {"device"}
+    assert "match" not in json.dumps(asked)
     assert _id_state(mine) == "open"
     key = _Phone()
     assert _set_up(mine, key) == 204
@@ -672,11 +684,11 @@ def test_removing_id_approval_closes_later_sessions_and_other_keys(api_db: Sessi
     assert _set_up(phone, other_key) == 204
     assert _id_state(phone) == "open"
     assert phone.post(f"/api/v1/portal/phones/{key}/remove").status_code == 204
-    assert phone.get("/api/v1/portal/me").status_code == 401
+    assert phone.get("/api/v1/portal/me").status_code == 200
     assert _unlock(_page(api_db), other_key) == 401
 
 
-def test_removing_a_key_keeps_a_different_phone_waiting(api_db: Session) -> None:
+def test_removing_a_key_closes_other_waiting_phones_too(api_db: Session) -> None:
     _employee(api_db, "G9001", contact=None)
     first, other = _page(api_db), _page(api_db)
     assert _id_state(first) == "waiting"
@@ -686,8 +698,12 @@ def test_removing_a_key_keeps_a_different_phone_waiting(api_db: Session) -> None
     key = first.get("/api/v1/portal/phones").json()[0]["id"]
     assert _id_state(other) == "waiting"
     assert first.post(f"/api/v1/portal/phones/{key}/remove").status_code == 204
-    _approve(api_db)
-    assert _id_state(other) == "open"
+    assert first.get("/api/v1/portal/me").status_code == 401
+    staff = api_db.scalars(select(User)).first()
+    assert staff is not None
+    office = _client(api_db, staff)
+    assert office.get("/api/v1/employee-requests?status=pending").json()["items"] == []
+    assert _id_state(other) == "waiting"
 
 
 def test_a_profile_photo_changes_only_when_the_office_accepts(api_db: Session) -> None:
@@ -765,13 +781,15 @@ def test_queued_sends_share_the_hourly_limit(
 ) -> None:
     monkeypatch.setattr(portal_service, "MAX_CODES_PER_HOUR_FOR_ALL", 1)
     queued: list[str] = []
-    monkeypatch.setattr(portal_service, "issue_code_in_background", queued.append)
+    monkeypatch.setattr(
+        portal_service, "issue_code_in_background", lambda n, browser=None: queued.append(n)
+    )
     _employee(api_db, "G9001")
     _employee(api_db, "G9002", contact="0507654321")
     page = _page(api_db)
     assert _way(page, "9001") == _way(page, "9002") == "code"
     for number in queued:
-        portal_service.issue_code(api_db, number)
+        portal_service.issue_code(api_db, number, page.cookies[portal_api.CODE_COOKIE])
     assert [phone for phone, _ in SENT] == ["+971501234567"]
     assert api_db.scalars(select(PortalCode.employee_id)).all() == ["G9001"]
 
@@ -885,7 +903,7 @@ def test_restoring_an_employee_record_never_reopens_old_access(
     api_db: Session, change: str
 ) -> None:
     # Exercise the migration itself, including the inverse, not just ORM metadata.
-    migration = import_module("app.db.migrations.versions.0162_employee_page")
+    migration = import_module("app.db.migrations.versions.0163_employee_page")
     with Operations.context(MigrationContext.configure(api_db.connection())):
         migration.downgrade()
         migration.upgrade()
@@ -1214,3 +1232,447 @@ def test_page_says_so_when_codes_cannot_be_sent(
     _employee(api_db, "G9001")
     response = _page(api_db).post("/api/v1/portal/code", json={"employee_number": "G9001"})
     assert response.status_code == 503
+
+
+# ─── security review regressions ────────────────────────────────────────────
+
+
+def test_approving_a_new_phone_closes_old_code_page_key_and_code(api_db: Session) -> None:
+    _employee(api_db, "G9001")
+    old = _sign_in(api_db, "G9001")
+    key = _Phone()
+    assert _set_up(old, key) == 204
+    WHATSAPP["+971501234567"] = False
+    portal_service._whatsapp_known.clear()
+    new = _page(api_db)
+    assert _id_state(new) == "waiting"
+    _approve(api_db)
+    assert _id_state(new) == "open"
+    assert old.get("/api/v1/portal/me").status_code == 401
+    assert _unlock(_page(api_db), key) == 401
+    assert new.get("/api/v1/portal/me").status_code == 200
+
+
+def test_office_revoke_signs_out_every_phone_and_is_audited(api_db: Session) -> None:
+    _employee(api_db, "G9001")
+    page = _sign_in(api_db, "G9001")
+    key = _Phone()
+    assert _set_up(page, key) == 204
+    for row in api_db.scalars(select(PortalCode)):
+        row.created_at -= timedelta(minutes=2)
+    api_db.commit()
+    assert page.post("/api/v1/portal/code", json={"employee_number": "G9001"}).status_code == 200
+    fresh = _code()
+    office = _client(api_db, _staff(api_db))
+    url = "/api/v1/employee-requests/page/revoke"
+    refused = _client(api_db, _staff(api_db, "manager")).post(url, json={"employee_id": "9001"})
+    assert refused.status_code == 403
+    assert refused.json()["error"]["details"]["capability"] == "portal.manage"
+    assert page.get("/api/v1/portal/me").status_code == 200
+    assert office.post(url, json={"employee_id": "9001"}).status_code == 204
+    assert page.get("/api/v1/portal/me").status_code == 401
+    assert _unlock(_page(api_db), key) == 401
+    body = {"employee_number": "G9001", "code": fresh, "id_digits": ID}
+    assert page.post("/api/v1/portal/sign-in", json=body).status_code == 401
+    assert "portal.access.revoke" in [log.action for log in api_db.scalars(select(AuditLog))]
+    assert office.post(url, json={"employee_id": "G9999"}).status_code == 404
+
+
+def test_unencodable_text_is_refused_and_a_bad_stored_row_does_not_break_lists(
+    api_db: Session,
+) -> None:
+    _employee(api_db, "G9001")
+    page = _sign_in(api_db, "G9001")
+    response = page.post("/api/v1/portal/services/other", data={"values": '{"message":"\\ud800"}'})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "PORTAL_FIELD"
+    assert api_db.scalars(select(PortalRequest)).all() == []
+    session = api_db.scalars(select(PortalSession).order_by(PortalSession.id.desc())).first()
+    assert session is not None
+    with pytest.raises(AppError) as invalid:
+        portal_service.ask_for_mobile(api_db, session, "\ud800")
+    assert invalid.value.code == "PORTAL_MOBILE"
+
+    bad = PortalRequest(
+        employee_id="G9001",
+        kind="profile",
+        details={"field": "mobile", "value": "050", "message": "\ud800"},
+        status="pending",
+        created_at=utcnow(),
+        updated_at=utcnow(),
+    )
+    api_db.add(bad)
+    api_db.commit()
+    own = page.get("/api/v1/portal/requests")
+    assert own.status_code == 200
+    assert "\\ud800" not in own.text
+    office = _client(api_db, _staff(api_db))
+    listing = office.get("/api/v1/employee-requests")
+    assert listing.status_code == 200
+    declined = office.post(
+        f"/api/v1/employee-requests/{bad.id}/decline", json={"reason": "Please retry"}
+    )
+    assert declined.status_code == 200
+
+
+def test_upload_rendering_is_a_separate_process_with_a_timeout_and_one_per_employee(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marker = "upload-check"
+    data = _pdf(1)
+    cleaned = portal_service._render_isolated("file", data, "G9001")
+    assert cleaned[0] == ".pdf"
+    with pymupdf.open(stream=cleaned[1], filetype="pdf") as doc:
+        assert doc.page_count == 1
+
+    # Use a real spawned process, with no time to start its interpreter and render.
+    monkeypatch.setattr(portal_service, "_RENDER_SECONDS", 0.0)
+    with pytest.raises(AppError) as timed_out:
+        portal_service._render_isolated("file", data, marker)
+    assert timed_out.value.code == "PORTAL_PHOTO"
+
+    lock = portal_service._render_lock(marker)
+    assert lock.acquire(blocking=False)
+    try:
+        with pytest.raises(AppError) as busy:
+            portal_service._render_isolated("file", b"second", marker)
+        assert busy.value.code == "RATE_LIMITED"
+        assert busy.value.http_status == 429
+    finally:
+        lock.release()
+
+
+def test_mupdf_errors_are_refused_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_args: object, **_kwargs: object) -> object:
+        raise pymupdf.mupdf.FzErrorFormat("bad pdf")
+
+    monkeypatch.setattr(portal_service.pymupdf, "open", broken)
+    with pytest.raises(AppError) as refused:
+        portal_service._clean_pdf(b"%PDF-1.7 broken")
+    assert refused.value.code == "PORTAL_PHOTO"
+
+
+def test_portal_refuses_to_start_without_the_exact_identity_trigger(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    import asyncio
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app import portal_main
+    from app.db import session as session_mod
+    from app.db.portal_schema import PORTAL_TRIGGER_SQL, verify_portal_trigger
+
+    root = Path(__file__).resolve().parents[2]
+    config = Config(str(root / "alembic.ini"))
+    database = tmp_path / "portal-head.db"
+    config.set_main_option("sqlalchemy.url", f"sqlite:///{database.as_posix()}")
+    command.upgrade(config, "head")
+    engine = create_engine(f"sqlite:///{database.as_posix()}")
+    test_session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False, future=True)
+    monkeypatch.setattr(session_mod, "SessionLocal", test_session)
+
+    async def start() -> None:
+        async with portal_main._portal_lifespan(create_portal_app()):
+            pass
+
+    try:
+        with test_session() as db:
+            verify_portal_trigger(db)
+        with engine.connect() as connection:
+            trigger = connection.exec_driver_sql(
+                "SELECT sql FROM sqlite_master WHERE type='trigger' "
+                "AND name='portal_revoke_identity'"
+            ).scalar()
+            assert trigger is not None and " ".join(trigger.split()) == " ".join(
+                PORTAL_TRIGGER_SQL.split()
+            )
+        asyncio.run(start())
+        with engine.begin() as connection:
+            connection.exec_driver_sql("DROP TRIGGER portal_revoke_identity")
+        with pytest.raises(RuntimeError):
+            asyncio.run(start())
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE TRIGGER portal_revoke_identity AFTER UPDATE OF contact ON employees "
+                "BEGIN SELECT 1; END"
+            )
+        with pytest.raises(RuntimeError):
+            asyncio.run(start())
+    finally:
+        engine.dispose()
+
+
+def test_code_requests_are_limited_per_address_below_the_shared_limit(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.core.ratelimit as ratelimit
+
+    _employee(api_db, "G9001")
+    monkeypatch.setattr(portal_service, "issue_code_in_background", lambda n, browser=None: None)
+    clock = [1000.0]
+    monkeypatch.setattr(ratelimit.time, "monotonic", lambda: clock[0])
+    page = _page(api_db)
+    for _ in range(3):
+        for _ in range(20):
+            assert (
+                page.post("/api/v1/portal/code", json={"employee_number": "G9001"}).status_code
+                == 200
+            )
+        blocked = page.post("/api/v1/portal/code", json={"employee_number": "G9001"})
+        assert blocked.status_code == 429
+        assert blocked.json()["error"]["code"] == "RATE_LIMITED"
+        clock[0] += 3601
+    blocked = page.post("/api/v1/portal/code", json={"employee_number": "G9001"})
+    assert blocked.status_code == 429
+    monkeypatch.setattr(ratelimit, "_client_ip", lambda request: "192.0.2.1")
+    assert _way(page, "G9001") == "code"
+
+
+def test_a_code_is_tied_to_the_browser_that_requested_it(api_db: Session) -> None:
+    _employee(api_db, "G9001")
+    victim, other, attacker = _page(api_db), _page(api_db), _page(api_db)
+    assert victim.post("/api/v1/portal/code", json={"employee_number": "G9001"}).status_code == 200
+    victim_code = _code()
+    for row in api_db.scalars(select(PortalCode)):
+        row.created_at -= timedelta(minutes=2)
+    api_db.commit()
+    assert other.post("/api/v1/portal/code", json={"employee_number": "G9001"}).status_code == 200
+    assert len(SENT) == 2
+    wrong = "000000" if victim_code != "000000" else "111111"
+    for _ in range(portal_service.MAX_CODE_TRIES):
+        response = attacker.post(
+            "/api/v1/portal/code/check",
+            json={"employee_number": "G9001", "code": wrong},
+        )
+        assert response.status_code == 401
+    body = {"employee_number": "G9001", "code": victim_code, "id_digits": ID}
+    assert attacker.post("/api/v1/portal/sign-in", json=body).status_code == 401
+    rows = list(api_db.scalars(select(PortalCode).order_by(PortalCode.id)))
+    assert [row.tries for row in rows] == [0, 0]
+    # The other browser's new code did not invalidate the victim's code.
+    assert victim.post("/api/v1/portal/sign-in", json=body).status_code == 204
+
+
+def test_code_and_id_guesses_are_bounded_per_employee_and_phone(api_db: Session) -> None:
+    _employee(api_db, "G9001")
+    victim = _page(api_db)
+    assert victim.post("/api/v1/portal/code", json={"employee_number": "G9001"}).status_code == 200
+    code = _code()
+    wrong = "000000" if code != "000000" else "111111"
+    for _ in range(portal_service.MAX_STRANGER_CODE_TRIES_FOR_ALL + 10):
+        fresh = _page(api_db)
+        fresh.cookies.set(portal_api.CODE_COOKIE, portal_service.new_phone_token())
+        assert (
+            fresh.post(
+                "/api/v1/portal/code/check",
+                json={"employee_number": "G9001", "code": wrong},
+            ).status_code
+            == 401
+        )
+    assert (
+        api_db.scalar(select(func.count()).select_from(PortalCodeTry))
+        == portal_service.MAX_STRANGER_CODE_TRIES_FOR_ALL
+    )
+    assert (
+        victim.post(
+            "/api/v1/portal/sign-in",
+            json={"employee_number": "G9001", "code": code, "id_digits": ID},
+        ).status_code
+        == 204
+    )
+
+    _employee(api_db, "G9002", contact=None)
+    approved = _page(api_db)
+    assert _id_state(approved, "G9002") == "waiting"
+    _approve(api_db)
+    assert _id_state(approved, "G9002") == "open"
+    attacker = _page(api_db)
+    for _ in range(portal_service.MAX_ID_TRIES_PER_DAY):
+        response = attacker.post(
+            "/api/v1/portal/sign-in/id",
+            json={"employee_number": "G9002", "emirates_id": "784199012344320"},
+        )
+        assert response.json()["error"]["code"] == "PORTAL_ID_WRONG"
+    assert _id_state(approved, "G9002") == "open"
+    path = "/api/v1/portal/sign-in/id"
+    body = {"employee_number": "G9002", "emirates_id": "784199012344320"}
+    assert _page(api_db).post(path, json=body).status_code == 429
+    for _ in range(portal_service.MAX_ID_TRIES_PER_DAY):
+        assert approved.post(path, json=body).status_code == 401
+    assert approved.post(path, json=body).status_code == 429
+    assert (
+        api_db.scalar(
+            select(func.count()).select_from(PortalIdTry).where(PortalIdTry.employee_id == "G9002")
+        )
+        == 2 * portal_service.MAX_ID_TRIES_PER_DAY
+    )
+
+
+def test_staff_enter_the_phone_match_and_never_see_it(api_db: Session) -> None:
+    _employee(api_db, "G9001", contact=None)
+    phone = _page(api_db)
+    assert _id_state(phone) == "waiting"
+    office = _client(api_db, _staff(api_db))
+    item = office.get("/api/v1/employee-requests?status=pending").json()["items"][0]
+    assert "match" not in item["details"]
+    assert "match" not in json.dumps(item)
+    row = api_db.get(PortalRequest, item["id"])
+    assert row is not None and row.details is not None
+    stored = str(row.details["match"])
+    assert len(stored) == 4 and stored.isdigit()
+    url = f"/api/v1/employee-requests/{item['id']}/accept"
+    wrong = "0000" if stored != "0000" else "1111"
+    for body in ({}, {"match": wrong}):
+        refused = office.post(url, json=body)
+        assert refused.status_code == 422
+        assert refused.json()["error"]["code"] == "PORTAL_MATCH"
+    pending = office.get("/api/v1/employee-requests?status=pending").json()["items"]
+    assert [entry["id"] for entry in pending] == [item["id"]]
+    assert office.post(url, json={"match": stored}).status_code == 200
+    assert _id_state(phone) == "open"
+
+
+def test_document_filing_needs_edit_and_vault_manage_before_the_claim(
+    api_db: Session,
+) -> None:
+    _employee(api_db, "G9001")
+    client = _sign_in(api_db, "G9001")
+    new_date = (date.today() + timedelta(days=700)).isoformat()
+    files = {"file": ("p.jpg", _photo(), "image/jpeg")}
+    sent = client.post(
+        "/api/v1/portal/documents",
+        data={"doc_type": "passport", "expiry_date": new_date, "number": "AB12345"},
+        files=files,
+    )
+    assert sent.status_code == 201
+    request_id = int(sent.json()["id"])
+    staff = _staff(api_db, "operator")
+    api_db.add_all(
+        [
+            UserPermission(user_id=staff.id, capability="portal.manage", effect="grant"),
+            UserPermission(user_id=staff.id, capability="employees.edit", effect="grant"),
+        ]
+    )
+    api_db.commit()
+    office = _client(api_db, staff)
+    url = f"/api/v1/employee-requests/{request_id}/accept"
+    refused = office.post(url, json={})
+    assert refused.status_code == 403
+    assert refused.json()["error"]["details"]["capability"] == "employees.vault.manage"
+    row = api_db.get(PortalRequest, request_id)
+    assert row is not None and row.status == "pending"
+    api_db.add(
+        UserPermission(user_id=staff.id, capability="employees.vault.manage", effect="grant")
+    )
+    api_db.commit()
+    staff._effective_caps_cache = None
+    assert office.post(url, json={}).status_code == 200
+    assert api_db.scalars(select(VaultFile)).one().kind == "passport"
+
+
+def test_removing_a_phone_closes_its_later_code_sessions(api_db: Session) -> None:
+    _employee(api_db, "G9001")
+    first = _sign_in(api_db, "G9001")
+    key = _Phone()
+    assert _set_up(first, key) == 204
+    for row in api_db.scalars(select(PortalCode)):
+        row.created_at -= timedelta(minutes=2)
+    api_db.commit()
+    owner = _sign_in(api_db, "G9001")
+    phone_id = owner.get("/api/v1/portal/phones").json()[0]["id"]
+    for row in api_db.scalars(select(PortalCode)):
+        row.created_at -= timedelta(minutes=2)
+    api_db.commit()
+    lost = _sign_in(api_db, "G9001")
+    assert lost.get("/api/v1/portal/me").status_code == 200
+    assert owner.post(f"/api/v1/portal/phones/{phone_id}/remove").status_code == 204
+    assert lost.get("/api/v1/portal/me").status_code == 401
+    assert first.get("/api/v1/portal/me").status_code == 401
+    assert _unlock(_page(api_db), key) == 401
+    assert owner.get("/api/v1/portal/me").status_code == 200
+
+
+def test_employee_number_change_during_cleaning_keeps_the_request_and_file(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    from app.services import employee_id_change_service
+
+    _employee(api_db, "G9001")
+    page = _sign_in(api_db, "G9001")
+    admin = _staff(api_db, "admin")
+    real_clean = portal_service._render_isolated
+
+    def slow(kind: str, data: bytes, employee_id: str) -> tuple[str, bytes]:
+        result = real_clean(kind, data, employee_id)
+        with Session(api_db.get_bind()) as other:
+            employee_id_change_service.change(
+                other, other.get(User, admin.id), "G9001", "G9777", "test correction"
+            )
+        return result
+
+    monkeypatch.setattr(portal_service, "_render_isolated", slow)
+    new_date = (date.today() + timedelta(days=700)).isoformat()
+    response = page.post(
+        "/api/v1/portal/documents",
+        data={"doc_type": "passport", "expiry_date": new_date, "number": "AB12345"},
+        files={"file": ("p.jpg", _photo(), "image/jpeg")},
+    )
+    assert response.status_code == 201, response.text
+    api_db.expire_all()
+    request_row = api_db.scalars(select(PortalRequest)).one()
+    assert request_row.employee_id == "G9777"
+    name = request_row.files["passport"]
+    assert (get_settings().data_dir / "portal_files" / name).is_file()
+
+
+def test_failed_commit_removes_the_new_files(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _employee(api_db, "G9001")
+    _sign_in(api_db, "G9001")
+    session = api_db.scalars(select(PortalSession).order_by(PortalSession.id.desc())).first()
+    assert session is not None
+    monkeypatch.setattr(portal_service, "_render_isolated", lambda *a: (".jpg", _photo()))
+    original_commit = api_db.commit
+
+    def failing() -> None:
+        raise RuntimeError("commit failed")
+
+    monkeypatch.setattr(api_db, "commit", failing)
+    try:
+        with pytest.raises(RuntimeError):
+            portal_service.ask_for_photo(api_db, session, _photo())
+    finally:
+        monkeypatch.setattr(api_db, "commit", original_commit)
+    folder = get_settings().data_dir / "portal_files"
+    assert not folder.exists() or list(folder.iterdir()) == []
+
+
+def test_cleanup_removes_old_orphan_files_but_never_a_named_file(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _employee(api_db, "G9001")
+    page = _sign_in(api_db, "G9001")
+    monkeypatch.setattr(
+        portal_service, "_render_isolated", lambda kind, data, owner: (".jpg", data)
+    )
+    sent = _ask(page, "other", {"message": "Keep"}, {"attachment": _photo()})
+    assert sent.status_code == 201
+    folder = get_settings().data_dir / "portal_files"
+    request_row = api_db.scalars(select(PortalRequest)).one()
+    named = folder / request_row.files["attachment"]
+    old = folder / f"{'a' * 32}.jpg"
+    fresh = folder / f"{'b' * 32}.jpg"
+    old.write_bytes(b"old")
+    fresh.write_bytes(b"fresh")
+    old_time = time.time() - portal_service._ORPHAN_FILE_AGE_SECONDS - 60
+    os.utime(named, (old_time, old_time))
+    os.utime(old, (old_time, old_time))
+    portal_service.cleanup_request_files()
+    assert named.exists()
+    assert fresh.exists()
+    assert not old.exists()

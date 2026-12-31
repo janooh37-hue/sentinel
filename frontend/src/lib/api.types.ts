@@ -7523,6 +7523,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/employee-requests/page/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke Access */
+        post: operations["revoke_access_api_v1_employee_requests_page_revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/employee-requests/readiness": {
         parameters: {
             query?: never;
@@ -23323,6 +23340,8 @@ export interface components {
              * @default false
              */
             identity_checked: boolean;
+            /** Match */
+            match?: string | null;
         };
         /** PortalAttendance */
         PortalAttendance: {
@@ -46332,6 +46351,37 @@ export interface operations {
             };
         };
     };
+    revoke_access_api_v1_employee_requests_page_revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortalInviteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     readiness_api_v1_employee_requests_readiness_get: {
         parameters: {
             query?: never;
@@ -56010,7 +56060,9 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                "__Host-gssg_me_code"?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -56043,7 +56095,9 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                "__Host-gssg_me_code"?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -56115,7 +56169,9 @@ export interface operations {
                 "user-agent"?: string;
             };
             path?: never;
-            cookie?: never;
+            cookie?: {
+                "__Host-gssg_me_code"?: string | null;
+            };
         };
         requestBody: {
             content: {

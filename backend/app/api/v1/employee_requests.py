@@ -50,6 +50,11 @@ def send_link(body: PortalInviteIn, db: DB, user: Staff) -> None:
     portal_service.send_link(db, user, body.employee_id)
 
 
+@router.post("/page/revoke", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+def revoke_access(body: PortalInviteIn, db: DB, user: Staff) -> None:
+    portal_service.revoke_access(db, user, body.employee_id)
+
+
 @router.get("/readiness", response_model=PortalReadiness)
 def readiness(db: DB, _user: Staff) -> PortalReadiness:
     return portal_service.readiness(db)
@@ -66,7 +71,7 @@ def accept_request(
     request_id: int, body: PortalAcceptIn, db: DB, user: Staff
 ) -> PortalRequestStaffRead:
     return portal_service.accept_request(
-        db, user, request_id, identity_checked=body.identity_checked
+        db, user, request_id, identity_checked=body.identity_checked, match=body.match
     )
 
 
