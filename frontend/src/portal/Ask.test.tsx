@@ -636,8 +636,7 @@ it('blocks a send when the expiry becomes too soon after midnight', async () => 
   expect(sendDocument).not.toHaveBeenCalled()
   expect(screen.queryByRole('heading', { name: 'Sent to the office' })).not.toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Your new Passport' })).toBeInTheDocument()
-
-  fireEvent.change(screen.getByLabelText('3. The new passport number'), { target: { value: 'A1234568' } })
+  expect(await screen.findByRole('alert')).toHaveTextContent(STRINGS.en.errors['PORTAL_EXPIRY'])
   expect(screen.getByRole('button', { name: 'Send to the office' })).toBeDisabled()
 })
 

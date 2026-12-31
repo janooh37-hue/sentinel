@@ -26,7 +26,7 @@ import {
 
 import { shrinkPhoto } from '@/lib/shrinkPhoto'
 
-import { portal, type DocType, type Me, type Service, type ServiceField, type ServicePaper } from './api'
+import { portal, PortalError, type DocType, type Me, type Service, type ServiceField, type ServicePaper } from './api'
 import { PaperPick, type Picked } from './PaperPick'
 import { FIELD, useLoad, usePage, useSend } from './page'
 import { BigButton, Choice, CurrentPhoto, Loaded, Problem, Rows, Screen } from './parts'
@@ -630,8 +630,11 @@ export function SendDocument({ me, doc }: { me: Me; doc: DocType }) {
         busy={busy}
         disabled={!sendable}
         onClick={() => {
-          if (!paper || pending || !expiry || expiry < organizationDate(1) || (asksNumber && !enough)) return
-          void submit(() => portal.sendDocument(doc, expiry, asksNumber ? number : '', paper.blob))
+          if (!paper || !sendable) return
+          void submit(() => {
+            if (expiry < organizationDate(1)) throw new PortalError(422, 'PORTAL_EXPIRY')
+            return portal.sendDocument(doc, expiry, asksNumber ? number : '', paper.blob)
+          })
         }}
       >
         {s.send}

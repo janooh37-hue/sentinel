@@ -827,6 +827,27 @@ def test_a_phone_that_must_not_open_the_page(api_db: Session, why: str) -> None:
     assert _unlock(_page(api_db), phone) == 401
 
 
+def test_phone_setup_cannot_outlive_the_session_that_started_it(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _employee(api_db, "G9001")
+    page = _sign_in(api_db, "G9001")
+    key = _Phone()
+    verify = portal_service.webauthn.verify_registration_response
+
+    def revoke_during_verification(**kwargs: Any) -> Any:
+        result = verify(**kwargs)
+        with Session(api_db.get_bind()) as other:
+            portal_service.close_session(other, other.scalars(select(PortalSession)).one())
+        return result
+
+    monkeypatch.setattr(
+        portal_service.webauthn, "verify_registration_response", revoke_during_verification
+    )
+    assert _set_up(page, key) == 401
+    assert _unlock(_page(api_db), key) == 401
+
+
 def test_setting_up_needs_the_fingerprint_and_a_recent_code(api_db: Session) -> None:
     _employee(api_db, "G9001")
     page = _sign_in(api_db, "G9001")

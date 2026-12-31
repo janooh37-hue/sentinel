@@ -752,6 +752,13 @@ def set_up_phone(
     except (WebAuthnException, ValueError, KeyError, TypeError):
         raise failure from None
     begin_immediate_if_idle(db)
+    # Verification ran outside the lock. A sign-out, departure or another
+    # approval may have closed this session before we can register the key.
+    current = db.get(PortalSession, session.id, populate_existing=True)
+    if current is None or current.revoked_at is not None:
+        db.rollback()
+        raise AppError("PORTAL_SIGN_IN", "Sign in again.", http_status=401)
+    _require_fresh_code(current)
     phones = _phones(db, employee.id)
     now = utcnow()
     for old in phones[MAX_PHONES - 1 :]:  # the longest unused make room
