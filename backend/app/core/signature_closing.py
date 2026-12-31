@@ -196,59 +196,35 @@ class _People:
         )
 
     def is_replaceable_title(self, text: str) -> bool:
-        """An older title may omit a word, but must never introduce another word."""
+        """Older wording may qualify for review, never for automatic confirmation."""
         if self.is_known_title(text):
             return True
         words = _title_words(text)
+        if not words:
+            return False
         for title in map(_title_words, (*self.titles, DEFAULT_MANAGER_TITLE)):
-            if words and (
-                words == title
-                or (
-                    len(words) >= 3
-                    and len(words) == len(title) - 1
-                    and any(words == title[:i] + title[i + 1 :] for i in range(len(title)))
-                )
+            if words == title:
+                return True
+            if len(words) >= 3 and len(words) == len(title) - 1:
+                remaining = iter(title)
+                if all(word in remaining for word in words):
+                    return True
+            # Preserve the old eligibility boundary for omissions and several
+            # spelling slips. A shared prefix cannot vouch for a new final word.
+            if (
+                len(words) <= len(title)
+                and words[-1] in title
+                and SequenceMatcher(None, "".join(words), "".join(title)).ratio() >= 0.8
             ):
                 return True
         return False
 
     def is_known_title(self, text: str) -> bool:
-        words = _title_words(text)
-        if not words:
-            return False
-        joined = "".join(words)
-        for title in map(_title_words, self.titles):
-            if joined == "".join(title):
-                return True
-            # Never score the whole line: a long shared prefix can hide a completely
-            # different final word. One spelling slip must be local to one word.
-            if len(words) != len(title):
-                continue
-            changed = [(a, b) for a, b in zip(words, title, strict=True) if a != b]
-            if len(changed) != 1:
-                continue
-            typed, stored = changed[0]
-            if (
-                min(len(typed), len(stored)) >= 4
-                and typed.isalpha()
-                and stored.isalpha()
-                # A different ending can turn a place into a family name.
-                and typed[-1] == stored[-1]
-                and not any(typed in _words(name) for name in (*self.signer, *self.others))
-                and _one_letter_apart(typed, stored)
-            ):
-                return True
-        return False
-
-
-def _one_letter_apart(a: str, b: str) -> bool:
-    short, long = sorted((a, b), key=len)
-    if len(long) - len(short) > 1:
-        return False
-    for i, char in enumerate(short):
-        if char != long[i]:
-            return short[i + (len(short) == len(long)) :] == long[i + 1 :]
-    return True
+        # Only spelling equivalents, never arbitrary one-letter substitutions:
+        # «منير» is a name, not a misspelling of «مدير». Join after normalizing
+        # each word so spacing differences can coexist with «شؤون» / «شئون».
+        joined = "".join(_title_words(text))
+        return bool(joined) and any(joined == "".join(_title_words(title)) for title in self.titles)
 
 
 def _title_words(text: str) -> list[str]:
@@ -257,7 +233,7 @@ def _title_words(text: str) -> list[str]:
         words.pop()
     if words and words[0] == "acting":
         words.pop(0)
-    return words
+    return [word.replace("ئ", "ؤ") for word in words]
 
 
 def _words(text: str) -> list[str]:

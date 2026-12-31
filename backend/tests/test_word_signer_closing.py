@@ -1065,6 +1065,15 @@ def test_a_change_beyond_the_first_title_line_invalidates_the_review(desk: Desk)
     assert refused.value.code == "SIGNATURE_CLOSING_CONFIRMATION"
 
 
+@pytest.mark.parametrize("typed", ["منير فرع الخدمات العامة", "مدير فرع الخدمات العامر"])
+def test_a_personal_name_is_not_a_one_letter_title_correction(desk: Desk, typed: str) -> None:
+    book, version = desk.paper(LETTER, "", ABSENT, typed, slot=1)
+    assert desk.preview(book, version).action == "unclear"
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version)
+    assert refused.value.code == "SIGNATURE_CLOSING_UNCLEAR"
+
+
 @pytest.mark.parametrize("place", ["السلام", "الرحب"])
 @pytest.mark.parametrize("manager", [SIGNER, ABSENT])
 def test_a_family_name_is_not_a_spelling_variant_of_a_title(
@@ -1087,14 +1096,17 @@ def test_a_family_name_is_not_a_spelling_variant_of_a_title(
         (SIGNER, "مشروع مركز الإصلاح والتأهيل الوثبة 2"),
         (ABSENT, "مدير فرع الخدمات"),
         (ABSENT, "مدير مشروع مركز الإصلاح والتأهيل الوثبة"),
+        (ABSENT, "مدير الإصلاح والتأهيل الوثبة 2"),
+        (ABSENT, "مدير فروع الخذمات العامة"),
     ],
 )
-def test_an_older_title_missing_a_word_can_still_be_confirmed(
-    desk: Desk, manager: str, title: str
-) -> None:
+def test_an_older_title_can_still_be_confirmed(desk: Desk, manager: str, title: str) -> None:
     book, version = desk.paper(LETTER, "", manager, title, slot=1)
     shown = desk.preview(book, version)
     assert shown.closing_lines == (manager, title)
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version)
+    assert refused.value.code == "SIGNATURE_CLOSING_CONFIRMATION"
     assert desk.sign(book, version, confirmed=shown.closing_digest)[2] == SIGNER
 
 
