@@ -46,7 +46,7 @@ import { canShowSource, daysFromToday, todayIcon, todayQuery, todayText } from '
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/lib/toast'
 
-type Filter = 'all' | 'sign' | 'review' | 'returned' | 'renewal' | 'scan' | 'task' | 'reminder'
+type Filter = 'all' | 'sign' | 'review' | 'returned' | 'renewal' | 'scan' | 'task' | 'request' | 'reminder'
 
 function formatDay(iso: string, lang: string): string {
   if (!iso) return ''
@@ -145,7 +145,9 @@ function TodayPageInner({
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { has } = useCapabilities()
-  const [filter, setFilter] = useState<Filter>('all')
+  const canRequests = canShowSource('requests', has)
+  const [selectedFilter, setFilter] = useState<Filter>('all')
+  const filter = selectedFilter === 'request' && !canRequests ? 'all' : selectedFilter
   const canPeople = has('employees.view')
   const canRecords = canOpenPapers(has)
   const [draft, setDraft] = useState<Draft>(() => ({
@@ -428,9 +430,10 @@ function TodayPageInner({
                   ['renewal', t('today.filters.renewal')],
                   ['scan', t('today.filters.scan')],
                   ['task', t('today.filters.task')],
+                  ['request', t('today.filters.request')],
                   ['reminder', t('today.filters.reminder')],
                 ] as const
-              ).map(([value, label]) => (
+              ).filter(([value]) => value !== 'request' || canRequests).map(([value, label]) => (
                 <button
                   key={value}
                   type="button"

@@ -15,6 +15,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import defaultdict, deque
+from ipaddress import AddressValueError, IPv6Address, IPv6Network
 
 from fastapi import Request
 
@@ -32,7 +33,8 @@ REGISTER_WINDOW_SECONDS = 60
 class RateLimiter:
     """Sliding-window counter keyed by an arbitrary string (usually client IP)."""
 
-    def __init__(self, *, max_hits: int, window_seconds: float) -> None:
+    def __init__(self, *, max_hits: int, window_seconds: float, group_ipv6: bool = False) -> None:
+        self.group_ipv6 = group_ipv6
         self.max_hits = max_hits
         self.window_seconds = window_seconds
         self._hits: dict[str, deque[float]] = defaultdict(deque)
@@ -62,9 +64,20 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _network_key(host: str) -> str:
+    if ":" not in host:
+        return host
+    try:
+        address = IPv6Address(host)
+    except AddressValueError:
+        return host
+    return str(address.ipv4_mapped or IPv6Network((address, 64), strict=False))
+
+
 def enforce(limiter: RateLimiter, request: Request) -> None:
     """Raise a 429 ``AppError`` when ``request``'s client IP exceeds ``limiter``."""
-    if not limiter.allow(_client_ip(request)):
+    host = _client_ip(request)
+    if not limiter.allow(_network_key(host) if limiter.group_ipv6 else host):
         raise AppError(
             "RATE_LIMITED",
             "Too many attempts. Please wait a moment and try again.",

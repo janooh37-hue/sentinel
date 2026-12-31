@@ -49,6 +49,7 @@ const QUERIES_BY_COUNT: Record<Key, readonly (readonly string[])[]> = {
   feedback_mine: [FEEDBACK_MINE_KEY],
   feedback_inbox: [FEEDBACK_INBOX_KEY],
   book_post: [bookPostNoticesKey, ['book-post', 'list'], ['book-post', 'message'], ['today']],
+  portal_phones: [['employee-requests'], ['today']],
 }
 
 export function useNotificationStream(enabled = true, { pushEnabled = enabled }: { pushEnabled?: boolean } = {}): void {
@@ -113,6 +114,7 @@ export function useNotificationStream(enabled = true, { pushEnabled = enabled }:
       monthly_approvals: t('nav.bell.notify.monthlyApproval'),
       // Neutral on purpose: a lock-screen toast must not leak a record's subject.
       inbox: t('books.inbox.notify'),
+      portal_phones: t('nav.bell.notify.phone'),
     }
     changed.forEach((k) => {
       const title = titles[k]

@@ -93,6 +93,7 @@ import {
   loadScanBackPage,
   loadScanInboxPage,
   loadTodayPage,
+  loadEmployeeRequestsPage,
   loadSendToGroupPage,
   loadSignaturePlacementPage,
   loadSettingsPage,
@@ -177,6 +178,7 @@ const FridayDutyPage = lazy(loadFridayDutyPage)
 const TemporaryDutyServicePage = lazy(loadTemporaryDutyServicePage)
 const ScanInboxPage = lazy(loadScanInboxPage)
 const TodayPage = lazy(loadTodayPage)
+const EmployeeRequestsPage = lazy(loadEmployeeRequestsPage)
 const SendToGroupPage = lazy(loadSendToGroupPage)
 const ScanBackPage = lazy(loadScanBackPage)
 const SignaturePlacementPage = lazy(loadSignaturePlacementPage)
@@ -865,6 +867,14 @@ function Shell(): React.JSX.Element {
                 element={
                   <RequireCapability cap="app.access">
                     <TodayPage />
+                  </RequireCapability>
+                }
+              />
+              <Route
+                path="/employee-requests"
+                element={
+                  <RequireCapability cap="portal.manage">
+                    <EmployeeRequestsPage />
                   </RequireCapability>
                 }
               />

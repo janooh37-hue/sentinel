@@ -15,6 +15,7 @@ dependencies = [
     "aztec-code-generator>=0.12",
     "zxing-cpp>=3.0.0",
     "pywebpush>=2.0.0",
+    "webauthn>=2.8,<3.0",
     # DOCX -> PDF (Word COM); Windows-only.
     "pywin32>=306; sys_platform == 'win32'",
     "tzdata>=2024.1; sys_platform == 'win32'",
