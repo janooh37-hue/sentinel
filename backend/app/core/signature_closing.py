@@ -733,10 +733,10 @@ def _somebody_else(lines: list[_Line], block: set[int], people: _People) -> str 
             section = "copies"
         elif _SIGN_SECTION.match(plain):
             section = "signature"
-        elif _ENCLOSURES.match(plain) or (
+        elif (section == "signature" and _ENCLOSURES.match(plain)) or (
             kind == "text"
             and len(_words(line.text)) > _MAX_NAME_WORDS
-            and not _CONTACT.match(plain)
+            and not (section == "signature" and _CONTACT.match(plain))
         ):
             section = None
         if section == "copies" or (kind == "signer" and not _shares_the_line(line.text, people)):
@@ -783,11 +783,11 @@ def _signs_in_table(
     cell = lines[at].cell
     assert cell is not None
     others = [(x, x.cell) for x in lines if x.cell is not None and x.cell[0] is cell[0] and x.text]
-    signs = signature_section or any(_SIGN_SECTION.match(normalize_ar(x.text)) for x, _ in others)
-    # A copy heading may be above the table or its first cell. An explicit
-    # signature heading always takes precedence over the copy list.
+    # A table's own headings take precedence over the preceding body section.
+    signs = any(_SIGN_SECTION.match(normalize_ar(x.text)) for x, _ in others)
     if not signs and (copies or _CC.match(normalize_ar(others[0][0].text))):
         return False
+    signs = signs or signature_section
     if kind in {"other", "mention"}:
         return True
     if kind == "signer" and not _shares_the_line(lines[at].text, people):

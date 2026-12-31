@@ -530,6 +530,46 @@ def test_a_new_copy_heading_ends_the_signature_section(desk: Desk, boundary: str
     assert _signed_table(desk, version) == [[ABSENT]]
 
 
+@pytest.mark.parametrize("table", [False, True])
+@pytest.mark.parametrize(
+    "resumed",
+    [
+        "تقرير اللجنة يوضح ان جميع الموظفين في الفرع اكملوا التدريب المطلوب خلال الشهر",
+        "ملاحظة: يرجى من جميع الموظفين الالتزام بمواعيد الدوام الرسمي المحددة",
+    ],
+)
+def test_long_text_ends_a_copy_list_even_when_it_starts_like_a_note(
+    desk: Desk, table: bool, resumed: str
+) -> None:
+    body = [LETTER, LETTER, LETTER, "", SIGNER, SIGNER_TITLE, "نسخة إلى: ملف الفرع", resumed]
+    book, version = desk.paper(*body, *([] if table else [ABSENT, ABSENT_TITLE]), slot=3)
+    if table:
+        _table(desk, [[ABSENT]])
+    assert desk.preview(book, version).action == "unclear"
+
+
+@pytest.mark.parametrize("table", [False, True])
+def test_an_enclosure_does_not_end_the_copy_list(desk: Desk, table: bool) -> None:
+    body = [LETTER, "", SIGNER, SIGNER_TITLE, "نسخة إلى:", "المرفقات: كشف"]
+    book, version = desk.paper(*body, *([] if table else [ABSENT]), slot=1)
+    if table:
+        _table(desk, [[ABSENT]])
+    assert desk.sign(book, version)[2:4] == [SIGNER, SIGNER_TITLE]
+
+
+@pytest.mark.parametrize("boundary", ["نسخة إلى:", "Copy to:"])
+def test_a_copy_heading_in_a_table_supersedes_the_body_signature_heading(
+    desk: Desk, boundary: str
+) -> None:
+    book, version = desk.paper(
+        LETTER, "", SIGNER, SIGNER_TITLE, "التوقيع:", "التاريخ: 1/1/2027", slot=1
+    )
+    rows = [[boundary], [ABSENT]]
+    _table(desk, rows)
+    assert desk.sign(book, version)[2:4] == [SIGNER, SIGNER_TITLE]
+    assert _signed_table(desk, version) == rows
+
+
 def test_a_staff_table_after_the_signers_closing_needs_a_heading(desk: Desk) -> None:
     book, version = desk.paper(LETTER, "", SIGNER, SIGNER_TITLE)
     _table(desk, [[ABSENT, ABSENT_TITLE]])
