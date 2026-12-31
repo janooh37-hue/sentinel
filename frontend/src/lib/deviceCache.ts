@@ -93,12 +93,22 @@ const organizationDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai
  * server says that it no longer exists.
  */
 export function createQueryCache(): QueryCache {
-  return new QueryCache({
+  const cache = new QueryCache({
     onError: (error, query) => {
       const refused = query.meta?.dropOnRefusal ? lostAccess(error) : isRefusal(error) && keptRule(query.queryKey)
-      if (refused) query.setState({ ...query.state, data: undefined, dataUpdatedAt: 0 })
+      if (!refused) return
+      query.setState({ data: undefined, dataUpdatedAt: 0 })
+      if (query.queryKey[0] !== 'expiry') return
+      // Every expiry window and the list use the same view permission. A late
+      // response from another window must not restore data after a refusal.
+      for (const other of cache.findAll({ queryKey: ['expiry'] })) {
+        if (other === query) continue
+        void other.cancel({ silent: true })
+        other.setState({ data: undefined, dataUpdatedAt: 0, error, status: 'error', fetchStatus: 'idle' })
+      }
     },
   })
+  return cache
 }
 
 function isLive(updatedAt: number): boolean {

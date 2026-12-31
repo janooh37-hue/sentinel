@@ -140,6 +140,49 @@ class Employee(Base):
     )
 
 
+class ExpiryFollowup(Base):
+    """One employee document's renewal chase, valid only while its date matches.
+
+    A row is opened when a document comes within 90 days of expiry, so that its
+    renewal can be noticed however the new date is saved. A row whose employee
+    expiry date has moved on is closed (``closed_at``) and, when the new date is
+    later, appears as Renewed for 30 days.
+    """
+
+    __tablename__ = "expiry_followups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    employee_id: Mapped[str] = mapped_column(
+        String(16), ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    )
+    doc_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    expiry_date: Mapped[date] = mapped_column(Date, nullable=False)
+    stage: Mapped[str] = mapped_column(String(16), nullable=False)
+    stage_since: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    # NULL while nobody has moved the card.
+    updated_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=utcnow, onupdate=utcnow, nullable=False
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("doc_type IN ('uae_id', 'passport')", name="ck_expiry_followups_doc_type"),
+        CheckConstraint(
+            "stage IN ('needs_action', 'told', 'with_authority')", name="ck_expiry_followups_stage"
+        ),
+        UniqueConstraint(
+            "employee_id",
+            "doc_type",
+            "expiry_date",
+            name="uq_expiry_followups_employee_doc_date",
+        ),
+    )
+
+
 class EmployeeFormerId(Base):
     """Append-only number corrections; ownership follows the employee's live ID."""
 
@@ -4830,6 +4873,7 @@ __all__ = [
     "Employee",
     "EmployeeFormerId",
     "EmployeeNote",
+    "ExpiryFollowup",
     "FeedbackBrief",
     "FeedbackEvent",
     "FeedbackRelation",
