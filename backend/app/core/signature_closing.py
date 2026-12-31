@@ -569,7 +569,7 @@ def _review_block(
     even across a bookmark, a table or a line that the name check could not classify."""
     top, end = min(block), max(block)
     title = " ".join(lines[i].text for i in sorted(block) if i != name)
-    review = bool(title and not people.is_known_title(title, stored_only=replacing))
+    inline: list[str] = []
     written = lines[name].text
     if people.who(written) == "unknown":
         # When a title shares the name paragraph, check the whole remainder, not
@@ -577,12 +577,13 @@ def _review_block(
         parts = _parts(written, people)
         if len(parts) == 1:
             parts = _split(written, signer_line=True)
-        review |= any(
-            people.who(part) != "signer"
-            and _title_words(part)
-            and not people.is_known_title(part, stored_only=replacing)
-            for part in parts
-        )
+        inline = [part for part in parts if people.who(part) != "signer" and _title_words(part)]
+    # An omission must match one title across the whole closing, not a different
+    # title per fragment. Preserve the old check for separate complete titles.
+    stored_only = replacing or bool(title and inline)
+    review = bool(title and not people.is_known_title(title, stored_only=stored_only))
+    if inline and (stored_only or not people.is_known_title(" ".join(inline))):
+        review |= any(not people.is_known_title(part, stored_only=True) for part in inline)
     # Outside the proven block a title may belong to someone else. Keep the
     # stored-title check on both sides of the slot, including in tables.
     for i in range(top - 1, -1, -1):

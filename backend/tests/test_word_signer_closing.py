@@ -1271,6 +1271,37 @@ def test_review_includes_an_unfamiliar_inline_title(desk: Desk) -> None:
     assert refused.value.code == "SIGNATURE_CLOSING_CONFIRMATION"
 
 
+@pytest.mark.parametrize("title", ["مدير شؤون النزلاء", DEFAULT_MANAGER_TITLE])
+def test_one_inline_title_can_be_shortened_or_default(desk: Desk, title: str) -> None:
+    line = f"{SIGNER}\n{title}"
+    book, version = desk.paper(LETTER, "", line, slot=1)
+    assert not desk.preview(book, version).requires_confirmation
+    assert desk.sign(book, version)[-1] == line
+
+
+@pytest.mark.parametrize("separator", [" - ", "\n"], ids=["dash", "line-break"])
+@pytest.mark.parametrize(
+    ("stored", "first", "second"),
+    [
+        (ABSENT_TITLE, "مدير شؤون النزلاء", "فرع الخدمات العامة"),
+        ("مدير فرع الخدمات رئيس قسم العمليات", "رئيس قسم العمليات", "مدير فرع الخدمات"),
+    ],
+    ids=["mixed", "reversed"],
+)
+def test_inline_title_fragments_must_match_one_title_in_order(
+    desk: Desk, separator: str, stored: str, first: str, second: str
+) -> None:
+    desk.absent.title = stored
+    desk.db.commit()
+    line = separator.join((SIGNER, first, second))
+    book, version = desk.paper(LETTER, "", line, slot=1)
+    shown = desk.preview(book, version)
+    assert shown.closing_lines == (line,)
+    with pytest.raises(AppError) as refused:
+        desk.sign(book, version)
+    assert refused.value.code == "SIGNATURE_CLOSING_CONFIRMATION"
+
+
 def test_an_unknown_title_above_the_mark_is_part_of_the_review(desk: Desk) -> None:
     book, version = desk.paper(LETTER, UNFAMILIAR, "", SIGNER, SIGNER_TITLE, slot=2)
     shown = desk.preview(book, version)
