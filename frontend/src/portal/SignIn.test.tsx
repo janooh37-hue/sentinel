@@ -529,6 +529,25 @@ it('shows the waiting number after Back and Forward while approval is pending', 
   expect(signIn).toHaveBeenCalledOnce()
 })
 
+it('lets the employee retry a declined phone after Back and Next', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'id', resend_after_seconds: 0, valid_minutes: 10 })
+  const check = vi.spyOn(portal, 'signInWithId')
+    .mockResolvedValueOnce({ state: 'declined', decline_reason: 'Please visit' })
+    .mockResolvedValue({ state: 'waiting', match: '4821' })
+  renderSignIn()
+  await user.type(await screen.findByLabelText('Your employee number'), 'G9004{Enter}')
+  const label = 'Write the whole ID number, 15 digits'
+  await user.type(await screen.findByLabelText(label), '784198812399004{Enter}')
+  await user.click(await screen.findByRole('button', { name: 'Back' }))
+  await user.click(await screen.findByRole('button', { name: 'Next' }))
+  const input = await screen.findByLabelText(label)
+  expect(input).toHaveValue('')
+  await user.type(input, '784198812399004{Enter}')
+  expect(await screen.findByText('4821')).toBeVisible()
+  expect(check).toHaveBeenCalledTimes(2)
+})
+
 it('checks the submitted ID after Back and Next while waiting for the phone number', async () => {
   const user = userEvent.setup()
   vi.spyOn(portal, 'askCode').mockResolvedValue({ way: 'id', resend_after_seconds: 0, valid_minutes: 10 })

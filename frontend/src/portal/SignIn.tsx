@@ -231,9 +231,9 @@ export function SignIn({ reason, onDone }: { reason: string | null; onDone: (off
     setTold(null)
     updateCode('')
     updateId('')
-    // Returning via Next is the same employee's visit, just like Forward.
-    // changeNumber already clears the ID and the outstanding phone request.
-    if (way !== 'id') {
+    // Only an outstanding approval needs its original digits for Check now.
+    // After a refusal Next starts a fresh attempt, even for the same number.
+    if (way !== 'id' || (!fullIdSend.busy && !(fullOffice && 'match' in fullOffice))) {
       setFullId('')
       setFullOffice(null)
     }
