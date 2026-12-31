@@ -45,10 +45,20 @@ type AboutFields = Pick<
 export const PERSON_MARKER =
   '-mx-0.5 box-decoration-clone bg-[linear-gradient(transparent_55%,var(--name-marker)_55%)] px-0.5 font-semibold text-foreground'
 
-/** True when the subject is a generated "<form> — <employee>", not operator text. */
+/** True when the text shown for the record is its employee's name. A classified
+ * book's subject is operator text even when it reads like a name. */
 export function namesItsEmployee(book: AboutFields): boolean {
-  const text = subjectEmployeePart(book.subject, { classified: !!book.classification_code })
+  const text = book.classification_code ? '' : subjectEmployeePart(book.subject)
   return text !== '' && text === book.employee_name_snapshot?.trim()
+}
+
+/** True only for the subject the server writes itself, "<service id> — <employee>".
+ * Any other prefix was typed by someone and must not be replaced by a form name. */
+export function isGeneratedSubject(book: AboutFields & Pick<BookRead, 'service_id'>): boolean {
+  if (!namesItsEmployee(book)) return false
+  const subject = (book.subject ?? '').trim()
+  const prefix = subject.slice(0, subject.length - subjectEmployeePart(subject).length)
+  return prefix.replace(/\s*[:—-]\s*$/, '') === book.service_id
 }
 
 /** What a record is about: its employee, in the reader's language, or a classified

@@ -37,6 +37,6 @@ describe('recordAbout', () => {
 
   it('never replaces text that is not the employee name', () => {
     expect(recordAbout({ ...book, subject: 'Vehicle handover — fleet 14' }, 'ar')).toBe('fleet 14')
-    expect(recordAbout({ ...book, subject: 'Saif Rashed', classification_code: '15/1', employee_name_snapshot: null }, 'ar')).toBe('Saif Rashed')
+    expect(recordAbout({ ...book, subject: 'Saif Rashed', classification_code: '15/1' }, 'ar')).toBe('Saif Rashed')
   })
 })

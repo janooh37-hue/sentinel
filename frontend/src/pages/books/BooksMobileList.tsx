@@ -33,8 +33,8 @@ import { canSendEmail } from '@/lib/paperAccess'
 import { cn } from '@/lib/utils'
 import { reportReviewOf, sealDescriptor, signedSourceOf, type ReportReview } from './bookStateLabel'
 import { InboxUnreadDot } from './InboxUnreadDot'
-import { namesItsEmployee, PERSON_MARKER, recordAbout } from './formKind'
-import { OTHER_SERVICE_ID, useServiceLabel } from './serviceLabels'
+import { isGeneratedSubject, PERSON_MARKER, recordAbout } from './formKind'
+import { useServiceLabel } from './serviceLabels'
 import { ConfidentialityChip } from '@/components/books/ConfidentialityChip'
 import { deleteBlockReason } from './recordDelete'
 import { useRecordDelete } from './RecordDeleteProvider'
@@ -451,8 +451,7 @@ function BookMobileCard({
   const serviceLabel = useServiceLabel('')
   // A generated subject is stored in English; name the form and the person in the reader's
   // language, as the desktop row does. Without a known form name the subject stays as stored.
-  const formLabel =
-    row.service_id !== OTHER_SERVICE_ID && namesItsEmployee(row) ? serviceLabel(row.service_id) : ''
+  const formLabel = isGeneratedSubject(row) ? serviceLabel(row.service_id) : ''
   const category = row.category
   const catLabel = isAr
     ? (category?.name_ar ?? category?.name_en)

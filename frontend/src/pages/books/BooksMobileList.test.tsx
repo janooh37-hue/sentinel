@@ -187,11 +187,14 @@ describe('BooksMobileList cards', () => {
       rows: [
         book(1, { ...employee, subject: 'Duty Resumption Form — Saif Rashed' }),
         book(2, { ...employee, subject: 'Vehicle handover — fleet 14' }),
+        book(3, { ...employee, subject: 'Vehicle handover — Omar Saleh', employee_name_snapshot: 'Omar Saleh' }),
+        book(4, { ...employee, subject: 'Omar Saleh', employee_name_snapshot: 'Omar Saleh', classification_code: '15/1' }),
       ],
     })
     expect(await screen.findByText(/استئناف العمل/)).toHaveTextContent('استئناف العمل — سيف راشد')
     expect(screen.queryByText(/Saif Rashed/)).toBeNull()
-    expect(screen.getByText('Vehicle handover — fleet 14')).toBeInTheDocument()
+    for (const typed of ['Vehicle handover — fleet 14', 'Vehicle handover — Omar Saleh', 'Omar Saleh'])
+      expect(screen.getByText(typed)).toBeInTheDocument()
   })
 
   it('keeps the stored subject when the form name is not known', async () => {
