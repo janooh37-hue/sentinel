@@ -6518,7 +6518,8 @@
         "removePerson": "إزالة {{name}} من المستلمين",
         "linkedBooks": "السجلات المرتبطة",
         "linkedBook": "سجل مرتبط",
-        "createRecord": "إنشاء سجل",
+        "createBook": "إنشاء كتاب",
+        "createReport": "إنشاء تقرير",
         "linkExisting": "ربط سجل موجود",
         "linkBooks": "ربط السجلات",
         "linkMissed": "لم يُرفق السجل الجديد. راجع المسودة واربط السجل عند الحاجة.",
@@ -6682,6 +6683,7 @@
     "booksDesk": {
       "search": "ابحث في الكتب هنا",
       "newBook": "كتاب جديد",
+      "newReport": "تقرير جديد",
       "backToList": "العودة إلى الكتب",
       "columns": {
         "createdBy": "أنشأه",

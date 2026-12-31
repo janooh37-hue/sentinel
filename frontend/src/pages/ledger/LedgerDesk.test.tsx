@@ -411,11 +411,14 @@ describe('New book from the desk', () => {
     expect(screen.queryByRole('link', { name: 'New book' })).not.toBeInTheDocument()
   })
 
-  it('opens the General Book service, keeping the folder out of the URL', async () => {
-    session.caps = NEW_BOOK_CAPS
+  it.each([
+    ['New book', '/services/general_book'],
+    ['New report', '/services/report'],
+  ])('%s opens its service, keeping the folder out of the URL', async (name, path) => {
+    session.caps = [...NEW_BOOK_CAPS, 'books.service.Report']
     mount('/ledger?tab=books&folder=3')
-    await userEvent.click((await screen.findAllByRole('link', { name: 'New book' }))[0])
-    expect(screen.getByLabelText('Path')).toHaveTextContent('/services/general_book')
+    await userEvent.click((await screen.findAllByRole('link', { name }))[0])
+    expect(screen.getByLabelText('Path')).toHaveTextContent(path)
     expect(screen.getByLabelText('URL')).toBeEmptyDOMElement()
     expect(JSON.parse(screen.getByLabelText('Router state').textContent ?? '')).toEqual({
       booksLedgerReturn: { box: 'inbox', folder: 3 },

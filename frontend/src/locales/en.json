@@ -6046,7 +6046,8 @@
         "removePerson": "Remove {{name}} from recipients",
         "linkedBooks": "Linked Records",
         "linkedBook": "Linked Record",
-        "createRecord": "Create Record",
+        "createBook": "Create book",
+        "createReport": "Create report",
         "linkExisting": "Link existing",
         "linkBooks": "Link Records",
         "linkMissed": "The new Record was not attached. Check this draft and link the Record if needed.",
@@ -6211,6 +6212,7 @@
     "booksDesk": {
       "search": "Search books here",
       "newBook": "New book",
+      "newReport": "New report",
       "backToList": "Back to books",
       "columns": {
         "createdBy": "Created by",

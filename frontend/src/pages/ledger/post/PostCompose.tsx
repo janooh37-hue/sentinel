@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { BookText, Check, FilePlus2, Link2, Send, Trash2, UserRoundPlus, X } from 'lucide-react'
+import { BookText, Check, ClipboardPlus, FilePlus2, Link2, Send, Trash2, UserRoundPlus, X } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useTranslation } from 'react-i18next'
 import { useBlocker, useLocation, useNavigate } from 'react-router-dom'
 import { serviceHref } from '@/lib/quickActions'
-import { canStartLedgerBook, ledgerReturnState, LEDGER_BOOK_SERVICE } from '../booksLedgerReturn'
+import { ledgerPaperServices, ledgerReturnState, type LedgerPaperService } from '../booksLedgerReturn'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -233,7 +233,7 @@ function ComposeForm({
     else onClose()
   }
 
-  async function createRecord(): Promise<void> {
+  async function createRecord(service: LedgerPaperService): Promise<void> {
     if (phaseRef.current || !user) return
     setAction('leaving')
     try {
@@ -242,7 +242,7 @@ function ComposeForm({
       const saved = form.latest.current.post
       if (!saved || hasPendingWork()) return
       leaving.current = true
-      navigate(serviceHref(LEDGER_BOOK_SERVICE), {
+      navigate(serviceHref(service), {
         replace: true,
         state: ledgerReturnState({ accountId: user.id, draftId: saved.id, revision: saved.revision }),
       })
@@ -665,13 +665,16 @@ function ComposeForm({
             <section className="min-w-0" aria-label={t('linkedBooks')}>
               <div className="flex flex-wrap items-center gap-x-2">
                 <h3 className="me-auto text-sm font-medium">{t('linkedBooks')}</h3>
-                {!reviewing && !returned && form.kind === 'new' && canStartLedgerBook(has, user) && (
-                  <Button type="button" variant="ghost" size="sm" className="min-h-11"
-                    disabled={locked || invalidOrigin || invalidDepartments || fields.books.length >= POST_BOOK_LIMIT}
-                    onClick={() => void createRecord()}>
-                    <FilePlus2 className="size-4" aria-hidden />{t('createRecord')}
-                  </Button>
-                )}
+                {!reviewing && !returned && form.kind === 'new' && ledgerPaperServices(has, user).map((service) => {
+                  const Icon = service === 'Report' ? ClipboardPlus : FilePlus2
+                  return (
+                    <Button key={service} type="button" variant="ghost" size="sm" className="min-h-11"
+                      disabled={locked || invalidOrigin || invalidDepartments || fields.books.length >= POST_BOOK_LIMIT}
+                      onClick={() => void createRecord(service)}>
+                      <Icon className="size-4" aria-hidden />{t(service === 'Report' ? 'createReport' : 'createBook')}
+                    </Button>
+                  )
+                })}
                 <Button
                   ref={booksButton}
                   className="min-h-11"
