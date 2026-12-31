@@ -17,6 +17,7 @@ import { useAuth } from '@/lib/authContext'
 interface UseCapabilitiesResult {
   capabilities: Set<string>
   isLoading: boolean
+  retry?: () => void
   has: (cap: string) => boolean
 }
 
@@ -33,6 +34,7 @@ export function useCapabilities(): UseCapabilitiesResult {
   return {
     capabilities,
     isLoading: status === 'authed' && query.isLoading,
+    retry: query.isError && !query.data ? () => void query.refetch() : undefined,
     has: (cap: string) => capabilities.has(cap),
   }
 }

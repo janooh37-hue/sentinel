@@ -3069,6 +3069,35 @@ def override_state(
     return book
 
 
+def _lock_signing_step(
+    db: Session,
+    book: Book,
+    version_id: int,
+    package_revision: int | None,
+    step_id: int,
+    user_id: int,
+) -> BookApprovalStep:
+    """Recheck under the write lock, including approvals that need no rendering."""
+    begin_immediate_if_idle(db)
+    _require_current_revision(db, book, version_id)
+    db.refresh(
+        book,
+        attribute_names=["approval_state", "voided_at", "deleted_at", "included_papers_revision"],
+    )
+    _require_shown_package(book, package_revision)
+    step = db.scalar(
+        select(BookApprovalStep)
+        .where(BookApprovalStep.id == step_id)
+        .execution_options(populate_existing=True)
+    )
+    _require_assignment_action(db, book, user_id)
+    if step is None or step.state != "pending":
+        raise ValidationFailedError("NO_PENDING_STEP", "This assignment is already completed")
+    if step.assignee_user_id != user_id:
+        raise ValidationFailedError("NOT_YOUR_STEP", "This signature is assigned to another user")
+    return step
+
+
 def sign_book(
     db: Session,
     book_id: int,
@@ -3112,6 +3141,7 @@ def sign_book(
             and _is_line_manager_chain(report_version)
         )
     ):
+        current = _lock_signing_step(db, book, version_id, package_revision, current.id, user_id)
         current.state = "approved"
         current.note = note
         current.decided_at = datetime.now(UTC).replace(tzinfo=None)
@@ -3161,25 +3191,7 @@ def sign_book(
         signing_snapshot=signing_snapshot,
         approval_stage=stage,
     )
-    # From this last look until the approval is saved, nobody else may change the paper.
-    begin_immediate_if_idle(db)
-    _require_current_revision(db, book, version_id)
-    db.refresh(
-        book,
-        attribute_names=["approval_state", "voided_at", "deleted_at", "included_papers_revision"],
-    )
-    _require_shown_package(book, package_revision)
-    refreshed_step = db.scalar(
-        select(BookApprovalStep)
-        .where(BookApprovalStep.id == current.id)
-        .execution_options(populate_existing=True)
-    )
-    _require_assignment_action(db, book, user_id)
-    if refreshed_step is None or refreshed_step.state != "pending":
-        raise ValidationFailedError("NO_PENDING_STEP", "This assignment is already completed")
-    current = refreshed_step
-    if current.assignee_user_id != user_id:
-        raise ValidationFailedError("NOT_YOUR_STEP", "This signature is assigned to another user")
+    current = _lock_signing_step(db, book, version_id, package_revision, current.id, user_id)
     signed_primary = artifact.conversion.pdf_path or artifact.docx_path
     if signed_primary.suffix.lower() != ".pdf" and book.merged_attachment_paths:
         with contextlib.suppress(OSError):

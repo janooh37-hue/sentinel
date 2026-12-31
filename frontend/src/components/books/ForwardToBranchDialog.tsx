@@ -17,10 +17,15 @@ interface Props {
   /** Given, the caller owns the request, which then outlives this dialog, and closes it. */
   mutation?: ReturnType<typeof useBookApprovalActions>['forwardMutation']
   onTypedChange?: (typed: boolean) => void
+  onFailure?: () => void
+  verifying?: boolean
+  retryCheck?: () => void
 }
 
 /** Only the live line-manager assignee is offered this revision-scoped handoff. */
-export function ForwardToBranchDialog({ bookId, versionId, onClose, mutation, onTypedChange }: Props): React.JSX.Element | null {
+export function ForwardToBranchDialog({
+  bookId, versionId, onClose, mutation, onTypedChange, onFailure, verifying, retryCheck,
+}: Props): React.JSX.Element | null {
   const { t, i18n } = useTranslation()
   const { has } = useCapabilities()
   const fieldId = useId()
@@ -44,6 +49,7 @@ export function ForwardToBranchDialog({ bookId, versionId, onClose, mutation, on
     onForwarded: onClose,
   })
   const forwardMutation = mutation ?? own.forwardMutation
+  const busy = forwardMutation.isPending || verifying
   const typed = note.trim() !== ''
   useEffect(() => {
     onTypedChange?.(typed)
@@ -51,7 +57,7 @@ export function ForwardToBranchDialog({ bookId, versionId, onClose, mutation, on
   }, [typed, onTypedChange])
   /** Leaving during a request would offer the paper again while the server still moves it. */
   const requestClose = (): void => {
-    if (forwardMutation.isPending) return
+    if (busy) return
     if (typed) setAsking(true)
     else onClose()
   }
@@ -70,8 +76,11 @@ export function ForwardToBranchDialog({ bookId, versionId, onClose, mutation, on
           className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault()
-            if (!selected || forwardMutation.isPending) return
-            forwardMutation.mutate({ branchApproverUserId: selected.id, note: note.trim() || undefined })
+            if (!selected || busy || retryCheck) return
+            forwardMutation.mutate(
+              { branchApproverUserId: selected.id, note: note.trim() || undefined },
+              { onError: onFailure },
+            )
           }}
         >
           <div className="min-h-0 space-y-4 overflow-y-auto p-4">
@@ -117,10 +126,14 @@ export function ForwardToBranchDialog({ bookId, versionId, onClose, mutation, on
             </div>
           </div>
           <footer className="flex flex-wrap justify-end gap-2 border-t border-hairline p-4">
-            <Button type="button" variant="outline" disabled={forwardMutation.isPending} onClick={requestClose}>{t('common.cancel')}</Button>
-            <Button type="submit" disabled={!selected || forwardMutation.isPending} aria-busy={forwardMutation.isPending || undefined}>
-              {t('books.fleetReporter.forward')}
-            </Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={requestClose}>{t('common.cancel')}</Button>
+            {retryCheck ? (
+              <Button type="button" disabled={busy} onClick={retryCheck}>{t('common.retry')}</Button>
+            ) : (
+              <Button type="submit" disabled={!selected || busy} aria-busy={busy || undefined}>
+                {t('books.fleetReporter.forward')}
+              </Button>
+            )}
           </footer>
         </form>
         <ConfirmDialog

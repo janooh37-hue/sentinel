@@ -73,6 +73,8 @@ export interface PdfPagesProps {
    * all of them. Fires after each completed pass.
    */
   onPainted?: () => void
+  /** Signing: report once each page has actually been in view with its bitmap drawn. */
+  waitForEveryPage?: boolean
   /** Print mode: paint every page (never release one) before `onPainted`. */
   eager?: boolean
   /** A page could not be rendered. */
@@ -87,6 +89,7 @@ export function PdfPages({
   onLayout,
   onCurrentPage,
   onPainted,
+  waitForEveryPage = false,
   eager = false,
   onError,
 }: PdfPagesProps): React.JSX.Element {
@@ -97,6 +100,7 @@ export function PdfPages({
   const [measured, setMeasured] = useState<number | null>(typeof ResizeObserver === 'undefined' ? 0 : null)
   const [rasterWidth, setRasterWidth] = useState<number | null>(null)
   const painted = useRef(new Map<number, number>())
+  const checkShown = useRef<((page: number) => void) | null>(null)
 
   const onLayoutRef = useRef(onLayout)
   const onCurrentPageRef = useRef(onCurrentPage)
@@ -177,6 +181,19 @@ export function PdfPages({
     }
     const near = new Set<number>()
     const ratios = new Map<number, number>()
+    if (waitForEveryPage) {
+      // Visibility and paint can arrive in either order. Remember page numbers,
+      // not canvases: scrolling a long paper must still release distant bitmaps.
+      const seen = new Set<number>()
+      checkShown.current = (page) => {
+        if ((ratios.get(page) ?? 0) <= 0 || !painted.current.has(page)) return
+        seen.add(page)
+        if (seen.size === total) {
+          checkShown.current = null
+          onPaintedRef.current?.()
+        }
+      }
+    }
     let current = 0
     const pageOf = (el: Element): number => (el instanceof HTMLElement ? Number(el.dataset.pdfPage) : 0)
     const nearObserver = new IntersectionObserver(
@@ -192,7 +209,11 @@ export function PdfPages({
     )
     const countObserver = new IntersectionObserver(
       (entries) => {
-        for (const e of entries) ratios.set(pageOf(e.target), e.intersectionRatio)
+        for (const e of entries) {
+          const page = pageOf(e.target)
+          ratios.set(page, e.intersectionRatio)
+          checkShown.current?.(page)
+        }
         let best = 0
         let bestRatio = 0
         for (const [page, ratio] of [...ratios].sort((a, b) => a[0] - b[0])) {
@@ -214,10 +235,11 @@ export function PdfPages({
     }
     onCurrentPageRef.current?.(1, total)
     return () => {
+      checkShown.current = null
       nearObserver.disconnect()
       countObserver.disconnect()
     }
-  }, [sizes])
+  }, [sizes, waitForEveryPage])
 
   useLayoutEffect(() => {
     if (sizes.length > 0) onLayoutRef.current?.(sizes[0].width)
@@ -285,8 +307,9 @@ export function PdfPages({
           // Swap only once the new bitmap is ready: the old one keeps showing meanwhile.
           setBoxCanvas(box, canvas)
           painted.current.set(n, Math.round(target))
+          checkShown.current?.(n)
         }
-        if (!cancelled) onPaintedRef.current?.()
+        if (!cancelled && !waitForEveryPage) onPaintedRef.current?.()
       } catch (err) {
         if (!cancelled && !(err instanceof Error && err.name === 'RenderingCancelledException')) {
           onErrorRef.current?.(err)
@@ -302,7 +325,7 @@ export function PdfPages({
         // a stub render task without cancel
       }
     }
-  }, [pages, rasterWidth, visibleKey, sizing.kind, eager])
+  }, [pages, rasterWidth, visibleKey, sizing.kind, eager, waitForEveryPage])
 
   return (
     <div

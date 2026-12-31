@@ -140,6 +140,7 @@ function PdfPaper({ url, width, onNaturalWidth, onPageCount, onCurrentPage, onSh
       pageClassName="shadow-[0_2px_8px_rgba(13,40,69,.18)]"
       onLayout={onNaturalWidth}
       onCurrentPage={onCurrentPage}
+      waitForEveryPage={onShown !== undefined}
       onPainted={() => onShown?.(true)}
       onError={(error) => { setState({ kind: 'error', error }); onShown?.(false) }}
     />
@@ -662,7 +663,7 @@ export function RecordPaperViewer({
         <div className={cn('m-auto shrink-0', initialFit === 'width' ? 'p-[16px]' : 'p-4')}>
           {paper ? (
             fitWidth > 0 ? (
-              <PaperCanvas paper={paper} width={Math.round(paperWidth)} onNaturalWidth={initialFit === 'width' ? onNaturalWidth : undefined} onPageCount={onPageCount} onCurrentPage={setCurrentPage} onShown={(shown) => onPaperShown?.(paper.url, shown)} />
+              <PaperCanvas paper={paper} width={Math.round(paperWidth)} onNaturalWidth={initialFit === 'width' ? onNaturalWidth : undefined} onPageCount={onPageCount} onCurrentPage={setCurrentPage} onShown={onPaperShown && ((shown) => onPaperShown(paper.url, shown))} />
             ) : null
           ) : (
             (emptySlot ?? null)

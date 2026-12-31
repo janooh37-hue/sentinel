@@ -23,21 +23,24 @@ const account = vi.hoisted(() => {
     switchTo(id: number) { this.value = as(id); listeners.forEach((tell) => tell()) },
   }
 })
-const caps = vi.hoisted(() => ({ allowed: new Set<string>(['books.approve']) }))
+const caps = vi.hoisted(() => ({ allowed: new Set<string>(['books.approve']), retry: undefined as undefined | (() => void) }))
 
 vi.mock('@/lib/authContext', () => ({
   useAuth: () => useSyncExternalStore(account.subscribe, () => account.value),
 }))
 vi.mock('@/lib/useCapabilities', () => ({
-  useCapabilities: () => ({ has: (cap: string) => caps.allowed.has(cap), capabilities: caps.allowed, isLoading: false }),
+  useCapabilities: () => ({ has: (cap: string) => caps.allowed.has(cap), capabilities: caps.allowed, isLoading: false, retry: caps.retry }),
 }))
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-const viewer = vi.hoisted(() => ({ fails: false, slow: false }))
+const viewer = vi.hoisted(() => ({ fails: false, slow: false, failPaint: undefined as undefined | (() => void) }))
 vi.mock('@/pages/books/RecordPaperViewer', () => ({
   default: function Viewer({ papers, onPaperShown }: { papers: { url: string }[]; onPaperShown?: (url: string, shown: boolean) => void }) {
     const url = papers[0]!.url
     const tell = useEffectEvent((shown: boolean) => onPaperShown?.(url, shown))
-    useEffect(() => { if (!viewer.slow) tell(!viewer.fails) }, [url])
+    useEffect(() => {
+      viewer.failPaint = () => tell(false)
+      if (!viewer.slow) tell(!viewer.fails)
+    }, [url])
     return <div data-testid="record-paper-viewer" data-url={url} />
   },
 }))
@@ -230,6 +233,7 @@ beforeEach(async () => {
   viewer.fails = false
   viewer.slow = false
   caps.allowed = new Set(['books.approve'])
+  caps.retry = undefined
   await i18n.changeLanguage('en')
   vi.mocked(api.listApprovalLog).mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0 })
   vi.mocked(api.getBook).mockResolvedValue({} as BookRead)
@@ -407,18 +411,30 @@ describe('SignRunPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeEnabled())
   })
 
+  it('offers retry rather than dropping a paper after a failed capability read', async () => {
+    caps.allowed.clear()
+    caps.retry = vi.fn()
+    useItems(items)
+    renderRun()
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(caps.retry).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('button', { name: 'Next paper' })).not.toBeInTheDocument()
+  })
+
   it('keeps the forwarding note through a failed refresh', async () => {
     useItems(items, { 1: { can_forward_to_branch: true } })
     const user = userEvent.setup()
     const qc = renderRun()
     await user.click(await screen.findByRole('button', { name: 'Forward to branch manager' }))
     const dialog = await screen.findByRole('dialog')
+    await user.selectOptions(within(dialog).getByRole('combobox'), '9')
     await user.type(within(dialog).getByRole('textbox'), 'Please check the dates')
     const readable = vi.mocked(api.getBook).getMockImplementation()!
     vi.mocked(api.getBook).mockRejectedValue(new ApiError(503, 'BUSY', 'Busy'))
     await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }).catch(() => undefined) })
     await screen.findByRole('button', { name: 'Retry', hidden: true })
     expect(screen.getByDisplayValue('Please check the dates')).toBeInTheDocument()
+    expect(screen.getByRole('combobox')).toHaveValue('9')
     vi.mocked(api.getBook).mockImplementation(readable)
     await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }) })
     expect(screen.getByDisplayValue('Please check the dates')).toBeInTheDocument()
@@ -495,6 +511,72 @@ describe('SignRunPage', () => {
     expect(await screen.findByText('Signed: 1')).toBeInTheDocument()
   })
 
+  it('counts a saved signature after verification fails and Retry succeeds', async () => {
+    useItems([items[0]!])
+    renderRun()
+    const dialog = await openSignConfirm()
+    vi.mocked(api.signBook).mockRejectedValue(new TypeError('Lost reply'))
+    const done = version(11, 1, { status: 'approved' })
+    done.approval_steps![0]!.state = 'approved'
+    vi.mocked(api.getBook).mockRejectedValueOnce(new ApiError(503, 'BUSY', 'Busy'))
+      .mockResolvedValue(bookFor(items[0]!, { approval_state: 'approved', can_sign: false, versions: [done] }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign & approve' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Signed: 1')).toBeInTheDocument()
+    expect(api.signBook).toHaveBeenCalledOnce()
+  })
+
+  it.each(['forward', 'sign'])('reconciles a forwarded line step after a lost %s reply without counting a signature', async (act) => {
+    const line = version(11, 1)
+    const step = line.approval_steps![0]!
+    step.stage_label = 'line_manager'
+    useItems([items[0]!], { 1: { can_forward_to_branch: true, versions: [line] } })
+    renderRun()
+    const forward = 'Forward to branch manager'
+    const sign = 'Approve and finish'
+    await userEvent.click(await screen.findByRole('button', { name: act === 'forward' ? forward : sign }))
+    const dialog = await screen.findByRole('dialog')
+    if (act === 'forward') await userEvent.selectOptions(within(dialog).getByRole('combobox'), '9')
+    const forwarded = version(11, 1, { approval_steps: [
+      { ...step, state: 'approved' },
+      { ...step, id: 111, step_order: 1, stage_label: 'branch_manager', assignee_user_id: 9 },
+    ] })
+    vi.mocked(api.getBook).mockResolvedValue(bookFor(items[0]!, { can_sign: false, versions: [forwarded] }))
+    vi.mocked(api.forwardToBranch).mockRejectedValue(new TypeError('Lost reply'))
+    vi.mocked(api.signBook).mockRejectedValue(new TypeError('Lost reply'))
+    await userEvent.click(within(dialog).getByRole('button', { name: act === 'forward' ? forward : sign }))
+    if (act === 'forward') {
+      expect(await screen.findByText('Forwarded: 1')).toBeInTheDocument()
+      expect(api.forwardToBranch).toHaveBeenCalledOnce()
+    } else {
+      await userEvent.click(await screen.findByRole('button', { name: 'Next paper' }))
+      expect(toast.success).not.toHaveBeenCalled()
+    }
+    expect(screen.getByText('Signed: 0')).toBeInTheDocument()
+  })
+
+  it('allows Later after the displayed PDF fails during confirmation', async () => {
+    useItems(items)
+    renderRun()
+    await openSignConfirm()
+    act(() => viewer.failPaint!())
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('button', { name: /Later/ })).toBeEnabled())
+    expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeDisabled()
+  })
+
+  it('blocks signing if a replacement PDF fails after the original painted', async () => {
+    useItems(items)
+    const qc = renderRun()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeEnabled())
+    const before = screen.getByTestId('record-paper-viewer').dataset.url
+    viewer.fails = true
+    vi.mocked(api.getBook).mockResolvedValue(bookFor(items[0]!, { included_papers_revision: 1 }))
+    await act(async () => { await qc.refetchQueries({ queryKey: ['books', 'detail'] }) })
+    await waitFor(() => expect(screen.getByTestId('record-paper-viewer').dataset.url).not.toBe(before))
+    expect(screen.getByRole('button', { name: 'Sign & approve' })).toBeDisabled()
+  })
+
   it('shows changed pages again before they can be signed', async () => {
     useItems(items)
     const user = userEvent.setup()
@@ -546,7 +628,7 @@ describe('SignRunPage', () => {
     renderRun()
     const sign = await screen.findByRole('button', { name: 'Sign & approve' })
     expect(sign).toBeDisabled()
-    expect(screen.getByText('You can sign once the pages have loaded.')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toBeInTheDocument()
     fireEvent.keyDown(document.body, { code: 'KeyS', key: 's' })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Return for changes/ })).toBeEnabled()

@@ -5070,7 +5070,7 @@
       "rejecting": "جارٍ الرفض…",
       "runHiddenPaper": "الكتاب محجوب",
       "runRecorded": "كان الخادم قد سجّل قرارك",
-      "runLoadingPages": "يمكنك التوقيع بعد تحميل الصفحات.",
+      "runLoadingPages": "اطّلع على جميع الصفحات قبل التوقيع.",
       "runTitle": "التوقيع",
       "runPaperOf": "الكتاب {{current}} من {{total}}",
       "runProgress": "التقدم",

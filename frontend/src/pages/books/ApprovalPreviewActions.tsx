@@ -76,7 +76,7 @@ function ApprovalPreviewActions(
 ): React.JSX.Element | null {
   const { t } = useTranslation()
   const { user } = useAuth()
-  const { has } = useCapabilities()
+  const { has, isLoading: loadingCapabilities, retry: retryCapabilities } = useCapabilities()
   const mobile = useIsMobile()
   const canApprove = !reviewOnly && has('books.approve')
   const canEdit = item.access_scope === 'full' && !scopedRoleOf(user) && has('books.edit')
@@ -116,7 +116,11 @@ function ApprovalPreviewActions(
   const [forwardFor, setForwardFor] = useState<{ bookId: number; versionId: number } | null>(null)
   const forwardOpen = forwardFor !== null
   const [forwardTyped, setForwardTyped] = useState(false)
-  const [verifying, setVerifying] = useState(false)
+  const [checking, setChecking] = useState<{
+    versionId: number
+    stepId: number
+    expected: ApprovalActionOutcome
+  } | null>(null)
   const reasonRef = useRef<HTMLTextAreaElement>(null)
   const signRef = useRef<HTMLButtonElement>(null)
   const submittingRef = useRef(false)
@@ -141,6 +145,7 @@ function ApprovalPreviewActions(
       onClose()
     },
   })
+  const verifying = checking !== null && (!detail.isError || detail.isFetching)
   const busy = decideMutation.isPending || signMutation.isPending || forwardMutation.isPending || verifying
   const isOpenFor = current != null && openFor === current.id
   const formOpen = decision !== null || signOpen || forwardOpen
@@ -166,7 +171,7 @@ function ApprovalPreviewActions(
     setSignFor(null)
     setSignNote('')
   }
-  if (signFor !== null && signFor !== shown) setSignFor(null)
+  if (signFor !== null && (signFor !== shown || !pagesShown)) setSignFor(null)
   // No longer theirs to forward. A request already sent keeps its form unless access is gone.
   if (forwardFor && (accessLost || (!canForward && !forwardMutation.isPending))) setForwardFor(null)
 
@@ -205,33 +210,43 @@ function ApprovalPreviewActions(
   }))
 
   // A lost reply can hide a decision the server did record. Ask before offering it again.
-  const checkOutcome = (): void => {
-    if (!onNextPaper) return
-    setVerifying(true)
-    void detail.refetch().then(({ data }) => {
-      setVerifying(false)
-      const version = data?.versions?.find(({ id }) => id === current?.id)
-      const mine = (version?.approval_steps ?? []).findLast((step) => step.assignee_user_id === user?.id && step.kind !== 'reviewer')
-      const recorded = mine && RECORDED[mine.state]
-      if (!recorded) return
-      toast.success(t('books.approval.runRecorded'), { reference: data?.ref_number })
-      onResolved?.(recorded)
-    })
+  const checkOutcome = (expected: ApprovalActionOutcome): void => {
+    const step = approverStep(steps)
+    if (!running || !current || !step) return
+    setChecking({ versionId: current.id, stepId: step.id, expected })
+    void detail.refetch()
   }
+
+  // A failed verification is not a verdict. Reconcile the same step on the
+  // next successful read, whether from Retry or a background refresh.
+  useEffect(() => {
+    if (!checking || !detail.isSuccess || detail.isFetching) return
+    setChecking(null)
+    const version = book?.versions?.find(({ id }) => id === checking.versionId)
+    const chain = version?.approval_steps ?? []
+    const mine = chain.find((step) => step.id === checking.stepId && step.assignee_user_id === user?.id)
+    if (!mine) return
+    const forwarded = mine.stage_label === 'line_manager' && mine.state === 'approved' &&
+      chain.some((step) => step.stage_label === 'branch_manager' && step.step_order > mine.step_order)
+    const recorded = forwarded ? 'forwarded' : RECORDED[mine.state]
+    if (recorded !== checking.expected) return
+    toast.success(t('books.approval.runRecorded'), { reference: book?.ref_number })
+    onResolved?.(recorded)
+  }, [checking, detail.isSuccess, detail.isFetching, book, user?.id, onResolved, t])
 
   const submitDecision = (act: 'return' | 'reject'): void => {
     if (!isOpenFor || submittingRef.current || busy) return
     submittingRef.current = true
     decideMutation.mutate(
       { act, note: reason.trim() },
-      { onSettled: () => { submittingRef.current = false }, onError: checkOutcome },
+      { onSettled: () => { submittingRef.current = false }, onError: () => checkOutcome(act === 'reject' ? 'rejected' : 'returned') },
     )
   }
 
   const submitSign = (note: string | undefined): void => {
     if (!isOpenFor || signFor !== shown || !pagesShown || submittingRef.current || busy) return
     submittingRef.current = true
-    signMutation.mutate(note, { onSettled: () => { submittingRef.current = false }, onError: checkOutcome })
+    signMutation.mutate(note, { onSettled: () => { submittingRef.current = false }, onError: () => checkOutcome('signed') })
   }
 
   const unavailableNotice = (reasonKey: UnavailableReason): React.JSX.Element => (
@@ -252,6 +267,15 @@ function ApprovalPreviewActions(
   )
 
   const renderActions = (): React.JSX.Element | null => {
+    if (running && loadingCapabilities) return <p role="status">{t('common.loading')}</p>
+    if (running && retryCapabilities) {
+      return (
+        <div role="alert">
+          {t('common.loadError')}
+          <Button type="button" variant="outline" onClick={retryCapabilities}>{t('common.retry')}</Button>
+        </div>
+      )
+    }
     if (!canApprove && !canEdit) {
       return onNextPaper ? unavailableNotice('permission') : null
     }
@@ -361,6 +385,9 @@ function ApprovalPreviewActions(
           onClose={() => setForwardFor(null)}
           onTypedChange={setForwardTyped}
           mutation={forwardMutation}
+          onFailure={() => checkOutcome('forwarded')}
+          verifying={verifying}
+          retryCheck={checking && detail.isError ? () => void detail.refetch() : undefined}
         />
       )}
       {guard.element}

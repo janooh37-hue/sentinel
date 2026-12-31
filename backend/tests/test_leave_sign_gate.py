@@ -292,10 +292,22 @@ def _issued_on(excinfo):
     return excinfo.value.details["ref_number"]
 
 
-def test_pages_cannot_change_between_the_last_check_and_the_approval(wal_gate_env, monkeypatch):
+@pytest.mark.parametrize("template", ["Leave Permit Form", "Report", "Vehicle Fines"])
+def test_pages_cannot_change_between_the_last_check_and_the_approval(
+    wal_gate_env, monkeypatch, template
+):
     env = wal_gate_env
     book, _ = generate(env)
     submit(env, book)
+    if template == "Report":
+        env.db.add(BookCategory(id="GS", prefix="GS"))
+        env.db.flush()
+        book.category_id = "GS"
+        book.ref_number = "REPORT-0001"
+    elif template == "Vehicle Fines":
+        book.versions[-1].approval_steps[0].stage_label = "line_manager"
+    book.versions[-1].template_id = template
+    env.db.commit()
     refused = []
     checked = book_service._require_shown_package
     calls = []
