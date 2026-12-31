@@ -12287,7 +12287,7 @@
       "experience_certificate": "Experience certificate",
       "salary_pay_slip": "Pay slip",
       "insurance_card": "Insurance card",
-      "id_card": "Work card"
+      "id_card": "ID Card"
     },
     "leaveTypes": {
       "Annual Leave": "Annual leave",
@@ -12310,7 +12310,6 @@
     "mobileWarning": "Sign-in codes will go to the new number.",
     "ibanWarning": "Compare the IBAN with the bank’s paper. Accepting saves it as the employee’s account.",
     "photoWarning": "Compare the date with the document.",
-    "noEdit": "You need permission to edit employees.",
     "empty": "No requests here.",
     "error": "Couldn’t load the requests.",
     "linkTitle": "The employee page",
@@ -12366,6 +12365,8 @@
     "errors": {
       "PORTAL_NO_MOBILE": "This employee has no mobile number.",
       "PORTAL_NOT_SENT": "The message was not sent. Try again.",
+      "PORTAL_SEND_UNKNOWN": "Sending was interrupted. The message may have arrived.",
+      "PORTAL_NO_WHATSAPP": "This number is not on WhatsApp. Give the employee the link another way.",
       "PORTAL_UNAVAILABLE": "WhatsApp is not connected. Try again later.",
       "PORTAL_REQUEST_HANDLED": "Someone has already answered this request.",
       "EMPLOYEE_NOT_FOUND": "This employee was not found."

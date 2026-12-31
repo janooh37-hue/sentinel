@@ -15,6 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { notificationCountsOptions } from '@/hooks/useNotificationStream'
 import { api, apiErrorMessage, type EmployeeRequest, type EmployeeRequestStatus } from '@/lib/api'
 import { bidi, ltr } from '@/lib/bidi'
+import { isQuickActionAllowed } from '@/lib/dashboardLayout'
 import { serviceHref } from '@/lib/quickActions'
 import { toast } from '@/lib/toast'
 import { useCapabilities } from '@/lib/useCapabilities'
@@ -42,7 +43,10 @@ const FORMS: Record<string, { template: string; fill?: (d: Details) => Prefill }
   loan: {
     template: 'Loan Request Form',
     // The page asks "in how many months?"; the form prints what stands here.
-    fill: (d) => ({ ...d, loan_duration: d['loan_duration'] && `${d['loan_duration']} months` }),
+    fill: (d) => {
+      const months = d['loan_duration']
+      return { ...d, loan_duration: months && `${months} ${months === '1' ? 'month' : 'months'}` }
+    },
   },
   passport: { template: 'Passport Release Form' },
 }
@@ -153,7 +157,9 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
   const said = request.details?.['lacks']
   const lacks = Array.isArray(said) ? said.map(String) : []
   const field = request.kind === 'profile' ? (d['field'] ?? '') : ''
-  const hasForm = request.kind in FORMS
+  const form = FORMS[request.kind]
+  const hasForm = form && isQuickActionAllowed(form.template, has)
+  const employeeName = (isAr && request.employee_name_ar) || request.employee_name_en
   const isPhone = request.kind === 'sign_in'
   const saves = request.kind === 'profile' || request.kind === 'salary_transfer'
   const mayAccept = !saves || has('employees.edit')
@@ -256,9 +262,11 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
     <li className="flex flex-wrap items-start gap-x-4 gap-y-3 p-4">
       <div className="min-w-0 flex-1 basis-64 text-sm">
         <p className="font-semibold">
-          <Link to={`/employees/${encodeURIComponent(request.employee_id)}`} className="underline-offset-4 hover:underline">
-            {(isAr && request.employee_name_ar) || request.employee_name_en}
-          </Link>{' '}
+          {has('employees.view') ? (
+            <Link to={`/employees/${encodeURIComponent(request.employee_id)}`} className="underline-offset-4 hover:underline">
+              {employeeName}
+            </Link>
+          ) : <span>{employeeName}</span>}{' '}
           <bdi dir="ltr" className="ms-1 font-mono text-xs font-normal text-muted-foreground">{request.employee_id}</bdi>
         </p>
         <p className="mt-0.5 [overflow-wrap:anywhere]">
@@ -318,7 +326,7 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
             {t('employeeRequests.lacks', { name: t(`employeeRequests.papers.${key}`, { defaultValue: key }) })}
           </p>
         ))}
-        {request.status === 'pending' && warning && (
+        {request.status === 'pending' && mayAccept && warning && (
           <p className="mt-2 rounded-md bg-warning-soft px-2 py-1.5 text-xs">{t(`employeeRequests.${warning}`)}</p>
         )}
         {request.status === 'pending' && isPhone && (
@@ -338,7 +346,7 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
             )}
           </div>
         )}
-        {request.status === 'pending' && request.needs_identity && (
+        {request.status === 'pending' && mayAccept && request.needs_identity && (
           <div className="mt-2 space-y-2">
             {request.call_mobile ? (
               <p>
@@ -381,10 +389,12 @@ function RequestRow({ request }: { request: EmployeeRequest }): React.JSX.Elemen
       </div>
       {request.status === 'pending' && !declining && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" disabled={busy || !mayAccept || (request.needs_identity && !identified)} title={mayAccept ? undefined : t('employeeRequests.noEdit')} onClick={() => accept.mutate()}>
-            <Check className="size-4" aria-hidden />
-            {t(isPhone ? 'employeeRequests.acceptPhone' : hasForm ? 'employeeRequests.acceptOpen' : saves ? 'employeeRequests.acceptSave' : 'employeeRequests.acceptDone')}
-          </Button>
+          {mayAccept && (
+            <Button size="sm" disabled={busy || (request.needs_identity && !identified)} onClick={() => accept.mutate()}>
+              <Check className="size-4" aria-hidden />
+              {t(isPhone ? 'employeeRequests.acceptPhone' : hasForm ? 'employeeRequests.acceptOpen' : saves ? 'employeeRequests.acceptSave' : 'employeeRequests.acceptDone')}
+            </Button>
+          )}
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => setDeclining(true)}>
             <X className="size-4" aria-hidden />
             {t('employeeRequests.decline')}
@@ -463,6 +473,8 @@ function PageLink(): React.JSX.Element {
 /** How each person can sign in, so the office can complete their records before sharing the link. */
 function Readiness(): React.JSX.Element | null {
   const { t } = useTranslation()
+  const { has } = useCapabilities()
+  const canEdit = has('employees.edit')
   const query = useQuery({ queryKey: ['employee-page-readiness'], queryFn: () => api.getEmployeePageReadiness() })
   if (!query.data) return null
   const { staff, ready, cannot, id_only, code_only } = query.data
@@ -481,11 +493,11 @@ function Readiness(): React.JSX.Element | null {
             <summary className="cursor-pointer font-medium">{t(`employeeRequests.${key}`, { count: ids.length })}</summary>
             <p className="mt-1 text-xs text-muted-foreground">{t(`employeeRequests.${key}Hint`)}</p>
             <p className="mt-2 flex max-h-48 flex-wrap gap-x-3 gap-y-1 overflow-y-auto">
-              {ids.map((id) => (
+              {ids.map((id) => canEdit ? (
                 <Link key={id} to={`/employees/${encodeURIComponent(id)}/edit`} dir="ltr" className="font-mono text-xs text-primary-text underline-offset-4 hover:underline">
                   {id}
                 </Link>
-              ))}
+              ) : <bdi key={id} dir="ltr" className="font-mono text-xs">{id}</bdi>)}
             </p>
           </details>
         ),

@@ -230,16 +230,21 @@ def sign_in_way(db: Session, raw_number: str) -> Literal["code", "id", "office"]
 # ─── signing in with a code ──────────────────────────────────────────────────
 
 
+def _code_limit_reached(db: Session, now: datetime) -> bool:
+    sent = db.scalar(
+        select(func.count())
+        .select_from(PortalCode)
+        .where(PortalCode.created_at > now - timedelta(hours=1))
+    )
+    return (sent or 0) >= MAX_CODES_PER_HOUR_FOR_ALL
+
+
 def require_available(db: Session) -> None:
     if not get_settings().openwa_enabled:
         raise AppError(
             "PORTAL_UNAVAILABLE", "Sign-in codes cannot be sent right now.", http_status=503
         )
-    hour_ago = utcnow() - timedelta(hours=1)
-    sent = db.scalar(
-        select(func.count()).select_from(PortalCode).where(PortalCode.created_at > hour_ago)
-    )
-    if (sent or 0) >= MAX_CODES_PER_HOUR_FOR_ALL:
+    if _code_limit_reached(db, utcnow()):
         raise AppError("PORTAL_BUSY", "Too many people are signing in. Try later.", http_status=503)
 
 
@@ -248,7 +253,12 @@ def issue_code(db: Session, raw_number: str) -> None:
     begin_immediate_if_idle(db)
     employee = db.get(Employee, _number(raw_number))
     phone = _phone(employee) if employee is not None else None
-    if employee is None or phone is None or employee.status not in WORKING_STATUSES:
+    if (
+        employee is None
+        or phone is None
+        or employee.status not in WORKING_STATUSES
+        or not get_settings().openwa_enabled
+    ):
         db.rollback()
         return
     now = utcnow()
@@ -267,6 +277,8 @@ def issue_code(db: Session, raw_number: str) -> None:
         len(sent) >= MAX_CODES_PER_DAY
         or in_hour >= MAX_CODES_PER_HOUR
         or (sent and sent[0] > now - timedelta(seconds=RESEND_SECONDS))
+        # Several sends can pass the route check before the first background job runs.
+        or _code_limit_reached(db, now)
     ):
         db.rollback()
         return
@@ -508,9 +520,21 @@ def _ask_for_phone(
 def _close_other_phones(db: Session, request: PortalRequest) -> None:
     """One approved phone at a time: approving a new one also shuts out a lost or wrong one."""
     device = db.scalar(select(PortalDevice).where(PortalDevice.request_id == request.id))
-    if device is None:
-        return
+    if device is None or device.revoked_at is not None:
+        db.rollback()
+        raise ConflictError("PORTAL_REQUEST_HANDLED", "This phone request is no longer active.")
     now = utcnow()
+    # A second answer to a superseded request must not revoke the phone just approved.
+    db.execute(
+        update(PortalRequest)
+        .where(
+            PortalRequest.employee_id == request.employee_id,
+            PortalRequest.kind == "sign_in",
+            PortalRequest.id != request.id,
+            PortalRequest.status == "pending",
+        )
+        .values(status="declined", handled_at=now, updated_at=now)
+    )
     db.execute(
         update(PortalDevice)
         .where(
@@ -573,7 +597,7 @@ def announce_sign_in(employee_id: str, label: str) -> None:
 
 
 def _tell(phone: str, text: str) -> None:
-    if not openwa_client.send(phone, text).ok:
+    if get_settings().openwa_enabled and not openwa_client.send(phone, text).ok:
         log.warning("portal: a notice could not be sent")
 
 
@@ -688,6 +712,15 @@ def phone_setup_options(db: Session, session: PortalSession, employee: Employee)
     return dict(json.loads(webauthn.options_to_json(options)))
 
 
+def _retire_key(db: Session, key: PortalPasskey, now: datetime) -> None:
+    key.revoked_at = key.revoked_at or now
+    db.execute(
+        update(PortalSession)
+        .where(PortalSession.passkey_id == key.id, PortalSession.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+
+
 def set_up_phone(
     db: Session,
     session: PortalSession,
@@ -714,7 +747,7 @@ def set_up_phone(
     phones = _phones(db, employee.id)
     now = utcnow()
     for old in phones[MAX_PHONES - 1 :]:  # the longest unused make room
-        old.revoked_at = now
+        _retire_key(db, old, now)
     key = PortalPasskey(
         employee_id=employee.id,
         credential_id=bytes_to_base64url(verified.credential_id),
@@ -807,18 +840,16 @@ def remove_phone(db: Session, session: PortalSession, phone_id: int) -> None:
     if row is None or row.employee_id != session.employee_id:
         raise NotFoundError("PORTAL_PHONE_NOT_FOUND", "Phone not found")
     now = utcnow()
-    row.revoked_at = row.revoked_at or now
-    db.execute(
-        update(PortalSession)
-        .where(PortalSession.passkey_id == row.id, PortalSession.revoked_at.is_(None))
-        .values(revoked_at=now)
-    )
-    # Where the office approved the phone, that approval ends too.
+    _retire_key(db, row, now)
+    # End the approval, not a different phone's pending request or a recent refusal.
     db.execute(
         update(PortalDevice)
         .where(
             PortalDevice.employee_id == row.employee_id,
             PortalDevice.phone_hash == row.phone_hash,
+            PortalDevice.request_id.in_(
+                select(PortalRequest.id).where(PortalRequest.status == "accepted")
+            ),
             PortalDevice.revoked_at.is_(None),
         )
         .values(revoked_at=now)
@@ -1188,6 +1219,8 @@ def send_document(
 
 def _read(row: PortalRequest) -> PortalRequestRead:
     details = dict(row.details or {})
+    # The comparison number belongs only on the waiting phone and the office screen.
+    details.pop("match", None)
     if details.pop("number", None) and details.get("field") == "passport":
         details["number"] = _hint(str((row.details or {})["number"]))
     for key in ("value", "iban"):
@@ -1469,7 +1502,12 @@ def send_link(db: Session, user: User, employee_id: str) -> None:
         f"{url}\nرقمك الوظيفي: {employee.id}."
     )
     db.commit()
-    if not openwa_client.send(phone, text).ok:
+    result = openwa_client.send(phone, text)
+    if result.unknown:
+        raise AppError("PORTAL_SEND_UNKNOWN", "The message may have arrived.", http_status=502)
+    if result.not_registered:
+        raise ValidationFailedError("PORTAL_NO_WHATSAPP", "This number is not on WhatsApp.")
+    if not result.ok:
         raise AppError("PORTAL_NOT_SENT", "The message could not be sent.", http_status=502)
     _audit(db, actor=user.email, action="portal.link.send", employee_id=employee.id)
     db.commit()

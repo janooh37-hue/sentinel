@@ -515,6 +515,7 @@ def test_the_office_approves_one_phone_and_not_the_person(api_db: Session) -> No
     assert thief.get("/api/v1/portal/me").status_code == 401
     seen = mine.get("/api/v1/portal/requests").json()
     assert [row["status"] for row in seen] == ["pending", "accepted"]
+    assert all("match" not in row["details"] for row in seen)
     _approve(api_db, "decline", reason="Not her phone")
     assert _id_state(thief) == "declined"
     assert mine.get("/api/v1/portal/me").status_code == 200
@@ -529,6 +530,22 @@ def test_the_office_approves_one_phone_and_not_the_person(api_db: Session) -> No
     body = {"employee_number": "G9001", "emirates_id": FULL_ID}
     fourth = _page(api_db).post("/api/v1/portal/sign-in/id", json=body)
     assert fourth.json()["error"]["code"] == "PORTAL_ID_LOCKED"
+
+
+def test_approving_one_phone_closes_competing_requests(api_db: Session) -> None:
+    _employee(api_db, "G9001", contact=None)
+    other, chosen = _page(api_db), _page(api_db)
+    assert _id_state(other) == "waiting"
+    office = _client(api_db, _staff(api_db))
+    base = "/api/v1/employee-requests"
+    previous = office.get(base).json()["items"][0]["id"]
+    assert _id_state(chosen) == "waiting"
+    _approve(api_db)
+    assert _id_state(chosen) == "open"
+    assert office.post(f"{base}/{previous}/accept", json={}).status_code == 409
+    assert office.get(f"{base}?status=pending").json()["items"] == []
+    assert chosen.get("/api/v1/portal/me").status_code == 200
+    assert _id_state(other) == "waiting"
 
 
 def test_a_waiting_phone_alerts_those_who_may_answer_once(
@@ -583,6 +600,20 @@ def test_removing_an_approved_phone_ends_its_approval(api_db: Session) -> None:
     phone = page.get("/api/v1/portal/phones").json()[0]["id"]
     assert page.post(f"/api/v1/portal/phones/{phone}/remove").status_code == 204
     assert _id_state(page) == "waiting"
+
+
+def test_removing_a_key_keeps_a_different_phone_waiting(api_db: Session) -> None:
+    _employee(api_db, "G9001", contact=None)
+    first, other = _page(api_db), _page(api_db)
+    assert _id_state(first) == "waiting"
+    _approve(api_db)
+    assert _id_state(first) == "open"
+    assert _set_up(first, _Phone()) == 204
+    key = first.get("/api/v1/portal/phones").json()[0]["id"]
+    assert _id_state(other) == "waiting"
+    assert first.post(f"/api/v1/portal/phones/{key}/remove").status_code == 204
+    _approve(api_db)
+    assert _id_state(other) == "open"
 
 
 def test_a_profile_photo_changes_only_when_the_office_accepts(api_db: Session) -> None:
@@ -653,6 +684,35 @@ def test_a_flood_of_codes_stops_before_the_number_is_blocked(
     full = page.post("/api/v1/portal/code", json={"employee_number": "G9002"})
     assert full.json()["error"]["code"] == "PORTAL_BUSY"
     assert len(SENT) == 1
+
+
+def test_queued_sends_share_the_hourly_limit(api_db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(portal_service, "MAX_CODES_PER_HOUR_FOR_ALL", 1)
+    queued: list[str] = []
+    monkeypatch.setattr(portal_service, "issue_code_in_background", queued.append)
+    _employee(api_db, "G9001")
+    _employee(api_db, "G9002", contact="0507654321")
+    page = _page(api_db)
+    assert _way(page, "9001") == _way(page, "9002") == "code"
+    for number in queued:
+        portal_service.issue_code(api_db, number)
+    assert [phone for phone, _ in SENT] == ["+971501234567"]
+    assert api_db.scalars(select(PortalCode.employee_id)).all() == ["G9001"]
+
+
+def test_retiring_the_oldest_key_closes_its_page(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(portal_service, "MAX_PHONES", 1)
+    _employee(api_db, "G9001")
+    first = _sign_in(api_db, "G9001")
+    assert _set_up(first, _Phone()) == 204
+    api_db.scalars(select(PortalCode)).one().created_at -= timedelta(minutes=2)
+    api_db.commit()
+    second = _sign_in(api_db, "G9001")
+    assert _set_up(second, _Phone()) == 204
+    assert first.get("/api/v1/portal/me").status_code == 401
+    assert second.get("/api/v1/portal/me").status_code == 200
 
 
 def test_the_phone_opens_the_page_after_it_was_set_up(api_db: Session) -> None:
@@ -935,6 +995,40 @@ def test_declining_keeps_the_record_and_tells_why(api_db: Session) -> None:
     assert admin.post(url, json={"reason": "Come to the office"}).status_code == 200
     assert client.get("/api/v1/portal/requests").json()[0]["decline_reason"] == "Come to the office"
     assert list((get_settings().data_dir / "portal_files").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("result", "code"),
+    [
+        (openwa_client.SendResult(ok=False, unknown=True), "PORTAL_SEND_UNKNOWN"),
+        (openwa_client.SendResult(ok=False, not_registered=True), "PORTAL_NO_WHATSAPP"),
+    ],
+)
+def test_invitation_reports_delivery_outcome(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch, result: openwa_client.SendResult, code: str
+) -> None:
+    _employee(api_db, "G9001")
+    monkeypatch.setattr(openwa_client, "send", lambda *_: result)
+    response = _client(api_db, _staff(api_db)).post(
+        "/api/v1/employee-requests/page/send", json={"employee_id": "G9001"}
+    )
+    assert response.json()["error"]["code"] == code
+
+
+def test_mobile_notice_respects_disabled_whatsapp(
+    api_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _employee(api_db, "G9001")
+    page = _sign_in(api_db, "G9001")
+    asked = page.post("/api/v1/portal/mobile", json={"mobile": "0507654321"}).json()
+    SENT.clear()
+    monkeypatch.setattr(get_settings(), "openwa_enabled", False)
+    office = _client(api_db, _staff(api_db))
+    result = office.post(
+        f"/api/v1/employee-requests/{asked['id']}/accept", json={"identity_checked": True}
+    )
+    assert result.status_code == 200
+    assert SENT == []
 
 
 def test_page_says_so_when_codes_cannot_be_sent(

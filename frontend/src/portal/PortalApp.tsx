@@ -29,7 +29,7 @@ import { AskService, ChangeMobile, ChangePhoto, SendDocument, Sent, Services } f
 import { Attendance, Details, Leaves, Requests, Violations } from './See'
 import { OfferPhone, SignIn } from './SignIn'
 import { Page, usePage, useLoad } from './page'
-import { BigButton, Loaded } from './parts'
+import { BigButton, Loaded, Problem } from './parts'
 import { STRINGS, formatDate, formatMoment, type Lang } from './strings'
 
 const SOON_DAYS = 60
@@ -71,7 +71,7 @@ function useScreen(): [string, (screen: string) => void] {
 export function PortalApp() {
   const [lang, setLang] = useState<Lang>(() => (stored('gssg.me.lang') === 'en' ? 'en' : 'ar'))
   const [big, setBig] = useState(() => stored('gssg.me.big') === '1')
-  const [person, setPerson] = useState<'checking' | 'out' | 'offer' | 'in' | 'failed'>('checking')
+  const [person, setPerson] = useState<'checking' | 'out' | 'offer' | 'in' | 'failed' | 'exitFailed'>('checking')
   const [reason, setReason] = useState<string | null>(null)
   const [screen, go] = useScreen()
   const s = STRINGS[lang]
@@ -87,18 +87,38 @@ export function PortalApp() {
     document.title = s.welcome
   }, [lang, s])
 
+  const failed = useCallback((error: unknown, retry: 'failed' | 'exitFailed' = 'failed') => {
+    if (error instanceof PortalError && error.status === 401) {
+      setReason(null)
+      setPerson('out')
+      return
+    }
+    setReason(error instanceof PortalError ? error.code : 'UNKNOWN')
+    setPerson(retry)
+  }, [])
   const enter = useCallback((): void => {
-      void portal.me().then(
-        (me) => {
-          // Before the person chose a language here, use the one the office has.
-          if (!stored('gssg.me.lang')) chooseLang(me.language)
-          setPerson('in')
-        },
-        (error: unknown) =>
-          setPerson(error instanceof PortalError && error.status === 401 ? 'out' : 'failed'),
-      )
-    }, [chooseLang])
+    void portal.me().then(
+      (me) => {
+        // Before the person chose a language here, use the one the office has.
+        if (!stored('gssg.me.lang')) chooseLang(me.language)
+        setPerson('in')
+      },
+      failed,
+    )
+  }, [chooseLang, failed])
   useEffect(enter, [enter])
+
+  function exit() {
+    window.speechSynthesis?.cancel()
+    setPerson('checking')
+    void portal.logout().then(
+      () => {
+        setReason(null)
+        setPerson('out')
+      },
+      (error: unknown) => failed(error, 'exitFailed'),
+    )
+  }
 
   const signedOut = useCallback(() => {
     window.speechSynthesis?.cancel()
@@ -133,10 +153,10 @@ export function PortalApp() {
         </header>
         <main className="mx-auto max-w-xl px-4 pt-5">
           {person === 'checking' && <p role="status" className="py-12 text-center">{s.loading}</p>}
-          {person === 'failed' && (
+          {(person === 'failed' || person === 'exitFailed') && (
             <div className="space-y-4 py-8">
-              <p role="alert">{s.errors['OFFLINE']}</p>
-              <BigButton onClick={enter}>{s.retry}</BigButton>
+              <Problem code={reason} />
+              <BigButton onClick={person === 'exitFailed' ? exit : enter}>{s.retry}</BigButton>
             </div>
           )}
           {person === 'out' && (
@@ -151,21 +171,7 @@ export function PortalApp() {
             />
           )}
           {person === 'offer' && <OfferPhone onDone={enter} />}
-          {person === 'in' && (
-            <SignedIn
-              screen={screen}
-              onExit={() => {
-                window.speechSynthesis?.cancel()
-                void portal.logout().then(
-                  () => {
-                    setReason(null)
-                    setPerson('out')
-                  },
-                  () => setPerson('failed'),
-                )
-              }}
-            />
-          )}
+          {person === 'in' && <SignedIn screen={screen} onExit={exit} />}
         </main>
       </div>
     </Page>

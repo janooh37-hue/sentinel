@@ -28,6 +28,37 @@ beforeEach(() => {
   window.location.hash = ''
 })
 
+it('returns to sign-in when the session already expired before sign-out', async () => {
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  vi.spyOn(portal, 'logout').mockRejectedValue(signedOut)
+  render(<PortalApp />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+  expect(await screen.findByLabelText('Your employee number')).toBeVisible()
+})
+
+it('retries sign-out instead of opening the page again after a connection failure', async () => {
+  vi.spyOn(portal, 'me').mockResolvedValue(ME)
+  const logout = vi.spyOn(portal, 'logout').mockRejectedValueOnce(new PortalError(0, 'OFFLINE')).mockResolvedValue()
+  render(<PortalApp />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+  expect(logout).toHaveBeenCalledTimes(2)
+  expect(await screen.findByLabelText('Your employee number')).toBeVisible()
+})
+
+it('does not describe a server failure as lost internet', async () => {
+  vi.spyOn(portal, 'me').mockRejectedValue(new PortalError(500, 'INTERNAL_ERROR'))
+  render(<PortalApp />)
+  expect(await screen.findByRole('alert')).not.toHaveTextContent(/no internet/i)
+})
+
+it('shows the Arabic zero-day balance', async () => {
+  localStorage.setItem('gssg.me.lang', 'ar')
+  vi.spyOn(portal, 'me').mockResolvedValue({ ...ME, balance: { ...ME.balance!, annual_remaining: 0 } })
+  render(<PortalApp />)
+  expect(await screen.findByText('0 يوم')).toBeVisible()
+})
+
 it('asks for the number, the code and the ID digits, and accepts Arabic digits', async () => {
   const user = userEvent.setup()
   vi.spyOn(portal, 'me').mockRejectedValueOnce(signedOut).mockResolvedValue(ME)
@@ -44,7 +75,7 @@ it('asks for the number, the code and the ID digits, and accepts Arabic digits',
   await user.type(await screen.findByLabelText('Write the 6 digits here'), '123456{Enter}')
   const id = await screen.findByLabelText('Write its last 4 digits')
   await user.type(id, '1111{Enter}')
-  expect(await screen.findByRole('alert')).toHaveTextContent('Emirates ID digits are not correct')
+  expect(await screen.findByRole('alert')).toHaveTextContent(/could not verify your Emirates ID/i)
   await user.type(screen.getByLabelText('Write its last 4 digits'), '٤٣٢١{Enter}')
   // This test browser has no fingerprint, so the page opens without offering it.
   expect(await screen.findByRole('heading', { name: 'Hello, Huda' })).toBeInTheDocument()

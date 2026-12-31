@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { bidi } from '@/lib/bidi'
 
 import { portal, type Me, type MyRequest } from './api'
 import { usePage, useLoad, useSend } from './page'
@@ -140,7 +141,7 @@ function describe(row: MyRequest, s: Strings, comma: string, date: (iso: string)
   const d = row.details as Record<string, string | null | undefined>
   if (row.kind === 'leave') return `${date(d['start_date'] ?? '')} – ${date(d['end_date'] ?? '')}`
   if (row.kind === 'letter') return (s.options.letter_type as Record<string, string>)[d['letter_type'] ?? ''] ?? ''
-  if (row.kind === 'salary_transfer') return `${d['bank_name'] ?? ''}${comma}${s.endsWith(d['iban'] ?? '')}`
+  if (row.kind === 'salary_transfer') return `${bidi(d['bank_name'] ?? '')}${comma}${s.endsWith(d['iban'] ?? '')}`
   if (row.kind === 'back_to_work') return date(d['resumption_date'] ?? '')
   if (row.kind === 'sign_in') return d['device'] ?? ''
   if (row.kind === 'profile') {
@@ -149,7 +150,8 @@ function describe(row: MyRequest, s: Strings, comma: string, date: (iso: string)
     if (field === 'uae_id' || field === 'passport') return `${s.docs[field]}${comma}${s.expires(date(d['expiry_date'] ?? ''))}`
     return `${s.details.mobile}${comma}${s.endsWith(d['value'] ?? '')}`
   }
-  return d['leave_reason'] ?? d['reason'] ?? d['requested_amount'] ?? d['loan_amount'] ?? ''
+  const reason = d['leave_reason'] ?? d['reason']
+  return reason ? bidi(reason) : d['requested_amount'] ?? d['loan_amount'] ?? ''
 }
 
 /** The form to send a refused request again. */

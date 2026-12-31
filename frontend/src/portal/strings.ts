@@ -11,7 +11,7 @@ function arDays(n: number): string {
   if (whole && n === 2) return 'يومان'
   const tail = n % 100
   if (whole && tail >= 3 && tail <= 10) return `${n} أيام`
-  if (whole && n > 2 && tail <= 2) return `${n} يوم`
+  if (whole && n >= 0 && tail <= 2) return `${n} يوم`
   return `${n} يومًا`
 }
 
@@ -43,7 +43,7 @@ const en = {
   noMobile: 'The office does not have your mobile number',
   addMobile: 'Add my mobile',
   codeTitle: 'Look at your WhatsApp',
-  codeBody: 'We sent 6 digits to the mobile number the office has for you.',
+  codeBody: 'Enter the latest 6 digits sent to the mobile number the office has for you.',
   codeLabel: 'Write the 6 digits here',
   open: 'Open my page',
   next: 'Next',
@@ -61,8 +61,8 @@ const en = {
   unlockBody: 'Open your page with your fingerprint, your face or the PIN of this phone.',
   unlockOther: 'Sign in another way',
   again: 'Send the code again',
-  againIn: (s: number) => `New code available in: ${s} s`,
-  noCode: 'No code? Check the number above, or ask the office if they have your correct mobile.',
+  againIn: (s: number) => `You can request another code in ${s} s.`,
+  noCode: 'No code? Check your number. If you have requested several codes, try again later or visit the office.',
   changeNumber: 'Change the number',
   secret: 'Never give this code to anyone, not even the office.',
   hello: (name: string) => `Hello, ${name}`,
@@ -133,7 +133,7 @@ const en = {
       experience_certificate: 'Experience certificate',
       salary_pay_slip: 'Pay slip',
       insurance_card: 'Insurance card',
-      id_card: 'Work card',
+      id_card: 'ID Card',
     },
   },
   papers: {
@@ -230,7 +230,7 @@ const en = {
   loading: 'Loading…',
   retry: 'Try again',
   errors: {
-    PORTAL_ID_WRONG: 'The Emirates ID digits are not correct. Look at the card and try again.',
+    PORTAL_ID_WRONG: 'We could not verify your Emirates ID. Check the digits or try again later.',
     PORTAL_ID_LOCKED: 'Too many tries today. Try again tomorrow, or visit the office with your card.',
     PORTAL_BUSY: 'Many people are signing in now. Try again in an hour.',
     PORTAL_PHONE_UNKNOWN: 'This phone cannot open your page any more. Sign in again with your employee number.',
@@ -241,9 +241,9 @@ const en = {
     RATE_LIMITED: 'Too many tries. Wait a few minutes.',
     PORTAL_MOBILE: 'This mobile number is not complete.',
     PORTAL_IBAN: 'This IBAN is not correct. Compare every digit with the bank’s paper.',
-    PORTAL_PHOTO: 'We cannot read this file. Take a photo of the paper instead.',
-    PORTAL_FILE_BIG: 'This file is too large. Take a photo of the paper instead.',
-    PAYLOAD_TOO_LARGE: 'This file is too large. Take a photo of the paper instead.',
+    PORTAL_PHOTO: 'We cannot read this file. Choose another file or take a new photo.',
+    PORTAL_FILE_BIG: 'This file is too large. Choose a smaller file or take a new photo.',
+    PAYLOAD_TOO_LARGE: 'This file is too large. Choose a smaller file or take a new photo.',
     PORTAL_PDF_LOCKED: 'This PDF has a password. Take a photo of the paper instead.',
     PORTAL_PDF_LONG: 'This PDF has more than 10 pages. Send only the page we need.',
     PORTAL_FIELD: 'Something is missing or not correct. Check what you wrote.',
@@ -288,7 +288,7 @@ const ar: Strings = {
   addMobile: 'أضف رقم جوالي',
   sending: 'لحظة من فضلك…',
   codeTitle: 'افتح الواتساب',
-  codeBody: 'أرسلنا 6 أرقام إلى رقم جوالك المسجل لدى المكتب.',
+  codeBody: 'أدخل آخر رمز من 6 أرقام وصلك على جوالك المسجل لدى المكتب.',
   codeLabel: 'اكتب الأرقام الستة هنا',
   open: 'افتح صفحتي',
   next: 'التالي',
@@ -307,7 +307,7 @@ const ar: Strings = {
   unlockOther: 'الدخول بطريقة أخرى',
   again: 'أرسلوا الرمز مرة أخرى',
   againIn: (s) => `يمكنك طلب رمز جديد. الثواني المتبقية: ${s}`,
-  noCode: 'لم يصلك الرمز؟ تأكد من رقمك الوظيفي، أو اسأل المكتب عن رقم جوالك المسجل.',
+  noCode: 'لم يصلك الرمز؟ تأكد من رقمك الوظيفي. إذا طلبت الرمز عدة مرات، فحاول لاحقًا أو راجع المكتب.',
   changeNumber: 'تغيير الرقم',
   secret: 'لا تعط هذا الرمز لأي شخص، ولا حتى لموظفي المكتب.',
   hello: (name) => `أهلًا ${name}`,
@@ -378,7 +378,7 @@ const ar: Strings = {
       experience_certificate: 'شهادة خبرة',
       salary_pay_slip: 'قسيمة راتب',
       insurance_card: 'بطاقة التأمين',
-      id_card: 'بطاقة العمل',
+      id_card: 'بطاقة الهوية',
     },
   },
   papers: {
@@ -474,7 +474,7 @@ const ar: Strings = {
   loading: 'جارٍ التحميل…',
   retry: 'حاول مرة أخرى',
   errors: {
-    PORTAL_ID_WRONG: 'أرقام الهوية غير صحيحة. انظر إلى البطاقة وحاول مرة أخرى.',
+    PORTAL_ID_WRONG: 'تعذّر التحقق من هويتك الإماراتية. تأكد من الأرقام أو حاول لاحقًا.',
     PORTAL_ID_LOCKED: 'محاولات كثيرة اليوم. حاول غدًا، أو راجع المكتب ومعك البطاقة.',
     PORTAL_BUSY: 'يدخل الآن عدد كبير من الموظفين. حاول بعد ساعة.',
     PORTAL_PHONE_UNKNOWN: 'لم يعد هذا الجوال يفتح صفحتك. ادخل من جديد برقمك الوظيفي.',
@@ -485,9 +485,9 @@ const ar: Strings = {
     RATE_LIMITED: 'محاولات كثيرة. انتظر بضع دقائق.',
     PORTAL_MOBILE: 'رقم الجوال غير كامل.',
     PORTAL_IBAN: 'رقم الآيبان غير صحيح. قارن كل رقم بورقة البنك.',
-    PORTAL_PHOTO: 'لا يمكننا قراءة هذا الملف. التقط صورة للورقة بدلًا منه.',
-    PORTAL_FILE_BIG: 'هذا الملف كبير جدًا. التقط صورة للورقة بدلًا منه.',
-    PAYLOAD_TOO_LARGE: 'هذا الملف كبير جدًا. التقط صورة للورقة بدلًا منه.',
+    PORTAL_PHOTO: 'لا يمكننا قراءة هذا الملف. اختر ملفًا آخر أو التقط صورة جديدة.',
+    PORTAL_FILE_BIG: 'هذا الملف كبير جدًا. اختر ملفًا أصغر أو التقط صورة جديدة.',
+    PAYLOAD_TOO_LARGE: 'هذا الملف كبير جدًا. اختر ملفًا أصغر أو التقط صورة جديدة.',
     PORTAL_PDF_LOCKED: 'هذا الملف محمي بكلمة سر. التقط صورة للورقة بدلًا منه.',
     PORTAL_PDF_LONG: 'في هذا الملف أكثر من 10 صفحات. أرسل الصفحة المطلوبة فقط.',
     PORTAL_FIELD: 'هناك شيء ناقص أو غير صحيح. راجع ما كتبته.',

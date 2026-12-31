@@ -62,9 +62,9 @@ function LocationProbe() {
   return <span data-testid="location">{useLocation().pathname}</span>
 }
 
-function renderBell(portal_phones = 0) {
+function renderBell(portal_phones: number | null = 0) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  if (!auth.scoped_role) {
+  if (!auth.scoped_role && portal_phones !== null) {
     client.setQueryData(['notifications', 'counts'], { decisions: 0, feedback_mine: 2, feedback_inbox: 4, portal_phones })
   }
   render(
@@ -75,6 +75,7 @@ function renderBell(portal_phones = 0) {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return client
 }
 
 beforeEach(async () => {
@@ -114,6 +115,22 @@ it('shows an employee phone that waits for approval and opens the requests', asy
   expect(row).toHaveTextContent('1 employee can’t open their page yet')
   await userEvent.click(row)
   expect(screen.getByTestId('location')).toHaveTextContent('/employee-requests')
+})
+
+it('keeps a dismissed phone hidden while counts reload', async () => {
+  try {
+    renderBell(1)
+    await userEvent.click(await screen.findByRole('button', { name: 'Notifications, 3 unread' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear all' }))
+    cleanup()
+    const client = renderBell(null)
+    client.setQueryData(['notifications', 'counts'], { decisions: 0, feedback_mine: 2, portal_phones: 1 })
+    await userEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+    await screen.findByRole('button', { name: 'Show cleared notifications' })
+    expect(screen.queryByText('Phone waiting for approval')).toBeNull()
+  } finally {
+    localStorage.removeItem('bell-cleared:7')
+  }
 })
 
 it('keeps cleared fleet feedback hidden while a new session reloads the same list', async () => {

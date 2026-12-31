@@ -8,7 +8,8 @@ import { api, type EmployeeRequest } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { EmployeeRequestsPage } from './EmployeeRequestsPage'
 
-vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: () => true, loading: false }) }))
+const denied = vi.hoisted(() => new Set<string>())
+vi.mock('@/lib/useCapabilities', () => ({ useCapabilities: () => ({ has: (cap: string) => !denied.has(cap) }) }))
 
 const request: EmployeeRequest = {
   id: 5,
@@ -46,6 +47,7 @@ function show(row: EmployeeRequest) {
 
 beforeEach(async () => {
   vi.restoreAllMocks()
+  denied.clear()
   await i18n.changeLanguage('en')
 })
 
@@ -75,6 +77,31 @@ it('opens the salary transfer with its papers, only after the office called the 
     values: { bank_name: 'New Bank', iban: 'AE070331234567890123456', account_number: '1234567890123456' },
     papers: [{ slotKey: 'iban_letter', staged }],
   })
+})
+
+it('keeps decline but hides employee actions without edit and view access', async () => {
+  denied.add('employees.edit')
+  denied.add('employees.view')
+  show(request)
+  expect(await screen.findByText(request.employee_name_en)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Accept/ })).toBeNull()
+  expect(screen.queryByRole('link', { name: request.employee_name_en })).toBeNull()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.getByRole('button', { name: /Decline/ })).toBeEnabled()
+})
+
+it('does not offer a form the operator cannot open', async () => {
+  denied.add('books.service.Salary Transfer Request')
+  show({ ...request, status: 'accepted' })
+  await screen.findByText(request.employee_name_en)
+  expect(screen.queryByRole('button', { name: /form/i })).toBeNull()
+})
+
+it('carries a one-month loan to the paper in the singular', async () => {
+  show({ ...request, kind: 'loan', status: 'accepted', files: [], details: { loan_duration: '1' } })
+  await userEvent.click(await screen.findByRole('button', { name: /form/i }))
+  const opened = JSON.parse((await screen.findByRole('status')).textContent ?? '')
+  expect(opened.state.fromRequest.values.loan_duration).toBe('1 month')
 })
 
 it('approves one phone, by the number it shows', async () => {
